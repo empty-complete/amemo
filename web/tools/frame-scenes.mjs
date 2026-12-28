@@ -218,7 +218,8 @@ export default ({ t, open, openMenu, shot, box, idle, find, json, phone }) => {
       await page.evaluate(() => localStorage.removeItem("amemo.crystal"));
       await emptyHome(page, json);
       await open(page, "/ui/");
-      await home.getByText(t("thoughtSuggestions.noRecent")).waitFor();
+      await field.waitFor();
+      await home.waitFor({ state: "hidden" });
       if (await all.count()) throw new Error("all records on an empty page");
       await capture("empty");
     },

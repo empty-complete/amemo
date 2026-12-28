@@ -55,7 +55,7 @@ test("a source and an attachment survive a reload and open their own pinned file
   const response = await submitted;
   expect(response.status(), await response.text()).toBe(200);
   const [{ ref }] = (await response.json()).records;
-  await page.getByRole("link", { name: "Открыть запись", exact: true }).click();
+  await page.locator(".capture-receipt a").click();
   const record = await (await page.request.get(`/api/v1/records/${ref}`)).json();
   expect(record.attachments).toHaveLength(1);
   expect(record.payload.sources).toHaveLength(1);
@@ -134,7 +134,7 @@ test("if the device already delivered the text, saving its attachment updates th
     await route.continue();
   });
   await form(page).getByRole("button", { name: "Запомнить" }).click();
-  const open = page.getByRole("link", { name: "Открыть запись", exact: true });
+  const open = page.locator(".capture-receipt a");
   await expect(open).toBeVisible();
   await expect(open).toHaveAttribute("href", new RegExp(encodeURIComponent(priorRef)));
   const record = await (await page.request.get(`/api/v1/records/${priorRef}`)).json();

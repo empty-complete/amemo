@@ -211,7 +211,7 @@ The recordings below show the real service on a sample crystal: weather stations
 
 **Start with one thought.** The field is on the first screen. Type a thought and press <kbd>Enter</kbd>.
 
-<img alt="Capture: a thought is typed on the Capture screen, Ctrl+Enter saves it, and Thought saved with the link Open note appears under the field" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/demo-write.gif" width="100%">
+<img alt="Capture: a thought is typed on the Capture screen, Ctrl+Enter saves it, and a link to the note appears under the field" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/demo-write.gif" width="100%">
 
 **From a question to the source.** Search, open a record, and the quote is highlighted on the real PDF page, in the dark theme too.
 

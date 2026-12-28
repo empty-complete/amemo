@@ -3,10 +3,12 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
+import { recordMark } from "../../app/tabs/names";
 import { CrystalLabel } from "../../ui/CrystalLabel";
-import { FirstLine } from "../../ui/FirstLine";
+import { firstLine } from "../../ui/FirstLine";
 import { Icon } from "../../ui/icons";
 import { RelativeTime } from "../../ui/RelativeTime";
+import { useFamily } from "../../ui/useFamily";
 import { CrystalSelect } from "../crystals/CrystalSelect";
 import { useCrystal } from "../crystals/choice";
 import { publicText } from "../write/quickDrafts";
@@ -41,11 +43,12 @@ export function ThoughtSuggestions({ text, scope }: { text: string; scope: strin
     const timer = setTimeout(() => setSettled(query), 350);
     return () => clearTimeout(timer);
   }, [query]);
-  const { id: crystal, labels } = useCrystal();
+  const { id: crystal, labels, crystals, ready } = useCrystal();
   const results = useQuery({
     ...q.thoughtSuggestions(query, scope, i18n.language, crystal),
     enabled: !query || settled === query,
   });
+  if (ready && crystals.every((c) => c.atoms === 0) && !results.data?.length) return null;
   return (
     <section className="thought-suggestions" aria-labelledby={heading}>
       <div className="thought-suggestions__head">
@@ -71,17 +74,12 @@ export function ThoughtSuggestions({ text, scope }: { text: string; scope: strin
             {results.data.map((note) => (
               <li key={note.ref}>
                 <Link to="/atom/$ref" params={{ ref: note.ref }} data-thought-ref={note.ref}>
-                  <Icon name="file" />
-                  <span className="thought-suggestions__main">
-                    <span className="thought-suggestions__title">
-                      {note.title || t("thoughtSuggestions.untitled")}
-                    </span>
-                    <span className="thought-suggestions__sub">
-                      {labels && <CrystalLabel name={note.crystal.name} />}
-                      <FirstLine recordRef={note.ref} />
-                      <RelativeTime at={note.recorded_at} />
-                    </span>
-                  </span>
+                  <Thought
+                    record={note.ref}
+                    title={note.title || t("thoughtSuggestions.untitled")}
+                    crystal={labels ? note.crystal.name : undefined}
+                    at={note.recorded_at}
+                  />
                 </Link>
               </li>
             ))}
@@ -90,5 +88,42 @@ export function ThoughtSuggestions({ text, scope }: { text: string; scope: strin
       </div>
       {!query && results.isSuccess && results.data.length === 3 && <AllRecords crystal={crystal} />}
     </section>
+  );
+}
+
+/** The kind and the first line come from the same record. */
+function Thought({
+  record,
+  title,
+  crystal,
+  at,
+}: {
+  record: string;
+  title: string;
+  crystal?: string;
+  at: string;
+}) {
+  const { i18n } = useTranslation();
+  const family = useFamily();
+  const payload = useQuery(q.record(record)).data?.payload;
+  const kind = String(payload?.kind ?? "note");
+  const line = firstLine(payload, i18n.language);
+  const mark = recordMark(kind, family(kind));
+  return (
+    <>
+      <Icon name={mark} data-mark={mark} />
+      <span className="thought-suggestions__main">
+        <span className="thought-suggestions__title">{title}</span>
+        <span className="thought-suggestions__sub">
+          {crystal && <CrystalLabel name={crystal} />}
+          {line && (
+            <span className="firstline" data-tip="">
+              {line}
+            </span>
+          )}
+          <RelativeTime at={at} />
+        </span>
+      </span>
+    </>
   );
 }

@@ -183,7 +183,7 @@ const scenes = {
     await typeIn(page, sample.write);
     await pause(page, 1400);
     await key(page, "Control+Enter", "Ctrl + Enter");
-    await page.getByRole("link", { name: t("capture.open"), exact: true }).waitFor();
+    await page.locator(".capture-receipt a").waitFor();
     await pause(page, 3200);
     return start;
   },

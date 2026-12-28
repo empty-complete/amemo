@@ -76,6 +76,7 @@
 }
 .thought-suggestions__sub > time {
   flex: none;
+  margin-inline-start: auto;
 }
 /* the first line gives way, not the name of the crystal */
 .thought-suggestions__sub > .crylabel {
