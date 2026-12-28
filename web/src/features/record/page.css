@@ -968,7 +968,7 @@ dd:is(:hover, :focus-within) > .facts__menu,
   line-height: 1.75rem;
 }
 /* the place, who and when or what is needed take a line each */
-.rec[data-room="phone"] .rec__meta[data-tells] {
+.rec[data-room="phone"] :is(.rec__meta[data-tells], .rec__meta[data-tells] > .meta__need) {
   flex-wrap: wrap;
 }
 .rec[data-room="phone"] :is(.meta__place, .meta__need) {
