@@ -70,9 +70,17 @@ export function Values({ item, from }: { item: string; from?: string }) {
   const said = visit.answers[item];
   useEffect(() => {
     root.current?.querySelector<HTMLElement>(said ? "[aria-keyshortcuts]" : "h1")?.focus();
-  }, [said, row?.key]);
-  if (!row || row.kind !== "two_values")
-    return list.isPending ? <Loading /> : <Failed retry={() => void list.refetch()} />;
+  }, [said, row?.key, list.isSuccess]);
+  if (!row || row.kind !== "two_values") {
+    if (list.isPending) return <Loading />;
+    if (list.isError) return <Failed retry={() => void list.refetch()} />;
+    return (
+      <section className="news-page" ref={root}>
+        <Back from={from} />
+        <h1 tabIndex={-1}>{t("news.answered")}</h1>
+      </section>
+    );
+  }
   const { property, sides } = values(row, "two_values");
   const picked = said?.action;
   const selected = picked === "left" ? sides[0]?.ref : picked === "right" ? sides[1]?.ref : picked;

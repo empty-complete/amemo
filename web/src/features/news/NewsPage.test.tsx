@@ -12,6 +12,7 @@ import { HOLD, useGuard } from "./guard";
 import { choice, describe, type Need, shortId } from "./kinds";
 import { NewsPage } from "./NewsPage";
 import { openItems, reconcile, Visit } from "./state";
+import { Values } from "./Values";
 
 const leads = ["ask", "new_id", "file", "backup", "refuted", "two_values", "edit", "deviation", "rule"];
 
@@ -263,4 +264,12 @@ test("opening settings from another question does not announce an undo", async (
   } finally {
     act(() => settingsWindow.close());
   }
+});
+
+test("a settled question has a way back when its address is reopened", async () => {
+  needsMock.show("usual");
+  await renderWithApp(<Values item="settled" />, "/news/settled");
+  expect(await screen.findByRole("heading", { name: "Отвечено" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "Новое" })).toHaveAttribute("href", "/news");
+  expect(screen.queryByRole("alert")).toBeNull();
 });
