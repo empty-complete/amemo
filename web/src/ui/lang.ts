@@ -6,7 +6,7 @@ export type Lang = "ru" | "en";
 /** Текст на нескольких языках (LangString схемы v1): нужен хотя бы один из слотов. */
 export type LangString = { ru?: string; en?: string };
 /** То, что приходит в теле записи: слот бывает и null. */
-type LangLike = { ru?: string | null; en?: string | null };
+export type LangLike = { ru?: string | null; en?: string | null };
 
 export const LANGS: readonly Lang[] = ["ru", "en"];
 

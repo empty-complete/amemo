@@ -67,7 +67,8 @@ function Note({ view: saved }: { view: View }) {
     const search = { view: "versions", ...(at ? { at } : {}), ...more };
     void navigate({ to: "/atom/$ref", params: { ref }, search: search as never });
   };
-  useLetters({ KeyV: () => openVersions() });
+  const toVersions = () => openVersions();
+  useLetters({ KeyV: toVersions });
 
   const title = titleOf(view, lang);
   const thing = thingOf(view, links);

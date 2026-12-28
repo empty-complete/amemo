@@ -154,7 +154,10 @@ export default ({ t, open, shot, box, find, json, versionRows }) => {
       );
       await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=versions`);
       const rows = await versionRows(page);
-      await rows.filter({ hasText: t("versions.did.link") }).first().waitFor();
+      await rows
+        .filter({ hasText: t("versions.did.link") })
+        .first()
+        .waitFor();
       await shot(page, "173-note-version");
     },
   };

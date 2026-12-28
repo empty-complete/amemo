@@ -193,7 +193,7 @@ export function Meta({
     <div className="rec__meta">
       {place.length > 0 && (
         <span className="meta__part meta__place">
-          {place.flatMap((link, i) => (i ? [<span key={`/${i}`}> / </span>, link] : [link]))}
+          {place.flatMap((link, i) => (i ? [" / ", link] : [link]))}
         </span>
       )}
       <span className="meta__said">

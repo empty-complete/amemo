@@ -29,7 +29,7 @@ const BAD: Record<string, string> = {
 
 /** «Паспорт канатной дороги, стр. 3». */
 export function sourceName(s: Source, t: TFunction): string {
-  const places = ((s.selectors ?? []) as Selector[]).map((x) =>
+  const places = ((s.selectors ?? []) as unknown as Selector[]).map((x) =>
     x.type === "page" ? t("page.page_n", { n: x.label ?? x.value }) : placeText([x], t),
   );
   return [s.object_name ?? s.object, ...places].filter(Boolean).join(", ");

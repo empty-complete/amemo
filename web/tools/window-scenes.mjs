@@ -35,7 +35,11 @@ export default ({ t, open, openMenu, shot, box, find, json, phone, team }) => {
   /** The links of a record that has few: the line of one relation. */
   const line = (page, rel) => page.locator(".facts__row--links").filter({ hasText: t(`page.${rel}`) });
   /** «⋯» of such a line, or of one of its rows. */
-  const menuOf = (at) => at.getByRole("button", { name: t("page.menu"), exact: true }).first().click();
+  const menuOf = (at) =>
+    at
+      .getByRole("button", { name: t("page.menu"), exact: true })
+      .first()
+      .click();
   /** The address of a record: the page asks /records/atm%3A<id>, the colon comes encoded. */
   const at = (url, ref, tail = "") => decodeURIComponent(url.pathname) === `/api/v1/records/${ref}${tail}`;
   /** The answer of the service to a GET, changed by `edit`. */

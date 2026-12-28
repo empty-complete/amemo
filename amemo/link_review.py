@@ -1188,6 +1188,7 @@ def put_back(conn, proposal: uuid.UUID, *, owner: str, when: str, others: list) 
     it is an own write of his that leaves with the next exchange. False — it is not what the withdrawal left: a text or
     the use of its record has changed, or the person has refused the relation once more; the caller rolls back."""
     from . import sync
+    from .catalyst import scope
     read = ("SELECT p.id, p.rel, p.src_atom, p.src_revision, p.dst_atom, p.dst_revision, p.link_id, p.decided_at "
             "FROM link_proposal p WHERE p.id = %s AND p.state = 'withdrawn' AND p.pending_reason = 'owner_withdrawn' "
             f"AND {in_use_sql('p')}")
@@ -1205,6 +1206,9 @@ def put_back(conn, proposal: uuid.UUID, *, owner: str, when: str, others: list) 
     if _vetoed(conn, p["rel"], a, b, p["rel"] in SYMMETRIC):
         return False
     published = _publish(conn, p)
+    if published == "cloud_record":                       # only a step of his knows the cloud crystals he may write in
+        with scope.operation(conn, runs.owner(), service=True):
+            published = _publish(conn, p)
     if published == "not_answered":
         raise sync.SyncError("the record is on its way to the server and the answer has not come", state="offline",
                              code="needs_connection")

@@ -102,7 +102,9 @@ export function Properties({ view, kindLabel }: { view: View; kindLabel: string 
         <Row icon="archive" name={t("teamwork.deviation.was")}>
           {was.map(({ id, other }) => (
             <Link key={id} className="pill" data-tip="" {...recordPath(other.ref)}>
-              <span className="pill__t" data-name>{other.label || other.ref}</span>
+              <span className="pill__t" data-name>
+                {other.label || other.ref}
+              </span>
             </Link>
           ))}
         </Row>
@@ -121,7 +123,9 @@ export function Properties({ view, kindLabel }: { view: View; kindLabel: string 
         <Row icon="link" name={t("record.p_about")}>
           {view.about.map((a) => (
             <Link key={a.ref} className="pill obj" data-tip="" {...recordPath(a.ref)}>
-              <span className="pill__t" data-name>{a.label}</span>
+              <span className="pill__t" data-name>
+                {a.label}
+              </span>
             </Link>
           ))}
         </Row>
