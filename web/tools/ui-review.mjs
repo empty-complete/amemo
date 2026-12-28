@@ -4513,10 +4513,14 @@ const scenes = {
       .locator(".teamsec")
       .getByRole("button", { name: t("team.section.invite"), exact: true })
       .click();
-    await page.locator(".teammade").first().waitFor();
-    await page.locator(".teammade").first().scrollIntoViewIfNeeded();
-    await page.waitForTimeout(300);
+    const invite = page.getByRole("dialog", { name: t("team.section.invite") });
+    await shot(page, "46-team-invite");
+    await invite.getByRole("button", { name: t("team.section.create_link") }).click();
+    await invite.locator(".teammade__value").waitFor();
     await shot(page, "46-team-invite-made");
+    await invite.getByRole("button", { name: t("team.section.finish") }).click();
+    await shot(page, "46-team-invite-close");
+    await invite.getByRole("button", { name: t("window.close") }).last().click();
     await page
       .locator(".teamsec")
       .getByRole("button", { name: t("team.section.remove") })
@@ -4608,7 +4612,7 @@ const scenes = {
     await row.getByRole("button", { name: t("team.team_open") }).click();
     await page
       .locator(".teamsec")
-      .getByRole("button", { name: new RegExp(`${t("team.section.who_invites")}$`) })
+      .getByRole("switch", { name: t("team.section.who_invites") })
       .waitFor();
     await page.waitForTimeout(500);
     await shot(page, "90-team-invites");
@@ -4631,7 +4635,7 @@ const scenes = {
     await row.getByRole("button", { name: t("team.team_open") }).click();
     await page
       .locator(".teamsec")
-      .getByRole("button", { name: new RegExp(`${t("team.section.who_invites")}$`) })
+      .getByRole("switch", { name: t("team.section.who_invites") })
       .waitFor();
     await page
       .locator(".teamsec")

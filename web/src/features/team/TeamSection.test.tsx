@@ -49,6 +49,26 @@ const page = (owner: string, name: string) => ({
   kept: true,
 });
 
+test("member portraits, a search over twenty people and confirmation before giving up my rights", async () => {
+  const user = userEvent.setup();
+  connectTeam({ role: "admin" });
+  Object.assign(team.members[1] ?? {}, { role: "admin", id: SAMPLE_IDS.made });
+  for (let i = 0; i < 19; i++) gleb(day(i));
+  for (const [i, member] of team.members.entries()) {
+    if (member.uid === GLEB) member.uid = String(i);
+  }
+  await admin();
+  const members = await screen.findByRole("region", { name: W.members });
+  await waitFor(() => expect(members.querySelectorAll("canvas.pface")).toHaveLength(21));
+  await user.type(within(members).getByRole("searchbox"), "Анна");
+  expect(within(members).queryByText("Борис")).toBeNull();
+  await chooseValue(user, "Роль: Анна", "member", members);
+  const ask = await screen.findByRole("alertdialog", { name: W.step_down });
+  expect(team.members[0]?.role).toBe("admin");
+  await user.click(within(ask).getByRole("button", { name: W.step_yes }));
+  await waitFor(() => expect(team.members[0]?.role).toBe("member"));
+});
+
 test("a member at «Приглашают: все» sees their own invitations and the people they invited", async () => {
   team.passOn = true;
   gleb(day(1));
@@ -72,13 +92,16 @@ test("a member at «Приглашают: все» sees their own invitations an
   expect(screen.queryByRole("region", { name: W.members })).not.toBeInTheDocument();
   const invitations = screen.getByRole("region", { name: W.invitations });
   // a role not above one's own: a member gives reader or member, never administrator
-  await userEvent.click(selectTrigger(W.invite_role, invitations));
+  await userEvent.click(within(invitations).getByRole("button", { name: W.invite }));
+  const dialog = await screen.findByRole("dialog", { name: W.invite });
+  await userEvent.click(selectTrigger(W.invite_role, dialog));
   expect(await screen.findByRole("option", { name: "участник" })).toBeInTheDocument();
   expect(screen.queryByRole("option", { name: "администратор" })).not.toBeInTheDocument();
   await userEvent.keyboard("{Escape}");
+  await userEvent.click(within(dialog).getByRole("button", { name: dialogs.team.cancel }));
   expect(await within(invitations).findAllByRole("button", { name: W.cancel_invite })).toHaveLength(1);
   expect(screen.queryByText(W.members_admin_only)).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: new RegExp(`${W.who_invites}$`) })).not.toBeInTheDocument();
+  expect(screen.queryByRole("switch", { name: W.who_invites })).not.toBeInTheDocument();
 });
 
 test("at «Приглашают: администраторы» a member sees what they saw before", async () => {
@@ -124,15 +147,12 @@ test("removal: nobody joined within 7 days — no box", async () => {
   expect(team.members.find((m) => m.uid === GLEB)?.removed_at).toBeFalsy();
 });
 
-test("an administrator sets «Приглашают» and opens «Журнал» with its button", async () => {
+test("an administrator sets «Приглашают» and sees recent log entries", async () => {
   const user = userEvent.setup();
   connectTeam({ role: "admin" });
   await admin();
-  await screen.findByRole("button", { name: new RegExp(`${W.who_invites}$`) });
-  await chooseValue(user, W.who_invites, "everyone");
+  await user.click(await screen.findByRole("switch", { name: W.who_invites }));
   await waitFor(() => expect(team.passOn).toBe(true));
-  expect(screen.queryByRole("region", { name: W.log })).not.toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: W.log }));
   expect(await screen.findByRole("region", { name: W.log })).toBeInTheDocument();
 });
 
@@ -154,7 +174,7 @@ test("an older server: no new buttons, «Сервер старее.»", async ()
   await admin();
   expect(await screen.findByText(dialogs.team.error.server_old)).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: new RegExp(W.ai_token) })).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: new RegExp(`${W.who_invites}$`) })).not.toBeInTheDocument();
+  expect(screen.queryByRole("switch", { name: W.who_invites })).not.toBeInTheDocument();
 });
 
 test("«Назначить владельцем»: an administrator who is not the owner becomes one; no button without a page", async () => {

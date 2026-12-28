@@ -21,9 +21,11 @@ import { RegionState } from "../../ui/RegionState";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Select } from "../../ui/Select";
 import { useCopy } from "../../ui/useCopy";
+import { Window, WindowFoot } from "../../ui/Window";
 import { MakeOwner, signOwner, unsignedLine } from "../crystals/about/Handover";
+import { PassFace } from "../people/lazy";
 import { usePeopleOn } from "../people/store";
-import { Switch } from "../settings/Row";
+import { Fault, Group, Item, None, Row, Switch } from "../settings/Row";
 import { settingsWindow } from "../settings/store";
 import { TeamAsks } from "./Asks";
 import { Confirm } from "./Confirm";
@@ -99,8 +101,8 @@ export function TeamSection({
       )}
       {admin && <NewIds api={api} place={place} />}
       {admin && fresh && <Outside api={api} place={place} />}
-      {admin && invites.known && <WhoInvites api={invites.api} place={place} passOn={invites.passOn} />}
       {(admin || invites.passOn) && <Invitations api={api} place={place} role={role} />}
+      {admin && invites.known && <WhoInvites api={invites.api} place={place} passOn={invites.passOn} />}
       {fresh ? <AiToken api={invites.api} onMade={refresh} /> : <ServerOlder />}
       {admin && <Log api={api} place={place} />}
     </div>
@@ -207,6 +209,9 @@ function Members({
   const qc = useQueryClient();
   const members = useQuery({ queryKey: key(place, "members"), queryFn: api.members });
   const tokens = useQuery({ queryKey: key(place, "tokens-all"), queryFn: () => api.tokens(true) });
+  const [query, setQuery] = useState("");
+  const [step, setStep] = useState<{ uid: string; role: TeamRole } | null>(null);
+  const [changed, setChanged] = useState<{ member: TeamMember; now: TeamRole } | null>(null);
   const [removing, setRemoving] = useState<TeamMember | null>(null);
   const [failure, setFailure] = useState("");
   // «Люди» (net-4): the link opens the section of the own app; a server page has none
@@ -243,10 +248,19 @@ function Members({
   for (const tk of tokens.data?.tokens ?? [])
     if (!tk.revoked_at) byPerson.set(tk.person, [...(byPerson.get(tk.person) ?? []), tk]);
 
-  const setRole = async (m: TeamMember, next: string) => {
+  const filtered = active.filter((m) =>
+    (m.name ?? m.agent).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
+  );
+  const setRole = async (m: TeamMember, next: TeamRole, undo = false) => {
+    if (m.role === next) return;
+    if (me === m.uid) {
+      setStep({ uid: m.uid, role: next });
+      return;
+    }
     setFailure("");
     try {
-      await api.setRole(m.uid, next as TeamRole);
+      await api.setRole(m.uid, next);
+      setChanged(undo ? null : { member: m, now: next });
       refresh();
     } catch (e) {
       setFailure(teamError(e, t) || errorText(e, t("region.offline")));
@@ -255,34 +269,57 @@ function Members({
 
   return (
     <section className="teamsec__part" aria-label={t("team.section.members")}>
-      <h4 className="teamsec__head">
-        {t("team.section.members")}
-        {peopleOn && (
-          <IconButton
-            icon="team"
-            label={t("team.section.people")}
-            onPress={() => settingsWindow.open("people")}
-          />
-        )}
-      </h4>
-      {newOwner && (
-        <p className="teamsec__note" role="status">
-          {newOwner}
-        </p>
+      {(active.length > 20 || query) && (
+        <input
+          className="fld"
+          type="search"
+          aria-label={t("team.section.find")}
+          placeholder={t("team.section.find")}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
       )}
-      <ul className="teamsec__list">
-        {active.map((m) => {
-          const last = m.role === "admin" && admins === 1;
-          return (
-            <li key={m.uid} className="teamsec__item">
-              <div className="teamrow">
-                <span className="teamrow__main">
-                  <span className="teamrow__who">
-                    <Icon name="user" />
-                    <span className="teamrow__name">{m.name ?? m.agent}</span>
-                    {m.uid === me && <span className="cryrow__badge">{t("team.section.you")}</span>}
-                  </span>
-                  <span className="teamrow__meta">
+      <Group
+        title={t("team.section.members")}
+        action={
+          peopleOn && (
+            <IconButton
+              icon="team"
+              label={t("team.section.people")}
+              onPress={() => settingsWindow.open("people")}
+            />
+          )
+        }
+      >
+        {newOwner && (
+          <p className="teamsec__note" role="status">
+            {newOwner}
+          </p>
+        )}
+        {changed && active.some((m) => m.uid === changed.member.uid && m.role === changed.now) && (
+          <Row label={changed.member.name ?? changed.member.agent} value={roleName(t, changed.now)}>
+            <Button
+              size="sm"
+              variant="ghost"
+              onPress={() => void setRole({ ...changed.member, role: changed.now }, changed.member.role, true)}
+            >
+              {t("team.section.undo")}
+            </Button>
+          </Row>
+        )}
+        {!filtered.length && <None>{t("settings.none")}</None>}
+        <ul className="setlist">
+          {filtered.map((m) => {
+            const last = m.role === "admin" && admins === 1;
+            return (
+              <Item
+                key={m.uid}
+                mark={<PassFace id={m.id} />}
+                name={m.name ?? m.agent}
+                note={m.uid === me ? t("team.section.you") : undefined}
+                info={last ? t("team.section.another") : undefined}
+                state={
+                  <>
                     {owner.uid === m.uid && <>{t("about.owner", { name: m.name ?? m.agent })} · </>}
                     {t("team.section.joined", { date: formatDate(m.joined_at, i18n.language) })}
                     {m.as_author != null && <> · {t("team.section.as_author", { count: m.as_author })}</>}
@@ -290,14 +327,13 @@ function Members({
                       <>, {t("team.section.before", { name: m.as_author_name })}</>
                     )}
                     <InvitedBy member={m} />
-                  </span>
-                </span>
-                <span className="cryrow__acts">
+                  </>
+                }
+                action={
                   <Select
-                    look="pill"
                     label={t("team.section.role_of", { name: m.name ?? m.agent })}
                     value={m.role}
-                    onChange={(v) => void setRole(m, v)}
+                    onChange={(v) => void setRole(m, v as TeamRole)}
                   >
                     {ROLES.map((r) => (
                       <option key={r} value={r} disabled={last && r !== "admin"}>
@@ -305,51 +341,64 @@ function Members({
                       </option>
                     ))}
                   </Select>
-                  {owner.known && m.role === "admin" && owner.uid !== m.uid && (
-                    <IconButton
-                      icon="shield"
-                      label={t("about.make_owner")}
-                      isDisabled={asking || owner.set.isPending}
-                      onPress={() => void makeOwner(m)}
-                    />
-                  )}
+                }
+                menu={
                   <IconButton
                     icon="cross"
                     label={last ? t("team.section.last_admin") : t("team.section.remove")}
                     isDisabled={last}
                     onPress={() => setRemoving(m)}
                   />
-                </span>
-              </div>
-              <Devices
-                api={api}
-                tokens={byPerson.get(m.uid) ?? []}
-                own={m.uid === me}
-                me={me}
-                device={device}
-                current={inUse(tokens.data?.tokens, device)}
-                invites={invites}
-                onChange={refresh}
-              />
-              {m.uid !== me && !invites.older && (
-                <DeviceFor
-                  api={invites.api}
-                  member={m.uid}
+                }
+              >
+                {owner.known && m.role === "admin" && owner.uid !== m.uid && (
+                  <IconButton
+                    icon="shield"
+                    label={t("about.make_owner")}
+                    isDisabled={asking || owner.set.isPending}
+                    onPress={() => void makeOwner(m)}
+                  />
+                )}
+                <Devices
+                  api={api}
                   tokens={byPerson.get(m.uid) ?? []}
-                  listed={tokens}
-                  onMade={refresh}
-                >
-                  {(made) => <Made made={made} note={t("team.section.add_device_note")} />}
-                </DeviceFor>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-      {failure && (
-        <p className="crymerge__error" role="alert">
-          {failure}
-        </p>
+                  own={m.uid === me}
+                  me={me}
+                  device={device}
+                  current={inUse(tokens.data?.tokens, device)}
+                  invites={invites}
+                  onChange={refresh}
+                />
+                {m.uid !== me && !invites.older && (
+                  <DeviceFor
+                    api={invites.api}
+                    member={m.uid}
+                    tokens={byPerson.get(m.uid) ?? []}
+                    listed={tokens}
+                    onMade={refresh}
+                  >
+                    {(made) => <Made made={made} note={t("team.section.add_device_note")} />}
+                  </DeviceFor>
+                )}
+              </Item>
+            );
+          })}
+        </ul>
+        {failure && <Fault role="alert">{failure}</Fault>}
+      </Group>
+      {step && (
+        <Confirm
+          title={t("team.section.step_down")}
+          text={t("team.section.step_why")}
+          action={t("team.section.step_yes")}
+          onClose={() => setStep(null)}
+          run={async () => {
+            await api.setRole(step.uid, step.role);
+            refresh();
+            await qc.invalidateQueries({ queryKey: ["session"] });
+            await qc.invalidateQueries({ queryKey: ["crystals"] });
+          }}
+        />
       )}
       <Removed api={api} gone={members.data.members.filter((m) => m.removed_at)} onMade={refresh} />
       {naming && (
@@ -400,7 +449,7 @@ function Removed({ api, gone, onMade }: { api: TeamApi; gone: TeamMember[]; onMa
             <div className="teamrow">
               <span className="teamrow__main">
                 <span className="teamrow__who">
-                  <Icon name="user" />
+                  <PassFace id={m.id} />
                   <span className="teamrow__name">{m.name ?? m.agent}</span>
                 </span>
                 <span className="teamrow__meta">
@@ -638,6 +687,26 @@ function Invitations({ api, place, role: mine }: { api: TeamApi; place: TeamPlac
   const [made, setMade] = useState<TeamInvitationMade | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
+  const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [discard, setDiscard] = useState(false);
+  const close = () => {
+    if (made && !copied && !discard) return setDiscard(true);
+    setOpen(false);
+    setMade(null);
+    setFailure("");
+    setDiscard(false);
+    setCopied(false);
+  };
+  const copy = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setFailure("");
+      setCopied(true);
+    } catch {
+      setFailure(t("record.copy_failed"));
+    }
+  };
   const [cancelling, setCancelling] = useState<string | null>(null);
   const invite = async () => {
     setBusy(true);
@@ -660,83 +729,130 @@ function Invitations({ api, place, role: mine }: { api: TeamApi; place: TeamPlac
   const unused = (list.data?.invitations ?? []).filter((i) => !i.used_at && Date.parse(i.expires_at) > now);
   return (
     <section className="teamsec__part" aria-label={t("team.section.invitations")}>
-      <h4 className="teamsec__head">{t("team.section.invitations")}</h4>
-      <div className="teamsec__invite">
-        <Select
-          look="pill"
-          label={t("team.section.invite_role")}
-          value={role}
-          onChange={(v) => setRole(v as TeamRole)}
-        >
-          {roles.map((r) => (
-            <option key={r} value={r}>
-              {roleName(t, r)}
-            </option>
-          ))}
-        </Select>
-        {mine === "admin" && !!authors.data?.length && (
-          <Select look="pill" label={t("team.section.who")} value={who} onChange={setWho}>
-            <option value="">{t("team.section.new_person")}</option>
-            {authors.data.map((a) => (
-              <option key={a.uid} value={a.uid}>
-                {t("team.section.author", { name: a.name ?? a.uid.slice(0, 8), count: a.records })}
-              </option>
-            ))}
-          </Select>
-        )}
-        <Select look="pill" label={t("team.section.invite_days")} value={days} onChange={setDays}>
-          {DAYS.map((d) => (
-            <option key={d} value={String(d)}>
-              {t("team.section.days", { count: d })}
-            </option>
-          ))}
-        </Select>
-        <Button size="sm" variant="ghost" isPending={busy} onPress={() => void invite()}>
-          <Icon name="plus" />
-          {t("team.section.invite")}
-        </Button>
-      </div>
-      {made && <Made made={made} />}
-      {failure && (
-        <p className="crymerge__error" role="alert">
-          {failure}
-        </p>
-      )}
-      <h5 className="teamsec__sub">{t("team.section.unused")}</h5>
-      {list.isPending ? (
-        <RegionState state="loading" />
-      ) : list.isError ? (
-        <Failure error={list.error} retry={() => list.refetch()} />
-      ) : unused.length === 0 ? (
-        <p className="teamsec__note">{t("team.section.none_unused")}</p>
-      ) : (
-        <ul className="teamsec__list">
-          {unused.map((i) => (
-            <li key={i.id} className="teamrow">
-              <span className="teamrow__main">
-                <span className="teamrow__who">
-                  <Icon name="link" />
-                  <span className="teamrow__name">
-                    {i.member
-                      ? t("team.section.for_device", { name: names.get(i.member) ?? i.member.slice(0, 8) })
-                      : roleName(t, i.role)}
-                  </span>
-                </span>
-                <span className="teamrow__meta">
-                  {t("team.section.until", { date: formatDate(i.expires_at, i18n.language, true) })}
-                </span>
-              </span>
-              <span className="cryrow__acts">
-                <IconButton
-                  icon="cross"
-                  label={t("team.section.cancel_invite")}
-                  onPress={() => setCancelling(i.id)}
+      <Group
+        title={t("team.section.invitations")}
+        action={
+          <Button size="sm" variant="outline" onPress={() => setOpen(true)}>
+            {t("team.section.invite")}
+          </Button>
+        }
+      >
+        {open && (
+          <Window
+            title={t("team.section.invite")}
+            busy={busy}
+            onOpenChange={(show) => !show && (discard ? setDiscard(false) : close())}
+          >
+            {discard ? (
+              <p>{t(made?.link ? "team.section.lost_link" : "team.section.lost_code")}</p>
+            ) : made ? (
+              <Group>
+                <Row
+                  long
+                  tone="warning"
+                  label={t(made.link ? "team.section.made" : "team.section.made_code")}
+                  info={t(made.link ? "team.section.once" : "team.section.made_code_note")}
+                  value={<code className="teammade__value">{made.link ?? made.code}</code>}
+                >
+                  <IconButton
+                    icon="copy"
+                    label={t("team.section.copy")}
+                    onPress={() => void copy(made.link ?? made.code)}
+                  />
+                </Row>
+                {made.role && <Row label={t("team.section.invite_role")} value={roleName(t, made.role)} />}
+                <Row
+                  label={t("team.section.valid")}
+                  value={formatDate(made.expires_at, i18n.language, true)}
                 />
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
+                {copied && <span role="status">{t("team.section.copied")}</span>}
+              </Group>
+            ) : (
+              <Group>
+                <Row label={t("team.section.invite_role")}>
+                  <Select
+                    label={t("team.section.invite_role")}
+                    value={role}
+                    disabled={busy}
+                    onChange={(v) => setRole(v as TeamRole)}
+                  >
+                    {roles.map((r) => (
+                      <option key={r} value={r}>
+                        {roleName(t, r)}
+                      </option>
+                    ))}
+                  </Select>
+                </Row>
+                {mine === "admin" && !!authors.data?.length && (
+                  <Row label={t("team.section.who")}>
+                    <Select label={t("team.section.who")} value={who} onChange={setWho} disabled={busy}>
+                      <option value="">{t("team.section.new_person")}</option>
+                      {authors.data.map((a) => (
+                        <option key={a.uid} value={a.uid}>
+                          {t("team.section.author", { name: a.name ?? a.uid.slice(0, 8), count: a.records })}
+                        </option>
+                      ))}
+                    </Select>
+                  </Row>
+                )}
+                <Row label={t("team.section.invite_days")}>
+                  <Select label={t("team.section.invite_days")} value={days} onChange={setDays} disabled={busy}>
+                    {DAYS.map((d) => (
+                      <option key={d} value={String(d)}>
+                        {t("team.section.days", { count: d })}
+                      </option>
+                    ))}
+                  </Select>
+                </Row>
+              </Group>
+            )}
+            {failure && <Fault role="alert">{failure}</Fault>}
+            <WindowFoot>
+              {discard && (
+                <Button size="sm" variant="outline" onPress={() => setDiscard(false)}>
+                  {t("menu.back")}
+                </Button>
+              )}
+              <Button size="sm" variant="ghost" onPress={close} isDisabled={busy}>
+                {t(discard ? "window.close" : made ? "team.section.finish" : "team.cancel")}
+              </Button>
+              {!made && (
+                <Button size="sm" isPending={busy} onPress={() => void invite()}>
+                  {t("team.section.create_link")}
+                </Button>
+              )}
+            </WindowFoot>
+          </Window>
+        )}
+        {list.isPending ? (
+          <RegionState state="loading" />
+        ) : list.isError ? (
+          <Failure error={list.error} retry={() => list.refetch()} />
+        ) : unused.length === 0 ? (
+          <None>{t("team.section.none_unused")}</None>
+        ) : (
+          <ul className="setlist">
+            {unused.map((i) => (
+              <Item
+                key={i.id}
+                name={
+                  i.member
+                    ? t("team.section.for_device", { name: names.get(i.member) ?? i.member.slice(0, 8) })
+                    : roleName(t, i.role)
+                }
+                state={t("team.section.until", { date: formatDate(i.expires_at, i18n.language, true) })}
+                menu={
+                  <IconButton
+                    icon="cross"
+                    label={t("team.section.cancel_invite")}
+                    onPress={() => setCancelling(i.id)}
+                  />
+                }
+              />
+            ))}
+          </ul>
+        )}
+      </Group>
       {cancelling && (
         <Confirm
           title={t("team.section.cancel_title")}
@@ -753,24 +869,10 @@ function Invitations({ api, place, role: mine }: { api: TeamApi; place: TeamPlac
   );
 }
 
-/** «Журнал» opens with its own button. */
+/** Five recent events; the rest open on request. */
 function Log({ api, place }: { api: TeamApi; place: TeamPlace }) {
-  const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
-  if (!open)
-    return (
-      <div className="teamsec__add">
-        <Button size="sm" variant="secondary" onPress={() => setOpen(true)}>
-          <Icon name="clock" />
-          {t("team.section.log")}
-        </Button>
-      </div>
-    );
-  return <LogList api={api} place={place} />;
-}
-
-function LogList({ api, place }: { api: TeamApi; place: TeamPlace }) {
   const { t, i18n } = useTranslation();
+  const [open, setOpen] = useState(false);
   const log = useQuery({ queryKey: key(place, "log"), queryFn: api.log });
   const members = useQuery({ queryKey: key(place, "members"), queryFn: api.members });
   const names = new Map((members.data?.members ?? []).map((m) => [m.uid, m.name ?? m.agent]));
@@ -786,7 +888,7 @@ function LogList({ api, place }: { api: TeamApi; place: TeamPlace }) {
         <p className="teamsec__note">{t("team.section.log_empty")}</p>
       ) : (
         <ol className="teamlog">
-          {log.data.entries.map((e) => (
+          {log.data.entries.slice(0, open ? undefined : 5).map((e) => (
             <li key={e.id} className="teamlog__row">
               <time dateTime={e.at} className="teamlog__at">
                 {formatDate(e.at, i18n.language, true)}
@@ -800,6 +902,11 @@ function LogList({ api, place }: { api: TeamApi; place: TeamPlace }) {
             </li>
           ))}
         </ol>
+      )}
+      {!open && (log.data?.entries.length ?? 0) > 5 && (
+        <Button size="sm" variant="ghost" onPress={() => setOpen(true)}>
+          {t("team.section.all_log")}
+        </Button>
       )}
     </section>
   );

@@ -193,7 +193,10 @@ test("limits speak of the action: an invitation and a token for an agent", async
   await admin();
   const invitations = await screen.findByRole("region", { name: W.invitations });
   await user.click(within(invitations).getByRole("button", { name: new RegExp(W.invite) }));
-  expect(await within(invitations).findByRole("alert")).toHaveTextContent(W.invite_too_many);
+  const dialog = await screen.findByRole("dialog", { name: W.invite });
+  await user.click(within(dialog).getByRole("button", { name: W.create_link }));
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent(W.invite_too_many);
+  await user.click(within(dialog).getByRole("button", { name: dialogs.team.cancel }));
   await user.click(screen.getByRole("button", { name: new RegExp(W.ai_token) }));
   await user.click(await screen.findByRole("option", { name: "Claude" }));
   expect(await screen.findByText(W.ai_too_many)).toBeInTheDocument();
@@ -206,7 +209,9 @@ test("a used invitation says so", async () => {
   await admin();
   const invitations = await screen.findByRole("region", { name: W.invitations });
   await user.click(within(invitations).getByRole("button", { name: new RegExp(W.invite) }));
-  expect(await within(invitations).findByRole("alert")).toHaveTextContent(dialogs.team.error.used);
+  const dialog = await screen.findByRole("dialog", { name: W.invite });
+  await user.click(within(dialog).getByRole("button", { name: W.create_link }));
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent(dialogs.team.error.used);
 });
 
 test("one choice — one token for an agent: a second choice while the first runs is dropped", async () => {

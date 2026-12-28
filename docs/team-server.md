@@ -276,13 +276,13 @@ another member can close that member's earlier computers at once («Закрыт
 
 ### Who invites
 
-«Приглашают» ("Who invites") is «администраторы» by default: only administrators invite new people, as before. With
-«все» (`PUT /api/v1/team/settings {"pass_on": true}`, an administrator) any active member invites new people with a
+«Приглашать могут все» ("Everyone can invite") is off by default. Only administrators invite new people. With
+the switch on (`PUT /api/v1/team/settings {"pass_on": true}`, an administrator) any active member invites new people with a
 role not above their own. Author invitations, «Вернуть» and devices of other members stay with administrators.
 
 - A member who is not an administrator holds at most 20 unused invitations, and at most 5 people a day join by their
   invitations: the sixth gets `429 too_many` with `Retry-After`, and the code stays valid for later.
-- An invitation works only while its maker may still give it: switching «Приглашают» back to «администраторы»
+- An invitation works only while its maker may still give it: switching «Приглашать могут все» off
   expires the unused invitations of members, and an invitation for a role above the maker's present role stops.
 - Such a member sees only «Приглашения» with their own links and «Мои приглашённые» ("People I invited"); `GET
   /api/v1/team/members` gives them themselves and the people they invited. Administrators see «приглашение: Борис»

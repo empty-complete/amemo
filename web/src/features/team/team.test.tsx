@@ -789,9 +789,12 @@ test("an administrator: members with role, devices, an invitation shown once, th
   expect(within(members).getByRole("button", { name: ru.team.section.last_admin })).toBeDisabled();
   const invitations = screen.getByRole("region", { name: "Приглашения" });
   await user.click(within(invitations).getByRole("button", { name: "Пригласить" }));
-  expect(await within(invitations).findByText(/https:\/\/team\.example\.org\/join#/)).toBeInTheDocument();
-  expect(within(invitations).getByText(ru.team.section.once)).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Журнал" }));
+  const invite = await screen.findByRole("dialog", { name: "Пригласить" });
+  await user.click(within(invite).getByRole("button", { name: ru.team.section.create_link }));
+  expect(await within(invite).findByText(/https:\/\/team\.example\.org\/join#/)).toBeInTheDocument();
+  await user.click(within(invite).getByRole("button", { name: ru.team.section.finish }));
+  expect(within(invite).getByText(ru.team.section.lost_link)).toBeInTheDocument();
+  await user.click(within(invite).getAllByRole("button", { name: "Закрыть" }).at(-1) as HTMLElement);
   const log = await screen.findByRole("region", { name: "Журнал" });
   expect(await within(log).findByText(/создано приглашение/)).toBeInTheDocument();
 });

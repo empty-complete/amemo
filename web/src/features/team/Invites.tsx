@@ -22,8 +22,9 @@ import { formatDate } from "../../ui/format";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { PillMenu } from "../../ui/PillMenu";
-import { Select } from "../../ui/Select";
 import { useCopy } from "../../ui/useCopy";
+import { PassFace } from "../people/lazy";
+import { Row, Switch } from "../settings/Row";
 import { Confirm } from "./Confirm";
 import { CHAIN_NAMES, chainOf } from "./chain";
 import { roleName, teamError } from "./words";
@@ -122,35 +123,25 @@ export function WhoInvites({
   const { t } = useTranslation();
   const qc = useQueryClient();
   const [failure, setFailure] = useState("");
-  const change = async (v: string) => {
+  const [busy, setBusy] = useState(false);
+  const label = t("team.section.who_invites");
+  const change = async (on: boolean) => {
     setFailure("");
+    setBusy(true);
     try {
-      await api.setPassOn(v === "everyone");
-      void qc.invalidateQueries({ queryKey: settingsKey(place) });
+      await api.setPassOn(on);
+      await qc.invalidateQueries({ queryKey: settingsKey(place) });
+      await qc.invalidateQueries({ queryKey: ["team"] });
     } catch (e) {
       setFailure(teamError(e, t) || errorText(e, t("region.offline")));
+    } finally {
+      setBusy(false);
     }
   };
   return (
-    <div className="teamsec__invite">
-      <span className="teamsec__note" aria-hidden="true">
-        {t("team.section.who_invites")}
-      </span>
-      <Select
-        look="pill"
-        label={t("team.section.who_invites")}
-        value={passOn ? "everyone" : "admins"}
-        onChange={(v) => void change(v)}
-      >
-        <option value="admins">{t("team.section.admins")}</option>
-        <option value="everyone">{t("team.section.everyone")}</option>
-      </Select>
-      {failure && (
-        <p className="crymerge__error" role="alert">
-          {failure}
-        </p>
-      )}
-    </div>
+    <Row label={label} info={t("team.section.invite_tip")} fault={failure}>
+      <Switch label={label} checked={passOn} disabled={busy} onChange={(on) => void change(on)} />
+    </Row>
   );
 }
 
@@ -238,7 +229,7 @@ export function MyInvited({ members, me }: { members: TeamMember[]; me: string |
           <li key={m.uid} className="teamrow">
             <span className="teamrow__main">
               <span className="teamrow__who">
-                <Icon name="user" />
+                <PassFace id={m.id} />
                 <span className="teamrow__name">{m.name ?? m.agent}</span>
               </span>
               <span className="teamrow__meta">
