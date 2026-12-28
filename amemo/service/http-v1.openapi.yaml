@@ -7675,7 +7675,7 @@ paths:
         - { name: crystal, in: query, required: false, schema: { type: array, items: { type: string, format: uuid } }, style: form, explode: true, description: "The own amemo only: the crystals the tab shows. A crystal kept in brief, a disconnected one or a server without live gets hello with live false, and nothing is sent" }
         - { name: talk, in: query, required: false, schema: { type: boolean, default: false }, description: "The own amemo only, its owner: also tell this tab when a chat with Catalyst changes (a question, an answer, questions under it, a job, a name, a deletion), by the id of the chat and without its text. crystal may be left out then. A tab without the stream learns the same from asking of GET /chat/agents" }
       responses:
-        "200": { description: "The stream of events", content: { text/event-stream: { schema: { type: string } } } }
+        "200": { description: "The stream of events. In room.open, room.revision and room.change on resume, variants counts doubled passages and optional variant_line is the first such line in the shared body (one-based).", content: { text/event-stream: { schema: { type: string } } } }
         default: { $ref: "#/components/responses/Problem" }
     post:
       tags: [sync]

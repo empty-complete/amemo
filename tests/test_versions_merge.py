@@ -51,6 +51,7 @@ def test_both_add_a_line_at_one_point_both_are_kept_cloud_first():
     out = merge.merge3(base, body("x\ny\nмоё"), body("x\ny\nоблачное"))
     assert out.done and out.body["body"]["ru"] == "x\ny\nоблачное\nмоё"
     assert out.both_added == ["body.ru@2"]
+    assert out.first_both == {"body.ru": len("x\ny\n")}
 
 
 def pieces(result, name="body.ru") -> list:

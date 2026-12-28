@@ -29848,7 +29848,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The stream of events */
+            /** @description The stream of events. In room.open, room.revision and room.change on resume, variants counts doubled passages and optional variant_line is the first such line in the shared body (one-based). */
             200: {
                 headers: {
                     [name: string]: unknown;

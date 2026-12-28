@@ -290,6 +290,7 @@ class Room:
         self.left: dict[str, dict] = {}           # field → {"revision": n, "by": uid | None, "name", "value"}
         self.changed: dict[str, tuple[int, str | None]] = {}   # field → the step of its last change, whose conn
         self.variants = 0                         # text places of the last merge where both variants stand
+        self.first_variant: int | None = None
         self.snapshots: dict[int, Snapshot] = {}
         self.empty_since: float | None = now
         self.numbers = 0
@@ -482,7 +483,7 @@ class Room:
         if new != before:
             now = self.payload()
             was, came = ({**now, "body": {**(now.get("body") or {}), self.slot: text}} for text in (before, new))
-            update, _ = self.merge_in(came, was, UNKNOWN if mark is None else mark)
+            update, _ = self.merge_in(came, was, UNKNOWN if mark is None else mark, keep_variants=True)
             self.variants += both
         doc.apply_update(part)
         return update
@@ -588,6 +589,12 @@ class Room:
 
     def _follow(self, old: str, new: str, mark: int) -> None:
         """Letters of `mark` from old to new: in the room and in every frozen version since."""
+        if self.first_variant is not None:
+            for start, end, text in reversed(_segments(old, new)):
+                if end <= self.first_variant:
+                    self.first_variant += len(text) - (end - start)
+                elif start < self.first_variant:
+                    self.first_variant = start
         self.marks = follow(self.marks, old, new, mark)
         for snap in self.snapshots.values():
             snap.marks = follow(snap.marks, old, new, mark)
@@ -631,11 +638,13 @@ class Room:
         self.snapshots.clear()
         self.left.clear()
         self.variants = 0
+        self.first_variant = None
 
     # --- a revision written outside the room ---
 
     def merge_in(self, body: dict, ancestor: dict | None, mark: int, *, revision: int | None = None,
-                 by: str | None = None, name: str | None = None) -> tuple[bytes, list[str]]:
+                 by: str | None = None, name: str | None = None,
+                 keep_variants: bool = False) -> tuple[bytes, list[str]]:
         """merge3(ancestor, room, incoming): text lines of both stay, the incoming first; a single field in dispute
         keeps the room's value and is listed (left) with the value the incoming one has there. The update that brings
         the room's text to the result. revision — the number of the incoming one; by, name — who wrote it."""
@@ -643,7 +652,6 @@ class Room:
         result = _merged(ancestor, self.payload(), body)
         left = sorted({p.path.split(".")[0].split("~")[0] for p in result.places})
         theirs = _theirs(ancestor, self.payload(), body, result, self.slot) if left else {}
-        self.variants = _variants(result)
         merged = result.body
         body_ = merged.get("body") if isinstance(merged.get("body"), dict) else {}
         new = body_.get(self.slot) if isinstance(body_.get(self.slot), str) else ""
@@ -654,7 +662,13 @@ class Room:
         before, old = self.fields, str(self.text)
         update = _written(self.doc, new)
         self.doc.apply_update(update)
+        if not keep_variants:
+            self.first_variant = None
         self._follow(old, new, mark)
+        self.variants = _variants(result)
+        first = result.first_both.get(f"body.{self.slot}")
+        if first is not None:
+            self.first_variant = first if self.first_variant is None else min(first, self.first_variant)
         self.fields = _without_slot(merged, self.slot)
         for key in {*before, *self.fields}:              # a field the incoming text changed is of its person
             if before.get(key) != self.fields.get(key):
@@ -675,6 +689,12 @@ class Room:
 
     # --- what a stream receives ---
 
+    def variant_info(self) -> dict:
+        info = {"variants": self.variants}
+        if self.first_variant is not None:
+            info["variant_line"] = str(self.text).count("\n", 0, self.first_variant) + 1
+        return info
+
     def state(self, conn: str | None = None) -> dict:
         me = None
         if conn is not None:
@@ -683,7 +703,7 @@ class Room:
             except Refused:
                 me = None
         return {"room": self.id, "origin": self.origin, "record": self.record, "version": self.version,
-                "slot": self.slot, "variants": self.variants,
+                "slot": self.slot, **self.variant_info(),
                 "base": self.base.get("n"), "base_id": id_of(self.base), "update": b64(self.doc.get_update()),
                 "fields": self.fields,
                 "people": [{"uid": p.uid, "name": p.name, "n": p.n, "color": p.color} for p in self.people.values()
@@ -717,7 +737,7 @@ def _theirs(ancestor: dict | None, own: dict, incoming: dict, result, slot: str)
 
 
 def _variants(result) -> int:
-    """«Два варианта: N»: the text points where both sides wrote and both stand."""
+    """The text points where both sides wrote and both stand."""
     return len(result.both_added) + sum(1 for path in result.chosen if path.split(".")[0] == "body")
 
 

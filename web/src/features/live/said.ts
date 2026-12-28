@@ -96,20 +96,21 @@ export function useSharedSaid(together: Together, alone: Ended | null): Said | n
   if (shared && together.showing) {
     if (refused) return { words: t("live.not_in"), why: whyOf(t, refused) };
     if (shared.state === "offline") return offlineSaid(t);
-    const { saved, news, variants } = shared;
+    const { saved, variants } = shared;
     if (saved && Date.now() - saved.at < SAVED_FOR) {
       const time = { hour: "2-digit", minute: "2-digit" } as const;
       const at = new Date(saved.at).toLocaleTimeString(i18n.language, time);
       return { words: t("live.saved", { name: saved.by || t("live.someone"), time: at }) };
     }
-    if (news === "rebuilt") return { words: t("live.rebuilt") };
-    if (news) return { words: t("live.new_edit", { name: news.name?.trim() || t("live.someone") }) };
-    if (variants > 0) return { words: t("live.variants", { count: variants }) };
+    if (variants > 0) {
+      const word = t("live.variants", { count: variants });
+      return { words: "", presses: [{ word, run: () => together.typed.current?.(shared.variantAt()) }] };
+    }
     const people = shared.people.filter((p) => p.n !== shared.you);
     const names = [...new Set(people.map((p) => p.name?.trim() || t("live.someone")))];
     return names.length ? { words: t("live.with", { names: names.join(", ") }) } : null;
   }
-  if (agreed) return { words: t("live.agreed", { name: agreed }) };
+  if (agreed) return { words: t("live.with", { names: agreed }) };
   if (waiting) return { words: asked ? t("live.waiting", { name: asked }) : t("live.waiting_any") };
   if (apart) return { words: t("live.apart", { name: apart }) };
   const why = together.failed ?? alone;

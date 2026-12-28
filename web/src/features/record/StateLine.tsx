@@ -26,9 +26,11 @@ export function StateLine({ said, again }: { said: Said; again?: boolean }) {
       {why ? (
         <Why words={words} text={why} warn={warn} />
       ) : (
-        <span className="sessline__words" data-tip="">
-          {words}
-        </span>
+        words && (
+          <span className="sessline__words" data-tip="">
+            {words}
+          </span>
+        )
       )}
       {presses?.map(({ word, run }) => (
         <button key={word} type="button" className="smallbtn" onClick={run}>

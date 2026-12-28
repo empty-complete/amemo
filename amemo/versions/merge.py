@@ -128,6 +128,7 @@ class Merge:
     digest: str = ""
     taken: list[Taken] = field(default_factory=list)
     texts: dict[str, list[dict]] = field(default_factory=dict)
+    first_both: dict[str, int] = field(default_factory=dict)  # first doubled passage, by character in the result
 
     @property
     def done(self) -> bool:
@@ -518,6 +519,8 @@ def _merge_lines(run: _Run, path: str, base: str, own: str, cloud: str) -> str:
                 runs.append([origin[1], origin[1] + 1, j + 1])
         return [(0 if side == "cloud" else 1, lo, ("d", lo, hi), "") for lo, hi, _j in runs]
 
+    doubled: list[int] = []
+
     def conflict(acc: list[str], where: str, base_text: str, mine: list[str], theirs: list[str]) -> None:
         if _words(mine) == _words([base_text]):              # own left it as the base was: the cloud's
             put(acc, *alone("cloud", where, base_text, mine, theirs))
@@ -535,6 +538,7 @@ def _merge_lines(run: _Run, path: str, base: str, own: str, cloud: str) -> str:
         if isinstance(pick, dict):
             put(acc, [pick["write"]] if pick["write"] else [], place)
         elif pick == "both":
+            doubled.append(len(acc))
             put(acc, _apart(acc, theirs, mine), place)
         else:
             put(acc, mine if pick == "own" else theirs, place)
@@ -632,6 +636,7 @@ def _merge_lines(run: _Run, path: str, base: str, own: str, cloud: str) -> str:
                     ordered(acc, where, out_of)
                     conflict(acc, where, base_text, [x[3] for x in m], [x[3] for x in t])
                 else:                                          # two additions, no base unit changed by both
+                    doubled.append(len(acc))
                     ordered(acc, where, m + t + out_of)
                     added = True
             else:
@@ -669,6 +674,8 @@ def _merge_lines(run: _Run, path: str, base: str, own: str, cloud: str) -> str:
             s += 1
         i += 1
     drop = _twice(out, stretch, B, O, C)
+    if doubled:
+        run.out.first_both[path] = sum(len(out[i]) + 1 for i in range(doubled[0]) if i not in drop)
     run.out.texts[path] = _laid(out, owner, begins, drop)
     return "\n".join(u for i, u in enumerate(out) if i not in drop)
 
@@ -689,6 +696,8 @@ def _whole_text(run: _Run, path: str, base: Any, own: Any, cloud: Any) -> Any:
     run.out.chosen[place] = pick
     if isinstance(pick, dict):
         return pick["write"]
+    if pick == "both":
+        run.out.first_both[path] = 0
     return {"own": own, "cloud": cloud, "both": f"{cloud}\n\n{own}"}[pick]
 
 

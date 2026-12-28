@@ -701,7 +701,7 @@ export default ({ base, t, open, shot, box, find, json, phone, versionRows, vers
       now.people = [anna];
       await press(line, t("live.together"));
       now.events.push(["answer", { yes: true, room: "room-1", key: "key-1", from: { name } }]);
-      await says("agreed", t("live.agreed", { name }));
+      await says("agreed", t("live.with", { names: name }));
       now.refuses = { status: 409, code: "room_full" };
       await line.getByText(t("live.alone"), { exact: true }).waitFor();
       await line.locator(".infotip__btn").click();
@@ -726,9 +726,9 @@ export default ({ base, t, open, shot, box, find, json, phone, versionRows, vers
       room.events.push(["room.revision", { ...next, by: { uid: "u-me", name: "Я" }, variants: 2 }]);
       await says("variants", t("live.variants", { count: 2 }));
       room.events.push(["room.revision", { ...next, by: { uid: "u-vera", name: "Вера" } }]);
-      await says("edit", t("live.new_edit", { name: "Вера" }));
+      await says("edit", t("live.with", { names: "Борис Петров" }));
       room.events.push(["room.open", { ...room.opening, origin: "origin-2", moved: true }]);
-      await says("rebuilt", t("live.rebuilt"));
+      await says("rebuilt", t("live.with", { names: "Борис Петров" }));
       const by = "Борис Петров";
       room.events.push(["room.saved", { revision: 3, version: 1, base_id: "revision-3", by }]);
       await says("saved", /^Записано: Борис Петров, /);

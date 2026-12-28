@@ -73,8 +73,8 @@ export interface Together {
   showing: boolean;
   /** While the shared text is on the screen: the body the ordinary draft keeps. */
   body: string | null;
-  /** The editor puts here how its text is read; null from it: no text on the screen now («Исходник»). */
-  typed: RefObject<(() => Typed | null) | null>;
+  /** Read the text and cursor. With a position, go there first. No editor in «Исходник». */
+  typed: RefObject<((at?: number) => Typed | null) | null>;
   /** The ordinary editor is on the screen (again): a shared text that waits for it may take its place. */
   settle: () => void;
   /** Changes with every event of the room: the editor and the line read it. */
@@ -84,7 +84,7 @@ export interface Together {
   waiting: boolean;
   /** Who was asked, for «Ждём ответа: Анна». */
   asked: string | null;
-  /** «Анна: да»: the yes came, the shared text is opening or waits for the merge. */
+  /** The yes came, the shared text is opening or waits for the merge. */
   agreed: string | null;
   /** Why «Вместе» did not open (failure). */
   failed: string | null;
@@ -168,7 +168,7 @@ export function useTogether(i: TogetherInput): Together {
   // the shared text of this editor, and the one that is on the screen: true at once, before React renders
   const current = useRef<SharedText | null>(null);
   const shown = useRef<SharedText | null>(null);
-  const typed = useRef<(() => Typed | null) | null>(null);
+  const typed = useRef<((at?: number) => Typed | null) | null>(null);
   const liveNow = useLive(i.crystal);
   const you = liveNow?.you?.name ?? null;
   const youRef = useRef(you);

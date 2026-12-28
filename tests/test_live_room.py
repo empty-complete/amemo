@@ -574,6 +574,20 @@ def test_a_line_both_changed_keeps_the_words_of_both_by_resume_and_by_a_revision
     assert str(room.text) == "строка Веры\n\nстрока Анны\n" and room.left == {}
 
 
+def test_first_doubled_line_follows_earlier_edits_and_is_sent_to_later_editors():
+    def note(text):
+        return {**BASE["payload"], "body": {"ru": text}}
+
+    room = _room("one\n\nsecond\nown\n")
+    room.merge_in(note("one\n\nsecond\nother\n"), note("one\n\nsecond\nold\n"), 1)
+    assert room.variant_info() == {"variants": 1, "variant_line": 4}
+    anna = _in(room, "anna", "a", 2)
+    room.change("a", anna.edit(0, 0, "heading\n"))
+    assert room.state("a")["variant_line"] == 5
+    room.saved(room.base)
+    assert "variant_line" not in room.state("a")
+
+
 def test_a_version_frozen_before_a_revision_from_outside_cannot_be_saved():
     """read-6 live-moved-5: freeze, a revision written from outside, then the save: 409 room_moved."""
     hub, clock = _hub()

@@ -739,7 +739,10 @@ export function RecordEditor(p: RecordEditorProps) {
   const settle = together?.settle;
   useEffect(() => {
     if (!typed) return;
-    typed.current = () => editor.current?.state() ?? null;
+    typed.current = (at) => {
+      if (at !== undefined) editor.current?.focus(at);
+      return editor.current?.state() ?? null;
+    };
     return () => {
       typed.current = null;
     };
