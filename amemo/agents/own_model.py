@@ -174,7 +174,8 @@ def _ask(model, prompt, end, cancel=None):
         reason = "own_no_model"
     else:
         reason = None if text else "own_silent"
-    if status or (status == 0 and reason == "cancelled"):
+    # Sent without headers in return: a stop and the end of the wait may both have cost tokens.
+    if status or (status == 0 and (reason == "cancelled" or time.monotonic() >= end)):
         result = executors.Result("failed" if reason else "done", reason, usage=_usage(data))
         spending.note("own", model.name, started, result, key=model.key)
     if reason:

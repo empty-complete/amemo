@@ -366,6 +366,46 @@ test("a refused stored login needs a new sign-in, including after a refused retr
   }
 });
 
+test("a refused background pass asks for the agent of the pass, not for the own model of the panel", async () => {
+  const user = userEvent.setup();
+  const asked = vi.fn();
+  const idle = structuredClone(synthetic.idle);
+  Object.assign(idle.executors.linker, { client: "codex", model: "gpt-5.5-codex" });
+  server.use(
+    http.get("/api/v1/chat/agents", () =>
+      HttpResponse.json({
+        activity: { state: "background_error", reason: "auth_required" },
+        enabled: true,
+        paused: false,
+        independent_review: false,
+        agents: [
+          {
+            slot: "linker",
+            connected: true,
+            client: "own",
+            model: "qwen3:8b",
+            source: "keeper",
+            available: true,
+            reason: null,
+          },
+        ],
+      }),
+    ),
+    maintenance(idle),
+    http.post("/api/v1/chat/providers/:provider/login", ({ params }) => {
+      asked(params.provider);
+      return HttpResponse.json({ opened: true, command: "codex login" });
+    }),
+  );
+  const { bar: footer } = await bar();
+  await user.click(await within(footer).findByText("Sign-in needed"));
+  const win = within(await screen.findByRole("dialog"));
+  expect(await win.findByText("OpenAI asks you to sign in")).toBeVisible();
+  expect(win.getByRole("button", { name: /Model/ })).toHaveTextContent("qwen3:8b");
+  await user.click(win.getByRole("button", { name: "Sign in" }));
+  await waitFor(() => expect(asked).toHaveBeenCalledExactlyOnceWith("openai"));
+});
+
 test("signing in outside the bar also clears a refusal after a signed-out reading", async () => {
   const user = userEvent.setup();
   server.use(keeper("error", "auth_required"));

@@ -42,6 +42,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         self.server.calls.append((self.path, self.headers.get("Authorization"), json.loads(body) if body else None))
         raw = data if isinstance(data, bytes) else json.dumps(data).encode()
+        if self.server.mute:
+            self.server.finish.wait(5)
+            return
         self.send_response(status)
         if self.server.redirect:
             self.send_header("Location", self.server.redirect)
@@ -71,7 +74,7 @@ def site():
         server.calls = []
         server.redirect = None
         server.missing = 0
-        server.slow = False
+        server.slow = server.mute = False
         server.reading, server.finish = threading.Event(), threading.Event()
         threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True).start()
         return server
@@ -146,6 +149,18 @@ def test_refused_or_unreachable_checks_leave_weekly_totals_complete(site, pg):
         assert checks.test(pg, {**body, "address": url})["result"] == "silent"
     report = spending_report.report(pg)
     assert report["runs"] == 0 and report["partial"] is False and report["money"] is None
+
+
+def test_a_request_without_any_answer_in_time_counts_as_an_unmeasured_run(site, pg, monkeypatch):
+    db.prepare(pg)
+    s = site()
+    s.mute = True
+    monkeypatch.setattr(own_model, "HERE", 0.5)
+    with spending.journal(pg, asked=True, purpose="answer"), pytest.raises(chat.ChatError) as err:
+        own_model.answer(own_model.Model(s.url, KEY, NAME), "hello")
+    assert err.value.code == "own_silent" and len(s.calls) == 1
+    report = spending_report.report(pg)
+    assert report["runs"] == 1 and report["partial"] is True
 
 
 def test_answers_mask_echoed_keys_but_keep_short_placeholders(site, caplog):
