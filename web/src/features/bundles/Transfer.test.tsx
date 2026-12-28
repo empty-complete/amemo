@@ -6,7 +6,7 @@ import { q } from "../../api/queries";
 import { db, MAIN_CRYSTAL } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
-import { choose } from "../../test/select";
+import { choose, selectTrigger } from "../../test/select";
 import ExportPage from "./ExportPage";
 import ImportPage from "./ImportPage";
 
@@ -38,6 +38,7 @@ test("export counts records, includes private ones by choice and names omissions
   );
   await renderWithApp(<ExportPage />);
   expect(await screen.findByRole("button", { name: "Выгрузить 3" })).toBeEnabled();
+  expect(selectTrigger("Для чего").querySelector(".brand")).toHaveTextContent("amemo");
   expect(body).toBeUndefined();
   await user.click(screen.getByRole("button", { name: "Взять и их" }));
   await user.click(await screen.findByRole("button", { name: "Выгрузить 5" }));
@@ -63,6 +64,7 @@ test("Reading saves HTML alone or a single archive with the report and documents
   );
   await renderWithApp(<ExportPage />);
   await choose(user, "Для чего", "Чтение");
+  expect(selectTrigger("Для чего").querySelector(".brand")).toBeNull();
   await user.click(await screen.findByRole("button", { name: "Выгрузить 2" }));
   await screen.findByText("Сохранено: amemo-b2.html");
   await user.click(screen.getByRole("switch", { name: "Вместе с документами" }));
