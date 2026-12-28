@@ -111,6 +111,22 @@ test("источник-таблица: лист с цитируемым диап
   expect(table.closest(".sheet")?.querySelector("p")).toBeNull();
 });
 
+test("старый диапазон не отмечается, когда предложенных слов на листе нет", async () => {
+  await renderWithApp(
+    <SheetPreview
+      id={SHEET}
+      version={2}
+      sheets={["В-2"]}
+      cited={[{ sheet: "В-2", range: "B4:C4" }]}
+      anchor="Другой замер"
+      whenMarked="Взять"
+    />,
+  );
+  const table = await screen.findByRole("table", { name: "Лист В-2" });
+  expect(table.querySelector("td[data-cited]")).toBeNull();
+  expect(screen.queryByText("Взять")).toBeNull();
+});
+
 test("один лист без вкладки", async () => {
   await renderWithApp(<SheetPreview id={SHEET} version={2} sheets={["В-2"]} cited={[]} />);
   expect(await screen.findByRole("table", { name: "Лист В-2" })).toBeInTheDocument();

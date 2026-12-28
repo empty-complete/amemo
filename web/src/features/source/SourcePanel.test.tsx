@@ -93,7 +93,7 @@ test.each(["B4:C4", ""])("a replacement is offered only on the marked sheet (%s)
     object_name: "Замеры.xlsx",
     verdict: "fuzzy",
     page: 2,
-    anchor: "99 88",
+    anchor: "97 87",
     selectors: [
       { type: "sheet", value: "В-2" },
       ...(range ? [{ type: "range", value: range }] : []),
@@ -102,7 +102,7 @@ test.each(["B4:C4", ""])("a replacement is offered only on the marked sheet (%s)
   const take = vi.fn();
   await renderWithApp(<SourcePage source={s} onTake={take} />);
   const button = await screen.findByRole("button", { name: "Взять эту цитату" });
-  expect(document.querySelectorAll("td[data-cited]")).toHaveLength(2);
+  expect([...document.querySelectorAll("td[data-cited]")].map((c) => c.textContent)).toEqual(["97", "87"]);
   await userEvent.click(button);
   expect(take).toHaveBeenCalledWith(s);
   await userEvent.click(screen.getByRole("tab", { name: "Т-1" }));
