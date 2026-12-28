@@ -263,6 +263,20 @@ test("«⋯» без строк, которые ничего не сделают
   expect(screen.queryByText("Убрана сегодня")).toBeNull();
 });
 
+test("a reader cannot send a version even if an old permission still says yes", async () => {
+  const versions = {
+    other: { mine: false, state: "mine_newer", crystal: { id: TEAM, name: TEAM_NAME } },
+    can: { send: true },
+    send_off: "reader",
+    held: [TEAM],
+  };
+  serve(views[N1], { versions });
+  await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
+  await userEvent.click(await screen.findByRole("button", { name: "Ещё" }));
+  await screen.findByRole("menuitem", { name: "Сведения" });
+  expect(screen.queryByRole("menuitem", { name: "Отправить копию в" })).toBeNull();
+});
+
 test("отметку «Не дубликаты» снимают в «Похожих» и у записи без связей", async () => {
   const user = userEvent.setup();
   const other = { ref: A3, label: "Предел температуры для Т-1" };

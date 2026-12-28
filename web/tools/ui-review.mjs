@@ -4375,7 +4375,7 @@ const scenes = {
     await page.locator(".join").getByRole("radiogroup").first().waitFor();
     await shot(page, "63-versions-unproven-merge");
   },
-  // 64. sending my version: what goes, new tags, files, a mention of a personal record; then a reader's refusal
+  // 64. sending my version: what goes, new tags, files, a mention of a personal record; then the menu of a reader
   async "64-versions-send"(page) {
     const ref = await find("Проверить крепление мачты");
     const st = { record: anotherText("mine_newer"), graph: "fork" };
@@ -4390,13 +4390,15 @@ const scenes = {
     await dialog.locator(".diff").waitFor();
     await shot(page, "64-versions-send");
     await page.keyboard.press("Escape");
-    st.blocked = "reader";
-    await send();
-    await dialog.getByText(t("versions.send.blocked.reader")).waitFor();
+    st.record = () => ({ ...anotherText("mine_newer")(), send_off: "reader" });
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`, 600);
+    await recordRow(page, t("page.details"));
     await shot(page, "64-versions-send-reader");
     // places both changed: «Сначала объедините.» with «Объединить»
     await page.keyboard.press("Escape");
+    st.record = anotherText("mine_newer");
     st.blocked = "places_open";
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`, 600);
     await send();
     await dialog.getByText(t("versions.send.blocked.places_open")).waitFor();
     await shot(page, "64-versions-send-places");
