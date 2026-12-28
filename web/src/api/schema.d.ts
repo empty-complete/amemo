@@ -14112,7 +14112,7 @@ export interface components {
              */
             keeper_writes: boolean;
             /**
-             * @description «Каталист объединяет дубликаты»; on by default
+             * @description «Объединять явные повторы»; on by default
              * @default true
              */
             auto_merge: boolean;
@@ -14121,7 +14121,7 @@ export interface components {
              * @default false
              */
             tidies: boolean;
-            /** @description «Проверять другой моделью»; off by default */
+            /** @description «Вторая модель проверяет»; off by default */
             independent_review: boolean;
             paused: boolean;
             /** @enum {string} */
@@ -14173,7 +14173,7 @@ export interface components {
             };
             runs: components["schemas"]["MaintenanceRun"][];
             /**
-             * @description «Каталист проверяет записи»: the pass compares records of programs with their sources and asks the person only about a refuted one; on by default
+             * @description «Сравнивать с документами»: the pass compares records of programs with their sources and asks the person only about a refuted one; on by default
              * @default true
              */
             catalyst_verifies: boolean;
@@ -25755,15 +25755,15 @@ export interface operations {
                     reviewer?: string | null;
                     /** @description Owner permission for independently reviewed wording edits. Off initially. */
                     allow_clarity?: boolean;
-                    /** @description «Проверять другой моделью». Off: the keeper reviews its own proposals in a separate run. On: publication needs two different observed models. Owner only. */
+                    /** @description «Вторая модель проверяет». Off: the keeper reviews its own proposals in a separate run. On: publication needs two different observed models. Owner only. */
                     independent_review?: boolean;
                     /** @description «Каталист может записывать своё»: the keeper saves short notes of its own (conclusions, agreements, observations) as atoms authored by the keeper. On initially. Owner only. */
                     keeper_writes?: boolean;
-                    /** @description «Каталист проверяет записи». On initially. Owner only. */
+                    /** @description «Сравнивать с документами». On initially. Owner only. */
                     catalyst_verifies?: boolean;
                     /** @description Review items per pass. Owner only. */
                     verify_budget?: number;
-                    /** @description «Каталист объединяет дубликаты»: the maintenance pass merges two checked records of models itself when the pair is clear, and Catalyst reads the other pairs a strong fact supports and merges those he is sure of (undo on the record page). On initially; off: the pairs are only marked. Owner only; never on a team server. */
+                    /** @description «Объединять явные повторы»: the maintenance pass merges two checked records of models itself when the pair is clear, and Catalyst reads the other pairs a strong fact supports and merges those he is sure of (undo on the record page). On initially; off: the pairs are only marked. Owner only; never on a team server. */
                     auto_merge?: boolean;
                     /** @description «Прибирать записи»: a text that is one wall gets the same words in parts. A text of a program is written at once, a text of a person or a checked record only as a proposal. Off initially. Owner only. */
                     tidies?: boolean;

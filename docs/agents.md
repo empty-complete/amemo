@@ -21,7 +21,7 @@ hooks, the panel in the chat and Catalyst's background work; an agent does not n
 | `amemo_card(ref)` | Properties of a record by its kind's profile, `amem.card/2` |
 | `amemo_references(refs? \| keys? \| text?, style?, order?, language?, latin?, format?)` | A reference list, as the **List** window makes it, for the cards the records cite, for cite labels or for the labels `[@a]` and `\cite{a}` in a text. `style`: `elsevier-with-titles` (default), `elsevier-harvard`, `apa`, `ieee`, `nlm-citation-sequence`, `chicago-author-date`, `gost-2018`, `gost-2003`, `gost-2008`; another one answers `style_unknown`. `format: bibtex`, `ris` or `csl` gives the cards as a file, without paths; `missing` and `left` name what is not in it |
 | `amemo_document(ref?, pages?, cursor?)` | A document card: fields with their origin, open proposals, facts of the file. Page text only for a file under the documents folder or one ticked **For agents**: at most 5 pages and 20,000 characters a call, by default the first two and the last. Without `ref`: the next 20 draft cards to fill through `amemo_submit` |
-| `amemo_submit(proposals, links?, reason?, crystal?)` | Write a batch through the automatic check. Without `crystal` it goes to the crystal the project is bound to (`.amemo.toml`), otherwise to the crystal for notes from agents (named **From agents** by default, «От агентов» on a Russian screen; change it in Settings → Catalyst → Where notes go) |
+| `amemo_submit(proposals, links?, reason?, crystal?)` | Write a batch through the automatic check. Without `crystal` it goes to the crystal the project is bound to (`.amemo.toml`), otherwise to the crystal for notes from agents (named **From agents** by default, «От агентов» on a Russian screen; change it in Settings → Crystals) |
 | `amemo_news(crystal?, topic?, limit?, everything?)` | What other people and their models did since the person last read the crystal; never marks it read |
 | `amemo_helpful(retrieval_id, refs)` | Mark the records that helped |
 | `amemo_move(ref, folder)` | Move a record to an existing folder |
@@ -311,16 +311,18 @@ shows it as Catalyst of yours. There it links records of the same crystal, whoev
 the title and the kind only of records that you or your agents wrote; an edit of a text that a person typed or checked
 waits there for a person. It splits and merges records only in your own crystals. A link it made in a cloud crystal you
 can remove, like any of its links. On a server of 0.1.0a19 it only makes links. It checks every proposal in a separate
-run. To have another model check them, turn on **Check with another model** in Settings → Catalyst and choose the model.
+run. To have another model check them, turn on **Second model checks** in Settings → Catalyst → **Background work** and choose the model.
 
-The first background agent turns this work on. If you turned it off yourself, it stays off. A pass runs once
-a day, in a quiet minute while the amemo app for Windows is open; days on which the computer was off are caught up by
-one pass. In `PUT /api/v1/maintenance` the field `when` changes that: `now` (also after a new record), `day`, `week` or
-`button`. `POST /api/v1/maintenance/stop` ends the running pass: what is done stays, and the next pass goes on from
-there. Without the app run `amemo maintain now`, for example from cron. Larger jobs from the talk with
-Catalyst (a check of the records, a search on the internet, a review of articles) are not started by this command: they
-need the open app for Windows. If a pass was interrupted or did not read every changed record, the next one reads them
-again. Each run gets a short-lived credential in its environment only; it is never written to settings, logs or backups.
+The first background agent turns this work on. If you turned it off yourself, it stays off. A pass runs once a day, in
+a quiet minute while the amemo app for Windows is open; days on which the computer was off are caught up by one pass.
+**When** in Settings → Catalyst → **Background work** changes that, and so does the field `when` in
+`PUT /api/v1/maintenance`: `now` (also after a new record), `day`, `week` or `button`. **Log** there shows what each
+pass brought. `POST /api/v1/maintenance/stop` ends the running pass: what is done stays, and the next pass goes on
+from there. Without the app run `amemo maintain now`, for example from cron. Larger jobs from the talk with Catalyst
+(a check of the records, a search on the internet, a review of articles) are not started by this command: they need
+the open app for Windows. If a pass was interrupted or did not read every changed record, the next one reads them
+again. Each run gets a short-lived credential in its environment only; it is never written to settings, logs or
+backups.
 
 **Requests in notes.** A request typed in the note itself (“link it to the cable car”, “tag it load”, “put it into
 Loads”) is read about half a minute after the note is saved, while the service runs; `when` does not hold it. Notes
@@ -331,27 +333,28 @@ text, and all it did is one package that **Undo** takes back. What it did not un
 stays in the text. Notes from before the update, pasted text, documents, imports, records of programs and what came by
 exchange command nothing.
 
-A pass starts a model only when there is something to read, to check or to judge. Every start of Claude Code or Codex,
-also for an answer in the chat, counts toward **Claude Code or Codex runs a day** in Settings → Catalyst → Job limits.
-A pass that starts by itself leaves a part of these runs to you and goes on later; a pass you ask for is not stopped.
-Passes that start by themselves also take at most 10 % of the weekly limit of your subscription (`week_share`: 5, 10,
-20, 50, or null for no ceiling), and none starts when 90 % of the week is used. `amemo maintain status` says so, and
-the work goes on after the reset. No provider tells which program spent a percent, so amemo works out its own part from
-its journal; until there are enough readings only the runs a day and the 90 % hold.
-A job you wait for in the chat is held back only by the runs of jobs, not by answers, document cards or passes.
-amemo keeps on this computer what each run cost: tokens, the model and the percent of the limit that the provider
-names, never a text or a title. Rows are deleted after 90 days and are not in a backup.
+A pass starts a model only when there is something to read, to check or to judge. amemo starts Claude Code and Codex
+at most 40 times a day, answers in the chat included (the field `runs` in `PUT /api/v1/catalyst/settings`). A pass
+that starts by itself leaves a part of these runs to you and goes on later; a pass you ask for is not stopped. Passes
+that start by themselves also take at most 10 % of the weekly limit of your subscription (**Catalyst per week** in
+**Usage**, the field `week_share`: 5, 10, 20, 50, or null for no ceiling), and none starts when 90 % of the week is
+used. `amemo maintain status` says so, and the work goes on after the reset. No provider tells which program spent a
+percent, so amemo works out its own part from its journal; until there are enough readings only the runs a day and the
+90 % hold. A job you wait for in the chat is held back only by the runs of jobs, not by answers, document cards or
+passes. amemo keeps on this computer what each run cost: tokens, the model and the percent of the limit that the
+provider names, never a text or a title. Rows are deleted after 90 days and are not in a backup.
 
 ```bash
 amemo maintain enable     # automatic, while the amemo app for Windows is open (or in the tray)
 amemo maintain now        # one pass right away
 amemo maintain status     # last pass, models, what waits for a check
 amemo maintain configure --linker claude-code:claude-opus-5-5      # Catalyst's model: an exact ID, not an alias
-amemo maintain configure --reviewer claude-code:claude-sonnet-5-5  # works when "Check with another model" is on
+amemo maintain configure --reviewer claude-code:claude-sonnet-5-5  # works when "Second model checks" is on
 ```
 
-If **Check with another model** is on, it needs two different models that the runs themselves confirm. Claude Code and
-OpenAI with an API key can do that. The Codex sign-in and OpenCode do not confirm the model: with them proposals wait.
+**Second model checks** needs two different models that the runs themselves confirm. Claude Code and OpenAI with an
+API key can do that. The Codex sign-in and OpenCode do not confirm the model: with them the switch cannot be turned
+on, and when it is on already, proposals wait.
 
 **Comparing records with their sources.** In every background pass Catalyst compares the records of programs with their
 sources, up to 200 records at a time. When a source says something else, the record of a program stays as it is and its
@@ -359,21 +362,22 @@ source carries the words of the document; you are asked only about words of your
 stays a draft. Agents never confirm records in your own amemo. Every portion can be taken back as a whole; a record
 changed since then stays as it is and is named. Catalyst also merges duplicates: he reads both records and joins them
 only when he is sure and nothing in them disagrees. A join adds nothing to a text of your own without your yes, and any
-join can be undone. Both are on by default: **Catalyst verifies records** and **Catalyst merges duplicates** in
-Settings → Catalyst turn them off.
+join can be undone. Both are on by default: **Compare with documents** and **Merge clear duplicates** in
+Settings → Catalyst → **Background work** turn them off.
 `POST /api/v1/records/{ref}/compare` compares one record at once.
 
-**Tidying records.** Turn on **Tidy records** in Settings → Catalyst. In every background pass Catalyst takes a few
-records whose text is one long wall and splits it into paragraphs, lists or a table. amemo compares both texts: when a
-word, number, name or link is lost, nothing changes. A record of a program gets a new version, which you can take back.
-For your own records Catalyst only proposes. It is off by default and needs a connected model.
+**Tidying records.** Turn on **Tidy records** in Settings → Catalyst → **Background work**. In every background pass
+Catalyst takes a few records whose text is one long wall and splits it into paragraphs, lists or a table. amemo
+compares both texts: when a word, number, name or link is lost, nothing changes. A record of a program gets a new
+version, which you can take back. For your own records Catalyst only proposes. It is off by default and needs a
+connected model.
 
 ## Catalyst's accounts
 
-In Settings → Catalyst choose the provider and the model: Claude (through Claude Code), OpenAI (through Codex) or
+In Settings → Catalyst choose who answers and the model: Claude (through Claude Code), OpenAI (through Codex) or
 OpenCode. The model is picked from the provider's list. In the chat the model has no tools; in background work it has
-only the amemo tools. If OpenCode goes on without them, amemo starts it once more and then names the reason.
-`amemo install opencode` connects an interactive OpenCode globally or with `--project DIR`.
+only the amemo tools. If OpenCode goes on without them, amemo starts it once more and then names the reason. `amemo
+install opencode` connects an interactive OpenCode globally or with `--project DIR`.
 
 **Own model** answers panel questions and suggests voice edits. Background work and reviews keep their previous agent.
 If the service sets the background agent through `AMEMO_MAINTAIN_LINKER`, you can return to it in the panel
@@ -392,13 +396,15 @@ When you send a spoken change, the panel model receives the transcribed request,
 the title, the language and the full draft, including any selection. The audio stays on this computer. If the
 title or text contains `<private>` anywhere, amemo sends nothing. You decide whether to apply the suggestion.
 
-Settings → Catalyst lists each provider's accounts. **Claude Code sign-in** is the program's own sign-in on this
-computer, that is, your subscription. amemo removes `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` from every Claude
-Code process it starts, so a key set for other programs does not move Catalyst to API billing. If you are signed out,
-**Sign in** opens `claude /login` in a terminal (Windows) or shows the command. For Claude and OpenAI you can add an API
-key with **Add account**. The key is stored in the amemo database, shown only by its last four characters and left out
-of backups. Work with a key is billed to the API.
+The row **Account** in Settings → Catalyst lists the accounts of whoever answers. **Claude Code sign-in** is the
+program's own sign-in on this computer, that is, your subscription. amemo removes `ANTHROPIC_API_KEY` and
+`ANTHROPIC_AUTH_TOKEN` from every Claude Code process it starts, so a key set for other programs does not move
+Catalyst to API billing. If you are signed out, **Sign in** opens `claude /login` in a terminal (Windows) or shows the
+command. For Claude and OpenAI you can add an API key: **Account** → **Add a key…**. amemo first asks the provider
+about the key and does not keep one that it refused. The key is stored in the amemo database, shown only by its last
+four characters and left out of backups. Work with a key is billed to the API; **Spend by keys a day** in **Usage**
+sets how much jobs may spend, at first nothing.
 
 Catalyst keeps its own notes in its own crystal. The entry **Catalyst** under the folders of the library shows them,
-and the author filter **Catalyst** of the library shows its other records. The switch **Catalyst writes its own notes**
-turns the notes off.
+and the author filter **Catalyst** of the library shows its other records. The switch **Remember while working** in
+Settings → Catalyst → **Memory** turns the notes off.

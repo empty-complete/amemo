@@ -288,9 +288,9 @@ your transcribed request and full draft. The rest is asked for in words too:
 | “Review the articles on …” | reviews the literature on a topic, with sources |
 | “Which kinds of records do I need for …?” | chooses kinds and links for one crystal |
 
-A check, a search and a choice of kinds show a card first: nothing starts before you press. Any answer becomes a record
-by **Write it down** beside Catalyst or in the menu of its message. Roles, models and the style of the team are in
-Settings → Catalyst → Team.
+A check, a search and a choice of kinds show a card first: nothing starts before you press. Any answer becomes a
+record by **Write it down** beside Catalyst or in the menu of its message. The length and the language of the answers
+are in Settings → Catalyst → **Answers**. **Helpers** there shows who it gives work to, each with a task and a model.
 
 - **Files in a question.** Choose **+**, drop files on the panel or paste a picture. Attach up to five files, 20 MB
   each, or 5 MB per picture. Catalyst reads UTF-8 text, PDF text, DOCX, XLSX and PPTX on this computer at once; a file
@@ -301,29 +301,30 @@ Settings → Catalyst → Team.
   up to 7 MB. The service discards a picture after the exchange. A follow-up in the same conversation sends it again
   from the memory of the open page. After a reload **The picture was not kept** stands in its place.
   A question goes on its way with the panel closed too. If it did not leave, **Try again** stands beside it.
-- **Connections and budget.** You set the order of the connections and the limits in Settings → Catalyst → Job
-  limits. For jobs the API key limits start at zero. To use a key, raise the budget, tokens and model calls per 24
-  hours. When a subscription reaches its limit, Catalyst asks whether to wait or to go on with the key, and names the
-  price of a step. Without a subscription, or when the key comes first in the order, the key is used without a question,
-  within these limits. A check of a crystal and a search on the web start only from your button: the spending limit
-  stands in the button, and the words that will leave are in sight before you press it.
+- **Connections and spending.** You set the order of the connections in Settings → Catalyst → **Usage** →
+  **Connections and spending**. Jobs spend no money by an API key until you choose a sum there in **Spend by keys a
+  day**. When a subscription reaches its limit, Catalyst asks whether to wait or to go on with the key, and names the
+  price of a step. Without a subscription, or when the key comes first in the order, the key is used without a
+  question, within this sum. A check of a crystal and a search on the web start only from your button: the spending
+  limit stands in the button, and the words that will leave are in sight before you press it.
 - **What it may do.** Settings → Catalyst → **Crystals** gives every crystal **Read and write**, **Read** or **No
   access**. By default Catalyst writes in your own crystals and only reads cloud ones. Only you can delete or
-  publish. **Personal profile**, that is conclusions about you, is off until you allow it. By default what you
+  publish. It remembers conclusions about you only if you turned on **Remember me** in **Memory**. By default what you
   wrote changes only after your decision or at a request in the record itself.
 - **Requests in notes.** Write it right in a note: “Link it to the cable car, tag load”. Catalyst does it and takes
   these words out. It adds the people a note is about without a request, and asks under the title when it is not sure.
   What it did stands there too: **Undo** takes all of it back. It obeys only what you typed yourself in a crystal where
   it may write: pasted text, documents and records of programs command nothing.
-- **Background work** starts when you connect the first agent for background tasks and runs once a day.
-  Choosing **Own model** in the panel leaves it unchanged. To turn it off, clear **Work in the background**
-  in Settings → Catalyst. Catalyst looks for links between new records and for duplicates. It checks every
-  proposal in a separate run; to have another model check, turn on **Check with another model**. By default
-  it also compares records written by programs with their sources and merges duplicates. You can undo a merge.
+- **Background work** starts when you connect the first agent for background tasks and runs once a day. Choosing **Own
+  model** in the panel leaves it unchanged. Settings → Catalyst → **Background work** turns it off and sets when it
+  runs: at once, once a day, once a week or by a button. Catalyst looks for links between new records and for
+  duplicates. It checks every proposal in a separate run; to have another model check, turn on **Second model
+  checks**. By default it also compares records written by programs with their sources and merges duplicates. You can
+  undo a merge.
 
 Larger jobs and background work run while the amemo app for Windows is open. On Linux and macOS larger jobs do not run
 yet, and `amemo maintain now` starts a background pass.
-The jobs of the Catalyst team have not been tried on real subscriptions and keys yet. More in
+The jobs of Catalyst's helpers have not been tried on real subscriptions and keys yet. More in
 [docs/agents.md](https://github.com/empty-complete/amemo/blob/v0.1.0a19/docs/agents.md#catalysts-background-work).
 
 ## Cloud crystals and working as a team
@@ -428,7 +429,7 @@ Record statuses, search recipes and the atom format are in the [library referenc
 - [x] Versions of one record in your own and a cloud crystal: a list of versions, comparing, merging.
 - [x] Moving notes from Obsidian, Notion and Evernote.
 - [x] Connecting Claude Code, Claude Desktop, Codex, Gemini CLI, Cursor, Kimi Code, OpenCode and cloud chats.
-- [x] Catalyst: answers from your records, checking drafts, duplicates, deep revision, research, your own specialists.
+- [x] Catalyst: answers from your records, checking drafts, duplicates, deep revision, research, your own helpers.
 - [x] Documents without copies, cards, reference lists, BibTeX, RIS, CSL-JSON, Zotero; own id, people, writing together.
 - [ ] Testing on real data: a cloud crystal on a server on the internet and two computers, cloud chats through
   Tailscale, moving from Notion and Evernote, Catalyst's jobs on real subscriptions and keys.

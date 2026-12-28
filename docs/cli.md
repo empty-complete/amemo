@@ -95,9 +95,10 @@ installs OCR languages, turns on semantic search, changes crystals and issues to
 ## Crystals
 
 One database holds several crystals, and every record belongs to one of them. In the app they are in Settings →
-Crystals. A record you write without choosing a crystal goes to **Inbox**, and a record of a connected agent over MCP
-or HTTP goes to **From agents** («Входящие» and «От агентов» when the screen is Russian). amemo creates these crystals itself; you can choose others in
-Settings → Catalyst → Where notes go. `amemo submit` writes new records to the main crystal.
+Crystals. A record you write without choosing a crystal goes to **Inbox**, and a record of a connected agent over
+MCP or HTTP goes to **From agents** («Входящие» and «От агентов» when the screen is Russian). amemo creates these
+crystals itself; you can choose others there, in Settings → Crystals. `amemo submit` writes new records to the main
+crystal.
 
 `amemo crystal list` shows the crystals with record counts. `create NAME` adds one, `rename ID NAME` renames it,
 `move ID REF...` moves records into it without a new revision. `merge ID --into ID` moves all records into another

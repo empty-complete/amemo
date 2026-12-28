@@ -51,7 +51,7 @@ def kb(pg):
 
 @pytest.fixture
 def strict(kb):
-    """«Проверять другой моделью» on: today's two-model attestation (plan 2026-12-08-amemo-keeper-agents, D4)."""
+    """«Вторая модель проверяет» on: today's two-model attestation (plan 2026-12-08-amemo-keeper-agents, D4)."""
     kb.execute("UPDATE maintenance_state SET independent_review = true WHERE id = 1")
 
 
