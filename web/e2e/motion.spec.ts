@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { openSearch } from "./find";
 
 // The one scenario that looks at the motion of the page: the others work on a page that stands still.
 test.skip(({ isMobile }) => isMobile, "the button that opens the settings is in the side bar");
@@ -22,6 +23,26 @@ const moves = (page: Page) =>
     const names = (el: Element) => el.getAnimations().map((a) => (a as CSSTransition).transitionProperty);
     return [back, ...back.children].map(names);
   });
+
+const LOOK = ["opacity", "scale", "transform", "translate"];
+
+/** What changes now on the parts of the page that fit, by a style and by a script alike. */
+const plays = (page: Page, css: string) =>
+  page.evaluate(
+    ({ css, look }) => {
+      const names = new Set<string>();
+      for (const { effect } of document.getAnimations()) {
+        if (!(effect instanceof KeyframeEffect) || !effect.target?.matches(css)) continue;
+        for (const frame of effect.getKeyframes())
+          for (const name of look) if (name in frame) names.add(name);
+      }
+      return [...names].sort();
+    },
+    { css, look: LOOK },
+  );
+
+/** «Эффекты» are off from the next page on: nothing goes anywhere, things only fade. */
+const calmDown = (page: Page) => page.evaluate(() => localStorage.setItem("amemo.effects", "off"));
 
 test("a window that leaves gives the focus back at once and lets the page work", async ({ page }) => {
   const speed = await open(page);
@@ -82,4 +103,112 @@ test("a fold opens and closes by its height with what is in it", async ({ page }
   await speed(1);
   await expect(body).toHaveCount(0);
   await expect.poll(height).toBe(0);
+});
+
+test("rows slide, a number and a line with «Отменить» come, and a press does not wait", async ({ page }) => {
+  const speed = await open(page);
+  // all the rows are on the screen
+  await page.setViewportSize({ width: 1280, height: 1600 });
+  const row = page.locator(".record-list .rowgrid__open").first();
+  const drop = async () => {
+    await speed(1);
+    await page.goto("./records?kind=fact");
+    await expect(row).toBeVisible();
+    await expect.poll(() => plays(page, ".record-list, .record-list *")).toEqual([]);
+    await speed(0.01);
+    await page.getByRole("button", { name: /^Убрать фильтр/ }).click();
+  };
+  await drop();
+  await expect.poll(() => plays(page, ".rowgrid__row")).toEqual(["opacity", "translate"]);
+  await expect.poll(() => plays(page, ".record-list .swap__was")).toEqual(["opacity"]);
+  expect(await plays(page, ".undo")).toEqual(["opacity", "translate"]);
+  await row.click({ force: true });
+  await expect(page).toHaveURL(/\/atom\//);
+
+  await calmDown(page);
+  await drop();
+  await expect.poll(() => plays(page, ".rowgrid__row")).toEqual(["opacity"]);
+  expect(await plays(page, ".undo")).toEqual(["opacity"]);
+});
+
+test("a tick opens in its box, and the mark of the chosen name slides to lie under it", async ({ page }) => {
+  const speed = await open(page);
+  const box = page.locator(".rowgrid__chk").first();
+  const names = page.locator(".fwin__tabs");
+  const name = (words: string) => names.getByRole("tab", { name: words, exact: true });
+  /** How far the mark lies from the chosen name. */
+  const apart = () =>
+    names.evaluate((el) => {
+      const at = (css: string) => el.querySelector(css)?.getBoundingClientRect() ?? new DOMRect();
+      const [mark, chosen] = [at(".chosen-mark"), at('[aria-selected="true"]')];
+      return Math.max(Math.abs(mark.left - chosen.left), Math.abs(mark.width - chosen.width));
+    });
+  const look = async () => {
+    await speed(1);
+    await page.goto("./records");
+    await expect(box).toBeAttached();
+    await speed(0.01);
+    await box.click();
+    const tick = await plays(page, ".uicheck__box > svg");
+    // the second press comes while the tick still opens
+    await box.click();
+    await expect(box).not.toBeChecked();
+    await speed(1);
+    await openSearch(page);
+    await expect.poll(() => plays(page, ".modal-overlay, .modal-overlay *")).toEqual([]);
+    await speed(0.01);
+    await name("Записи").click();
+    return { tick, mark: await plays(page, ".chosen-mark"), apart: await apart() };
+  };
+  const moved = await look();
+  expect(moved).toMatchObject({ tick: ["opacity", "scale"], mark: ["transform"] });
+  expect(moved.apart).toBeGreaterThan(10);
+  await name("Всё").click();
+  await expect(name("Всё")).toHaveAttribute("aria-selected", "true");
+  await speed(1);
+  await expect.poll(apart).toBeLessThanOrEqual(1);
+
+  await calmDown(page);
+  const calm = await look();
+  expect(calm).toMatchObject({ tick: ["opacity"], mark: [] });
+  expect(calm.apart).toBeLessThanOrEqual(1);
+});
+
+test("a page rises; another theme fades over all of it, and a press finds its button", async ({ page }) => {
+  const speed = await open(page);
+  const toRecords = nav(page).getByRole("link", { name: /^Все записи/ });
+  await speed(0.01);
+  await toRecords.click();
+  await expect.poll(() => plays(page, "#main > *")).toEqual(["opacity", "translate"]);
+  await speed(1);
+  await expect.poll(() => plays(page, "#main > *")).toEqual([]);
+
+  /** The pictures of the two themes lie over the page. */
+  const over = () =>
+    page.evaluate(() =>
+      document
+        .getAnimations()
+        .some((a) => a.effect instanceof KeyframeEffect && a.effect.pseudoElement?.startsWith("::view-")),
+    );
+  await page.getByRole("banner").getByRole("button", { name: "Меню", exact: true }).click();
+  const dark = page.getByRole("menuitemcheckbox", { name: "Тёмная тема" });
+  await expect(dark).toBeVisible();
+  await expect.poll(() => plays(page, ".fmenu")).toEqual([]);
+  await speed(0.01);
+  await dark.click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect.poll(over).toBe(true);
+  await page.locator("#sidebar a", { hasText: "Карта памяти" }).click({ force: true });
+  await expect(page).toHaveURL(/view=map/);
+  expect(await over()).toBe(false);
+  await speed(1);
+  // the menu that asked for the theme was still closing
+  await expect(page.locator(".fmenu")).toHaveCount(0);
+
+  await calmDown(page);
+  await page.goto("./");
+  await expect(toRecords).toBeVisible();
+  await speed(0.01);
+  await toRecords.click();
+  await expect.poll(() => plays(page, "#main > *")).toEqual(["opacity"]);
 });
