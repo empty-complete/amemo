@@ -102,6 +102,26 @@
 .modal__foot:empty {
   display: none;
 }
+/* A pair stays together, even with an explanation before it. A single Done keeps its natural width. */
+.modal__foot:has(> button:nth-of-type(2)):not(:has(> button:nth-of-type(3), > .iconbtn)) > button {
+  flex: var(--foot-button, 0 1 10.5rem);
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.modal__foot:not(:has(> .iconbtn)) > button:first-of-type:nth-last-of-type(2) {
+  border: 1px solid var(--border);
+}
+@media (max-width: 44rem) {
+  .modal__foot {
+    --foot-button: 1 1 0;
+  }
+}
+@media (pointer: coarse), (max-width: 44rem) {
+  .modal__foot > :is(.button, .pillbtn) {
+    min-height: 2.75rem;
+  }
+}
 @media (max-width: 40rem) {
   /* the keyboard of a phone takes a part of the page: the sheet stands on it (React Aria writes the height left) */
   .modal-overlay {
@@ -113,8 +133,5 @@
     width: 100%;
     max-height: calc(min(100dvh, var(--visual-viewport-height, 100dvh)) - var(--s-xl));
     border-radius: var(--r-panel) var(--r-panel) 0 0;
-  }
-  .modal__foot > :is(.button, .pillbtn) {
-    min-height: 2.75rem;
   }
 }

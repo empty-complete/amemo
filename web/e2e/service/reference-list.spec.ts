@@ -63,6 +63,9 @@ test("П8.30: the list from records, from a folder and from a tag", async ({ pag
     .click();
   await page.getByRole("menuitem", { name: "Список литературы…" }).click();
   const dialog = await seesTheLine(page);
+  const more = dialog.locator(".modal__foot").getByRole("button", { name: "Ещё" });
+  await expect(more).toBeVisible();
+  expect(await more.evaluate((el) => el.getBoundingClientRect().width)).toBeLessThan(60);
   const audit = await new AxeBuilder({ page }).include('[role="dialog"]').analyze();
   expect(audit.violations.map((v) => v.id)).toEqual([]);
   await page.keyboard.press("Escape");

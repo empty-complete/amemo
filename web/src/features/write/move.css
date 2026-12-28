@@ -21,10 +21,6 @@
 .mv__title:focus-visible {
   outline: none;
 }
-.move-window .modal__foot > .button {
-  flex: 0 1 10.5rem;
-  min-height: 2rem;
-}
 .mv {
   display: flex;
   flex-direction: column;
@@ -206,8 +202,7 @@
     right: 0;
   }
   .mv__gray,
-  .mv__row,
-  .move-window .modal__foot > .button {
+  .mv__row {
     min-height: 2.75rem;
   }
   .mv__tree {
@@ -225,10 +220,5 @@
     padding-left: 0.46875rem;
     width: 2.75rem;
     height: 2.75rem;
-  }
-}
-@media (max-width: 44rem) {
-  .move-window .modal__foot > .button {
-    flex: 1 1 0;
   }
 }
