@@ -9,6 +9,7 @@ from .. import api, private, records, search, visibility
 from . import scope as access
 
 ACTIVE = ("draft", "needs_review", "auto_verified", "verified")
+SHOWN = (*ACTIVE, "deprecated", "superseded", "rejected")          # what the person has read stays read
 
 
 def recallable(row, partition, visible, consent):
@@ -38,19 +39,24 @@ def lock(conn, owner, *, invalidating=False):
     conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,46))", (owner,))
 
 
-def eligible(conn, owner, partition, *, needed=(), management=False):
-    """Current eligible memory heads and readable ordinary source revisions. Cycles cannot prove their basis."""
+def eligible(conn, owner, partition, *, needed=(), management=False, shown=False):
+    """Current eligible memory heads and readable ordinary source revisions. Cycles cannot prove their basis. shown —
+    for the page, where the person has read it already: a record out of use counts too, and a note stands on the newest
+    text of its source."""
     crystals = scope(owner)
     if not crystals:
         return {}, set()
+    statuses = list(SHOWN if shown else ACTIVE)
+    source = "(SELECT s.id FROM atom_current s WHERE s.atom_id=r.atom_id)" if shown else "r.id"
     rows = conn.execute(
         "SELECT i.atom, c.id, i.purpose, i.known_basis, "
-        "ARRAY(SELECT d.source_revision FROM catalyst_dependency d WHERE d.result_id=i.atom) "
+        f"ARRAY(SELECT {source} FROM catalyst_dependency d JOIN atom_revision r ON r.id=d.source_revision "
+        "WHERE d.result_id=i.atom) "
         "FROM catalyst_memory_item i JOIN atom a ON a.id=i.atom JOIN atom_current c ON c.atom_id=i.atom "
         "JOIN catalyst_destination t ON t.owner=i.owner AND t.purpose='catalyst' AND t.crystal=a.crystal "
         "WHERE i.owner=%s AND i.partition=%s AND NOT i.forgotten AND a.status=ANY(%s) "
         "AND a.crystal=ANY(%s::uuid[]) AND c.payload #>> '{scope,visibility}' IS DISTINCT FROM 'private'",
-        (owner, partition, list(ACTIVE), list(crystals))).fetchall()
+        (owner, partition, statuses, list(crystals))).fetchall()
     pending = {head: (atom, {"partition": partition, "purpose": purpose, "sources": sources if known else None})
                for atom, head, purpose, known, sources in rows}
     candidates = set(needed)
@@ -66,7 +72,7 @@ def eligible(conn, owner, partition, *, needed=(), management=False):
                 "AND c.payload #>> '{scope,visibility}' IS DISTINCT FROM 'private' "
                 "AND NOT EXISTS (SELECT FROM catalyst_memory_item i WHERE i.atom=a.id) "
                 "AND NOT EXISTS (SELECT FROM catalyst_exclusion e WHERE e.owner=%s AND e.source_atom=a.id) "
-                f"AND {visibility.sql('a')}", (list(candidates), list(crystals), list(ACTIVE), owner))
+                f"AND {visibility.sql('a')}", (list(candidates), list(crystals), statuses, owner))
             visible = {rev for rev, payload in ordinary if not private.marked_fields(payload)}
     # Only the owner settings routes may display a disabled profile for inspection or erasure.
     profile = management or consent(conn, owner)["profile"]

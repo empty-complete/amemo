@@ -167,7 +167,8 @@ def test_an_answer_that_is_no_longer_shown_is_not_sent_to_a_model(connected, pg)
     pg.execute("UPDATE agent_chat_turn SET memory_context=%s WHERE client_key=%s", ([rec.revision_id], turn["id"]))
     assert len(opened(pg, turn["thread"])["turns"]) == 1
     rights.choose(pg, OWNER, "catalyst", seen=rights.version(pg, OWNER), sort="own", mode="deny")
-    assert opened(pg, turn["thread"])["turns"] == []
+    [closed] = opened(pg, turn["thread"])["turns"]
+    assert (closed["answer"], closed["withheld"], closed["followups_pending"]) == ("", True, False)
     with pytest.raises(chat.ChatError) as refused:
         questions(pg, turn["thread"], calls=calls)
     assert refused.value.code == "policy_changed" and not calls

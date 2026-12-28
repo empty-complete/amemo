@@ -437,7 +437,8 @@ def test_chat_rechecks_policy_before_history_replay_and_statistics(client, pg):
                                              "mode": "deny"})
     assert saved.status_code == 200
     history = client.get(SLOT, params={"profile": PROFILE, "thread": first.json()["thread"]})
-    assert history.json()["turns"] == []
+    [closed] = history.json()["turns"]
+    assert (closed["question"], closed["answer"], closed["sources"]) == (msg["message"], "", []) and closed["withheld"]
     assert client.post(SLOT, json=msg).status_code == 409
     assert client.get(V1 + "/chat/starters").json()["starters"][0] == "start"
 

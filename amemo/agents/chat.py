@@ -513,20 +513,30 @@ def _revision_ids(conn, sources):
         "JOIN atom_revision r ON r.atom_id=pins.atom AND r.n=pins.n", (atoms, numbers))}
 
 
+def _open_to(conn, owner, partition, revisions):
+    """Which of these revisions the person may still read, by the record as it stands now: {revision: its newest one}.
+    A new text takes nothing away, nor does a record that was put away or joined to another: only a closed one."""
+    if not revisions:
+        return {}
+    now = dict(conn.execute("SELECT r.id, (SELECT c.id FROM atom_current c WHERE c.atom_id=r.atom_id) "
+                            "FROM atom_revision r WHERE r.id=ANY(%s::uuid[])", (list(revisions),)))
+    _, visible = memory_policy.eligible(conn, owner, partition, needed=set(now.values()), shown=True)
+    return {revision: newest for revision, newest in now.items() if newest in visible}
+
+
 def _permitted(conn, rows, owner, partition, *, page=False):
-    """The exchanges that may be read again. page — on the page of the person a record that got a new text since takes
-    no answer away: what counts is the record as it stands now."""
+    """The exchanges that may be read again: by a model only while every record they drew on stands as it was. page —
+    on the page of the person, which hides only what is closed (_open_to)."""
     revisions = {rev for row in rows for rev in row[11] or ()}
-    now = dict(conn.execute("SELECT r.id, c.id FROM atom_revision r JOIN atom_current c ON c.atom_id=r.atom_id "
-                            "WHERE r.id=ANY(%s::uuid[])", (list(revisions),))) if page and revisions else {}
-    needed = {now.get(rev, rev) for rev in revisions}
-    _, visible = memory_policy.eligible(conn, owner, partition, needed=needed) if needed else ({}, set())
-    return [row for row in rows if row[11] is not None and all(now.get(rev, rev) in visible for rev in row[11])]
+    if page:
+        allowed = set(_open_to(conn, owner, partition, revisions))
+    else:
+        allowed = memory_policy.eligible(conn, owner, partition, needed=revisions)[1] if revisions else set()
+    return [row for row in rows if row[11] is not None and allowed.issuperset(row[11])]
 
 
-def _thread_turns(conn, thread, limit, owner, partition, *, for_prompt=False):
-    """The exchanges of a talk. A prompt takes only those made under the same policy. The page of the person keeps the
-    talk when they change a right: what leaves it is an exchange that drew on a record closed since (_permitted)."""
+def _thread_rows(conn, thread, limit, *, for_prompt=False):
+    """The answered exchanges of a talk, the oldest first. A prompt takes only those made under the same policy."""
     step = catalyst_scope.current_step()
     if visibility.current_atoms() is not None:
         return []
@@ -536,9 +546,15 @@ def _thread_turns(conn, thread, limit, owner, partition, *, for_prompt=False):
     rows = conn.execute(f"SELECT {TURN_FIELDS} FROM agent_chat_turn WHERE thread=%s AND "
                         "(%s::bigint IS NULL OR policy_epoch=%s) AND ((policy_crystals IS NOT NULL AND "
                         "(%s::uuid[] IS NULL OR policy_crystals <@ %s::uuid[])) OR (policy_crystals IS NULL AND %s)) "
-                        "AND answer <> '' ORDER BY id DESC LIMIT %s",
+                        "AND answer <> '' AND memory_context IS NOT NULL ORDER BY id DESC LIMIT %s",
                         (thread, epoch, epoch, granted, granted, legacy, limit)).fetchall()
-    return _permitted(conn, list(reversed(rows)), owner, partition, page=not for_prompt)
+    return rows[::-1]
+
+
+def _thread_turns(conn, thread, limit, owner, partition, *, for_prompt=False):
+    """Those of them that may be read again: by a model, or on the page of the person."""
+    return _permitted(conn, _thread_rows(conn, thread, limit, for_prompt=for_prompt), owner, partition,
+                      page=not for_prompt)
 
 
 def _turn(row, asks=False):
@@ -569,6 +585,14 @@ def _turn_now(conn, row, owner, asks=False):
         from . import chat_note
         turn["offer"] = chat_note.view(conn, row[16], row[17])
     return turn
+
+
+def _withheld(row):
+    """An exchange that drew on a record closed since: the question of the person stands, nothing of its answer does."""
+    turn = _turn(row)
+    turn.pop("cut", None)
+    return {**turn, "answer": "", "sources": [], "statistics": None, "grouping": None, "duplicates": None,
+            "theme": None, "withheld": True}
 
 
 def _thread(row):
@@ -663,7 +687,8 @@ def delete_thread(conn, login, slot, thread, activity=None, *, root=None):
 
 def history(conn, login, slot, profile, env, thread=None, *, owner, activity=None, root=None):
     """Обмены одного чата (последние HISTORY_LIMIT) и его вопросы без ответа; без thread — пустой новый чат. Свой
-    разговор читается и без подключения: отвечать некому, но сказанное остаётся."""
+    разговор читается и без подключения: отвечать некому, но сказанное остаётся. Обмен не исчезает: если запись, на
+    которую он опирался, с тех пор закрыта, на его месте вопрос без ответа (_withheld)."""
     try:
         _profile(conn, slot, profile, env)
     except ChatError as exc:
@@ -675,10 +700,11 @@ def history(conn, login, slot, profile, env, thread=None, *, owner, activity=Non
         row = _own_thread(conn, login, slot, thread)
         # the questions first: one that gets its answer in between is among the exchanges then, never in neither list
         unanswered = _unanswered(conn, login, slot, row[0], activity or Activity())
-        turns = _thread_turns(conn, row[0], HISTORY_LIMIT, owner, slot)
+        turns = _thread_rows(conn, row[0], HISTORY_LIMIT)
+        allowed = set(_open_to(conn, owner, slot, {rev for r in turns for rev in r[11]}))
         _, asks = preferences(conn, owner)
         answered = {str(r[0]) for r in turns}
-        shown = [_turn_now(conn, r, owner, asks) for r in turns]
+        shown = [_turn_now(conn, r, owner, asks) if allowed.issuperset(r[11]) else _withheld(r) for r in turns]
         if root:
             for item in shown + unanswered:
                 chat_files.available(root, login, item.get("files"))

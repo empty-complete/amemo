@@ -6,7 +6,7 @@ import uuid
 
 import pytest
 
-from amemo import api, records
+from amemo import api, merges, records
 from amemo.agents import chat, chat_grow, chat_note
 from amemo.maintenance import executors
 from amemo.records import Item
@@ -226,12 +226,31 @@ def test_the_record_on_the_screen_goes_with_the_question(connected, pg):  # noqa
     assert seen[-1][1]["history"] == []
 
 
-def respond(conn, reply, question, refs, seen):
+def test_a_record_out_of_use_keeps_its_exchanges_and_a_closed_one_their_questions(connected, pg):  # noqa: F811
+    rope, winch, old, seen = put(pg, "Трос"), put(pg, "Лебёдка"), put(pg, "Старая лебёдка"), []
+    thread = respond(pg, "Менять [его](1).", "Что с тросом?", [rope], seen)["thread"]
+    respond(pg, "[Она](1) стоит рядом.", "А лебёдка?", [old], seen, thread=thread)
+    respond(pg, "Да.", "Точно?", [], seen, thread=thread)
+
+    def read():
+        return [(t["question"], t["answer"], t.get("withheld", False)) for t in opened(pg, thread)["turns"]]
+    assert api.records_away(pg, [rope], agent=OWNER)["done"] == [rope]
+    merges.merge(pg, winch, old, agent=OWNER)
+    assert read() == [("Что с тросом?", f"Менять [[{rope}|его]].", False),
+                      ("А лебёдка?", f"[[{old}|Она]] стоит рядом.", False), ("Точно?", "Да.", False)]
+    respond(pg, "Вот.", "Ещё?", [], seen, thread=thread)
+    assert seen[-1][1]["history"] == []                                 # the page keeps them, a model reads none
+    pg.execute("INSERT INTO catalyst_exclusion (owner, source_atom) VALUES (%s, %s)", (OWNER, rope[4:]))
+    assert read() == [("Что с тросом?", "", True), ("А лебёдка?", "", True), ("Точно?", "", True),
+                      ("Ещё?", "Вот.", False)]
+
+
+def respond(conn, reply, question, refs, seen, **more):
     def complete(_client, _model, prompt, _env, **_more):
         seen.append((prompt.split("\n", 1)[0], json.loads(prompt.split("\n", 1)[1])))
         return reply
     return chat.respond(conn, login="ann", owner=OWNER, slot="linker", profile=PROFILE, key=uuid.uuid4(),
-                        question=question, env=os.environ, complete=complete, seen=refs)
+                        question=question, env=os.environ, complete=complete, seen=refs, **more)
 
 
 def test_a_talk_takes_the_name_of_its_first_theme(connected, pg):  # noqa: F811
