@@ -352,6 +352,22 @@ const probe = (page) =>
     };
   });
 
+/** The parts of the screen that go sideways under a finger: something in them stands past their edge. The window itself
+ * is one of them on a phone, where the body scrolls. */
+const sideways = (page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll("*")]
+      .filter((el) => {
+        if (el.scrollWidth <= el.clientWidth + 1 || el.clientWidth < 100 || el.matches("input, textarea")) return false;
+        const { overflowX, visibility } = getComputedStyle(el);
+        return visibility === "visible" && (overflowX === "auto" || overflowX === "scroll");
+      })
+      .map((el) => {
+        const name = el.className && typeof el.className === "string" ? `.${el.className.split(" ")[0]}` : "";
+        return `${el.localName}${name} ${el.scrollWidth}>${el.clientWidth}`;
+      }),
+  );
+
 /** Words squeezed into a column of letters: five lines or more, none wider than 48 px. A picture of them comes out as
  * well as any other, so nobody sees the fault until somebody opens the picture. */
 const squeezed = (page) =>
@@ -548,7 +564,15 @@ async function shot(page, scene, extra = {}) {
   for (const words of await squeezed(page))
     report.failed.push({ scene, error: `слова сжаты в столбик: ${words}` });
   const { backgrounds: bgs, ...layout } = measured;
-  report.scenes.push({ scene, file, url: page.url().replace(base, ""), ...layout, ...extra });
+  const past = await sideways(page);
+  report.scenes.push({
+    scene,
+    file,
+    url: page.url().replace(base, ""),
+    ...layout,
+    ...(past.length ? { sideways: past } : {}),
+    ...extra,
+  });
   backgrounds.push({ scene, ...bgs });
   console.log(file);
   return measured;
