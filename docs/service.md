@@ -177,18 +177,19 @@ amemo update auto off    # stop updating by itself; the same in the web: Setting
 - **Record text.** A pack template can set `ui.style` for reading and editing. It accepts only `font` (`text` or
   `mono`), `size` (`text` or `small`) and `width` (`text` or `wide`). Each defaults to `text`. For each key the last
   template that sets it wins. The style stays in the template.
-- **My kinds.** A person creates a kind in Settings → Atoms → Kinds → My kinds. A saved kind, and every later change of
-  it, works at once in all crystals of this computer that belong to no server. A crystal where the same code is another
-  kind stays as it is, and so does one whose kinds come from Git, unless it is the main one. The kinds of a cloud
-  crystal are the ones of its server. On a team server your own kinds stay in the library: a crystal takes them in
+- **Your own kinds.** A person creates a kind in Settings → Atoms → Record kinds, **New kind**. The page of a kind is a
+  name, properties and the text of a new record, and each field is saved when it is left. A saved kind, and every later
+  change of it, works at once in all crystals of this computer that belong to no server. A crystal where the same code
+  is another kind stays as it is, and so does one whose kinds come from Git, unless it is the main one. The kinds of a
+  cloud crystal are the ones of its server. On a team server your own kinds stay in the library: a crystal takes them in
   Settings → Crystals → Add kinds, **My own set**. Your kinds are stored in the database as the `mine` pack, one for
   all its crystals, and pass the same checks as a pack from files. A kind can be deleted only while it has no records
   (`409 template_in_use`); a taken code is refused (`409 template_exists`). If the kind was changed in another window
   meanwhile, the save answers `409 kind_changed`. Only a person creates, edits and deletes kinds.
 - **Text of a new record.** A kind can have a starting text (`start`): a new record begins with it. A pack sets it as
-  the hint of the field `body` in the `ui` block. You can also give a kind out of the box a text and text fields of your
-  own (`PUT /templates/{code}/page`): they work in your own crystals, stay after an update and never leave this
-  computer.
+  the hint of the field `body` in the `ui` block. On its page in the settings a kind out of the box also takes a text and
+  properties of your own (`PUT /templates/{code}/page`): they work in your own crystals, stay after an update and never
+  leave this computer.
 - **Records between crystals.** A crystal takes only records of the kinds it has. A move, a merge or a publication into
   a crystal without the kind is refused as a whole with `409 kind_missing`, which names the crystal and the kind.
 - **Kinds in bundles.** A bundle made with `with_packs` carries your kinds and the crystal's schema. If the target
