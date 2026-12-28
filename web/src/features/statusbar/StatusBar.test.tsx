@@ -227,6 +227,23 @@ test("the last thing Catalyst did can belong to the smaller group", async () => 
   await within(await screen.findByRole("dialog")).findByText(/corrected 1 typo/);
 });
 
+test("the last pass names the records it tidied in both languages", async () => {
+  const user = userEvent.setup();
+  const groups = [{ group: "tidied", n: 12, rows: null }];
+  server.use(
+    keeper("idle"),
+    http.get("/api/v1/catalyst/done", () => HttpResponse.json({ days: [{ day: "2026-12-01", groups }] })),
+  );
+  const { bar: footer } = await bar();
+  await user.click(await within(footer).findByRole("button", { name: "Catalyst" }));
+  const win = within(await screen.findByRole("dialog"));
+  await win.findByText(/tidied 12 records/);
+  await act(async () => {
+    await i18n.changeLanguage("ru");
+  });
+  expect(await win.findByText(/прибрал 12 записей/)).toBeVisible();
+});
+
 test("a refused pass cannot take the place of a finished pass", async () => {
   const user = userEvent.setup();
   server.use(keeper("idle"), http.get("/api/v1/catalyst/done", () => HttpResponse.json({ days: [] })));

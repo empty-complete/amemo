@@ -975,7 +975,8 @@ NEWS_WAITING = {
     "declined": "edits of the owner that were declined"}
 NEWS_DONE = {"compared": "records you compared with their documents: they say the same",
              "no_proof": "records you compared and found no proof for in their documents",
-             "linked": "links you made", "merged": "clear repeats you merged", "typos": "misprints you corrected"}
+             "linked": "links you made", "merged": "clear repeats you merged", "typos": "misprints you corrected",
+             "tidied": "records whose layout you tidied without changing their words"}
 NEWS_OFFLINE = {"ru": "Нет связи с облачным кристаллом.", "en": "No link to the cloud crystal."}
 NEWS_WORDS = {"ru": {"decision": "Решение", "deviation": "Отклонение", "question": "Вопрос", "note": "Заметка",
                      "question_closed": "Вопрос закрыт", "divergence": "Расхождение", "superseded": "Заменена"},
