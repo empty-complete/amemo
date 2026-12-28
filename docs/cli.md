@@ -157,7 +157,7 @@ Each setting can be a key in `amemo.toml` or a variable. The variable is stronge
 | — | `AMEMO_CONFIG` | Another `amemo.toml` instead of `~/.config/amemo/amemo.toml` |
 | `data` | `AMEMO_DATA` | The file store with copies of cited files (OCFL) |
 | `docs` | `AMEMO_DOCS` | The documents folder that sources point to |
-| `state` | `AMEMO_STATE` | Drafts, bundles, query log, update state, dictation models, pictures of texts (`~/.local/state/amemo`) |
+| `state` | `AMEMO_STATE` | Drafts, bundles, Catalyst files outside backups, query log, update state, dictation models, pictures of texts (`~/.local/state/amemo`) |
 | `state_quota` | `AMEMO_STATE_QUOTA` | Space for temporary bundles per owner (10 GiB) |
 | `backups` | `AMEMO_BACKUPS` | The folder for backups |
 | `pg_bin` | `AMEMO_PG_BIN` | The PostgreSQL 18 programs for backups and `amemo setup` |

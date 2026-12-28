@@ -1,4 +1,3 @@
-import { auth } from "../../api/auth";
 import { api, data } from "../../api/client";
 import type { components } from "../../api/schema";
 import { selectedWords, WIKI, wikiParts, writtenWords } from "../../ui/textMarks";
@@ -114,7 +113,7 @@ export const subscribe = (fn: () => void) => {
     subs.delete(fn);
   };
 };
-export const ownerKey = (base?: string, agent?: string) => JSON.stringify([base, agent, auth.generation()]);
+export { ownerKey } from "./results";
 export const draftKey = (owner: string, thread: string | null) => JSON.stringify([owner, thread]);
 export const visible = (owner: string) => candidates.get(owner) ?? empty;
 const blank: Draft = { text: "", entries: null, scroll: 0, scoped: false };

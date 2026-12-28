@@ -112,6 +112,11 @@ them. Attachments of records go to the documents folder and are not deleted; PDF
 The query log is `AMEMO_STATE/queries.jsonl`; `AMEMO_QUERY_LOG=off` turns it off. The service writes its own log to
 stderr.
 
+Catalyst keeps original documents, including private passages, in `AMEMO_STATE/chat-files/<base_id>/` until the
+conversation is deleted. Pictures expire after the exchange. A sweep removes unused uploads after 24 hours.
+Backups omit these files. If a restored database has no reference to a sent document, the service waits 24 hours
+from the first sweep that found it missing before removing the document. Restoring the reference resets that timer.
+
 A thought you saved while the service was stopped becomes a record when the service starts or the app opens. A text you
 did not finish is kept there too, but it does not become a record by itself: it stays a draft until you save it.
 

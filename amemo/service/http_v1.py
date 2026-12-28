@@ -1441,7 +1441,9 @@ class _Upload:
     файл больше UPLOAD_LIMIT — 413, не дочитывая. filename — имя файла из заголовка части file."""
 
     def __init__(self, path: Path, room: int | None = None, quota: int | None = None, *, what: str = "bundle",
-                 hint: str = "one field file with the bundle zip is required", keep: tuple[bytes, ...] = ()):
+                 hint: str = "one field file with the bundle zip is required", keep: tuple[bytes, ...] = (),
+                 limit: int | None = None):
+        self.limit = UPLOAD_LIMIT if limit is None else limit
         self.path, self.out, self.keep = path, None, keep
         self.room, self.quota = room, quota        # остаток места владельца (AMEMO_STATE_QUOTA) и сам предел
         self.what, self.hint = what, hint
@@ -1504,8 +1506,8 @@ class _Upload:
                 self.fields[self.name] += data[start:end]
             return
         self.size += end - start
-        if self.size > UPLOAD_LIMIT:
-            raise _upload_too_large(self.what)
+        if self.size > self.limit:
+            raise _upload_too_large(self.what, self.limit)
         if self.room is not None and self.size > self.room:
             raise api.quota_exceeded(self.quota - self.room, self.quota, f"{self.what} upload")
         self.out.write(data[start:end])
@@ -1535,22 +1537,25 @@ class _Upload:
                 from None
 
 
-def _upload_too_large(what: str = "bundle") -> problems.Problem:
+def _upload_too_large(what: str = "bundle", limit: int | None = None) -> problems.Problem:
+    if limit is None:
+        limit = UPLOAD_LIMIT
     if what == "bundle":
         return problems.Problem(413, "too_large", f"the bundle file is over {UPLOAD_LIMIT // (1 << 20)} MiB — "
                                 f"the limit for unpacking a bundle")
-    return problems.Problem(413, "too_large", f"the file is over {UPLOAD_LIMIT // (1 << 20)} MiB — the upload limit")
+    return problems.Problem(413, "too_large", f"the file is over {limit // (1 << 20)} MiB — the upload limit")
 
 
-def _boundary(request: Request, what: str) -> bytes:
+def _boundary(request: Request, what: str, limit: int | None = None) -> bytes:
     """boundary multipart и быстрый отказ по Content-Length (сам счёт — по пришедшим байтам, в _receive)."""
     _, params = parse_options_header(request.headers.get("content-type"))
     boundary = params.get(b"boundary")
     if not boundary:
         raise problems.Problem(400, "bad_request", f"{what} upload: Content-Type has no boundary")
+    limit = UPLOAD_LIMIT if limit is None else limit
     length = request.headers.get("content-length", "").strip()
-    if length.isascii() and length.isdigit() and (len(length) > 18 or int(length) > UPLOAD_LIMIT + FORM_LIMIT):
-        raise _upload_too_large(what)
+    if length.isascii() and length.isdigit() and (len(length) > 18 or int(length) > limit + FORM_LIMIT):
+        raise _upload_too_large(what, limit)
     return boundary
 
 
@@ -1567,10 +1572,12 @@ async def _receive(request: Request, boundary: bytes, upload: _Upload) -> None:
                 # все байты тела до конца формы: пустые части и преамбула — тоже; проверка после разбора куска,
                 # чтобы хвост за финальным boundary в том же куске не считался (кусок — не больше буфера сервера)
                 total += len(chunk)
-                if total > UPLOAD_LIMIT + FORM_LIMIT:
-                    raise _upload_too_large(upload.what)
+                if total > upload.limit + FORM_LIMIT:
+                    raise _upload_too_large(upload.what, upload.limit)
             parser.finalize()
         except MultipartParseError as e:
+            if upload.what == "chat":
+                raise problems.Problem(400, "bad_request", "invalid chat upload") from None
             raise problems.Problem(400, "bad_request", f"{upload.what} upload: the body is not multipart/form-data: "
                                    f"{e}") from None
         finally:

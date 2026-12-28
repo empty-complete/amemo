@@ -141,6 +141,20 @@ const answered = (step: string, role: string): Job["steps"][number] => ({
   },
 });
 
+test("повтор вопроса с пропавшим файлом объясняет отказ по-русски", async () => {
+  const user = userEvent.setup();
+  const files = [{ id: crypto.randomUUID(), kind: "text" as const, name: "Notes.txt" }];
+  saved([{ ...asked(FIRST, "completed"), files }]);
+  server.use(
+    http.post("/api/v1/catalyst/dialogue/:job/again", () =>
+      HttpResponse.json({ code: "file_gone", detail: "the file is not on this computer" }, { status: 404 }),
+    ),
+  );
+  await renderWithApp(<DialogueHistory owner="base/person:ann" thread={thread} />);
+  await user.click(await screen.findByRole("button", { name: "Повторить" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Файла нет на этом компьютере");
+});
+
 test("вопрос задан ещё раз ниже: «Повторить» есть только у последнего", async () => {
   saved([asked(FIRST, "completed"), { ...asked(SECOND, "completed"), again: [FIRST] }]);
   await renderWithApp(<DialogueHistory owner="base/person:ann" thread={thread} />);

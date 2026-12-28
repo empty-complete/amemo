@@ -13,7 +13,7 @@ import "./i18n/load";
 import "./keeper.css";
 
 /** go — the way to a page of «Каталист»; without it (outside the settings) there is no row that leads on. */
-export function KeeperSettings({ go }: { go?: (page: string) => void }) {
+export function KeeperSettings({ go, anchor }: { go?: (page: string) => void; anchor?: string }) {
   const { t } = useTranslation();
   const { query, owner, session, scope } = useConnections();
   return (
@@ -21,15 +21,15 @@ export function KeeperSettings({ go }: { go?: (page: string) => void }) {
       {session.isPending ? (
         <p role="status">{t("chat.loading")}</p>
       ) : !owner ? null : query.data ? (
-        <ConnectionRows connections={query.data} />
+        <ConnectionRows connections={query.data} accounts={anchor === "accounts"} />
       ) : (
         <p role="status">{query.error ? errorText(query.error, t("chat.offline")) : t("chat.loading")}</p>
       )}
       {owner && go && <CrystalsRow go={go} />}
       {owner && <Destinations scope={scope} go={go} />}
-      {owner && <ResourceSettings scope={scope} />}
+      {owner && <ResourceSettings scope={scope} usage={anchor === "usage"} />}
       {owner && <BrowserSettings scope={scope} />}
-      <BackgroundRows />
+      <BackgroundRows shown={anchor === "background"} />
     </div>
   );
 }

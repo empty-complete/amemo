@@ -319,7 +319,8 @@ def test_keeper_status_scopes_client_failure_recovers_and_tracks_search(client, 
     args = dict(login="test", owner="person:ann", slot="linker", profile=PROFILE, activity=progress, question="Where?")
     with pytest.raises(chat.ChatError):
         chat.respond(pg, key=uuid.uuid4(), complete=fail, **args)
-    assert state("test") == {"state": "error", "reason": "auth_required"}
+    [first] = chat.threads(pg, "test", "linker")["threads"]
+    assert state("test") == {"state": "error", "reason": "auth_required", "thread": first["id"]}
     assert state("other") == {"state": "idle", "reason": None}
     def search(_client, _model, prompt, _env):
         if '"search_results":' in prompt:
@@ -336,8 +337,10 @@ def test_keeper_status_scopes_client_failure_recovers_and_tracks_search(client, 
             raise chat.ChatError(504, "client_timeout", "late")
         return '{"search":"unmatched"}'
     with pytest.raises(chat.ChatError):
-        chat.respond(pg, key=uuid.uuid4(), complete=broken, **args)
-    assert state("test") == {"state": "error", "reason": "client_timeout"}
+        chat.respond(pg, key=uuid.uuid4(), complete=broken, thread=first["id"], **args)
+    assert state("test") == {"state": "error", "reason": "client_timeout", "thread": first["id"]}
+    chat.delete_thread(pg, "test", "linker", first["id"], progress)
+    assert state("test") == {"state": "idle", "reason": None}
 
 
 def test_keeper_status_reflects_real_background_runs_and_missing_client(client, pg, tmp_path):

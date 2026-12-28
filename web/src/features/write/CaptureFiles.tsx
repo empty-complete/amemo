@@ -7,7 +7,15 @@ import type { CaptureFile } from "./captureFileStore";
 import { pdfSource } from "./captureSubmission";
 import "./captureFiles.css";
 
-export function AddFiles({ disabled, onAdd }: { disabled: boolean; onAdd: (files: File[]) => void }) {
+export function AddFiles({
+  disabled,
+  onAdd,
+  label,
+}: {
+  disabled: boolean;
+  onAdd: (files: File[]) => void;
+  label?: string;
+}) {
   const { t } = useTranslation();
   const picker = useRef<HTMLInputElement>(null);
   return (
@@ -15,7 +23,7 @@ export function AddFiles({ disabled, onAdd }: { disabled: boolean; onAdd: (files
       <IconButton
         className="capture-add"
         icon="plus"
-        label={t("captureFiles.add")}
+        label={label ?? t("captureFiles.add")}
         placement="top"
         isDisabled={disabled}
         onPress={() => picker.current?.click()}
@@ -26,7 +34,7 @@ export function AddFiles({ disabled, onAdd }: { disabled: boolean; onAdd: (files
         hidden
         disabled={disabled}
         ref={picker}
-        aria-label={t("captureFiles.add")}
+        aria-label={label ?? t("captureFiles.add")}
         onChange={(e) => {
           const files = Array.from(e.currentTarget.files ?? []);
           e.currentTarget.value = "";

@@ -214,7 +214,7 @@ The recordings below show the real service on a sample crystal: weather stations
 
 <img alt="A search for humidity accuracy in the Find in memory field, the record about the TH-20 sensor, the quote highlighted on the PDF page, then the dark theme" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/demo-source.gif" width="100%">
 
-**Review from the keyboard.** Open the queue with the icon and number in the status bar or with the keys
+**Review from the keyboard.** Open the queue with the keys
 <kbd>G</kbd>, <kbd>R</kbd>. <kbd>J</kbd> and <kbd>K</kbd> move through the queue, <kbd>Y</kbd> confirms, <kbd>N</kbd>
 rejects.
 
@@ -285,6 +285,16 @@ Code, Codex, OpenCode or an API key: Settings → Catalyst. Larger jobs start wi
 | `/team` | opens Settings → Catalyst → Team: roles, models, style, version history |
 | `/ontology` | shows what another schema of kinds and links (`core`, `research` or `project`) would change in one crystal; name it with `&` |
 
+- **Files in a question.** Choose **+**, drop files on the panel or paste a picture. Type a question and press
+  **Send**. Until then the files stay in the page. Attach up to five files, 20 MB each, or 5 MB per picture.
+  The page shrinks pictures before sending. All pictures together can take up to 7 MB.
+  Catalyst reads UTF-8 text, PDF text, DOCX, XLSX and PPTX locally. It removes `<private>…</private>` spans
+  before sending up to 40,000 characters in whole pages to the agent. The original stays on this computer with
+  the conversation. Delete the conversation to remove its copies. The files are outside sync and backups.
+  Pictures need a model that can read them and a question without selected records. The service discards the
+  picture after the exchange. A follow-up in the same open conversation can send it again from page memory.
+  Closing the panel or starting another conversation leaves only **Picture** in the history.
+  A question you already sent continues uploading. If it fails, reopen its chat in this page to retry with the files.
 - **Connections and budget.** You set the order of the connections and the limits in Settings → Catalyst → Job
   limits. The limits for API keys are zero by default: to use a key, raise the budget, tokens and model calls per 24
   hours. When a subscription reaches its limit, Catalyst asks whether to wait or to go on with the key, and names the

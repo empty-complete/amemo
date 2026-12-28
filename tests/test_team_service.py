@@ -11,6 +11,7 @@ from starlette.routing import Route
 import contract
 from amemo import settings, team, team_kinds
 from amemo.service import access, create_app, mcp, server
+from amemo.service.session import UPLOADS
 from test_mcp import INIT, MCP_HEADERS
 from test_service_write import V1, batch, fact
 
@@ -129,6 +130,11 @@ def refused(response) -> bool:
     return response.status_code == 403 and code(response) in ("forbidden", "off_in_team")
 
 
+def _upload(method, path):
+    # Проверка multipart идёт до входа и роли. До решения о доступе должен дойти и файл вопроса.
+    return {"file": ("sample.txt", b"x")} if method == "POST" and path in UPLOADS else None
+
+
 # --- без входа ---
 
 def test_without_a_token_only_health_ui_and_join(server_):
@@ -142,10 +148,9 @@ def test_without_a_token_only_health_ui_and_join(server_):
             continue
         url = re.sub(r"{\w+:uuid}", lambda _: str(uuid.uuid4()), path.replace("{path:path}", "a"))
         url = url.replace("{", "").replace("}", "")
-        response = client.request(method, url, headers=ORIGIN)
-        if response.status_code == 415:               # загрузка и диктовка: тип тела проверяется раньше входа
-            assert path in (f"{V1}/objects", f"{V1}/bundles/inspect", f"{V1}/speech/transcribe",
-                            f"{V1}/sync/objects/{{digest}}"), path
+        response = client.request(method, url, headers=ORIGIN, files=_upload(method, path))
+        if response.status_code == 415:
+            assert path in (f"{V1}/speech/transcribe", f"{V1}/sync/objects/{{digest}}"), path
             continue
         assert response.status_code == 401, (method, path, response.status_code)
         assert response.json()["code"] == "auth_required"
@@ -241,7 +246,7 @@ def test_former_any_person_operations_are_for_administrators_only(server_, world
     for method, path in ((m, p) for (m, p), r in access.HTTP.items() if r.role == access.OFF):
         url = re.sub(r"{\w+:uuid}", lambda _: str(uuid.uuid4()), path.replace("{path:path}", "a"))
         url = url.replace("{", "").replace("}", "")
-        response = client.request(method, url, headers=auth(world, "admin", **ORIGIN))
+        response = client.request(method, url, headers=auth(world, "admin", **ORIGIN), files=_upload(method, path))
         if path == f"{V1}/speech/transcribe" and response.status_code == 415:
             continue                                  # тип тела диктовки проверяется раньше роли
         assert response.status_code == 403 and response.json()["code"] == "off_in_team", (method, path)

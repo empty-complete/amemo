@@ -112,7 +112,8 @@ async def endpoint(request):
     try:
         value = await _call(request, operate)
     except (Refused, chat.ChatError) as exc:
-        raise problems.Problem(exc.status, exc.code, exc.code.replace("_", " ")) from None
+        extra = exc.extra if isinstance(exc, chat.ChatError) else {}
+        raise problems.Problem(exc.status, exc.code, exc.code.replace("_", " "), **extra) from None
     if path.endswith(("/dialogue", "/again")):              # a job started: the other windows show it at once
         changed(request, value["thread"])
     return JSONResponse(value, headers={"Cache-Control": "no-store"})

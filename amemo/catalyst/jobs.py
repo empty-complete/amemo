@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from ..agents import accounts
+from ..agents import accounts, chat, chat_files
 from ..ids import uuid7
 from ..maintenance import attest
 from . import adapters, orchestrator, resources, spending
@@ -24,7 +24,7 @@ MAX_REPLANS = 3
 ACTIVE = ("queued", "running")
 # What changed under an open job that plans again by itself: its inputs, its connections or its settings.
 RENEWABLE = ("scope_changed", "selection_changed", "graph_changed", "finding_unavailable", "connection_required",
-             "settings_changed")
+             "settings_changed", "file_input_limit")
 TERMINAL = ("completed", "partial", "failed", "cancelled")
 READS_FILES = ("chat", "compare", "specialist")      # intents whose model reads the attached files
 WAITED = ("chat", "compare", "open", "specialist")   # intents whose answer the person waits for in the chat
@@ -326,11 +326,13 @@ def normalized(context):
     return {**context, "scope": result}
 
 
-def create(conn, registry, owner, body):
+def create(conn, registry, owner, body, *, dialogue_files=False):
     if set(body) != {"client_key", "thread", "intent", "context", "limits"}:
         raise Refused("invalid_job")
     client, thread, intent = (key(body[k]) for k in ("client_key", "thread", "intent"))
     context, budget = normalized(body["context"]), resources.limits(body["limits"])
+    if {"files", "file_bytes"} & context.keys() and not dialogue_files:
+        raise Refused("invalid_context")
     fp = digest({**body, "context": context})
     with conn.transaction():
         policy = resources.settings(conn, owner, lock=True)
@@ -347,7 +349,13 @@ def create(conn, registry, owner, body):
         if intent == "research":
             from .research import require_start
             require_start(conn, owner, context)
-        snap = registry.snapshot(conn, owner, context, intent)
+        try:
+            snap = registry.snapshot(conn, owner, context, intent)
+        except Refused as exc:
+            # At creation the pages are too large. For an existing job the available input has changed.
+            if exc.code == "file_input_limit":
+                raise Refused(exc.code, 422) from exc
+            raise
         team_runtime.pin(conn, registry, owner, context, intent, snap)
         plan = build(registry, intent, snap, policy)
         team_runtime.check_roles(conn, owner, plan, snap)
@@ -404,7 +412,7 @@ def inspect(conn, registry, owner, job):
                         "steps": [] if edited else _steps(conn, row), "proposal": None}
             held = row["held"] or ("replan_limit" if row["replans"] >= MAX_REPLANS
                                    else exc.code if exc.code in ("connection_required", "selection_changed",
-                                                                 "finding_unavailable")
+                                                                 "finding_unavailable", "file_input_limit")
                                    else "input_changed")
             return {**receipt(row), **about(row), "held": held,
                     "steps": [] if edited else _steps(conn, row), "proposal": None}
@@ -905,6 +913,10 @@ def fenced(conn, registry, ticket, live):
     if (not live() or ticket["session_id"] != recovery.holder() or not recovery.valid(conn, ticket["session_id"])
             or row["state"] != "running" or not active or row["deadline"] <= datetime.now(timezone.utc)):
         raise Refused("attempt_expired", 409)
+    if row["context"].get("files") and row["intent"] in ("chat", "compare"):
+        if not conn.execute("SELECT 1 FROM catalyst_turn_job WHERE job=%s AND thread=%s::uuid AND files IS NOT NULL "
+                            "FOR SHARE", (row["id"], row["thread"])).fetchone():
+            raise Refused("source_unavailable", 409)
     if row["intent"] == "deep_revision":
         from .revision import runtime
         runtime.fence(conn, registry, ticket)
@@ -918,6 +930,34 @@ def fenced(conn, registry, ticket, live):
         snap = row["snapshot"]
     team_runtime.check_roles(conn, row["owner"], row["plan"], snap, job=row["id"])
     return snap
+
+
+def _attachments(connect, registry, row, room):
+    """Authorize each read against the still-linked question, never a caller's context."""
+    with connect() as conn, conn.transaction():
+        linked = conn.execute("SELECT h.login,t.files FROM catalyst_turn_job t "
+                              "JOIN agent_chat_thread h ON h.id=t.thread WHERE t.job=%s AND h.id=%s::uuid",
+                              (row["id"], row["thread"])).fetchone()
+        if not linked or not linked[1]:
+            raise Refused("source_unavailable", 404)
+        try:
+            files = [f["id"] for f in linked[1]]
+            if files != chat_files.ids(row["context"]["files"]):
+                raise Refused("source_unavailable", 404)
+            attached = chat_files.load(conn, registry.chat_files, linked[0], files, scoped=True)
+        except chat.ChatError as exc:
+            raise Refused("source_unavailable", exc.status) from None
+    # A sign-in has only the whole-page character limit already applied by load.
+    docs = attached.documents
+    if room is not None and orchestrator.sent(docs) > room:
+        remaining = room - orchestrator.sent([{**d, "pages": []} for d in docs])
+        for doc in docs:
+            doc["read"] = 0
+        try:
+            chat_files.budget(docs, room=remaining)
+        except chat.ChatError:
+            raise Refused("input_limit") from None
+    return docs
 
 
 def execute(connect, registry, ticket, live):
@@ -1001,6 +1041,14 @@ def execute(connect, registry, ticket, live):
         prompt = definition.instruction
         if ticket["retried"]:
             prompt = RESUME + "\n" + prompt
+        if row["context"].get("files") and row["intent"] in ("chat", "compare"):
+            prompt += orchestrator.ATTACHMENT_PROMPT
+            rest = {**snapshot["inputs"], "attached_files": []}
+            room = None
+            if candidate.client in adapters.PROVIDERS and candidate.tokens:
+                room = adapters.room(candidate, prompt, rest, ticket["parents"]) - orchestrator.ANSWER_BYTES
+            files = _attachments(connect, registry, row, room)
+            snapshot = {**snapshot, "inputs": {**rest, "attached_files": files}}
         if row["intent"] in READS_FILES and snapshot["inputs"].get("documents"):
             # the model reads the attached files: their pages, not only their ids (orchestrator.read_documents); on
             # an API key as many as its request holds besides the rest and the answer, in UTF-8 bytes
@@ -1070,6 +1118,7 @@ def execute(connect, registry, ticket, live):
                     "browser_timeout", "site_blocked", "browser_unavailable", "document_too_large", "unsupported_document",
                     "redirect_limit", "unverified_citation", "source_unavailable", "selection_changed",
                     "connection_required", "graph_changed", "finding_unavailable", "browser_policy_changed",
+                    "file_input_limit",
                 ) else "executor_failed"
                 stored = conn.execute("SELECT response IS NOT NULL FROM catalyst_step WHERE attempt_id=%s",
                                       (attempt,)).fetchone()[0]

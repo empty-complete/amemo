@@ -4912,6 +4912,39 @@ paths:
         "409": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /chat/files:
+    post:
+      operationId: uploadChatFile
+      summary: Stage one local file for a question. Only the signed-in person, with Origin.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        "201": { description: Local upload, content: { application/json: { schema: { $ref: "#/components/schemas/ChatUpload" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /chat/files/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: getChatFile
+      summary: Read the original bytes of an own attachment.
+      responses:
+        "200": { description: Original file, content: { "*/*": { schema: { type: string, format: binary } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: deleteChatFile
+      summary: Remove an own upload before it is sent.
+      responses:
+        "204": { description: Removed }
+        default: { $ref: "#/components/responses/Problem" }
+
   /chat/agents:
     get:
       operationId: getChatAgents
@@ -5067,6 +5100,8 @@ paths:
                 client_key: { type: string, format: uuid }
                 task: { type: string, enum: [ask, statistics, organize, duplicates], default: ask, description: "duplicates — list the duplicate pairs (also chosen for an ask like «найди дубликаты»)" }
                 message: { type: string, minLength: 1, maxLength: 4000 }
+                repeat_pictures: { type: boolean, description: "Pictures carried over from this chat, excluded from routing. Only fresh attachments can supply search terms." }
+                files: { type: array, maxItems: 5, uniqueItems: true, items: { type: string, format: uuid }, description: "Own uploads for an ordinary question. Retry with the same client key, file order and document ids. Each attempt consumes its pictures, so upload them again in the same positions." }
                 thread: { type: string, format: uuid, description: "The open chat; omitted — start a new chat" }
       responses:
         "200": { description: Exchange, content: { application/json: { schema: { $ref: "#/components/schemas/ChatTurn" } } } }
@@ -8983,6 +9018,7 @@ components:
         confirm: {type: boolean}
         sources: {"type": "array", "items": {"$ref": "#/components/schemas/DialogueSource"}}
         drafts: {"type": "array", "items": {"type": "string"}}
+        files: { type: array, maxItems: 5, uniqueItems: true, items: { type: string, format: uuid }, description: "Local text uploads for a question about selected records." }
         documents: {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["object", "version"], "properties": {"object": {"type": "string", "format": "uuid"}, "version": {"type": "integer"}}}}
         mentions: {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["kind", "id"], "properties": {"kind": {"type": "string"}, "id": {"type": "string"}}}}
     DialoguePreview:
@@ -9021,7 +9057,7 @@ components:
       additionalProperties: false
       required: ["items"]
       properties:
-        items: {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["message", "job"], "properties": {"message": {"type": "string"}, "job": {"$ref": "#/components/schemas/CatalystJob"}, "created_at": {"type": "string", "format": "date-time", "description": "When it was asked, on one clock with ChatTurn.created_at; exchanges, questions without an answer and jobs of a chat stand in the order of created_at"}, "answered_at": {"type": ["string", "null"], "format": "date-time", "description": "When the answer was ready (completed and partial jobs only)"}, "stale_atoms": {"type":"array","items":{"type":"string","format":"uuid"},"description":"Only for a finished job (it keeps its message and steps; the page draws its line only below a completed or partial answer) or a job held with selection_changed: when one of its visible sources has a newer revision than the one the job read, every visible source of the job, to select again. Absent otherwise. A source that is no longer visible hides the whole item."}, "followups": {"type": "array", "maxItems": 3, "items": {"type": "string"}, "description": "Questions the owner may ask next, kept by POST /chat/threads/{slot}/{thread_id}/followups; empty when there are none and when the owner turned them off"}, "followups_pending": {"type": "boolean", "description": "This answer has no questions yet and can get them (that call, while the job is the last of its chat)"}, "again": {"type": "array", "items": {"type": "string", "format": "uuid"}, "description": "Finished jobs of this list whose question this one asks once more; absent for a question of its own"}, "research": {"type": "object", "additionalProperties": false, "required": ["action", "words", "url"], "description": "For a research: what it was, and the words and the address that left the computer", "properties": {"action": {"type": "string", "enum": ["develop", "literature_review"]}, "words": {"type": "string"}, "url": {"type": "string"}}}}}}
+        items: {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["message", "job"], "properties": {"message": {"type": "string"}, "job": {"$ref": "#/components/schemas/CatalystJob"}, "files": {"type": "array", "items": {"$ref": "#/components/schemas/ChatAttachment"}}, "created_at": {"type": "string", "format": "date-time", "description": "When it was asked, on one clock with ChatTurn.created_at; exchanges, questions without an answer and jobs of a chat stand in the order of created_at"}, "answered_at": {"type": ["string", "null"], "format": "date-time", "description": "When the answer was ready (completed and partial jobs only)"}, "stale_atoms": {"type":"array","items":{"type":"string","format":"uuid"},"description":"Only for a finished job (it keeps its message and steps; the page draws its line only below a completed or partial answer) or a job held with selection_changed: when one of its visible sources has a newer revision than the one the job read, every visible source of the job, to select again. Absent otherwise. A source that is no longer visible hides the whole item."}, "followups": {"type": "array", "maxItems": 3, "items": {"type": "string"}, "description": "Questions the owner may ask next, kept by POST /chat/threads/{slot}/{thread_id}/followups; empty when there are none and when the owner turned them off"}, "followups_pending": {"type": "boolean", "description": "This answer has no questions yet and can get them (that call, while the job is the last of its chat)"}, "again": {"type": "array", "items": {"type": "string", "format": "uuid"}, "description": "Finished jobs of this list whose question this one asks once more; absent for a question of its own"}, "research": {"type": "object", "additionalProperties": false, "required": ["action", "words", "url"], "description": "For a research: what it was, and the words and the address that left the computer", "properties": {"action": {"type": "string", "enum": ["develop", "literature_review"]}, "words": {"type": "string"}, "url": {"type": "string"}}}}}}
     DialogueOffer:
       type: object
       additionalProperties: false
@@ -10490,6 +10526,8 @@ components:
         status: { type: integer }
         detail: { type: string }
         code: { type: string, description: "refusals: bad_request — the request does not fit the contract; a limit a person can reach on a screen has its own code (too_long, too_many_chosen, export_full, …). detail is English, for agents and logs: a screen shows its own words for a code it knows" }
+        file_id: { type: string, format: uuid, description: "The missing chat upload on file_gone." }
+        question_thread: { type: string, format: uuid, description: "The chat that kept the failed question with attachments." }
         issues: { type: array, items: { $ref: "#/components/schemas/CheckIssue" }, description: "у check_rejected — все замечания отчёта" }
         changeset_id: { type: string, description: "у check_rejected — отклонённый пакет (записан с отчётом)" }
         warnings: { type: array, items: { $ref: "#/components/schemas/CheckIssue" }, description: "у check_rejected — предупреждения службы (private_removed, secret_like)" }
@@ -12881,6 +12919,30 @@ components:
               aliases: { type: array, items: { type: string }, description: "Aliases that point to this model now (Claude Code: opus, fable, default, …)" }
               efforts: { type: array, items: { type: string }, description: "Effort levels the model accepts; empty — the model has no effort setting here" }
               default_effort: { type: [string, "null"], description: "The client's default level when the client names it (Codex)" }
+    ChatUpload:
+      type: object
+      required: [id, kind, name, type, size, pages]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [text, image] }
+        name: { type: string }
+        type: { type: string }
+        size: { type: integer }
+        pages: { type: integer }
+    ChatAttachment:
+      type: object
+      required: [id, kind]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [text, image] }
+        name: { type: string }
+        type: { type: string }
+        size: { type: integer }
+        pages: { type: integer }
+        read: { type: integer }
+        total: { type: integer }
+        missing: { type: boolean }
+        repeated: { type: boolean }
     ChatAgents:
       type: object
       required: [agents, enabled, paused, independent_review, activity]
@@ -12891,6 +12953,7 @@ components:
           properties:
             state: { type: string, enum: [disconnected, offline, idle, working, searching, organizing, reviewing, statistics, answering, error, background_error] }
             reason: { type: [string, "null"] }
+            thread: { type: string, format: uuid, description: "The chat of the failed question, only for error" }
         asking: { oneOf: [{ $ref: "#/components/schemas/ChatQuestion" }, { type: "null" }], description: "The question in work, in whichever window it was asked; null when nothing is asked" }
         enabled: { type: boolean }
         paused: { type: boolean }
@@ -12905,6 +12968,7 @@ components:
                 properties:
                   slot: { $ref: "#/components/schemas/ChatSlot" }
                   connected: { type: boolean }
+                  pictures: { type: boolean, description: "The chosen model accepts pictures here. Unknown means false." }
     ChatDuplicateSide:
       type: object
       required: [ref, revision, label, kind]
@@ -12917,6 +12981,7 @@ components:
       type: object
       required: [id, created_at, question, answer, sources, task, thread, followups]
       properties:
+        files: { type: array, items: { $ref: "#/components/schemas/ChatAttachment" } }
         id: { type: string, format: uuid }
         task: { type: string, enum: [ask, statistics, organize, duplicates] }
         thread: { type: string, format: uuid, description: "The chat of this exchange" }
@@ -13000,6 +13065,7 @@ components:
       type: object
       required: [id, thread, question, task, created_at, state, stage, reason]
       properties:
+        files: { type: array, items: { $ref: "#/components/schemas/ChatAttachment" } }
         id: { type: string, format: uuid, description: "The client_key it was sent with" }
         thread: { type: string, format: uuid }
         question: { type: string }

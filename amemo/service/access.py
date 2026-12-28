@@ -279,6 +279,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/catalyst/memory/{{atom:uuid}}"): CAT,
     ("GET", f"{V}/catalyst/destinations"): CAT, ("PUT", f"{V}/catalyst/destinations"): CAT,
     ("GET", f"{V}/chat/agents"): CAT, ("PUT", f"{V}/chat/agents"): CAT, ("GET", f"{V}/chat/providers"): CAT,
+    ("POST", f"{V}/chat/files"): CAT, ("GET", f"{V}/chat/files/{{id:uuid}}"): CAT,
+    ("DELETE", f"{V}/chat/files/{{id:uuid}}"): CAT,
     ("GET", f"{V}/chat/usage"): CAT,
     ("GET", f"{V}/chat/providers/{{provider}}/models"): CAT, ("POST", f"{V}/chat/providers/{{provider}}/accounts"): CAT,
     ("PUT", f"{V}/chat/providers/{{provider}}/accounts"): CAT,

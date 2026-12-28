@@ -13,8 +13,10 @@ import { useCrystalAttention } from "../../ui/crystal/signals";
 import { Fold } from "../../ui/Fold";
 import { langOf } from "../../ui/lang";
 import { Select } from "../../ui/Select";
+import { Attachments } from "./Attachments";
 import { BrowserPanel, type Citation } from "./BrowserPanel";
 import { Acts, More } from "./Card";
+import { chatError } from "./chatError";
 import { draft, draftKey, launchContext, previewEntries, type Source, updateDraft } from "./context";
 import type { DialogueJob } from "./DialogueComposer";
 import { codeWord, messageTitle, stateText } from "./jobState";
@@ -22,6 +24,7 @@ import { type OntologyAnswer, OntologyProposal } from "./OntologyProposal";
 import { type Researched, ResearchFinding } from "./ResearchOffer";
 import { asks, ResourceDecision, stepName } from "./ResourceDecision";
 import { RevisionReport } from "./RevisionReport";
+import { followJob, openedJob } from "./results";
 
 type Finding = {
   research?: boolean;
@@ -334,7 +337,7 @@ function Again({ job, check = false, refresh }: { job: string; check?: boolean; 
           {t(check ? "dialogue.check_save" : "chat.retry_send")}
         </Button>
       </Acts>
-      {ask.error && <p role="alert">{errorText(ask.error, t("chat.offline"))}</p>}
+      {ask.error && <p role="alert">{chatError(ask.error)}</p>}
     </>
   );
 }
@@ -564,6 +567,14 @@ export function DialogueHistory({
     refetchInterval: (query) =>
       query.state.data?.items.some((i) => ["queued", "running"].includes(i.job.state)) ? 1000 : 5000,
   });
+  useEffect(() => {
+    if (!thread) return;
+    for (const { job, message } of history.data?.items ?? []) {
+      if (["queued", "running"].includes(job.state)) {
+        followJob(owner, { id: job.id, thread }, messageTitle(t, message));
+      } else if (ANSWERED.includes(job.state)) openedJob(job.id);
+    }
+  }, [history.data, thread, owner, t]);
   const count = thread ? (history.data?.items.length ?? null) : 0;
   useEffect(() => onItems?.(count), [onItems, count]);
   // a chat deleted meanwhile (another window): a plain sentence, the way out is «Новый чат» in the header
@@ -586,7 +597,10 @@ export function DialogueHistory({
             </>
           ) : (
             <>
-              <p className="chat-q">{messageTitle(t, item.message)}</p>
+              <div className="chat-q">
+                <Attachments files={item.files} />
+                {messageTitle(t, item.message)}
+              </div>
               {item.job.report ? (
                 <RevisionReport
                   id={item.job.report}

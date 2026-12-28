@@ -63,7 +63,8 @@ test("the English mobile home keeps a draft while switching between the keeper a
   await page.goto("./");
   const field = page.locator("textarea[data-home-input]");
   await expect(page.locator(".thought-suggestions li a").first()).toBeVisible();
-  await expect(page.locator(".keeper-status")).toBeInViewport();
+  const figure = page.getByRole("banner").locator(".sbar__catalyst");
+  await expect(figure).toBeInViewport();
   await page.screenshot({
     path: info.outputPath("capture-home-phone.png"),
     animations: "disabled",
@@ -72,14 +73,18 @@ test("the English mobile home keeps a draft while switching between the keeper a
   await field.fill("A thought to finish here");
   const menu = page.getByRole("button", { name: "Menu", exact: true });
   const column = page.getByRole("navigation", { name: "Sections" });
-  await expect(page.getByRole("banner").getByRole("button", { name: "Catalyst" })).toHaveCount(0);
+  await figure.click();
+  const status = page.getByRole("dialog", { name: "Catalyst" });
+  await expect(status).toBeVisible();
+  await status.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(figure).toBeFocused();
   await menu.click();
   const keeper = column.getByRole("button", { name: "Catalyst", exact: true });
   await keeper.click();
   const panel = page.locator("#agent-chat-panel");
   await expect(panel).toBeVisible();
   await expect(column).toBeHidden();
-  // a sheet over the screen: the capture stays underneath, covered from the bar to the keeper line
+  // a sheet over the screen: the capture stays underneath, covered below the header
   const sheet = await panel.boundingBox();
   expect(sheet?.x).toBe(0);
   expect(sheet?.width).toBe(await page.evaluate(() => document.documentElement.clientWidth));

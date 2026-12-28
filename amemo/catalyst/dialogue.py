@@ -4,7 +4,7 @@ from uuid import UUID
 from psycopg.types.json import Jsonb
 
 from .. import api, private, rights, verbatim, visibility
-from ..agents import chat
+from ..agents import chat, chat_files
 from ..check.level1 import catalyst_text
 from ..ids import uuid7
 from ..maintenance import access
@@ -31,6 +31,25 @@ def start(conn, registry, owner, login, body, *, limits=None):
     with conn.transaction():
         key = jobs.key(body["client_key"])
         conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,49))", (owner + key,))
+        context = body["context"]
+        if not isinstance(context, dict) or not isinstance(context.get("message"), str):
+            raise Refused("invalid_context")
+        if "file_bytes" in context:
+            raise Refused("invalid_context")
+        files = None
+        if "files" in context:
+            root = registry.chat_files
+            try:
+                if body["intent"] not in ("chat", "compare"):
+                    raise Refused("invalid_context")
+                attached = chat_files.load(conn, root, login, context["files"], scoped=True)
+                files = attached.receipts
+                if files:
+                    first = [{**doc, "pages": doc["pages"][:1], "read": 1} for doc in attached.documents]
+                    # Reproduce the fit at every scope check without storing names or pages in the queue.
+                    context = {**context, "file_bytes": orchestrator.sent({"attached_files": first})}
+            finally:
+                chat_files.forget_pictures(root, login, context["files"])
         thread = body["thread"]
         if thread is None:
             prior = conn.execute("SELECT t.thread FROM catalyst_request r JOIN catalyst_turn_job t ON t.job=r.job "
@@ -42,16 +61,16 @@ def start(conn, registry, owner, login, body, *, limits=None):
                 conn.execute("INSERT INTO agent_chat_thread(id,login,slot,title) VALUES (%s,%s,'linker','Catalyst')",
                              (thread, login))
         chat._own_thread(conn, login, "linker", thread, lock=True)
-        context = body["context"]
-        if not isinstance(context, dict) or not isinstance(context.get("message"), str):
-            raise Refused("invalid_context")
-        result = jobs.create(conn, registry, owner, {**body, "limits": limits or {}, "thread": thread})
-        added = conn.execute("INSERT INTO catalyst_turn_job(thread,job,ordinal) SELECT %s,%s,coalesce(max(ordinal),0)+1 "
-                             "FROM catalyst_turn_job WHERE thread=%s ON CONFLICT(job) DO NOTHING RETURNING 1",
-                             (thread, result["id"], thread)).fetchone()
+        request = {**body, "context": context, "limits": limits or {}, "thread": thread}
+        result = jobs.create(conn, registry, owner, request, dialogue_files=files is not None)
+        added = conn.execute("INSERT INTO catalyst_turn_job(thread,job,ordinal,files) "
+                             "SELECT %s,%s,coalesce(max(ordinal),0)+1,%s FROM catalyst_turn_job WHERE thread=%s "
+                             "ON CONFLICT(job) DO NOTHING RETURNING 1",
+                             (thread, result["id"], Jsonb(files) if files else None, thread)).fetchone()
         if added:
             conn.execute("UPDATE agent_chat_thread SET updated_at=now() WHERE id=%s", (thread,))
-        return {**result, "thread": thread}
+    chat_files.mark_sent(conn, registry.chat_files, files)
+    return {**result, "thread": thread}
 
 
 def linked(job, key):
@@ -86,6 +105,7 @@ def again(conn, registry, owner, login, job, body):
                 raise Refused("invalid_transition", 409)
             intent = "compare"
             context = {**context, "mentions": [m for m in context.get("mentions", []) if m["kind"] != "role"]}
+        context = {k: v for k, v in context.items() if k != "file_bytes"}
         return start(conn, registry, owner, login, {"thread": str(row["thread"]), "intent": intent,
                                                     "client_key": linked(job, body["client_key"]), "context": context})
 
@@ -132,15 +152,18 @@ def history(conn, registry, owner, login, thread, *, seen=False):
                             "'partial') THEN (SELECT max(u.recorded_at) FROM catalyst_step s JOIN catalyst_usage u "
                             "USING (attempt_id) WHERE s.job=j.id AND u.billing_event='settled') END,"
                             "CASE WHEN o.id IS NOT NULL THEN jsonb_build_object('action',o.spec->'action',"
-                            "'words',o.spec->'words','url',o.spec->'url') END "
+                            "'words',o.spec->'words','url',o.spec->'url') END,t.files "
                             "FROM catalyst_turn_job t JOIN catalyst_job j ON j.id=t.job "
                             "LEFT JOIN catalyst_research_offer o ON o.id=CASE WHEN j.intent='research' "
                             "THEN (j.context->>'offer')::uuid END "
                             "WHERE t.thread=%s AND j.owner=%s ORDER BY t.ordinal DESC LIMIT 40",
                             (thread, owner)).fetchall()
         repeats = _asked_again(conn, owner, [row[0] for row in rows])
-        for job, context, followups, created, answered, research in reversed(rows):
+        for job, context, followups, created, answered, research, files in reversed(rows):
+            if files:
+                chat_files.available(registry.chat_files, login, files)
             common = {"message": context["message"], "created_at": created.isoformat(),
+                      **({"files": files} if files else {}),
                       "answered_at": answered.isoformat() if answered else None,
                       "followups": followups or [] if asks else [], "followups_pending": False,
                       **({"again": repeats[job]} if job in repeats else {}),

@@ -4714,6 +4714,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/chat/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stage one local file for a question. Only the signed-in person, with Origin. */
+        post: operations["uploadChatFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat/files/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** Read the original bytes of an own attachment. */
+        get: operations["getChatFile"];
+        put?: never;
+        post?: never;
+        /** Remove an own upload before it is sent. */
+        delete: operations["deleteChatFile"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/chat/agents": {
         parameters: {
             query?: never;
@@ -8879,6 +8916,8 @@ export interface components {
             confirm?: boolean;
             sources: components["schemas"]["DialogueSource"][];
             drafts?: string[];
+            /** @description Local text uploads for a question about selected records. */
+            files?: string[];
             documents?: {
                 /** Format: uuid */
                 object: string;
@@ -8922,6 +8961,7 @@ export interface components {
             items: {
                 message: string;
                 job: components["schemas"]["CatalystJob"];
+                files?: components["schemas"]["ChatAttachment"][];
                 /**
                  * Format: date-time
                  * @description When it was asked, on one clock with ChatTurn.created_at; exchanges, questions without an answer and jobs of a chat stand in the order of created_at
@@ -10319,6 +10359,16 @@ export interface components {
             detail?: string;
             /** @description refusals: bad_request — the request does not fit the contract; a limit a person can reach on a screen has its own code (too_long, too_many_chosen, export_full, …). detail is English, for agents and logs: a screen shows its own words for a code it knows */
             code?: string;
+            /**
+             * Format: uuid
+             * @description The missing chat upload on file_gone.
+             */
+            file_id?: string;
+            /**
+             * Format: uuid
+             * @description The chat that kept the failed question with attachments.
+             */
+            question_thread?: string;
             /** @description у check_rejected — все замечания отчёта */
             issues?: components["schemas"]["CheckIssue"][];
             /** @description у check_rejected — отклонённый пакет (записан с отчётом) */
@@ -13248,11 +13298,40 @@ export interface components {
                 default_effort: string | null;
             }[];
         };
+        ChatUpload: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "text" | "image";
+            name: string;
+            type: string;
+            size: number;
+            pages: number;
+        };
+        ChatAttachment: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "text" | "image";
+            name?: string;
+            type?: string;
+            size?: number;
+            pages?: number;
+            read?: number;
+            total?: number;
+            missing?: boolean;
+            repeated?: boolean;
+        };
         ChatAgents: {
             activity: {
                 /** @enum {string} */
                 state: "disconnected" | "offline" | "idle" | "working" | "searching" | "organizing" | "reviewing" | "statistics" | "answering" | "error" | "background_error";
                 reason: string | null;
+                /**
+                 * Format: uuid
+                 * @description The chat of the failed question, only for error
+                 */
+                thread?: string;
             };
             /** @description The question in work, in whichever window it was asked; null when nothing is asked */
             asking?: components["schemas"]["ChatQuestion"] | null;
@@ -13262,6 +13341,8 @@ export interface components {
             agents: (components["schemas"]["MaintenanceExecutor"] & {
                 slot: components["schemas"]["ChatSlot"];
                 connected: boolean;
+                /** @description The chosen model accepts pictures here. Unknown means false. */
+                pictures?: boolean;
             })[];
         };
         ChatDuplicateSide: {
@@ -13271,6 +13352,7 @@ export interface components {
             kind: string;
         };
         ChatTurn: {
+            files?: components["schemas"]["ChatAttachment"][];
             /** Format: uuid */
             id: string;
             /** @enum {string} */
@@ -13363,6 +13445,7 @@ export interface components {
             unanswered?: components["schemas"]["ChatQuestion"][];
         };
         ChatQuestion: {
+            files?: components["schemas"]["ChatAttachment"][];
             /**
              * Format: uuid
              * @description The client_key it was sent with
@@ -24039,6 +24122,78 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    uploadChatFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Local upload */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatUpload"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getChatFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Original file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string;
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteChatFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     getChatAgents: {
         parameters: {
             query?: never;
@@ -24319,6 +24474,10 @@ export interface operations {
                      */
                     task?: "ask" | "statistics" | "organize" | "duplicates";
                     message: string;
+                    /** @description Pictures carried over from this chat, excluded from routing. Only fresh attachments can supply search terms. */
+                    repeat_pictures?: boolean;
+                    /** @description Own uploads for an ordinary question. Retry with the same client key, file order and document ids. Each attempt consumes its pictures, so upload them again in the same positions. */
+                    files?: string[];
                     /**
                      * Format: uuid
                      * @description The open chat; omitted — start a new chat

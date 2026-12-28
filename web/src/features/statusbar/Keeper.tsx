@@ -1,0 +1,343 @@
+import { Button } from "@heroui/react";
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { api, data } from "../../api/client";
+import { ApiError } from "../../api/errors";
+import { q } from "../../api/queries";
+import { CatalystCrystal } from "../../ui/crystal/CatalystCrystal";
+import { useCrystalMotion } from "../../ui/crystal/effects";
+import type { CrystalState } from "../../ui/crystal/state";
+import { useCatalystCrystalState } from "../../ui/crystal/useCatalystCrystalState";
+import { dayText } from "../../ui/format";
+import { providerOfAgent } from "../../ui/ProviderMark";
+import { clientName, keeperOf, profileOf, useConnections } from "../chat/api";
+import { askPanel, ownerKey, retryQuestion, seenJob, useResult } from "../chat/results";
+import { providerOf, useAccounts, useModels, useProviders, useRefresh } from "../keeper/api";
+import {
+  passRequest,
+  reasonBase,
+  useMaintenance,
+  useMaintenanceActions,
+  usePassRequested,
+} from "../maintenance/api";
+import { settingsWindow } from "../settings/store";
+import { fullest, LIMIT_WARNING, percent, timeOf } from "./limits";
+import { type Place, Row, SmallWindow } from "./SmallWindow";
+import { type Limits, UsageDetails } from "./Usage";
+
+function usePass() {
+  const { t } = useTranslation();
+  const requested = usePassRequested();
+  const [now, setNow] = useState(Date.now);
+  const waiting = requested != null && now - requested < 120_000;
+  const m = useMaintenance(waiting).data;
+  const running = m?.state === "running";
+  const progress = useQuery({ ...q.maintenanceProgress(), enabled: running }).data;
+  const last = m?.last_run?.started_at ? Date.parse(m.last_run.started_at) : null;
+  const settled = requested != null && (running || (last != null && last >= requested - 5_000));
+  useEffect(() => {
+    if (settled) passRequest.set(null);
+  }, [settled]);
+  useEffect(() => {
+    if (requested == null) return;
+    const id = window.setInterval(() => setNow(Date.now()), 5_000);
+    return () => window.clearInterval(id);
+  }, [requested]);
+  const role = m?.runs.find((r) => r.state === "running")?.role;
+  let line = waiting && !settled ? t("statusbar.pass_requested") : "";
+  if (running) {
+    line = t(role ? `statusbar.pass_${role}` : "statusbar.pass_running");
+    if (progress?.running && progress.phase !== "reviewing" && progress.total) {
+      const { total, seen } = progress;
+      line += `, ${t("statusbar.progress", { total, seen })}`;
+    }
+  }
+  return { m, running, line };
+}
+
+function useLastPass(person: string, open: boolean, last?: string | null) {
+  const { t, i18n } = useTranslation();
+  const day = useQuery({
+    queryKey: ["statusbar-done", person, last],
+    enabled: open,
+    retry: false,
+    queryFn: async () => data(await api.GET("/catalyst/done")),
+  }).data?.days[0];
+  // The service sorts groups by size. On a busy day it returns counts alone.
+  const group = day?.groups.reduce((latest, next) => {
+    const a = latest?.rows?.[0]?.at;
+    const b = next.rows?.[0]?.at;
+    return b && (!a || Date.parse(b) > Date.parse(a)) ? next : latest;
+  }, day.groups[0]);
+  const event = group?.rows?.[0]?.at;
+  const finish = !day || last?.startsWith(day.day) ? last : null;
+  const at = event ?? finish ?? (day && `${day.day}T12:00:00`);
+  if (!at) return "";
+  const date = new Date(at);
+  const today = date.toDateString() === new Date().toDateString();
+  const when = today ? t("statusbar.today") : dayText(date, i18n.language);
+  const time = event || finish ? `, ${timeOf(at)}` : "";
+  const what = group ? t(`statusbar.last_${group.group}`, { count: group.n }) : t("statusbar.finished");
+  return `${when}${time} · ${what}`;
+}
+
+function keeperProblem(input: {
+  offline: boolean;
+  failed: boolean;
+  state?: string;
+  pass: boolean;
+  auth: boolean;
+  checked: boolean;
+  signingIn: boolean;
+  account?: string;
+  disconnected: boolean;
+}) {
+  if (input.offline) return "offline";
+  if (input.failed) return "failed";
+  if (input.state === "background_error" && input.pass) return null;
+  if (input.auth) {
+    if (input.signingIn) return "signin";
+    const signedIn = input.account === "signed_in" || input.account === "api_key";
+    return input.checked && signedIn ? "failed" : "signin";
+  }
+  if (input.state === "error" || input.state === "background_error") return "failed";
+  return input.disconnected ? "disconnected" : null;
+}
+
+export function Keeper({ place, limits, onChat }: { place: Place; limits: Limits; onChat: () => void }) {
+  const { t } = useTranslation();
+  const { query, session, owner, busy: asking } = useConnections();
+  const person = ownerKey(session.data?.base, session.data?.agent);
+  const result = useResult(person);
+  const open = place.open === "keeper";
+  const keeper = keeperOf(query.data);
+  const agent = keeper ?? query.data?.agents.find((a) => a.slot === "linker");
+  const client = agent?.client ?? "";
+  const provider = providerOf(useProviders(open && owner).data?.providers, client);
+  const id = provider?.id ?? providerOfAgent(`model:${client}`) ?? client;
+  const name = provider?.name ?? clientName(client);
+  const models = useModels(open ? provider : undefined);
+  const model = models.data?.models.find((row) => row.id === keeper?.model)?.label ?? keeper?.model;
+  const actions = useMaintenanceActions();
+  const { login } = useAccounts();
+  const { providers: refreshProviders } = useRefresh();
+  const pass = usePass();
+  const paused = pass.m?.paused ?? query.data?.paused;
+  const running = pass.running && !paused;
+  const crystal = useCatalystCrystalState({ attention: false });
+  const motion = useCrystalMotion();
+  const activity = query.data?.activity;
+  const error = query.error ?? session.error;
+  const offline =
+    session.fetchStatus === "paused" ||
+    query.fetchStatus === "paused" ||
+    (error instanceof ApiError && error.status === 0);
+  const reason = reasonBase(activity?.reason || agent?.reason || "");
+  const disconnected = !keeper || activity?.state === "offline" || activity?.state === "disconnected";
+  const auth = reason === "auth_required";
+  const account = provider?.account.state;
+  const refusal = auth ? JSON.stringify([person, client, activity?.state, activity?.thread]) : null;
+  // A stored login can be revoked. Only a new sign-in can clear this refusal.
+  const [checked, setChecked] = useState<string | null>(null);
+  const [finish, setFinish] = useState<{ opened: boolean; command: string }>();
+  useEffect(() => {
+    if (!refusal || asking || running) setChecked(null);
+    else if (account === "signed_out") setChecked(refusal);
+  }, [refusal, account, asking, running]);
+  const problem = keeperProblem({
+    offline: offline || session.isError,
+    failed: query.isError,
+    state: activity?.state,
+    pass: running || !!pass.line,
+    auth,
+    checked: checked === refusal,
+    signingIn: !!finish,
+    account,
+    disconnected: !query.isPending && disconnected,
+  });
+  const current = limits.shown.find((p) => p.provider === id && p.state !== "unavailable");
+  const top = current && fullest(current);
+  const held = pass.m?.held?.reason === "week_full" ? pass.m.held : null;
+  const high = !!held || !!(top && top.percent >= LIMIT_WARNING);
+  const reset = held?.until ?? top?.resets_at;
+  const back = reset && t(`statusbar.day_${new Date(reset).getDay()}`);
+  const near = back ? t("statusbar.back", { day: back }) : t("statusbar.near");
+  const busy = ["thinking", "answering", "listening"].includes(crystal.state);
+  const working = running || (busy && (!paused || crystal.state !== "thinking"));
+  const run = pass.m?.last_run;
+  const finished = run?.result === "done" || run?.result === "partial" ? run.finished_at : null;
+  const last = useLastPass(person, open && owner && !working && !problem, finished);
+  const [pending, setPending] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const command = problem === "signin" && finish && !finish.opened ? finish.command : null;
+  useEffect(() => {
+    if (!open || problem !== "signin") setFinish(undefined);
+    if (!open) setFailed(false);
+    if (open && !problem && result) seenJob(result.id);
+  }, [open, problem, result]);
+  useEffect(() => {
+    if (!open || problem !== "signin") return;
+    const check = () => {
+      void refreshProviders()
+        .then(() => {
+          if (!finish) return;
+          setChecked(refusal);
+          setFinish((current) => (current === finish ? undefined : current));
+        })
+        .catch(() => undefined);
+    };
+    window.addEventListener("focus", check);
+    return () => window.removeEventListener("focus", check);
+  }, [open, problem, refreshProviders, finish, refusal]);
+  const line = () => {
+    if (problem === "signin") {
+      if (command) return `${t("keeper.login_command")} ${command}`;
+      return finish?.opened ? t("statusbar.finish_signin") : t("statusbar.asks_signin", { name });
+    }
+    if (problem === "failed") {
+      if (!reason || auth) return t("statusbar.failed");
+      if (reason.includes("timeout")) return t("statusbar.timeout", { name });
+      return t(`maintenance.reason.${reason}`, { defaultValue: t("statusbar.failed") });
+    }
+    if (problem) return t(`statusbar.${problem}`);
+    if (result) return t("statusbar.ready", { title: result.title });
+    if (crystal.state === "listening" || crystal.state === "answering")
+      return t(`statusbar.${crystal.state}`);
+    if (paused) return t("statusbar.paused");
+    if (pass.line) return pass.line;
+    if (busy) return t("statusbar.thinking");
+    return high ? near : last;
+  };
+  const state = (): CrystalState => {
+    if (problem) return problem === "failed" || problem === "signin" ? "error" : "sleeping";
+    if (result) return "done";
+    if (query.isPending) return "idle";
+    if (crystal.state === "listening" || crystal.state === "answering") return crystal.state;
+    if (paused) return "sleeping";
+    if (running) return "thinking";
+    return crystal.state;
+  };
+  const go = (to: string) => {
+    place.show(null);
+    settingsWindow.open(to);
+  };
+  const panel = () => {
+    place.show(null);
+    askPanel(person, result?.thread);
+    onChat();
+  };
+  const act = async () => {
+    if (pending) return;
+    if (problem === "disconnected") return go("keeper");
+    setPending(true);
+    setFailed(false);
+    try {
+      if (problem === "signin") {
+        setFinish(await login.mutateAsync(id));
+        await refreshProviders();
+      } else if (error || offline) {
+        if (session.isError || !session.data) await session.refetch({ throwOnError: true });
+        else await query.refetch({ throwOnError: true });
+      } else if (activity?.state === "error" && keeper) {
+        setChecked(null);
+        const repeat = retryQuestion(person, profileOf(keeper));
+        if (!repeat || (await repeat()) === false) {
+          place.show(null);
+          askPanel(person, activity.thread);
+          onChat();
+        }
+      } else if (running) await actions.pause.mutateAsync();
+      else {
+        setChecked(null);
+        await actions.run.mutateAsync();
+      }
+    } catch {
+      setFailed(true);
+    } finally {
+      setPending(false);
+    }
+  };
+  const word = problem
+    ? t(`statusbar.${problem}`)
+    : working && motion !== "all"
+      ? t("statusbar.working")
+      : "";
+  const text = line();
+  const title = t("statusbar.catalyst");
+  const hint = problem || working || result || paused || high || pass.line ? text : "";
+  const label = hint ? t("statusbar.catalyst_tip", { state: hint }) : title;
+  const usage = place.phone && place.open === "usage";
+  const deed = problem === "signin" ? "sign_in" : problem === "disconnected" ? "connect" : "retry";
+  const dot = !problem && (result && !result.seen ? "ready" : high ? "high" : null);
+  return (
+    <>
+      <SmallWindow
+        place={place}
+        part="keeper"
+        name={usage ? t("statusbar.limits") : title}
+        label={label}
+        tip={label}
+        tone={problem ? (problem === "disconnected" ? "muted" : "warn") : undefined}
+        item={
+          <>
+            <span className="sbar__figure" data-dot={dot || undefined} data-problem={problem ?? undefined}>
+              <CatalystCrystal state={state()} level={crystal.level} size={24} decorative />
+            </span>
+            {word && !place.phone && <span className="sbar__state">{word}</span>}
+          </>
+        }
+      >
+        {usage ? (
+          <UsageDetails limits={limits} close={() => place.show(null)} />
+        ) : (
+          <>
+            <div className="small__cat">
+              <CatalystCrystal state={state()} level={crystal.level} size={40} decorative />
+              <div>
+                <h3>{title}</h3>
+                {command ? (
+                  <p>
+                    {t("keeper.login_command")} <code>{command}</code>
+                  </p>
+                ) : (
+                  text && <p>{text}</p>
+                )}
+                {failed && <p role="alert">{t("statusbar.again")}</p>}
+                <div className="small__buttons">
+                  {!problem && (
+                    <Button size="sm" variant="primary" onPress={panel}>
+                      {t(result ? "statusbar.open" : "statusbar.ask")}
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    isPending={pending}
+                    isDisabled={!problem && !running && (busy || high || pass.running || !!pass.line)}
+                    onPress={act}
+                  >
+                    {t(`statusbar.${problem ? deed : running ? "pause" : "run"}`)}
+                  </Button>
+                </div>
+              </div>
+            </div>
+            <hr />
+            {keeper && model && <Row name={t("statusbar.model")} value={model} go={() => go("keeper")} />}
+            {place.phone && !!limits.shown.length && (
+              <Row
+                name={t("statusbar.limits")}
+                value={limits.shown.map((p) => percent(fullest(p).percent)).join(" · ")}
+                go={() => place.show("usage")}
+              />
+            )}
+            <Row name={t("statusbar.more")} go={() => go("keeper/background")} />
+          </>
+        )}
+      </SmallWindow>
+      <span role="status" className="sr-only">
+        {hint}
+      </span>
+    </>
+  );
+}
