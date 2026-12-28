@@ -115,7 +115,10 @@ function Sheet({
         const r = findQuote(strs, q);
         if (r) first ??= markRange(els, r.start, r.end);
       }
-      done(first, strs.some((s) => !!s.trim()));
+      done(
+        first,
+        strs.some((s) => !!s.trim()),
+      );
     })().catch((e: unknown) => {
       if (cancelled || (e as { name?: string })?.name === "RenderingCancelledException") return;
       live.current.onMarked?.(null, false);

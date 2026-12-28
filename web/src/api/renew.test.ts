@@ -2,7 +2,7 @@
 // it, one repeat with the same body, and nothing goes by itself to another person or another base.
 import { act, renderHook } from "@testing-library/react";
 import fixture from "../mocks/fixtures/session.json";
-import { onRenewed, ownFetch, useOutdated } from "./renew";
+import { KeptRequest, onRenewed, ownFetch, useOutdated } from "./renew";
 import type { components } from "./schema";
 
 type Session = components["schemas"]["Session"];
@@ -62,6 +62,21 @@ test("several requests wait for one new cookie, and each goes once more with its
   expect(answers.map((r) => r.status)).toEqual([200, 200, 200]);
   expect(seen).toMatchObject({ sessions: 1, refused: 3 });
   expect(seen.taken.sort()).toEqual(["one", "three", "two"]);
+});
+
+test("a request of the client goes itself, and once more with the same body and headers", async () => {
+  const seen = restarted();
+  const request = new KeptRequest(SUBMIT, post("typed", { "Accept-Language": "ru" }));
+  const copied = vi.spyOn(request, "clone");
+  request.headers.set("Accept-Language", "en");
+  const service = vi.spyOn(globalThis, "fetch");
+  expect((await ownFetch(request)).status).toBe(200);
+  expect(copied).not.toHaveBeenCalled();
+  expect(seen).toEqual({ sessions: 1, refused: 1, taken: ["typed"] });
+  const [first, , second] = service.mock.calls.map(([input]) => input as Request);
+  expect(first).toBe(request);
+  expect(second?.method).toBe("POST");
+  expect(second?.headers.get("Accept-Language")).toBe("en");
 });
 
 test("the page asks for /session by itself meanwhile: no second one is sent", async () => {

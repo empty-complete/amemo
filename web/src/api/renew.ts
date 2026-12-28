@@ -111,6 +111,27 @@ async function outOfDate(res: Response, who: Session): Promise<Response> {
 const hasToken = (input: string | Request, init?: RequestInit) =>
   (input instanceof Request ? input.headers : new Headers(init?.headers)).has("Authorization");
 
+/** A request that remembers what it was made of, so that it can go once more. */
+export class KeptRequest extends Request {
+  readonly made?: RequestInit;
+  constructor(input: RequestInfo | URL, init?: RequestInit) {
+    super(input, init);
+    this.made = init;
+  }
+}
+
+/** The same request for a second try, taken before the first one goes: its body is read once. A copy (clone) turns
+ * the body of the first one into a stream, which the browser sends in another way: only a request of somebody else
+ * is copied. */
+function another(input: string | Request): () => string | Request {
+  if (!(input instanceof Request)) return () => input;
+  const made = input instanceof KeptRequest ? input.made : undefined;
+  if (made && (made.body == null || typeof made.body === "string"))
+    return () => new Request(input.url, { ...made, headers: input.headers });
+  const copy = input.clone();
+  return () => copy;
+}
+
 /** fetch of the page to its own service: a request that met an old cookie goes once more with a new one. */
 export async function ownFetch(input: string | Request, init?: RequestInit): Promise<Response> {
   const send = (what: string | Request) => (init ? globalThis.fetch(what, init) : globalThis.fetch(what));
@@ -120,8 +141,7 @@ export async function ownFetch(input: string | Request, init?: RequestInit): Pro
     await renew(going).catch(() => {});
     return going;
   }
-  // the body of a Request is read once: the copy is made before it goes
-  const again = input instanceof Request ? input.clone() : input;
+  const again = another(input);
   const was = known;
   const before = heard;
   const first = await send(input);
@@ -145,7 +165,7 @@ export async function ownFetch(input: string | Request, init?: RequestInit): Pro
   // another person or another base than the page knew: nothing of this page goes there by itself
   if (was && !same(was, session)) return code === "read" ? first : outOfDate(first, was);
   first.body?.cancel().catch(() => {});
-  const second = await send(again);
+  const second = await send(again());
   const left = await refusal(second);
   if (left === "session_old" || left === "person_required") return outOfDate(second, session);
   // a read still answered as to a program («read») says that the cookie does not hold

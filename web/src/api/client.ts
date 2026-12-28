@@ -3,7 +3,7 @@ import { i18n } from "../app/i18n";
 import { langOf } from "../ui/lang";
 import { auth, authHeaders } from "./auth";
 import { offlineError, problemFromResponse } from "./errors";
-import { ownFetch } from "./renew";
+import { KeptRequest, ownFetch } from "./renew";
 import type { paths } from "./schema";
 
 /** Заголовки языка для запросов к службе: подписи и фрагменты ответа — на языке интерфейса (с заменой). */
@@ -91,6 +91,7 @@ const origin = typeof location === "undefined" ? "http://localhost" : location.o
 // fetch берётся при каждом запросе (ownFetch): моки и обёртки, поставленные позже, тоже работают
 export const api = createClient<paths>({
   baseUrl: `${origin}/api/v1`,
+  Request: KeptRequest,
   fetch: (req) => ownFetch(req),
 });
 api.use(language, keyDoor, problems);
