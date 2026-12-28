@@ -165,7 +165,7 @@ test("what changed is marked against the base of the version, and stays off when
   // the change of its author alone: what others wrote in the crystal since is not marked
   await waitFor(() => expect(marks().join()).toMatch(/^\+[^-]*весной/));
   await userEvent.click(await row(R.lab3));
-  await waitFor(() => expect(marks()).toEqual(["-часто", "+почти всегда"]));
+  await waitFor(() => expect(marks()).toEqual(["-часто", "+почти всегда", "-85", "+90"]));
   // «Сравнить с этой» holds until another version is chosen
   await press(say(V.menu_of, { code: R.shared.slice(-7) }));
   await pick(V.act.compare_with);
@@ -174,7 +174,7 @@ test("what changed is marked against the base of the version, and stays off when
   await userEvent.click(await row(R.mine2));
   await waitFor(() => expect(marks()).toEqual(["-80", "+90"]));
   await userEvent.click(await row(R.lab3));
-  await waitFor(() => expect(marks()).toEqual(["-часто", "+почти всегда"]));
+  await waitFor(() => expect(marks()).toEqual(["-часто", "+почти всегда", "-85", "+90"]));
   await press(V.changed);
   await waitFor(() => expect(marks()).toEqual([]));
   await userEvent.click(await row(R.mine2));

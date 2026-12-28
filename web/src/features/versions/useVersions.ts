@@ -130,7 +130,7 @@ export function useVersions(recordRef: string, at: string | undefined, atN: numb
   const node = found ?? (picked && !read.again ? now : undefined);
   const missing = !picked && !!wanted && !!graph && !read.asking && !found;
   const other = compared && compared !== node?.id ? visible(nodes, compared) : undefined;
-  const before = graph && node ? (other ?? baseOf(graph, nodes, node, recordRef)) : undefined;
+  const before = graph && node ? (other ?? baseOf(graph, nodes, node)) : undefined;
   const base = before?.has_text && before.id !== node?.id ? before : undefined;
 
   // the record and its versions are two answers: after a deed one of them may come first

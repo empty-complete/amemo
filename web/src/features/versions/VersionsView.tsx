@@ -308,7 +308,7 @@ function Shown({
   // others wrote since the proposal began: why it is not simply accepted
   const from =
     node?.proposal && node.can.includes("merge") && !node.can.includes("accept")
-      ? baseOf(graph, graph.nodes, node, recordRef)
+      ? baseOf(graph, graph.nodes, node)
       : undefined;
   const counter = changes.count > 0 && (changes.far || changes.at > 0) && <Counter {...changes} />;
   const act = (named.length > 0 || counter) && (
