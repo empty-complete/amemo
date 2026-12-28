@@ -22,7 +22,7 @@ import { Window, WindowFoot } from "../../ui/Window";
 import { arriveCorrection } from "../record/arrival";
 import { recordPath } from "../record/ref";
 import { Fault } from "../settings/Row";
-import { enqueue, failed, noAnswer, remark, say } from "../write/submitQueue";
+import { enqueue, failed, noAnswer, remark, say, undo, usePending } from "../write/submitQueue";
 import { useSubmit } from "../write/useSubmit";
 import { names, nameText, yearOf } from "./card/bib";
 import { type DocumentCard, useDocument } from "./card/query";
@@ -86,15 +86,7 @@ export default function DocumentQuestions({ kind, close }: { kind: Kind; close: 
           }}
         />
       )}
-      {!pair && rows?.map((row) => (
-        <Changed
-          key={row.id}
-          item={row}
-          setDone={(done) =>
-            setAnswered((old) => (done ? [...old, row.id] : old.filter((id) => id !== row.id)))
-          }
-        />
-      ))}
+      {!pair && rows?.map((row) => <Changed key={row.id} item={row} />)}
       {(!pair || finished) && (
         <WindowFoot>
           <Button size="sm" onPress={close}>{t("docs.page.done")}</Button>
@@ -227,18 +219,21 @@ function Pair({
   );
 }
 
-function Changed({ item, setDone }: { item: Item; setDone: (done: boolean) => void }) {
+function Changed({ item }: { item: Item }) {
   const query = useQuery(q.reviewItem(item.id));
   const { t } = useTranslation();
   if (query.error) return <Fault role="alert">{errorText(query.error, t("region.offline"))}</Fault>;
   if (!query.data) return <RegionState state="loading" />;
-  return <Quotes view={query.data} setDone={setDone} />;
+  return <Quotes view={query.data} />;
 }
 
-function Quotes({ view, setDone }: { view: View; setDone: (done: boolean) => void }) {
+function Quotes({ view }: { view: View }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const submit = useSubmit();
+  const [answer, setAnswer] = useState<{ id: string; text: string }>();
+  const pending = usePending().find((p) => p.id === answer?.id);
+  const back = t("docs.page.back");
   const { item, record, changed_quotes: quotes = [] } = view;
   const navigate = useNavigate();
   const payload = record.payload as Cited;
@@ -252,8 +247,8 @@ function Quotes({ view, setDone }: { view: View; setDone: (done: boolean) => voi
     const words = correctedWords(payload, quotes);
     if (!words || quotes.some((q) => next[q.position] === sources[q.position])) return edit();
     const text = t("docs.pair.corrected");
-    setDone(true);
-    submit(
+    const toast = t("docs.pair.correct");
+    const id = submit(
       {
         proposals: [
           {
@@ -267,29 +262,32 @@ function Quotes({ view, setDone }: { view: View; setDone: (done: boolean) => voi
       {
         label: text,
         what: text,
-        now: true,
+        toast,
+        button: back,
+        onUndo: () => setAnswer(undefined),
         kind: "",
         about: [],
         onDone: () => {
+          setAnswer({ id: "", text });
           remark(text);
           void askRowsAgain(client);
         },
         onIssues: (_, why, error) => {
-          setDone(false);
+          setAnswer(undefined);
           if (!noAnswer(error)) edit();
           failed(why);
         },
       },
     );
+    setAnswer({ id, text: toast });
   };
   const resolve = (keep: boolean) => {
     const text = t(keep ? "docs.pair.left" : "docs.pair.removed");
-    setDone(true);
-    enqueue({
+    const id = enqueue({
       label: text,
       what: text,
       toast: text,
-      button: t("docs.page.back"),
+      button: back,
       kind: "",
       about: [],
       body: { proposals: [], links: [] },
@@ -303,9 +301,10 @@ function Quotes({ view, setDone }: { view: View; setDone: (done: boolean) => voi
         );
         await askRowsAgain(client);
       },
-      onUndo: () => setDone(false),
-      onIssues: () => setDone(false),
+      onUndo: () => setAnswer(undefined),
+      onIssues: () => setAnswer(undefined),
     });
+    setAnswer({ id, text });
   };
   if (!quotes.length) return null;
   return (
@@ -323,13 +322,28 @@ function Quotes({ view, setDone }: { view: View; setDone: (done: boolean) => voi
           )}
         </span>
       ))}
-      <div>
-        <Button size="sm" variant="outline" onPress={() => resolve(true)}>{t("docs.pair.leave")}</Button>
-        {next.some((s, i) => s !== sources[i]) && (
-          <Button size="sm" onPress={correct}>{t("docs.pair.correct")}</Button>
-        )}
-        <More deeds={[{ id: "remove", label: t("docs.pair.remove"), run: () => resolve(false) }]} />
-      </div>
+      {answer ? (
+        <div>
+          <span role="status">{answer.text}</span>
+          {pending && (
+            <Button size="sm" variant="outline" onPress={() => undo(pending.id)}>
+              {back}
+            </Button>
+          )}
+        </div>
+      ) : (
+        <div>
+          <Button size="sm" variant="outline" onPress={() => resolve(true)}>
+            {t("docs.pair.leave")}
+          </Button>
+          {next.some((s, i) => s !== sources[i]) && (
+            <Button size="sm" onPress={correct}>
+              {t("docs.pair.correct")}
+            </Button>
+          )}
+          <More deeds={[{ id: "remove", label: t("docs.pair.remove"), run: () => resolve(false) }]} />
+        </div>
+      )}
     </div>
   );
 }

@@ -51,7 +51,7 @@ type Meta = {
   family?: Family;
   /** Папка новой записи («» — корень); без неё — «куда класть новые записи» из настроек. */
   folder?: string;
-} & Pick<Pending, "record" | "key" | "now" | "taken" | "toast" | "talk"> &
+} & Pick<Pending, "record" | "key" | "now" | "taken" | "toast" | "talk" | "button"> &
   Pick<Pending, "run" | "onSend" | "onDone" | "onIssues" | "onUndo">;
 
 /** Новые записи — в папку из настроек («куда класть новые записи»), как в Obsidian; правки не трогаем. chosen: папка,

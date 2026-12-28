@@ -1,37 +1,72 @@
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import views from "../../mocks/fixtures/records-b.json";
+import { problem } from "../../mocks/handlers-b";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { takeCorrection, takeOwn } from "../record/arrival";
+import { flushAll, resetQueue } from "../write/submitQueue";
 import DocumentQuestions from "./DocumentQuestions";
 
 const a = "0193b7c2-5e1a-7d40-9f2e-000000000001";
 const b = "0193b7c2-5e1a-7d40-9f2e-000000000002";
-const item = { id: a, ref: `atm:${a}`, kind_or_class: "document", label: "Расчёт" };
+const view = views["atm:0193b7c2-5e1a-7d40-9f2e-00000000000b"];
+const item = {
+  id: a,
+  ref: `atm:${a}`,
+  kind_or_class: "document",
+  label: "Расчёт",
+  reason: "duplicate",
+  state: "queued",
+  created_at: view.recorded_at,
+};
+const queue = (items: (typeof item)[]) =>
+  HttpResponse.json({
+    items,
+    next_cursor: null,
+    counts: { total: items.length, person: items.length, model: 0 },
+    facets: { docs: [], about: [] },
+  });
+const record = { ...view, ref: item.ref, revision: 2 };
+const pair = {
+  other: { ...view, ref: `atm:${b}` },
+  rule: "same_name",
+  same: [],
+  differs: [],
+};
+const card = (id: string, label: string, records: number) =>
+  HttpResponse.json({
+    id,
+    card: id,
+    revision: b,
+    label,
+    records,
+    files: [],
+    type: "book",
+    status: "checked",
+    bib: {},
+    bib_by: {},
+    bib_en: null,
+    proposals: 0,
+  });
+
+afterEach(() => resetQueue());
 
 test("the card with more records stays by default and the title receives focus after a choice", async () => {
   const user = userEvent.setup();
   const answers: unknown[] = [];
+  const merge = { survivor: item.ref, retired: pair.other.ref, revision: 1 };
   server.use(
-    http.get("*/api/v1/review/queue", () =>
-      HttpResponse.json({ items: [{ ...item, kind_or_class: "note" }, item] }),
+    http.get("*/api/v1/review/queue", () => queue([{ ...item, kind_or_class: "note" }, item])),
+    http.get("*/api/v1/review/items/:id", () => HttpResponse.json({ item, record, pair })),
+    http.get("*/api/v1/documents/:id", ({ params }) => (params.id === a ? card(a, "A", 1) : card(b, "B", 7))),
+    http.get("*/api/v1/merges/preview", () =>
+      HttpResponse.json({ ...merge, body: {}, same: [], differs: [], conflicts: [] }),
     ),
-    http.get("*/api/v1/review/items/:id", () =>
-      HttpResponse.json({ item, pair: { other: { ref: `atm:${b}` } } }),
-    ),
-    http.get("*/api/v1/documents/:id", ({ params }) =>
-      HttpResponse.json({
-        label: params.id === a ? "A" : "B",
-        records: params.id === a ? 1 : 7,
-        files: [],
-        bib: {},
-      }),
-    ),
-    http.get("*/api/v1/merges/preview", () => HttpResponse.json({ conflicts: [] })),
     http.post("*/api/v1/merges", async ({ request }) => {
       answers.push(await request.json());
-      return HttpResponse.json({ id: b });
+      return HttpResponse.json({ ...merge, id: b, changeset_id: a, moved: [], auto: false });
     }),
   );
   await renderWithApp(<DocumentQuestions kind="duplicates" close={() => {}} />);
@@ -49,16 +84,10 @@ test("the card with more records stays by default and the title receives focus a
 test("a missing card does not block the next pair", async () => {
   const c = "0193b7c2-5e1a-7d40-9f2e-000000000003";
   server.use(
-    http.get("*/api/v1/review/queue", () =>
-      HttpResponse.json({ items: [item, { ...item, id: c, ref: `atm:${c}` }] }),
-    ),
-    http.get("*/api/v1/review/items/:id", () =>
-      HttpResponse.json({ item, pair: { other: { ref: `atm:${b}` } } }),
-    ),
+    http.get("*/api/v1/review/queue", () => queue([item, { ...item, id: c, ref: `atm:${c}` }])),
+    http.get("*/api/v1/review/items/:id", () => HttpResponse.json({ item, record, pair })),
     http.get("*/api/v1/documents/:id", ({ params }) =>
-      params.id === a
-        ? HttpResponse.json({ code: "not_found" }, { status: 404 })
-        : HttpResponse.json({ label: params.id, records: 0, files: [], bib: {} }),
+      params.id === a ? problem(404, "Gone", "", "not_found") : card(String(params.id), String(params.id), 0),
     ),
   );
   await renderWithApp(<DocumentQuestions kind="duplicates" close={() => {}} />);
@@ -66,32 +95,40 @@ test("a missing card does not block the next pair", async () => {
   expect(screen.getByRole("button", { name: "Объединить" })).toBeEnabled();
 });
 
-test("the changed text is shown alongside the record and the current file page", async () => {
+function changedQuestion() {
+  const change = { ...item, reason: "source_changed" };
+  const payload = { label: { ru: "Доля 1/13" }, sources: [{ object: b, quote: "1/13" }] };
+  const quote = { position: 0, object: b, quote: "1/13", anchor: "1/15", version: 3, page: 5, digest: null };
+  server.use(
+    http.get("*/api/v1/review/queue", () => queue([change])),
+    http.get("*/api/v1/review/items/:id", () =>
+      HttpResponse.json({ item: change, record: { ...record, payload }, changed_quotes: [quote] }),
+    ),
+  );
+  return renderWithApp(<DocumentQuestions kind="changed" close={() => {}} />);
+}
+
+test("a correction can be taken back until sent and only the service answer confirms it", async () => {
   const writes: unknown[] = [];
   server.use(
     http.post("*/api/v1/submit", async ({ request }) => {
       writes.push(await request.json());
-      return HttpResponse.json({ records: [] });
+      return HttpResponse.json({ changeset_id: a, records: [], queued: [], report: {}, complete: true });
     }),
-    http.get("*/api/v1/review/queue", () => HttpResponse.json({ items: [item] })),
-    http.get("*/api/v1/review/items/:id", () =>
-      HttpResponse.json({
-        item,
-        record: {
-          ref: item.ref,
-          target: "atom",
-          revision: 2,
-          payload: { label: { ru: "Доля 1/13" }, sources: [{ object: b, quote: "1/13" }] },
-        },
-        changed_quotes: [{ position: 0, object: b, quote: "1/13", anchor: "1/15", version: 3, page: 5 }],
-      }),
-    ),
   );
-  await renderWithApp(<DocumentQuestions kind="changed" close={() => {}} />);
+  await changedQuestion();
   expect(await screen.findByText(/1\/13.*1\/15/)).toBeInTheDocument();
   expect(screen.getByRole("link", { name: /5/ }).getAttribute("href")).toContain("#page=5");
-  await userEvent.click(screen.getByRole("button", { name: "Исправить по файлу" }));
-  await waitFor(() => expect(writes).toHaveLength(1));
+  const correct = () => userEvent.click(screen.getByRole("button", { name: "Исправить по файлу" }));
+  await correct();
+  expect(writes).toHaveLength(0);
+  expect(screen.queryByText("Исправлена по файлу")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Вернуть" }));
+  expect(writes).toHaveLength(0);
+  await correct();
+  act(flushAll);
+  expect(await screen.findByText("Исправлена по файлу")).toBeVisible();
+  expect(writes).toHaveLength(1);
   expect(writes[0]).toMatchObject({
     proposals: [
       {
@@ -103,28 +140,14 @@ test("the changed text is shown alongside the record and the current file page",
 });
 
 test("a refusal opens the record with the corrected quote", async () => {
-  server.use(
-    http.post("*/api/v1/submit", () => HttpResponse.json({ code: "check_rejected" }, { status: 422 })),
-    http.get("*/api/v1/review/queue", () => HttpResponse.json({ items: [item] })),
-    http.get("*/api/v1/review/items/:id", () =>
-      HttpResponse.json({
-        item,
-        record: {
-          ref: item.ref,
-          target: "atom",
-          revision: 2,
-          payload: { label: "0,5", sources: [{ object: b, quote: "0,5" }] },
-        },
-        changed_quotes: [{ position: 0, object: b, quote: "0,5", anchor: "0,6", version: 3 }],
-      }),
-    ),
-  );
-  const { router } = await renderWithApp(<DocumentQuestions kind="changed" close={() => {}} />);
+  server.use(http.post("*/api/v1/submit", () => problem(422, "Rejected", "", "check_rejected")));
+  const { router } = await changedQuestion();
   await userEvent.click(await screen.findByRole("button", { name: "Исправить по файлу" }));
+  act(flushAll);
   await waitFor(() => expect(router.state.location.pathname).toContain("/atom/"));
   expect(takeOwn(item.ref)).toBe("text");
   expect(takeCorrection(item.ref)).toMatchObject({
     revision: 2,
-    sources: [{ object: b, quote: "0,6", object_version: 3 }],
+    sources: [{ object: b, quote: "1/15", object_version: 3 }],
   });
 });
