@@ -21,10 +21,12 @@ import {
   type Entry,
   freezeContext,
   pendingLaunch,
+  pendingWords,
   previewEntries,
   renewed,
   researched,
   subscribe,
+  takeWords,
   updateDraft,
   visible,
   writeDraft,
@@ -85,6 +87,12 @@ export function DialogueComposer({
   useEffect(() => {
     if (pending) attachLaunch(owner, key);
   }, [owner, key, pending]);
+  const words = useSyncExternalStore(subscribe, () => pendingWords(owner));
+  useEffect(() => {
+    if (words === undefined) return;
+    takeWords(owner, key);
+    field.current?.focus();
+  }, [owner, key, words]);
   const entries = state.entries ?? live;
   const qc = useQueryClient();
   const [caret, setCaret] = useState(0);
