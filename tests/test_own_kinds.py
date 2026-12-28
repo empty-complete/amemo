@@ -144,6 +144,38 @@ def test_an_own_kind_stays_own_when_something_else_of_the_schema_changes(pg, mon
     assert {key: here[key] for key in now} == now
 
 
+def test_a_kind_made_again_after_a19_deleted_it_brings_its_own_lines(pg, monkeypatch):
+    """0.1.0a19 deletes a kind from the library only, so the crystal still has the old one with its lines."""
+    with release_a19(monkeypatch):
+        db.prepare(pg)
+        mine.put(pg, "walk", inspection(), agent=PERSON)
+        activate_library(pg)
+        mine.delete(pg, "walk", agent=PERSON)
+    db.prepare(pg)
+    assert "walk" in kinds_in(pg)
+    weather = {"key": "weather", "path": "qualifiers[property=weather]", "label": {"ru": "Погода"}, "type": "text"}
+    view = mine.put(pg, "walk", inspection(weather), agent=PERSON)
+    [here] = forms.views(pg, code="walk")
+    assert here["form"] == view["form"] and {"weather"} == {f["key"] for f in here["form"]} & {"weather", "what_found"}
+
+
+def test_a_new_kind_adds_its_lines_to_the_same_kind_of_another_origin():
+    """The crystal had this very definition from a file: its rules stay, the lines and the text of the new kind join."""
+    concept = {"scheme": "kind", "code": "walk", "label": {"ru": "Обход"}, "family": "work"}
+
+    def template(*lines, **more):
+        fields = [{"path": f"qualifiers[property={code}]", "type": "text", "label": {"ru": code}} for code in lines]
+        return {"code": "walk", "version": "1.0.0", "target": "atom", "applies_to": "walk", **more,
+                "ui": {"body": "wanted", "widgets": [], "fields": fields}}
+
+    rule = {"path": "about", "required": True}
+    doc = {"concepts": [concept], "templates": [template("what_found", fields=[rule])]}
+    new = own.Kind(concept, forms.with_start(template("weather"), {"ru": "## Ход"}, {}))
+    [laid] = own._laid(doc, {("kind", "walk"): "ontology"}, None, new)["templates"]
+    assert rule in laid["fields"] and forms.start_of(laid) == {"ru": "## Ход"}
+    assert own._named(laid) == {"what_found", "weather"}
+
+
 def test_a_crystal_pinned_to_git_stays_but_the_main_one_takes_a_saved_kind(pg, monkeypatch):
     with release_a19(monkeypatch):
         db.prepare(pg)

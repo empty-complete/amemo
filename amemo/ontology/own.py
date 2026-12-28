@@ -168,13 +168,15 @@ def _with(doc, kind, concept, template):
 
 def _laid(doc, origins, was, now):
     """The schema with the saved kind. A crystal whose template is not the one the library had before the save keeps
-    its rules: only what the page of a kind changes goes there. A kind of another origin under this code stays."""
+    its rules: only what the page of a kind changes goes there. A kind of another origin under this code stays. An own
+    kind that only the crystal has was deleted by 0.1.0a19: the new one of this code takes its place whole."""
     here, theirs = _find(doc, now.concept["code"])
-    if here is not None and origins.get(_key(here)) != "mine" and here not in [k.concept for k in (was, now) if k]:
+    ours = here is not None and origins.get(_key(here)) == "mine"
+    if here is not None and not ours and here not in [k.concept for k in (was, now) if k]:
         return doc
-    if theirs is None or (was and _same(here, theirs, was)):
+    if theirs is None or (_same(here, theirs, was) if was else ours):
         return _with(doc, now, now.concept, now.template)
-    template = _words(theirs, was or now, now, registry.bodies(doc))
+    template = _words(theirs, was or Kind(now.concept, {}), now, registry.bodies(doc))
     return _with(doc, now, {**here, "label": now.concept["label"]}, template)
 
 
