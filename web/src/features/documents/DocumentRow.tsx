@@ -127,7 +127,7 @@ export function DocumentRow({
       <span className="docs-row__meta">
         <span className="docs-row__by muted" data-tip="">
           {doc.cloud && (
-            <span role="img" aria-label={t("source.state.in_cloud")} title={t("source.state.in_cloud")}>
+            <span role="img" aria-label={t("source.state.in_cloud")} data-tip={t("source.state.in_cloud")}>
               <Icon name="cloud" size={14} />
             </span>
           )}
