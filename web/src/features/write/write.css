@@ -867,13 +867,6 @@ body:has(.talk) .undo-stack__talk {
   cursor: pointer;
   font: inherit;
 }
-.note--new {
-  max-width: 760px;
-  margin-inline: auto;
-}
-.note.note--new {
-  overflow: visible;
-}
 
 /* «+ Источник» */
 .pick__find,
