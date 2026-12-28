@@ -4,8 +4,6 @@ import { HttpResponse, http } from "msw";
 import { useState } from "react";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
-import { draft, draftKey, type Source, updateDraft } from "./context";
-import { DialogueComposer } from "./DialogueComposer";
 import { ResearchFinding, ResearchOffer } from "./ResearchOffer";
 
 const policy = { enabled: true, allowed: [], denied: [], generation: 0 };
@@ -71,9 +69,11 @@ test("слова, которые уйдут, видны до нажатия; о�
   fireEvent.change(form.getByLabelText("Предел расходов, $"), { target: { value: "0.75" } });
   expect(asked).toEqual([]);
   await user.click(form.getByRole("button", { name: /^Найти, до 0,75\s\$$/ }));
-  await waitFor(() => expect(started).toHaveBeenCalledWith(THREAD, QUESTION));
+  await waitFor(() => expect(started).toHaveBeenCalledWith(THREAD));
   expect(asked.map((a) => a.path)).toEqual(["offers", "decisions"]);
   expect(asked[0]?.body).toMatchObject({ topic: QUESTION, words: "MLP perception", cost: 75 });
+  // the question goes alone: no record of the base leaves with it
+  expect(asked[0]?.body.context).toMatchObject({ scope: { atoms: [], crystals: [] }, sources: [] });
   expect(asked[1]?.body).toMatchObject({ id: OFFER, fingerprint: "f1", decision: "once" });
 });
 
@@ -84,46 +84,6 @@ test("без вопроса отказ стоит под полем вопрос
   expect(form.getByRole("alert")).toHaveTextContent("Напишите, что искать");
   expect(form.getByLabelText("Вопрос")).toBeInvalid();
   expect(asked).toEqual([]);
-});
-
-test("стрелка поля делает то же, что «Найти», а кристалл и роль с вопросом не уходят", async () => {
-  const asked = service();
-  const atom = crypto.randomUUID();
-  const crystal = crypto.randomUUID();
-  const place = { number: 1, field: "body", language: "ru", start: 0, end: 4 } as const;
-  const source: Source = { atom, crystal, ...place, quote: "Медь" };
-  const key = draftKey("research-owner", null);
-  updateDraft(key, {
-    text: "/research Свойства меди",
-    scoped: true,
-    entries: [
-      { kind: "source", source, title: "Медь", wholeAtom: true },
-      { kind: "mention", type: "crystal", id: crystal, label: "Материалы" },
-    ],
-  });
-  await renderWithApp(
-    <DialogueComposer
-      owner="research-owner"
-      thread={null}
-      onThread={started}
-      threadsKey={[]}
-      legacyReady={false}
-    />,
-  );
-  const user = userEvent.setup();
-  const question = await screen.findByLabelText("Вопрос");
-  await user.type(question, " зимой");
-  // one question in two places: the card writes it back into the field
-  expect(draft(key).text).toBe("/research Свойства меди зимой");
-  expect(screen.queryByText("Материалы")).toBeNull();
-  await user.click(screen.getByRole("button", { name: "Отправить" }));
-  await waitFor(() => expect(started).toHaveBeenCalledWith(THREAD));
-  expect(asked[0]?.body).toMatchObject({
-    topic: "Свойства меди зимой",
-    words: "Свойства меди зимой",
-    context: { scope: { atoms: [atom], crystals: [crystal] }, sources: [source], mentions: [] },
-  });
-  expect(draft(draftKey("research-owner", THREAD)).text).toBe("");
 });
 
 test.each([

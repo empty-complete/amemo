@@ -1,5 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
+import { connected } from "./catalyst";
 import { openSearch } from "./find";
 import { openColumn } from "./frame";
 import { MOCK_APP, stillProfile } from "./russian-profile";
@@ -294,7 +295,8 @@ test("a vanished selected node releases keyboard navigation on the returned Home
   await expect(open).not.toHaveAttribute("href", href);
 });
 
-test("an exact map selection opens a versioned source and Back restores the draft", async ({ page }) => {
+test("a map record goes into a question, and Back from its page restores the draft", async ({ page }) => {
+  await connected(page);
   await page.goto("./?view=map&kind=parameter");
   const map = page.getByRole("application");
   await expect(page.locator(".home canvas").first()).toBeVisible();
@@ -302,20 +304,19 @@ test("an exact map selection opens a versioned source and Back restores the draf
   await map.getByRole("button", { name: "Select node" }).click();
   await map.getByRole("button", { name: /Ask Catalyst/ }).click();
   const panel = page.locator("#agent-chat-panel");
-  await expect(panel.getByRole("region", { name: "Message context" })).toBeVisible();
-  const field = panel.getByRole("textbox", { name: "Ask about your records" });
-  await field.fill("/open");
+  const field = panel.getByRole("textbox");
+  await expect(field).toHaveValue(/^\[\[.+\]\]$/);
+  await field.fill(`${await field.inputValue()}: is it enough?`);
   // on a touch screen Enter alone is a new line
   await field.press("Control+Enter");
-  const source = panel.locator('a[href*="revision="]').first();
+  const source = panel.getByRole("article", { name: "Catalyst" }).getByRole("link");
   await expect(source).toBeVisible();
-  // Pin another selection to leave a new draft in the same thread.
-  await panel.getByRole("button", { name: /close/i }).click();
-  await map.getByRole("button", { name: /Ask Catalyst/ }).click();
+  // the next question is left half written
   await field.fill("A follow-up question");
   const before = await camera(page);
+  const href = (await source.getAttribute("href")) ?? "";
   await source.click();
-  await expect(page).toHaveURL(/revision=/);
+  await expect(page).toHaveURL((url) => url.href.includes(href));
   await page.goBack();
   await expect(field).toHaveValue("A follow-up question");
   await expect.poll(() => camera(page)).toHaveLength(before.length);

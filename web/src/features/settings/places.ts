@@ -289,8 +289,8 @@ export const SETTINGS: readonly Setting[] = [
     id: "keeper",
     at: "keeper",
     words:
-      "провайдер модель усилие проверять другой моделью фоновая работа расходы память " +
-      "provider model effort check with another model background work costs memory",
+      "провайдер модель усилие проверять другой моделью фоновая работа расходы память вопросы под ответом " +
+      "provider model effort check with another model background work costs memory follow-up questions",
   },
   { id: "specialists", at: "keeper/team", words: "специалисты роли стиль specialists roles style git" },
   {

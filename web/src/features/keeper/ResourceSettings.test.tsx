@@ -163,4 +163,10 @@ test("на виду только решения человека, деньги �
   await user.type(money, "7.5");
   await user.tab();
   await waitFor(() => expect(saved).toEqual([{ cost: 750 }]));
+  // «Вопросы под ответом» are on until the person turns them off
+  const questions = screen.getByRole("switch", { name: "Вопросы под ответом" });
+  expect(questions).toBeChecked();
+  await waitFor(() => expect(questions).toBeEnabled());
+  await user.click(questions);
+  await waitFor(() => expect(saved[1]).toEqual({ followups: false }));
 });

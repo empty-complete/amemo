@@ -129,8 +129,9 @@ test("the column works from the keyboard, expanded and as a rail", async ({ page
   await page.keyboard.press("Enter");
   await expect(page.getByRole("region", { name: "Каталист", exact: true })).toBeVisible();
   await expect(keeper).toHaveAttribute("aria-expanded", "true");
-  await page.getByRole("button", { name: "Закрыть Каталиста" }).press("Enter");
-  await expect(keeper).toBeFocused();
+  await page.getByRole("button", { name: "Свернуть панель: Каталист" }).press("Enter");
+  // folded, the panel leaves its button in the corner of the sheet
+  await expect(page.getByRole("button", { name: "Развернуть панель: Каталист" })).toBeFocused();
   await expect(keeper).toHaveAttribute("aria-expanded", "false");
   // the foot as drawn: the profile, then the author filter at the row's right end
   const profile = nav.getByRole("button", { name: /Профиль$/ });

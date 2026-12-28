@@ -1,9 +1,9 @@
 import { api, data } from "../../api/client";
 import { mentionKind } from "../write/mentionKind";
 
-const kinds = { $: "role", "&": "crystal", "@": "object", "#": "tag", "[[": "atom" } as const;
+const kinds = { "&": "crystal", "@": "object", "#": "tag", "[[": "atom" } as const;
 export function mentionAt(text: string) {
-  const hit = /(?:^|\s)(\[\[|[$&@#])([\p{L}\p{N}_. -]{0,80})$/u.exec(text);
+  const hit = /(?:^|\s)(\[\[|[&@#])([\p{L}\p{N}_. -]{0,80})$/u.exec(text);
   if (!hit) return null;
   const prefix = hit[1] as keyof typeof kinds;
   return {

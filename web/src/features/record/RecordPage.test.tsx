@@ -1,3 +1,4 @@
+import { EditorView } from "@codemirror/view";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
@@ -11,7 +12,7 @@ import { problem } from "../../mocks/handlers-b";
 import { server } from "../../mocks/node";
 import { connectTeam, TEAM, TEAM_NAME } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
-import { ownerKey, visible } from "../chat/context";
+import { ownerKey, selectedOf, spendSelected, visible } from "../chat/context";
 import { rememberTarget } from "../crystals/choice";
 import { liveStream } from "../live/stream";
 import { draftKey, loadDraft, saveDraft } from "../write/drafts";
@@ -940,6 +941,94 @@ test("the chat is offered both texts of a record, each from the field it stands 
       ["description", "Считали по нормам."],
     ]),
   );
+});
+
+test("words selected in the text go with a question until the selection is dropped", async () => {
+  const words = "Замерили в июне.";
+  const payload = { kind: "note", label: { ru: "Отвес мачты" }, body: { ru: words }, basis: "author" };
+  server.use(
+    http.get("/api/v1/records/:ref", () =>
+      HttpResponse.json({ ...views[N1], payload, crystal: { id: MAIN_CRYSTAL, name: "Основной" } }),
+    ),
+  );
+  await renderWithApp(
+    <>
+      <RecordPage recordRef={N1} />
+      <form className="chat-compose">
+        <textarea aria-label="Ваш вопрос" />
+      </form>
+    </>,
+    `/atom/${N1}`,
+  );
+  await screen.findByText(words, { selector: ".prose p" });
+  const field = screen.getByRole("textbox", { name: "Ваш вопрос" });
+  const offered = () =>
+    visible(ownerKey(session.base, session.agent)).map((e) => e.kind === "source" && !e.passive);
+  await waitFor(() => expect(offered()).toEqual([false]));
+  const changed = (change: () => void) => {
+    act(change);
+    fireEvent(document, new Event("selectionchange"));
+  };
+  await waitFor(() => {
+    changed(() =>
+      document.getSelection()?.selectAllChildren(screen.getByText(words, { selector: ".prose p" })),
+    );
+    expect(offered()).toEqual([true]);
+  });
+  // a press into the field of the talk drops the selection of the page, and one asks about these very words
+  changed(() => {
+    field.focus();
+    document.getSelection()?.removeAllRanges();
+  });
+  expect(offered()).toEqual([true]);
+  changed(() => field.blur());
+  await waitFor(() => expect(offered()).toEqual([false]));
+});
+
+test("a letter of another person in the open text selects nothing", async () => {
+  const user = userEvent.setup();
+  const payload = { ...views[N1].payload, body: { ru: "Хомуты и отвес" } };
+  server.use(
+    http.get("/api/v1/records/:ref", () =>
+      HttpResponse.json({ ...views[N1], payload, crystal: { id: MAIN_CRYSTAL, name: "Основной" } }),
+    ),
+  );
+  await renderWithApp(
+    <>
+      <RecordPage recordRef={N1} />
+      <form className="chat-compose">
+        <textarea aria-label="Ваш вопрос" />
+      </form>
+    </>,
+    `/atom/${N1}`,
+  );
+  await user.click(await screen.findByRole("button", { name: "Править" }));
+  const editor = EditorView.findFromDOM(await screen.findByRole("textbox", { name: "Текст записи" }));
+  if (!editor) throw new Error("Missing editor");
+  const field = screen.getByRole("textbox", { name: "Ваш вопрос" });
+  const me = ownerKey(session.base, session.agent);
+  const selected = () => selectedOf(me, 100);
+  const select = () => act(() => editor.dispatch({ selection: { anchor: 0, head: 6 } }));
+  // as the text of another comes in: the change says nothing of the selection
+  const letter = (from: number) => act(() => editor.dispatch({ changes: { from, insert: "-" } }));
+  act(() => field.focus());
+  select();
+  letter(editor.state.doc.length);
+  expect(selected()).toBe("Хомуты");
+  // the words have gone with a question
+  act(() => spendSelected(me));
+  letter(editor.state.doc.length);
+  expect(selected()).toBeUndefined();
+  letter(3);
+  expect(selected()).toBeUndefined();
+  select();
+  expect(selected()).toBe("Хом-ут");
+  // the selection is dropped outside of the talk
+  act(() => field.blur());
+  fireEvent(document, new Event("selectionchange"));
+  await waitFor(() => expect(selected()).toBeUndefined());
+  letter(editor.state.doc.length);
+  expect(selected()).toBeUndefined();
 });
 
 const DRAFT = draftKey("edit", N1);

@@ -217,6 +217,7 @@ def test_old_answer_and_new_context_drop_after_revoking_one_of_two_sources(kb, c
         prompts.append(prompt)
         return "I have no observation about that."
     with scope.operation(kb, OWNER):
-        assert not chat.history(kb, "test", "linker", connected, os.environ, turn["thread"], owner=OWNER)["turns"]
+        [old] = chat.history(kb, "test", "linker", connected, os.environ, turn["thread"], owner=OWNER)["turns"]
+        assert old["question"] == "Which days?" and old["answer"] == "" and old["withheld"]
         ask(kb, connected, "What should I remember?", answer, store)
     assert prompts and "Cycling on dry Sundays" not in prompts[0]

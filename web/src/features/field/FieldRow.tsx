@@ -26,6 +26,8 @@ export function FieldRow({
   ready,
   sending,
   disabled,
+  stop,
+  onRefuse,
 }: {
   add?: ReactNode;
   target?: ReactNode;
@@ -34,6 +36,10 @@ export function FieldRow({
   ready: boolean;
   sending: boolean;
   disabled?: boolean;
+  /** Something runs and there is nothing to send: the round button ends it. quiet: it only waits. */
+  stop?: { label: string; quiet?: boolean; press: () => void };
+  /** A press on the grey arrow: the field says why nothing goes. */
+  onRefuse?: () => void;
 }) {
   const { data } = useQuery({ ...q.session(), enabled: false });
   const enter = useEnterKey() === "send";
@@ -50,6 +56,8 @@ export function FieldRow({
   }, [sending]);
   const spin = (sending && waiting) || speech.phase === "transcribing";
   const blocked = disabled || sending || speech.busy || (!ready && !speech.recording);
+  const ends = speech.active ? undefined : stop;
+  const name = ends?.label ?? label;
   return (
     <div className="field-row">
       {add}
@@ -61,18 +69,25 @@ export function FieldRow({
           disabled={disabled || sending || (!online && !data?.local)}
         />
       )}
-      <Tip text={enter ? `${label}  Enter` : label} placement="top">
+      <Tip text={enter && !ends ? `${label}  Enter` : name} placement="top">
         <Focusable>
           <button
             type="button"
             className="iconbtn field-row__send"
-            aria-label={label}
-            aria-keyshortcuts={enter ? "Enter Control+Enter Meta+Enter" : "Control+Enter Meta+Enter"}
-            aria-disabled={blocked || undefined}
+            aria-label={name}
+            aria-keyshortcuts={
+              ends ? undefined : enter ? "Enter Control+Enter Meta+Enter" : "Control+Enter Meta+Enter"
+            }
+            aria-disabled={(!ends && blocked) || undefined}
             aria-busy={sending || speech.phase === "transcribing" || undefined}
-            onClick={() => !blocked && speech.send()}
+            data-quiet={ends?.quiet || undefined}
+            onClick={() => (ends ? ends.press() : blocked ? onRefuse?.() : speech.send())}
           >
-            {spin ? <span className="field-row__wheel" aria-hidden="true" /> : <Icon name="sendUp" />}
+            {spin ? (
+              <span className="field-row__wheel" aria-hidden="true" />
+            ) : (
+              <Icon name={ends ? "stop" : "sendUp"} />
+            )}
           </button>
         </Focusable>
       </Tip>

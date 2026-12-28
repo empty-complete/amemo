@@ -15,17 +15,17 @@ test("reopening and comparing revision reports projects both sides after a cryst
     const nav = page.getByRole("navigation", { name: "Разделы" });
     const panel = page.getByRole("region", { name: "Каталист", exact: true });
     if (!(await panel.isVisible())) await nav.getByRole("button", { name: "Каталист", exact: true }).click();
-    await panel.getByRole("button", { name: "Чаты", exact: true }).click();
-    await panel.getByRole("button", { name: "Проверки", exact: true }).click();
-    await panel.locator(`[data-report="${reports[1]}"]`).click();
-    return panel;
+    // both checks stand in the talk that asked for them, the later one below
+    const checks = panel.locator(".cat-report");
+    await expect(checks).toHaveCount(2);
+    return checks.last();
   };
-  let panel = await open();
-  await expect(panel.getByRole("article")).toContainText(labels[1]);
+  let report = await open();
+  await expect(report).toContainText(labels[1]);
   // a research of a finding: the service makes the offer, its start is held here
   await page.route("**/api/v1/catalyst/research/decisions", (route) => route.abort());
-  await panel.getByRole("article").getByRole("button", { name: "Искать в сети" }).first().click();
-  const search = panel.getByRole("article").getByRole("region", { name: "Искать в сети" });
+  await report.getByRole("button", { name: "Искать в сети" }).first().click();
+  const search = report.getByRole("region", { name: "Искать в сети" });
   await search.getByRole("button", { name: "Дополнительно" }).click();
   await search.getByRole("spinbutton").fill("0.75");
   const offered = page.waitForResponse((r) => r.url().endsWith("/catalyst/research/offers"));
@@ -38,11 +38,10 @@ test("reopening and comparing revision reports projects both sides after a cryst
   expect(body).not.toHaveProperty("context");
   expect((await decided).postDataJSON().decision).toBe("once");
   await page.reload();
-  panel = await open();
-  const report = panel.getByRole("article");
+  report = await open();
   // the app's select: a button named by its value and label, the entries in a list
   await report.getByRole("button", { name: "Подробнее" }).click();
-  await panel.getByRole("button", { name: /Сравнить с проверкой$/ }).click();
+  await report.getByRole("button", { name: /Сравнить с проверкой$/ }).click();
   await page.locator(`[role="option"]:has([data-value="${reports[0]}"])`).click();
   await expect(report).toContainText(labels[1]);
   const rights = await (await page.request.get("/api/v1/rights?who=catalyst")).json();

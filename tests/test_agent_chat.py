@@ -218,7 +218,7 @@ def test_private_conversation_separate_by_login_and_connection(client, pg):
         return chat.respond(conn, login=login, owner="person:ann", slot="linker", profile=PROFILE, key=uuid.uuid4(),
                             question=text, env=os.environ, complete=lambda *_: text + "!")
     thread = ask(pg, login="token_a", text="Ann")["thread"]
-    assert chat.threads(pg, "token_b", "linker") == {"threads": []}
+    assert chat.threads(pg, "token_b", "linker", owner="person:ann") == {"threads": []}
     with pytest.raises(chat.ChatError, match="does not exist"):
         chat.history(pg, "token_b", "linker", PROFILE, os.environ, thread=thread, owner="person:ann")
     chat.configure(pg, "linker", "codex:gpt-5.4", os.environ)
@@ -319,7 +319,7 @@ def test_keeper_status_scopes_client_failure_recovers_and_tracks_search(client, 
     args = dict(login="test", owner="person:ann", slot="linker", profile=PROFILE, activity=progress, question="Where?")
     with pytest.raises(chat.ChatError):
         chat.respond(pg, key=uuid.uuid4(), complete=fail, **args)
-    [first] = chat.threads(pg, "test", "linker")["threads"]
+    [first] = chat.threads(pg, "test", "linker", owner="person:ann")["threads"]
     assert state("test") == {"state": "error", "reason": "auth_required", "thread": first["id"]}
     assert state("other") == {"state": "idle", "reason": None}
     def search(_client, _model, prompt, _env):
@@ -339,7 +339,7 @@ def test_keeper_status_scopes_client_failure_recovers_and_tracks_search(client, 
     with pytest.raises(chat.ChatError):
         chat.respond(pg, key=uuid.uuid4(), complete=broken, thread=first["id"], **args)
     assert state("test") == {"state": "error", "reason": "client_timeout", "thread": first["id"]}
-    chat.delete_thread(pg, "test", "linker", first["id"], progress)
+    chat.delete_thread(pg, "test", "linker", first["id"], progress, owner="person:ann")
     assert state("test") == {"state": "idle", "reason": None}
 
 
@@ -437,7 +437,8 @@ def test_chat_rechecks_policy_before_history_replay_and_statistics(client, pg):
                                              "mode": "deny"})
     assert saved.status_code == 200
     history = client.get(SLOT, params={"profile": PROFILE, "thread": first.json()["thread"]})
-    assert history.json()["turns"] == []
+    [closed] = history.json()["turns"]
+    assert (closed["question"], closed["answer"], closed["sources"]) == (msg["message"], "", []) and closed["withheld"]
     assert client.post(SLOT, json=msg).status_code == 409
     assert client.get(V1 + "/chat/starters").json()["starters"][0] == "start"
 
@@ -672,7 +673,7 @@ def test_only_a_clear_request_goes_straight_to_the_duplicate_search(question, wa
 
 
 def test_what_is_new_begins_with_what_waits_for_the_person_and_tells_what_catalyst_did(client, pg, monkeypatch):
-    """The starter «Что нового?»: the questions of the page and his own work, in numbers and without a text of a record;
+    """«Что нового?»: the questions of the page and his own work, in numbers and without a text of a record;
     a question on a topic is about the records of that topic only."""
     from amemo import review
     from amemo.catalyst import done
@@ -683,7 +684,7 @@ def test_what_is_new_begins_with_what_waits_for_the_person_and_tells_what_cataly
     made = records.commit(pg, [Item("atom", note)], agent="person:ann")
     monkeypatch.setattr(done, "counts", lambda *_: {"compared": 3})
     seen = []
-    question = chat.GLOSSARY["starters"]["news"]["ru"]
+    question = "Что нового?"
     review.enqueue(pg, f"atm:{made.revisions[0].record_id}", "audit", agent="person:ann")
     assert client.get(V1 + "/chat/starters").json()["starters"][0] == "news"
     assert _respond(pg, question, seen, "Один вопрос ждёт вас.")["answer"] == "Один вопрос ждёт вас."
@@ -706,7 +707,7 @@ def test_a_job_that_waits_for_a_paid_key_is_told_in_the_talk(client, pg):
     paid(pg, owner=client.app.state.catalyst_owner)
     assert client.get(V1 + "/chat/starters").json()["starters"][0] == "news"
     seen = []
-    _respond(pg, chat.GLOSSARY["starters"]["news"]["ru"], seen)
+    _respond(pg, "Что нового?", seen)
     assert seen[0]["waiting"] == [{"what": chat.NEWS_WAITING["paid"], "count": 1}]
 
 

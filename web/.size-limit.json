@@ -6,7 +6,7 @@
     "gzip": true
   },
   {
-    "name": "JS: приложение без ленивых кусков (pdf.js, KaTeX, CodeMirror, карта, 3D, конструктор видов, настройки, Markdown, редактор записи, панель Каталиста, эффекты, диалоги командного кристалла; с командным кристаллом: пометки записей и строка состояния на странице записи остаются в основном куске, иначе список сдвигается при их появлении); кристалл Каталиста со значком и состояниями — около 5 kB; тексты «Подключений» и мастера на двух языках и его привратник в оболочке — около 3,5 kB; подписи раздела «Облачные чаты» — около 1.1 kB; работа команды в основном куске: пункт «Новое», части записи и тексты — около 6 kB; одна кнопка облачных чатов (вход, разрешение, причины отказа на двух языках) и значок облака в строке состояния — около 1 kB; общий пул тегов в фильтрах карты и записей (поле тегов, разбор #тегов, написание по пулу) — около 1.2 kB; общие тексты — одного языка: страница загружает только выбранный; версии записи в основном куске: страж строки, ленивый вход, пометки строк, фильтр «Версии», строка карты, пункт «Вести свою версию» и их тексты — около 3,8 kB; текст, который ещё не записан и переживает страницу (отправка, строки, пометки), — около 14 kB; списки записей с выбором и меню с числами — около 15 kB; файлы в вопросе, окошки строки состояния и общие части окна поиска — около 28 kB; новая рамка окна, вкладки и вопросы Каталиста у заметки — около 8 kB; части React Aria, общие у окна переноса с деревом и списков, — около 6 kB; окна выбора записей и тексты файлов проверяются отдельно",
+    "name": "JS: приложение без ленивых кусков (pdf.js, KaTeX, CodeMirror, карта, 3D, конструктор видов, настройки, Markdown, редактор записи, панель Каталиста, эффекты, диалоги командного кристалла; с командным кристаллом: пометки записей и строка состояния на странице записи остаются в основном куске, иначе список сдвигается при их появлении); кристалл Каталиста со значком и состояниями — около 5 kB; тексты «Подключений» и мастера на двух языках и его привратник в оболочке — около 3,5 kB; подписи раздела «Облачные чаты» — около 1.1 kB; работа команды в основном куске: пункт «Новое», части записи и тексты — около 6 kB; одна кнопка облачных чатов (вход, разрешение, причины отказа на двух языках) и значок облака в строке состояния — около 1 kB; общий пул тегов в фильтрах карты и записей (поле тегов, разбор #тегов, написание по пулу) — около 1.2 kB; общие тексты — одного языка: страница загружает только выбранный; версии записи в основном куске: страж строки, ленивый вход, пометки строк, фильтр «Версии», строка карты, пункт «Вести свою версию» и их тексты — около 3,8 kB; текст, который ещё не записан и переживает страницу (отправка, строки, пометки), — около 14 kB; списки записей с выбором и меню с числами — около 15 kB; файлы в вопросе, окошки строки состояния и общие части окна поиска — около 28 kB; новая рамка окна, вкладки и вопросы Каталиста у заметки — около 8 kB; части React Aria, общие у окна переноса с деревом и списков, — около 6 kB; окна выбора записей и тексты файлов проверяются отдельно; вопросы в пути и черновики разговора, общие для панели и для того, что следит за ответом без неё, — около 8 kB",
     "path": [
       "python/amemo_web/dist/assets/*.js",
       "!python/amemo_web/dist/assets/PdfPage-*.js",
@@ -37,10 +37,10 @@
       "!python/amemo_web/dist/assets/lab.crystal-*.js",
       "!python/amemo_web/dist/assets/TeamDialogs-*.js",
       "!python/amemo_web/dist/assets/DictationSceneLive-*.js",
-      "!python/amemo_web/dist/assets/ThinkingOrbLive-*.js",
       "!python/amemo_web/dist/assets/shell-demo-*.js",
-      "!python/amemo_web/dist/assets/AgentChat-*.js",
-      "!python/amemo_web/dist/assets/CatalystPass-*.js",
+      "!python/amemo_web/dist/assets/TalkPanel-*.js",
+      "!python/amemo_web/dist/assets/Watch-*.js",
+      "!python/amemo_web/dist/assets/JobResult-*.js",
       "!python/amemo_web/dist/assets/CatalystNotes-*.js",
       "!python/amemo_web/dist/assets/DocumentsPanel-*.js",
       "!python/amemo_web/dist/assets/ResourceDecision-*.js",
@@ -69,7 +69,7 @@
       "!python/amemo_web/dist/assets/FileTexts-*.js",
       "!python/amemo_web/dist/assets/en-*.js"
     ],
-    "limit": "732 kB",
+    "limit": "740 kB",
     "gzip": true
   },
   {
@@ -124,7 +124,7 @@
     "gzip": true
   },
   {
-    "name": "Лениво: тексты Каталиста на двух языках (диалог, отказы и состояния маршрутов, вопрос «ключ API или подождать» и названия подключений) — чат, настройки, онтология",
+    "name": "Лениво: тексты Каталиста на двух языках (диалог, отказы и состояния маршрутов, вопрос «ключ API или подождать» и названия подключений) — разговор, настройки, онтология",
     "path": "python/amemo_web/dist/assets/CatalystTexts-*.js",
     "limit": "14172 B",
     "gzip": true
@@ -142,12 +142,6 @@
     "gzip": true
   },
   {
-    "name": "Лениво: знак ожидания Каталиста (thinking-orbs)",
-    "path": "python/amemo_web/dist/assets/ThinkingOrbLive-*.js",
-    "limit": "12 kB",
-    "gzip": true
-  },
-  {
     "name": "Лениво: текст записи (Markdown, очистка HTML и картинки по адресу — около 2 kB)",
     "path": [
       "python/amemo_web/dist/assets/markdownRenderer-*.js",
@@ -158,16 +152,17 @@
     "gzip": true
   },
   {
-    "name": "Панели Каталиста по запросу (чат, обслуживание, документы и решения о расходах)",
+    "name": "Панели Каталиста по запросу (разговор с картой тем, карточками записей и ответом, который растёт, — около 9 kB сверх прежнего чата; его работы, документы и решения о расходах)",
     "path": [
-      "python/amemo_web/dist/assets/AgentChat-*.js",
-      "python/amemo_web/dist/assets/AgentChat-*.css",
-      "python/amemo_web/dist/assets/CatalystPass-*.js",
+      "python/amemo_web/dist/assets/TalkPanel-*.js",
+      "python/amemo_web/dist/assets/TalkPanel-*.css",
+      "python/amemo_web/dist/assets/Watch-*.js",
+      "python/amemo_web/dist/assets/JobResult-*.js",
       "python/amemo_web/dist/assets/DocumentsPanel-*.js",
       "python/amemo_web/dist/assets/ResourceDecision-*.js",
       "python/amemo_web/dist/assets/DuplicatePairs-*.js"
     ],
-    "limit": "50 kB",
+    "limit": "59 kB",
     "gzip": true
   },
   {
@@ -318,7 +313,7 @@
       "!python/amemo_web/dist/assets/katex-*.css",
       "!python/amemo_web/dist/assets/TeamDialogs-*.css",
       "!python/amemo_web/dist/assets/TeamBuilder-*.css",
-      "!python/amemo_web/dist/assets/AgentChat-*.css",
+      "!python/amemo_web/dist/assets/TalkPanel-*.css",
       "!python/amemo_web/dist/assets/shell-demo-*.css",
       "!python/amemo_web/dist/assets/team-work-*.css",
       "!python/amemo_web/dist/assets/Versions-*.css",

@@ -113,15 +113,15 @@ test("dictation, saving and Catalyst work, with the effects or their static form
   // the wave goes away on its own
   await expect(page.locator("main > canvas")).toHaveCount(0, { timeout: 15000 });
 
-  // Catalyst: the orbs are 2D canvas, they draw either way; the avatar is the still crystal glyph
+  // Catalyst: one figure under the question, it turns as an outline and needs no canvas
   await page.locator(".sidebar__keeper").click();
   const panel = page.locator("#agent-chat-panel");
-  await panel.getByRole("textbox", { name: "Спросите о своих записях" }).fill("Что с мачтой?");
-  await panel.getByRole("textbox", { name: "Спросите о своих записях" }).press("Enter");
-  await expect(panel.locator(".fx-thinking")).toHaveAttribute("data-fx", "orb");
-  await expect(panel.locator(".fx-orb canvas")).toBeVisible();
-  await expect(panel.getByRole("status").filter({ hasText: /./ }).first()).toBeAttached();
-  await expect(panel.locator(".chat-header .fx-avatar")).toHaveAttribute("data-state", "working");
+  await panel.getByRole("textbox").fill("Что с мачтой?");
+  await panel.getByRole("textbox").press("Enter");
+  await expect(panel.getByText("Думает…")).toBeVisible();
+  await expect(panel.locator(".cr")).toHaveCount(1);
+  await expect(panel.locator(".cr")).toHaveAttribute("data-state", "thinking");
+  await expect(panel.locator("canvas")).toHaveCount(0);
 
   expect(errors).toEqual([]);
 });
@@ -171,9 +171,9 @@ test("«Выключены» leaves only the static forms", async ({ page }) => 
   await expect(page.locator("main > canvas")).toHaveCount(0);
   await page.locator(".sidebar__keeper").click();
   const panel = page.locator("#agent-chat-panel");
-  await panel.getByRole("textbox", { name: "Спросите о своих записях" }).fill("Что с мачтой?");
-  await panel.getByRole("textbox", { name: "Спросите о своих записях" }).press("Enter");
-  await expect(panel.locator(".fx-thinking")).toHaveAttribute("data-fx", "text");
-  await expect(panel.locator(".fx-avatar svg").first()).toBeVisible();
+  await panel.getByRole("textbox").fill("Что с мачтой?");
+  await panel.getByRole("textbox").press("Enter");
+  await expect(panel.getByText("Думает…")).toBeVisible();
+  await expect(panel.locator(".cr svg")).toBeVisible();
   await expect(panel.locator("canvas")).toHaveCount(0);
 });

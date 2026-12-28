@@ -8,6 +8,8 @@ export function refreshMemory(client: QueryClient) {
   for (const key of [memoryKey, ["owner-chat"], ["chat-starters"], ["thought-suggestions"]]) {
     void client.resetQueries({ queryKey: key });
   }
+  // a talk loses the name a forgotten answer gave it
+  void client.invalidateQueries({ queryKey: ["chat-threads"] });
   void client.invalidateQueries({ queryKey: ["catalyst-policy"] });
 }
 

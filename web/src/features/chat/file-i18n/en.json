@@ -1,7 +1,7 @@
 {
   "chat": {
     "file": {
-      "attach": "Attach a file",
+      "attach": "Add a file",
       "drop": "Drop the file",
       "picture": "Picture",
       "pictures_too_large": "Use smaller pictures (7 MB total)",
@@ -15,7 +15,6 @@
       "file_no_images": "This model does not read pictures",
       "file_input_limit": "The first pages do not fit in this request",
       "page_too_long": "First pages exceed 40,000 characters",
-      "question": "Attach files to a question",
       "upload_failed": "Could not upload the file"
     }
   }

@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { useState } from "react";
 import { onTestFinished } from "vitest";
+import { openedJob, ownerKey, readyAnswer } from "../../features/chat/results";
 import { settingsWindow } from "../../features/settings/store";
 import session from "../../mocks/fixtures/session.json";
 import { needsMock } from "../../mocks/needs";
@@ -78,6 +79,16 @@ test("«Каталист» — кнопка колонки с состояние
   expect(keeper).toHaveAttribute("aria-controls", "agent-chat-panel");
   await user.click(keeper);
   expect(keeper).toHaveAttribute("aria-expanded", "false");
+});
+
+test("an answer that came while nobody looked is a circle at his name until it is seen", async () => {
+  await renderWithApp(<Sidebar chatOpen={false} onChat={noop} />);
+  const nav = column();
+  const owner = ownerKey(session.base, session.agent);
+  act(() => readyAnswer(owner, { id: "q", thread: "t", title: "Сколько датчиков?" }));
+  expect(await nav.findByRole("status", { name: "Новые итоги и решения: 1" })).toBeInTheDocument();
+  act(() => openedJob("q"));
+  expect(nav.queryByRole("status", { name: /Новые итоги/ })).toBeNull();
 });
 
 test("в колонке нет пункта «Папки» и нет второй навигации", async () => {

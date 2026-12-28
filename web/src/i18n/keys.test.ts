@@ -46,6 +46,8 @@ import statusbarEn from "../features/statusbar/i18n/en.json";
 import statusbarRu from "../features/statusbar/i18n/ru.json";
 import stylesEn from "../features/styles/i18n/en.json";
 import stylesRu from "../features/styles/i18n/ru.json";
+import talkEn from "../features/talk/i18n/en.json";
+import talkRu from "../features/talk/i18n/ru.json";
 import updatesEn from "../features/updates/i18n/en.json";
 import updatesRu from "../features/updates/i18n/ru.json";
 import zoteroEn from "../features/zotero/i18n/en.json";
@@ -87,6 +89,7 @@ test("ru и en имеют одинаковые ключи", () => {
   expect(flat(peopleEn).sort()).toEqual(flat(peopleRu).sort());
   expect(flat(passEn).sort()).toEqual(flat(passRu).sort());
   expect(flat(identityEn).sort()).toEqual(flat(identityRu).sort());
+  expect(flat(talkEn).sort()).toEqual(flat(talkRu).sort());
   const keys = [
     en,
     keeperEn,
@@ -115,6 +118,7 @@ test("ru и en имеют одинаковые ключи", () => {
     peopleEn,
     passEn,
     identityEn,
+    talkEn,
   ].flatMap((bundle) => flat(bundle));
   expect(new Set(keys).size).toBe(keys.length);
 });
@@ -157,7 +161,6 @@ test("no record status or retired queue in screen text", () => {
       const key = prefix + k;
       if (typeof v === "object" && v) scan(v, key + ".");
       if (typeof v !== "string" || allowed.has(key)) continue;
-      if (/^chat\.pass\.done_(one|few|many|other)$/.test(key)) continue; // link proposals
       if (status.test(v) || queue.test(v) || review.test(v) || /\bAI\b/.test(v)) stale.push(key + " — " + v);
     }
   }

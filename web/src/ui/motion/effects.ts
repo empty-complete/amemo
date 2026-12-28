@@ -1,6 +1,6 @@
 // Effects setting (Settings → «Общие» → «Эффекты») and the conditions every effect checks before it runs.
-// «all»: every effect; «calm»: no save wave and no glass, the voice ring and the thinking orbs stay; «off»: only
-// the static forms. With no choice saved, the system's "reduce motion" selects «calm».
+// «all»: every effect; «calm»: no save wave and no glass, the voice ring stays; «off»: only the static forms.
+// With no choice saved, the system's "reduce motion" selects «calm».
 // The same choice sets how the page itself moves (styles/move.css): see moveMode below.
 import { useSyncExternalStore } from "react";
 
@@ -189,7 +189,7 @@ export function useDarkTheme(): boolean {
 }
 
 let c2d: boolean | null = null;
-/** A 2D canvas draws here (the orbs need nothing more). Checked once. */
+/** A 2D canvas draws here. Checked once. */
 export function hasCanvas2D(): boolean {
   if (c2d !== null) return c2d;
   try {

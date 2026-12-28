@@ -40,6 +40,13 @@ export function finishJob(id: string, state: string) {
   emit();
 }
 
+/** An answer of the talk that came while nobody looked at it. */
+export function readyAnswer(owner: string, answer: { id: string; thread: string; title: string }) {
+  if (ready.some((r) => r.id === answer.id)) return;
+  ready = [...ready, { ...answer, title: answer.title.trim().slice(0, 80), owner, seen: false }];
+  emit();
+}
+
 export function openedJob(id: string) {
   pending.delete(id);
   if (!ready.some((r) => r.id === id)) return;

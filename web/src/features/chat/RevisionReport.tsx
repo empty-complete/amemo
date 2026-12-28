@@ -1,5 +1,5 @@
 import { Button } from "@heroui/react";
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -7,16 +7,14 @@ import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { CRYSTAL_JOBS } from "../../ui/crystal/jobs";
-import { Fold } from "../../ui/Fold";
 import { dayText } from "../../ui/format";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { Select } from "../../ui/Select";
 import { Acts, Card, More } from "./Card";
-import { codeWord, stateText } from "./jobState";
-import { asks, ResourceDecision } from "./ResourceDecision";
+import { asks, codeWord, type RevisionOffer, stateText } from "./jobState";
+import { ResourceDecision } from "./ResourceDecision";
 import { RevisionStart } from "./RevisionStart";
-import type { RevisionOffer } from "./revision";
 
 type Finding = components["schemas"]["RevisionFinding"];
 
@@ -133,8 +131,7 @@ function RevisionFinding({
 }
 
 /** The version of the owner's crystal policy, read every 5 s (one small read): a policy changed elsewhere (another
- *  tab, a device) makes the open report and the library read again at once, while an idle report itself is not
- *  read again. */
+ *  tab, a device) makes the open report read again at once, while an idle report itself is not read again. */
 function usePolicyVersion(owner: string) {
   return useQuery({
     queryKey: ["catalyst-policy", "revision", owner],
@@ -186,10 +183,7 @@ export function RevisionReport({
     // read again only while the job of the revision is open
     refetchInterval: (q) => (OPEN_STATES.includes(q.state.data?.job?.state ?? "") ? 5000 : false),
   });
-  const refresh = () => {
-    void report.refetch();
-    void qc.invalidateQueries({ queryKey: ["revision-reports", owner] });
-  };
+  const refresh = () => void report.refetch();
   const action = useMutation({
     mutationFn: async (op: "pause" | "resume" | "cancel") => {
       const j = report.data?.job;
@@ -209,10 +203,7 @@ export function RevisionReport({
   });
   const remove = useMutation({
     mutationFn: async () => data(await api.DELETE("/catalyst/reports/{id}", { params: { path: { id } } })),
-    onSuccess: () => {
-      refresh();
-      onDeleted?.();
-    },
+    onSuccess: () => onDeleted?.(),
   });
   const preview = async (mode: RevisionOffer["mode"]) =>
     data(await api.POST("/catalyst/revision/preview", { body: { prior: id, mode } }));
@@ -362,7 +353,6 @@ export function RevisionReport({
             onStart={(_, started) => {
               setNext(started);
               setOffer(null);
-              refresh();
             }}
             onCancel={() => setOffer(null)}
           />
@@ -393,68 +383,3 @@ export function RevisionReport({
 
 // the counters under «Подробнее»; what was read of the whole stands in the line of the report itself
 const COVERAGE = ["structural", "reused", "skipped", "pending", "uncertain", "completed_checks"] as const;
-
-export function RevisionLibrary({
-  owner,
-  renderResearch,
-}: {
-  owner: string;
-  renderResearch?: RenderResearch;
-}) {
-  const { t, i18n } = useTranslation();
-  const [open, setOpen] = useState(false);
-  const [id, setId] = useState("");
-  const policy = usePolicyVersion(owner);
-  const library = useQuery({
-    queryKey: ["revision-reports", owner, policy],
-    placeholderData: keepPreviousData,
-    enabled: open,
-    gcTime: 0,
-    retry: false,
-    refetchInterval: (q) =>
-      (q.state.data?.reports ?? []).some((r) => OPEN_STATES.includes(r.state)) ? 5000 : false,
-    queryFn: async () => data(await api.GET("/catalyst/reports")),
-  });
-  return (
-    <Fold summary={t("dialogue.revision_history")} level={4} open={open} onOpenChange={setOpen}>
-      {open && !library.error && (
-        <div className="cat-ui cat-reports">
-          <ul>
-            {library.data?.reports.map((r) => (
-              <li key={r.id}>
-                <button
-                  type="button"
-                  className="cat-reports__row"
-                  data-report={r.id}
-                  aria-pressed={id === r.id}
-                  onClick={() => setId(r.id)}
-                >
-                  <span>
-                    {new Date(r.created).toLocaleString(i18n.language, {
-                      dateStyle: "medium",
-                      timeStyle: "short",
-                    })}
-                  </span>
-                  <span className="muted">
-                    {stateText(t, r.state, { waiting: r.waiting, switch: r.cause })}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-          {id && (
-            <RevisionReport
-              key={id}
-              id={id}
-              owner={owner}
-              others={library.data?.reports}
-              renderResearch={renderResearch}
-              onDeleted={() => setId("")}
-            />
-          )}
-        </div>
-      )}
-      {library.error && <p role="alert">{errorText(library.error, t("chat.offline"))}</p>}
-    </Fold>
-  );
-}

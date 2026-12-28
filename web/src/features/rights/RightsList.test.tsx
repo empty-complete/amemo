@@ -3,12 +3,16 @@ import userEvent from "@testing-library/user-event";
 import { http } from "msw";
 import { db } from "../../mocks/db";
 import { problem } from "../../mocks/documents";
+import { chatHandlers } from "../../mocks/handlers-chat";
 import { server } from "../../mocks/node";
 import { rightsMock } from "../../mocks/rights";
+import { sampleTalk } from "../../mocks/talk";
 import { renderWithApp } from "../../test/render";
 import { choose, selectTrigger } from "../../test/select";
+import { refreshMemory } from "../keeper/profile";
 import SettingsWindow from "../settings/SettingsWindow";
 import { settingsWindow } from "../settings/store";
+import TalkPanel from "../talk/TalkPanel";
 import { RightsList } from "./RightsList";
 
 const { state } = rightsMock;
@@ -116,6 +120,28 @@ test("Catalyst reads cloud crystals until he is let write there; his own memory 
   await choose(user, "Облачные", "Читать и писать");
   expect(await screen.findByText("Изменения сразу увидят остальные участники.")).toBeInTheDocument();
   expect(state.puts.at(-1)).toMatchObject({ who: "catalyst", sort: "cloud", mode: "service" });
+});
+
+test("the talk beside takes its new name when he may read less, and when he has forgotten something", async () => {
+  const user = userEvent.setup();
+  const talk = { ...sampleTalk(), unanswered: [], jobs: [] };
+  server.use(...chatHandlers(talk));
+  const { client } = await renderWithApp(
+    <>
+      <TalkPanel pressed={false} onClose={() => undefined} />
+      <RightsList who="catalyst" />
+    </>,
+  );
+  const named = (name: string) => screen.findByRole("button", { name: `Разговоры. Открыт: ${name}` });
+  await named(talk.thread.title);
+  await screen.findByRole("button", { name: /Свои$/ });
+  // the answer that gave the name is hidden now: the service names the talk by its question
+  talk.thread.title = "Сколько датчиков?";
+  await choose(user, "Свои", "Нет");
+  expect(await named("Сколько датчиков?")).toBeInTheDocument();
+  talk.thread.title = "…";
+  act(() => refreshMemory(client));
+  expect(await named("…")).toBeInTheDocument();
 });
 
 test("a refused save puts the value back and says why at its row; a change elsewhere is read quietly", async () => {

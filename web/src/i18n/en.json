@@ -112,20 +112,6 @@
     "title": "Catalyst",
     "offline": "The service is offline",
     "loading": "Loading…",
-    "activity": {
-      "disconnected": "Not connected",
-      "disconnected_program": "{{name}} not connected",
-      "offline": "Offline",
-      "idle": "Idle",
-      "working": "Working…",
-      "searching": "Finding notes…",
-      "organizing": "Organizing notes…",
-      "statistics": "Reading crystal statistics…",
-      "answering": "Writing the answer…",
-      "error": "Error",
-      "reviewing": "Checking links…",
-      "background_error": "Last crystal pass failed"
-    },
     "width": "Catalyst panel width"
   },
   "speech": {
@@ -1624,6 +1610,7 @@
       "bad_key": "The key of the shared text does not fit.",
       "nobody": "Nobody else edits this record now.",
       "no_question": "The question is gone.",
+      "no_turn": "This answer no longer exists.",
       "base_unknown": "The server does not know this version of the record.",
       "job_running": "This job is running already.",
       "ocr_unavailable": "Reading scans is off.",
