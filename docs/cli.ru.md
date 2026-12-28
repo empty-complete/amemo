@@ -166,7 +166,7 @@ restore ФАЙЛ` восстанавливает в пустую базу; `--ob
 | `tokens` | `AMEMO_TOKENS` | Файл токенов общей службы |
 | `allowed_hosts` | `AMEMO_ALLOWED_HOSTS` | Другие имена, на которые отвечает служба |
 | `ui_origins` | `AMEMO_UI_ORIGINS` | Другие страницы, разрешённые в `Origin` |
-| `cloud_port` | `AMEMO_CLOUD_PORT` | Порт для облачных чатов (порт службы + 1; `off` выключает) |
+| `cloud_port` | `AMEMO_CLOUD_PORT` | Порт за адресом в интернете (порт службы + 1; `off` выключает) |
 | `agent` | `AMEMO_AGENT` | Человека, который пишет из терминала |
 | `model_agent` | `AMEMO_MODEL_AGENT` | Имя модели для клиентов, которые его не назвали (`model:local`) |
 | — | `AMEMO_AS_MODEL` | Писать как `model:ИМЯ` (ставит установщик для агентов) |
