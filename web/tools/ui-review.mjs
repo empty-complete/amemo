@@ -12,6 +12,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
 import { asPage } from "./as-page.mjs";
+import catalystScenes from "./catalyst-scenes.mjs";
 import crystalScenes, { storage as crystalStorage } from "./crystal-scenes.mjs";
 import findScenes from "./find-scenes.mjs";
 import frameScenes, { barScenes, only as frameOnly } from "./frame-scenes.mjs";
@@ -97,11 +98,6 @@ merge(
 );
 // the literature dictionaries, one per part that has texts (literature-scenes/index.mjs)
 for (const bundle of dictionaries("ru")) merge(dict, bundle);
-// the team editor of the Catalyst loads its own texts
-merge(
-  dict,
-  JSON.parse(readFileSync(join(here, "..", "src", "features", "keeper", "team-i18n", "ru.json"), "utf8")),
-);
 // the texts of Catalyst's work (his answers, checks and refusals) load with the talk; their file has no namespace
 dict.dialogue = JSON.parse(
   readFileSync(join(here, "..", "src", "features", "chat", "dialogue-i18n", "ru.json"), "utf8"),
@@ -424,17 +420,9 @@ const squeezed = (page) =>
   });
 
 /** Снимок с замерами: NN-<сцена>-<тема>-<размер>.png */
-/** Открыть «Настройки → Каталист» и дождаться провайдеров. */
-async function openKeeper(page) {
-  await openPlace(page, "keeper");
-  await page.locator(".keeper-set .kprov").first().waitFor();
-  await idle(page);
-  await page.waitForTimeout(600);
-}
-
 /** Подмена провайдеров, моделей и выбора Каталиста (в CI клиентов нет): по контракту AgentProviders,
- * ProviderModels и ChatAgents. failPut — PUT /chat/agents отвечает «агент не вошёл»; linker — выбранная модель. */
-async function keeperMocks(page, { failPut = false, linker = null } = {}) {
+ * ProviderModels и ChatAgents. linker — выбранная модель. */
+async function keeperMocks(page, { linker = null } = {}) {
   // расход лимита у входа в систему (строка учётной записи): как ответил бы Claude Code
   const soon = (minutes) => new Date(Date.now() + minutes * 60_000).toISOString();
   await page.route(
@@ -529,11 +517,7 @@ async function keeperMocks(page, { failPut = false, linker = null } = {}) {
     ],
     opencode: [m("openai/gpt-6.2-sol", "openai/gpt-6.2-sol", [], [])],
   };
-  const json = (body, status = 200, type = "application/json") => ({
-    status,
-    contentType: type,
-    body: JSON.stringify(body),
-  });
+  const json = (body) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
   await page.route(
     (url) => url.pathname.endsWith("/api/v1/chat/providers"),
     (route) => route.fulfill(json({ providers })),
@@ -558,22 +542,6 @@ async function keeperMocks(page, { failPut = false, linker = null } = {}) {
   await page.route(
     (url) => url.pathname.endsWith("/api/v1/chat/agents"),
     async (route) => {
-      if (route.request().method() === "PUT" && failPut)
-        return route.fulfill(
-          json(
-            {
-              type: "about:blank",
-              title: "Service Unavailable",
-              status: 503,
-              code: "agent_signed_out",
-              detail: "Claude Code is not signed in on the computer where amemo runs.",
-              client_output: "Not logged in · Please run /login",
-              exit_code: 1,
-            },
-            503,
-            "application/problem+json",
-          ),
-        );
       if (route.request().method() === "GET" && linker) {
         const res = await route.fetch();
         const body = await res.json();
@@ -2909,7 +2877,9 @@ const scenes = {
       const rows = await page
         .locator(".setwin .setview__page [data-to]")
         .evaluateAll((els) => els.map((x) => x.dataset.to));
-      for (const to of rows) {
+      // the helpers of Catalyst share one page: the first of them stands for all
+      const helper = (to) => to.startsWith("keeper/team/");
+      for (const to of rows.filter((x) => !helper(x) || x === rows.find(helper))) {
         await page.locator(`.setwin [data-to="${to}"]`).click();
         await page.waitForTimeout(700);
         const extra = to === "general/keys" ? { hotkeys: await hotkeyMetrics(page) } : {};
@@ -3057,102 +3027,6 @@ const scenes = {
     // назад ко «Все»: метка убирается
     await mark.click();
     await page.waitForTimeout(300);
-  },
-  // 17. Каталист по образцу Orca: «Агент и модель» (провайдер, модель с версией, усилие), «Проверка», провайдеры
-  // с аккаунтами строками, поля ключа только после «Добавить аккаунт», память и фоновая работа. В CI клиентов нет,
-  // поэтому список провайдеров и моделей подменяется (форма — по контракту AgentProviders/ProviderModels)
-  async "17-keeper-accounts"(page) {
-    await keeperMocks(page);
-    await openKeeper(page);
-    const body = page.locator(".setwin .setview__body");
-    const overflow = () =>
-      body.evaluate((el) => ({ scrollWidth: el.scrollWidth, clientWidth: el.clientWidth }));
-    await shot(page, "17-keeper-top", { overflow: await overflow() });
-    const claude = page.locator(".kprov").filter({ hasText: "Claude" }).first();
-    await claude.scrollIntoViewIfNeeded();
-    await page.waitForTimeout(300);
-    await shot(page, "17-keeper-provider-rows", { overflow: await overflow() });
-    // подсказка у кнопки-значка «Удалить аккаунт»
-    if (!phone) {
-      const remove = claude.getByRole("button", { name: /Удалить аккаунт|Remove the account/ });
-      await remove.hover();
-      await page.locator(".icontip").waitFor();
-      await shot(page, "17-keeper-remove-tip", { tip: await box(page.locator(".icontip")) });
-      await page.mouse.move(0, 0);
-    }
-    await claude.getByRole("button", { name: t("keeper.add_account") }).click();
-    await claude.locator(".kprov__add input").first().fill("Рабочий ключ");
-    await claude.locator(".kprov__add input[type=password]").fill("sk-ant-review-0000");
-    await page.waitForTimeout(300);
-    const opened = await overflow();
-    await shot(page, "17-keeper-add-key", {
-      form: await box(claude.locator(".kprov__add")),
-      overflow: opened,
-    });
-    sameWidth("17-keeper-add-key", "scrollWidth", opened.clientWidth, opened.scrollWidth);
-    await body.evaluate((el) => {
-      el.scrollTop = el.scrollHeight;
-    });
-    await page.waitForTimeout(400);
-    await shot(page, "17-keeper-background", { overflow: await overflow() });
-  },
-  // 17b. значки провайдеров, открытый выбор провайдера, открытый список моделей (имя, версия, псевдонимы), усилие и
-  // модель, которую служба не смогла запустить (выбор остаётся, рядом причина и «Повторить»)
-  async "17-keeper-marks"(page) {
-    await keeperMocks(page, { failPut: true });
-    await openKeeper(page);
-    await page.locator(".kprov").first().scrollIntoViewIfNeeded();
-    await page.waitForTimeout(300);
-    await shot(page, "17-keeper-provider-marks", {
-      marks: await page.locator(".kprov .provmark").evaluateAll((els) =>
-        els.map((el) => ({
-          provider: el.getAttribute("data-provider"),
-          w: el.clientWidth,
-          h: el.clientHeight,
-        })),
-      ),
-    });
-    const picker = page.getByRole("button", { name: new RegExp(t("keeper.provider")) }).first();
-    await picker.scrollIntoViewIfNeeded();
-    await picker.click();
-    await page.getByRole("option", { name: "Claude" }).waitFor();
-    await page.waitForTimeout(300);
-    await shot(page, "17-keeper-agent-select", { list: await box(page.locator(".agentsel__menu")) });
-    await page.getByRole("option", { name: "Claude" }).click();
-    const model = page.getByRole("button", { name: new RegExp(t("keeper.model")) }).first();
-    await model.click();
-    await page.getByRole("option", { name: /Opus 5\.5/ }).waitFor();
-    await page.waitForTimeout(300);
-    await shot(page, "17-keeper-model-list", { list: await box(page.locator(".modelsel__menu")) });
-    await page.getByRole("option", { name: /Opus 5\.5/ }).click();
-    const failed = page.locator(".keeper-set__fail");
-    await failed.waitFor();
-    // the pointer is left where the list was: no tooltip over the reason
-    await page.mouse.move(0, 0);
-    await page.waitForTimeout(300);
-    await shot(page, "17-keeper-model-failed", {
-      chosen: await model.textContent(),
-      failure: await box(failed),
-    });
-  },
-  // 17c. усилие: модель сохранена, у неё есть уровни; поле «Усилие» под моделью и открытый список уровней
-  async "17-keeper-effort"(page) {
-    await keeperMocks(page, { linker: { client: "claude-code", model: "claude-opus-5-5", effort: "high" } });
-    await openKeeper(page);
-    // the app's select: a button named by its value and label, its levels in an open list
-    const effort = page.getByRole("button", { name: new RegExp(`${t("keeper.effort")}$`) }).first();
-    await effort.waitFor();
-    await effort.scrollIntoViewIfNeeded();
-    const value = (await effort.textContent()) ?? "";
-    await effort.click();
-    await page.getByRole("option").first().waitFor();
-    await page.waitForTimeout(300);
-    await shot(page, "17-keeper-effort", {
-      value,
-      options: await page.getByRole("option").allTextContents(),
-      row: await box(page.locator(".kcard").first()),
-    });
-    await page.keyboard.press("Escape");
   },
   // 18. страница приглашения сервера команды (/ui/join): код во фрагменте, имя введено, вход, отказ. Служба образца —
   // не сервер команды, поэтому ответ POST /api/v1/join подменяется (форма ответа — по контракту TeamJoined/Problem)
@@ -3656,15 +3530,6 @@ const scenes = {
       await page.locator(".need[data-group] > .need-text [role=alert]").waitFor();
       await shot(page, "41-news-failed" + suffix);
     });
-  },
-  async "41-catalyst-settings"(page) {
-    await keeperMocks(page);
-    await openKeeper(page);
-    const memory = page.locator(".kmem").first();
-    await memory.waitFor();
-    await memory.scrollIntoViewIfNeeded();
-    await memory.locator(".uifold__trigger").first().click();
-    await shot(page, "41-catalyst-settings", { memory: await box(memory) });
   },
   // 45. Каталист контуром (демо /ui/lab/crystal): выбранное состояние в 160, 128, 32, 20 и 16 px, три кружка, сетка
   // всех состояний в 16, 20, 24, 32 и 128 px (неподвижный кадр на t = 0,6 с) и полоса кадров движения каждого
@@ -5556,45 +5421,6 @@ const scenes = {
     await cloud.waitFor();
     await shot(page, "71-catalyst-research-started", { cloud: await box(cloud) });
   },
-  // 73. «Каталист › Команда»: поведение, один специалист, история и сравнение двух версий
-  async "73-catalyst-team"(page) {
-    const answer = (body) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
-    const at = (hours) => Math.round(Date.now() / 1000) - hours * 3600;
-    const history = [
-      { commit: "b".repeat(40), summary: "Select work style", action: "select", at: at(2) },
-      { commit: "a".repeat(40), summary: "Save specialist", action: "role", at: at(26) },
-    ];
-    // the settings of the real service with two saved versions in their history
-    await page.route(
-      (url) => url.pathname.endsWith("/api/v1/catalyst/team"),
-      async (route) => route.fulfill(answer({ ...(await (await route.fetch()).json()), history })),
-    );
-    await page.route(
-      (url) => url.pathname.endsWith("/api/v1/catalyst/team/compare"),
-      (route) => route.fulfill(answer(TEAM_DIFF)),
-    );
-    await openPlace(page, "keeper/team");
-    const builder = page.locator(".setwin .team-builder");
-    await builder.getByRole("tab").first().waitFor();
-    await idle(page);
-    await shot(page, "73-catalyst-team", { builder: await box(builder) });
-    await builder.getByRole("tab", { name: t("teamBuilder.tab_role") }).click();
-    await builder.getByRole("button", { name: new RegExp(`${t("teamBuilder.specialist")}$`) }).click();
-    await page.locator('[role="option"]:has([data-value="reviewer"])').click();
-    await builder.getByText(t("teamBuilder.purpose_reviewer")).waitFor();
-    await shot(page, "73-catalyst-team-role", { builder: await box(builder) });
-    // the versions: one row per entry, two of them compared
-    await builder.getByRole("tab", { name: t("teamBuilder.tab_git") }).click();
-    await builder.getByRole("button", { name: t("teamBuilder.history") }).click();
-    const rows = builder.locator(".team-history__row");
-    await rows.last().waitFor();
-    for (const row of await rows.all()) await row.locator("label").click();
-    await builder.getByRole("button", { name: t("teamBuilder.compare"), exact: true }).click();
-    const changes = builder.locator(".team-compare");
-    await changes.waitFor();
-    await changes.scrollIntoViewIfNeeded();
-    await shot(page, "73-catalyst-team-git", { changes: await box(changes) });
-  },
   async "74-catalyst-revision"(page) {
     const report = await openReport(await catalystChat(page, { reports: REPORT_FULL }));
     await shot(page, "74-catalyst-revision", { report: await box(report) });
@@ -5612,63 +5438,6 @@ const scenes = {
     await remove.waitFor();
     await remove.scrollIntoViewIfNeeded();
     await shot(page, "74-catalyst-revision-delete", { button: await box(remove) });
-  },
-  async "75-catalyst-resources"(page) {
-    await keeperMocks(page);
-    let settings = { ...CATALYST_SETTINGS };
-    await page.route(
-      (url) => url.pathname.endsWith("/api/v1/catalyst/settings"),
-      async (route) => {
-        if (route.request().method() === "PUT") settings = { ...settings, ...route.request().postDataJSON() };
-        return route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify(settings),
-        });
-      },
-    );
-    await openKeeper(page);
-    const resources = page.locator("section", { has: page.locator("#job-resources") }).last();
-    await resources.scrollIntoViewIfNeeded();
-    const takes = resources.getByRole("switch", { name: t("keeper.resource_enabled"), exact: true });
-    await takes.waitFor();
-    await shot(page, "75-catalyst-resources", { card: await box(resources) });
-    await takes.click();
-    await page.waitForTimeout(300);
-    await shot(page, "75-catalyst-resources-off", { card: await box(resources) });
-    // the rarely changed limits wait under «Подробнее»
-    await resources.getByRole("button", { name: t("keeper.resource_more") }).click();
-    await page.waitForTimeout(300);
-    await shot(page, "75-catalyst-resources-more", { card: await box(resources) });
-    // куда идут записи: три назначения настоящей службы
-    const places = page.locator("section", { has: page.locator("#catalyst-destinations") }).last();
-    await places.locator('[aria-haspopup="listbox"]').first().waitFor();
-    await places.scrollIntoViewIfNeeded();
-    await shot(page, "75-catalyst-destinations", { card: await box(places) });
-    // 77. настройки браузера исследования
-    const browserCard = page
-      .locator(".kcard")
-      .filter({ hasText: t("research.browser") })
-      .first();
-    await browserCard.scrollIntoViewIfNeeded();
-    await shot(page, "77-catalyst-browser", { card: await box(browserCard) });
-  },
-  async "76-catalyst-memory"(page) {
-    await keeperMocks(page);
-    await page.route(
-      (url) => url.pathname.endsWith("/api/v1/catalyst/memory") && url.search === "",
-      (route) =>
-        route.request().method() === "GET"
-          ? route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(MEMORY) })
-          : route.continue(),
-    );
-    await openKeeper(page);
-    const memory = page.locator(".uifold.kmem").first();
-    await memory.waitFor();
-    await memory.scrollIntoViewIfNeeded();
-    await memory.locator(".uifold__trigger").first().click();
-    await page.waitForTimeout(300);
-    await shot(page, "76-catalyst-memory", { memory: await box(memory) });
   },
   async "78-ontology-wizard"(page) {
     await openStorage(page);
@@ -5777,34 +5546,6 @@ const scenes = {
     if (((await waitingReport.textContent()) ?? "").includes(t("dialogue.states.waiting_budget")))
       throw new Error("проверка, которая ждёт подписку, говорит «Ожидает бюджета»");
     await shot(page, "79-catalyst-revision-waiting", { report: await box(waitingReport) });
-    // Settings: several waiting jobs, each block says which job it is
-    await keeperMocks(page);
-    await page.route(
-      (url) => url.pathname.endsWith("/api/v1/catalyst/settings"),
-      (route) =>
-        route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify(CATALYST_SETTINGS),
-        }),
-    );
-    await page.route(
-      (url) => url.pathname.endsWith("/api/v1/catalyst/jobs"),
-      (route) =>
-        route.request().method() === "GET"
-          ? route.fulfill({
-              status: 200,
-              contentType: "application/json",
-              body: JSON.stringify({ jobs: SETTINGS_JOBS() }),
-            })
-          : route.continue(),
-    );
-    await openKeeper(page);
-    const listed = page.locator(".resource-decision").first();
-    await listed.waitFor();
-    const section = page.locator("section", { has: page.locator("#job-decisions") }).last();
-    await listed.scrollIntoViewIfNeeded();
-    await shot(page, "79-catalyst-settings-jobs", { card: await box(section) });
   },
 
   // 80. Каталист отвечает тем, что предлагает: ответ одной модели по файлу, прочитанному не целиком; предложение
@@ -6683,7 +6424,7 @@ const scenes = {
     const back = body.getByRole("button", { name: `${t("rights.undo")}: Дневник` });
     await back.waitFor();
     await shot(page, "119-rights-back", { back: await box(back) });
-    await openKeeper(page);
+    await openPlace(page, "keeper/memory");
     const memory = page.getByText(t("rights.nowhere"));
     await memory.scrollIntoViewIfNeeded();
     await shot(page, "119-rights-memory", { line: await box(memory) });
@@ -6937,57 +6678,6 @@ const problemJson = (status, code) => ({
   contentType: "application/problem+json",
   body: JSON.stringify({ type: "about:blank", title: code, status, code, detail: code.replaceAll("_", " ") }),
 });
-const CATALYST_CHOICES = [
-  { id: "signin", client: "claude-code", model: "claude-opus-5-5", effort: "high" },
-  {
-    id: "0193b7c2-0000-7000-8000-00000000c001",
-    client: "claude-api",
-    model: "claude-sonnet-5-5",
-    effort: "low",
-  },
-];
-// пределы задач: свой Claude Code и ключ API Claude, таблица цен устарела (предупреждение, не отказ)
-const CATALYST_SETTINGS = {
-  usage: [
-    {
-      role: "dialectician",
-      attempts: 4,
-      completed: 3,
-      failed: 1,
-      refused: 0,
-      cost: 0,
-      cost_ceiling: 0,
-      tokens: null,
-      calls: 4,
-      accepted_fraction: 0.5,
-    },
-    {
-      role: "reviewer",
-      attempts: 3,
-      completed: 3,
-      failed: 0,
-      refused: 0,
-      cost: 0,
-      cost_ceiling: 0,
-      tokens: null,
-      calls: 3,
-      accepted_fraction: null,
-    },
-  ],
-  parallel: 2,
-  cost: 500,
-  tokens: 200000,
-  calls: 20,
-  runs: 40,
-  enabled: true,
-  chat_reserve: 0,
-  mode: "balanced",
-  currency: "USD",
-  order: ["claude-code", "codex", "opencode", "claude-api", "codex-api"],
-  roles: {},
-  choices: { dialectician: CATALYST_CHOICES, reviewer: CATALYST_CHOICES },
-  tariff: { version: "standard-2026-12-21", checked: "2026-12-21", review_by: "2027-03-21", stale: true },
-};
 const REPORT_JOB = {
   id: "0193b7c2-0000-7000-8000-00000000d002",
   state: "completed",
@@ -7104,28 +6794,6 @@ const REPORT_WAITING = {
   },
 };
 /** Шаг задачи в истории чата: отказ подписки, ответ ключа API или Claude Code. */
-/** Two versions of the team compared: a changed specialist and another style. */
-const TEAM_DIFF = {
-  changes: [
-    {
-      section: "roles",
-      id: "researcher",
-      change: "changed",
-      previous: null,
-      fields: [
-        { field: "name", before: "Researcher", after: "Field researcher" },
-        { field: "sources", before: ["selection"], after: ["selection", "document"] },
-      ],
-    },
-    {
-      section: "preferences",
-      id: "style",
-      change: "changed",
-      previous: null,
-      fields: [{ field: "style", before: "scholar", after: "curator" }],
-    },
-  ],
-};
 const dialogueStep = (n, role, state, reason, client = "claude-code") => ({
   step: role,
   attempt_id: `0193b7c2-0000-7000-8000-00000000f${role === "reviewer" ? 2 : 1}0${n}`,
@@ -7182,21 +6850,6 @@ const WAITS = () => [
   ["held", heldItem()],
   ["blocked", dialogueJob(2, "waiting_user", [], null)],
 ];
-const SETTINGS_JOBS = () => [
-  {
-    ...waitingItem().job,
-    intent: "compare",
-    created: ahead(-40),
-    message: "Сравни две позиции о высоте мачты.",
-  },
-  {
-    ...REPORT_WAITING.job,
-    steps: [],
-    intent: "deep_revision",
-    message: "/deep_revision",
-    created: ahead(-300),
-  },
-];
 const HEIGHTS = {
   kind: "contradiction",
   claim: "Высота мачты в двух записях разная: 2 м и 1,5 м.",
@@ -7219,31 +6872,6 @@ const answeredItem = (...findings) =>
     ],
     null,
   );
-const MEMORY = {
-  profile: true,
-  epoch: 2,
-  legacy: [],
-  items: [
-    {
-      ref: "atm:0193b7c2-0000-7000-8000-00000000e101",
-      revision: 1,
-      label: "Отвечать коротко, по-русски",
-      note: "Владелец просит отвечать коротко и по-русски.",
-      purpose: "agreement",
-      partition: "linker",
-      sources: [],
-    },
-    {
-      ref: "atm:0193b7c2-0000-7000-8000-00000000e102",
-      revision: 2,
-      label: "Ведёт метеоплощадку",
-      note: "Владелец ведёт любительскую метеоплощадку.",
-      purpose: "profile",
-      partition: "linker",
-      sources: [],
-    },
-  ],
-};
 
 /** Просьба, которую служба поняла как дело: ответ одной строкой, и дело ждёт на карточке. */
 const WISHES = {
@@ -8238,6 +7866,11 @@ Object.assign(scenes, talkScenes({ t, open, openMenu, shot, box, find, json, pho
 Object.assign(ONLY, talkOnly);
 // the frame of the settings (settings-scenes.mjs)
 Object.assign(scenes, settingsScenes({ t, openPlace, shot, box }));
+// Catalyst in the settings and what he says beside the talk (catalyst-scenes.mjs)
+Object.assign(
+  scenes,
+  catalystScenes({ base, t, open, openPlace, openMenu, shot, box, json, fakeRights, phone }),
+);
 // the page of a record in all it may hold, read and written (record-scenes.mjs)
 Object.assign(
   scenes,
