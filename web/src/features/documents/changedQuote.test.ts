@@ -58,3 +58,43 @@ test("the value changes everywhere in one step and never crosses units", () => {
   expect(correctedWords({ label: "A5" }, [diff])).toBeNull();
   expect(correctedWords({ content: { values: [{ amount: 5, unit: "m" }] } }, [diff])).toBeNull();
 });
+
+test.each([
+  ["0,5 кПа", "0,6 кПа", 0.5, 0.6],
+  ["0,85 кПа", "0,90 кПа", 0.85, 0.9],
+  ["1 200 кг", "1 300 кг", 1200, 1300],
+  ["10 200 кг", "10\u202f500 кг", 10200, 10500],
+  ["−5 мм", "‒7 мм", -5, -7],
+] as const)("correct %s in the words and as a JSON number", (quote, anchor, amount, next) => {
+  const values = [{ property: "value", amount }];
+  const payload = { label: quote, body: String(amount), content: { values } };
+  expect(correctedWords(payload, [{ ...q, quote, anchor }])).toEqual({
+    label: anchor,
+    body: anchor.slice(0, anchor.lastIndexOf(" ")),
+    content: { values: [{ property: "value", amount: next }] },
+  });
+});
+
+test("check the table and both kinds of qualifier, including amounts written another way", () => {
+  const diff = { ...q, quote: "0,85", anchor: "0,90" };
+  const payload = {
+    label: "0.850",
+    content: {
+      table: { rows: [["A", 0.85]] },
+      values: [{ amount: 5, qualifiers: [{ upper_bound: 0.85 }] }],
+    },
+    qualifiers: [{ lower_bound: 0.85 }],
+  };
+  expect(correctedWords(payload, [diff])).toEqual({
+    label: "0,90",
+    content: {
+      table: { rows: [["A", 0.9]] },
+      values: [{ amount: 5, qualifiers: [{ upper_bound: 0.9 }] }],
+    },
+    qualifiers: [{ lower_bound: 0.9 }],
+  });
+  const content = { values: [{ amount: 99 }] };
+  expect(correctedWords({ ...payload, content }, [diff])).toBeNull();
+  const next = { ...q, quote: "0,9", anchor: "1,0" };
+  expect(correctedWords({ ...payload, body: "0.9" }, [diff, next])).toBeNull();
+});

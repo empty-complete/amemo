@@ -22,7 +22,7 @@ import { Window, WindowFoot } from "../../ui/Window";
 import { arriveCorrection } from "../record/arrival";
 import { recordPath } from "../record/ref";
 import { Fault } from "../settings/Row";
-import { enqueue, failed, remark, say } from "../write/submitQueue";
+import { enqueue, failed, noAnswer, remark, say } from "../write/submitQueue";
 import { useSubmit } from "../write/useSubmit";
 import { names, nameText, yearOf } from "./card/bib";
 import { type DocumentCard, useDocument } from "./card/query";
@@ -243,13 +243,13 @@ function Quotes({ view, setDone }: { view: View; setDone: (done: boolean) => voi
   const payload = record.payload as Cited;
   const sources = payload.sources ?? [];
   const next = correctedSources(sources, quotes);
+  const edit = () => {
+    arriveCorrection({ ref: record.ref, revision: record.revision, sources: next });
+    void navigate(recordPath(record.ref));
+  };
   const correct = () => {
     const words = correctedWords(payload, quotes);
-    if (!words || quotes.some((q) => next[q.position] === sources[q.position])) {
-      arriveCorrection({ ref: record.ref, revision: record.revision, sources: next });
-      void navigate(recordPath(record.ref));
-      return;
-    }
+    if (!words || quotes.some((q) => next[q.position] === sources[q.position])) return edit();
     const text = t("docs.pair.corrected");
     setDone(true);
     submit(
@@ -273,8 +273,9 @@ function Quotes({ view, setDone }: { view: View; setDone: (done: boolean) => voi
           remark(text);
           void askRowsAgain(client);
         },
-        onIssues: (_, why) => {
+        onIssues: (_, why, error) => {
           setDone(false);
+          if (!noAnswer(error)) edit();
           failed(why);
         },
       },

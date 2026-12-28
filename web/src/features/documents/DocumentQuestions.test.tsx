@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import { takeCorrection, takeOwn } from "../record/arrival";
 import DocumentQuestions from "./DocumentQuestions";
 
 const a = "0193b7c2-5e1a-7d40-9f2e-000000000001";
@@ -98,5 +99,32 @@ test("the changed text is shown alongside the record and the current file page",
         payload: { label: { ru: "Доля 1/15" }, sources: [{ object: b, quote: "1/15", object_version: 3 }] },
       },
     ],
+  });
+});
+
+test("a refusal opens the record with the corrected quote", async () => {
+  server.use(
+    http.post("*/api/v1/submit", () => HttpResponse.json({ code: "check_rejected" }, { status: 422 })),
+    http.get("*/api/v1/review/queue", () => HttpResponse.json({ items: [item] })),
+    http.get("*/api/v1/review/items/:id", () =>
+      HttpResponse.json({
+        item,
+        record: {
+          ref: item.ref,
+          target: "atom",
+          revision: 2,
+          payload: { label: "0,5", sources: [{ object: b, quote: "0,5" }] },
+        },
+        changed_quotes: [{ position: 0, object: b, quote: "0,5", anchor: "0,6", version: 3 }],
+      }),
+    ),
+  );
+  const { router } = await renderWithApp(<DocumentQuestions kind="changed" close={() => {}} />);
+  await userEvent.click(await screen.findByRole("button", { name: "Исправить по файлу" }));
+  await waitFor(() => expect(router.state.location.pathname).toContain("/atom/"));
+  expect(takeOwn(item.ref)).toBe("text");
+  expect(takeCorrection(item.ref)).toMatchObject({
+    revision: 2,
+    sources: [{ object: b, quote: "0,6", object_version: 3 }],
   });
 });
