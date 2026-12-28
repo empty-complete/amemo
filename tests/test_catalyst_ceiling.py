@@ -104,3 +104,6 @@ def test_the_notes_a_pass_reads_count_in_its_part_of_the_week(kb, store, monkeyp
     assert spawn.seen == [] and (out["result"], out["reasons"]) == ("skipped", ["week_share"])
     assert kb.execute("SELECT asked, ref_kind FROM model_run WHERE purpose = 'requests' ORDER BY started_at, id"
                       ).fetchall() == [(True, "pass"), (False, "pass")]
+    # and it is told whose they are: the pass whose runs came after them
+    assert kb.execute("SELECT count(DISTINCT m.id) FROM model_run m JOIN maintenance_run r "
+                      "ON 'pass:' || m.ref::text = ANY(r.flags) WHERE m.purpose = 'requests'").fetchone() == (1,)

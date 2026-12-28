@@ -1,7 +1,7 @@
 """GET /api/v1/maintenance/passes and maintenance.passes: «Журнал», one row for a pass and what came out of it."""
-from datetime import timedelta
+from datetime import datetime, timedelta
 
-from test_catalyst_usage import add
+from test_catalyst_usage import SILENT, add
 from test_maintenance_progress import SAME, V1, kb  # noqa: F401 — kb is a fixture
 
 from amemo.catalyst import done, spending
@@ -27,7 +27,7 @@ def test_a_pass_is_one_row_with_what_it_did_and_its_tokens(kb, monkeypatch):  # 
     one(kb, third, 10, state="skipped", reason="auth_required")
     one(kb, fourth, 5, state="skipped", reason="links_weekly", flags=("empty",))
     add(kb, 49.9, ref_kind="pass", ref=linker)                           # 460 tokens
-    add(kb, 49.2, ref_kind="pass", purpose="tidy", input=None, cache_write=None, cache_read=None, output=None)
+    add(kb, 49.2, ref_kind="pass", ref=first, purpose="tidy", **SILENT)
     now = spending.now()
     monkeypatch.setattr(done, "_things", lambda *_args, **_more: [
         (group, uuid7(), now - timedelta(hours=hours), uuid7())
@@ -43,6 +43,21 @@ def test_a_pass_is_one_row_with_what_it_did_and_its_tokens(kb, monkeypatch):  # 
     assert rows[2]["groups"] == [] and rows[2]["tokens"] is None
     one(kb, str(uuid7()), 1, state="running")
     assert passes.passes(kb) == rows                                     # what still goes on is not in the log
+
+
+def test_the_notes_read_before_the_first_run_belong_to_their_own_pass(kb, monkeypatch):  # noqa: F811
+    first, second = str(uuid7()), str(uuid7())
+    one(kb, first, 30)
+    add(kb, 6, ref_kind="pass", ref=second, purpose="requests")          # 460 tokens, an hour before its first run
+    one(kb, second, 5)
+    now = spending.now()
+    monkeypatch.setattr(done, "_things", lambda *_args, **_more: [
+        ("linked", uuid7(), now - timedelta(hours=hours), uuid7()) for hours in (12, 6)])
+    late, early = passes.passes(kb)
+    assert (early["tokens"], early["groups"]) == (None, [])
+    assert (late["tokens"], late["groups"]) == (460, [{"group": "linked", "n": 1}])
+    lasted = [datetime.fromisoformat(r["finished_at"]) - datetime.fromisoformat(r["started_at"]) for r in (late, early)]
+    assert [round(time.total_seconds() / 60) for time in lasted] == [70, 10]
 
 
 def test_a_pass_that_could_not_begin_is_told_and_one_that_waits_is_not(kb):  # noqa: F811

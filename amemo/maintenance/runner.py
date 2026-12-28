@@ -664,7 +664,8 @@ def _requests_stage(conn, *, linker: Role, reviewer: Role, strict: bool, flags, 
 
     # the second look: the other model when the person has turned it on, else the same one with a step more effort
     other = strict and reviewer.problem is None
-    asker = partial(requests.asker, conn, env=env, cancel=wish, asked="desktop_session" not in flags, ref_kind="pass")
+    asker = partial(requests.asker, conn, env=env, cancel=wish, asked="desktop_session" not in flags, ref_kind="pass",
+                    ref=runs.pass_id(flags))
     second = ask or (asker(reviewer.client, reviewer.model) if other else
                      asker(linker.client, linker.model, effort="medium"))
     ask = ask or asker(linker.client, linker.model)
@@ -733,7 +734,7 @@ def _tidy_stage(conn, *, st, linker: Role, down: str | None, flags, env, holder,
         mark = tidy.new_mark()
         try:
             with spending.journal(conn, asked="desktop_session" not in flags, purpose="tidy", items=len(walls),
-                                  ref_kind="pass"):
+                                  ref_kind="pass", ref=runs.pass_id(flags)):
                 reply = chat.completion(linker.client, linker.model, tidy.ask(walls, mark), env, linker.effort,
                                         cancel=wish, timeout=tidy.TIMEOUT)
         except chat.ChatError as e:

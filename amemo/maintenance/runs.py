@@ -392,6 +392,12 @@ def pass_mark(flags) -> str | None:
     return next((flag for flag in flags or () if flag.startswith("pass:")), None)
 
 
+def pass_id(flags) -> UUID | None:
+    """The id in that mark: by it the journal of costs knows the questions of a pass that are no runs."""
+    mark = pass_mark(flags)
+    return UUID(mark.removeprefix("pass:")) if mark else None
+
+
 def pass_runs(conn, *, until: datetime | None = None) -> list[UUID]:
     """The runs of the latest pass (that ended by until), the oldest first. A pass without a mark is its linker run
     and what followed it. The comparison of one record (item:<id>) is no pass."""

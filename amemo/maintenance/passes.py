@@ -2,8 +2,9 @@
 out of it.
 
 Read-only. The runs of a pass carry its mark (runs.pass_mark); what it did stands in the list of done things
-(catalyst.done) by its time, the tokens in the journal of starts (model_run). A pass that is still going on is not in
-the list. Only numbers and codes leave it: no title and no text."""
+(catalyst.done) by its time, the tokens in the journal of starts (model_run): a start names its run, or by the id of
+the mark the pass itself when it was a question without a run (the notes read before the first run, the tidying after
+the last). A pass that is still going on is not in the list. Only numbers and codes leave it: no title and no text."""
 from __future__ import annotations
 
 from collections import Counter
@@ -26,20 +27,15 @@ def passes(conn) -> list[dict]:
             "ORDER BY r.started_at, r.id", (done._since(),)).fetchall():
         found.setdefault(runs.pass_mark(row[5]), []).append(row)
     marks = [mark for mark, rows in found.items() if all(r[1] != "running" and r[4] for r in rows)][-LIMIT:]
-    begins = [found[mark][0][3] for mark in marks]
-    things = done._things(conn, since=begins[0] - MARGIN) if begins else []
+    starts = [_starts(conn, mark, found[mark]) for mark in marks]
+    begins = [min([found[mark][0][3], *(u[0] for u in used)]) for mark, used in zip(marks, starts)]
+    things = done._things(conn, since=min(begins) - MARGIN) if begins else []
     out = []
-    for i, mark in enumerate(marks):
-        rows, begin = found[mark], begins[i]
-        after = begins[i + 1] if i + 1 < len(marks) else None
-        ends = max(r[4] for r in rows)
-        used = conn.execute(
-            "SELECT finished_at, input, cache_write, cache_read, output FROM model_run WHERE ref_kind = 'pass' "
-            "AND (ref = ANY(%s::uuid[]) OR ref IS NULL AND started_at >= %s AND (%s::timestamptz IS NULL "
-            "OR started_at < %s))", ([r[0] for r in rows], begin, after, after)).fetchall()
-        ends = max([ends, *(u[0] for u in used)])
+    for mark, begin, used in zip(marks, begins, starts):
+        rows = found[mark]
+        ends = max([*(r[4] for r in rows), *(u[1] for u in used)])
         groups = Counter(t[0] for t in things if begin - MARGIN <= t[2] <= ends + MARGIN)
-        said = [sum(n or 0 for n in u[1:]) for u in used if any(n is not None for n in u[1:])]
+        said = [sum(n or 0 for n in u[2:]) for u in used if any(n is not None for n in u[2:])]
         bad = next((r for r in rows if r[1] == "failed" or r[1] == "skipped" and _down(r[2])), None)
         stopped = any(r[2] == runs.STOPPED for r in rows)
         out.append({"id": mark.removeprefix("pass:"), "started_at": begin.isoformat(), "finished_at": ends.isoformat(),
@@ -49,6 +45,14 @@ def passes(conn) -> list[dict]:
                                sorted(groups.items(), key=lambda g: (-g[1], done.GROUPS.index(g[0])))],
                     "tokens": sum(said) if said else None, "partial": len(said) < len(used)})
     return _with_last(conn, out[::-1])
+
+
+def _starts(conn, mark: str, rows: list) -> list[tuple]:
+    """The starts of a model in this pass: when they began and ended, and their tokens."""
+    return conn.execute(
+        "SELECT started_at, finished_at, input, cache_write, cache_read, output FROM model_run "
+        "WHERE ref_kind = 'pass' AND ref = ANY(%s::uuid[])", ([runs.pass_id([mark]), *(r[0] for r in rows)],)
+    ).fetchall()
 
 
 def _down(reason: str | None) -> bool:
