@@ -12,7 +12,7 @@ import {
   loadDraft,
   NEW,
   newDraftId,
-  ownDraftKey,
+  saveBeside,
   saveDraft,
 } from "./drafts";
 import { HAND } from "./hands";
@@ -154,9 +154,9 @@ export function setAside(key: string, was: string | null, as: LaidAs): Back | nu
   if (!draft || draftMark(key) !== was) return null;
   // a new record has nothing to lie aside from: what nobody threw away goes on as a draft of its own
   const goes = key.startsWith(NEW) && as !== "removed";
-  const aside = goes ? ownDraftKey(newDraftId()) : asideOf(key, draft.session?.id ?? newDraftId());
   dropDraft(key, was);
-  saveDraft(aside, goes ? draft : { ...draft, kept: { as, at: Date.now() } });
+  const aside = goes ? saveBeside(key, draft) : asideOf(key, draft.session?.id ?? newDraftId());
+  if (!goes) saveDraft(aside, { ...draft, kept: { as, at: Date.now() } });
   const back = () => {
     if (draftMark(key) !== null) return false;
     saveDraft(key, draft);

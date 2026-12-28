@@ -37,7 +37,7 @@ import {
   NEW,
   newDraftId,
   onTexts,
-  ownDraftKey,
+  saveBeside,
   saveDraft,
 } from "./drafts";
 import { PropertyEditor } from "./fields";
@@ -412,7 +412,7 @@ export function RecordEditor(p: RecordEditorProps) {
     if (there && !others && there.session?.hand !== was?.hand && there.session?.hand !== HAND) {
       // the text went on in another window at this very letter: what stands here is not to be lost
       const here = { ...text, session: typing.current };
-      if (key.startsWith(NEW)) return saveDraft(ownDraftKey(newDraftId()), here);
+      if (key.startsWith(NEW)) return void saveBeside(key, here);
       return saveDraft(asideOf(key, newDraftId()), { ...here, kept: { as: "other", at: Date.now() } });
     }
     saveDraft(key, { ...text, session: typing.current });

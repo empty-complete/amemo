@@ -14,7 +14,7 @@ import { renderWithApp } from "../../test/render";
 import { N1, typedService } from "../../test/typedService";
 import { takeOwn } from "../record/arrival";
 import type { Kept as Joining } from "../versions/kept";
-import { draftKey, holdKey, JOINING, loadDraft, saveDraft, saveText } from "../write/drafts";
+import { draftKey, holdKey, JOINING, loadDraft, ownDraftKey, saveDraft, saveText } from "../write/drafts";
 import { type Draft, emptyDraft } from "../write/proposal";
 import { newQuickDraft, type QuickDraft, readQuickDrafts, storeQuickDraft } from "../write/quickDrafts";
 import { asideOf, type Session, touch } from "../write/session";
@@ -450,6 +450,25 @@ test("«Вернуть» writes over nothing: a text typed there since takes the
   expect(loadDraft(over("r4"))?.label).toBe("Прежний «ё»");
   act(free);
   await says("Прежний «ё»", HALF);
+});
+
+test("two new texts of one place: the one that comes back goes on beside the other", async () => {
+  const place = draftKey("new", "atm:r9");
+  const laid = asideOf(place, "s1");
+  saveDraft(laid, text("Прежний «ё»", { state: "held" }, { as: "removed", at: Date.now() }));
+  saveDraft(place, text("Новый «ё»", { state: "held" }));
+  const { router } = await open();
+  await choose("Прежний «ё»", "Вернуть");
+  await says("Прежний «ё»", HALF);
+  await says("Новый «ё»", HALF);
+  expect(loadDraft(laid)).toBeNull();
+  expect(loadDraft(place)?.label).toBe("Новый «ё»");
+  await userEvent.click(within(await draftRow("Прежний «ё»")).getByText("Прежний «ё»"));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/new"));
+  // the page of the place it was begun at, with this very text
+  const { draft: id, ...from } = router.state.location.search as { draft?: string };
+  expect(from).toEqual({ related: "atm:r9" });
+  expect(loadDraft(ownDraftKey(id ?? ""))).toMatchObject({ label: "Прежний «ё»", body: "Хомуты затянуты." });
 });
 
 test("«Удалить» asks nothing, «Отменить» gives the text back, and then it is gone", async () => {

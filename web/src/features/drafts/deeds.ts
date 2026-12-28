@@ -24,6 +24,7 @@ import {
   NEW,
   newDraftId,
   refOf,
+  saveBeside,
   saveDraft,
   saveText,
   sharedText,
@@ -61,7 +62,8 @@ const placeOf = (key: string) => {
 };
 
 /** A text put aside lies at its place again; the answer is where it lies now. The one typed there since goes aside in
- * its turn (as). One that is typed right now, or on its way, is not touched: both wait then, each in its own row. */
+ * its turn (as). One that is typed right now, or on its way, is not touched: both wait then, each in its own row. Two
+ * new texts need not give way to each other. */
 export function bring(key: string, as: LaidAs = "removed"): string {
   const d = loadDraft(key);
   if (!d?.kept) return key;
@@ -72,6 +74,11 @@ export function bring(key: string, as: LaidAs = "removed"): string {
   if (d.kept.was) return stays(d.kept.was);
   const place = placeOf(key);
   const there = loadDraft(place);
+  if (there && place.startsWith(NEW)) {
+    const own = saveBeside(place, d);
+    dropDraft(key);
+    return own;
+  }
   if (there) {
     const goes = ["ended", "written", "shared"].includes(there.session?.state ?? "");
     if (goes || keyInUse(place) || wayOf(idOf(place))) return stays("other");

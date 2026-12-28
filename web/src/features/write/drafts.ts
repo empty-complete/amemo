@@ -106,6 +106,13 @@ export function useWaiting(key: string | null): boolean {
 
 export const saveDraft = (key: string, d: Draft) => saveText(key, JSON.stringify(d));
 
+/** A second new text of one place lies under a key of its own, which is the answer; the place stands in the text. */
+export function saveBeside(key: string, d: Draft): string {
+  const own = ownDraftKey(newDraftId());
+  saveDraft(own, { ...d, kept: undefined, beside: d.beside ?? (key.startsWith(OWN) ? undefined : key) });
+  return own;
+}
+
 export function saveText(key: string, text: string) {
   try {
     window.localStorage.setItem(key, text);

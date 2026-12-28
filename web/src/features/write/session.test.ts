@@ -160,6 +160,12 @@ test("a text put aside is not lost, and never comes back over a newer one", () =
   expect(again?.key).toMatch(/^amemo\.aside:amemo\.draft:new:quote:1a2b:/);
   expect(again?.()).toBe(true);
   expect(loadDraft(NEW_KEY)?.label).toBe("Мачта после бури");
+  // one that nobody put away goes on under a key of its own, and knows where it was begun
+  const PLACE = draftKey("new", A3);
+  saveDraft(PLACE, typed("typing"));
+  const own = setAside(PLACE, draftMark(PLACE), "other")?.key ?? "";
+  expect(own).toMatch(/^amemo\.draft:new:quote:/);
+  expect(loadDraft(own)).toMatchObject({ label: "Мачта после бури", beside: PLACE });
 });
 
 test("why one may not write there any more, by the state of its crystal", () => {
