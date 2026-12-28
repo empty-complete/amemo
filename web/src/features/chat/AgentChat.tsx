@@ -27,6 +27,7 @@ import {
   useStarters,
   useThreads,
 } from "./api";
+import { chatError } from "./chatError";
 import type { ComposerHandle } from "./Composer";
 import { bindNewThread, draft, draftKey, ownerKey, updateDraft } from "./context";
 import { DialogueComposer } from "./DialogueComposer";
@@ -393,12 +394,7 @@ function Conversation({
           <p>
             {saved
               ? t(`chat.errors.${saved.reason}`, { defaultValue: t("statusbar.failed") })
-              : code
-                ? t([`chat.file.${code}`, `chat.errors.${code}`], {
-                    size: last?.repeat?.some((file) => file.kind === "image") ? 5 : 20,
-                    defaultValue: errorText(error, t("chat.offline")),
-                  })
-                : errorText(error, t("chat.offline"))}
+              : chatError(error, last?.repeat?.some((file) => file.kind === "image") ? 5 : 20)}
           </p>
           {failed && (
             <button

@@ -16,6 +16,7 @@ import { Select } from "../../ui/Select";
 import { Attachments } from "./Attachments";
 import { BrowserPanel, type Citation } from "./BrowserPanel";
 import { Acts, More } from "./Card";
+import { chatError } from "./chatError";
 import { draft, draftKey, launchContext, previewEntries, type Source, updateDraft } from "./context";
 import type { DialogueJob } from "./DialogueComposer";
 import { codeWord, messageTitle, stateText } from "./jobState";
@@ -336,7 +337,7 @@ function Again({ job, check = false, refresh }: { job: string; check?: boolean; 
           {t(check ? "dialogue.check_save" : "chat.retry_send")}
         </Button>
       </Acts>
-      {ask.error && <p role="alert">{errorText(ask.error, t("chat.offline"))}</p>}
+      {ask.error && <p role="alert">{chatError(ask.error)}</p>}
     </>
   );
 }

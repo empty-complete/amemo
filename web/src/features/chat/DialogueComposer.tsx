@@ -3,12 +3,13 @@ import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-q
 import { type Ref, useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
-import { ApiError, errorText, LocalError } from "../../api/errors";
+import { ApiError, LocalError } from "../../api/errors";
 import type { Preview } from "../../api/queries/ontology";
 import type { components } from "../../api/schema";
 import { langOf } from "../../ui/lang";
 import { OntologyImpact } from "../crystals/OntologyImpact";
 import { CATALYST_TEAM, settingsWindow } from "../settings/store";
+import { chatError } from "./chatError";
 import { Composer, type ComposerHandle } from "./Composer";
 import { ContextChips } from "./ContextChips";
 import { commandHints } from "./commands";
@@ -373,7 +374,7 @@ export function DialogueComposer({
             onStart={(id, topic) => void started(id, asked(state.text) === topic ? state.text : "")}
           />
         )}
-        {err && !onChip && <p role="alert">{errorText(err, t("chat.offline"))}</p>}
+        {err && !onChip && <p role="alert">{chatError(err)}</p>}
         {preview && (
           <div>
             <strong>
