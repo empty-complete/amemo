@@ -417,6 +417,20 @@ test("подсказки в тексте: @ — вид из настроек в 
   await list.getByRole("option", { name: /Датчик влажности В-2/ }).click();
   await expect(body).toContainText("[[Датчик влажности В-2]]");
   await expect(page.locator(".props--edit")).toContainText("Датчик влажности В-2");
+  const about = page.locator(".refs[data-about]");
+  await expect(about.locator(".pill__t")).toHaveText("Датчик влажности В-2");
+  const gaps = await about.evaluate((field) => {
+    const chip = field.querySelector(".pill");
+    const text = field.querySelector(".pill__t");
+    if (!text || !chip || !field.parentElement) throw new Error("Missing about row");
+    const before = text.textContent;
+    text.textContent = "широкое название ".repeat(20);
+    const space = [field.parentElement.clientWidth - field.clientWidth, field.clientWidth - chip.clientWidth];
+    text.textContent = before;
+    return space;
+  });
+  expect(Math.max(...gaps)).toBeLessThan(12);
+  await expect(about.locator(".pill button")).toBeVisible();
   // [[ — записи базы
   await page.keyboard.type(" и [[Погрешность влаж");
   await expect(list.getByRole("option", { name: /Погрешность влажности В-2/ })).toBeVisible();
