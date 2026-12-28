@@ -67,9 +67,10 @@ export function useMemory() {
     },
     onError: moved,
   });
+  const read = kept.data && lessons.data;
   return {
     /** nothing until both lists are here: a number that grows a moment later is a wrong one */
-    lists: kept.data && lessons.data && {
+    lists: read && {
       notes: [...notes.filter((k) => !isRule(k)), ...learnt].sort(newest),
       rules: notes.filter(isRule).sort(newest),
     },
