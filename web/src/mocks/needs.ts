@@ -393,8 +393,12 @@ function shown(): Need[] {
     });
 }
 
+/** What Catalyst only compared changed nothing and is not in the number of his line. */
+const QUIET: DoneGroup[] = ["compared", "no_proof"];
+
 function view(): S["Needs"] {
   const items = shown();
+  const things = needsMock.done.filter((t) => !QUIET.includes(t.group)).length;
   const { state } = needsMock;
   const unread = teamWorkMock.state.news.get(BUILD.id)?.events.length ?? 0;
   return {
@@ -402,7 +406,7 @@ function view(): S["Needs"] {
     items,
     crystals: state === "crystal" ? [] : [{ ...BUILD, unread, offline: state === "offline" }],
     failed: state === "crystal" ? [BUILD] : [],
-    done: { fresh: needsMock.doneSeen ? 0 : needsMock.done.length, any: needsMock.done.length > 0 },
+    done: { fresh: needsMock.doneSeen ? 0 : things, any: things > 0 },
   };
 }
 

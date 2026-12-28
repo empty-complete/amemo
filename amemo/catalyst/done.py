@@ -64,6 +64,7 @@ _ALL = (f"SELECT grp, id, at, record FROM ({_VERDICTS} UNION ALL {_LINKS} UNION 
         "WHERE (%(until)s::timestamptz IS NULL OR at < %(until)s) AND (%(group)s::text IS NULL OR grp = %(group)s) "
         "AND (%(id)s::uuid IS NULL OR id = %(id)s) ORDER BY at DESC, id DESC")
 GROUPS = ("compared", "no_proof", "linked", "merged", "typos", "tidied")
+QUIET = GROUPS[:2]                          # nothing changed in a record: not in the number of the line
 KEY = re.compile(rf"({'|'.join(GROUPS)}):([0-9a-f-]{{36}})")
 
 
@@ -91,8 +92,8 @@ def _fresh(conn, person: uuid.UUID) -> tuple[list[tuple], list[tuple]]:
 
 
 def summary(conn: psycopg.Connection, person: uuid.UUID) -> dict:
-    """{fresh, any}: how many things since the line was last opened, and whether there is anything in 30 days."""
-    fresh, things = _fresh(conn, person)
+    """{fresh, any}: how many things he changed since the line was last opened, and whether there is any in 30 days."""
+    fresh, things = ([t for t in some if t[0] not in QUIET] for some in _fresh(conn, person))
     return {"fresh": len(fresh), "any": bool(things)}
 
 

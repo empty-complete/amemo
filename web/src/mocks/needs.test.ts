@@ -110,7 +110,8 @@ test("what Catalyst did: groups of a day, their rows, seen and taken back", asyn
   const linked = (await done(`?day=${today?.day}&group=linked`)).days[0]?.groups[0]?.rows ?? [];
   expect(linked).toHaveLength(8);
 
-  expect((await page()).done?.fresh).toBeGreaterThan(0);
+  // what he only compared is not in the number of his line
+  expect((await page()).done?.fresh).toBe(15);
   expect((await call("POST", "/catalyst/done/seen")).status).toBe(204);
   expect((await page()).done).toEqual({ fresh: 0, any: true });
 

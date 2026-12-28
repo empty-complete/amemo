@@ -750,7 +750,8 @@ def test_what_catalyst_did_is_told_and_each_thing_is_taken_back(own, store, docs
     assert (rows["typos"]["before"], rows["typos"]["after"]) == ("бы бы", "бы")
     [one] = done.view(kb, today["day"], "merged")["days"][0]["groups"]
     assert (one["group"], one["n"], one["rows"]) == ("merged", 1, [rows["merged"]])
-    assert done.summary(kb, person) == {"fresh": 5, "any": True}
+    # what he only compared changed nothing: it is not in the number of the line, and he still tells of it in the talk
+    assert done.summary(kb, person) == {"fresh": 3, "any": True} and sum(done.counts(kb, person).values()) == 5
     done.seen(kb, person)
     assert done.summary(kb, person) == {"fresh": 0, "any": True}
 
@@ -769,6 +770,7 @@ def test_what_catalyst_did_is_told_and_each_thing_is_taken_back(own, store, docs
     assert head(kb, note)[2]["body"] == {"ru": "Я бы бы хотел записать."}
     my_edit(kb, note, {"body": {"ru": "Записал сам."}})       # what was taken back does not come back with an edit
     assert [g["group"] for g in done.view(kb)["days"][0]["groups"]] == ["no_proof"]
+    assert done.summary(kb, person) == {"fresh": 0, "any": False}
 
 
 def test_two_repeats_of_one_record_stand_apart_again(own):

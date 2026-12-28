@@ -11723,7 +11723,7 @@ export interface components {
                 id: string;
                 name: string;
             }[];
-            /** @description What Catalyst did; null on a team server */
+            /** @description What Catalyst changed: compared and no_proof of CatalystDone are not in it. null on a team server */
             done: null | {
                 /** @description Since CatalystDone was last opened */
                 fresh: number;
