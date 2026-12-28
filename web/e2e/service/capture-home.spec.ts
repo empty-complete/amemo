@@ -134,7 +134,7 @@ test("the profile personalizes the greeting and related thoughts lead to a real 
   );
   await card.getByRole("button", { name: /^Подписать/ }).click();
   await saved;
-  await expect(card.getByText("Подписана", { exact: true })).toBeVisible();
+  await expect(card.getByRole("status")).toHaveText("Подписана");
   await card.getByRole("button", { name: "Готово" }).click();
   await card.waitFor({ state: "hidden" });
   await page.keyboard.press("Escape");

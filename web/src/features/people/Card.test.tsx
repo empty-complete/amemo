@@ -64,11 +64,11 @@ test("shown to nobody: «Показать» puts the card with the words typed t
   expect(await screen.findByText(at("waits", KITCHEN))).toBeInTheDocument();
   expect(peopleMock.own.card).toMatchObject({ name: "anna", about: "Гидролог" });
   expect(peopleMock.own.draft.about).toBeUndefined();
-  expect(await within(dialog).findByText(w.signed_now)).toBeVisible();
+  expect(await within(dialog).findByRole("status")).toHaveTextContent(w.signed_now);
   expect(within(dialog).queryByRole("textbox")).toBeNull();
   await user.click(within(dialog).getByRole("button", { name: w.done }));
   await gone(w.title);
-  expect(await screen.findByText(w.signed_now)).toBeVisible();
+  expect(await screen.findByText(w.signed_now, { selector: ".settings__hint" })).toBeVisible();
 });
 
 test("closing asks only after an edit and Back keeps the typed words", async () => {

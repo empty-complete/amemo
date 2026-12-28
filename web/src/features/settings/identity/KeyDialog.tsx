@@ -35,7 +35,7 @@ export function KeyDialog({
           <>
             <span>{guard}</span>
             <Button size="sm" variant="outline" ref={back} onPress={() => setAsking(false)}>
-              {t("menu.back")}
+              {t("nav.back")}
             </Button>
             <Button size="sm" onPress={onClose}>
               {t("window.close")}

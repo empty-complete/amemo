@@ -328,7 +328,7 @@ export function CardWindow({
         {discard ? (
           <>
             <Button size="sm" variant="outline" onPress={close} ref={back}>
-              {t("menu.back")}
+              {t("nav.back")}
             </Button>
             <Button size="sm" onPress={onClose}>
               {t("window.close")}
