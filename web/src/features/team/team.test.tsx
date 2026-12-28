@@ -210,7 +210,7 @@ test("«Отправить снова» says that some versions stay here, on th
       HttpResponse.json({ name: "meteo", resent: [OTHER], skipped: [A3], failed: [] }),
     ),
   );
-  const { unmount } = await renderWithApp(<CrystalsSection />);
+  const { unmount } = await renderWithApp(<SettingsView initial={`storage/c-${TEAM}`} />);
   await user.click(within(await teamRow()).getByRole("button", { name: "Отправить снова" }));
   expect(await screen.findByText(ru.team.do.stayed)).toBeInTheDocument();
   expect(screen.queryByText(ru.team.do.resent)).toBeNull();
