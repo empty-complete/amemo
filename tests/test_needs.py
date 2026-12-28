@@ -619,6 +619,26 @@ def test_a_question_that_is_another_one_by_now_is_not_answered(own):
     assert e.value.extra["answer"] == f"atm:{first}"
 
 
+def test_the_value_the_person_chose_is_not_disputed_any_more(own, store, docs):
+    """Catalyst marked the record, and the question is of the other one: the choice of the person is an answer too."""
+    kb = own().conn
+    made = written(kb, store, docs, distinct(0, content={"values": [value("pressure", 0.3, "kPa")]}))
+    marked = made.records[0]["record_id"]
+    review.resolve(kb, queued(made, "semantic"), "refuted", agent=KEEPER, confidence=0.9,
+                   place={"source": 0, "quote": "w0 = 0,30 кПа"})
+    other = write(kb, body("Давление по расчёту", value("pressure", 15, "kPa")), agent=BOT, status="needs_review")
+    question(kb, other, "high_risk", details={"risk": ["conflict"], "candidates": [
+        {"code": "conflict", "ref": f"atm:{marked}", "suggest": "contradicts"}]})
+
+    def disputed() -> bool:
+        return "refuted" in api.record(kb, f"atm:{marked}")["sources"][0]
+    assert disputed()
+    [row] = page(own())["items"]
+    undo = uuid.UUID(needs.answer(own(), row["key"], f"atm:{marked}")["undo"])
+    assert [s for s, _ in standing(kb, [marked, other])] == ["verified", "deprecated"] and not disputed()
+    assert needs.undo(own(), undo) == {"undone": 1, "skipped": []} and disputed()
+
+
 def test_a_question_settled_in_another_place_says_how(own, store, docs):
     """On the page of the record, in the queue, in the settings: the row here says the same word."""
     kb = own().conn

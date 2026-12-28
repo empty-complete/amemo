@@ -401,9 +401,15 @@ def _answer_sql(record: str, n: str, column: str) -> str:
 def refutation_sql(record: str, n: str) -> str:
     """SQL-выражение: пометка «документ говорит другое» у текста записи (её ревизия с номером n) — место источника
     {source, quote} — или NULL. Стоит, пока последний ответ об этом тексте (_answer_sql) — опровержение с найденной
-    цитатой; новый текст её снимает. record и n — выражения из кода."""
+    цитатой; новый текст её снимает. Снимает её и решение человека, которое записано только в журнале статусов: верной
+    он назвал эту запись в вопросе о другой (needs._choose); «Вернуть» её возвращает. record и n — выражения из
+    кода."""
     return _answer_sql(record, n, "CASE WHEN rf.outcome = 'refuted' AND coalesce(rf.place->>'quote', '') <> '' "
-                                  "AND NOT rf.place ? 'unverified' THEN rf.place END")
+                                  "AND NOT rf.place ? 'unverified' AND NOT coalesce((SELECT rs.status = 'verified' "
+                                  "AND rs.reason <> 'review:undo' AND rs.changed_at >= rf.created_at "
+                                  "FROM status_log rs WHERE rs.record_id = ro.record_id "
+                                  "AND starts_with(rs.agent, 'person:') AND starts_with(rs.reason, 'review:') "
+                                  "ORDER BY rs.changed_at DESC, rs.id DESC LIMIT 1), false) THEN rf.place END")
 
 
 def refutations(conn, revisions: Sequence) -> dict[uuid.UUID, tuple[int, str]]:
