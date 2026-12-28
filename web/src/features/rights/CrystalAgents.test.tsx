@@ -34,12 +34,15 @@ test("«Агенты» of a crystal: every agent stands there, and the right of 
   const dialog = await screen.findByRole("region", { name: "Агенты" });
   await waitFor(() => expect(selectTrigger("Каталист", dialog)).toHaveTextContent("Читать и писать"));
   expect(within(dialog).getByText("Сайт · с 27.12.2026")).toBeInTheDocument();
+  expect(within(dialog).queryByRole("searchbox")).toBeNull();
+  expect(dialog.querySelector('[data-provider="openai"]')).toBeInTheDocument();
+  expect(within(dialog).getAllByRole("listitem").at(-1)).toHaveTextContent("Остальные");
 
   await choose(user, "Codex", "Нет", dialog);
   await waitFor(() =>
     expect(state.puts).toEqual([{ version: 0, who: "codex", crystal: MAIN_CRYSTAL, mode: "deny" }]),
   );
-  await choose(user, "Остальные приложения", "Читать", dialog);
+  await choose(user, "Остальные", "Читать", dialog);
   // an app without a choice of its own goes along; a chosen one and a site keep theirs
   await waitFor(() => expect(selectTrigger("Claude Code", dialog)).toHaveTextContent(/^Читать$/));
   expect(selectTrigger("Codex", dialog)).toHaveTextContent("Нет");

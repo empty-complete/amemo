@@ -1,10 +1,13 @@
 // «Агенты» of one crystal: the same rights from the other side. «The diary is seen by nobody» is one page here, not a
 // window for every agent; and a new crystal is opened to a site here.
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
+import { CatalystCrystal } from "../../ui/crystal/CatalystCrystal";
+import { ProviderMark, providerOfAgent } from "../../ui/ProviderMark";
 import { RegionState } from "../../ui/RegionState";
 import { Select } from "../../ui/Select";
-import { Group, Row } from "../settings/Row";
+import { Group, Item, None } from "../settings/Row";
 import { rightOptions } from "./options";
 import { type Mode, type RightsAgent, useCrystalRights, useNoticeSeen } from "./rights";
 import "./i18n/load";
@@ -13,6 +16,7 @@ import "./rights.css";
 export function CrystalAgents({ crystal }: { crystal: string }) {
   const { t, i18n } = useTranslation();
   const { query, page, save, failure } = useCrystalRights(crystal);
+  const [filter, search] = useState("");
   useNoticeSeen(true);
   if (!page)
     return query.error ? (
@@ -31,35 +35,50 @@ export function CrystalAgents({ crystal }: { crystal: string }) {
     kind === "catalyst"
       ? undefined
       : t(`rights.kind_${kind}`, { day: since && new Date(since).toLocaleDateString(i18n.language) });
+  const queryText = filter.trim().toLocaleLowerCase();
+  const shown = page.agents.filter((a) => label(a).toLocaleLowerCase().includes(queryText));
   return (
     <>
-      {server !== "service" && <p className="muted">{t(`rights.server_${server}`)}</p>}
+      {server !== "service" && <None>{t(`rights.server_${server}`)}</None>}
+      {(page.agents.length >= 9 || filter) && (
+        <input
+          className="fld"
+          type="search"
+          aria-label={t("rights.find_agent")}
+          placeholder={t("rights.find_agent")}
+          value={filter}
+          onChange={(event) => search(event.target.value)}
+        />
+      )}
+      {!shown.length && <None>{t("rights.no_agents")}</None>}
       <Group short>
-        {page.agents.map((agent) => (
-          <Row
-            key={agent.who}
-            long
-            label={label(agent)}
-            hint={
-              failure?.at === agent.who ? (
-                <span className="fielderr" role="alert">
-                  {errorText(failure.error, t("region.offline"))}
-                </span>
-              ) : (
-                place(agent)
-              )
-            }
-          >
-            <Select
-              label={label(agent)}
-              value={agent.effective}
-              disabled={server === "deny"}
-              onChange={(mode) => save.mutate({ who: agent.who, mode: mode as Mode })}
-            >
-              {rightOptions(t, server)}
-            </Select>
-          </Row>
-        ))}
+        <ul className="setlist">
+          {shown.map((agent) => (
+            <Item
+              key={agent.who}
+              mark={
+                agent.kind === "catalyst" ? (
+                  <CatalystCrystal state="idle" size={32} decorative />
+                ) : (
+                  <ProviderMark id={providerOfAgent(`model:${agent.who}`) ?? agent.who} />
+                )
+              }
+              name={label(agent)}
+              fault={failure?.at === agent.who && errorText(failure.error, t("region.offline"))}
+              state={place(agent)}
+              action={
+                <Select
+                  label={label(agent)}
+                  value={agent.effective}
+                  disabled={server === "deny"}
+                  onChange={(mode) => save.mutate({ who: agent.who, mode: mode as Mode })}
+                >
+                  {rightOptions(t, server)}
+                </Select>
+              }
+            />
+          ))}
+        </ul>
       </Group>
     </>
   );
