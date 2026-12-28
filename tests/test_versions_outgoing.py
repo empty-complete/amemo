@@ -109,6 +109,39 @@ def test_there_and_back_changes_nothing_here(two):
                                               (rid,)).fetchone()[0]
 
 
+def test_a_note_catalyst_corrected_or_split_is_published_as_the_word_of_its_person(two, monkeypatch):
+    """The server takes the basis «author» only from a person (basis_author_model): a request Catalyst carried out, a
+    letter he corrected, a kind he changed and a part he cut out do not close the way out. A text of a program leaves
+    as the program's."""
+    from amemo import authorship, derived
+    a, server = two["a"], two["server"]
+    body = {"kind": "note", "label": {"ru": "Насос"}, "summary_plain": {"ru": "О насосе"}, "basis": "author",
+            "body": {"ru": "Насос шмит ночью. Клапан течёт утром."}}
+    note = personal(a, {**body, "body": {"ru": body["body"]["ru"] + " Каталист, найди похожее."}})
+    records.commit(a.conn, [records.Item("atom", body, note)], agent=authorship.KEEPER_AGENT,
+                   check_report={"format": authorship.REQUEST_REPORT})
+    right = {**body, "body": {"ru": "Насос шумит ночью. Клапан течёт утром."}}
+    records.commit(a.conn, [records.Item("atom", right, note)], agent="model:claude-opus-5-5")
+    records.commit(a.conn, [records.Item("atom", {**right, "kind": "question"}, note)], agent="model:amemo-enrichment")
+    text = link_review.revision_text(right)
+    parts = [{"start": text.index(said), "end": text.index(said) + len(said)}
+             for said in ("Насос шумит ночью.", "Клапан течёт утром.")]
+    monkeypatch.setattr(derived, "_person", lambda agent: agent)         # as enrichment._apply_split writes the parts
+    derived.split_apply(a.conn, f"atm:{note}", parts, agent="model:amemo-enrichment", revision=4)
+    cut = [r[0] for r in a.conn.execute("SELECT atom_id FROM derived_part ORDER BY position").fetchall()]
+    program = personal(a, {**body, "label": {"ru": "Кабель"}, "body": {"ru": "Кабель лежит в лотке."},
+                           "basis": "assumed"}, agent="model:claude")
+    publish(a, [note, *cut, program])
+    a.exchange()
+    assert sync.summary(a.conn, a.crystal)["rejected"] == 0
+    wrote = dict(server.execute("SELECT r.atom_id, c.agent FROM atom_current r JOIN changeset c "
+                                "ON c.id = r.changeset_id WHERE r.atom_id = ANY(%s)",
+                                ([note, *cut, program],)).fetchall())
+    assert wrote == {**dict.fromkeys([note, *cut], a.agent), program: "model:claude.alex"}
+    assert server.execute("SELECT payload->'body'->>'ru' FROM atom_current WHERE atom_id = %s",
+                          (note,)).fetchone()[0] == right["body"]["ru"]
+
+
 def test_publishing_an_imported_note_then_importing_again_writes_no_second_record(two, tmp_path):
     """Review outgoing-1: the repeated import of the same folder finds the published note as «away», also after a
     member's edit has come back without import fields."""

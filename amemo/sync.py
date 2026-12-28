@@ -2014,7 +2014,8 @@ def queue_units(conn: psycopg.Connection, remote: Remote) -> int:
     У записи — одна открытая единица: её новая локальная ревизия того же агента заменяет ревизию в ещё не ушедшей
     единице (unsent). Ревизия другого агента (модель правит запись человека или наоборот) не заменяет её: запись
     уходит из той единицы в новую — от агента этой ревизии, и сервер проверяет её как запись этого агента (модель — не
-    от имени человека, со своими правилами статуса и очереди);
+    от имени человека, со своими правилами статуса и очереди). Запись с основанием «author» — слово человека и
+    после программы, что поправила в ней букву: уходит от него (authorship.leaves_as_sql);
     запись или связь, которую сервер знал (sync_known, подтверждено или нет), не уходит никогда: после
     переподключения и восстановления сервера то, чего у него нет, отправляет только resend_lost по просьбе человека;
     единица, ушедшая без ответа (sent), не меняется — сторож не даёт править её записи до ответа; после отказа (rejected)
@@ -2040,8 +2041,9 @@ def queue_units(conn: psycopg.Connection, remote: Remote) -> int:
             f"(SELECT 1 FROM sync_known k WHERE k.ref = a.id) AND NOT {_withdrawn('a')}",
             (remote.crystal,)).fetchall()]
         revs = conn.execute(
-            f"SELECT c.atom_id, c.id, c.changeset_id, coalesce({authorship.text_agent_sql('c.atom_id', 'c.n')}, "
-            "cs.agent) FROM atom_current c JOIN changeset cs ON cs.id = c.changeset_id WHERE c.atom_id = ANY(%s) "
+            "SELECT c.atom_id, c.id, c.changeset_id, "
+            f"coalesce({authorship.leaves_as_sql('c.atom_id', 'c.n', 'c.payload')}, cs.agent) "
+            "FROM atom_current c JOIN changeset cs ON cs.id = c.changeset_id WHERE c.atom_id = ANY(%s) "
             "ORDER BY cs.created_at, c.id", (waiting,)).fetchall() if waiting else []
         items: dict = {}
         for atom_id, rev_id, cs, agent in revs:
@@ -2190,8 +2192,9 @@ def batches_there(conn: psycopg.Connection, remote: Remote, changeset) -> list[u
 def resend(conn: psycopg.Connection, name: str, atom_id) -> uuid.UUID:
     """«Отправить снова» отклонённую запись: новая единица с её текущей ревизией и новым id (сервер проверит заново)."""
     remote = get(conn, name)
-    row = conn.execute(f"SELECT c.id, c.changeset_id, coalesce({authorship.text_agent_sql('c.atom_id', 'c.n')}, "
-                       "cs.agent) FROM atom a JOIN atom_current c ON c.atom_id = a.id "
+    row = conn.execute("SELECT c.id, c.changeset_id, "
+                       f"coalesce({authorship.leaves_as_sql('c.atom_id', 'c.n', 'c.payload')}, cs.agent) "
+                       "FROM atom a JOIN atom_current c ON c.atom_id = a.id "
                        "JOIN changeset cs ON cs.id = c.changeset_id WHERE a.id = %s AND a.crystal = %s AND NOT EXISTS "
                        "(SELECT 1 FROM sync_known k WHERE k.ref = a.id AND k.confirmed)",
                        (atom_id, remote.crystal)).fetchone()
