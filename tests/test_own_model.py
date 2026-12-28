@@ -1,0 +1,180 @@
+"""The panel's one model. Only the test server ever gets a question or a key."""
+import http.server
+import json
+import socket
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
+
+from amemo import db
+from amemo.agents import chat, own_model
+from amemo.catalyst import spending, spending_report
+
+KEY = "provider-test-key-7263"
+NAME = "local/qwen3:8b"
+
+
+def reply(text):
+    return {"choices": [{"message": {"content": text, "reasoning_content": "private thought"}},
+                        {"message": {"content": "not the first one"}}],
+            "usage": {"prompt_tokens": 40, "prompt_tokens_details": {"cached_tokens": 5},
+                      "completion_tokens": 9, "completion_tokens_details": {"reasoning_tokens": 3}}}
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def do_GET(self):
+        self.respond(self.server.list_status, self.server.models)
+
+    def do_POST(self):
+        self.respond(self.server.status, self.server.reply)
+
+    def respond(self, status, data):
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        self.server.calls.append((self.path, self.headers.get("Authorization"), json.loads(body) if body else None))
+        raw = data if isinstance(data, bytes) else json.dumps(data).encode()
+        self.send_response(status)
+        if self.server.redirect:
+            self.send_header("Location", self.server.redirect)
+        self.send_header("Content-Length", str(len(raw) + self.server.missing))
+        self.end_headers()
+        try:
+            self.wfile.write(raw[:1])
+            self.server.reading.set()
+            if self.server.slow:
+                self.server.finish.wait(5)
+            self.wfile.write(raw[1:])
+        except OSError:
+            pass
+
+
+@pytest.fixture
+def site():
+    servers = []
+
+    def make():
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        servers.append(server)
+        server.url = f"http://127.0.0.1:{server.server_port}/api/v1"
+        server.status = server.list_status = 200
+        server.reply = reply('<think>thinking</think>\n{"search":"rain"}')
+        server.models = {"data": [{"id": NAME}, {"id": KEY}, None]}
+        server.calls = []
+        server.redirect = None
+        server.missing = 0
+        server.slow = False
+        server.reading, server.finish = threading.Event(), threading.Event()
+        threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True).start()
+        return server
+    yield make
+    for server in servers:
+        server.finish.set()
+        server.shutdown()
+        server.server_close()
+
+
+def test_check_asks_only_for_search_and_never_relies_on_the_list(site, caplog, monkeypatch):
+    s = site()
+    monkeypatch.setenv("HTTP_PROXY", "http://localhost:1")
+    monkeypatch.setenv("NO_PROXY", "")
+    url = s.url.replace("127.0.0.1", "localhost") + "/"
+    assert own_model.check(url, KEY, NAME) == {"result": "answers", "models": [NAME]}
+    auth = "Bearer " + KEY
+    assert s.calls == [("/api/v1/models", auth, None),
+                       ("/api/v1/chat/completions", auth, {"stream": False, "model": NAME,
+                                                           "messages": [{"role": "user", "content": own_model.PROBE}]})]
+    s.list_status = 403
+    s.reply = reply('```json\n{"search": "rain"}\n```')
+    assert own_model.check(url, "", NAME) == {"result": "answers", "models": []}
+    assert [c[1] for c in s.calls[-2:]] == [None, None]
+    for status, text, code in ((200, "I do not know", "no_search"), (200, '{"search":""}', "no_search"),
+                               (502, KEY, "silent"), (401, KEY, "key_refused"), (403, KEY, "key_refused"),
+                               (404, KEY, "no_model"), (200, KEY, "silent")):
+        s.status, s.reply = status, reply(text)
+        assert own_model.check(url, KEY, NAME) == {"result": code, "models": []}
+    assert KEY not in caplog.text
+    assert KEY not in repr(own_model.Model(url, KEY, NAME))
+
+
+def test_thoughts_never_reach_the_answer_and_a_familiar_name_has_no_known_price(site, pg):
+    db.prepare(pg)
+    s = site()
+    s.reply = reply("  <think>\nprivate thought\n</think>\n The answer. ")
+    with spending.journal(pg, asked=True, purpose="answer"):
+        assert own_model.answer(own_model.Model(s.url, KEY, "gpt-5.4"), "one question") == "The answer."
+    assert s.calls[0][2]["messages"] == [{"role": "user", "content": "one question"}]
+    rows = pg.execute("SELECT client, input, cache_read, output, reasoning, weight, cost_micros FROM model_run")
+    assert rows.fetchall() == [("own", 35, 5, 9, 3, None, None)]
+    report = spending_report.report(pg)
+    assert report["tokens"] == 49 and report["money"]["partial"]
+
+
+def test_broken_empty_oversized_and_redirected_answers_never_repeat_the_key(site, monkeypatch, caplog):
+    s, other = site(), site()
+    model = own_model.Model(s.url, KEY, NAME)
+    monkeypatch.setattr(own_model, "ANSWER_BYTES", 512)
+    for data, missing in ((b"{", 0), (reply("abc"), 7), (reply("x" * 513), 0), (reply(KEY), 0),
+                          (reply("<think>unfinished"), 0), ({"choices": []}, 0)):
+        s.reply, s.missing = data, missing
+        with pytest.raises(chat.ChatError) as err:
+            own_model.answer(model, "hello")
+        assert err.value.code == "own_silent" and KEY not in str(err.value)
+    s.redirect = other.url.replace("127.0.0.1", "localhost")
+    s.status = s.list_status = 307
+    assert own_model.check(s.url, KEY, NAME) == {"result": "silent", "models": []}
+    assert not other.calls and KEY not in caplog.text
+
+
+def test_stop_interrupts_a_read_before_the_rest_of_the_body_arrives(site):
+    s = site()
+    s.slow = True
+    cancel = threading.Event()
+    with ThreadPoolExecutor(1) as pool:
+        future = pool.submit(own_model.answer, own_model.Model(s.url, "", NAME), "hello", cancel)
+        try:
+            assert s.reading.wait(2)
+            cancel.set()
+            with pytest.raises(chat.ChatError) as err:
+                future.result(timeout=1.5)
+            assert err.value.code == "cancelled"
+        finally:
+            s.finish.set()
+
+
+def test_address_rules_and_deadlines():
+    for host in ("127.0.0.1", "localhost", "[::1]"):
+        assert own_model.Model(f"http://{host}:11434/v1", "", NAME).timeout == 300
+    assert own_model.Model("https://models.example/api/v1", "", NAME).timeout == 90
+    for url in ("http://example.org", "http://127.0.0.2", "http://[::1]bad", "https://user:token@host",
+                "https://@host", "https://host/path?", "https://host?x", "https://host/#", "https://host#x",
+                "https://host:0", "file:///v1", "http://", "https://[::1", "https://host\n/path"):
+        with pytest.raises(chat.ChatError):
+            own_model.Model(url, "", NAME)
+    with pytest.raises(chat.ChatError):
+        own_model.Model("https://models.example", KEY + "\r\nAnother: header", NAME)
+
+
+def test_one_private_address_refuses_the_name_and_a_good_one_is_pinned(monkeypatch):
+    addresses, tried = ["93.184.216.34", "10.0.0.1"], []
+
+    def lookup(host, port, **_):
+        assert host == "model.example"
+        return [(socket.AF_INET, socket.SOCK_STREAM, 0, "", (ip, port)) for ip in addresses]
+
+    def connect(sock, address):
+        tried.append(address)
+        raise OSError
+
+    monkeypatch.setattr(socket, "getaddrinfo", lookup)
+    monkeypatch.setattr(socket.socket, "connect", connect)
+    model = own_model.Model("https://model.example/v1", KEY, NAME)
+    with pytest.raises(chat.ChatError) as err:
+        own_model.answer(model, "hello")
+    assert err.value.code == "address_private" and tried == []
+    addresses.pop()
+    with pytest.raises(chat.ChatError) as err:
+        own_model.answer(model, "hello")
+    assert err.value.code == "own_silent" and tried == [("93.184.216.34", 443)]

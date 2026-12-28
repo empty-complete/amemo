@@ -135,7 +135,8 @@ def save(target, book: Journal) -> None:
 def _insert(conn, book: Journal, s: Start) -> None:
     used = s.usage
     named = getattr(used, "model", None)                          # the model the run itself named
-    weight = prices.weight(used, named or s.model)
+    # A name at the person's address says nothing about who serves it or what they charge.
+    weight = None if s.client == "own" else prices.weight(used, named or s.model)
     conn.execute(
         "INSERT INTO model_run (id, started_at, finished_at, purpose, asked, provider, client, model, observed, "
         "effort, account, own_key, input, cache_write, cache_read, output, reasoning, weight, cost_micros, state, "
