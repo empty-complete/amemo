@@ -6,6 +6,7 @@ import pytest
 
 from amemo import api, crystals, db, enrichment, folders, sync_docs
 from amemo.catalyst import credits
+from amemo.versions import view
 from requests_support import OWNER, Model, head, links, make, named, open_marks, package, read, say, text, write
 
 NOTE = ("Запас троса двадцать процентов, это Анна сказала. Свяжи с канатной дорогой. "
@@ -51,6 +52,9 @@ def test_one_note_one_package(kb, done):
     assert kb.execute("SELECT agent LIKE 'model:%%' FROM changeset WHERE id = %s", (changeset,)).fetchone() == (True,)
     assert credits.current(kb, [f"atm:{note}"])[f"atm:{note}"]["writer"] == OWNER
     enrichment._human_head(kb, note)
+    # the row of his version says what he did
+    assert [(v["who"]["agent"], v.get("did")) for v in view.graph(kb, f"atm:{note}", agent=OWNER)["nodes"]] == \
+        [("model:keeper", ["link", "tag", "person", "folder"]), (None, None)]
     # a member of a server sees an ordinary version of his, and not what he was told
     assert sync_docs._changeset_rows(kb, [changeset])[0]["check_report"] is None
 

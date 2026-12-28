@@ -16,7 +16,7 @@ from datetime import timedelta
 from .. import api, authorship, lang, records, tags, titles, verbatim, visibility
 from ..ids import uuid7
 from ..maintenance import access
-from . import requests_write, who
+from . import requests_check, requests_write, who
 from .requests_check import Act
 from .requests_write import Job, NewPerson
 
@@ -347,6 +347,21 @@ def line(conn, record: uuid.UUID, payload: dict) -> dict | None:
     if not acts and not left:
         return None
     return {"changeset": str(changeset) if acts else None, "at": at.isoformat(), "acts": acts, "left": left}
+
+
+def did(conn, changesets: Iterable[uuid.UUID]) -> dict[tuple[uuid.UUID, str], list[str]]:
+    """What his packages did, by package and record: each kind of act once, in the order of the line. The row of his
+    version says it when the line at the record is gone."""
+    out = {}
+    for changeset, ref, acts in conn.execute(
+            "SELECT c.id, one->>'ref', one->'acts' FROM changeset c "
+            "CROSS JOIN LATERAL jsonb_array_elements(c.check_report->'records') one "
+            f"WHERE c.report_format = '{authorship.REQUEST_REPORT}' AND c.agent = %s AND c.id = ANY(%s::uuid[])",
+            (authorship.KEEPER_AGENT, list(changesets))):
+        kinds = {act["do"] for act in acts}
+        if found := [do for do in requests_check.ACTS if do in kinds and do != "again"]:
+            out[changeset, ref] = found
+    return out
 
 
 def _stands(conn, record, changeset, told) -> bool:

@@ -522,6 +522,14 @@ test("«Вернуть» is offered beside «Взять эту» and «Объе�
   expect(screen.getByRole("button", { name: V.act.merge })).toBeInTheDocument();
 });
 
+test("the version of Catalyst says what he did at the words of the note", async () => {
+  versionsMock.state = "newer";
+  versionsMock.obeyed = true;
+  await renderWithApp(<VersionsView recordRef={VERSIONED} />, `/atom/${VERSIONED}`);
+  const row = await screen.findByRole("option", { name: /Каталист: связь, теги/ });
+  expect(row.querySelector(".vrow__meta")).toHaveTextContent("Каталист: связь, теги, 19 дек.");
+});
+
 test("a quote of a record written once shows its text above «Других версий нет.»", async () => {
   versionsMock.single = true;
   await renderWithApp(<VersionsView recordRef={VERSIONED} atN={1} />, `/atom/${VERSIONED}`);

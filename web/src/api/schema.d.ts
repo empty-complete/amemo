@@ -14331,6 +14331,8 @@ export interface components {
             /** @description Only true: the program wrote this revision and its text is that of its only parent (an update of amemo changed the form). No version for a reader: not in the count, never named the current one; calls that carry a head still carry its id */
             technical?: boolean;
             event?: components["schemas"]["VersionEvent"];
+            /** @description Catalyst wrote this version at the words of a note: what he did, each once, as in NoteAct.do */
+            did?: ("link" | "tag" | "person" | "kind" | "folder" | "crystal" | "title" | "date")[];
             /** @description A revision of a shared text: the names of who wrote with its author (as the server set them); more — letters of unknown people too. «Борис, вместе: Анна» */
             together?: {
                 with: string[];

@@ -48,6 +48,8 @@ const PETR: S["VersionPerson"] = {
   effort: null,
 };
 
+const CATALYST: S["VersionPerson"] = { ...ANNA, name: null, agent: "model:keeper" };
+
 /** The program itself: nobody known wrote this revision. */
 const PROGRAM: S["VersionPerson"] = {
   name: null,
@@ -73,6 +75,8 @@ export const versionsMock = {
   single: false,
   /** an update of amemo wrote my newest text anew in a new form: the true head, no version for a reader */
   technical: false,
+  /** my second version is Catalyst's: he obeyed the words of the note */
+  obeyed: false,
   /** somebody wrote in the crystal after the suggestion began: it is merged, not accepted at once */
   since: false,
   /** the suggestion was not accepted («Оставить веткой»); the answer reopen makes it wait again */
@@ -328,6 +332,7 @@ function graph(ref: string, revision: string | null = null): S["VersionGraph"] {
       can: m.role === "reader" ? take : [...take, "restore"],
     }),
     node(R.mine2, "mine", 2, {
+      ...(m.obeyed ? { who: CATALYST, did: ["link", "tag"] } : {}),
       parents: [R.shared],
       at: "2026-12-19T09:00:00Z",
       only_yours: true,

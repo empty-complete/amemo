@@ -13812,6 +13812,7 @@ components:
         code: { type: string, pattern: "^[0-9a-f]{7,32}$", description: "The short name of the change (with wire): the last 7 signs of the shared id, longer while two versions of the record would have the same. It names a change, not a text: two codes never say that two texts are equal" }
         technical: { type: boolean, description: "Only true: the program wrote this revision and its text is that of its only parent (an update of amemo changed the form). No version for a reader: not in the count, never named the current one; calls that carry a head still carry its id" }
         event: { $ref: "#/components/schemas/VersionEvent" }
+        did: { type: array, minItems: 1, items: { type: string, enum: [link, tag, person, kind, folder, crystal, title, date] }, description: "Catalyst wrote this version at the words of a note: what he did, each once, as in NoteAct.do" }
         together: { type: object, required: ["with", more], properties: { with: { type: array, items: { type: string } }, more: { type: boolean } }, description: "A revision of a shared text: the names of who wrote with its author (as the server set them); more — letters of unknown people too. «Борис, вместе: Анна»" }
         parents: { type: array, items: { type: string, format: uuid }, description: "Two for a merge; a parent this login cannot read is left out" }
         at: { type: string, format: date-time }

@@ -36,6 +36,16 @@
       "proposal": "waits for a decision",
       "retired": "retired"
     },
+    "did": {
+      "link": "link",
+      "tag": "tags",
+      "person": "people",
+      "kind": "kind",
+      "folder": "folder",
+      "crystal": "crystal",
+      "title": "title",
+      "date": "date"
+    },
     "folded_one": "{{count}} more version",
     "folded_few": "{{count}} more versions",
     "folded_many": "{{count}} more versions",
