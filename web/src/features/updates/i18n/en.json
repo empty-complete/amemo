@@ -3,7 +3,7 @@
     "row": "Version",
     "checking": "Checking…",
     "installing": "Installing…",
-    "available": "{{v}} is available",
+    "available": "{{v}} is out",
     "install": "Update",
     "check": "Check",
     "retry": "Retry",
@@ -24,7 +24,7 @@
       "check_limited": "GitHub asks to wait; amemo checks later",
       "check_failed": "Updates not checked; amemo tries later"
     },
-    "current": "{{v}}, up to date",
+    "current": "{{v}}, latest",
     "restart": "Restart",
     "restarting": "amemo will restart",
     "now": "{{v}} is in",

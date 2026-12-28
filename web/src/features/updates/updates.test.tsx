@@ -218,7 +218,7 @@ test("опрос: часто, пока идёт установка; раз в 10
 
 test.each([
   ["ru", "0.1.0a1, последняя"],
-  ["en", "0.1.0a1, up to date"],
+  ["en", "0.1.0a1, latest"],
 ] as const)("a known service message in %s is translated, with nothing behind «!»", async (locale, text) => {
   await changeLocale(locale);
   resetUpdates({ state: "idle", latest: null, message: "No updates available." });

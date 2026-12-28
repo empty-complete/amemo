@@ -131,14 +131,13 @@ function Updates({ s, shown }: { s: UpdateStatus; shown?: boolean }) {
   // the reason of the app itself is in one language, with addresses in it
   const own = raw && s.rolled_back?.by !== "service" && !s.auto_locked ? raw : "";
   const details = appUpdate.isError ? String(appUpdate.error) : own;
-  const why = unchecked
-    ? t(has("check_limited") ? "updates.msg.check_limited" : "updates.offline")
-    : details
-      ? (
-        <span className="upd__raw">{details}</span>
-      ) : (
-        failed && t("updates.incomplete")
-      );
+  const why = unchecked ? (
+    t(has("check_limited") ? "updates.msg.check_limited" : "updates.offline")
+  ) : details ? (
+    <span className="upd__raw">{details}</span>
+  ) : (
+    failed && t("updates.incomplete")
+  );
   const about =
     rolled?.by === "app"
       ? t("updates.retry_app")
