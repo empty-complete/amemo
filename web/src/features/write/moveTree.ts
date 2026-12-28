@@ -38,13 +38,27 @@ export function placeName(path: string, paths: readonly string[], crystal: strin
   return up && paths.some((p) => p !== path && leafOf(p) === name) ? `${leafOf(up)} › ${name}` : name;
 }
 
+function recordInbox(of: Moving, crystals: Crystal[]) {
+  if (!("records" in of) || !of.records.length) return;
+  const inbox = crystals.find((c) => c.purpose === "inbox");
+  return inbox && of.records.every((r) => r.crystal?.id === inbox.id) ? inbox : undefined;
+}
+
+/** Empty folders appear under the main crystal. Filing a capture there changes only its path. */
 export function moveCrystals(of: Moving, crystals: Crystal[]) {
   if ("place" in of) return crystals.filter((c) => c.purpose !== "catalyst" && !writeGate(c.remote).create);
   if ("folder" in of)
     return crystals.filter((c) => (of.folder.crystal ? c.id === of.folder.crystal : c.main));
+  const inbox = recordInbox(of, crystals);
+  if (inbox) return crystals.filter((c) => c === inbox || c.main);
   const ids = new Set(of.records.map((r) => r.crystal?.id));
   // An unknown crystal cannot promise more than the paths all crystals have.
   return ids.has(undefined) ? crystals : crystals.filter((c) => ids.has(c.id));
+}
+
+/** The top row and the message after a move name the crystal the records stay in. */
+export function moveRoot(of: Moving, crystals: Crystal[]) {
+  return crystals.length === 1 ? crystals[0] : recordInbox(of, crystals);
 }
 
 export interface Place {
@@ -67,6 +81,17 @@ function currentFolder(of: Moving) {
 
 type Branch = { crystal: Crystal; folders: Folder[] };
 
+/** A path can occur in both trees with different children. Keep one row and both sets of children. */
+function mergeFolders(folders: Folder[]): Folder[] {
+  const byPath = new Map<string, Folder>();
+  for (const folder of folders) {
+    const other = byPath.get(folder.path);
+    const children = other ? mergeFolders([...other.children, ...folder.children]) : folder.children;
+    byPath.set(folder.path, { ...folder, children });
+  }
+  return [...byPath.values()];
+}
+
 /** A move has a separate top row, next to the first folders. For a new record the crystals are parents. */
 export function moveTree(
   of: Moving,
@@ -78,7 +103,8 @@ export function moveTree(
   const placing = "place" in of;
   const from = "folder" in of ? of.folder.path : undefined;
   const here = currentFolder(of);
-  const common = placing ? [] : branches.slice(1).map((b) => new Set(pathsOf(b.folders)));
+  const top = placing ? undefined : moveRoot(of, branches.map((b) => b.crystal));
+  const common = placing || top ? [] : branches.slice(1).map((b) => new Set(pathsOf(b.folders)));
   const open = new Set<string>();
   let count = 0;
   let current: string | undefined;
@@ -108,9 +134,10 @@ export function moveTree(
     const root = make("", placing ? folders : []);
     return [...(root ? [root] : []), ...(placing ? [] : under(folders))];
   }
-  const roots = placing
-    ? branches.flatMap((b) => branch(b.crystal, b.folders))
-    : branch(branches.length === 1 ? branches[0]?.crystal : undefined, branches[0]?.folders ?? []);
+  const combine = top && branches.length > 1;
+  const folders = combine ? mergeFolders(branches.flatMap((b) => b.folders)) : (branches[0]?.folders ?? []);
+  const roots = placing ? branches.flatMap((b) => branch(b.crystal, b.folders)) : branch(top, folders);
+  const none = !!top && !folders.length;
   const many = count > 12;
   const unfold = (row: Place): boolean => {
     const onWay = row.children.map(unfold).includes(true);
@@ -118,7 +145,7 @@ export function moveTree(
     return onWay || row.id === current;
   };
   for (const root of roots) unfold(root);
-  return { roots, open, current, many, count, chosen: placing ? current : undefined };
+  return { roots, open, current, many, count, none, chosen: placing ? current : undefined };
 }
 
 /** Only hits and their ancestors survive. Search has its own folds and never guesses between two places. */

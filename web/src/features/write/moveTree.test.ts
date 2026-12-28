@@ -12,6 +12,7 @@ import {
 } from "./moveTree";
 
 const main: Crystal = { id: "m", name: "Main", main: true, atoms: 0, created_at: "" };
+const inbox: Crystal = { ...main, id: "i", name: "Inbox", main: false, purpose: "inbox" };
 const work = { ...main, id: "w", name: "Work", main: false, remote: remote() as Crystal["remote"] };
 const child = (path: string) => ({ path, name: path, count: 0, children: [] });
 const folders = [
@@ -51,6 +52,38 @@ test("several records see their common paths and only a shared, known place says
   }
   const loose = moveTree({ records: [{ ...a, folder: null }] }, [first], registry, "None", column);
   expect(loose.roots[0]).toMatchObject({ name: "Main", why: "here" });
+});
+
+test("only inbox records can use the main folders alongside their own", () => {
+  const local = { ...work, remote: null };
+  const crystals = [main, inbox, local];
+  const of = { records: [{ ref: "a", folder: null, crystal: { id: inbox.id, name: inbox.name } }] };
+  const sources = moveCrystals(of, crystals);
+  expect(sources).toEqual([main, inbox]);
+  const branches = sources.map((crystal) => ({ crystal, folders: crystal.main ? folders : [] }));
+  const tree = moveTree(of, branches, registry, "None", column);
+  expect(tree.none).toBe(false);
+  expect(tree.roots[0]).toMatchObject({ name: "Inbox", crystal: inbox.id, why: "here" });
+  expect(visiblePlaces(tree.roots, tree.open).map(path)).toEqual(["", ...pathsOf(folders)]);
+  const other = { ref: "b", crystal: local };
+  expect(moveCrystals({ records: [other] }, crystals)).toEqual([local]);
+  expect(moveCrystals({ records: [...of.records, other] }, crystals)).toEqual([inbox, local]);
+});
+
+test("inbox records combine children of a shared path, mixed records keep only common paths", () => {
+  const own = { crystal: inbox, folders: [{ ...child("A"), children: [child("A/B"), child("A/C")] }] };
+  const a = { ref: "a", crystal: inbox, folder: "A/C" };
+  const b = { ...a, ref: "b" };
+  const of = { records: [a, b] };
+  expect(moveCrystals(of, [main, inbox, work])).toEqual([main, inbox]);
+  const tree = moveTree(of, [first, own], registry, "None", column);
+  const rows = visiblePlaces(tree.roots, tree.open);
+  expect(rows.map(path)).toEqual(["", "A", "A/B", "A/Борт", "A/C", "X", "X/B", "Y"]);
+  expect(rows.find((r) => r.path === "A/C")?.why).toBe("here");
+  const mixed = { records: [a, { ...b, crystal: main }] };
+  const shared = moveTree(mixed, [first, own], registry, "None", column);
+  expect(shared.roots[0]?.name).toBe("None");
+  expect(visiblePlaces(shared.roots, shared.open).map(path)).toEqual(["", "A", "A/B"]);
 });
 
 test("a new record can choose a writable crystal itself or one of its folders", () => {

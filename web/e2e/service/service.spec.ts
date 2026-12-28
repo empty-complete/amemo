@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { searchAll } from "../find";
-import { activateSampleLibrary, openSampleCrystal } from "./sample-crystal";
+import { activateSampleLibrary, openCrystalBranch, openSampleCrystal } from "./sample-crystal";
 
 // e2e против настоящей службы на образце tools/seed_sample.py (метеостанция МС-1). Ссылки на записи — через
 // поиск службы: идентификаторы у каждого запуска свои. Тесты идут по порядку и меняют базу.
@@ -183,9 +183,9 @@ test("вещь по профилю пакета-образца: только и�
 
 test("папки: создать, перенести запись из «Сведений», переименовать, удалить пустую", async ({ page }) => {
   const problems = watch(page);
-  // An empty folder belongs to the main crystal. A fresh capture can be in another one.
-  const ref = await refOf(page, "Проверить крепление мачты после ветра");
-  const original: string | null = (await (await page.request.get(`/api/v1/records/${ref}`)).json()).folder;
+  const ref = await refOf(page, "Проверить растяжки мачты после ветра");
+  const original = await page.request.get(`/api/v1/records/${ref}`);
+  const { crystal }: { crystal: { id: string; name: string } } = await original.json();
   await page.goto("./records");
   const nav = page.getByRole("navigation", { name: "Разделы" });
   // действия папок — правой кнопкой: по пустому месту панели — новая папка
@@ -200,25 +200,27 @@ test("папки: создать, перенести запись из «Све�
   await page.getByRole("button", { name: "Ещё", exact: true }).click();
   await page.getByRole("menuitem", { name: "Сведения" }).click();
   const details = page.getByRole("complementary", { name: "Сведения" });
-  await details.getByRole("button", { name: original ?? "Без папки", exact: true }).click();
+  await details.getByRole("button", { name: "Без папки", exact: true }).click();
   const tree = page.getByRole("treegrid", { name: "Куда" });
+  await expect(tree.getByRole("row", { name: `${crystal.name}, здесь`, exact: true })).toBeVisible();
   await tree.getByRole("row", { name: "Обходы", exact: true }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Перенести", exact: true }).click();
   await expect(details.getByRole("button", { name: "Обходы" })).toBeVisible();
   await page.goto(`./records?folder=${encodeURIComponent("Обходы")}`);
-  await expect(page.getByRole("main").getByRole("link", { name: /Проверить крепление мачты/ })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("link", { name: /Проверить растяжки мачты/ })).toBeVisible();
 
-  await openSampleCrystal(page);
+  // The folder now holds the capture in its original crystal.
+  await openCrystalBranch(page, crystal.id);
   await nav.getByRole("link", { name: "Обходы 1", exact: true }).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Переименовать" }).click();
   await nav.getByRole("textbox", { name: "Переименовать" }).fill("Обходы площадки");
   await page.keyboard.press("Enter");
   await expect(nav.getByRole("link", { name: "Обходы площадки 1", exact: true })).toBeVisible();
   const moved = await page.request.get(`/api/v1/records/${ref}`);
-  expect(((await moved.json()) as { folder: string }).folder).toBe("Обходы площадки");
+  expect(await moved.json()).toMatchObject({ folder: "Обходы площадки", crystal: { id: crystal.id } });
 
   await page.request.patch(`/api/v1/records/${ref}/folder`, {
-    data: { folder: original },
+    data: { folder: null },
     headers: { origin: new URL(page.url()).origin },
   });
   await page.reload();

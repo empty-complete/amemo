@@ -6,7 +6,8 @@ import { folderApi } from "../../api/folders";
 import { savedScope, saveScope } from "../../features/map/prefs";
 import { resetQueue } from "../../features/write/submitQueue";
 import { UndoToasts } from "../../features/write/UndoToast";
-import { db } from "../../mocks/db";
+import { db, newId } from "../../mocks/db";
+import { writeLog } from "../../mocks/handlers-d";
 import { holdLeaving } from "../../test/leaving";
 import { renderWithApp } from "../../test/render";
 import { collapseAll, newNoteFolder, setNewNoteFolder } from "./folderTree";
@@ -249,22 +250,32 @@ test.each([
   },
 );
 
-test("«Перенести в папку» уходит сразу; «Отменить» возвращает в прежнюю папку", async () => {
+test.each(["Основной", "Входящие"])("перенос из «%s» и отмена меняют только папку", async (name) => {
   const user = userEvent.setup();
   const record = db.records.find((r) => !r.folder);
   if (!record) throw new Error("нет образца");
+  const inbox = name === "Входящие" ? newId("obj") : undefined;
+  if (inbox) {
+    db.crystals.push({ id: inbox, name, main: false, purpose: "inbox", created_at: "2026-01-10T09:00:00Z" });
+    db.placement[record.ref] = inbox;
+  }
   await renderLibrary();
+  if (inbox) await user.click(await within(nav()).findByRole("button", { name: "Раскрыть «Входящие»" }));
   fireEvent.contextMenu(await within(nav()).findByRole("link", { name: record.label }));
   await user.click(await screen.findByRole("menuitem", { name: "Перенести в папку" }));
   const dialog = within(await screen.findByRole("dialog", { name: `Перенести «${record.label}»` }));
-  const here = await dialog.findByRole("row", { name: "Основной, здесь" });
+  const here = await dialog.findByRole("row", { name: `${name}, здесь` });
   expect(here).toHaveAttribute("aria-disabled", "true");
   await user.click(dialog.getByRole("row", { name: "Архив" }));
   await user.click(dialog.getByRole("button", { name: "Перенести" }));
   await waitFor(() => expect(record.folder).toBe("Архив"));
+  expect(writeLog).toEqual(["move"]);
+  expect(db.placement[record.ref]).toBe(inbox);
   expect(await screen.findByText("Перенесено в «Архив»")).toBeVisible();
   await user.click(await screen.findByRole("button", { name: "Отменить" }));
   await waitFor(() => expect(record.folder).toBeNull());
+  expect(writeLog).toEqual(["move", "move"]);
+  expect(db.placement[record.ref]).toBe(inbox);
 });
 
 test("папка раскрывается в панели: внутри её записи и вложенные; записи без папки — в корне под папками", async () => {

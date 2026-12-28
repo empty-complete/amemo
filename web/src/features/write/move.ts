@@ -4,7 +4,7 @@ import { api, data } from "../../api/client";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { i18n } from "../../app/i18n";
-import { type Move, type MoveRecord, moveCrystals, pathsOf, placeName } from "./moveTree";
+import { type Move, type MoveRecord, moveCrystals, moveRoot, pathsOf, placeName } from "./moveTree";
 import { enqueue } from "./submitQueue";
 
 export const MoveDialog = lazy(() => import("./MoveDialog").then((m) => ({ default: m.MoveDialog })));
@@ -39,7 +39,7 @@ export function movedTo(qc: QueryClient, of: Move, path: string | null) {
   const all = qc.getQueryData(q.crystals().queryKey)?.crystals ?? [];
   const crystals = moveCrystals(of, all);
   const count = "folder" in of ? 1 : of.records.length;
-  const crystal = crystals.length === 1 ? crystals[0] : undefined;
+  const crystal = moveRoot(of, crystals);
   if (!path && !crystal) return i18n.t("folders.loose_many", { count });
   const paths = path
     ? crystals.flatMap(({ id }) => {

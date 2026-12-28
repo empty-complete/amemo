@@ -117,7 +117,6 @@ function Destinations({ of, onClose, onMove }: Actions & { of: Moving }) {
         <Picker
           name={name}
           tree={moveTree(of, branches, registry, t("folders.unfiled"), openFolders())}
-          none={!choosing && crystals.length === 1 && !branches[0]?.folders.length}
           buttons={buttons}
           take={(row) => {
             onClose();
@@ -133,13 +132,11 @@ function Destinations({ of, onClose, onMove }: Actions & { of: Moving }) {
 function Picker({
   name,
   tree,
-  none,
   buttons,
   take,
 }: {
   name: string;
   tree: ReturnType<typeof moveTree>;
-  none: boolean;
   buttons: (submit?: () => void) => ReactNode;
   take: (row: Place) => void;
 }) {
@@ -330,7 +327,7 @@ function Picker({
         >
           {roots.map(draw)}
         </Tree>
-        {none && <p className="mv__none">{t("folders.none_yet")}</p>}
+        {tree.none && <p className="mv__none">{t("folders.none_yet")}</p>}
         <span className="sr-only" aria-live="polite">
           {search && words === spoken && (n ? t("folders.found", { n }) : t("folders.nothing"))}
         </span>

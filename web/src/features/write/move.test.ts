@@ -6,7 +6,8 @@ test("the move line names the crystal, the parent of a namesake, or records left
   const qc = new QueryClient();
   const main = { id: "m", name: "Дом", main: true, atoms: 2, created_at: "" };
   const work = { ...main, id: "w", name: "Работа", main: false };
-  qc.setQueryData(q.crystals().queryKey, { crystals: [main, work] });
+  const inbox = { ...work, id: "i", name: "Входящие", purpose: "inbox" as const };
+  qc.setQueryData(q.crystals().queryKey, { crystals: [main, work, inbox] });
   const folders = ["Планы", "Склад/Планы"].map((path) => ({ path, name: "Планы", count: 1, children: [] }));
   qc.setQueryData(q.folders({ crystal: main.id, author: "library" }).queryKey, {
     folders,
@@ -16,6 +17,9 @@ test("the move line names the crystal, the parent of a namesake, or records left
   });
   const a = { ref: "a", crystal: main };
   const b = { ref: "b", crystal: work };
+  const capture = { records: [{ ref: "c", crystal: inbox }] };
+  expect(movedTo(qc, capture, null)).toBe("Перенесено в «Входящие»");
+  expect(movedTo(qc, capture, "Склад/Планы")).toBe("Перенесено в «Склад › Планы»");
   expect(movedTo(qc, { folder: { path: "Склад/Дела", crystal: "m" } }, "")).toBe("Перенесено в «Дом»");
   expect(movedTo(qc, { records: [a] }, "Склад/Планы")).toBe("Перенесено в «Склад › Планы»");
   expect(movedTo(qc, { records: [b] }, "Склад/Планы")).toBe("Перенесено в «Планы»");
