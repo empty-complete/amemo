@@ -12,6 +12,7 @@ import { tabs } from "../../app/tabs/store";
 import { ChoiceBar, type Deed } from "../../ui/ChoiceBar";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
+import { Leaving } from "../../ui/Leaving";
 import { RegionState } from "../../ui/RegionState";
 import { RowGrid, RowsWait } from "../../ui/RowGrid";
 import { CrystalSelect } from "../crystals/CrystalSelect";
@@ -375,18 +376,20 @@ export function RecordList({
         </>
       )}
       {windows}
-      {dialog && (
-        <Suspense fallback={null}>
-          <RecordListWindow
-            mode={dialog.mode}
-            rows={dialog.rows}
-            close={() => open(null)}
-            finish={finish}
-            restore={restore}
-            built={() => open((now) => (now === dialog ? { ...dialog, built: true } : now))}
-          />
-        </Suspense>
-      )}
+      <Suspense fallback={null}>
+        <Leaving>
+          {dialog && (
+            <RecordListWindow
+              mode={dialog.mode}
+              rows={dialog.rows}
+              close={() => open(null)}
+              finish={finish}
+              restore={restore}
+              built={() => open((now) => (now === dialog ? { ...dialog, built: true } : now))}
+            />
+          )}
+        </Leaving>
+      </Suspense>
       {references.window}
     </section>
   );

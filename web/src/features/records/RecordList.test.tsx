@@ -9,6 +9,7 @@ import { problem } from "../../mocks/documents";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
 import { connectTeam, TEAM } from "../../mocks/team";
+import { holdLeaving } from "../../test/leaving";
 import { renderWithApp } from "../../test/render";
 import { resetQueue } from "../write/submitQueue";
 import { UndoToasts } from "../write/UndoToast";
@@ -760,6 +761,23 @@ test.each<[string, () => void]>([
   expect(bar.queryByRole("button", { name: "Тег" })).toBeNull();
   expect(first?.closest("li")).not.toHaveAttribute("draggable", "true");
   await waitFor(() => expect(bar.queryByRole("button", { name: "В папку" })).toBeNull());
+});
+
+test.each(["Скачать", "В папку"])("«%s» returns focus to its button during exit", async (name) => {
+  const user = userEvent.setup();
+  await renderWithApp(<FilterHarness />);
+  const [first] = await screen.findAllByRole("checkbox", { name: /^Выбрать «/ });
+  await user.click(first as HTMLElement);
+  const bar = within(screen.getByRole("toolbar", { name: "Выбранные записи" }));
+  const opener = await bar.findByRole("button", { name });
+  await user.click(opener);
+  const dialog = await screen.findByRole("dialog");
+  const leave = holdLeaving();
+  await user.keyboard("{Escape}");
+  expect(dialog.closest(".modal-overlay")).toHaveAttribute("inert");
+  expect(opener).toHaveFocus();
+  await leave.done();
+  expect(dialog).not.toBeInTheDocument();
 });
 
 test("clearing the selection also clears the starting row for Shift-click", async () => {

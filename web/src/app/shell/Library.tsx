@@ -30,6 +30,7 @@ import { stateText } from "../../features/team/words";
 import { useMoveRecord, useMoveRecords } from "../../features/write/move";
 import { failed } from "../../features/write/submitQueue";
 import { Icon, type IconName } from "../../ui/icons";
+import { Leaving } from "../../ui/Leaving";
 import { MOD_KEY } from "../../ui/platform";
 import { useFamily } from "../../ui/useFamily";
 import { recordMark } from "../tabs/names";
@@ -891,18 +892,20 @@ export function Library() {
         onClose={() => setMenu(null)}
         className={of?.on === "library" ? "fmenu--rows" : undefined}
       />
-      {(sharing || moving) && (
-        <Suspense fallback={null}>
-          <TreeDialogs
-            sharing={sharing}
-            moving={moving}
-            onClose={() => {
-              setSharing(null);
-              setMoving(null);
-            }}
-          />
-        </Suspense>
-      )}
+      <Suspense fallback={null}>
+        <Leaving>
+          {(sharing || moving) && (
+            <TreeDialogs
+              sharing={sharing}
+              moving={moving}
+              onClose={() => {
+                setSharing(null);
+                setMoving(null);
+              }}
+            />
+          )}
+        </Leaving>
+      </Suspense>
       {references.window}
     </section>
   );

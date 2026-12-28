@@ -11,6 +11,7 @@ import { markAt, recordMark } from "../../app/tabs/names";
 import type { Deed } from "../../ui/ChoiceBar";
 import { Tip } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
+import { Leaving } from "../../ui/Leaving";
 import { useFamily } from "../../ui/useFamily";
 import { useCrystal } from "../crystals/choice";
 import { recordPath } from "../record/ref";
@@ -174,16 +175,20 @@ export function useRecordMenu({
       ...deeds([r], true),
     ];
   };
-  const windows = dialog && (
+  const windows = (
     <Suspense fallback={null}>
-      <RecordMenuWindows
-        dialog={dialog}
-        crystal={crystal}
-        busy={busy}
-        action={action}
-        run={run}
-        close={() => open((now) => (now === dialog ? null : now))}
-      />
+      <Leaving>
+        {dialog && (
+          <RecordMenuWindows
+            dialog={dialog}
+            crystal={crystal}
+            busy={busy}
+            action={action}
+            run={run}
+            close={() => open((now) => (now === dialog ? null : now))}
+          />
+        )}
+      </Leaving>
     </Suspense>
   );
   const review = person && !session?.off?.includes("review");
