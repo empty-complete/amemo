@@ -9563,6 +9563,7 @@ components:
                   tokens: { type: [integer, "null"] }
                   calls: { type: [integer, "null"] }
               result:
+                description: Answer findings carry a boolean confirmed flag for checked evidence and an accepted status
                 type:
                 - object
                 - 'null'

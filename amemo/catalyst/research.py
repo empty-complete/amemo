@@ -486,7 +486,8 @@ def register(registry, *, connections=tariffs.candidates, store=None):
         if len(rows) != 1:
             raise Refused("one_review_required")
         sources = envelope.parents["verified"]["bibliography"]
-        refs = json.loads(raw)["findings"][0].get("citations", [])
+        original = json.loads(raw)["findings"][0]
+        refs = original.get("citations", [])
         if not isinstance(refs, list) or len(refs) > len(sources):
             raise Refused("invalid_citations")
         checked = []
@@ -508,8 +509,8 @@ def register(registry, *, connections=tariffs.candidates, store=None):
                 }
             )
         f = rows[0]
-        if checked and not json.loads(raw)["findings"][0]["evidence"]:
-            f.update(unverified=False, status="reviewed")
+        if checked and not original["evidence"]:
+            f.update(unverified=False, status=evidence.status(original["status"]))
         references = [
             f"“{cite['quote']}” · atm:{cite['atom']} · v{cite['number']} [{cite['start']},{cite['end']})"
             for cite in f["evidence"]
@@ -552,7 +553,9 @@ def register(registry, *, connections=tariffs.candidates, store=None):
         ),
     )
     instruction = files("amemo.catalyst").joinpath("roles", "researcher.md").read_text(encoding="utf-8")
-    registry.register_step("research_review", StepType("reviewer", instruction, frozenset(), review))
+    registry.register_step(
+        "research_review", StepType("reviewer", instruction + "\n" + evidence.STATUS, frozenset(), review)
+    )
     registry.dynamic_connections["research_review"] = connections
     registry.register_dialogue_intent(
         "research",

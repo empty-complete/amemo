@@ -5866,6 +5866,7 @@ const scenes = {
       kind: "hypothesis",
       claim: "Точку росы считают по температуре и влажности воздуха.",
       status: "supported",
+      confirmed: true,
       alternative: "",
       limitations: "",
       action: "",

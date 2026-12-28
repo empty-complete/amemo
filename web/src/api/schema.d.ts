@@ -9328,6 +9328,7 @@ export interface components {
                     tokens: number | null;
                     calls: number | null;
                 };
+                /** @description Answer findings carry a boolean confirmed flag for checked evidence and an accepted status */
                 result: {
                     [key: string]: unknown;
                 } | null;

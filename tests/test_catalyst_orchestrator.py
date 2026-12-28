@@ -40,6 +40,15 @@ def test_forged_evidence_is_removed_without_relocating_duplicate_quotes():
     assert result["unverified"] and result["status"] == "insufficient_evidence"
 
 
+@pytest.mark.parametrize("word,accepted", [(" Supported ", True), ("resolved", True), ("disputed", False),
+                                            ("подтверждено", False), ("refuted", False)])
+def test_only_accepted_status_with_checked_evidence_is_confirmed(word, accepted):
+    item = {**finding("Candidate", []), "kind": "гипотеза", "status": word, "confirmed": True}
+    value = evidence.answer({"findings": [{**item, "unverified": False}, {**item, "unverified": True}]})
+    assert [f["confirmed"] for f in value["findings"]] == [accepted, False]
+    assert all(code in evidence.STATUS for code in evidence.ACCEPTED)
+
+
 def test_an_exact_quote_with_a_miscounted_place_is_found_by_its_text():
     """Plan 03 T3: a verbatim quote that occurs once in the issued excerpt keeps its finding, at its real place."""
     source = {"atom": "a", "revision": "r", "field": "body", "language": "en", "start": 10, "end": 31,

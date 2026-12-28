@@ -26,6 +26,7 @@ const JOB = "0193b7c2-0000-7000-8000-0000000000eb";
 const FINDING = {
   kind: "hypothesis",
   status: "supported",
+  confirmed: true,
   alternative: "",
   limitations: "",
   action: "",
@@ -53,7 +54,7 @@ test("пока открыт вопрос о ключе, строка отказ�
   expect(screen.queryByText(/добавьте ключ API/)).toBeNull();
 });
 
-test("проверенный ответ без имён шагов и полей, непроверенный вывод остаётся гипотезой", async () => {
+test("проверенный ответ без имён шагов и полей, у спорного вывода одна помета", async () => {
   const finding = { ...FINDING, claim: "Замеры утром точнее" };
   const job = {
     id: "0193b7c2-0000-7000-8000-0000000000e4",
@@ -67,14 +68,20 @@ test("проверенный ответ без имён шагов и полей
         step: "reviewer",
         role: "reviewer",
         label: "reviewer",
-        result: { findings: [finding, { ...finding, claim: "Может быть", unverified: true }] },
+        result: {
+          findings: [
+            finding,
+            { ...finding, claim: "Может быть", kind: "гипотеза", confirmed: false },
+            { ...finding, claim: "Спорно", kind: "comparison", status: "disputed", confirmed: false },
+          ],
+        },
       },
     ],
   };
   // biome-ignore lint/suspicious/noExplicitAny: the history job is assembled by hand for this test
   await renderWithApp(<Result job={job as any} thread="t" refresh={() => {}} />);
   expect(await screen.findByText("Замеры утром точнее", { selector: "p" })).toBeVisible();
-  expect(screen.getAllByText("Гипотеза")).toHaveLength(1);
+  expect(screen.getAllByText("Не подтверждено")).toHaveLength(2);
   expect(screen.queryByRole("textbox")).toBeNull();
   expect(screen.queryByRole("status")).toBeNull();
   expect(document.body.textContent).not.toMatch(/Готово|Диалектик|Рецензент|dialectician|reviewer/);

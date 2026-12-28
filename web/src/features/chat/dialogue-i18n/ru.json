@@ -264,6 +264,7 @@
     "literature_review": "Обзор литературы",
     "ontology": "Виды записей"
   },
+  "not_confirmed": "Не подтверждено",
   "finding_kind": {
     "contradiction": "Противоречие",
     "refinement": "Уточнение",

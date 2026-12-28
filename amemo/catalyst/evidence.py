@@ -4,6 +4,25 @@ import json
 from .dispatch import Refused
 
 
+ACCEPTED = ("confirmed", "supported", "verified", "resolved")
+STATUS = ("Keep status in English. Use one of " + ", ".join(ACCEPTED)
+          + " only for a conclusion supported by the evidence. Otherwise use uncertain or disputed.")
+
+
+def status(word):
+    code = word.strip().casefold()
+    return code if code in ACCEPTED else word
+
+
+def answer(value):
+    """Mark old and new answers alike, without changing the saved evidence or trusting a model's flag."""
+    if isinstance(value, dict) and isinstance(value.get("findings"), list):
+        for item in value["findings"]:
+            if isinstance(item, dict) and isinstance(item.get("status"), str) and "unverified" in item:
+                item["confirmed"] = not item["unverified"] and status(item["status"]) in ACCEPTED
+    return value
+
+
 def _quoted(cites, pages):
     """Quotes of the pages of attached files ({index, quote} into inputs.documents): each one must occur once on its
     page. Returns the pinned citations, or None when one of them is not found there."""
@@ -70,6 +89,6 @@ def checked(raw, sources, pages=()):
                         or len(evidence) != len(item["evidence"]))
         findings.append({**{k: item[k] for k in fields}, "evidence": evidence,
                          **({"citations": quoted} if quoted else {}),
-                         "status": "insufficient_evidence" if insufficient else item["status"],
+                         "status": "insufficient_evidence" if insufficient else status(item["status"]),
                          "unverified": insufficient})
     return {"findings": findings}

@@ -143,6 +143,7 @@ export function sampleTalk(now = Date.now()): Talk {
                     kind: "comparison",
                     claim: "Паспорт даёт −30…+50 °C, руководство −40…+60 °C.",
                     status: "needs_context",
+                    confirmed: false,
                     alternative: "Это датчики разных выпусков.",
                     limitations: "Два источника.",
                     action: "compare_revisions",

@@ -264,6 +264,7 @@
     "literature_review": "Literature review",
     "ontology": "Kinds of records"
   },
+  "not_confirmed": "Not confirmed",
   "finding_kind": {
     "contradiction": "Contradiction",
     "refinement": "Refinement",

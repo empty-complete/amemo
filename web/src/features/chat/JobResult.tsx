@@ -31,7 +31,7 @@ type Finding = {
   citations?: Citation[];
   kind: string;
   claim: string;
-  status: string;
+  confirmed?: boolean;
   alternative: string;
   limitations: string;
   evidence: Source[];
@@ -142,9 +142,6 @@ function FindingCard({
   const busy = save.isPending || change.isPending;
   const error = undo.error ?? (saved ? null : (change.error ?? save.error));
   const canSave = saving && !item.unverified && !!(item.evidence.length || item.citations?.length);
-  const uncertain =
-    item.unverified ||
-    (item.kind === "hypothesis" && !["confirmed", "supported", "verified"].includes(item.status));
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(spoken(item.claim));
@@ -162,7 +159,7 @@ function FindingCard({
       ) : (
         <Body text={item.claim} target={wikiTarget} />
       )}
-      {uncertain && <p className="muted">{t("dialogue.finding_kind.hypothesis")}</p>}
+      {!item.confirmed && <p className="muted">{t("dialogue.not_confirmed")}</p>}
       {item.alternative && <p className="muted">{item.alternative}</p>}
       {item.limitations && <p className="muted">{item.limitations}</p>}
       <Sources items={item.evidence} />
@@ -414,7 +411,7 @@ export function Result({
       {result?.findings?.map((item, i) => (
         <FindingCard
           key={JSON.stringify([i, item])}
-          item={reviewed || single ? item : { ...item, unverified: true }}
+          item={reviewed || single ? item : { ...item, unverified: true, confirmed: false }}
           saving={reviewed && over}
           again={
             over && !asked && job.intent !== "research" && i === (result.findings?.length ?? 0) - 1 ? (

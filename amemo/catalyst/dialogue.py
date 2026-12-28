@@ -223,7 +223,7 @@ def _finding(state, index):
     finding = reviewer["result"]["findings"][index]
     if finding["unverified"] or not (finding["evidence"] or finding.get("citations")):
         raise Refused("insufficient_evidence")
-    return finding, reviewer
+    return {k: v for k, v in finding.items() if k != "confirmed"}, reviewer
 
 
 def _current(conn, cited):

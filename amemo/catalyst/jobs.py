@@ -15,6 +15,7 @@ from ..agents import accounts, chat, chat_files
 from ..ids import uuid7
 from ..maintenance import attest
 from . import adapters, orchestrator, resources, spending
+from . import evidence as findings
 from .team import runtime as team_runtime
 from .dispatch import Connection, Envelope, Outcome, Refused, permitted
 
@@ -432,7 +433,8 @@ def _steps(conn, row):
         LEFT JOIN catalyst_usage b ON b.attempt_id=s.attempt_id AND b.billing_event='settled'
         WHERE s.job=%s AND s.step=ANY(%s) ORDER BY s.step,s.attempt""", (job, list(row["plan"]))).fetchall()
     return [
-        {"step": name, "attempt_id": str(attempt_id), "attempt": n, "role": role, "state": state, "result": value, "reason": reason,
+        {"step": name, "attempt_id": str(attempt_id), "attempt": n, "role": role, "state": state,
+         "result": findings.answer(value), "reason": reason,
          "label": row["snapshot"].get("team", {}).get("labels", {}).get(role, role),
          "connection": {"id": account, "client": client, "model": model, "effort": effort},
          "observed_model": observed, "usage": {"cost": cost, "tokens": tokens, "calls": calls}}
