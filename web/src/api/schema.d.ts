@@ -11621,7 +11621,7 @@ export interface components {
             }[];
             /** @description The server of the crystal takes cards (feature cards of its last state); null — not known yet */
             server_cards?: boolean | null;
-            /** @description lit-31: the server takes a file without its bytes (feature files_optional): the publish window starts with each «Отправить» tick off */
+            /** @description lit-31: the server takes a file without its bytes (feature files_optional): each cited file has its tick «Отправить», off for documents */
             server_files?: boolean;
             /** @description net-2: of the records chosen, those whose version the crystal holds already: «Уже есть в кристалле» · «Отправить версию». The preview, its digests and the publishing take the others; when every record chosen is there, 409 version_there with there */
             there?: {
@@ -29559,6 +29559,7 @@ export interface operations {
                     "application/json": components["schemas"]["PublishPreview"];
                 };
             };
+            409: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

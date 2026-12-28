@@ -386,9 +386,10 @@ A cloud crystal was tried on a real server on the internet, but not yet between 
 
 **What leaves the computer, and when.**
 
-- A cloud crystal gets the record, its card and quotes. Before publishing, amemo lists all records and files that
-  will leave. Where the server allows a choice, each file needs its **Send** tick, including pictures. Records
-  written directly in the cloud crystal go with the next exchange. Page text and file places never leave.
+- A cloud crystal gets the record, its card and quotes. The publish window lists the records and files that will
+  leave. Where the server allows a choice, **Send** starts checked for pictures. A document file goes only if you
+  tick **Send**. Records written directly in the cloud crystal go with the next exchange. Attached pictures go
+  without a separate tick in that exchange and when you use **Send version**. Page text and file locations never leave.
 - To the members: the id of a record after the pencil; your draft after **Together**; your Pass Card after **Show**.
 - To the model you chose for Catalyst: your question and the chat, the record open beside the talk, the records and
   files it reads for an answer, a larger job or background work; with a note where it looks for requests, the names of

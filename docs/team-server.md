@@ -842,8 +842,11 @@ number. A field written on the server's own page stays there when a member edits
 Removing that field sends only its name. A field typed in a new card of a copy stays in that copy even after later
 edits on the server. If the server has the same field, its own text appears there.
 
-The publish window lists each card and the files that will go with it. Where the server allows a choice, each
-«Отправить» tick (Send) starts off, including for pictures. Page text and file locations never leave.
+The publish window lists each card and the files that will go with it. Where the server allows a choice,
+«Отправить» (Send) starts checked for pictures. A document file goes only if you tick Send. Records written directly
+in the cloud crystal go with the next exchange. Attached pictures go without a separate tick in that exchange and
+when you use «Отправить версию» (Send version). Page text and file locations never leave.
+
 The sender or an administrator takes a file back with `DELETE /api/v1/sync/objects/{digest}` (others get
 `403 not_yours`; the person's own amemo asks it with `DELETE /api/v1/crystals/{id}/files/{digest}`): the records stay,
 and the members learn it from the journal. When two members hold one work, their cards become a pair and are compared

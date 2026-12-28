@@ -9,7 +9,7 @@ import { errorText } from "../../api/errors";
 import { refreshTeam, remoteApi, stayed, teamQ } from "../../api/queries/team";
 import { More } from "../../ui/More";
 import { MoveCrystalDialog } from "../crystals/MoveCrystalDialog";
-import { RecordMark, recordTip } from "./marks";
+import { RecordMark, recordTip, separateReason } from "./marks";
 import { useRemoteOf, writeGate } from "./state";
 import { teamError } from "./words";
 import "./team.css";
@@ -45,6 +45,7 @@ export function RecordSyncBanner({
   const [status, setStatus] = useState("");
   if (rec?.state !== "rejected" && rec?.state !== "lost") return null;
   const refused = rec.state === "rejected";
+  const reason = separateReason(rec);
 
   const resend = async () => {
     setBusy(true);
@@ -71,6 +72,11 @@ export function RecordSyncBanner({
         <RecordMark rec={rec} />
         <span className="recsync__text">{recordTip(t, rec)}</span>
       </p>
+      {reason && (
+        <p className="recsync__reason" dir="auto">
+          {reason}
+        </p>
+      )}
       <div className="recsync__acts">
         {refused ? (
           <>

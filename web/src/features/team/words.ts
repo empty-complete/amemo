@@ -55,8 +55,7 @@ export function nextStep(t: T, state: LinkState, r: Remote): string[] {
   }
 }
 
-/** A reason of the server or a program fits inside a sentence of the screen only in the screen's language; otherwise it
- * goes behind «Подробнее» (RawDetails). */
+/** A reason in another language stands on its own line or behind «Подробнее» (RawDetails). */
 export const readable = (text: string) => !i18n.language.startsWith("ru") || russian(text);
 
 const TEAM_CODES = [

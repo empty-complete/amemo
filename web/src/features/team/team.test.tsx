@@ -17,7 +17,9 @@ const ru = {
   },
 };
 
+import type { components } from "../../api/schema";
 import { db } from "../../mocks/db";
+import { problem as problemWithExtra } from "../../mocks/documents";
 import { problem } from "../../mocks/handlers-b";
 import { server } from "../../mocks/node";
 import { connectTeam, remote, TEAM, team } from "../../mocks/team";
@@ -556,10 +558,13 @@ test("a rejected record shows the reason and Fix, with resend and move under Mor
   db.placement[A3] = TEAM;
   team.records = [{ ref: A3, label: "x", state: "rejected", reason: "the kind is unknown", item: null }];
   await renderWithApp(<RecordPage recordRef={A3} />, `/atom/${A3}`);
-  const reason = await screen.findByText("Сервер не принял запись: the kind is unknown");
-  expect(reason).toBeVisible();
-  const banner = reason.closest<HTMLElement>(".recsync");
+  const sentence = await screen.findByText("Сервер не принял запись.");
+  expect(sentence).toBeVisible();
+  const banner = sentence.closest<HTMLElement>(".recsync");
   if (!banner) throw new Error("no sync banner");
+  const reason = within(banner).getByText("the kind is unknown");
+  expect(reason).toBeVisible();
+  expect(sentence.closest("p")?.nextElementSibling).toBe(reason);
   expect(banner.querySelector('.roundsign[data-tone="error"]')).toBeInTheDocument();
   expect(within(banner).getByRole("button", { name: "Исправить" })).toHaveClass("button--primary");
   expect(within(banner).queryByRole("button", { name: "Отправить снова" })).toBeNull();
@@ -698,10 +703,7 @@ test("publish: a version already there has just one primary action and opens its
   connectTeam();
   server.use(
     http.post("/api/v1/crystals/:id/publish/preview", () =>
-      HttpResponse.json(
-        { code: "version_there", there: [{ ref: A3, label: "Погрешность" }] },
-        { status: 409 },
-      ),
+      problemWithExtra(409, "version_there", { there: [{ ref: A3, label: "Погрешность" }] }),
     ),
   );
   const { router } = await renderWithApp(
@@ -714,6 +716,33 @@ test("publish: a version already there has just one primary action and opens its
   expect(version).toHaveClass("button--primary");
   await user.click(version);
   await waitFor(() => expect(router.state.location.search).toMatchObject({ view: "versions" }));
+});
+
+test("publish: a matching card without a paired version only offers Close", async () => {
+  connectTeam();
+  server.use(
+    http.post("/api/v1/crystals/:id/publish/preview", () =>
+      HttpResponse.json({
+        name: "meteo",
+        records: [],
+        missing: [],
+        chain: [],
+        outgoing: [],
+        documents: [],
+        already_there: [{ ref: A3, label: "Погрешность" }],
+        digest_with_links: "sha256:empty",
+      }),
+    ),
+  );
+  await renderWithApp(<PublishDialog refs={[A3]} label="Погрешность" onClose={() => {}} />);
+  const list = await screen.findByRole("list", { name: ru.team.publish.there });
+  expect(within(list).getByText("Погрешность")).toBeVisible();
+  expect(screen.getAllByText("Погрешность")).toHaveLength(1);
+  expect(screen.queryByText(/Увидят все/)).toBeNull();
+  expect(screen.queryByRole("button", { name: ru.team.publish.do })).toBeNull();
+  expect(screen.queryByRole("button", { name: ru.team.publish.send_version })).toBeNull();
+  expect(screen.queryByRole("button", { name: ru.team.cancel })).toBeNull();
+  expect(screen.getByText(ru.window.close, { selector: ".modal__foot button" })).toBeVisible();
 });
 
 test("publish: a failed preview has a fault and a retry in its row", async () => {
@@ -742,13 +771,17 @@ test("publish: a changed text needs a new press with the latest digest, files an
   const user = userEvent.setup();
   connectTeam();
   const sent: unknown[] = [];
+  const picture = `sha256:${"a".repeat(64)}`;
+  const pdf = `sha256:${"b".repeat(64)}`;
   server.use(
     http.post("/api/v1/crystals/:id/publish/preview", async ({ request }) => {
       const { files } = (await request.json()) as { files?: Record<string, boolean> };
-      const send = files?.file ?? true;
+      const send = files?.[pdf] ?? false;
       const label = sent.length ? "Другой текст" : "Погрешность";
       return HttpResponse.json({
-        records: [{ ref: A3, label, same: ["Лаборатория"] }],
+        name: "meteo",
+        records: [{ ref: A3, label, kind: "note", person: false, same: ["Лаборатория"] }],
+        already_there: [{ ref: OTHER, label: "Справочник" }],
         chain: [],
         missing: [],
         mark: true,
@@ -756,39 +789,68 @@ test("publish: a changed text needs a new press with the latest digest, files an
         outgoing: [
           {
             record: A3,
+            revision: null,
             body: {},
-            files: [{ object: "obj:1", name: "вид.png", kind: "file", send, digests: ["file"] }],
+            files: [
+              {
+                object: "obj:0193b7c2-0000-7000-8000-0000000f0f01",
+                name: "вид.png",
+                kind: "file",
+                media_type: "image/png",
+                url: null,
+                retrieved_at: null,
+                send: files?.[picture] ?? true,
+                digests: [picture],
+              },
+              {
+                object: "obj:0193b7c2-0000-7000-8000-0000000f0f02",
+                name: "лист.pdf",
+                kind: "file",
+                media_type: "application/pdf",
+                url: null,
+                retrieved_at: null,
+                send,
+                digests: [pdf],
+              },
+            ],
             refused: [],
             new_tags: [],
             removed: [],
             links: [],
             mentions: [],
             mentions_total: 0,
+            references: [],
+            digest: `${sent.length}-item-${send}`,
           },
         ],
         digest_with_links: `${sent.length}-${send}`,
-      });
+      } satisfies components["schemas"]["PublishPreview"]);
     }),
     http.post("/api/v1/crystals/:id/publish", async ({ request }) => {
       sent.push(await request.json());
       if (sent.length === 1) return problem(409, "moved", undefined, "version_moved");
-      return HttpResponse.json({ published: [A3] });
+      return HttpResponse.json({ name: "meteo", published: [A3] });
     }),
   );
-  await renderWithApp(<PublishDialog refs={[A3]} label="Погрешность" onClose={() => {}} />);
-  const file = await screen.findByRole("checkbox", { name: "Отправить вид.png", checked: false });
-  await waitFor(() => expect(file).toBeEnabled());
+  await renderWithApp(<PublishDialog refs={[A3, OTHER]} label="Погрешность" onClose={() => {}} />);
+  const photo = await screen.findByRole("checkbox", { name: "Отправить вид.png" });
+  expect(photo).toBeChecked();
+  const file = screen.getByRole("checkbox", { name: "Отправить лист.pdf" });
+  expect(file).not.toBeChecked();
+  expect(screen.getByText("Справочник")).toBeVisible();
   const mark = screen.getByRole("checkbox", { name: /Лаборатория/ });
   expect(mark).toBeChecked();
   await user.click(mark);
   await user.click(file);
-  await screen.findByText(ru.team.publish.out.files);
+  await waitFor(() => expect(file).toBeChecked());
+  expect(photo).toBeChecked();
   const publish = screen.getByRole("button", { name: "Опубликовать" });
   expect(sent).toEqual([]);
+  await waitFor(() => expect(publish).toBeEnabled());
   await user.click(publish);
   expect(await screen.findByText(ru.team.publish.out.moved)).toBeVisible();
   expect(await screen.findByText("Другой текст")).toBeVisible();
-  const choice = { refs: [A3], with_links: true, files: { file: true }, mark: false };
+  const choice = { refs: [A3], with_links: true, files: { [pdf]: true }, mark: false };
   expect(sent).toEqual([{ ...choice, digest: "0-true" }]);
   await user.click(publish);
   await waitFor(() => expect(sent[1]).toEqual({ ...choice, digest: "1-true" }));
@@ -814,7 +876,7 @@ test("publish: a link whose other end stays where it is is named in the confirma
   const dialog = await screen.findByRole("dialog");
   const kept = await within(dialog).findByRole("list", { name: "Связи останутся у вас: 1" });
   expect(within(kept).getByText("Насос из кристалла «Склад»")).toBeInTheDocument();
-  expect(within(dialog).getByRole("button", { name: "Опубликовать" })).toBeDisabled();
+  expect(within(dialog).queryByRole("button", { name: "Опубликовать" })).toBeNull();
 });
 
 test("publish: the confirmation lists exactly what leaves, then the digest of it goes", async () => {

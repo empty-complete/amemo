@@ -26,6 +26,7 @@ import { accessKey, roleName } from "./words";
 import "../settings/i18n/load";
 import "./i18n/load";
 import "../crystals/about/i18n/load";
+import "../crystals/about/about.css";
 import "./team-dialogs.css";
 import { Radios } from "../../ui/Radios";
 import { Window, WindowFoot } from "../../ui/Window";
@@ -595,7 +596,9 @@ export function ConnectDialog({
               {page.topics.length > 0 && (
                 <ul className="about__topics">
                   {page.topics.map((topic) => (
-                    <li key={topic}>{topic}</li>
+                    <li key={topic}>
+                      <span>{topic}</span>
+                    </li>
                   ))}
                 </ul>
               )}

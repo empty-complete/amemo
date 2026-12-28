@@ -15,18 +15,20 @@ export function thereOf(preview: { there?: There[] } | undefined, error: unknown
 
 export function PublishThere({
   items,
+  cards,
   primary,
   busy,
   onLeave,
 }: {
   items: There[];
+  cards: There[];
   primary: boolean;
   busy: boolean;
   onLeave: () => void;
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  if (!items.length) return null;
+  if (!items.length && !cards.length) return null;
   return (
     <div className="teampub__there">
       <p>{t("team.publish.there")}</p>
@@ -49,6 +51,11 @@ export function PublishThere({
             >
               {t("team.publish.send_version")}
             </Button>
+          </li>
+        ))}
+        {cards.map((card) => (
+          <li key={card.ref}>
+            <span>{card.label || card.ref}</span>
           </li>
         ))}
       </ul>

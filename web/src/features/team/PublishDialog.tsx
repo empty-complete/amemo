@@ -59,16 +59,20 @@ export function PublishDialog({
   });
   const p = seen.isError ? undefined : seen.data;
   const there = thereOf(p, seen.error);
-  const going = refs.filter((r) => !there.some((x) => x.ref === r));
+  // A chosen card can match the same work without having a paired version yet (lit-32).
+  const cards = (p?.already_there ?? []).filter((c) => refs.includes(c.ref));
+  const heldRefs = new Set([...there, ...cards].map((r) => r.ref));
+  const going = refs.filter((r) => !heldRefs.has(r));
   const outgoing = p?.outgoing ?? [];
+  const hasOutgoing = outgoing.length > 0 && going.length > 0;
   const homeLinks = p?.home_links ?? [];
   const chain = p?.chain ?? [];
   const records = [...(p?.records ?? []), ...chain];
   const person = chain.some((r) => r.person);
   const digest = p?.digest_with_links;
-  const listed = new Set([...outgoing.map((o) => o.record), ...(p?.already_there ?? []).map((d) => d.ref)]);
+  const listed = new Set(outgoing.map((o) => o.record));
   const ready =
-    going.length > 0 &&
+    hasOutgoing &&
     !!crystal &&
     !!digest &&
     !seen.isFetching &&
@@ -77,15 +81,6 @@ export function PublishDialog({
     !outgoing.some((o) => o.refused.length) &&
     going.every((ref) => listed.has(ref)) &&
     chain.every((r) => listed.has(r.ref));
-
-  // The service can include pictures by default. Ask for the digest with every optional file off first.
-  if (p?.server_files && !seen.isPlaceholderData) {
-    const off = outgoing
-      .flatMap((o) => o.files)
-      .flatMap((f) => (f.send !== false ? (f.digests ?? []) : []))
-      .filter((d) => send[d] === undefined);
-    if (off.length) setSend({ ...send, ...Object.fromEntries(off.map((d) => [d, false])) });
-  }
 
   // A record can carry a mark even if the previous crystal has no name.
   const marked = [...new Set(records.flatMap((r) => r.same ?? []))];
@@ -115,11 +110,11 @@ export function PublishDialog({
   return (
     <Window
       title={crystal ? t("team.publish.title", { crystal: crystal.name }) : t("team.publish.do")}
-      describedBy={seen.isError ? undefined : `${ids}-text`}
+      describedBy={seen.isPending || hasOutgoing ? `${ids}-text` : undefined}
       busy={busy}
       onOpenChange={(open) => !open && onClose()}
     >
-      {!outgoing.length && !there.length && <p className="teamdlg__muted teamdlg__record">{label}</p>}
+      {!outgoing.length && !heldRefs.size && <p className="teamdlg__muted teamdlg__record">{label}</p>}
       {targets.length > 1 && (
         <Row label={t("team.publish.crystal")}>
           <Select
@@ -146,12 +141,14 @@ export function PublishDialog({
         </p>
       ) : seen.isError || !p ? (
         !there.length && <PreviewError error={seen.error} retry={() => void seen.refetch()} />
-      ) : (
+      ) : hasOutgoing || homeLinks.length > 0 ? (
         <div className="teamdlg__confirm">
-          <p id={`${ids}-text`} className="modal__lead">
-            <Icon name="warn" />
-            <span>{t("team.publish.seen", { crystal: crystal?.name ?? "" })}</span>
-          </p>
+          {hasOutgoing && (
+            <p id={`${ids}-text`} className="modal__lead">
+              <Icon name="warn" />
+              <span>{t("team.publish.seen", { crystal: crystal?.name ?? "" })}</span>
+            </p>
+          )}
           <Outgoing items={outgoing.filter((o) => !o.document)} records={records} />
           {homeLinks.length > 0 && (
             <>
@@ -180,9 +177,9 @@ export function PublishDialog({
             items={outgoing.filter((o) => o.document)}
           />
         </div>
-      )}
-      <PublishThere items={there} primary={!p || !going.length} busy={busy} onLeave={onClose} />
-      {p?.mark && marking && (
+      ) : null}
+      <PublishThere items={there} cards={cards} primary={!hasOutgoing} busy={busy} onLeave={onClose} />
+      {hasOutgoing && p?.mark && marking && (
         <Check checked={mark} disabled={busy} onChange={setMark}>
           {t("team.publish.mark", { crystal: marked.join(", ") })}
         </Check>
@@ -199,9 +196,9 @@ export function PublishDialog({
           </p>
         )}
         <Button size="sm" variant="ghost" onPress={onClose} isDisabled={busy}>
-          {t("team.cancel")}
+          {t(p && !hasOutgoing ? "window.close" : "team.cancel")}
         </Button>
-        {p && going.length > 0 && (
+        {hasOutgoing && (
           <Button size="sm" isPending={busy} isDisabled={!ready} onPress={() => void publish()}>
             {t("team.publish.do")}
           </Button>
