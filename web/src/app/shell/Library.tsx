@@ -34,6 +34,7 @@ import { failed } from "../../features/write/submitQueue";
 import { Unfold } from "../../ui/Fold";
 import { Icon, type IconName } from "../../ui/icons";
 import { Leaving } from "../../ui/Leaving";
+import { Swap } from "../../ui/motion/Swap";
 import { Wait } from "../../ui/motion/Wait";
 import { MOD_KEY } from "../../ui/platform";
 import { useFamily } from "../../ui/useFamily";
@@ -456,7 +457,12 @@ function FolderItem({ f, deeds }: { f: Folder; deeds: Deeds }) {
             data-tip=""
           >
             <Icon name="folder" />
-            <span data-name>{f.name}</span> {f.count > 0 && <span className="n">{number(f.count)}</span>}
+            <span data-name>{f.name}</span>{" "}
+            {f.count > 0 && (
+              <span className="n">
+                <Swap>{number(f.count)}</Swap>
+              </span>
+            )}
           </Link>
         )}
       </div>
@@ -553,7 +559,11 @@ function CrystalBranch({
               <SyncMark state={state} />
             </>
           )}{" "}
-          {!!tree.data?.total && <span className="n">{number(tree.data.total)}</span>}
+          {!!tree.data?.total && (
+            <span className="n">
+              <Swap>{number(tree.data.total)}</Swap>
+            </span>
+          )}
         </Link>
       </div>
       <TreeView.Provider value={view}>
@@ -842,7 +852,11 @@ export function Library() {
       >
         <Icon name="stack" />
         <span data-name>{t("folders.all")}</span>{" "}
-        {!!shown.data?.total && <span className="n">{number(shown.data.total)}</span>}
+        {!!shown.data?.total && (
+          <span className="n">
+            <Swap>{number(shown.data.total)}</Swap>
+          </span>
+        )}
       </Link>
       <DraftsEntry />
       {/* biome-ignore lint/a11y/noStaticElementInteractions: правая кнопка по пустому месту — то же меню, что «⋯» у заголовка */}

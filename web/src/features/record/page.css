@@ -1064,12 +1064,6 @@ dd:is(:hover, :focus-within) > .facts__menu,
     height: auto;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .turns,
-  .golink > svg:last-child {
-    transition: none;
-  }
-}
 @media print {
   .rec__bar,
   .beside {

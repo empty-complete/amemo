@@ -18,6 +18,9 @@
   --mv-window: 0.94;
   --mv-pop: 0.96;
   --mv-shift: 8px;
+  /* how far a button goes in under the press, and how small a tick begins */
+  --mv-press: 0.97;
+  --mv-tick: 0.5;
 }
 @supports (transition-timing-function: linear(0, 1)) {
   :root {
@@ -105,6 +108,8 @@
   --mv-window: 1;
   --mv-pop: 1;
   --mv-shift: 0px;
+  --mv-press: 1;
+  --mv-tick: 1;
 }
 /* !important: these two win over the transitions of every component. The list begins with opacity: a transition
    written with opacity first keeps its own time for it. */
@@ -158,11 +163,96 @@
 
 /* ---- the grey place of what is still asked (ui/motion/Wait.tsx): a quick answer has no flash ---- */
 .waits {
-  animation: waits 1ms 150ms backwards;
+  animation: shows 1ms 150ms backwards;
 }
-@keyframes waits {
+@keyframes shows {
   from {
     opacity: 0;
+  }
+}
+
+/* ---- what comes where nothing stood: a refusal, a toast, a message, a receipt, the next step. It has its place at
+   once and rises into it. Without a weight of its own: a part with its own transition keeps that one. ---- */
+:where(
+  [role="alert"],
+  .comes,
+  .undo,
+  .tmsg[data-new],
+  .tcloud,
+  .capture-receipt,
+  .first__side,
+  .wz__content,
+  .st__card
+) {
+  transition:
+    opacity var(--dur-micro) ease-out,
+    translate 300ms var(--sp-size);
+}
+@starting-style {
+  :where(
+    [role="alert"],
+    .comes,
+    .undo,
+    .tmsg[data-new],
+    .tcloud,
+    .capture-receipt,
+    .first__side,
+    .wz__content,
+    .st__card
+  ) {
+    opacity: 0;
+    translate: 0 var(--mv-shift);
+  }
+}
+/* a word inside of a line, and what takes the very place of another thing (the filters and the rows of the search
+   window; new rows of an answer are just there), only shows */
+.shows,
+.sessline,
+.rec__done,
+.rec .editor__kind,
+.need[data-done] > .need-actions,
+.fwin__rows[data-soft],
+.car__img {
+  animation: shows var(--dur-micro) ease-out;
+}
+
+/* ---- a number or a word that changes (ui/motion/Swap.tsx): the old one fades over the new one ---- */
+.swap {
+  position: relative;
+}
+.swap__was {
+  position: absolute;
+  inset: 0 auto auto 0;
+  white-space: nowrap;
+  pointer-events: none;
+}
+/* numbers at the right end of a row share the last digit */
+.sidebar .swap__was {
+  inset-inline: auto 0;
+}
+
+/* ---- ticks (ui/Check.tsx, ui/Radios.tsx, ui/RowGrid.tsx): the box goes in under the press, the tick opens in it. Only
+   by the hand of a person: what the page opens with, and a hundred rows chosen at once, are just there. ---- */
+.uicheck__box {
+  transition:
+    background-color var(--dur-micro) var(--ease),
+    border-color var(--dur-micro) var(--ease),
+    scale 300ms var(--sp-press);
+}
+:is(.uicheck[data-pressed], .rowgrid__tick:active) > .uicheck__box {
+  scale: calc(1 - 4 * (1 - var(--mv-press)));
+}
+.uicheck:is([data-hovered], [data-focused]) > .uicheck__box > svg,
+.uicheck--chip:is([data-hovered], [data-focused]) > svg,
+.rowgrid__row:is(:hover, :focus-within) .uicheck__box > svg {
+  transition:
+    opacity var(--dur-micro) ease-out,
+    scale 300ms var(--sp-pop);
+}
+@starting-style {
+  :is(.uicheck__box, .uicheck--chip) > svg {
+    opacity: 0;
+    scale: var(--mv-tick);
   }
 }
 

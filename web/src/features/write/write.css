@@ -38,7 +38,6 @@ body:has(.talk) .undo-stack__talk {
   border-radius: var(--r-panel);
   background: var(--overlay);
   color: var(--foreground);
-  animation: undo-in 300ms var(--sp-pop);
   font-size: var(--t-label);
   box-shadow: var(--overlay-shadow);
   pointer-events: auto;
@@ -74,21 +73,6 @@ body:has(.talk) .undo-stack__talk {
   outline-offset: 2px;
 }
 
-:root[data-move="fade"] .undo {
-  animation: undo-fade 120ms var(--mv-out) !important;
-}
-@keyframes undo-fade {
-  from {
-    opacity: 0;
-  }
-}
-@keyframes undo-in {
-  from {
-    opacity: 0;
-    translate: 0 var(--s-sm);
-  }
-}
-
 /* правка записи — тот же экран, что чтение (эскиз v8-note) */
 .editor {
   display: flex; /* a column, not a grid: a row of a grid would hold its foot, and it could not stick */
@@ -119,22 +103,6 @@ body:has(.talk) .undo-stack__talk {
 }
 .editor__fields {
   display: contents;
-}
-
-.rec .editor__kind,
-.rec__done {
-  animation: edit-in var(--dur-micro) var(--ease);
-}
-@keyframes edit-in {
-  from {
-    opacity: 0;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .rec .editor__kind,
-  .rec__done {
-    animation: none;
-  }
 }
 
 .editor__kind {
@@ -829,11 +797,6 @@ body:has(.talk) .undo-stack__talk {
   text-decoration: underline wavy 1px;
   text-decoration-color: color-mix(in srgb, var(--muted) 70%, transparent);
   text-underline-offset: 3px;
-}
-@media (prefers-reduced-motion: reduce) {
-  .quick__mark {
-    transition: none;
-  }
 }
 /* «Распознано»: what the tokens become on save; removing a chip removes its token from the text */
 .quick__found {

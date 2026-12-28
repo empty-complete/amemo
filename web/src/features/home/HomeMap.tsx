@@ -6,6 +6,7 @@ import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { tabs } from "../../app/tabs/store";
 import { FilterChip, FilterPill, FilterRow } from "../../ui/FilterPill";
+import { Swap } from "../../ui/motion/Swap";
 import { RegionState } from "../../ui/RegionState";
 import { Select } from "../../ui/Select";
 import { TagFilter } from "../records/RecordFilters";
@@ -235,7 +236,11 @@ export function HomeMap({
       <header className="home__head">
         <div className="home__intro">
           <h1>{t("map.name")}</h1>
-          {line && <p className="home__line">{line}</p>}
+          {line && (
+            <p className="home__line">
+              <Swap>{line}</Swap>
+            </p>
+          )}
         </div>
         <div className="home__actions">
           {center && (

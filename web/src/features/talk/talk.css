@@ -145,15 +145,6 @@
 .tmsg[data-mine] {
   justify-content: flex-end;
 }
-.tmsg[data-new] {
-  animation: tmsg-in 220ms var(--ease);
-}
-@keyframes tmsg-in {
-  from {
-    opacity: 0;
-    translate: 0 8px;
-  }
-}
 .tbub {
   position: relative;
   min-width: 0;
@@ -359,7 +350,7 @@
   line-height: 1.125rem;
 }
 .tbub__read > svg {
-  transition: rotate 200ms var(--ease);
+  transition: rotate 300ms var(--sp-pop);
 }
 .tbub__read[aria-expanded="true"] > svg {
   rotate: 180deg;
@@ -610,7 +601,6 @@
   background: var(--surface);
   font-size: var(--t-text);
   line-height: 1.25rem;
-  animation: tcloud 220ms var(--ease);
 }
 .tcloud > i {
   position: absolute;
@@ -630,12 +620,6 @@
 }
 .tcloud__line {
   display: block;
-}
-@keyframes tcloud {
-  from {
-    opacity: 0;
-    translate: 0 4px;
-  }
 }
 
 /* ---- questions one can press ---- */

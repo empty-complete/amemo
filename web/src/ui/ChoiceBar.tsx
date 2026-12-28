@@ -5,6 +5,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { IconButton } from "./IconButton";
 import { More } from "./More";
+import { Swap } from "./motion/Swap";
 import "./ui.css";
 
 export type Deed = { id: string; label: string; run: () => void; disabled?: boolean; overflow?: boolean };
@@ -50,7 +51,7 @@ export function ChoiceBar({
   return (
     <div className="choicebar" data-inline={!onClear || undefined} role="toolbar" aria-label={label}>
       <span className="choicebar__n" aria-live="polite">
-        {!count && prompt ? prompt : t("select.count", { count })}
+        <Swap>{!count && prompt ? prompt : t("select.count", { count })}</Swap>
       </span>
       <div ref={row} className="choicebar__deeds">
         {deeds.map((d, i) => (

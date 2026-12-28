@@ -98,7 +98,7 @@ a.need-title {
   display: inline-block;
   vertical-align: middle;
   color: var(--muted);
-  transition: transform 320ms var(--sp-size);
+  transition: rotate 300ms var(--sp-pop);
 }
 .need-title > svg,
 .news-cite > svg {
@@ -114,7 +114,7 @@ a.need-title {
   margin-inline-end: calc(-1 * var(--sign));
 }
 :is(.news-line, .need-title)[aria-expanded="true"] > svg {
-  transform: rotate(180deg);
+  rotate: 180deg;
 }
 .news-indent {
   padding-inline-start: var(--s-md);
@@ -282,7 +282,7 @@ html[data-w="slim"] .news-over:has(+ .rec) {
   text-align: center;
   transition:
     background 100ms,
-    transform 80ms;
+    scale 80ms ease-out;
 }
 .news-btn {
   flex: 1 1 0;
@@ -300,7 +300,7 @@ html[data-w="slim"] .news-over:has(+ .rec) {
   background: var(--quiet);
 }
 :is(.news-word, .news-btn):enabled:active {
-  transform: scale(0.97);
+  scale: var(--mv-press);
 }
 :is(.news-word, .news-cite, a.need-title, button.need-title, .news-line):hover {
   text-decoration: underline;
@@ -312,9 +312,6 @@ html[data-w="slim"] .news-over:has(+ .rec) {
 .news-value[data-muted] {
   color: var(--muted);
   font-weight: 400;
-}
-.need[data-done] > .need-actions {
-  animation: news-appear 120ms;
 }
 .need > .unfold {
   grid-column: 2 / -1;
@@ -359,11 +356,6 @@ html[data-w="slim"] .news-over:has(+ .rec) {
 @keyframes news-lit {
   from {
     background: var(--select);
-  }
-}
-@keyframes news-appear {
-  from {
-    opacity: 0;
   }
 }
 .frametip[data-whole] {
@@ -581,13 +573,5 @@ html[data-w="slim"] .news-over:has(+ .rec) {
   .news-document footer {
     display: grid;
     gap: var(--s-xs);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .news-line > svg,
-  .need-title > svg,
-  .news-btn,
-  .news-word {
-    transition: none;
   }
 }

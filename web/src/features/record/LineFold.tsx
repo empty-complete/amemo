@@ -3,6 +3,7 @@ import { type ReactNode, useId } from "react";
 import { usePageMemory } from "../../app/tabs/memory";
 import { Unfold } from "../../ui/Fold";
 import { Icon } from "../../ui/icons";
+import { Swap } from "../../ui/motion/Swap";
 
 export function LineFold({
   name,
@@ -23,7 +24,10 @@ export function LineFold({
       <div className="line__top">
         <h2>
           <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
-            <span className="line__word">{word}</span> <span className="line__n">{count}</span>
+            <span className="line__word">{word}</span>{" "}
+            <span className="line__n">
+              <Swap>{count}</Swap>
+            </span>
             <Icon name="down" size={14} className="turns" />
           </button>
         </h2>

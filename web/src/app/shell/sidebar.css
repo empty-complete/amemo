@@ -434,7 +434,7 @@
   height: 1.25rem;
   border-radius: 0.625rem;
   background: color-mix(in oklab, var(--foreground) 30%, transparent);
-  transition: background-color var(--dur-micro) var(--ease);
+  transition: background-color 200ms var(--ease);
 }
 .sidebar__theme > i::after {
   content: "";
@@ -445,7 +445,7 @@
   height: 1rem;
   border-radius: 50%;
   background: var(--background);
-  transition: translate 300ms var(--sp-press);
+  transition: translate 420ms var(--sp-move);
 }
 .sidebar__theme[data-selected] > i {
   background: var(--press);

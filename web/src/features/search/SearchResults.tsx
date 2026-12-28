@@ -11,6 +11,7 @@ import { tabs } from "../../app/tabs/store";
 import { FilterChip } from "../../ui/FilterPill";
 import { formatValue, plainPreview } from "../../ui/format";
 import { langOf } from "../../ui/lang";
+import { Swap } from "../../ui/motion/Swap";
 import { RegionState } from "../../ui/RegionState";
 import { RowGrid } from "../../ui/RowGrid";
 import { FarSearch } from "../crystals/far/FarSearch";
@@ -237,7 +238,9 @@ function Results({ params }: { params: SearchParams }) {
       </div>
       <div className="sres__sub">
         {count > 0 && count < COUNTED && !res.isPlaceholderData && (
-          <span className="sres__count">{t("search.found", { count })}</span>
+          <span className="sres__count">
+            <Swap>{t("search.found", { count })}</Swap>
+          </span>
         )}
         {chips.map((chip) => (
           <FilterChip key={chipId(chip)} onRemove={() => drop(without(chips, chip))}>

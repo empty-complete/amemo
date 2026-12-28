@@ -58,6 +58,7 @@ function fadeCopy(el: HTMLElement, at: DOMRect, ms: number) {
     maxWidth: "none",
     margin: "0",
     animation: "none",
+    transition: "none",
   });
   document.body.append(copy);
   const run = play(copy, [{ opacity: 1 }, { opacity: 0 }], motion() === "fade" ? 120 : ms, "--mv-out");

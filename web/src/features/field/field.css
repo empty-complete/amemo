@@ -126,11 +126,3 @@
     --field-button: 44px;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .field-row .field-row__send {
-    transition: none;
-  }
-  .field-row__wheel {
-    animation: none;
-  }
-}
