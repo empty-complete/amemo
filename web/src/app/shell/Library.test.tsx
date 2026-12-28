@@ -194,10 +194,13 @@ test("переименование переносит записи; удалит
   const input = screen.getByRole("textbox", { name: "Переименовать" });
   await user.clear(input);
   await user.type(input, "Старое{Enter}");
-  const old = await within(nav()).findByRole("link", { name: "Старое 1" });
+  await within(nav()).findByRole("link", { name: "Старое 1" });
   expect(db.records.filter((r) => r.folder?.startsWith("Старое")).length).toBe(2);
-  await user.pointer({ keys: "[MouseRight]", target: old });
-  const full = await screen.findByRole("menuitem", { name: "Удалить не пуста" });
+  // the row is drawn once more when the folders are read again
+  const full = await waitFor(() => {
+    fireEvent.contextMenu(within(nav()).getByRole("link", { name: "Старое 1" }));
+    return screen.getByRole("menuitem", { name: "Удалить не пуста" });
+  });
   expect(full).toHaveAttribute("aria-disabled", "true");
   await user.click(full);
   expect(full).toBeInTheDocument();

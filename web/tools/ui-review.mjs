@@ -6229,10 +6229,11 @@ const scenes = {
     await shot(page, "68-text-look-editor");
     // the editor draws only what is near the window: the way up goes until the code is there
     const code = page.locator(".cm--edit .cm-block pre").last();
-    for (let i = 0; i < 20 && !(await code.isVisible()); i++) {
+    for (let i = 0; i < 40 && !(await code.isVisible()); i++) {
       await page.evaluate(() => {
-        const note = document.querySelector(".note");
-        const pane = getComputedStyle(note).overflowY === "visible" ? document.body : note;
+        // what scrolls the text differs with the width of the window
+        let pane = document.querySelector(".cm--edit");
+        while (pane !== document.body && !(pane.scrollTop > 0)) pane = pane.parentElement;
         pane.scrollTop -= 200;
       });
       await page.waitForTimeout(100);
@@ -8486,8 +8487,8 @@ for (const [name, scene] of Object.entries(scenes)) {
     console.error(`сцена ${name}: ${e.message}`);
     report.failed.push({ scene: name, error: String(e.message).split("\n")[0] });
   }
-  // an answer still on its way when the scene ends is nobody's
-  await page.unrouteAll({ behavior: "ignoreErrors" });
+  // an answer still on its way when the scene ends is nobody's; a scene may have closed its page itself
+  if (!page.isClosed()) await page.unrouteAll({ behavior: "ignoreErrors" });
   await page.context().close();
 }
 await browser.close();

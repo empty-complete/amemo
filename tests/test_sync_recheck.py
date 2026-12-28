@@ -746,10 +746,18 @@ def test_resend_lost_sends_a_model_text_as_the_model(two):
     assert agent == "model:claude.alex"
 
 
+def _of_a_program(member, label):
+    """A record of the cloud crystal whose text a program wrote: an edit of a program over it waits for nobody."""
+    from amemo import api
+    made = api.submit(member.conn, member.store, member.docs, agent="model:claude", crystal=str(member.crystal),
+                      proposals=[{"target": "atom", "payload": doc(label)}])
+    member.exchange()
+    return rid(made)
+
+
 def test_resend_lost_sends_every_lost_text_of_a_record_as_its_own_revision(two):
     a, server = two["a"], two["server"]
-    record_id = rid(a.write(doc("Человек")))
-    a.exchange()
+    record_id = _of_a_program(a, "Программа")
     lost = [_lost_revision(a, record_id, "Текст модели", agent="model:claude"),
             _lost_revision(a, record_id, "Правка человека")]
     a.conn.execute("DELETE FROM sync_known WHERE ref = %s", (lost[0],))      # правка, об ответе на которую не узнали
@@ -759,6 +767,18 @@ def test_resend_lost_sends_every_lost_text_of_a_record_as_its_own_revision(two):
                           "WHERE r.atom_id = %s ORDER BY r.n", (record_id,)).fetchall()
     assert rows[1:] == [(lost[0], "model:claude.alex"), (lost[1], a.agent)]
     assert sync.summary(a.conn, a.crystal)["lost"] == 0
+
+
+def test_a_lost_text_of_a_program_over_a_persons_leaves_within_the_newest_one(two):
+    """Правку программы поверх текста человека сервер оставил бы ждать, а текст человека после неё — расхождением."""
+    a, server = two["a"], two["server"]
+    record_id = rid(a.write(doc("Человек")))
+    a.exchange()
+    _lost_revision(a, record_id, "Текст модели", agent="model:claude")
+    _lost_revision(a, record_id, "Правка человека")
+    assert sync.resend_lost(a.conn, "team", agent=a.agent, transport=a.transport)["failed"] == []
+    assert server.execute("SELECT payload->'label'->>'ru', review_state FROM atom_revision WHERE atom_id = %s "
+                          "ORDER BY n", (record_id,)).fetchall() == [("Человек", "none"), ("Правка человека", "none")]
 
 
 def test_a_waiting_version_the_server_lost_does_not_go_before_an_edit(two):

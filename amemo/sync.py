@@ -3558,7 +3558,8 @@ def _resend(conn, remote: Remote, transport, atom_id, rev_id, *, agent: str,
     """Send one text the server lost, as its own writer's: (did it go, the refusal {code, message}). A text that may
     not leave, or has no confirmed revision to stand on, stays here without a refusal. Under its own id and number
     while the server has not moved on; else as an edit, which people there decide about. moved=False — the text goes
-    before another one: only under its own number, and never one that was not the main text (waiting or declined)."""
+    before another one: only under its own number, and never one that was not the main text (waiting or declined) or
+    would not become it there (_waits_there): the text after it would then stand beside the main one."""
     from . import outgoing
     payload, n, author, state = conn.execute(
         "SELECT r.payload, r.n, c.agent, r.review_state FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
@@ -3575,6 +3576,8 @@ def _resend(conn, remote: Remote, transport, atom_id, rev_id, *, agent: str,
     if base is None:
         # у записи нет ни одной ревизии, которую сервер подтвердил: не от чего править — не останавливаться,
         # а сказать (текст остаётся здесь)
+        return False, None
+    if not moved and author.startswith("model:") and _waits_there(conn, atom_id, base, payload):
         return False, None
     # ревизия уходит от своего автора: текст модели — моделью (X-Amemo-Agent), а не от человека у CLI; текст
     # человека — без заголовка (человек на сервере — владелец токена)
@@ -3632,6 +3635,19 @@ def _resend(conn, remote: Remote, transport, atom_id, rev_id, *, agent: str,
     return True, None
 
 
+def _waits_there(conn: psycopg.Connection, atom_id, base: int, payload: dict) -> bool:
+    """Whether the server would keep an edit of a program over its revision base waiting for a person (check._decide):
+    the text there is a person's, or the record is checked. A patch of a card goes at once."""
+    status, owner, was = conn.execute(
+        f"SELECT a.status, coalesce({authorship.text_agent_sql('r.atom_id', 'r.n')}, c.agent), r.payload "
+        "FROM atom_revision r JOIN atom a ON a.id = r.atom_id JOIN changeset c ON c.id = r.changeset_id "
+        "JOIN sync_known k ON k.ref = r.id AND k.confirmed WHERE r.atom_id = %s AND coalesce(r.origin_n, r.n) = %s "
+        "ORDER BY r.n DESC LIMIT 1", (atom_id, base)).fetchone()
+    if all(cards.is_card(body.get("kind"), body) for body in (payload, was)):
+        return False
+    return status == "verified" or owner.startswith(identity.PERSON_PREFIX)
+
+
 def _lost_under(conn: psycopg.Connection, record, n: int, *, agent: str | None = None) -> list[uuid.UUID]:
     """The texts of a record the server lost, from the newest one it has up to revision n here, the oldest first. A
     version that waits for a decision, or was declined, is no text of the record: only n itself may be one. Nothing
@@ -3650,7 +3666,8 @@ def lost_first(conn: psycopg.Connection, remote: Remote, proposals: list, *, age
     """Before an edit of a person that stands on texts the server lost (restored from an older backup). When others —
     a program, another member — wrote some of them, they go first (_resend): that of a program as the program's, that
     of a member as handed over, and the edit then says only what the person wrote. False — one of them did not go by
-    itself: the edit leaves with those words too, and the person cannot sign it as its author. A version that waits for
+    itself (the server moved on, or would keep it waiting): the edit leaves with those words too, and the person
+    cannot sign it as its author. A version that waits for
     a decision is not among them: it stays here."""
     from . import rights
     transport, whole = None, True

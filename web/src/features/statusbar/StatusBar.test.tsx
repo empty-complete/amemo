@@ -376,7 +376,7 @@ test("a refused stored login needs a new sign-in, including after a refused retr
   }
 });
 
-test("a refused background pass names its own agent, not the own model of the panel", async () => {
+test("a refused background pass signs in its own agent, not the own model of the panel", async () => {
   const user = userEvent.setup();
   const asked = vi.fn();
   const idle = structuredClone(synthetic.idle);
@@ -408,9 +408,9 @@ test("a refused background pass names its own agent, not the own model of the pa
     }),
   );
   const { bar: footer } = await bar();
-  await user.click(await within(footer).findByText("Sign-in needed"));
+  await user.click(await within(footer).findByRole("button", { name: "Catalyst: Not connected" }));
   const win = within(await screen.findByRole("dialog"));
-  expect(await win.findByText("OpenAI asks you to sign in")).toBeVisible();
+  expect(await win.findByText("Not connected")).toBeVisible();
   expect(win.getByRole("button", { name: /Model/ })).toHaveTextContent("qwen3:8b");
   await user.click(win.getByRole("button", { name: "Sign in" }));
   await waitFor(() => expect(asked).toHaveBeenCalledExactlyOnceWith("openai"));

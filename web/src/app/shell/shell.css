@@ -332,8 +332,14 @@ html:where(:not([data-w="wide"])) body {
 html:where(:not([data-w="wide"])) body:has(.shell) {
   background: linear-gradient(var(--sidebar) var(--bar-h), var(--background) 0);
 }
+/* the map is drawn up to the edge of the window; its head stands where that of every other page does */
 html:where(:not([data-w="wide"])) body:has(.main .home) {
   scrollbar-gutter: auto;
+}
+@media not (pointer: coarse) {
+  html:where(:not([data-w="wide"])) body:has(.main .home) .bar {
+    border-right: 8px solid var(--sidebar);
+  }
 }
 html:where(:not([data-w="wide"])) body:has(.sidebar[data-open]) {
   overflow: hidden;

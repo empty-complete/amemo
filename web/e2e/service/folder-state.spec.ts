@@ -39,7 +39,8 @@ test.use({
 });
 
 const row = (page: Page, name: string) =>
-  page.locator("#sidebar").getByRole("link", { name: new RegExp(`^${name} \\d+$`) });
+  // a folder with nothing in use has no number
+  page.locator("#sidebar").getByRole("link", { name: new RegExp(`^${name}( \\d+)?$`) });
 const folderFilter = (page: Page) => selectButton(page, "Folder");
 const filters = (page: Page) => page.getByRole("button", { name: /^Filters/ });
 const panel = (page: Page) => page.getByRole("dialog", { name: "Filters" });

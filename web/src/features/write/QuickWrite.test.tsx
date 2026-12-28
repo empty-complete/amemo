@@ -185,8 +185,9 @@ test("a missing answer queues the exact text and frees the sheet for another tho
 });
 
 test.each(["session", "rejection"])("%s failure keeps the same unsent capture for Retry", async (failure) => {
-  if (failure === "session") {
-    server.use(http.get("/api/v1/session", () => HttpResponse.error(), { once: true }));
+  let broken = failure === "session";
+  if (broken) {
+    server.use(http.get("/api/v1/session", () => (broken ? HttpResponse.error() : undefined)));
   } else {
     server.use(
       http.post(
@@ -209,6 +210,7 @@ test.each(["session", "rejection"])("%s failure keeps the same unsent capture fo
   expect(screen.queryByText(/Ответа нет, черновик сохранён/)).toBeNull();
   expect(readQuickDrafts()).toEqual([original]);
   expect(db.submits).toBe(0);
+  broken = false;
   await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Запомнить" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(db.submits).toBe(1);

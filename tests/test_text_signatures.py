@@ -272,7 +272,7 @@ def test_an_edit_of_a_program_is_tidied_before_it_is_signed(signing):
 def test_words_of_a_program_the_server_lost_go_first_and_not_under_the_hand_of_the_person(signing):
     """Сервер восстановили из старой копии, а человек правит текст, который программа написала после неё."""
     from sync_support import doc
-    from test_sync_recheck import _lost_revision
+    from test_sync_recheck import _lost_revision, _of_a_program
     two = signing
     a, b, server = two["a"], two["b"], two["server"]
 
@@ -284,15 +284,19 @@ def test_words_of_a_program_the_server_lost_go_first_and_not_under_the_hand_of_t
         return server.execute(
             "SELECT r.payload->'label'->>'ru', c.agent, s.role FROM atom_revision r JOIN changeset c "
             "ON c.id = r.changeset_id LEFT JOIN revision_signature s ON s.revision = r.id WHERE r.atom_id = %s "
-            "ORDER BY r.n", (record,)).fetchall()
+            "AND r.review_state = 'none' ORDER BY r.n", (record,)).fetchall()
 
-    record = _published(a, doc("Сушка дуба"))["records"][0]["record_id"]
-    lost = _lost_revision(a, uuid.UUID(str(record)), "Сушка дуба, по нормам", agent="model:claude")
+    record = str(_of_a_program(a, "Сушка дуба"))
+    lost = _lost_revision(a, uuid.UUID(record), "Сушка дуба, по нормам", agent="model:claude")
     edited(record, "Сушка дуба, по нормам и опыту")
-    assert texts(record) == [("Сушка дуба", a.agent, "author"),
-                             ("Сушка дуба, по нормам", "model:claude.alex", "agent"),
-                             ("Сушка дуба, по нормам и опыту", a.agent, "author")]
+    assert texts(record)[1:] == [("Сушка дуба, по нормам", "model:claude.alex", "agent"),
+                                 ("Сушка дуба, по нормам и опыту", a.agent, "author")]
     assert server.execute("SELECT 1 FROM atom_revision WHERE id = %s", (lost,)).fetchone()
+    # над текстом человека слова программы ждали бы там решения, и правка стала бы расхождением: они уходят с ней
+    record = _published(a, doc("Сушка ели"))["records"][0]["record_id"]
+    _lost_revision(a, uuid.UUID(str(record)), "Сушка ели, по нормам", agent="model:claude")
+    edited(record, "Сушка ели, по нормам и опыту")
+    assert texts(record) == [("Сушка ели", a.agent, "author"), ("Сушка ели, по нормам и опыту", a.agent, "sender")]
     # сервер успел уйти вперёд: слова программы уходят с правкой, но человек их автором не назван
     record = _published(a, doc("Сушка липы"))["records"][0]["record_id"]
     b.exchange()

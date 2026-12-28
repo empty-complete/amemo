@@ -1,4 +1,5 @@
 import { createFileRoute, useLocation } from "@tanstack/react-router";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
 import { usePageName } from "../app/tabs/names";
@@ -44,7 +45,10 @@ export const Route = createFileRoute("/")({
   }),
   component: function Home() {
     const s = Route.useSearch();
-    const step = useLocation({ select: (location) => tabs.slot(location.state) });
+    // on the way to another page this one is still drawn: it stays the same map, with what was chosen on it
+    const here = useLocation({ select: (at) => (at.pathname === "/" ? tabs.slot(at.state) : null) });
+    const [step, setStep] = useState(here);
+    if (here !== null && here !== step) setStep(here);
     const { t } = useTranslation();
     // Existing links can open a scoped or centred map without an explicit view parameter.
     const model = useCorePlugin("map.home");

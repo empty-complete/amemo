@@ -41,7 +41,7 @@ def test_typed_words_are_a_request(kb, store):
 
 def test_a_draft_from_another_window_is_typed_too(kb, store, tmp_path):
     key = "0b9f6a523f0e4a869a520d8f3a1c1111"
-    drafts.save(tmp_path, {"id": key, "text": ASK, "state": "pending", "title": "", "kind": "note"}, vault="v")
+    drafts.save(tmp_path, {"id": key, "text": ASK, "slot": "ru", "about": None}, vault="v")
     report = drafts.deliver(kb, store, None, tmp_path, agent=OWNER, vault="v")
     assert report["delivered"] == [key]
     assert read(kb, tagger()) == 1

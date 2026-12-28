@@ -78,8 +78,10 @@
 .ftab:focus-visible {
   outline-offset: -2px;
 }
+/* a sliver at the end of the row: not drawn, but still a tab for a screen reader */
 .ftab[data-out] {
-  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
 }
 /* this page stands here already */
 :is(.ftab, .bar__one)[data-lit],

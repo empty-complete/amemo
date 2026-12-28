@@ -474,8 +474,9 @@ def _callers(name: str) -> set[str]:
 
 def test_only_the_persons_own_press_and_the_exchange_go_round_the_right():
     """A new caller here needs a reason: pressed — the person pressed a button inside a step of an agent; exchanging —
-    an exchange with a server brings and sends what is due, for nobody."""
-    assert _callers("exchanging") == {"sync.py:exchange", "api.py:_catch_up"}
+    an exchange with a server brings and sends what is due, for nobody; lost_first — texts the server already had and
+    lost go back to it before an edit of the person."""
+    assert _callers("exchanging") == {"sync.py:exchange", "sync.py:lost_first", "api.py:_catch_up"}
     assert _callers("pressed") == {"agents/grouping.py:create", "agents/memory.py:write",
                                    "catalyst/dialogue.py:confirm", "service/http_catalyst_memory.py:change"}
 
