@@ -560,8 +560,8 @@ def other_versions(conn: psycopg.Connection, refs: Sequence[str]) -> dict[str, d
 def _other_rows(conn, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, dict]:
     """Of the given records, the cloud rows that are one record with a row of another cloud crystal (atom_family) this
     call may read, with another text: other_text — the person joined the two («Одна запись»), one row stands; also —
-    both stand. The words of the versions icon (versionsTip) say the same. One query for all of them; the texts are
-    read only of the rows it finds, and it leaves out the rows folded by proof: their texts are equal (family._fold)."""
+    both stand. One query for all of them; the texts are read only of the rows it finds, and it leaves out the rows
+    folded by proof: their texts are equal (family._fold)."""
     rows = conn.execute(
         "SELECT x.here, vpo.id, cr.id, cr.name, x.folded FROM ("
         "SELECT f.atom AS here, f.head AS other, f.folded_at IS NOT NULL AS folded, f.found, f.created_at, f.id "

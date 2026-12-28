@@ -444,13 +444,11 @@ export function SourceSight({
 
 /** Панель источника справа от записи: что за файл, где цитата, нашлась ли — и сама страница. */
 export function SourcePanel({
-  revision,
   sources,
   basis,
   active,
   onActive,
 }: {
-  revision?: string;
   sources: Source[];
   basis?: string | null;
   active: number;
@@ -511,7 +509,7 @@ export function SourcePanel({
       </header>
       <SourceSight s={s} now={now} name={`${s.object}-${active}`} />
       <footer className="srcpanel__foot">
-        <DocumentActions id={s.object} revision={revision} citedVersion={s.object_version} />
+        <DocumentActions id={s.object} citedVersion={s.object_version} />
         <Link to="/object/$id" params={{ id: s.object }} className="navlink">
           <Icon name="file" />
           {t("source.open_page")}
