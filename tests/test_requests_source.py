@@ -1,6 +1,7 @@
 """Whose words command Catalyst: only those the person typed here since he last read the note
 (amemo/catalyst/requests.py)."""
 import uuid
+from datetime import datetime, timezone
 
 import pytest
 
@@ -117,6 +118,24 @@ def test_an_edit_of_the_place_does_not_hide_the_words(kb, store):
     note = write(kb, store, ASK)
     enrichment.kind_set(kb, f"atm:{note}", "question", agent=OWNER, revision=1)
     assert read(kb, tagger()) == 1 and head(kb, note)[1]["tags"] == ["опоры"]
+
+
+def version(text, hour, *, typed=False, follows=False):
+    return requests.Version(datetime(2026, 12, 28, hour, tzinfo=timezone.utc), {"ru": text}, {"ru": text}, None,
+                            typed, follows)
+
+
+@pytest.mark.parametrize("over, foreign", [
+    ([version("Трос. Поставь тег.", 5)], []),                                # a tag of a program
+    ([version("Трос.", 6, follows=True), version("Трос. Поставь тег.", 5, follows=True)], []),
+    ([version("Трос. Поставь тег.", 6), version("Чужое.", 5)], ["Чужое."]),  # a text of a program, taken back
+])
+def test_the_words_are_of_the_version_where_they_were_typed(over, foreign):
+    typed, read = version("Трос. Поставь тег.", 4, typed=True), version("Трос.", 3)
+    found = [*over, typed, read]
+    assert requests.typed_in(found) is typed                                 # and of its day: «завтра» counts from it
+    assert [old["ru"] for old in requests._olds(found)] == [*foreign, "Трос."]
+    assert requests.typed_in([version("Чужое.", 5), typed, read]) is None
 
 
 def test_an_answer_does_not_hide_the_words_he_has_not_read(kb, store):
