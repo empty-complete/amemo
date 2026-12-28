@@ -165,8 +165,15 @@ test("a page keeps its address and a missing standard keeps its number, includin
   const url = "https://example.org/standards";
   const identifier = "ГОСТ 12.1.005";
   server.use(
-    http.get("/api/v1/objects/site", () => HttpResponse.json({ kind: "web", url, versions: [] })),
-    http.get("/api/v1/objects/standard", () => HttpResponse.json({}, { status: 404 })),
+    http.get("/api/v1/objects/site", () =>
+      HttpResponse.json({ id: "obj:site", kind: "web", url, versions: [] }),
+    ),
+    http.get("/api/v1/objects/standard", () =>
+      HttpResponse.json(
+        { type: "about:blank", title: "x", status: 404, code: "not_found", detail: "x" },
+        { status: 404, headers: { "content-type": "application/problem+json" } },
+      ),
+    ),
   );
   const source = { object_version: 1, selectors: [] };
   await form({

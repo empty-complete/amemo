@@ -54,7 +54,9 @@ test("a web citation and its open document use the address when there is no titl
   const url = "https://example.org/tower";
   row.place = { object: "obj:tower", title: null, version: 1, page: null, quote: null };
   server.use(
-    http.get("/api/v1/objects/tower", () => HttpResponse.json({ kind: "web", url, versions: [] })),
+    http.get("/api/v1/objects/tower", () =>
+      HttpResponse.json({ id: "obj:tower", kind: "web", url, versions: [] }),
+    ),
     http.get("/api/v1/objects/tower/versions/1/text", () => HttpResponse.json({ pages: [] })),
   );
   const user = userEvent.setup();
