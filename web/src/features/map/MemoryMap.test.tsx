@@ -10,6 +10,7 @@ import { mapBus } from "./bus";
 import { MapCard } from "./MapCard";
 import { MemoryMap, useMapGraph } from "./MemoryMap";
 import type { MapModel, MapNode } from "./model";
+import { crystalShapes } from "./shapes";
 
 vi.mock("./MapCanvas", () => ({
   default: forwardRef(function Fake(
@@ -52,6 +53,17 @@ vi.mock("./MapCanvas", () => ({
 
 const E3 = "atm:0193b7c2-5e1a-7d40-9f2e-000000000003";
 const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
+
+test("the legend shares a row with the tools and names only cut crystals in hints", async () => {
+  const plan = crystalShapes(
+    Array.from({ length: 9 }, (_, i) => ({ id: String(i), name: `Площадка ${i}`, main: !i })),
+  );
+  await renderWithApp(<MemoryMap height={440} plan={plan} />);
+  const legend = await screen.findByRole("list", { name: "Кристаллы на карте" });
+  expect(legend.parentElement).toHaveClass("memory-map__tools");
+  expect(legend.nextElementSibling).toHaveClass("memory-map__bar");
+  expect(within(legend).getByText("Площадка 8")).toHaveAttribute("data-tip", "");
+});
 
 test("выбор атома показывает панель; «Открыть» ведёт на запись", async () => {
   const user = userEvent.setup();

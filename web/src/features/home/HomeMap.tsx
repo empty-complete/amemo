@@ -13,7 +13,6 @@ import { kindLabel } from "../records/RecordList";
 import "../records/records.css";
 import { CrystalSelect } from "../crystals/CrystalSelect";
 import { rememberCrystal, sortCrystals, useCrystal } from "../crystals/choice";
-import { CrystalLegend } from "../map/CrystalLegend";
 import { type MapSummary, MemoryMap, useMapGraph } from "../map/MemoryMap";
 import type { Family, Filter } from "../map/model";
 import { hasScope, type MapScope, savedScope, saveScope } from "../map/prefs";
@@ -370,11 +369,10 @@ export function HomeMap({
           scope={center ? undefined : scope}
           author={authorScope}
           crystal={crystal}
-          shapes={plan?.shapes}
+          plan={plan}
           group={group}
           exact={exact}
         />
-        {plan && <CrystalLegend plan={plan} />}
       </div>
       <div className="home__foot">
         <span className="home__keys">{t("home.keys")}</span>
