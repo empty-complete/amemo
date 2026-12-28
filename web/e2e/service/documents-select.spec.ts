@@ -39,7 +39,7 @@ test("«Хранить копию» in the bar keeps a copy of each chosen file"
   await addFile(page, `keep-${tag}.pdf`);
   await expect(docRow(page, `keep-${tag}`)).toBeVisible();
   await chooseRow(page, `keep-${tag}`);
-  await bar(page).getByRole("button", { name: "Снять" }).click();
+  await bar(page).getByRole("button", { name: "Снять выбор" }).click();
   await expect(bar(page)).toHaveCount(0);
   await chooseRow(page, `keep-${tag}`);
   await bar(page).getByRole("button", { name: "Ещё" }).click();

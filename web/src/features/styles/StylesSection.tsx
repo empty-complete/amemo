@@ -44,8 +44,14 @@ export default function StylesSection() {
     );
   const remove = (id: string) =>
     change.mutate(() => styleApi.remove(id), {
-      onSuccess: () =>
-        say("style", t("styles.removed"), t("styles.do.undo"), () => change.mutate(() => styleApi.undo(id))),
+      onSuccess: (next) => {
+        const chosen = next.styles.find((s) => s.id === next.last);
+        const text =
+          chosen && id === table.data.last
+            ? t("styles.chosen", { name: styleName(t, chosen, language) })
+            : t("styles.removed");
+        say("style", text, t("styles.do.undo"), () => change.mutate(() => styleApi.undo(id)));
+      },
     });
   const added = (next: StyleTable) => {
     const id = next.added?.at(-1)?.id;

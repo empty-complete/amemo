@@ -31,11 +31,11 @@ function OpenList({ ask }: { ask: () => string }) {
   return <p>{list.data}</p>;
 }
 
-test("«Убрать», «Стиль убран.» and «Вернуть»; an open list asks again; the last style has no «Убрать»", async () => {
+test("removing the chosen style names its replacement and refreshes the open list", async () => {
   let table = [style("nature", "Nature"), style("ieee", "IEEE")];
   let asked = 0;
   server.use(
-    http.get("*/api/v1/references/styles", () => HttpResponse.json({ styles: table, last: "nature" })),
+    http.get("*/api/v1/references/styles", () => HttpResponse.json({ styles: table, last: "ieee" })),
     http.delete("*/api/v1/references/styles/:id", ({ params }) => {
       const removed = table.find((s) => s.id === params.id);
       table = table.filter((s) => s.id !== params.id);
@@ -65,7 +65,7 @@ test("«Убрать», «Стиль убран.» and «Вернуть»; an op
   await user.click(menu);
   await user.click(await screen.findByRole("menuitem", { name: "Удалить" }));
   await waitFor(() => expect(choice).not.toBeInTheDocument());
-  expect(await screen.findByText("Стиль убран.")).toBeInTheDocument();
+  expect(await screen.findByText("Стиль удалён, выбран Nature")).toBeInTheDocument();
   await waitFor(() => expect(asked).toBe(2));
   expect(screen.queryByRole("button", { name: "Ещё" })).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Вернуть" }));

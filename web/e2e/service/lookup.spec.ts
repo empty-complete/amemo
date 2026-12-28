@@ -95,7 +95,7 @@ test("«В сети» names the recipient before «Искать», for one card 
   await page.route("**/api/v1/documents/lookup/apply", (route) =>
     route.fulfill({ json: { applied: 1, refused: [] } }),
   );
-  await page.locator(".docs-select").getByRole("button", { name: "Снять" }).click();
+  await page.locator(".docs-select").getByRole("button", { name: "Снять выбор" }).click();
   await page.getByRole("link", { name: wind, exact: true }).click();
   await page.locator(".rec__tools").getByRole("button", { name: "Ещё", exact: true }).click();
   await page.getByRole("menuitem", { name: "Найти в сети" }).click();
