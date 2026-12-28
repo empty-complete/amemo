@@ -28,8 +28,12 @@ export async function openDocument(page: Page, name: string) {
 /** From the page of a document to the page of its file, where the block «Файл» is: the line of the file opens it beside
  * the text, the name over it leads on. */
 export async function openFile(page: Page, name: string | RegExp) {
-  await page.getByRole("button", { name }).click();
-  await page.getByRole("complementary", { name }).getByRole("link", { name }).click();
+  const line = page.getByRole("button", { name });
+  await line.waitFor();
+  const file = page.locator(".beside").getByRole("link", { name });
+  // the panel goes along: on the next record it may stand at that file already
+  if (!(await file.isVisible())) await line.click();
+  await file.click();
   await expect(page).toHaveURL(/\/object\//);
 }
 

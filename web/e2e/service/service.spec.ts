@@ -58,7 +58,7 @@ test("запись: место, значение, формула, цитата �
   await expect(page.locator(".rec__text .katex").first()).toBeVisible();
   const source = /Руководство_МС-1\.pdf, стр\. 12$/;
   await page.getByRole("button", { name: source }).click();
-  const beside = page.getByRole("complementary", { name: source });
+  const beside = page.getByRole("complementary", { name: "Источник", exact: true });
   await expect(beside.locator(".textLayer mark").first()).toBeVisible({ timeout: 15_000 });
   await axe(page);
   await page.getByRole("button", { name: "Ещё", exact: true }).click();

@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { column } from "./frame";
 
 const E3 = "atm:0193b7c2-5e1a-7d40-9f2e-000000000003";
 const N1 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000001e";
@@ -148,18 +149,47 @@ for (const address of ["./new", `./atom/${N1}`])
     expect(await fits(page)).toBe(true);
   });
 
-test("the place beside a record starts under the head of a narrow window, and «Закрыть» closes it", async ({
+test("the panel of a record starts under the head of a narrow window, and its button folds it", async ({
   page,
   isMobile,
 }) => {
-  // on a computer the narrow window in which the place stands over the page too
+  // on a phone the panel is a page of its own, with ‹ in place of that button
   if (!isMobile) await page.setViewportSize({ width: 800, height: 740 });
   await page.goto(`./atom/${N1}`);
   const details = await openDetails(page);
-  const close = details.getByRole("button", { name: "Закрыть", exact: true });
+  const name = isMobile ? "Назад" : "Свернуть панель: Сведения";
+  const close = details.getByRole("button", { name, exact: true });
   await expect.poll(() => uncovered(close)).toBe(true);
   await close.click();
   await expect(details).toHaveCount(0);
+});
+
+test("the panel of a record and that of Catalyst have one place and one button", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "on a phone a panel is a page");
+  await page.goto(`./atom/${A3}`);
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const where = async (name: string) => {
+    const box = await button(name).boundingBox();
+    return box && [box.x, box.y, box.width].map(Math.round);
+  };
+  await page.getByRole("button", { name: /^5 версий/ }).click();
+  await expect(page.getByRole("tab", { name: "История" })).toHaveAttribute("aria-selected", "true");
+  await button("Свернуть панель: История").click();
+  await expect(button("Развернуть панель: История")).toBeFocused();
+  const corner = await where("Развернуть панель: История");
+  await button("Развернуть панель: История").click();
+  await expect.poll(() => where("Свернуть панель: История")).toEqual(corner);
+  // Catalyst comes in the same place, and the panel of the record folds for him
+  await column(page).getByRole("button", { name: "Каталист", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Каталист", exact: true })).toBeVisible();
+  await expect(page.locator(".beside")).toHaveCount(0);
+  await expect.poll(() => where("Свернуть панель: Каталист")).toEqual(corner);
+  await button("Свернуть панель: Каталист").click();
+  await expect(button("Развернуть панель: Каталист")).toBeFocused();
+  expect(await where("Развернуть панель: Каталист")).toEqual(corner);
 });
 
 test("живой предпросмотр: разметка скрыта вне строки с курсором", async ({ page }) => {
@@ -183,12 +213,12 @@ test("«5 версий»: the column is the chosen version with its changes mark
 }) => {
   await page.goto(`./atom/${A3}`);
   await page.getByRole("button", { name: /^5 версий/ }).click();
-  await expect(page).toHaveURL(/view=versions/);
   // on a phone the rows stand in a closed card over the title, and a choice closes it
-  if (isMobile) await page.getByRole("button", { name: /^Версии\s*5/ }).click();
+  if (isMobile) await page.getByRole("button", { name: /^История/ }).click();
   const rows = page.getByRole("list", { name: "Версии, новые сверху" });
   await expect(rows.locator('[aria-current="true"]')).toContainText("Нынешняя");
   await rows.getByRole("button", { name: /^Анна/ }).click();
+  await expect(page).toHaveURL(/view=versions/);
   const text = page.locator(".rec__text");
   await expect(text.locator("del")).toHaveText("часто");
   await expect(text.locator("ins")).toHaveText("почти всегда");
