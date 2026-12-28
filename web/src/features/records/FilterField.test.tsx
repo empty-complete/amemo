@@ -95,6 +95,30 @@ test("project names and numbers come together when the picker opens", async () =
   expect(chips()).toEqual(["Проект: Старая станция"]);
 });
 
+test("typing in the shared picker searches only groups with more values", async () => {
+  const user = userEvent.setup();
+  const calls: string[] = [];
+  server.use(
+    http.get("*/api/v1/records/counts", ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      calls.push(`${params.get("by")} ${params.get("q")}`);
+      const tag = { items: [{ id: "зима", n: 3 }], more: false };
+      if (params.has("q")) {
+        const items = [{ id: "atm:north", name: "Исток", n: 1 }];
+        return HttpResponse.json({ project: { items, more: false } });
+      }
+      const items = [{ id: "atm:south", name: "Юг", n: 1 }];
+      return HttpResponse.json({ tag, project: { items, more: true } });
+    }),
+  );
+  await serve({ fields: ["project", "tag"] }).shown;
+  await user.click(field());
+  await screen.findByRole("option", { name: /Юг/ });
+  await user.paste("исток");
+  expect(await screen.findByRole("option", { name: /Исток/ })).toBeVisible();
+  expect(calls).toEqual(["tag,project null", "project исток"]);
+});
+
 test("the authors are «Я», «Агенты», «Каталист», «Другие»; one period or a day of one's own", async () => {
   const user = userEvent.setup();
   const { seen, shown } = serve({ fields: ["author", "period"], authors: { others: 0 } });

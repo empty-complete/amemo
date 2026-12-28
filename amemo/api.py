@@ -643,18 +643,18 @@ def folder_tree(conn: psycopg.Connection, *, crystal=None, author=None, owner: s
     return folders.tree(conn, crystal=_crystal(conn, crystal), author=_author(author), owner=owner)
 
 
-def record_counts(conn: psycopg.Connection, *, by=None, **filters) -> dict:
+def record_counts(conn: psycopg.Connection, *, by=None, q=None, **filters) -> dict:
     """Числа у значений фильтров. Параметры страницы принимаются, но числа относятся ко всему списку."""
     fields = list(dict.fromkeys(part.strip() for value in _codes(by, "by") or () for part in value.split(",")))
     if not fields or set(fields) - lookup.COUNT_FIELDS.keys():
         raise BadRequest(f"by: one or more of {', '.join(lookup.COUNT_FIELDS)}")
-    return record_list(conn, **filters, count_by=fields)
+    return record_list(conn, **filters, count_by=fields, count_query=(_str(q, "q") or "").strip() or None)
 
 
 def record_list(conn: psycopg.Connection, *, folder=None, kind=None, status=None, tag=None, about=None, limit=None,
                 cursor=None, nested=None, target=None, author=None, owner: str | None = None, crystal=None,
                 versions=None, project=None, subject=None, writer=None, since=None, until=None, words=None,
-                count_by: list[str] | None = None) -> dict:
+                count_by: list[str] | None = None, count_query: str | None = None) -> dict:
     """RecordList: сводки под фильтром. subject — прямое упоминание, project — всё дерево проекта.
     writer — один или несколько авторов внутри области author, unknown — автор неизвестен."""
     for name, value in (("folder", folder), ("about", about), ("cursor", cursor), ("words", words)):
@@ -672,6 +672,7 @@ def record_list(conn: psycopg.Connection, *, folder=None, kind=None, status=None
     places = _crystals(conn, crystal)
     if count_by:
         filters["count_by"] = count_by
+        filters["count_query"] = count_query
         if target == "entity" and "kind" in count_by:
             filters["count_kinds"] = _record_kinds(conn, target)
     if versions is not None:

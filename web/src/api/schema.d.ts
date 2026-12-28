@@ -20377,6 +20377,8 @@ export interface operations {
             query: {
                 /** @description Comma-separated fields (author, tag, project, subject, kind, status, crystal). Each omits its own selection (author omits writer within the author scope). Whole list regardless of cursor and limit. Put-away records require explicit statuses. Up to 200 values per field by decreasing count, more if truncated */
                 by: string;
+                /** @description Part of the value name (or id if unnamed), ignoring case, before the 200-value limit */
+                q?: string;
                 /**
                  * @deprecated
                  * @description Устарело (до 0.3.0): ответ с заголовками Deprecation и Sunset. entity — только атомы видов семьи object

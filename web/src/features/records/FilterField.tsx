@@ -73,6 +73,7 @@ export function FilterField({
 }) {
   const { t, i18n } = useTranslation();
   const [opened, setOpened] = useState(false);
+  const [text, setText] = useState("");
   const [day, setDay] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const dropped = useRef(false);
@@ -89,6 +90,7 @@ export function FilterField({
     fields,
     value,
     opened,
+    text,
     onDay: () => setDay(""),
     crystal,
     authors,
@@ -112,6 +114,7 @@ export function FilterField({
         value={ids}
         onChange={(next) => onChange(changed(value, ids, next, kinds))}
         onOpenChange={setOpened}
+        onSearch={setText}
         loading={loading}
         error={error}
         onRetry={retry}
@@ -142,15 +145,18 @@ export function FilterValues({
   label,
   options,
   loading,
+  query,
+  setQuery,
   onPick,
 }: {
   label: string;
   options: { id: string; text: string; count?: number; selected: boolean }[];
   loading: boolean;
+  query: string;
+  setQuery: (text: string) => void;
   onPick: (id: string) => void;
 }) {
   const { t } = useTranslation();
-  const [query, setQuery] = useState("");
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
     list.current?.focus();

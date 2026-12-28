@@ -429,12 +429,19 @@ def test_filter_counts_equal_the_lists_for_every_field_and_pair(serve, wind):
         problem(client.get(f"{V1}/records/counts", params={"by": by}), 400, "bad_request", "/records/counts")
 
 
-def test_counts_limit_values_and_only_include_requested_put_away_statuses(wind):
+def test_counts_limit_values_and_only_include_requested_put_away_statuses(serve, wind):
     conn = wind.conn
     rows = [Item("atom", {"kind": "note", "label": {"ru": f"Пример {i}"}, "tags": [f"t{i}"]}) for i in range(200)]
     records.commit(conn, rows, agent=PERSON)
     page = api.record_counts(conn, by="tag")["tag"]
     assert page["more"] and len(page["items"]) == 200
+    tags = {f"t{i}" for i in range(200)} | {"ветер"}
+    missing, = tags - {r["id"] for r in page["items"]}
+    assert {"id": missing, "n": 1} in api.record_counts(conn, by="tag", q=missing.upper())["tag"]["items"]
+    query = {"by": "tag,subject", "q": "ЕТ", "words": "давление"}
+    found = contract.check(serve().get(f"{V1}/records/counts", params=query), "/records/counts")
+    assert found["tag"] == {"items": [{"id": "ветер", "n": 1}], "more": False}
+    assert found["subject"] == {"items": [{"id": wind.sensor, "name": "Датчик ветра", "n": 1}], "more": False}
     records.set_status(conn, "atom", records.resolve(conn, wind.w0)[1], "deprecated", agent=PERSON)
     page = api.record_counts(conn, by="tag")["tag"]
     assert not page["more"] and len(page["items"]) == 200

@@ -334,7 +334,7 @@ def _list_filters(request: Request) -> dict:
 
 def record_counts(request: Request) -> JSONResponse:
     with connection(request) as conn:
-        result = api.record_counts(conn, by=_many(request, "by"), **_list_filters(request))
+        result = api.record_counts(conn, by=_many(request, "by"), q=_q(request, "q"), **_list_filters(request))
         return JSONResponse(result, headers=_deprecated(request))
 
 

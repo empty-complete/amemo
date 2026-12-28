@@ -2,6 +2,7 @@
 // statuses and the period, with the numbers of records where the service counts them. They load when the list
 // opens, or for a chosen chip that needs its name.
 import { keepPreviousData, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { LIVE, q } from "../../api/queries";
 import type { components } from "../../api/schema";
@@ -9,6 +10,7 @@ import type { ChipGroup, ChipOption } from "../../ui/ChipField";
 import { langOf, pickText } from "../../ui/lang";
 import { sortCrystals } from "../crystals/choice";
 import { useKindVocab } from "../crystals/kindVocab";
+import { useDebounced } from "../write/Suggest";
 import { type KindGroup, kindGroupOf, kindGroups, packName } from "./kindGroups";
 import { periodStart } from "./period";
 import "./i18n/load";
@@ -51,10 +53,53 @@ export { listStart, periodStart } from "./period";
 
 const SOURCES = new Set(["vocab", "record", "records", "crystals"]);
 
+/** Keep the initial choices for instant local filtering. Ask only the groups the service cut short. */
+export function useRecordCounts(query: Parameters<typeof q.recordCounts>[0], text: string) {
+  const counts = useQuery({
+    ...q.recordCounts(query),
+    enabled: !!query.by,
+    placeholderData: keepPreviousData,
+  });
+  const cut = Object.entries(counts.data ?? {})
+    .filter(([, page]) => page.more)
+    .map(([name]) => name)
+    .join(",");
+  const typed = text.trim();
+  const debounced = useDebounced(typed);
+  const [asked, ask] = useState("");
+  const search = !!(query.by && cut && typed && !counts.isPlaceholderData);
+  const active = search && !!asked;
+  const matches = useQuery({
+    ...q.recordCounts({ ...query, by: active ? cut : "", q: active ? asked : undefined }),
+    enabled: active,
+    placeholderData: keepPreviousData,
+  });
+  // A complete answer also covers any longer spelling that contains the same letters.
+  const covered =
+    active &&
+    typed.includes(asked) &&
+    !!matches.data &&
+    !matches.isPlaceholderData &&
+    Object.values(matches.data).every((page) => !page.more);
+  useEffect(() => {
+    if (!search) ask("");
+    else if (!covered && typed === debounced) ask(typed);
+  }, [search, typed, debounced, covered]);
+  const items = (field: keyof components["schemas"]["RecordCounts"]) => {
+    const base = counts.data?.[field]?.items ?? [];
+    const found = active && matches.data?.[field];
+    if (!found) return base;
+    return [...new Map([...base, ...found.items].map((r) => [r.id, r] as const)).values()];
+  };
+  const requests = active ? [counts, matches] : [counts];
+  return { counts, items, requests, waiting: search && !covered && typed !== asked };
+}
+
 export function useFilterOptions({
   fields,
   value,
   opened,
+  text,
   onDay,
   crystal,
   authors,
@@ -63,6 +108,7 @@ export function useFilterOptions({
   value: FilterValue;
   /** The list is open: everything it offers is needed. */
   opened: boolean;
+  text: string;
   /** «С даты…» was picked: ask for the day. */
   onDay: () => void;
   /** The crystal of the screen: its kinds, tags and projects; none — of all crystals. */
@@ -87,9 +133,9 @@ export function useFilterOptions({
   const vocab = useKindVocab(one ?? null, needs("kind"));
   const by = (["kind", "tag", "project"] as const).filter(has).join(",");
   const period = value.period?.[0];
-  const counts = useQuery({
-    ...q.recordCounts({
-      by: opened ? by : "",
+  const { counts, items, requests, waiting } = useRecordCounts(
+    {
+      by: opened && (!mine || inside?.length) ? by : "",
       crystal: crystal ?? inside,
       kind: value.kind,
       tag: value.tag,
@@ -97,16 +143,15 @@ export function useFilterOptions({
       status: value.status?.length ? value.status : LIVE,
       project: value.project,
       since: period ? periodStart(period)?.toISOString() : undefined,
-    }),
-    enabled: opened && !!by && (!mine || !!inside?.length),
-    placeholderData: keepPreviousData,
-  });
-  const projects = counts.data?.project?.items ?? [];
+    },
+    text,
+  );
+  const projects = items("project");
   const missing = (value.project ?? []).filter((id) => !projects.some((p) => p.id === id));
   const names = useQueries({ queries: missing.map((id) => ({ ...q.record(id), enabled: has("project") })) });
   const kinds = kindGroups(vocab.data, lang);
   const counted = !!counts.data?.kind;
-  const records = new Map((counts.data?.kind?.items ?? []).map((r) => [r.id, r.n]));
+  const records = new Map(items("kind").map((r) => [r.id, r.n]));
 
   // a chosen value without an option (yet) keeps its chip: «…» while the answer is on its way, then the value
   const named = (name: FilterName, options: ChipOption[], waits: boolean, chip: (text: string) => string) => {
@@ -156,7 +201,7 @@ export function useFilterOptions({
     tag: () =>
       named(
         "tag",
-        (counts.data?.tag?.items ?? []).map((x) => ({ id: `tag:${x.id}`, text: `#${x.id}`, count: x.n })),
+        items("tag").map((x) => ({ id: `tag:${x.id}`, text: `#${x.id}`, count: x.n })),
         false,
         (tag) => `#${tag}`,
       ),
@@ -189,7 +234,7 @@ export function useFilterOptions({
       return named("period", [...words, pick, ...since], false, (text) => text);
     },
   };
-  const waits = [list, counts, ...names].some((x) => x.isLoading);
+  const waits = waiting || [list, ...requests, ...names].some((x) => x.isFetching);
   return {
     groups: FILTERS.filter(has).map((name) => ({
       id: name,
@@ -198,7 +243,7 @@ export function useFilterOptions({
     })),
     kinds,
     loading: waits || (needs("kind") && !vocab.data && !vocab.isError),
-    error: [list, counts, vocab, ...names].some((x) => x.isError),
+    error: [list, ...requests, vocab, ...names].some((x) => x.isError),
     retry: () =>
       void qc.refetchQueries({
         type: "active",

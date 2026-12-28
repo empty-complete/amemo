@@ -63,6 +63,45 @@ test("only an open menu asks for counts, and Retry needs no record pages", async
   expect(calls).toEqual(["tag", "tag"]);
 });
 
+test("Find searches a cut menu, keeps local matches and restores a choice outside the cut", async () => {
+  const user = userEvent.setup();
+  const change = vi.fn();
+  const calls: (string | null)[] = [];
+  const items = Array.from({ length: 21 }, (_, i) => ({ id: `поле-${i}`, n: 2 }));
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  server.use(
+    http.get("/api/v1/records/counts", async ({ request }) => {
+      const q = new URL(request.url).searchParams.get("q");
+      calls.push(q);
+      if (!q) return HttpResponse.json({ tag: { items, more: true } });
+      await gate;
+      return HttpResponse.json({ tag: { items: [{ id: "север", n: 1 }], more: false } });
+    }),
+  );
+  await renderWithApp(<RecordFilters value={{ tag: ["юг"] }} onChange={change} />);
+  await user.click(screen.getByRole("button", { name: "#юг" }));
+  const find = await screen.findByRole("textbox", { name: "Найти" });
+  expect(screen.getByRole("option", { name: "юг ✓" })).toBeVisible();
+  try {
+    await user.type(find, "поле-20");
+    expect(screen.getAllByRole("option")).toHaveLength(1);
+    await user.clear(find);
+    await user.type(find, "СЕВ");
+    expect(screen.queryByText("Не нашлось")).toBeNull();
+    await waitFor(() => expect(calls).toContain("СЕВ"));
+    expect(screen.queryByText("Не нашлось")).toBeNull();
+  } finally {
+    release();
+  }
+  await user.click(await screen.findByRole("option", { name: "север" }));
+  expect(change).toHaveBeenCalledWith({ tag: ["юг", "север"] });
+  await user.clear(find);
+  expect(screen.getByRole("option", { name: "юг ✓" })).toBeVisible();
+});
+
 test("writer names use the visible row or one lookup, and closing cancels the count", async () => {
   const user = userEvent.setup();
   const calls: string[] = [];

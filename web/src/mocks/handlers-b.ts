@@ -177,7 +177,10 @@ function valuesOf(url: URL, field: keyof Counts) {
     }
     for (const p of projects) if (p.holds(r)) add(p.ref, p.label);
   }
-  const items = [...counts.values()].sort((a, b) => b.n - a.n || a.id.localeCompare(b.id));
+  const text = q.get("q")?.trim().toLocaleLowerCase();
+  const items = [...counts.values()]
+    .filter((r) => !text || (r.name || r.id).toLocaleLowerCase().includes(text))
+    .sort((a, b) => b.n - a.n || a.id.localeCompare(b.id));
   return { items: items.slice(0, 200), more: items.length > 200 };
 }
 

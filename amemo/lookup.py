@@ -438,8 +438,12 @@ def _count_field(conn, field: str, params: dict, scope: dict) -> dict:
                   "JOIN crystal c ON c.id = f.crystal")
     else:
         values = f"SELECT {record} AS record, rec.{field} AS id, NULL::text AS name {source}"
+    having = ""
+    if params["count_query"]:
+        name = lang_.unicode_lower("coalesce(nullif(max(name), ''), id)")
+        having = f"HAVING strpos({name}, {lang_.unicode_lower('%(count_query)s')}) > 0"
     rows = conn.execute(f"SELECT id, max(name), count(DISTINCT record) AS n FROM ({values}) grouped "
-                        "WHERE id IS NOT NULL AND id <> '' GROUP BY id ORDER BY n DESC, id LIMIT %(top)s",
+                        f"WHERE id IS NOT NULL AND id <> '' GROUP BY id {having} ORDER BY n DESC, id LIMIT %(top)s",
                         {**params, "top": LIST_LIMIT + 1}, prepare=False).fetchall()
     return {"items": [{"id": key, **({"name": name} if name else {}), "n": n}
                       for key, name, n in rows[:LIST_LIMIT]], "more": len(rows) > LIST_LIMIT}
@@ -494,7 +498,7 @@ def list_records(conn: psycopg.Connection, *, folder: str | None = None, kinds: 
                  owner: str | None = None, crystal: uuid.UUID | list[uuid.UUID] | None = None,
                  with_credit: bool = False, ids: Iterable[uuid.UUID] | None = None,
                  projects: Iterable[str] | None = None, count_by: list[str] | None = None,
-                 count_kinds: list[str] | None = None,
+                 count_kinds: list[str] | None = None, count_query: str | None = None,
                  with_kinds: bool = False, subjects: Iterable[str] | None = None, writers: Iterable[str] | None = None,
                  since: datetime | None = None, until: datetime | None = None, words: str | None = None) -> dict:
     """ids — only these records (the rows of a summary of versions, api._version_list); the other filters add up.
@@ -557,7 +561,7 @@ def list_records(conn: psycopg.Connection, *, folder: str | None = None, kinds: 
     params = {"folder": path, "kinds": kinds, "statuses": statuses, "tag": Jsonb(tags) if tags else None,
               "take": limit + 1, "after_at": after[0] if after else None, "after_id": after[1] if after else None,
               "crystal": list(dict.fromkeys(crystal)) if isinstance(crystal, list) else [crystal] if crystal else None,
-              "count_kinds": count_kinds,
+              "count_kinds": count_kinds, "count_query": count_query,
               "writers": writers, "since": _moment(since), "until": _moment(until), "words": words,
               "ids": [str(i) for i in ids] if ids is not None else None}
 

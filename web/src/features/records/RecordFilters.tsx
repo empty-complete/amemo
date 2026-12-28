@@ -1,4 +1,4 @@
-import { keepPreviousData, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { Button, Dialog, DialogTrigger, ListBox, ListBoxItem, Popover } from "react-aria-components";
 import { useTranslation } from "react-i18next";
@@ -15,7 +15,7 @@ import { knownSpelling, knownTag, useTagPool } from "../write/tagPool";
 import { FilterValues } from "./FilterField";
 import { kindGroupOf, kindGroups } from "./kindGroups";
 import { places, type Summary, subjects, writer, writerId } from "./listRows";
-import { PERIODS } from "./useFilterOptions";
+import { PERIODS, useRecordCounts } from "./useFilterOptions";
 import "../palette/palette.css";
 
 /** Whose records, when only some authors are listed («Все» of the library and Catalyst's node are no filter). */
@@ -168,7 +168,12 @@ export function RecordFilters({
 }) {
   const { t, i18n } = useTranslation();
   const [open, show] = useState(false);
-  const [field, enter] = useState<Field | null>(null);
+  const [field, setField] = useState<Field | null>(null);
+  const [text, setText] = useState("");
+  const enter = (next: Field | null) => {
+    setText("");
+    setField(next);
+  };
   const menu = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (open && !field) menu.current?.focus();
@@ -194,11 +199,8 @@ export function RecordFilters({
   };
   const by = !field ? (versions ? null : "status") : countField[field];
   const query = recordQuery(folder, by === "status" ? { ...value, away: true, status: undefined } : value);
-  const counts = useQuery({
-    ...q.recordCounts({ ...query, by: open && by ? by : "" }),
-    enabled: open && !!by,
-    placeholderData: keepPreviousData,
-  });
+  const menuCounts = useRecordCounts({ ...query, by: open && by ? by : "" }, text);
+  const { counts } = menuCounts;
   const gone = counts.data?.status?.items.reduce((n, r) => n + (AWAY.some((s) => s === r.id) ? r.n : 0), 0);
   const dates = useQueries({
     queries:
@@ -232,7 +234,7 @@ export function RecordFilters({
       });
     }
     const options = new Map<string, Option>();
-    for (const r of counts.data?.[countField[name]]?.items ?? []) {
+    for (const r of menuCounts.items(countField[name])) {
       let id = r.id;
       let text = r.name ?? id;
       if (name === "kind") {
@@ -246,9 +248,16 @@ export function RecordFilters({
       const count = (options.get(id)?.count ?? 0) + r.n;
       options.set(id, { id, text, count, selected: picked[name].includes(id) });
     }
+    if (counts.data?.[countField[name]]) {
+      picked[name].forEach((id, i) => {
+        if (options.has(id)) return;
+        const text = name === "tag" ? id : label(name, id, i);
+        options.set(id, { id, text, selected: true });
+      });
+    }
     return [...options.values()].sort((a, b) => (b.count ?? 0) - (a.count ?? 0));
   };
-  const requests = field === "period" ? dates : by ? [counts] : [];
+  const requests = field === "period" ? dates : by ? menuCounts.requests : [];
   const retry = () => {
     for (const r of requests) if (r.isError) void r.refetch();
   };
@@ -336,7 +345,9 @@ export function RecordFilters({
                   key={field}
                   label={title(field)}
                   options={valuesFor(field)}
-                  loading={requests.some((r) => r.isFetching)}
+                  query={text}
+                  setQuery={setText}
+                  loading={menuCounts.waiting || requests.some((r) => r.isFetching)}
                   onPick={(key) => {
                     const list = picked[field];
                     update(field, list.includes(key) ? list.filter((k) => k !== key) : [...list, key]);
