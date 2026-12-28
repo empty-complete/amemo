@@ -16,7 +16,7 @@ import { Keyboard, Menu, MenuItem, Popover, Separator, SubmenuTrigger } from "re
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
-import { type Lang, pickText } from "../../ui/lang";
+import { type Lang, type LangString, pickText } from "../../ui/lang";
 import { useHeld } from "../../ui/motion/useHeld";
 import { MOD } from "../../ui/platform";
 import { RegionState } from "../../ui/RegionState";
@@ -388,7 +388,7 @@ export function RecordEditor(p: RecordEditorProps) {
   const formOf = (kind: string) => templates.data?.find((x) => x.code === kind);
   const tpl = formOf(d.kind);
   // A missing field can also mean the editor is still loading. Only this form knows the difference.
-  const joined = ownDescription(p.base) && !ownDescription(d);
+  const joined = !!d.joined || (ownDescription(p.base) && !ownDescription(d));
   const noBody = tpl?.body === "none" && !joined;
   const onEditor = p.voice?.onEditor;
   useEffect(() => {
@@ -683,7 +683,7 @@ export function RecordEditor(p: RecordEditorProps) {
       return latest.current;
     }
     try {
-      const next = withSource(d, text);
+      const next = withSource(d, text, p.base);
       inSource.current = { text, made: text };
       change(next);
       setSource(false);
@@ -966,7 +966,7 @@ export function RecordEditor(p: RecordEditorProps) {
     const { text: typedSource, made } = inSource.current;
     if (source && typedSource !== made) {
       try {
-        text = withSource(text, typedSource);
+        text = withSource(text, typedSource, p.base);
       } catch {
         keep(text, { state: "refused", why: t("session.why.unread"), source: typedSource });
         return close(!fresh);
@@ -1120,12 +1120,18 @@ export function RecordEditor(p: RecordEditorProps) {
         const has = (at: string) =>
           at.startsWith("links.") || fieldsOf(nt).some((f) => at === `values.${f.key}`);
         const asked = (d.asked ?? []).filter((a) => has(a.at));
-        const next = withAsked({ ...withKind(d, nt.code), values: keep }, asked);
+        // what was typed in the other language before the shared text opened takes its part of «Решили» too
+        const beside = sharedText?.beside;
+        const texts = beside && { ...(held.body as LangString | undefined), [beside.slot]: beside.text };
+        const over = texts ? { ...held, body: texts } : held;
+        const kind = withKind(d, nt.code, over, sharedText?.slot as Lang | undefined);
+        const next = withAsked({ ...kind, values: keep }, asked);
         // A shared editor follows the room, never the value prop.
         if (sharedText && next.body !== d.body) {
           const why = sharedText.carry(d.body, next.body);
           if (why) return remark(t(`live.why.${why}`));
         }
+        if (beside) beside.text = next.joined?.[beside.slot as Lang] ?? beside.text;
         if (p.recordId) return change(next);
         change(started(next, nt));
         if (source && !inSourceTyped()) makeSource();

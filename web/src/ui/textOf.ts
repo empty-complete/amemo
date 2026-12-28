@@ -148,3 +148,19 @@ export function oneText<T>(payload: T): T {
   const out: unknown = { ...rest, body };
   return out as T;
 }
+
+/**
+ * «Решили» уходит в текст, когда у нового вида его нет. said — его слова по языкам, пусто — стёрты. Каждый язык идёт к
+ * тексту на нём, а без такого текста — к показанному (shown), где его видно сразу. Что там уже стоит, не повторяется.
+ */
+export function withDecision(body: LangString, said: LangString, shown: Lang): LangString {
+  const out: LangString = {};
+  const own = (x: Lang) => x === shown || !!body[x]?.trim();
+  const add = (x: Lang, description: string | undefined) => {
+    const text = wholeText({ body: out[x] ?? body[x], description });
+    if (text) out[x] = text;
+  };
+  for (const x of LANGS) if (own(x)) add(x, said[x] ?? pickText(said, x));
+  for (const x of LANGS) if (!own(x)) add(shown, said[x]);
+  return out;
+}

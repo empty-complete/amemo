@@ -1,5 +1,6 @@
 import { firstLine } from "./FirstLine";
-import { oneText, placeOf, sameText, summaryOf, textOf, textPieces, wholeText } from "./textOf";
+import type { Lang, LangString } from "./lang";
+import { oneText, placeOf, sameText, summaryOf, textOf, textPieces, wholeText, withDecision } from "./textOf";
 
 const ru = (text: string) => ({ ru: text });
 const record = (fields: object) => ({ kind: "note", label: ru("Прогиб ригеля"), ...fields });
@@ -100,4 +101,39 @@ test("the description moves into the body as it was read in each language, lette
     record({ kind: "deviation", body: ru("Не прошёл."), description: ru("Ставим М16.") }),
   ])
     expect(oneText(p)).toBe(p);
+});
+
+test.each<[string, LangString, LangString, Lang, LangString]>([
+  [
+    "each to the text of its language",
+    { ru: "Течь", en: "Leak" },
+    { ru: "Заменили", en: "Closed" },
+    "ru",
+    { ru: "Течь\n\nЗаменили", en: "Leak\n\nClosed" },
+  ],
+  [
+    "one language for two texts",
+    { ru: "Течь", en: "Leak" },
+    { ru: "Заменили" },
+    "en",
+    { ru: "Течь\n\nЗаменили", en: "Leak\n\nЗаменили" },
+  ],
+  [
+    "a language without a text",
+    { ru: "Течь" },
+    { ru: "Закрыли", en: "Replaced" },
+    "ru",
+    { ru: "Течь\n\nЗакрыли\n\nReplaced" },
+  ],
+  [
+    "erased words",
+    { ru: "Течь", en: "Leak" },
+    { ru: "", en: "Closed" },
+    "ru",
+    { ru: "Течь", en: "Leak\n\nClosed" },
+  ],
+  ["no text at all", {}, { ru: "Закрыли", en: "Closed" }, "en", { en: "Closed\n\nЗакрыли" }],
+  ["words it has", { ru: "Течь\n\nЗакрыли." }, { ru: "Закрыли" }, "ru", { ru: "Течь\n\nЗакрыли." }],
+])("«Решили» goes into the text: %s", (_, body, said, shown, out) => {
+  expect(withDecision(body, said, shown)).toEqual(out);
 });

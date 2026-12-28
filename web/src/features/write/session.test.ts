@@ -146,7 +146,7 @@ test("a property typed in «Исходник» gets a code the service takes; on
 test("changing a deviation's kind in the source keeps the decision after the edited text", () => {
   const d = { ...opened(), kind: "deviation", body: "Течь", decided: "Заменили" };
   const source = sourceOf(d, "ru").replace("kind: deviation", "kind: note").replace("Течь", "Течь в трубе");
-  const note = withSource(d, source);
+  const note = withSource(d, source, { kind: "deviation", description: { ru: "Закрыли" } });
   expect(note.body).toBe("Течь в трубе\n\nЗаменили");
   expect(note.decided).toBeUndefined();
 });

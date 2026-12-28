@@ -619,7 +619,7 @@ export function useTogether(i: TogetherInput): Together {
     // its language is the one it was opened in, whatever the screen speaks now
     const was = onScreen?.text === inst ? onScreen : null;
     const opened = was && slotText(oneText(stored), was.slot);
-    if (was && inst.slot !== was.slot && was.body !== opened) body[was.slot] = was.body;
+    if (was && inst.slot !== was.slot && was.body !== opened) body[was.slot] = inst.beside?.text ?? was.body;
     if (Object.keys(body).length) own.body = body;
     else delete own.body;
     return own;

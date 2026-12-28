@@ -5,7 +5,8 @@
 // вошло» (collab.ts).
 import { type RefObject, useCallback, useEffect, useRef } from "react";
 import { isDay } from "../../ui/day";
-import { oneText, ownDescription } from "../../ui/textOf";
+import type { LangString } from "../../ui/lang";
+import { ownDescription } from "../../ui/textOf";
 import type { RoomPerson, SharedText } from "../live/collab";
 import { fieldPlan, inRoom, same, withoutSlot } from "../live/fields";
 import {
@@ -32,16 +33,17 @@ export function storedKeys(f: FormField): string[] {
   return f.type === "period" ? ["valid_from", "valid_to"] : [f.path];
 }
 
-/** What this person changed in the form, over the fields it was filled from (start). A field the form only spells
- * another way is not a change. gone: emptied fields whose value start has no longer (toProposal). A typed bibliography
+/** What this person changed in the form, over the fields it was filled from (from). A field the form only spells
+ * another way is not a change. gone: emptied fields whose value from has no longer (toProposal). A typed bibliography
  * is none of them: it goes by itself after the text (afterShared.ts). */
 export function ownFields(
   d: Draft,
   t: Template | undefined,
-  start: Payload,
+  from: Payload,
   gone?: ReadonlySet<string>,
   slot?: string,
 ): Payload {
+  const start = d.joined && slot ? decisionMoved(from, d.joined, slot) : from;
   const made = (x: Draft) => toProposal(x, t, { recordId: "form", base: start, gone }).proposal.payload;
   const [typed, untouched] = [
     made({ ...d, card: undefined }),
@@ -53,10 +55,15 @@ export function ownFields(
     if (typed[key] === undefined) delete out[key];
     else out[key] = typed[key];
   }
-  // The live text took its decision already. Move the other language with the fields of the room.
-  if (slot && ownDescription(start) && !ownDescription(d))
-    return withoutSlot(oneText({ ...out, description: start.description }), slot);
   return out;
+}
+
+/** The fields without the words of «Решили» that a change of the kind moved into the texts (Draft.joined). The live
+ * text took its own already, the text in the other language goes with the fields. */
+function decisionMoved(from: Payload, texts: LangString, slot: string): Payload {
+  if (!ownDescription(from)) return from;
+  const { description: _moved, ...rest } = from;
+  return withoutSlot({ ...rest, body: { ...(rest.body as LangString | undefined), ...texts } }, slot);
 }
 
 /** What goes to the others by itself: all but a day typed halfway, or one there is not. The save of another would be

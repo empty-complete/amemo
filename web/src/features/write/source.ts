@@ -34,8 +34,8 @@ export function sourceOf(d: Draft, lang: string): string {
   );
 }
 
-/** The draft with what is written in its source; throws when the head cannot be read. */
-export function withSource(d: Draft, text: string): Draft {
+/** The draft with what is written in its source; throws when the head cannot be read. base: see withKind. */
+export function withSource(d: Draft, text: string, base?: Record<string, unknown>): Draft {
   const r = documentToRecord(text, !!d.summary.trim(), d.sources.length > 0);
   // a property the source does not show stays as it is: its absence there says nothing
   const shown = inSource(d.extra);
@@ -48,7 +48,7 @@ export function withSource(d: Draft, text: string): Draft {
     extra.push({ property: CODE.test(label) ? label : propertyCode(label, extra), label, value });
   }
   return {
-    ...withKind({ ...d, body: r.body }, r.kind),
+    ...withKind({ ...d, body: r.body }, r.kind, base),
     label: r.label,
     summary: r.summary_plain,
     extra,

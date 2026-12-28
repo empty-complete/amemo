@@ -38,10 +38,20 @@ describe("the form and the fields of the record", () => {
       body: { en: "Leak" },
       description: { ru: "Закрыли", en: "Closed" },
     };
-    const note = withKind({ ...draft(stored), body: "Течь", decided: "Заменили" }, "note");
+    const note = withKind({ ...draft(stored), body: "Течь", decided: "Заменили" }, "note", stored, "ru");
     const fields = ownFields(note, T("note"), stored, undefined, "ru");
     expect(fields.body).toEqual({ en: "Leak\n\nClosed" });
     expect(fields).not.toHaveProperty("description");
+  });
+
+  it("a decision in the language of the live text is not lost when the screen shows another one", () => {
+    // body.ru is the live text
+    const room = { ...NOTE, kind: "deviation", description: { ru: "Закрыли", en: "Closed" } };
+    const shown = fromPayload({ ...room, body: { ru: "Течь" } }, undefined, "atom", "en");
+    expect(shown).toMatchObject({ body: "Течь", decided: "Closed" });
+    const note = withKind({ ...shown, decided: "Replaced" }, "note", room, "ru");
+    expect(note.body).toBe("Течь\n\nЗакрыли\n\nReplaced");
+    expect(ownFields(note, T("note"), room, undefined, "ru")).toEqual(NOTE);
   });
 
   it("an untouched form changes nothing, whatever it spells another way", () => {

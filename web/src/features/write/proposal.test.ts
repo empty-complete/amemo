@@ -445,11 +445,11 @@ test("leaving a deviation joins the edited decision once and keeps the other lan
     description: { ru: "Закрыли", en: "Closed" },
   };
   const d = fromPayload(base, undefined, "atom", "ru");
-  const note = withKind({ ...d, decided: "Заменили" }, "note");
+  const note = withKind({ ...d, decided: "Заменили" }, "note", base);
   expect(note.body).toBe("Течь\n\nЗаменили");
   expect(note.decided).toBeUndefined();
   for (const kind of ["note", "sensor_reading"]) {
-    const out = saved(withKind(note, kind), base, kind);
+    const out = saved(withKind(note, kind, base), base, kind);
     expect(out.body).toEqual({ ru: note.body, en: "Leak\n\nClosed" });
     expect(out).not.toHaveProperty("description");
   }
@@ -458,8 +458,13 @@ test("leaving a deviation joins the edited decision once and keeps the other lan
   expect(upgraded(old, base).body).toBe("Течь\n\nЗакрыли");
   const mixed = { ...base, body: { ru: "Течь" } };
   const english = fromPayload(mixed, undefined, "atom", "en");
-  const changed = withKind({ ...english, decided: "Replaced" }, "note");
-  expect(saved(changed, mixed).body).toEqual({ ru: "Течь\n\nЗакрыли", en: "Течь\n\nReplaced" });
+  // the text has one language: the decision in both stands at its end, where it is seen before the save
+  const changed = withKind({ ...english, decided: "Replaced" }, "note", mixed);
+  expect(changed.body).toBe("Течь\n\nЗакрыли\n\nReplaced");
+  expect(saved(changed, mixed).body).toEqual({ ru: changed.body });
+  // without the record at hand («Исходник» read anew) the words wait for it
+  const waits = withKind({ ...english, decided: "Replaced" }, "note");
+  expect(saved(waits, mixed)).toEqual(saved(changed, mixed));
 });
 
 test("a draft of 0.1.0a19 keeps what was typed, gets the words of description and loses their copy", () => {
