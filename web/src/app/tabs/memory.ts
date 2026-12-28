@@ -44,9 +44,10 @@ export function usePageMemory<T>(name: string, first: T): [T, (next: T) => void]
 const WAIT_MS = 1000;
 const BY_HAND = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
 
-/** On a narrow screen the document body scrolls instead of the pane. */
+/** On a narrow screen the document body scrolls instead of the pane; on the page of a record its text does, for the
+ * place beside stands still. */
 function scroller(): HTMLElement {
-  const pane = document.getElementById("main");
+  const pane = document.querySelector<HTMLElement>("#main .rec__page") ?? document.getElementById("main");
   return pane && getComputedStyle(pane).overflowY !== "visible" ? pane : document.body;
 }
 
@@ -60,13 +61,19 @@ function keepScroll(key: string | undefined) {
 
 function putBack(key: string | undefined) {
   waiting?.();
-  const pane = scroller();
+  let pane = scroller();
   const top = tabs.entry(key)?.top ?? 0;
   pane.scrollTop = top;
   let last = pane.scrollTop;
   if (last >= top - 1) return;
   const until = performance.now() + WAIT_MS;
   const look = () => {
+    const now = scroller();
+    if (now !== pane) {
+      // the page came with a scroll of its own
+      pane = now;
+      last = pane.scrollTop;
+    }
     const at = pane.scrollTop;
     // the page placed itself (a row of the search), or somebody moved it: theirs is the last word
     const moved = Math.abs(at - last) > 1 && at < pane.scrollHeight - pane.clientHeight - 1;

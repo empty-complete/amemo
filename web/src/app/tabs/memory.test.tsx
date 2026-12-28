@@ -27,6 +27,15 @@ function Page() {
   );
 }
 
+/** A page whose text scrolls by itself, like that of a record. */
+function Long() {
+  return (
+    <div className="rec__page" style={{ overflowY: "auto" }}>
+      <h1>/long</h1>
+    </div>
+  );
+}
+
 function Shell() {
   return (
     <main id="main" style={{ overflowY: "auto" }}>
@@ -41,8 +50,9 @@ async function start() {
   const routes = ["/", "/news", "/drafts"].map((path) =>
     createRoute({ getParentRoute: () => root, path, component: Page }),
   );
+  const long = createRoute({ getParentRoute: () => root, path: "/long", component: Long });
   const router = createRouter({
-    routeTree: root.addChildren(routes),
+    routeTree: root.addChildren([...routes, long]),
     basepath: "/ui",
     history: openHistory(),
   });
@@ -177,4 +187,14 @@ test("Alt+← and the side buttons of the mouse walk the tab, not the window", a
   await screen.findByRole("heading", { name: "/" });
   expect(pageOf(tabs.front()).href).toBe("/ui/");
   stop?.();
+});
+
+test("a page whose text scrolls by itself gets its place back too", async () => {
+  const { go, back } = await start();
+  const text = () => document.querySelector(".rec__page") as HTMLElement;
+  await go("/ui/long");
+  text().scrollTop = 420;
+  await go("/ui/news");
+  await back("/long");
+  await waitFor(() => expect(text().scrollTop).toBe(420));
 });
