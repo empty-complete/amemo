@@ -64,6 +64,7 @@ import {
   asideOf,
   differs,
   type Lost,
+  lostWords,
   onlyPressed,
   type Session,
   type SessionOf,
@@ -867,7 +868,7 @@ export function RecordEditor(p: RecordEditorProps) {
     close();
     const known = { start, name, forms: templates.data, labels: { ...labels, ...p.labels } };
     if (!held) void landText(qc, key, { ...known, waitLabels: p.waitLabels });
-    else if (!onScreen.current) tellHeld(key);
+    else if (!onScreen.current) tellHeld(key, lost && lostWords(lost, name));
     return true;
   };
   const press = () => void end("press");

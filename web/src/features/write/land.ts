@@ -145,12 +145,13 @@ export const leadTo = (ref: string) => {
 };
 
 /** A text kept back by leaving for another page: the line of its own page is not seen there. One that goes on with
- * somebody in its room needs no word. */
-export function tellHeld(key: string) {
+ * somebody in its room needs no word. why: one may not write there any more. */
+export function tellHeld(key: string, why?: string | null) {
   const left = loadDraft(key);
   const ref = key.startsWith(NEW) ? key : refOf(key);
   const way = leadTo(ref);
   if (!way || left?.session?.state !== "held" || left.session.room?.others || pages.has(ref)) return;
+  if (why) return failed(notSaved(nameOf(left), why), way);
   say(ref, heldWords(nameOf(left)), way.word, way.press);
 }
 

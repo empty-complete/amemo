@@ -437,6 +437,22 @@ test("a text kept back by another page is named in a toast, which leads to it", 
   expect(loadDraft(KEY)).toMatchObject({ label: TYPED, session: { state: "held" } });
 });
 
+test("one leaves a text where one may write no more: the toast says why it is not recorded", async () => {
+  const seen = sharedNote();
+  const opened = vi.fn();
+  onTestFinished(openWith(opened));
+  const { user, away, again } = await typing();
+  connectTeam({ state: "revoked" });
+  await again();
+  await line("Здесь больше нельзя писать");
+  await away();
+  await screen.findByText(`Не записалось: «${TYPED}». Доступ к «${TEAM_NAME}» закрыт`);
+  await press(user, "Открыть");
+  expect(opened).toHaveBeenCalledWith(N1);
+  expect(seen.sent).toEqual([]);
+  expect(loadDraft(KEY)).toMatchObject({ label: TYPED, session: { state: "held" } });
+});
+
 test("nested callouts in a single block keep their separate folds in the editor", async () => {
   const text = "> [!note]+ Утро\n>\n> > [!tip]- Тропа\n> > К реке";
   typedService({}, [{ ...views[N1].payload, body: { ru: text } }]);
