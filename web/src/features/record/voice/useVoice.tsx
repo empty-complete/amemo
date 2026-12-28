@@ -45,7 +45,8 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const { view, page, editing, tpl } = writing;
-  const [field, setField] = useState<VoiceField | null>(null);
+  const [editor, setEditor] = useState<VoiceField | "none" | null>(null);
+  const field = editor === "none" ? null : editor;
   const [turn, setTurn] = useState<Turn | null>(null);
   const running = useRef<AbortController | null>(null);
   const saveAfterInsert = useRef(false);
@@ -53,7 +54,7 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
   const marked = useRef<Target | null | undefined>(undefined);
   const enabled = hasSpeech(rights.session);
   const writable = rights.writes && !out && !writing.joining;
-  const textless = tpl?.body === "none" && !field?.source;
+  const textless = writing.writing ? editor === "none" : !writing.waiting.draft && tpl?.body === "none";
   const { query } = useConnections();
   const access = useRights(CATALYST).query;
   const mode = access.data?.crystals.find((c) => c.id === view.crystal?.id)?.effective;
@@ -121,10 +122,10 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
     if (turn?.opening && writing.opening && !editing) writing.toggle();
     if (field) requestAnimationFrame(() => field.view.dom.isConnected && field.view.focus());
   };
-  const moved = () => {
+  const moved = (reason = "session.moved") => {
     if (turn?.mode === "insert") speech.keepSound();
     close();
-    failed(t("session.moved"));
+    failed(t(reason));
   };
   const readOnly = () => {
     if (turn?.mode === "insert") {
@@ -156,7 +157,7 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
   // The button and the editor shortcut both reach RecordEditor.end. End only after the field has
   // handed the new text to the draft, including the shared editor's own change handler.
   const wait = () => {
-    if (turn?.mode !== "insert") return false;
+    if (turn?.mode !== "insert" || textless) return false;
     if (speech.notice && !turn.words) {
       speech.keepSound();
       close();
@@ -179,6 +180,7 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
     const { source, draft, words, opening, busy, error, offer } = turn;
     if (!enabled) return close();
     if (!writable) return readOnly();
+    if (textless && writing.writing) return moved("edit.no_body");
     if (turn.done && speech.phase === "recording") return speech.stop(true);
     if (source.editor && !editing) return moved();
     // The shared editor takes the ordinary one's place. Its caret is already mapped into the room.
@@ -190,10 +192,6 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
         if (!opening && !editing && !writing.opening) {
           setTurn({ ...turn, opening: true });
           writing.openEditor();
-        }
-        if (textless && writing.writing) {
-          close();
-          failed(t("edit.no_body"));
         }
         return;
       }
@@ -318,7 +316,7 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
   );
   return {
     say: enabled && writable && !textless ? () => start(marked.current) : undefined,
-    editor: { onEditor: setField, preview, wait },
+    editor: { onEditor: setEditor, preview, wait },
     preview,
     strip,
   };

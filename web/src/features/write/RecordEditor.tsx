@@ -135,7 +135,7 @@ export interface RecordEditorProps {
   initial: Draft;
   session: EditorSession;
   onBodySelection?: (text: string, from: number, to: number, anew: boolean) => void;
-  voice?: { onEditor: (field: VoiceField | null) => void; preview: ReactNode; wait: () => boolean };
+  voice?: { onEditor: (field: VoiceField | "none" | null) => void; preview: ReactNode; wait: () => boolean };
   /** What keeps its place under the title: the grey line of the record. */
   under?: ReactNode;
   crystal?: string | null;
@@ -369,6 +369,14 @@ export function RecordEditor(p: RecordEditorProps) {
   const allowed = p.writeTo ? writeKinds : chosenKinds;
   const formOf = (kind: string) => templates.data?.find((x) => x.code === kind);
   const tpl = formOf(d.kind);
+  // A missing field can also mean the editor is still loading. Only this form knows the difference.
+  const noBody = !source && tpl?.body === "none";
+  const onEditor = p.voice?.onEditor;
+  useEffect(() => {
+    if (!noBody || !onEditor) return;
+    onEditor("none");
+    return () => onEditor(null);
+  }, [noBody, onEditor]);
 
   // the shared editor only once its room opened and holds what was typed here: until then the ordinary editor stays,
   // and nothing typed is lost to an empty shared text (read-11 live-documents-2)

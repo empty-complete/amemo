@@ -342,6 +342,30 @@ test.each(["tab", "pagehide"])("a dictation survives %s until the editor returns
   expect(asked).not.toHaveBeenCalled();
 });
 
+test("a kind without text keeps the sound, closes the strip and lets Done finish", async () => {
+  const user = userEvent.setup();
+  await open({ model: false });
+  say();
+  await editor();
+  await screen.findByText("Диктуйте");
+  const original = recorder;
+  await user.click(screen.getByRole("button", { name: "Все поля" }));
+  await user.click(await screen.findByRole("button", { name: "Вид: Заметка. Сменить" }));
+  await user.click(await screen.findByRole("button", { name: "Показание датчика" }));
+  await screen.findByText("Без текста: запись из одних свойств.", { selector: ".undo-failed span" });
+  expect(document.querySelector(".voice")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Готово" }));
+  await screen.findByText("Сохранено");
+  expect(document.querySelector(".editor")).toBeNull();
+  fireEvent.keyDown(window, { code: "KeyE", ctrlKey: true });
+  await user.click(await screen.findByRole("button", { name: "Все поля" }));
+  await user.click(await screen.findByRole("button", { name: "Исходник" }));
+  await editor("Исходник записи");
+  await screen.findByRole("button", { name: "Ещё раз" });
+  expect(recorder).toBe(original);
+  press("Escape");
+});
+
 test("from a form field the caret visibly moves to the end of the body before dictation", async () => {
   await open();
   fireEvent.keyDown(window, { code: "KeyE", ctrlKey: true });
