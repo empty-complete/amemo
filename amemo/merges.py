@@ -23,6 +23,7 @@
 запись — из A уходит только то, что добавило объединение и чего никто не менял (_taken_out); статус A тогда остаётся.
 Спрошенное с тех пор о тексте A спрашивается о том, что остаётся (carried.questions), а изменился ли файл — смотрится
 у обеих заново.
+Связь, которую держит и другое объединение с A, остаётся, пока стоит оно (_links_after).
 Невозможна, когда объединение отменено, A сама вошла в другую запись, у A есть ждущая ревизия новее, B уже не заменена
 этим объединением или правили карточку документа.
 
@@ -825,6 +826,43 @@ def _taken_out(joined: dict, now: dict, before: dict) -> dict:
     return out
 
 
+def _links_after(conn, a: uuid.UUID, leaving: uuid.UUID) -> tuple[list[uuid.UUID], list[uuid.UUID]]:
+    """Связи без объединения leaving с остающейся a: (какие у неё уходят, какие возвращаются обеим). Уходит та, что
+    есть у a только от объединений, когда ни одно из стоящих её не переносило и не схлопывало с ней свою; собственная
+    связь a не уходит никогда. Возвращаются исходные связи второй записи и машинная связь a, которой ушедшая пришла на
+    смену (replaced), — если и она не от отменённого объединения. Отмена создаёт связь заново, с другим id: такая копия
+    — та же самая связь."""
+    rows = conn.execute("SELECT id, survivor, undone_at IS NULL, undone_by, moved FROM record_merge "
+                        "WHERE %s IN (survivor, retired) ORDER BY created_at, id", (a,)).fetchall()
+    links = {str(link): (tuple(ends), changeset, retired_by) for link, *ends, changeset, retired_by in conn.execute(
+        "SELECT id, rel, src_atom, dst_atom, changeset_id, retired_by FROM link WHERE src_atom = %(a)s "
+        "OR dst_atom = %(a)s", {"a": a})}
+    into = [(merge, stands and merge != leaving, moved) for merge, survivor, stands, _, moved in rows if survivor == a]
+    # машинная связь → та, что пришла ей на смену: её строка в moved стоит следом
+    after = {x["from"]: y["to"] for _, _, moved in into for x, y in zip(moved, moved[1:]) if x["how"] == "replaced"}
+    undone = {by: [x["from"] for x in moved] for _, _, _, by, moved in rows if by is not None}
+    first = {}                                            # копия → связь, которую она повторяет
+    for link, (ends, changeset, _) in links.items():
+        if changeset in undone:
+            left = undone[changeset] + [x for x, y in after.items() if y in links and links[y][2] == changeset]
+            first |= {link: x for x in left if x != link and x in links and links[x][0] == ends}
+
+    def root(link: str) -> str:
+        while link in first:
+            link = first[link]
+        return link
+
+    made = {root(x["to"]) for _, _, moved in into for x in moved if x["how"] == "moved"}
+    nobodys = made - {root(x["to"]) for _, stands, moved in into if stands
+                      for x in moved if x["how"] in ("moved", "collapsed")}
+    gone = [link for link, (_, _, retired_by) in links.items() if retired_by is None and root(link) in nobodys]
+    ended = {root(link) for link in gone}
+    back = [x["from"] for merge, _, moved in into if merge == leaving
+            for x in moved if x["how"] in ("moved", "collapsed", "dropped")]
+    back += [x for x, y in after.items() if y in ended]
+    return [uuid.UUID(x) for x in gone], [uuid.UUID(x) for x in back if root(x) not in nobodys]
+
+
 def undo(conn: psycopg.Connection, merge_id, *, agent: str) -> dict:
     """Отменить объединение новым пакетом (решение 6). Ответ: changeset_id отмены, survivor, retired, links —
     сколько исходных связей создано заново."""
@@ -872,19 +910,14 @@ def undo(conn: psycopg.Connection, merge_id, *, agent: str) -> dict:
         # переадресация выводится этим же пакетом, до смены статуса (иначе её вывела бы смена статуса своим пакетом)
         redirect = [r[0] for r in conn.execute("SELECT id FROM link WHERE rel = %s AND src_atom = %s AND dst_atom = %s "
                                                "AND retired_at IS NULL", (REDIRECT, b, a))]
-        # связь, с которой схлопнулась такая же связь третьей записи, вошедшей в A позже, остаётся: она и её тоже
-        shared = {r[0] for r in conn.execute(
-            "SELECT x->>'to' FROM record_merge o, jsonb_array_elements(o.moved) x WHERE o.survivor = %s AND o.id <> %s "
-            "AND o.undone_at IS NULL AND x->>'how' = 'collapsed'", (a, m["id"]))}
-        made = [x["to"] for x in m["moved"] if x["how"] == "moved" and x["to"] not in shared]
-        _retire(conn, redirect + [uuid.UUID(x) for x in made], cs, at, "merge_undone")
+        gone, back = _links_after(conn, a, m["id"])
+        _retire(conn, redirect + gone, cs, at, "merge_undone")
         records.set_status_locked(conn, "atom", b, m["retired_status"], agent=agent, reason=reason, at=at)
         if stands and _status_after(conn, m) == conn.execute("SELECT status FROM atom WHERE id = %s",
                                                              (a,)).fetchone()[0]:
             records.set_status_locked(conn, "atom", a, m["survivor_status"], agent=agent, reason=reason, at=at)
         symmetric = _symmetric(conn)
         restored = 0
-        originals = [uuid.UUID(x["from"]) for x in m["moved"] if x.get("how") != "edition"]
         # the edition records of «Другая редакция» go with it: the files are the cards' own again
         for edition_id in _editions(m):
             if conn.execute("SELECT status FROM atom WHERE id = %s", (edition_id,)).fetchone()[0] in LIVE:
@@ -892,7 +925,7 @@ def undo(conn: psycopg.Connection, merge_id, *, agent: str) -> dict:
                 records._refresh(conn, "atom", edition_id)
                 search.refresh_record(conn, "atom", edition_id)
         rows = conn.execute("SELECT id, rel, src_atom, dst_atom, note, qualifiers, confidence, agent FROM link "
-                            "WHERE id = ANY(%s::uuid[]) ORDER BY id", ([str(x) for x in originals],)).fetchall()
+                            "WHERE id = ANY(%s::uuid[]) ORDER BY id", ([str(x) for x in back],)).fetchall()
         for _, rel, src, dst, note, qualifiers, confidence, link_agent in rows:
             ends = [(src, dst)] + ([(dst, src)] if rel in symmetric else [])
             if records._active_link(conn, rel, ends) is not None:

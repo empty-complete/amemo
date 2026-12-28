@@ -5,6 +5,7 @@ import pytest
 
 from amemo import db, lookup, merges, objects, records, review
 from amemo.catalyst import credits
+from amemo.link_review import PUBLISHER
 from merge_support import MODEL, OWNER, PERSON, active_links, edit, link, owner_pair, put, retired_at, status
 
 
@@ -67,6 +68,42 @@ def test_undo_after_a_third_record_came_in(kb):
     assert ("used_in", a, target) in active_links(kb, a)                  # эта связь — и третьей записи тоже
     merges.undo(kb, second["id"], agent=PERSON)
     assert _words(kb, a) == "Главный инженер проекта." and status(kb, d) == "draft"
+    assert active_links(kb, a) == []                                      # её сделали только объединения
+    assert active_links(kb, target) == sorted(("used_in", x, target) for x in (b, d))
+
+
+@pytest.mark.parametrize("order", [(0, 1), (1, 0)])
+def test_every_card_has_its_own_links_after_both_undos(kb, order):
+    """A machine link gives way to the same link of a person at a join. In any order of the two undos each card gets
+    its own back, and none stays that only a join made."""
+    cards = [put(kb, OWNER) for _ in range(3)]
+    bridge, tunnel, house = (put(kb, {"kind": "project", "label": {"ru": name}}) for name in ("Мост", "Тоннель", "Дом"))
+    given = {(0, bridge): PUBLISHER, (1, bridge): PERSON, (2, bridge): PERSON, (1, tunnel): PUBLISHER,
+             (2, tunnel): PERSON, (0, house): PERSON, (1, house): PERSON}
+    for (card, target), agent in given.items():
+        link(kb, "used_in", cards[card], target, agent=agent)
+
+    def found():
+        return {(cards.index(src), dst): agent for src, dst, agent in kb.execute(
+            "SELECT src_atom, dst_atom, agent FROM link WHERE rel = 'used_in' AND retired_at IS NULL")}
+
+    joins = [merges.merge(kb, cards[0], x, agent=PERSON)["id"] for x in cards[1:]]
+    merges.undo(kb, joins[order[0]], agent=PERSON)
+    assert {target: agent for (card, target), agent in found().items() if card == 0} == {
+        bridge: PERSON, house: PERSON, tunnel: PUBLISHER if order[0] else PERSON}
+    merges.undo(kb, joins[order[1]], agent=PERSON)
+    assert found() == given
+
+
+def test_a_link_carried_through_two_joins_goes_home(kb):
+    a, b = owner_pair(kb)
+    c, target = put(kb, OWNER), put(kb, {"kind": "project", "label": {"ru": "Мост"}})
+    link(kb, "used_in", c, target)
+    first, second = merges.merge(kb, b, c, agent=PERSON), merges.merge(kb, a, b, agent=PERSON)
+    merges.undo(kb, second["id"], agent=PERSON)
+    assert active_links(kb, target) == [("used_in", b, target)]
+    merges.undo(kb, first["id"], agent=PERSON)
+    assert active_links(kb, target) == [("used_in", c, target)]
 
 
 def test_undo_keeps_a_status_that_was_set_later(kb):
