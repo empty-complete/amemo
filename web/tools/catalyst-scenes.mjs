@@ -1,6 +1,6 @@
 // Scenes of tools/ui-review.mjs for «Каталист» in the settings (src/features/keeper) and for what he says in the panel
 // and over the status bar: every state a person can meet there, each picture under the name of its drawing. No program
-// is asked and the base stays as it is: `now` is what the service of a scene knows, and the scene changes it as it goes.
+// is asked and the base stays as it is: `now` is what the service of a scene knows, and a scene changes it as it goes.
 import synthetic from "../src/features/maintenance/synthetic.json" with { type: "json" };
 import { catalystNotices } from "../src/mocks/catalystNotices.ts";
 import { catalystUsage, emptyUsage } from "../src/mocks/catalystUsage.ts";
@@ -238,7 +238,9 @@ export default ({ base, t, open, openPlace, openMenu, shot, box, json, fakeRight
       usage: spent(LIMITS()),
       limits: shown(LIMITS()),
       memory: MEMORY(),
-      lessons: [{ id: made(50), text: "Один день – ещё не связь", origin: "pass", created_at: at(-30 * DAY) }],
+      lessons: [
+        { id: made(50), text: "Один день – ещё не связь", origin: "pass", created_at: at(-30 * DAY) },
+      ],
       says: catalystNotices(),
       sites: { enabled: true, allowed: [], denied: [], generation: 0 },
       /** what the person has changed of the ten helpers, and the own ones */
