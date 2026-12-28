@@ -1014,10 +1014,9 @@ input[type="number"]::-webkit-outer-spin-button {
   align-items: center;
   gap: var(--s-xs);
   margin: 0 0 var(--s-sm);
-  padding: var(--s-xs) var(--s-sm);
-  border-radius: var(--r-panel);
+  padding: var(--s-xs) 0;
   background: var(--surface);
-  box-shadow: var(--overlay-shadow);
+  box-shadow: 0 1px var(--separator);
 }
 .choicebar__n {
   flex: none;
@@ -1047,7 +1046,6 @@ input[type="number"]::-webkit-outer-spin-button {
     margin: 0;
     padding: 0 var(--s-md);
     border-top: 1px solid var(--separator);
-    border-radius: 0;
     box-shadow: none;
   }
   .main__in:has(.choicebar:not([data-inline])) {

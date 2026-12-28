@@ -223,7 +223,7 @@
   gap: var(--s-xs);
   background: var(--background);
 }
-.record-list > .page-head[data-scrolled] {
+.record-list > .page-head:is([data-scrolled], :has(.choicebar)) {
   box-shadow: 0 1px var(--separator);
 }
 .record-list .page-head h1 {

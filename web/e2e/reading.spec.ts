@@ -219,6 +219,18 @@ test("record rows have one Tab stop and a layout set by the width of the page", 
   await expect(list.locator(".rowgrid__open").nth(1)).toBeFocused();
   await page.keyboard.press("Space");
   await expect(page.getByRole("toolbar", { name: "Выбранные записи" })).toContainText("Выбрано 1");
+  await expect(page.locator(".record-list > .page-head")).not.toHaveCSS("box-shadow", "none");
+  const picked = list.locator(".rowgrid__row[data-selected]");
+  const shade = await picked.evaluate((el) => {
+    const probe = document.createElement("span");
+    probe.style.color = "var(--select)";
+    el.append(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  });
+  await picked.locator(".rowgrid__tick").hover();
+  await expect(picked.locator(".rowgrid__open")).toHaveCSS("background-color", shade);
   await page.keyboard.press("Escape");
   await expect(page.locator(".record-list__choose")).toBeFocused();
   const width = await page.locator(".record-list").evaluate((el) => el.clientWidth);
