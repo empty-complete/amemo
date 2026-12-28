@@ -495,10 +495,15 @@ test("words that could not be written at once say why on their card; a record ch
 });
 
 test("a check begins with its card, about the crystal the person has called; put away, it can be had back", async () => {
+  let ready = () => {};
+  const wait = new Promise<void>((done) => {
+    ready = done;
+  });
   const looked: unknown[] = [];
   const look = http.post("/api/v1/catalyst/revision/preview", async ({ request }) => {
     const { scope } = (await request.json()) as { scope: { crystals: string[]; atoms: null } };
     looked.push(scope);
+    await wait;
     const cost = { atoms: 25, mode: "incremental", max_calls: 9, max_cost: 0 };
     return HttpResponse.json({ ...cost, report: crypto.randomUUID(), scope, crystal_names: ["Основной"] });
   });
@@ -509,6 +514,8 @@ test("a check begins with its card, about the crystal the person has called; put
   const last = talk.turns.at(-1);
   if (last) Object.assign(last, { question: text, answer: "Проверить записи?", offer });
   const { panel, user } = await start(talk, look);
+  expect(await panel.findByText("Проверить записи?")).toHaveAttribute("role", "status");
+  ready();
   const ask = within(await panel.findByRole("region", { name: "Проверить кристалл «Основной»?" }));
   expect(ask.getByText("25 записей")).toBeInTheDocument();
   expect(panel.queryByText("Проверить записи?")).toBeNull();

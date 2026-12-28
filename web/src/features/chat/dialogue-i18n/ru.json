@@ -359,6 +359,7 @@
   "revision_document_page": "Документ, с. {{page}}",
   "no_session": "Начнётся, когда откроете приложение amemo.",
   "revision_read": "Прочитано {{read}} из {{total}}",
+  "revision_estimating": "Проверить записи?",
   "revision_ask": "Проверить кристалл «{{name}}»?",
   "revision_ask_many": "Проверить кристаллы: {{names}}?",
   "revision_ask_records": "Проверить выбранные записи?",

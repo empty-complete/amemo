@@ -62,7 +62,7 @@ function Check({ offer, thread, onStart, onCancel }: Way) {
         </Refused>
       </p>
     );
-  if (!first.data) return null;
+  if (!first.data) return <p role="status">{t("dialogue.revision_estimating")}</p>;
   return (
     <RevisionStart owner={person} thread={thread} first={first.data} onStart={onStart} onCancel={onCancel} />
   );

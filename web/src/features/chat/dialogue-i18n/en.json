@@ -359,6 +359,7 @@
   "revision_document_page": "Document, p. {{page}}",
   "no_session": "It will start when you open the amemo app.",
   "revision_read": "{{read}} of {{total}} read",
+  "revision_estimating": "Check records?",
   "revision_ask": "Check the crystal “{{name}}”?",
   "revision_ask_many": "Check the crystals: {{names}}?",
   "revision_ask_records": "Check the chosen records?",
