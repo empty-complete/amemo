@@ -61,6 +61,7 @@ import {
   type Template,
   typedBeside,
   wikiKey,
+  withKind,
 } from "./proposal";
 import { type Parts, RecordForm } from "./RecordForm";
 import { SameNameHint } from "./SameNameHint";
@@ -333,7 +334,13 @@ export function RecordEditor(p: RecordEditorProps) {
   const { writeId } = useCrystal();
   const markLabel = pickText(kindNames.data?.find((v) => v.code === markKind)?.label, lang) || markKind;
   const markName = markLabel.charAt(0).toLocaleLowerCase(lang) + markLabel.slice(1);
-  const [d, setD] = useState<Draft>(p.initial);
+  const [d, setD] = useState<Draft>(() => {
+    // An older draft has no decision of its own. Take the words and their language from the stored record.
+    const { initial, base } = p;
+    return base && ownDescription(base) && ownDescription(initial) && initial.decided === undefined
+      ? withField(initial, "description", base, undefined)
+      : initial;
+  });
   // the draft as of the last change, also before React renders it: Ctrl+Enter in a field reaches the window listener
   // of the previous render in the same keystroke, after the field has put its value into the draft
   const latest = useRef(d);
@@ -381,23 +388,23 @@ export function RecordEditor(p: RecordEditorProps) {
   const formOf = (kind: string) => templates.data?.find((x) => x.code === kind);
   const tpl = formOf(d.kind);
   // A missing field can also mean the editor is still loading. Only this form knows the difference.
-  const noBody = !source && tpl?.body === "none";
+  const joined = ownDescription(p.base) && !ownDescription(d);
+  const noBody = tpl?.body === "none" && !joined;
   const onEditor = p.voice?.onEditor;
   useEffect(() => {
-    if (!noBody || !onEditor) return;
+    if (source || !noBody || !onEditor) return;
     onEditor("none");
     return () => onEditor(null);
-  }, [noBody, onEditor]);
+  }, [source, noBody, onEditor]);
 
   // the shared editor only once its room opened and holds what was typed here: until then the ordinary editor stays,
   // and nothing typed is lost to an empty shared text (read-11 live-documents-2)
   const together = p.together;
   const sharedText = (together?.showing && together.shared) || null;
-  // what the text field does not hold is read under it: what a deviation decided, and the words a room of 0.1.0a19
-  // keeps in description beside its text
+  // A room of 0.1.0a19 may keep a part of the text beside it.
   const held: Record<string, unknown> = sharedText?.fields ?? p.base ?? {};
-  const decided = ownDescription(held);
-  const apart = decided || (!!sharedText && partAside(held));
+  const decided = !!p.recordId && ownDescription(d);
+  const apart = !!sharedText && partAside(held);
   const inSlot = sharedText?.slot ?? d.slots?.body ?? lang;
   const words = apart ? wholePieces({ ...held, body: d.body }, inSlot) : [];
   const aside = words.find((x) => x.field === "description")?.text;
@@ -1101,6 +1108,7 @@ export function RecordEditor(p: RecordEditorProps) {
     <KindPicker
       crystal={p.crystal}
       value={d.kind}
+      field={!!p.recordId}
       onConfigure={p.onConfigure}
       kinds={p.recordId ? undefined : offered}
       onChange={(nt: Template) => {
@@ -1112,7 +1120,12 @@ export function RecordEditor(p: RecordEditorProps) {
         const has = (at: string) =>
           at.startsWith("links.") || fieldsOf(nt).some((f) => at === `values.${f.key}`);
         const asked = (d.asked ?? []).filter((a) => has(a.at));
-        const next = withAsked({ ...d, kind: nt.code, values: keep }, asked);
+        const next = withAsked({ ...withKind(d, nt.code), values: keep }, asked);
+        // A shared editor follows the room, never the value prop.
+        if (sharedText && next.body !== d.body) {
+          const why = sharedText.carry(d.body, next.body);
+          if (why) return remark(t(`live.why.${why}`));
+        }
         if (p.recordId) return change(next);
         change(started(next, nt));
         if (source && !inSourceTyped()) makeSource();
@@ -1125,7 +1138,7 @@ export function RecordEditor(p: RecordEditorProps) {
     if (v !== latest.current.body) change({ ...latest.current, body: v });
   };
   const text =
-    tpl?.body === "none" ? (
+    !source && noBody ? (
       <p className="muted">{t("edit.no_body")}</p>
     ) : (
       <div className="bodyedit">
@@ -1187,12 +1200,21 @@ export function RecordEditor(p: RecordEditorProps) {
             {issues.body}
           </p>
         )}
-        {aside && (
-          <AsideText
-            name={t(decided ? "teamwork.deviation.decided" : "review.field.description")}
-            text={aside}
-            textStyle={tpl?.style}
-          />
+        {decided ? (
+          <section className="prose" {...textAttributes(tpl?.style)}>
+            <h2>{t("teamwork.deviation.decided")}</h2>
+            <textarea
+              className="fld"
+              data-field="description"
+              aria-label={t("teamwork.deviation.decided")}
+              value={d.decided ?? ""}
+              readOnly={fieldWaits("description")}
+              onChange={(e) => change({ ...latest.current, decided: e.target.value })}
+            />
+            <HeldBy person={fields.holder("description")} />
+          </section>
+        ) : (
+          aside && <AsideText name={t("review.field.description")} text={aside} textStyle={tpl?.style} />
         )}
       </div>
     );

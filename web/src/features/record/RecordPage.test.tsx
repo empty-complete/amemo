@@ -53,9 +53,8 @@ const JOIN = { name: "Объединить…" };
 
 test("запись: название, серая строка, значение, текст, цитата с источником, свойства, связи", async () => {
   await renderWithApp(<RecordPage recordRef={A3} />, `/atom/${A3}`);
-  expect(
-    await screen.findByRole("heading", { level: 1, name: "Погрешность влажности В-2: ±2 %" }),
-  ).toBeInTheDocument();
+  const heading = await screen.findByRole("heading", { level: 1 });
+  expect(heading.textContent).toBe("Погрешность влажности В-2: ±2\u00a0%");
   const line = document.querySelector(".rec__meta") as HTMLElement;
   expect(line).toHaveTextContent("Области/Приборы / Датчик влажности В-2");
   expect(within(line).getByRole("link", { name: "Датчик влажности В-2" })).toHaveAttribute(
@@ -97,6 +96,20 @@ test.each([
   const said = document.querySelector(".meta__said") as HTMLElement;
   expect(said).toHaveTextContent(writer ? new RegExp(`^${writer}5 нояб`) : /^5 нояб/);
   expect(said).not.toHaveTextContent(/importer/);
+});
+
+test("без имени источника видны имя файла или «Документ», в том числе рядом с записью", async () => {
+  const [source] = views[A3].sources;
+  const other = { object: "obj:missing", object_version: 1, selectors: [], verdict: null };
+  serve(views[A3], { sources: [{ ...source, object_name: undefined }, other] });
+  server.use(http.get("/api/v1/objects/missing", () => HttpResponse.json({ versions: [] })));
+  await renderWithApp(<RecordPage recordRef={A3} />, `/atom/${A3}`);
+  const name = "Руководство_МС-1.pdf";
+  const file = await screen.findByRole("button", { name: `${name}, стр. 12` });
+  expect(screen.getByRole("button", { name: "Документ" })).toBeVisible();
+  expect(document.querySelector(".rec__sources")).not.toHaveTextContent(/obj:|0193b7c2/);
+  await userEvent.click(file);
+  expect(await within(await place("Источник")).findByRole("link", { name })).toBeVisible();
 });
 
 test("источник открывается рядом, вложение — в закреплённой версии; закрытие возвращает фокус", async () => {
@@ -287,7 +300,7 @@ test("открытый вопрос: «Ответить» начинает ре�
   const link = { id: "ln-9", rel: "answers", direction: "in", other, note: null, confidence: null };
   server.use(http.get("/api/v1/records/:ref/links", () => HttpResponse.json([link])));
   await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
-  expect(await screen.findByRole("link", { name: "Берём хомут 60 мм" })).toBeInTheDocument();
+  expect(await screen.findByRole("link", { name: /Берём хомут 60\sмм/ })).toBeInTheDocument();
   expect(screen.getByText("Ответ")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Ответить" })).toBeNull();
 });

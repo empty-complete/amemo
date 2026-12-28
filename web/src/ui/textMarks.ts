@@ -93,3 +93,6 @@ export const MEASURE = new RegExp(
     `${THOUSANDS}${DECIMALS})`,
   "gu",
 );
+
+/** Только при показе названия. Длина строки и места найденных букв не меняются. */
+export const drawTitle = (title: string) => title.replace(MEASURE, (m) => m.replaceAll(" ", "\u00a0"));

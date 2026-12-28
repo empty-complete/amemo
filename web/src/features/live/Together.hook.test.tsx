@@ -444,6 +444,24 @@ it("an ended text keeps its copy until the whole of it lies in the ordinary draf
   expect(sent.filter((b) => b.type === "room.leave")).toHaveLength(1);
 });
 
+it("saving a changed kind keeps the decision moved into the other language's text", async () => {
+  const bodies = submits();
+  const payload = {
+    kind: "deviation",
+    body: { ru: "Течь", en: "Leak" },
+    description: { ru: "Закрыли", en: "Closed" },
+  };
+  const { result, agree, open } = mount({ base: { id: "rev5", n: 5, payload }, draft: () => payload });
+  await agree();
+  open("Течь", { fields: { ...payload, body: { en: "Leak" } } });
+  const note = { kind: "note", body: { en: "Leak\n\nClosed" } };
+  await act(async () => {
+    result.current.shared?.text.insert(4, "\n\nЗаменили");
+    await expect(result.current.save(note)).resolves.toBe("saved");
+  });
+  expect(bodies[0]?.payload).toEqual({ kind: "note", body: { ...note.body, ru: "Течь\n\nЗаменили" } });
+});
+
 it("a screen in another language writes the room's slot and keeps the own one (read-8 live-witness-0)", async () => {
   const bodies = submits();
   // Boris reads in English and typed a word there; the room was made by Anna in Russian

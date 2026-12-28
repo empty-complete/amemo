@@ -1,5 +1,4 @@
-// Where the list of a talk stands. It moves only when the person sends, opens or presses: an answer that grows never
-// moves it. The question goes to the middle of the view and the answer grows down from there.
+// The question goes to the middle and the answer grows down from there. A reader at the end follows the end.
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { motion } from "../../ui/motion/chips";
 import { spotOf, type Theme } from "./rows";
@@ -47,6 +46,7 @@ export function useScroll(
   const run = useRef(0);
   /** The view at the question asked last: the list is so high that it can stay there. */
   const room = useRef<number | null>(null);
+  const centered = useRef(false);
   const hold = useRef<{ at: string | null } | null>({ at: opened });
   const locked = useRef<number | null>(null);
   const marks = useRef(themes);
@@ -114,6 +114,7 @@ export function useScroll(
       const top = Math.max(0, el.offsetTop - spotOf(box.clientHeight, question?.offsetHeight ?? 0));
       // only the last one needs the room; an older one has its answer under it
       const last = !el.nextElementSibling;
+      centered.current = true;
       room.current = last ? top : null;
       all.style.minHeight = last ? `${top + box.clientHeight}px` : "";
       go(top, still);
@@ -144,7 +145,7 @@ export function useScroll(
     };
     settle();
     see();
-    let was = { view: box.clientHeight, last: "", tall: 0, end: 0 };
+    let was = { view: box.clientHeight, last: "", tall: 0, end: end.current?.offsetTop ?? 0 };
     const watch = new ResizeObserver(() => {
       settle();
       const row = all.querySelector<HTMLElement>("[data-turn]:last-of-type");
@@ -155,12 +156,15 @@ export function useScroll(
         tall: bottom - (row?.offsetTop ?? 0),
         end: bottom,
       };
+      const gap = was.end - box.scrollTop - was.view;
       if (now.view !== was.view && !hold.current) {
-        const seen = was.end - box.scrollTop - was.view <= FAR;
         if (room.current !== null) all.style.minHeight = `${room.current + now.view}px`;
         // the field has grown: the end that was in sight stays in sight
-        if (seen && now.view < was.view) box.scrollTop += was.view - now.view;
+        if (gap <= FAR && now.view < was.view) box.scrollTop += was.view - now.view;
       }
+      // The end mark is above the bottom padding. Keep it in sight through every frame of a growing card.
+      if (!hold.current && !centered.current && locked.current === null && gap <= FAR && bottom > was.end)
+        box.scrollTop = Math.max(box.scrollTop, bottom + FADE - now.view);
       const came = now.last !== was.last || now.tall > was.tall + 1;
       const far = bottom - box.scrollTop - now.view > FAR;
       if (came && was.last && far && !hold.current)
@@ -170,8 +174,11 @@ export function useScroll(
     });
     watch.observe(box);
     watch.observe(all);
+    // The room reserved under a new question can hide a change of height from the outer observer.
+    if (all.firstElementChild) watch.observe(all.firstElementChild);
     const free = () => {
       hold.current = null;
+      centered.current = false;
       locked.current = null;
       cancelAnimationFrame(run.current);
     };
@@ -199,6 +206,9 @@ export function useScroll(
     () => ({
       ...look,
       toEnd: () => {
+        hold.current = null;
+        centered.current = false;
+        locked.current = null;
         const [box, stop] = [log.current, end.current];
         if (box && stop) go(stop.offsetTop + FADE - box.clientHeight);
       },
@@ -218,7 +228,9 @@ export function useScroll(
         const box = log.current;
         if (!box || hold.current) return;
         const over = el.offsetTop - 20;
-        const under = el.offsetTop + el.offsetHeight + FADE - box.clientHeight;
+        const bottom = el.offsetTop + el.offsetHeight;
+        const last = end.current?.offsetTop ?? bottom;
+        const under = (last >= bottom && last - bottom <= FAR ? last : bottom) + FADE - box.clientHeight;
         if (box.scrollTop > over || box.scrollTop < under) go(Math.min(over, under));
       },
     }),

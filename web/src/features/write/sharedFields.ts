@@ -5,8 +5,9 @@
 // вошло» (collab.ts).
 import { type RefObject, useCallback, useEffect, useRef } from "react";
 import { isDay } from "../../ui/day";
+import { oneText, ownDescription } from "../../ui/textOf";
 import type { RoomPerson, SharedText } from "../live/collab";
-import { fieldPlan, inRoom, same } from "../live/fields";
+import { fieldPlan, inRoom, same, withoutSlot } from "../live/fields";
 import {
   type Draft,
   type FormField,
@@ -39,6 +40,7 @@ export function ownFields(
   t: Template | undefined,
   start: Payload,
   gone?: ReadonlySet<string>,
+  slot?: string,
 ): Payload {
   const made = (x: Draft) => toProposal(x, t, { recordId: "form", base: start, gone }).proposal.payload;
   const [typed, untouched] = [
@@ -51,6 +53,9 @@ export function ownFields(
     if (typed[key] === undefined) delete out[key];
     else out[key] = typed[key];
   }
+  // The live text took its decision already. Move the other language with the fields of the room.
+  if (slot && ownDescription(start) && !ownDescription(d))
+    return withoutSlot(oneText({ ...out, description: start.description }), slot);
   return out;
 }
 
@@ -67,7 +72,8 @@ function forOthers(mine: Payload, start: Payload): Payload {
 
 /** The draft with one field of the record as it stands in payload; the rest is as it was typed. */
 export function withField(d: Draft, key: string, payload: Payload, t: Template | undefined): Draft {
-  const from = fromPayload(payload, t, d.target, undefined, d.slots);
+  const record = key === "description" ? { kind: d.kind, ...payload } : payload;
+  const from = fromPayload(record, t, d.target, undefined, d.slots);
   const values = { ...d.values };
   // null, not absent: an absent value of the form keeps the one it was opened with (toProposal)
   for (const f of fieldsOf(t)) if (storedKeys(f).includes(key)) values[f.key] = from.values[f.key] ?? null;
@@ -81,6 +87,10 @@ export function withField(d: Draft, key: string, payload: Payload, t: Template |
   if (key === "summary_plain") {
     next.summary = from.summary;
     next.slots = { ...d.slots, summary_plain: from.slots?.summary_plain };
+  }
+  if (key === "description" && from.decided !== undefined) {
+    next.decided = from.decided;
+    next.slots = { ...d.slots, description: from.slots?.description };
   }
   if (key === "qualifiers") {
     // a property added here and still empty is nowhere else
@@ -157,7 +167,7 @@ export function useSharedFields(
       const out = emptied.current.get(f.key);
       return out && same(out.to, storedValues(f, start));
     });
-    return ownFields(d, t, start, new Set(gone.map((f) => f.key)));
+    return ownFields(d, t, start, new Set(gone.map((f) => f.key)), now.current.shared?.slot);
   }, []);
 
   const own = useCallback(

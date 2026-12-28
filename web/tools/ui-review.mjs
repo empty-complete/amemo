@@ -5264,8 +5264,8 @@ const scenes = {
     await atWidths(page, phone, (s) => shot(page, "50-news-decided" + s));
   },
 
-  // 51. Каталист в чате на «найди дубликаты» (G19): ответ и пары карточками с «Объединить» и «Разные»;
-  // модели в CI нет — ответ подменён, записи пар настоящие (Пальчиковский, Лебедев и Лебедева из образца)
+  // 51. Каталист в разговоре на «найди дубликаты» (G19): «Разные» и «Объединить».
+  // Люди из образца, ответ и документы вымышлены.
   async "51-catalyst-duplicates"(page) {
     const json = (body) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
     const agent = (slot, source) => ({
@@ -5301,6 +5301,19 @@ const scenes = {
     const queued = queue.find((i) => (i.label ?? "").startsWith("Пальчиковский"));
     const [l1] = await refs("Лебедев К.Н.");
     const [l2] = await refs("Лебедева К.Н.");
+    const title = "СП 20.13330.2016 Нагрузки и воздействия. Актуализированная редакция СНиП 2.01.07-85*";
+    const docs = [
+      { ru: "Свод правил без изменений.", en: "Original code of practice." },
+      { ru: "Свод правил с изменением № 1.", en: "Code of practice with amendment No. 1." },
+    ].map((body, i) => {
+      const ref = `atm:0193b7c2-5e1a-7d40-9f2e-00000000025${i}`;
+      return { ref, revision: 1, payload: { kind: "document", label: { ru: title }, body } };
+    });
+    for (const doc of docs)
+      await page.route(
+        (url) => decodeURIComponent(url.pathname).endsWith(`/api/v1/records/${doc.ref}`),
+        (route) => route.fulfill(json(doc)),
+      );
     const thread = "0193b7c2-5e1a-7d40-9f2e-000000000051";
     const turn = {
       id: "0193b7c2-5e1a-7d40-9f2e-000000000151",
@@ -5308,8 +5321,7 @@ const scenes = {
       task: "ask",
       created_at: new Date().toISOString(),
       question: "Найди дубликаты",
-      answer:
-        "Нашёл две пары: обе — люди с одинаковым названием. Объедините их или отметьте, что это разные.",
+      answer: "Нашёл три пары: две пары людей и одну пару документов.",
       sources: [],
       followups: [],
       duplicates: [
@@ -5334,25 +5346,13 @@ const scenes = {
         },
         // длинное название документа переносится внутри панели (C22)
         {
-          a: {
-            ...side(
-              l1,
-              "СП 20.13330.2016 Нагрузки и воздействия. Актуализированная редакция СНиП 2.01.07-85*",
-            ),
-            kind: "document",
-          },
-          b: {
-            ...side(
-              l2,
-              "СП 20.13330.2016 Нагрузки и воздействия. Актуализированная редакция СНиП 2.01.07-85*",
-            ),
-            kind: "document",
-          },
+          a: { ...side(docs[0].ref, title), kind: "document" },
+          b: { ...side(docs[1].ref, title), kind: "document" },
           rule: "same_name",
           item: null,
           clear: false,
           state: "open",
-          claim: { agent: "model:claude", reason: "Разные редакции: 2016 и 2011 годов." },
+          claim: { agent: "model:claude", reason: "Во второй записи есть изменение № 1." },
         },
       ],
     };
@@ -5383,6 +5383,7 @@ const scenes = {
     await panel.waitFor();
     const list = panel.locator(".chatdups");
     await list.waitFor();
+    for (const doc of docs) await list.getByText(doc.payload.body.ru, { exact: true }).waitFor();
     await page.waitForLoadState("networkidle").catch(() => {});
     await page.waitForTimeout(600);
     await shot(page, "51-catalyst-duplicates", { pairs: await list.locator("li").count() });

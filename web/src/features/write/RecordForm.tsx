@@ -11,6 +11,7 @@ import { leadOf } from "../../ui/textOf";
 import { HeldBy } from "../live/HeldBy";
 import { conditionOf, type Value } from "../record/Facts";
 import { QUOTED, Quote, sourceName } from "../record/Sources";
+import { useDocumentNames } from "../source/documentNames";
 import { FieldRow, type FieldsOf, FormRow, Gist, OwnRows, RowLook } from "./fields";
 import {
   type Draft,
@@ -23,7 +24,7 @@ import {
   type Quantity,
   VALUED,
 } from "./proposal";
-import { SourceIssue, useDocumentNames, WhichDocument } from "./SourcesEditor";
+import { SourceIssue, WhichDocument } from "./SourcesEditor";
 import { typedValue, withCondition, wordsOfCondition } from "./valueText";
 
 type SourceView = components["schemas"]["SourceView"];
@@ -123,7 +124,8 @@ function SourceField({
   onChange?: (next: DraftSource | null) => void;
 }) {
   const { t } = useTranslation();
-  const [title] = useDocumentNames([{ ...source, object_name: source.object_name ?? view.object_name }]);
+  const file = { ...source, object_name: source.object_name || view.object_name };
+  const title = useDocumentNames([file])(file);
   const seen = view.object_name ? view : { ...view, object_name: title };
   const name = sourceName({ ...view, object_name: title }, t);
   return (

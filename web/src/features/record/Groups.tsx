@@ -15,6 +15,7 @@ import { Icon } from "../../ui/icons";
 import { fadeIn } from "../../ui/motion/slide";
 import { RowGrid } from "../../ui/RowGrid";
 import { type MenuRow, StepMenu } from "../../ui/StepMenu";
+import { drawTitle } from "../../ui/textMarks";
 import { useFamily } from "../../ui/useFamily";
 import { useKindVocab } from "../crystals/kindVocab";
 import { LinkEvidence } from "../linkreview/LinkEvidence";
@@ -180,14 +181,15 @@ const struck = (text: ReactNode, gone: boolean | undefined) => (gone ? <del>{tex
 /** The letters one looks for, marked in a title. A long title is cut from its left, so that they are seen. */
 function Marked({ title, words, lang }: { title: string; words: string; lang: string }) {
   const at = title.toLocaleLowerCase(lang).indexOf(words.toLocaleLowerCase(lang));
-  if (at < 0 || !words) return title;
+  const shown = drawTitle(title);
+  if (at < 0 || !words) return shown;
   const from = at > 48 ? title.indexOf(" ", at - 32) + 1 : 0;
   return (
     <>
       {from > 0 && "…"}
-      {title.slice(from, at)}
-      <mark>{title.slice(at, at + words.length)}</mark>
-      {title.slice(at + words.length)}
+      {shown.slice(from, at)}
+      <mark>{shown.slice(at, at + words.length)}</mark>
+      {shown.slice(at + words.length)}
     </>
   );
 }
@@ -334,7 +336,7 @@ function FewRows({ here, line, menu }: { here: Here; line: Line; menu: (line: Li
       </dt>
       {rows.map((row) => (
         <dd key={row.ref} data-row={row.ref}>
-          <Link {...recordPath(row.ref)}>{struck(row.label, edit?.gone(row))}</Link>
+          <Link {...recordPath(row.ref)}>{struck(drawTitle(row.label), edit?.gone(row))}</Link>
           {row.value && <span className="facts__value">{formatValue(row.value, i18n.language)}</span>}
           {edit ? (
             canTie && <TieButton edit={edit} row={row} />

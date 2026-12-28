@@ -161,6 +161,24 @@ test("a source without a name goes by the name of its document, never by its id"
   expect(within(row).getByRole("button", { name: /^Убрать Руководство_МС-1\.pdf/ })).toBeInTheDocument();
 });
 
+test("a page keeps its address and a missing standard keeps its number, including on removal", async () => {
+  const url = "https://example.org/standards";
+  const identifier = "ГОСТ 12.1.005";
+  server.use(
+    http.get("/api/v1/objects/site", () => HttpResponse.json({ kind: "web", url, versions: [] })),
+    http.get("/api/v1/objects/standard", () => HttpResponse.json({}, { status: 404 })),
+  );
+  const source = { object_version: 1, selectors: [] };
+  await form({
+    ...NOTE,
+    sources: [{ ...source, object: "site" }, { ...source, object: "standard", identifier }],
+  });
+  for (const name of [url, identifier]) {
+    expect(await screen.findByRole("button", { name })).toBeVisible();
+    expect(screen.getByRole("button", { name: `Убрать ${name}` })).toBeVisible();
+  }
+});
+
 test("leaving the field of tags takes the lit row; after Esc, the word as it was typed", async () => {
   server.use(
     http.get("/api/v1/tags", () =>

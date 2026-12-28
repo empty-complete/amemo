@@ -10,9 +10,10 @@ import { kindRows, sentence } from "../kinds/shown";
 import { kindPlace, settingsWindow } from "../settings/store";
 import type { Template } from "./proposal";
 
-/** Вид записи плашкой; нажатие — список видов по имени с поиском и «настроить» (не ряд из всех видов: антипример v7). */
+/** В шапке вид стоит плашкой, в «Все поля» — в таком же поле, как и остальные свойства. */
 export function KindPicker({
   value,
+  field,
   onChange,
   onConfigure,
   kinds,
@@ -20,6 +21,7 @@ export function KindPicker({
 }: {
   crystal?: string | null;
   value: string;
+  field?: boolean;
   onChange: (t: Template) => void;
   onConfigure?: () => void;
   /** Только эти виды: что принимает кристалл, или поле, из которого запись начата. */
@@ -91,11 +93,12 @@ export function KindPicker({
   return (
     <DialogTrigger isOpen={open} onOpenChange={setOpen}>
       <Button
-        className="pill kind kindbtn"
+        className={field ? "fld kindbtn kindopt" : "pill kind kindbtn"}
         data-family={cur?.family ?? "work"}
         aria-label={t("edit.kind_change", { kind: current })}
       >
-        {current}
+        {field && <i aria-hidden="true" />}
+        <span className="pill__t">{current}</span>
         <Icon name="down" size={12} />
       </Button>
       <Popover className="palette kindpop" placement="bottom start" maxHeight={420}>

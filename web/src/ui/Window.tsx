@@ -10,6 +10,7 @@ import { useTranslation } from "react-i18next";
 import { IconButton } from "./IconButton";
 import { OnScreen, useStays } from "./Leaving";
 import { useHeld } from "./motion/useHeld";
+import { drawTitle } from "./textMarks";
 import "./window.css";
 
 type Point = { x: number; y: number };
@@ -204,7 +205,9 @@ export function Window({
             aria-describedby={describedBy}
           >
             <div className="modal__bar">
-              <Heading slot="title">{held.title}</Heading>
+              <Heading slot="title">
+                {typeof held.title === "string" ? drawTitle(held.title) : held.title}
+              </Heading>
               <IconButton
                 icon="cross"
                 label={t("window.close")}

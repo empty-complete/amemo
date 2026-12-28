@@ -513,14 +513,19 @@ html[data-w="slim"] .news-over:has(+ .rec) {
     min-height: 2.75rem;
     align-items: center;
   }
-  .need-facts:has(.news-cite):has(.need-fact:nth-last-child(2) .news-cite) .news-cite,
-  .need-facts:has(.need-fact:nth-last-child(2) .news-cite) .need-fact {
+  .need-facts:has(:nth-last-child(2) > .news-cite):has(:last-child > .news-cite) :is(.need-fact, .news-cite) {
     min-height: 2rem;
   }
   .need-fact:has(.news-cite) {
-    flex-wrap: wrap;
-    row-gap: 0;
+    flex-wrap: nowrap;
     width: 100%;
+  }
+  /* The 44px target reaches 12px into a neighbouring plain line. Two links keep separate targets. */
+  .need-fact:not(:has(.news-cite)) + .need-fact:has(.news-cite) {
+    margin-block-start: calc(-1 * var(--s-sm));
+  }
+  .need-fact:has(.news-cite):has(+ .need-fact):not(:has(+ .need-fact .news-cite)) {
+    margin-block-end: calc(-1 * var(--s-sm));
   }
   .need-child,
   .news-thing {

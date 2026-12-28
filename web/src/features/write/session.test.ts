@@ -143,6 +143,14 @@ test("a property typed in «Исходник» gets a code the service takes; on
   ]);
 });
 
+test("changing a deviation's kind in the source keeps the decision after the edited text", () => {
+  const d = { ...opened(), kind: "deviation", body: "Течь", decided: "Заменили" };
+  const source = sourceOf(d, "ru").replace("kind: deviation", "kind: note").replace("Течь", "Течь в трубе");
+  const note = withSource(d, source);
+  expect(note.body).toBe("Течь в трубе\n\nЗаменили");
+  expect(note.decided).toBeUndefined();
+});
+
 test("a heading «Цитата» in a record without a source stays in its text", () => {
   const d = { ...opened(), body: "Было так.\n\n## Цитата\n> Мачта стоит." };
   expect(withSource(d, sourceOf(d, "ru"))).toMatchObject({ body: d.body, sources: [] });

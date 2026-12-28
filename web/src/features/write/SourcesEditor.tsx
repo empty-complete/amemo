@@ -1,31 +1,16 @@
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import { Icon } from "../../ui/icons";
 import { Select } from "../../ui/Select";
 import { DocumentActions } from "../source/DocumentActions";
+import { useDocumentNames } from "../source/documentNames";
 import { fileType, placeText } from "../source/SourcePanel";
 import { cardsFor } from "../source/toRecord";
 import type { DraftSource } from "./proposal";
 
 /** «Ближайшее в файле: «…»» из замечания уровня 2 — то, что можно взять цитатой одним нажатием. */
 const near = (m?: string) => m?.match(/«([^»]+)»/)?.[1];
-
-/** The names of the documents of typed sources: a text may bring a source with nothing but the id of its file. */
-export function useDocumentNames(sources: DraftSource[]): string[] {
-  const { t } = useTranslation();
-  const known = (s: DraftSource) => s.edition_label ?? s.object_name;
-  const files = useQueries({
-    queries: sources.map((s) => ({
-      ...q.object(s.object.replace(/^obj:/, "")),
-      enabled: !!s.object && !known(s),
-    })),
-  });
-  return sources.map((s, i) => {
-    const file = files[i]?.data;
-    return known(s) ?? file?.original_name ?? file?.url ?? s.identifier ?? t("edit.source_card");
-  });
-}
 
 /** Several cards hold the file of a quote (two entries of a list of references with one PDF, literature 5.9 and 6.10):
  * the person says which work it is of. With one card the service takes it itself, and nothing is asked. */
@@ -92,7 +77,7 @@ export function SourcesEditor({
   onAdd?: () => void;
 }) {
   const { t, i18n } = useTranslation();
-  const names = useDocumentNames(sources);
+  const name = useDocumentNames(sources);
   return (
     <section className="widget" aria-label={t("record.sources")}>
       <h2>{t("record.sources")}</h2>
@@ -105,12 +90,12 @@ export function SourcesEditor({
           >
             <span className="ft" aria-hidden="true">
               {fileType(
-                { object_name: s.object_name ?? names[i], media_type: s.media_type ?? undefined },
+                { object_name: s.object_name || name(s), media_type: s.media_type ?? undefined },
                 i18n.language,
               )}
             </span>
             <span className="src__main">
-              <span className="name">{names[i]}</span>
+              <span className="name">{name(s)}</span>
               <span className="place">
                 {[placeText(s.selectors, t), t("source.version", { n: s.object_version })]
                   .filter(Boolean)
@@ -132,7 +117,7 @@ export function SourcesEditor({
             <button
               type="button"
               className="iconbtn"
-              aria-label={t("edit.remove", { what: names[i] })}
+              aria-label={t("edit.remove", { what: name(s) })}
               onClick={() => onChange(sources.filter((_, j) => j !== i))}
             >
               <Icon name="cross" size={12} />

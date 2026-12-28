@@ -13,7 +13,7 @@ import { usePageName } from "../../../app/tabs/names";
 import { dayText } from "../../../ui/format";
 import { type LangString, pickText } from "../../../ui/lang";
 import { RegionState } from "../../../ui/RegionState";
-import { wikiRef } from "../../../ui/textMarks";
+import { drawTitle, wikiRef } from "../../../ui/textMarks";
 import { summaryOf } from "../../../ui/textOf";
 import { arriveOwn } from "../../record/arrival";
 import { type Content, RecordContent } from "../../record/Content";
@@ -219,7 +219,7 @@ export function FarRecord({ crystal, wire }: { crystal: string; wire: string }) 
       )}
       {rec.page ? (
         <>
-          <h1>{body.label}</h1>
+          <h1>{drawTitle(body.label)}</h1>
           {body.summary && <p className="far__text">{body.summary}</p>}
           <RecordText payload={rec.page.payload} target={target} pictures={{ id: `${crystal}/${wire}` }} />
           <RecordContent content={body.content} />

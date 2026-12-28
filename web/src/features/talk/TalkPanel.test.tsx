@@ -140,6 +140,7 @@ test("an empty talk is he, two lines and three questions; a question stands ther
   const first = within(panel.getByRole("list", { name: "Спросите о своих записях" }));
   expect(first.getAllByRole("button")).toHaveLength(3);
   expect(figures().map((el) => el.style.getPropertyValue("--cr-size"))).toEqual(["128px"]);
+  expect(figures()[0]?.closest("[data-tip]")).toBeNull();
   // the circle he has in the bar and in the column
   act(() => crystalSignals.set({ dot: "needs" }));
   expect(figures()[0]).toHaveAttribute("data-dot", "needs");
@@ -586,13 +587,17 @@ test("a question that ran into a limit waits, and another model answers it by it
   const resets_at = new Date(Date.now() + 2 * 3_600_000).toISOString();
   const windows = [{ kind: "session", percent: 100, resets_at, minutes: 300, scope: null }];
   const row = { provider: "claude", name: "Claude", client: "claude-code", state: "ok", read_at, windows };
-  const { panel, client } = await start(
+  const { panel, client, user } = await start(
     usual({ unanswered: limited ? [{ ...limited, created_at: read_at }] : [] }),
     http.get("/api/v1/chat/usage", () => HttpResponse.json({ providers: [row] })),
   );
   expect(await panel.findByText(/Лимит Claude кончился,/)).toBeInTheDocument();
   expect(panel.getByRole("button", { name: "Сменить аккаунт" })).toBeInTheDocument();
   expect(panel.queryByText(REPLY)).toBeNull();
+  await user.type(await fieldOf(panel), "А ветер?{Enter}");
+  expect(await panel.findByText(/Не отправлено: лимит до/)).toBeInTheDocument();
+  expect(panel.queryByRole("button", { name: "Остановить" })).toBeNull();
+  expect(panel.getByRole("button", { name: "Отправить" })).toBeInTheDocument();
   await api.PUT("/chat/agents", { body: { slot: "linker", profile: "claude-code:claude-sonnet-5-5" } });
   await client.invalidateQueries({ queryKey: ["chat-agents"] });
   expect(await panel.findByText(REPLY)).toBeInTheDocument();

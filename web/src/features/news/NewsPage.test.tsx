@@ -1,15 +1,17 @@
 import { act, fireEvent, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
 import { i18n } from "../../app/i18n";
 import { autobackupMock } from "../../mocks/autobackup";
 import { samples } from "../../mocks/needSamples";
 import { NEED_KINDS, needsMock } from "../../mocks/needs";
+import { server } from "../../mocks/node";
 import { rightsMock } from "../../mocks/rights";
 import { renderWithApp } from "../../test/render";
 import { settingsWindow } from "../settings/store";
 import { Done } from "./Done";
 import { HOLD, useGuard } from "./guard";
-import { choice, describeNeed, type Need, shortId } from "./kinds";
+import { choice, describeNeed, type Need, shortId, together } from "./kinds";
 import { NewsPage } from "./NewsPage";
 import { openItems, reconcile, Visit } from "./state";
 import { Values } from "./Values";
@@ -28,6 +30,10 @@ test.each(NEED_KINDS)("%s has a question and only the intended links", (kind) =>
   if (kind === "tidy") expect(view.question).toBe("12 записей сплошным текстом");
 });
 
+test("measurements in questions stay together, including signs and thousands", () => {
+  expect(together("При 5 °C: 1 860 мм ±2 %")).toBe("При 5\u00a0°C: 1\u00a0860\u00a0мм ±2\u00a0%");
+});
+
 test("the two short groups match the id in settings", () => {
   expect(shortId("A".repeat(43))).toBe("2222 2222");
 });
@@ -40,6 +46,24 @@ test("a document without a certain value quotes the claim and never invents a se
   expect(view.question).toContain(claim);
   expect(view.buttons.map((b) => b.label)).toEqual(["Оставить", "Убрать запись"]);
   expect(view.facts[0]?.place).toEqual(row.place);
+});
+
+test("a web citation and its open document use the address when there is no title", async () => {
+  needsMock.show("refuted");
+  const row = needsMock.rows[0] as Need;
+  const url = "https://example.org/tower";
+  row.place = { object: "obj:tower", title: null, version: 1, page: null, quote: null };
+  server.use(
+    http.get("/api/v1/objects/tower", () => HttpResponse.json({ kind: "web", url, versions: [] })),
+    http.get("/api/v1/objects/tower/versions/1/text", () => HttpResponse.json({ pages: [] })),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<NewsPage />);
+  const cite = await screen.findByRole("button", { name: url });
+  expect(cite).toHaveAttribute("data-whole", url);
+  await user.click(cite);
+  const panel = await screen.findByRole("complementary", { name: url });
+  expect(within(panel).getByText(url)).toBeVisible();
 });
 
 test("questions answered together can be undone separately, an earlier choice stands", () => {
@@ -295,6 +319,13 @@ test("a link taken back keeps its undo on return even when the day has disappear
   await user.click(back);
   expect(await screen.findByRole("button", { name: "Убрать" })).toBeVisible();
   expect(needsMock.gone.size).toBe(0);
+});
+
+test.each(["refuted", "two_values"] as const)("Catalyst stands by his own find: %s", async (kind) => {
+  needsMock.show(kind);
+  const { container } = await renderWithApp(<NewsPage />);
+  const sign = () => container.querySelector(`[data-question^="${kind}:"] .need-sign [data-catalyst]`);
+  await waitFor(() => expect(sign()).toHaveAttribute("aria-hidden", "true"));
 });
 
 test("a repeat Catalyst found names both records, and one press takes the merge back", async () => {

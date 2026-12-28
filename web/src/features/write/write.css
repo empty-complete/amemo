@@ -294,6 +294,11 @@ body:has(.talk) .undo-stack__talk {
 .rec .bodyedit {
   margin-top: calc(1.25rem + var(--turn-lead, 0px));
 }
+/* The next group keeps the gap when there are no filled rows with a margin of their own. */
+.rec .bodyedit + :is(.widget, .facts__all),
+.rec .bodyedit + .facts:empty + .facts__all {
+  margin-top: var(--s-lg);
+}
 .rec .rec__value ~ .bodyedit {
   margin-top: calc(0.5rem + var(--turn-lead, 0px));
 }
@@ -347,7 +352,6 @@ body:has(.talk) .undo-stack__talk {
   width: 100%;
 }
 .facts--edit .fld:not(.fld--inline),
-.facts--edit .kindbtn,
 .facts--edit .refs {
   box-sizing: border-box;
   min-height: var(--field-height);
@@ -357,13 +361,10 @@ body:has(.talk) .undo-stack__talk {
 .facts--edit textarea.fld:not(.fld--inline) {
   padding-block: calc((var(--field-height) - 1lh) / 2 - 1px);
 }
-.facts--edit .kindbtn,
 .facts--edit .refs {
   border: 1px solid var(--separator);
   border-radius: 6px;
   background: var(--field-background);
-}
-.facts--edit .refs {
   display: flex;
   flex: 1;
   gap: 2px var(--s-2xs);
@@ -387,9 +388,13 @@ body:has(.talk) .undo-stack__talk {
   flex: 1;
 }
 .facts--edit .kindbtn {
-  justify-content: space-between;
-  width: 100%;
-  font: inherit;
+  display: flex;
+  gap: var(--s-xs);
+  align-items: center;
+  text-align: start;
+}
+.facts--edit .kindbtn > .pill__t {
+  flex: 1;
 }
 .facts--edit [data-invalid] .refs {
   border-color: var(--danger);

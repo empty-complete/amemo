@@ -159,7 +159,7 @@ export function Talk({
   };
   const held = ((): Held | null => {
     if (here) return { why: "answers", press: halt };
-    if (limit) return { why: "limit", until: limit.until, press: () => takeWaitBack(limit.id) };
+    if (limit) return { why: "limit", until: limit.until };
     if (!elsewhere) return null;
     const other = elsewhere.thread;
     return { why: "other", press: other ? () => openTalk(person, other) : undefined };

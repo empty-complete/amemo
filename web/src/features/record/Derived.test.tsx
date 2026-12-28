@@ -122,7 +122,13 @@ test("group: create from linked records, membership and reasoning, map link, sta
     expect.stringContaining("molecule=0193b7c2"),
   );
   server.use(http.post("/api/v1/molecules/:id/dissolve", () => problem(409, "version_conflict")));
-  await userEvent.type(within(group).getByRole("textbox", { name: /Причина/ }), "не нужна");
+  const pick = await within(group).findByRole("button", { name: /Добавить связанную запись/ });
+  const reason = within(group).getByRole("textbox", { name: /Причина/ });
+  expect(reason).toHaveClass("fld");
+  expect(pick.compareDocumentPosition(reason) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const foot = group.querySelectorAll(".modal__foot button");
+  expect(Array.from(foot, (b) => b.textContent)).toEqual(["Распустить группу", "Добавить"]);
+  await userEvent.type(reason, "не нужна");
   await userEvent.click(within(group).getByRole("button", { name: "Распустить группу" }));
   expect(await within(group).findByText(/Группа изменилась/)).toBeInTheDocument();
   server.resetHandlers();

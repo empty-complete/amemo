@@ -424,7 +424,7 @@
   margin-top: var(--s-xs);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .sbar__spin[data-busy] svg {
+  [aria-busy="true"] > .sbar__spin svg {
     animation: sbar-spin 1s linear infinite;
   }
 }

@@ -29,6 +29,7 @@ export function Hints() {
     let fromFocus = false;
     // the last deed was a press: a focus that comes with it is no question
     let hand = false;
+    let touched = false;
     const off = () => {
       clearTimeout(timer);
       setTip(null);
@@ -64,21 +65,31 @@ export function Hints() {
           });
       }, delay);
     };
-    const over = (e: PointerEvent) => rest(e.pointerType === "touch" ? null : e.target);
+    // A touch can leave a mouse over another element as a panel opens. Wait for a real move or a key.
+    const over = (e: PointerEvent) => rest(touched || e.pointerType === "touch" ? null : e.target);
+    const move = (e: PointerEvent) => {
+      if (!touched || e.pointerType !== "mouse" || e.buttons) return;
+      touched = false;
+      rest(e.target);
+    };
     const focus = (e: FocusEvent) => !hand && rest(e.target, true);
-    const down = () => {
+    const down = (e: PointerEvent) => {
       hand = true;
+      touched = e.pointerType === "touch";
+      if (touched) at = null;
       fromFocus = false;
       off();
     };
     const key = () => {
       hand = false;
+      touched = false;
       at = null;
       off();
     };
     const leave = () => rest(null);
     const blur = () => fromFocus && leave();
     document.addEventListener("pointerover", over);
+    document.addEventListener("pointermove", move);
     document.addEventListener("focusin", focus);
     document.addEventListener("focusout", blur);
     document.addEventListener("pointerdown", down, true);
@@ -89,6 +100,7 @@ export function Hints() {
     return () => {
       clearTimeout(timer);
       document.removeEventListener("pointerover", over);
+      document.removeEventListener("pointermove", move);
       document.removeEventListener("focusin", focus);
       document.removeEventListener("focusout", blur);
       document.removeEventListener("pointerdown", down, true);

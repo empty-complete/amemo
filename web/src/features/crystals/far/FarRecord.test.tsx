@@ -90,6 +90,17 @@ test("the page shows the text of the record once, its sources and its files", as
   );
 });
 
+test("the heading of a network record keeps a number with its sign", async () => {
+  const far = shown("fresh");
+  if (!far.page) throw new Error("Missing page");
+  far.page.payload.label.ru = "Погрешность ±2 %";
+  server.use(record(far));
+  await renderWithApp(<FarRecord crystal={ID} wire={WIRE} />);
+  const heading = await screen.findByRole("heading", { level: 1 });
+  expect(heading.textContent).toBe("Погрешность ±2\u00a0%");
+  expect(screen.getByRole("article")).toHaveAttribute("aria-label", "Погрешность ±2 %");
+});
+
 test("both texts of a deviation stand under their names", async () => {
   const far = shown("fresh");
   far.page = {

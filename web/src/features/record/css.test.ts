@@ -5,6 +5,18 @@ import { resolve } from "node:path";
 
 const src = (f: string) => readFileSync(resolve(process.cwd(), "src/features", f), "utf8");
 
+test("«Источники» новой записи и «Все поля» сохранённой отступают от последней строки", () => {
+  const css = src("write/write.css");
+  expect(css).toMatch(/\.rec \.bodyedit \+ :is\(\.widget, \.facts__all\)[^{]*\{\s*margin-top: var\(--s-lg\)/);
+});
+
+test("кнопка микрофона занимает свою строку после полей, над текстом только полоса диктовки", () => {
+  const css = src("record/voice/voice.css");
+  expect(src("record/voice/Strip.tsx")).toContain('<div className="voice-start">');
+  expect(css).toMatch(/\.voice-start \{\s*display: flex;/);
+  expect(css).not.toMatch(/\.voice-start[^{]*\{[^}]*position:/);
+});
+
 test("страница с текстом записи сама берёт его стили", () => {
   for (const f of [
     "record/RecordPage.tsx",

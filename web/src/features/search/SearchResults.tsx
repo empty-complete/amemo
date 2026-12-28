@@ -13,6 +13,7 @@ import { formatValue, plainPreview } from "../../ui/format";
 import { langOf } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { RowGrid } from "../../ui/RowGrid";
+import { drawTitle } from "../../ui/textMarks";
 import { FarSearch } from "../crystals/far/FarSearch";
 import { useTypedTitles } from "../drafts/typedTitles";
 import { useAuthors } from "../find/authors";
@@ -208,7 +209,7 @@ function Results({ params }: { params: SearchParams }) {
         kind_or_class: kind ?? undefined,
       },
       title,
-      heading: <Lit text={title} marks={letters} />,
+      heading: <Lit text={drawTitle(title)} marks={letters} />,
       snippet: line && <Lit text={line.text} marks={line.marks} />,
       state: hit.status,
       need: need && t(need),

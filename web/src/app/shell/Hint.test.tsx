@@ -81,8 +81,12 @@ test("one plate follows keyboard focus to a clipped name in a list and leaves wi
   expect(plate()).toBeNull();
   fireEvent.pointerDown(button, { pointerType: "touch" });
   fireEvent.focusIn(button);
+  fireEvent.pointerOver(screen.getByText("Name 75"), { pointerType: "mouse" });
   wait(400);
   expect(plate()).toBeNull();
+  fireEvent.pointerMove(name, { pointerType: "mouse" });
+  wait(400);
+  expect(plate()).toHaveTextContent("Name 75");
 });
 
 test("a name that stands there already is told only when it is cut", () => {
