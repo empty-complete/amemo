@@ -137,6 +137,15 @@ def close_stale(conn, target: str, record_id: uuid.UUID, *, at: datetime) -> int
          "n": current_n}).rowcount
 
 
+# The decision concerns a file version, even if a different file of this record changes later.
+_UNANSWERED = (
+    "NOT EXISTS (SELECT 1 FROM review_item past JOIN verification answer ON answer.review_item_id = past.id "
+    "WHERE past.record_id = {record} AND past.reason = 'source_changed' AND past.state = 'done' "
+    "AND answer.method = 'human' AND past.details->'objects' @> "
+    "jsonb_build_array(jsonb_build_object('object', 'obj:' || s.object_id::text, 'to', {version})) "
+    "AND NOT EXISTS (SELECT 1 FROM review_item again WHERE again.record_id = past.record_id "
+    "AND again.details->>'undo_of' = answer.id::text))")
+
 # One revision can cite several files, including one that changed after the question was opened.
 CHANGED_FILES = (
     "SELECT DISTINCT s.object_id FROM source s "
@@ -148,7 +157,8 @@ CHANGED_FILES = (
     "LEFT JOIN doc_quote_location l ON l.source_id = s.id AND l.version = newest.n "
     "WHERE s.atom_revision_id = ri.atom_revision_id AND s.object_version < newest.n "
     "AND coalesce(a.same_as, cited.digest) IS DISTINCT FROM coalesce(b.same_as, newest.digest) "
-    "AND nullif(btrim(s.quote), '') IS NOT NULL AND l.source_id IS NULL")
+    "AND nullif(btrim(s.quote), '') IS NOT NULL AND l.source_id IS NULL AND "
+    + _UNANSWERED.format(record="ri.record_id", version="newest.n"))
 
 
 def source_changed_details(rows) -> dict:
@@ -1074,7 +1084,8 @@ def _stale_sources(conn, t: str, revision_id: uuid.UUID, texts: dict | None = No
         f"WHERE s.{t}_revision_id = %s AND s.object_version < latest.n "
         "AND nullif(btrim(s.quote), '') IS NOT NULL "
         f"AND {root.format(v='sv')} IS DISTINCT FROM {root.format(v='lv')} "
-        "GROUP BY s.object_id, latest.n ORDER BY s.object_id", (revision_id,)).fetchall()
+        "AND " + _UNANSWERED.format(record="a.id", version="latest.n")
+        + " GROUP BY s.object_id, latest.n ORDER BY s.object_id", (revision_id,)).fetchall()
     for object_id, _, n in rows:
         if (object_id, n) not in texts:
             texts[object_id, n] = _version_text(conn, object_id, n)

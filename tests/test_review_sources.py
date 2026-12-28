@@ -266,6 +266,30 @@ def test_repeated_ingest_and_third_version_do_not_duplicate(kb, store, docs):
     assert st == "queued" and details == {"objects": [{"object": v2.ref, "from": [1], "to": 2}]}
 
 
+def test_answered_file_stays_answered_when_another_changes(kb, store, docs):
+    from amemo import api, care, document_list, visibility
+
+    other = "Заметки/вторая.md"
+    write(docs, V1)
+    (docs / other).write_text(V1 + "\nSecond", encoding="utf-8")
+    quote = "Кронштейн КБ-14 крепится анкером"
+    body = atom("@a", sources=[source_md(NOTE, quote), source_md(other, quote)])
+    rec = send(kb, store, docs, body, agent=PERSON).records[0]
+    first = new_version(kb, store, docs, V2)
+    review.resolve(kb, review.items(kb, reason="source_changed")[0]["id"], "confirmed", agent=PERSON)
+    (docs / other).write_text(V2 + "\nSecond", encoding="utf-8")
+    second = objects.ingest(kb, store, docs, other, agent=PERSON)
+    with visibility.using([r[0] for r in kb.execute("SELECT id FROM crystal")]):
+        [item] = review.items(kb, state="queued", reason="source_changed")
+        [line] = [line for line in care.lines(kb) if line["code"] == "changed"]
+        assert line["count"] == 1
+        rows = document_list.rows(kb, store)["items"]
+        assert not any(row["changed"] for row in rows if row["object"] == str(first.object_id))
+        [change] = api.review_item(kb, item["id"])["changed_quotes"]
+        assert change["object"] == str(second.object_id)
+        assert [x[0] for x in review._stale_sources(kb, "atom", rec["revision_id"])] == [second.object_id]
+
+
 def test_third_version_after_decision_queues_again(kb, store, docs):
     """Решённый пункт — уже не открытый: следующая версия ставит новый вопрос."""
     write(docs, V1)
