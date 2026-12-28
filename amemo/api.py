@@ -3476,8 +3476,8 @@ def revert_changeset(conn: psycopg.Connection, changeset_id, *, agent: str, reas
         remote, known = remote
         if known:
             if _came_with(conn, cs):
-                raise Conflict(f"the former text of a record of the batch {cs} is not on the server: undo its records "
-                               "one by one", code="batch_mixed")
+                raise Conflict(f"the former text of a record of the batch {cs} is not on the server: restore it in the "
+                               "record itself", code="former_text_here")
             # a batch the server has: the server reverts it and keeps the way back, the copy catches up
             undoable = True
             for unit in sync.batches_there(conn, remote, cs):

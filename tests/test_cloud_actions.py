@@ -371,7 +371,7 @@ def test_an_edit_made_before_the_record_left_is_not_reverted_on_the_server(membe
     a.exchange()
     before = state(server)
     assert [name for _, name in before] == ["Договор 2", "Смета"]
-    assert press(edits[0], "revert", 409)["code"] == "batch_mixed"
+    assert press(edits[0], "revert", 409)["code"] == "former_text_here"
     assert press(edits[1], "revert/undo", 409)["code"] == "changed_since"       # it left without the edit meanwhile
     a.exchange()
     assert state(server) == state(a.conn) == before

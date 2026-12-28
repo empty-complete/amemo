@@ -1959,6 +1959,7 @@
       "edition_overlap": "The dates of the editions overlap.",
       "tag_rename": "Rename the tag back in Settings.",
       "layout_tidied": "Restore the earlier version in the record itself.",
+      "former_text_here": "Restore the earlier version in the record itself.",
       "card_rejected": "The card did not pass the check.",
       "private_draft": "The draft has a private part.",
       "recommendation_changed": "The advice changed. Open the list again.",
