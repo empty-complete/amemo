@@ -98,7 +98,8 @@ class Row:
     place: dict | None = None
     n: int = 1
     stamp: str | None = None
-    group: str | None = None                # rows of one kind and group become one row from the 4th on
+    group: str | None = None                # rows of one kind and group become one row
+    least: int = GROUP                      # when there are so many of them
     items: list[Row] = field(default_factory=list)
     remote: uuid.UUID | None = None         # the connection it came by
     held: dict = field(default_factory=dict)      # what the answer needs; never leaves the service
@@ -474,11 +475,18 @@ def _changes(before: dict, after: dict) -> dict:
 
 
 def _edit(call: Call) -> list[Row]:
-    return [Row("edit", str(i.id), i.at, _by(call, i.agent, i.person), _crystal(call, i.crystal),
-                [_ref(i.record, now.payload)], _changes(now.payload, i.payload), stamp=_stamp(now.id),
-                group=str(i.person if call.server and i.person != call.person else i.agent),
-                held={"items": [i.id], "records": [i.record]})
-            for i, now in _own_texts(call, _asked(call, "edit"))]
+    """An edit of a program. The texts Catalyst laid out in parts (maintenance.tidy) are one row, however few: the
+    words are the same, there is nothing to compare."""
+    out = []
+    for i, now in _own_texts(call, _asked(call, "edit")):
+        row = Row("edit", str(i.id), i.at, _by(call, i.agent, i.person), _crystal(call, i.crystal),
+                  [_ref(i.record, now.payload)], _changes(now.payload, i.payload), stamp=_stamp(now.id),
+                  group=str(i.person if call.server and i.person != call.person else i.agent),
+                  held={"items": [i.id], "records": [i.record]})
+        if "tidied" in i.details:
+            row.values, row.group, row.least = {"fields": ["layout"], "value": None}, "tidied", 2
+        out.append(row)
+    return out
 
 
 def _import(call: Call) -> list[Row]:
@@ -814,7 +822,7 @@ def _grouped(rows: list[Row]) -> list[Row]:
             groups.setdefault((row.kind, row.group), []).append(row)
     for (kind, group), members in groups.items():
         first = members[0]
-        if len(members) < GROUP:
+        if len(members) < first.least:
             out += members
             continue
         out.append(Row(kind, f"g:{_short(group)}", max((m.at for m in members if m.at), default=None),

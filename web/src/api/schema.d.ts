@@ -11356,7 +11356,7 @@ export interface components {
                 }[];
             };
             edit?: {
-                /** @description The other fields the edit changes */
+                /** @description The other fields the edit changes. layout — the same words in parts (a work of Catalyst) */
                 fields: string[];
                 /** @description The one value it changes */
                 value: null | {
@@ -11478,7 +11478,7 @@ export interface components {
                 /** @description The largest first */
                 groups: {
                     /** @enum {string} */
-                    group: "compared" | "no_proof" | "linked" | "merged" | "typos";
+                    group: "compared" | "no_proof" | "linked" | "merged" | "typos" | "tidied";
                     n: number;
                     /** @description null in a day with more than five things: ask for the group */
                     rows: null | components["schemas"]["CatalystDoneRow"][];
@@ -13073,10 +13073,10 @@ export interface components {
         };
         CatalystUsagePurpose: {
             /**
-             * @description route — the choice of what kind of answer is needed; card — a document card
+             * @description route — the choice of what kind of answer is needed; card — a document card; tidy — a text laid out in parts
              * @enum {string}
              */
-            purpose: "answer" | "route" | "links" | "links_review" | "records_check" | "card" | "research" | "revision" | "other";
+            purpose: "answer" | "route" | "links" | "links_review" | "records_check" | "card" | "research" | "revision" | "tidy" | "other";
             tokens: number;
             runs: number;
             partial: boolean;
@@ -21320,7 +21320,7 @@ export interface operations {
         parameters: {
             query?: {
                 day?: string;
-                group?: "compared" | "no_proof" | "linked" | "merged" | "typos";
+                group?: "compared" | "no_proof" | "linked" | "merged" | "typos" | "tidied";
             };
             header?: never;
             path?: never;
@@ -21373,7 +21373,7 @@ export interface operations {
                     /** Format: date */
                     day?: string;
                     /** @enum {string} */
-                    group?: "compared" | "no_proof" | "linked" | "merged" | "typos";
+                    group?: "compared" | "no_proof" | "linked" | "merged" | "typos" | "tidied";
                 };
             };
         };

@@ -71,6 +71,8 @@ def test_four_of_a_group_are_one_row_and_the_rest_of_many_waits():
     [whole] = needs._grouped(rows("edit", 4, group="bot"))
     assert (whole.n, len(whole.items)) == (4, 4) and whole.key != whole.mark
     assert len(needs._grouped(rows("edit", 3, group="bot") + rows("edit", 1, group="other"))) == 4
+    assert [r.n for r in needs._grouped(rows("edit", 2, group="tidied", least=2) + rows("edit", 2, group="bot"))] == [
+        2, 1, 1]
     # contradictions, own and cloud ones together, and the questions about records of one cloud crystal
     assert needs._late(own, rows("refuted", 2) + rows("two_values", 2)) == [False] * 3 + [True]
     cloud = {"remote": uuid7(), "crystal": {"id": "one", "name": None}}
@@ -699,7 +701,8 @@ def test_what_catalyst_did_is_told_and_each_thing_is_taken_back(own, store, docs
     contract.component("CatalystDone", out)
     [today] = out["days"]
     rows = {g["group"]: g["rows"][0] for g in today["groups"]}
-    assert list(rows) == list(done.GROUPS) and all(g["n"] == 1 for g in today["groups"])
+    # a text laid out in parts, the sixth group, has its own tests: tests/test_maintenance_tidy.py
+    assert (*rows, "tidied") == done.GROUPS and all(g["n"] == 1 for g in today["groups"])
     assert rows["compared"]["quote"] == "w0 = 0,30 кПа" and rows["no_proof"]["quote"] is None
     assert [r["ref"] for r in rows["linked"]["refs"]] == [f"atm:{src}", f"atm:{dst}"]
     assert rows["linked"]["rel"]["code"] == "refines" and rows["merged"]["refs"][1]["ref"] == f"atm:{gone}"
