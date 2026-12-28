@@ -26,24 +26,17 @@ test("без localStorage тема — «как в системе», запис�
   set.mockRestore();
 });
 
-test("страница проявляется в новой теме целиком, а нажатия не ждут её", async () => {
+test("страница проявляется в новой теме целиком, а второе нажатие не ждёт её", () => {
   applyTheme("light");
   const seen = () => document.documentElement.dataset.theme;
   const steps: (() => void)[] = [];
-  const skipTransition = vi.fn();
-  const button = document.body.appendChild(document.createElement("button"));
   Object.assign(document, {
     startViewTransition: (step: () => void) => {
       steps.push(step);
-      return { skipTransition, finished: Promise.resolve(), ready: Promise.reject(new Error("прерван")) };
+      return { finished: Promise.resolve(), ready: Promise.reject(new Error("прерван")) };
     },
-    elementFromPoint: () => button,
   });
-  onTestFinished(() => {
-    delete (document as Partial<Document>).startViewTransition;
-    delete (document as Partial<Document>).elementFromPoint;
-    button.remove();
-  });
+  onTestFinished(() => void delete (document as Partial<Document>).startViewTransition);
 
   // второе нажатие пришло раньше первого кадра: остаётся светлая
   toggleTheme();
@@ -52,17 +45,8 @@ test("страница проявляется в новой теме целик�
   for (const step of steps) step();
   expect(seen()).toBe("light");
   expect(readTheme()).toBe("light");
-  // этот переход кончился
-  await new Promise((done) => setTimeout(done));
 
   toggleTheme();
-  const clicked = vi.fn();
-  button.addEventListener("click", clicked);
-  // снимки поверх страницы: нажатие достаётся <html>
-  document.documentElement.dispatchEvent(new Event("pointerdown", { bubbles: true }));
-  document.documentElement.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-  expect(skipTransition).toHaveBeenCalled();
-  await vi.waitFor(() => expect(clicked).toHaveBeenCalledTimes(1));
   steps.at(-1)?.();
   expect(seen()).toBe("dark");
 

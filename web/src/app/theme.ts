@@ -1,4 +1,5 @@
 import { motion } from "../ui/motion/chips";
+import { pressThrough } from "./pressThrough";
 
 export type Theme = "system" | "light" | "dark";
 type Shown = "light" | "dark";
@@ -45,22 +46,7 @@ function show(next: Shown) {
   const going = document.startViewTransition(put);
   // прерванный переход отвечает отказом: тема при этом уже стоит
   going.ready.catch(() => {});
-  // снимки двух тем лежат поверх страницы и забирают нажатие: оно их снимает и доходит до своей кнопки
-  const press = () => {
-    going.skipTransition();
-    window.addEventListener(
-      "click",
-      async (e) => {
-        if (e.target !== document.documentElement) return;
-        await going.finished;
-        document.elementFromPoint(e.clientX, e.clientY)?.dispatchEvent(new MouseEvent("click", e));
-      },
-      { capture: true, once: true },
-    );
-  };
-  window.addEventListener("pointerdown", press, { capture: true, once: true });
-  const end = () => window.removeEventListener("pointerdown", press, { capture: true });
-  going.finished.then(end, end);
+  pressThrough(going);
 }
 
 /** Показывает тему и запоминает выбор. */

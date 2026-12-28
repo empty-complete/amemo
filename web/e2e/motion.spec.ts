@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { openSearch } from "./find";
+import { column, openColumn } from "./frame";
 
 // The one scenario that looks at the motion of the page: the others work on a page that stands still.
 test.skip(({ isMobile }) => isMobile, "the button that opens the settings is in the side bar");
@@ -40,6 +41,13 @@ const plays = (page: Page, css: string) =>
     },
     { css, look: LOOK },
   );
+
+/** The pictures of the two themes lie over the page. */
+const fades = (page: Page) =>
+  page.evaluate(() => {
+    const drawn = (effect: unknown) => (effect instanceof KeyframeEffect ? effect.pseudoElement : null);
+    return document.getAnimations().some((a) => drawn(a.effect)?.startsWith("::view-"));
+  });
 
 /** «Эффекты» are off from the next page on: nothing goes anywhere, things only fade. */
 const calmDown = (page: Page) => page.evaluate(() => localStorage.setItem("amemo.effects", "off"));
@@ -193,13 +201,6 @@ test("a page rises; another theme fades over all of it, and a press finds its bu
   await speed(1);
   await expect.poll(() => plays(page, "#main > *")).toEqual([]);
 
-  /** The pictures of the two themes lie over the page. */
-  const over = () =>
-    page.evaluate(() =>
-      document
-        .getAnimations()
-        .some((a) => a.effect instanceof KeyframeEffect && a.effect.pseudoElement?.startsWith("::view-")),
-    );
   await page.getByRole("banner").getByRole("button", { name: "Меню", exact: true }).click();
   const dark = page.getByRole("menuitemcheckbox", { name: "Тёмная тема" });
   await expect(dark).toBeVisible();
@@ -207,10 +208,10 @@ test("a page rises; another theme fades over all of it, and a press finds its bu
   await speed(0.01);
   await dark.click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await expect.poll(over).toBe(true);
+  await expect.poll(() => fades(page)).toBe(true);
   await page.locator("#sidebar a", { hasText: "Карта памяти" }).click({ force: true });
   await expect(page).toHaveURL(/view=map/);
-  expect(await over()).toBe(false);
+  expect(await fades(page)).toBe(false);
   await speed(1);
   // the menu that asked for the theme was still closing
   await expect(page.locator(".fmenu")).toHaveCount(0);
@@ -221,4 +222,24 @@ test("a page rises; another theme fades over all of it, and a press finds its bu
   await speed(0.01);
   await toRecords.click();
   await expect.poll(() => plays(page, "#main > *")).toEqual(["opacity"]);
+});
+
+test("the theme switch pressed again in the fade gives the first theme back", async ({ page }) => {
+  const speed = await open(page);
+  // the switch stands in the column of a narrow window
+  await page.setViewportSize({ width: 600, height: 900 });
+  await expect(column(page)).toBeHidden();
+  const side = await openColumn(page);
+  const dark = side.locator(".sidebar__theme");
+  await dark.scrollIntoViewIfNeeded();
+  await expect.poll(() => plays(page, "#sidebar")).toEqual([]);
+  await speed(0.01);
+  await dark.click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect.poll(() => fades(page)).toBe(true);
+  await dark.click({ force: true });
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await expect(side).toBeVisible();
+  await speed(1);
+  await expect.poll(() => fades(page)).toBe(false);
 });
