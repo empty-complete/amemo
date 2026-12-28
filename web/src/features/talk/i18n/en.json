@@ -58,7 +58,6 @@
     "map": "Themes of the talk",
     "field": "Your question",
     "thought": "Your thought",
-    "speak": "Speak",
     "remove": "Remove: {{name}}",
     "over": "{{n}} characters too many",
     "busy": "Not sent: still answering",

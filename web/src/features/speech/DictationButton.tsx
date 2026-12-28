@@ -11,6 +11,7 @@ import { effectsLevel } from "../../ui/motion/effects";
 import { settingsWindow } from "../settings/store";
 import { errorCode, speechSettings, transcribe, warmSpeech } from "./api";
 import { pcmWav, recordingSeconds } from "./audio";
+import "./field-i18n/load";
 import "./speech.css";
 
 /** failed: the last recognition did not come through; its sound is kept for «Ещё раз» until it is cancelled. */
@@ -368,7 +369,7 @@ export function useDictation({
               <>
                 {draft}
                 {interim && draft && !/\s$/u.test(draft) && " "}
-                <span>{interim || (!draft && recording && t("talk.speak"))}</span>
+                <span>{interim || (!draft && recording && t("speech.speak"))}</span>
               </>
             }
             anchor={mic.current}

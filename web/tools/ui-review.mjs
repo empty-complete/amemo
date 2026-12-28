@@ -84,6 +84,7 @@ merge(
 for (const texts of [
   ["features", "people", "pass-i18n"],
   ["features", "chat", "file-i18n"],
+  ["features", "speech", "field-i18n"],
   ["app", "first", "i18n"],
   // what Catalyst did at the words of a note (note-scenes.mjs)
   ["features", "record", "notes-i18n"],
@@ -6862,7 +6863,7 @@ const scenes = {
         });
         // the loud take waits for the line of what has been said so far under the ring
         if (name === "loud")
-          await page.locator(".fx-scene__text").filter({ hasNotText: t("talk.speak") }).waitFor();
+          await page.locator(".fx-scene__text").filter({ hasNotText: t("speech.speak") }).waitFor();
         const scene = page.locator(".fx-scene");
         const grown = await box(scene);
         if (!grown || grown.height < 190) throw new Error(`сцена диктовки ниже 200 px: ${grown?.height}`);

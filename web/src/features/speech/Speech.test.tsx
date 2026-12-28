@@ -104,6 +104,18 @@ afterEach(() => {
   else Reflect.deleteProperty(navigator, "mediaDevices");
 });
 
+it("the empty home field asks for speech before the talk opens", async () => {
+  await changeLocale("ru");
+  state();
+  answers({ text: "Слово" });
+  device(microphone, "speech");
+  await renderWithApp(<DraftsOrHome />);
+  await userEvent.click(await screen.findByRole("button", { name: "Сказать" }));
+  const field = await screen.findByPlaceholderText("Диктуйте");
+  await userEvent.click(screen.getByRole("button", { name: "Закончить" }));
+  await waitFor(() => expect(field).toHaveValue("Слово"));
+});
+
 it("Escape keeps selected words, Enter sends them with both dictations", async () => {
   state();
   answers({ text: "new words" }, { text: "later" });
