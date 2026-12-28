@@ -42,6 +42,16 @@ const plays = (page: Page, css: string) =>
     { css, look: LOOK },
   );
 
+/** Whether these stand as on a page that never moved: whole, of their size and in their place. */
+const stand = (page: Page, css: string) =>
+  page.locator(css).evaluateAll((all) => {
+    const still = all.filter((el) => {
+      const { opacity, scale, transform, translate } = getComputedStyle(el);
+      return opacity === "1" && ["none", "1"].includes(scale) && transform === "none" && translate === "none";
+    });
+    return all.length > 0 && still.length === all.length;
+  });
+
 /** The pictures of the two themes lie over the page. */
 const fades = (page: Page) =>
   page.evaluate(() => {
@@ -137,6 +147,9 @@ test("rows slide, a number and a line with «Отменить» come, and a pres
   await speed(1);
   await expect.poll(() => plays(page, ".rowgrid__row")).toEqual([]);
   const last = await tops();
+  // the old number is gone, and the line has come to its place
+  await expect(page.locator(".record-list .swap__was")).toHaveCount(0);
+  await expect.poll(() => stand(page, ".record-list .swap > span, .rowgrid__row, .undo")).toBe(true);
   await drop();
   await expect.poll(() => plays(page, ".rowgrid__row")).not.toEqual([]);
   await row.click({ force: true });
@@ -172,6 +185,9 @@ test("a tick opens in its box, and the mark of the chosen name slides to lie und
     await box.click();
     await expect(box).not.toBeChecked();
     await speed(1);
+    await box.click();
+    await expect.poll(() => stand(page, ".rowgrid__chk:checked + .uicheck__box > svg")).toBe(true);
+    await box.click();
     await openSearch(page);
     await expect.poll(() => plays(page, ".modal-overlay, .modal-overlay *")).toEqual([]);
     await speed(0.01);
@@ -203,6 +219,7 @@ test("a page rises; another theme fades over all of it, and a press finds its bu
   await expect.poll(() => plays(page, "#main > *")).toEqual(["opacity", "translate"]);
   await speed(1);
   await expect.poll(() => plays(page, "#main > *")).toEqual([]);
+  expect(await stand(page, "#main > *")).toBe(true);
 
   await page.getByRole("banner").getByRole("button", { name: "Меню", exact: true }).click();
   const dark = page.getByRole("menuitemcheckbox", { name: "Тёмная тема" });
