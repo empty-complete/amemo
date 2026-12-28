@@ -60,7 +60,7 @@ test("fragments are code-point offsets and parts follow the cuts", () => {
   expect(requestKey("split", { a: 2 }, "1234abcd-xx")).not.toBe(k);
 });
 
-test("split: exact fragments, a qualifier in a part, preview; the parts are links of the page, and undo", async () => {
+test("split: exact fragments, a qualifier in a part, one press; the parts are links of the page, and undo", async () => {
   server.use(http.get("/api/v1/records/:ref/links", () => HttpResponse.json([])));
   const dialog = await opened("split");
   // a record that is not cut says nothing about parts
@@ -70,17 +70,9 @@ test("split: exact fragments, a qualifier in a part, preview; the parts are link
   const second = within(dialog).getByRole("textbox", { name: "Часть 2" });
   await userEvent.clear(second);
   await userEvent.type(second, "После испытания крепления сравнить два покрытия.");
-  await userEvent.click(within(dialog).getByRole("button", { name: "Проверить" }));
-  const preview = await within(dialog).findByRole("region", { name: "Проверка перед разделением" });
-  expect(within(preview).getByText("После испытания сравнить два покрытия.")).toBeInTheDocument();
-  expect(within(preview).getByText("После испытания крепления сравнить два покрытия.")).toBeInTheDocument();
+  expect(within(dialog).getByRole("button", { name: /Здесь граница/ })).toBeDisabled();
   await userEvent.click(within(dialog).getByRole("button", { name: "Разделить" }));
-  expect(await within(dialog).findByText("Готово: 2 новые части")).toBeInTheDocument();
-  expect(within(dialog).getByRole("link", { name: "Проверить крепление." })).toHaveAttribute(
-    "href",
-    expect.stringMatching(/\/atom\/atm/),
-  );
-  await userEvent.click(within(dialog).getByRole("button", { name: "Закрыть" }));
+  expect(await screen.findByText("Разделено на 2 записи")).toBeInTheDocument();
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   const line = (await screen.findByText("Состоит из")).closest(".facts__row") as HTMLElement;
   expect(
@@ -88,8 +80,7 @@ test("split: exact fragments, a qualifier in a part, preview; the parts are link
       .getAllByRole("link")
       .map((a) => a.textContent),
   ).toEqual(["После испытания крепления сравнить два покрытия.", "Проверить крепление."]);
-  await userEvent.click(within(line).getAllByRole("button", { name: "Меню" })[0] as HTMLElement);
-  await userEvent.click(await screen.findByRole("menuitem", { name: "Отменить разделение" }));
+  await userEvent.click(screen.getByRole("button", { name: "Отменить" }));
   expect(await screen.findByText(/^Разделение отменено: 2 части/)).toBeInTheDocument();
   await waitFor(() => expect(screen.queryByText("Состоит из")).toBeNull());
 });
@@ -106,7 +97,6 @@ test("the window of the parts has time to leave", async () => {
 test("split refused: 403 for a non-owner and 409 for a stale revision are explained", async () => {
   server.use(http.post("/api/v1/records/:ref/split", () => problem(403, "forbidden")));
   const dialog = await opened("split");
-  await userEvent.click(within(dialog).getByRole("button", { name: "Проверить" }));
   await userEvent.click(await within(dialog).findByRole("button", { name: "Разделить" }));
   expect(
     await within(dialog).findByText("Это может сделать только владелец кристалла, вошедший в него"),
@@ -157,5 +147,5 @@ test("English labels", async () => {
   await renderWithApp(<Page first="split" />, `/atom/${A3}`);
   const dialog = await screen.findByRole("dialog", { name: "Split into parts" });
   expect(within(dialog).getByText(/The original stays whole/)).toBeInTheDocument();
-  expect(within(dialog).getByRole("button", { name: "Check" })).toBeInTheDocument();
+  expect(within(dialog).getByRole("button", { name: "Split" })).toBeInTheDocument();
 });

@@ -153,8 +153,7 @@ function SplitDialog({ view, onClose, onDone }: { view: Derived; onClose: () => 
   const [cuts, setCuts] = useState<Set<number>>(() => new Set(segs.map((_, i) => i)));
   const [skipped, setSkipped] = useState<Set<number>>(new Set());
   const [texts, setTexts] = useState<Record<number, string>>({});
-  const [preview, setPreview] = useState<S["SplitPreview"] | null>(null);
-  const [done, setDone] = useState<Op | null>(null);
+  const undo = useUndoSplit(view.ref);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [salt] = useState(() => crypto.randomUUID());
@@ -165,10 +164,8 @@ function SplitDialog({ view, onClose, onDone }: { view: Derived; onClose: () => 
     end: p.end,
     ...(texts[p.i] && texts[p.i] !== p.quote ? { text: texts[p.i] } : {}),
   }));
-  const reset = () => {
-    setPreview(null);
-    setError("");
-  };
+  const edited = all.some((p, i) => texts[i] !== undefined && texts[i] !== p.quote);
+  const incomplete = chosen.length < 2 || chosen.some((p) => !(texts[p.i] ?? p.quote).trim());
   const toggleCut = (i: number) => {
     const next = new Set(cuts);
     if (next.has(i)) next.delete(i);
@@ -176,33 +173,23 @@ function SplitDialog({ view, onClose, onDone }: { view: Derived; onClose: () => 
     setCuts(next);
     setSkipped(new Set());
     setTexts({});
-    reset();
+    setError("");
   };
-  const run = async (apply: boolean) => {
+  const run = async () => {
     setBusy(true);
     setError("");
     try {
-      if (!apply) {
-        setPreview(
-          data(
-            await api.POST("/records/{ref}/split/preview", {
-              params: { path: { ref: view.ref } },
-              body: { parts: body, revision: view.revision },
-            }),
-          ),
-        );
-      } else {
-        const payload = { parts: body, revision: view.revision };
-        setDone(
-          data(
-            await api.POST("/records/{ref}/split", {
-              params: { path: { ref: view.ref } },
-              body: { ...payload, client_key: requestKey("split", payload, salt) },
-            }),
-          ),
-        );
-        onDone();
-      }
+      const payload = { parts: body, revision: view.revision };
+      const done = data(
+        await api.POST("/records/{ref}/split", {
+          params: { path: { ref: view.ref } },
+          body: { ...payload, client_key: requestKey("split", payload, salt) },
+        }),
+      );
+      onDone();
+      onClose();
+      const toast = t("page.split_done", { count: done.children.length });
+      say(view.ref, toast, t("write.undo"), () => undo(done, done.labels ?? {}));
     } catch (e) {
       setError(fail(e));
     } finally {
@@ -211,122 +198,75 @@ function SplitDialog({ view, onClose, onDone }: { view: Derived; onClose: () => 
   };
   return (
     <Window title={t("derived.split_title")} onOpenChange={(o) => !o && onClose()}>
-      {done ? (
-        <>
-          <p>{t("derived.split_done", { count: done.children.length })}</p>
-          <ol className="derived__parts">
-            {done.children.map((c) => (
-              <li key={c.ref}>
-                <Link {...recordPath(c.ref)} onClick={onClose}>
-                  {done.labels?.[c.ref]?.label ?? c.ref}
-                </Link>
-                <q className="derived__quote">{c.quote}</q>
-              </li>
-            ))}
-          </ol>
-          <p className="muted">{t("derived.split_keeps")}</p>
-        </>
+      <p className="muted">{t("derived.split_hint", { n: view.revision })}</p>
+      {segs.length < 2 ? (
+        <p>{t("derived.one_thought")}</p>
       ) : (
-        <>
-          <p className="muted">{t("derived.split_hint", { n: view.revision })}</p>
-          {segs.length < 2 ? (
-            <p>{t("derived.one_thought")}</p>
-          ) : (
-            <ol className="derived__segs" aria-label={t("derived.fragments")}>
-              {segs.map((s, i) => (
-                <li key={`${s.start}-${s.end}`}>
-                  <span className="derived__seg">{s.quote}</span>
-                  {i < segs.length - 1 && (
-                    <button
-                      type="button"
-                      className="derived__cut"
-                      aria-pressed={cuts.has(i)}
-                      onClick={() => toggleCut(i)}
-                    >
-                      {cuts.has(i) ? t("derived.cut_on") : t("derived.cut_off")}
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ol>
-          )}
-          <h3 className="derived__h3">{t("derived.parts_count", { count: chosen.length })}</h3>
-          <ol className="derived__edit">
-            {all.map((p, i) => (
-              <li key={`${p.start}-${p.end}`}>
-                <label className="derived__field">
-                  <span>{t("derived.part_n", { n: i + 1 })}</span>
-                  <textarea
-                    className="fld"
-                    rows={2}
-                    value={texts[i] ?? p.quote}
-                    disabled={skipped.has(i)}
-                    onChange={(e) => {
-                      setTexts({ ...texts, [i]: e.target.value });
-                      reset();
-                    }}
-                  />
-                </label>
-                <Check
-                  className="derived__skip"
-                  checked={!skipped.has(i)}
-                  onChange={() => {
-                    const next = new Set(skipped);
-                    if (next.has(i)) next.delete(i);
-                    else next.add(i);
-                    setSkipped(next);
-                    reset();
-                  }}
+        <ol className="derived__segs" aria-label={t("derived.fragments")}>
+          {segs.map((s, i) => (
+            <li key={`${s.start}-${s.end}`}>
+              <span className="derived__seg">{s.quote}</span>
+              {i < segs.length - 1 && (
+                <button
+                  type="button"
+                  className="derived__cut"
+                  disabled={busy || edited}
+                  aria-pressed={cuts.has(i)}
+                  onClick={() => toggleCut(i)}
                 >
-                  {t("derived.keep_part")}
-                </Check>
-              </li>
-            ))}
-          </ol>
-          <p className="muted">{t("derived.qualifiers")}</p>
-          {preview && (
-            <section className="derived__preview" aria-label={t("derived.preview")}>
-              <h3 className="derived__h3">{t("derived.preview")}</h3>
-              {preview.warnings.map((w) => (
-                <p key={w.code} className="derived__note">
-                  {t(`derived.warn.${w.code}`)}
-                </p>
-              ))}
-              <ol className="derived__parts">
-                {preview.parts.map((p) => (
-                  <li key={`${p.start}-${p.end}`}>
-                    <span className="derived__label">{t("derived.fragment")}</span>
-                    <q className="derived__quote">{p.quote}</q>
-                    {p.text !== p.quote && (
-                      <>
-                        <span className="derived__label">{t("derived.child_text")}</span>
-                        <span>{p.text}</span>
-                      </>
-                    )}
-                  </li>
-                ))}
-              </ol>
-            </section>
-          )}
-          <span role="status" aria-live="polite" className={error ? "derived__error" : "sr-only"}>
-            {error}
-          </span>
-          <WindowFoot>
-            <Button variant="ghost" onPress={onClose}>
-              {t("edit.cancel")}
-            </Button>
-            {preview && !preview.warnings.length ? (
-              <Button className="pillbtn" isDisabled={busy} onPress={() => run(true)}>
-                {t("derived.apply")}
-              </Button>
-            ) : (
-              <Button className="pillbtn" isDisabled={busy || chosen.length < 2} onPress={() => run(false)}>
-                {t("derived.check")}
-              </Button>
-            )}
-          </WindowFoot>
-        </>
+                  {cuts.has(i) ? t("derived.cut_on") : t("derived.cut_off")}
+                </button>
+              )}
+            </li>
+          ))}
+        </ol>
       )}
+      <h3 className="derived__h3">{t("derived.parts_count", { count: chosen.length })}</h3>
+      <ol className="derived__edit">
+        {all.map((p, i) => (
+          <li key={`${p.start}-${p.end}`}>
+            <label className="derived__field">
+              <span>{t("derived.part_n", { n: i + 1 })}</span>
+              <textarea
+                className="fld"
+                rows={2}
+                value={texts[i] ?? p.quote}
+                disabled={busy || skipped.has(i)}
+                onChange={(e) => {
+                  setTexts({ ...texts, [i]: e.target.value });
+                  setError("");
+                }}
+              />
+            </label>
+            <Check
+              className="derived__skip"
+              disabled={busy}
+              checked={!skipped.has(i)}
+              onChange={() => {
+                const next = new Set(skipped);
+                if (next.has(i)) next.delete(i);
+                else next.add(i);
+                setSkipped(next);
+                setError("");
+              }}
+            >
+              {t("derived.keep_part")}
+            </Check>
+          </li>
+        ))}
+      </ol>
+      <p className="muted">{t("derived.qualifiers")}</p>
+      <span role="status" aria-live="polite" className={error ? "derived__error" : "sr-only"}>
+        {error}
+      </span>
+      <WindowFoot>
+        <Button variant="ghost" onPress={onClose}>
+          {t("edit.cancel")}
+        </Button>
+        <Button className="pillbtn" isDisabled={busy || incomplete} onPress={run}>
+          {t("derived.apply")}
+        </Button>
+      </WindowFoot>
     </Window>
   );
 }

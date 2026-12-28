@@ -85,13 +85,11 @@ test("split: preview exact fragments, apply, part and whole link each other, Bac
   for (let i = 0; i < count - 2; i++) await tick(boxes.nth(i), false);
   const last = dialog.getByRole("textbox", { name: `Часть ${count}` });
   await last.fill(`После испытания крепления сравнить два покрытия.`);
-  await dialog.getByRole("button", { name: "Проверить" }).click();
-  const preview = dialog.getByRole("region", { name: "Проверка перед разделением" });
-  await expect(preview.getByText("После испытания крепления сравнить два покрытия.")).toBeVisible();
   await page.screenshot({ path: info.outputPath("split-preview.png") });
   await dialog.getByRole("button", { name: "Разделить" }).click();
-  await expect(dialog.getByText(/Готово: 2 новые части/)).toBeVisible();
-  const childLink = dialog.getByRole("link").first();
+  await expect(page.getByText("Разделено на 2 записи")).toBeVisible();
+  await expect(parts).toHaveCount(3);
+  const childLink = parts.filter({ hasText: "Проверить крепление." });
   const childName = (await childLink.textContent()) ?? "";
   await childLink.click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(childName);
@@ -166,7 +164,6 @@ test("server refuses: the model gets 403 and a stale revision gets 409 in the ca
 
   await page.goto(`./atom/${made.parent}`);
   const dialog = await more(page, /Разделить на части/);
-  await dialog.getByRole("button", { name: "Проверить" }).click();
   await expect(dialog.getByRole("button", { name: "Разделить" })).toBeVisible();
   const rec = await (await page.request.get(`/api/v1/records/${made.parent}`)).json();
   const edit = await page.request.post("/api/v1/submit", {

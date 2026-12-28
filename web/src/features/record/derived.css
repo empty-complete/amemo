@@ -4,18 +4,6 @@
   font-size: var(--t-label);
   font-weight: 600;
 }
-.derived__quote {
-  display: block;
-  margin-top: var(--s-3xs);
-  color: var(--ink-2);
-  font-size: var(--t-label);
-  overflow-wrap: anywhere;
-}
-.derived__note {
-  display: block;
-  color: var(--warning);
-  font-size: var(--t-meta);
-}
 .derived__parts,
 .derived__segs,
 .derived__edit {
@@ -61,11 +49,6 @@
   align-items: center;
   gap: var(--s-2xs);
   font-size: var(--t-label);
-}
-.derived__label {
-  display: block;
-  color: var(--muted);
-  font-size: var(--t-meta);
 }
 .derived__pick {
   display: grid;

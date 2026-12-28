@@ -295,18 +295,6 @@ export default ({ t, open, openMenu, shot, box, find, json, phone, team }) => {
           }),
       );
       await page.route(
-        (u) => at(u, ref, "/split/preview"),
-        (route) => {
-          const { parts } = route.request().postDataJSON();
-          return json(route, {
-            parent: ref,
-            revision: 1,
-            parts: parts.map((one) => ({ text: cut(one), ...one, quote: cut(one), kind: "fact" })),
-            warnings: [],
-          });
-        },
-      );
-      await page.route(
         (u) => at(u, ref, "/split"),
         (route) => {
           const { parts } = route.request().postDataJSON();
@@ -347,14 +335,11 @@ export default ({ t, open, openMenu, shot, box, find, json, phone, team }) => {
       await second.waitFor();
       await shot(page, "143-split", { dialog: await box(dialog) });
       await second.fill("При обмерзании В-2 показывает 99–100 %.");
-      await dialog.getByRole("button", { name: t("derived.check"), exact: true }).click();
-      const preview = dialog.locator(".derived__preview");
-      await preview.waitFor();
-      await preview.scrollIntoViewIfNeeded();
-      await shot(page, "143-split-check", { preview: await box(preview) });
+      await shot(page, "143-split-check", { dialog: await box(dialog) });
       await dialog.getByRole("button", { name: t("derived.apply"), exact: true }).click();
-      await dialog.getByText(t("derived.split_keeps")).waitFor();
-      await shot(page, "143-split-done", { dialog: await box(dialog) });
+      const undo = page.locator(".undo").filter({ hasText: t("write.undo") });
+      await undo.waitFor();
+      await shot(page, "143-split-done", { undo: await box(undo) });
     },
 
     // 144. «Собрать группу…» out of the parts of a record, and the card of a group there is
