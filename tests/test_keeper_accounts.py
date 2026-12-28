@@ -169,7 +169,7 @@ def test_openai_account_becomes_the_api_key_of_the_openai_client(kb):
 
 
 def test_keys_never_go_into_a_backup_dump():
-    assert "keeper_account" in backup.NO_DATA
+    assert {"keeper_account", "own_model"} <= set(backup.NO_DATA)
 
 
 def test_http_accounts_are_owner_only_and_never_return_the_key(serve, tmp_path, monkeypatch):

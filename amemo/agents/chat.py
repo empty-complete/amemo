@@ -24,7 +24,7 @@ from .. import api, duplicates, ids, lang, link_review, private, review, search,
 from ..catalyst import memory_policy, spending
 from ..catalyst import scope as catalyst_scope
 from ..maintenance import access, attest, executors, runner, runs
-from . import accounts, chat_files, grouping, memory, providers
+from . import accounts, chat_files, grouping, memory, own_model, providers
 
 SLOTS = ("linker", "reviewer")
 ANSWER_LIMIT = 16_000
@@ -44,7 +44,7 @@ TITLE_LIMIT = 60
 FOLLOWUP_LIMIT = 3
 THEME_LIMIT = 40
 TURN_FIELDS = ("client_key, question, answer, sources, created_at, statistics, task, grouping, applied_molecule, "
-               "thread, followups, memory_context, duplicates, theme, answered_at, files")
+               "thread, followups, memory_context, duplicates, theme, answered_at, files, without_search")
 UNANSWERED = "question <> '' AND answer = ''"      # in work, cut off or stopped; a forgotten exchange has neither
 TASKS = ("ask", "statistics", "organize", "duplicates")
 THREAD_FIELDS = "id, title, created_at, updated_at"
@@ -340,7 +340,19 @@ def _agents(conn, env, state):
     return agents
 
 
-def _activity(conn, keeper, state, interactive):
+def _panel_agents(conn, env, state):
+    """The panel roles and the original linker, whose pass may be running alongside the conversation."""
+    agents = _agents(conn, env, state)
+    background = agents[0]
+    selected = conn.execute("SELECT name FROM own_model WHERE active").fetchone()
+    if selected:
+        panel = dict(slot="linker", client="own", model=selected[0], effort=None, source="settings",
+                     connected=True, available=True, reason=None, pictures=providers.pictures("own", selected[0]))
+        agents = [panel, *agents[1:]]
+    return agents, background
+
+
+def _activity(conn, keeper, background, state, interactive):
     if not keeper["connected"]:
         return {"state": "disconnected", "reason": None}
     if not keeper["available"]:
@@ -349,7 +361,7 @@ def _activity(conn, keeper, state, interactive):
         return interactive
     if state["reading_since"] and state["reading_since"] > datetime.now(timezone.utc) - READING:
         return {"state": "reading", "reason": None}               # the notes of the person (catalyst.requests)
-    profile = (keeper["client"], keeper["model"])
+    profile = (background["client"], background["model"])
     if state["holder"] and state["held_until"] > datetime.now(timezone.utc):
         latest = conn.execute("SELECT state, client, requested_model FROM maintenance_run WHERE role='linker' "
                               "ORDER BY started_at DESC, id DESC LIMIT 1").fetchone()
@@ -370,13 +382,13 @@ def _activity(conn, keeper, state, interactive):
 def connections(conn, env, *, login=None, activity=None):
     env = accounts.effective(conn, env)
     state = runs.state(conn)
-    agents = _agents(conn, env, state)
+    agents, background = _panel_agents(conn, env, state)
     keeper = agents[0]
     profile = keeper["client"] + ":" + keeper["model"]
     interactive = activity.get((login, "linker", profile)) if activity else None
     asking = activity.now(login, "linker") if activity else None
     return {
-        "activity": _activity(conn, keeper, state, interactive),
+        "activity": _activity(conn, keeper, background, state, interactive),
         "asking": _question(asking, "working", stage=asking.stage) if asking else None,
         "enabled": state["enabled"], "paused": state["paused"],
         "independent_review": state["independent_review"],
@@ -398,12 +410,26 @@ def resolve(spec, env, effort=None):
         raise ChatError(e.status, e.code, str(e), **e.extra) from e
 
 
+def managed_profile(slot, env):
+    return env.get(runner.ENV[slot], "").strip() if slot in SLOTS else ""
+
+
 def configure(conn, slot, spec, env, effort=None):
     """Сохранить выбор слота: client:точная-модель и уровень усилия (None — по умолчанию клиента). Уровень
     проверяется по списку модели, если список провайдера уже прочитан."""
     if slot not in SLOTS:
         raise ChatError(400, "bad_request", "unknown agent slot")
-    if env.get(runner.ENV[slot], "").strip():
+    if isinstance(spec, str) and spec.startswith("own:"):
+        if slot != "linker" or effort is not None:
+            raise ChatError(400, "bad_request", "the saved model is only for panel answers, without an effort level")
+        with conn.transaction():
+            own_model.choose(conn, spec[4:])
+        return
+    managed = managed_profile(slot, env)
+    if managed:
+        if slot == "linker" and spec in (None, managed):
+            if conn.execute("UPDATE own_model SET active=false WHERE active RETURNING 1").fetchone():
+                return
         raise ChatError(409, "agent_managed", "the service environment configures this agent")
     if effort is not None and (spec is None or not isinstance(effort, str) or not providers.EFFORT.fullmatch(effort)):
         raise ChatError(400, "bad_request", "effort: one level from the model's list, or null")
@@ -420,17 +446,26 @@ def configure(conn, slot, spec, env, effort=None):
         levels = providers.efforts(client, model)
         if effort is not None and levels is not None and effort not in levels:
             raise ChatError(400, "effort_unsupported", "this model does not accept this effort level")
-    conn.execute("UPDATE maintenance_state SET explicit_agents = true WHERE id = 1")
-    runs.set_executor(conn, slot, spec, effort)
+    with conn.transaction():
+        if slot == "linker":
+            conn.execute("UPDATE own_model SET active=false WHERE active")
+        conn.execute("UPDATE maintenance_state SET explicit_agents = true WHERE id = 1")
+        runs.set_executor(conn, slot, spec, effort)
 
 
 def _profile(conn, slot, expected, env):
-    current = next((a for a in _agents(conn, env, runs.state(conn)) if a["slot"] == slot and a["connected"]), None)
+    agents, _ = _panel_agents(conn, env, runs.state(conn))
+    current = next((a for a in agents if a["slot"] == slot and a["connected"]), None)
     if current is None:
         raise ChatError(409, "agent_not_connected", "connect an agent in Settings")
     profile = current["client"] + ":" + current["model"]
     if expected != profile:
         raise ChatError(409, "agent_changed", "the selected connection has changed")
+    if current["client"] == "own":
+        model = own_model.selected(conn)
+        if not model or model.name != current["model"]:
+            raise ChatError(409, "agent_changed", "the selected connection has changed")
+        current["own"] = model
     return current
 
 
@@ -517,7 +552,7 @@ def _turn(row, asks=False):
             "statistics": row[5], "grouping": group, "task": row[6], "thread": str(row[9]),
             "followups": row[10] or [] if asks else [], "followups_pending": asks and row[10] is None,
             "duplicates": row[12], "theme": row[13], "answered_at": row[14].isoformat() if row[14] else None,
-            **({"files": row[15]} if row[15] else {})}
+            **({"files": row[15]} if row[15] else {}), **({"without_search": True} if row[16] else {})}
 
 
 def _turn_now(conn, row, owner, asks=False):
@@ -765,9 +800,14 @@ def codex_command(cwd, model, answer, effort=None, *, base=None, pictures=()):
 _codex_command = codex_command
 
 
-def completion(client, model, prompt, env, effort=None, *, cancel=None, timeout=TIMEOUT, pictures=(), root=None):
+def completion(client, model, prompt, env, effort=None, *, cancel=None, timeout=TIMEOUT, pictures=(), root=None,
+               own=None):
     if pictures and not providers.pictures(client, model):
         raise ChatError(422, "file_no_images", "this model does not read pictures")
+    if client == "own":
+        if not own or own.name != model:
+            raise ChatError(409, "agent_changed", "the selected connection has changed")
+        return own_model.answer(own, prompt, cancel)
     # A crashed picture run is swept with the uploads.
     with tempfile.TemporaryDirectory(dir=root, prefix="run-" if root else "amemo-chat-") as tmp:
         cwd = Path(tmp)
@@ -1169,6 +1209,10 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
         if isinstance(value.get("followups"), list):
             tail.followups = clean_followups(value["followups"])
 
+    if agent.get("own") and agent["own"].without_search:
+        stage("answering")
+        reply = ask("Answer directly, without searching records. Use only the conversation and any attachments.")
+        return reply, [], None, None
     query = None
     if attached:
         # A fresh file can inform a search, never choose an action. A carried picture skips routing entirely.
@@ -1396,7 +1440,8 @@ def _respond(conn, *, login, owner, slot, profile, key, question, env, search_pr
             chat_files.mark_sent(conn, root, attached.receipts)
             activity.tell(login, asking.thread)
             try:
-                run = complete or functools.partial(completion, cancel=asking.cancel)
+                options = {"own": agent["own"]} if agent.get("own") else {}
+                run = complete or functools.partial(completion, cancel=asking.cancel, **options)
                 turn, pruned = _work(conn, row, asking, activity, login=login, owner=owner, slot=slot, agent=agent,
                                      env=env, config=config, asks=asks, search_provider=search_provider, store=store,
                                      docs=docs, complete=run, attached=attached, root=root, repeated=repeat_pictures)
@@ -1452,11 +1497,13 @@ def _work(conn, row, asking, activity, *, login, owner, slot, agent, env, config
     sent = [t for t in turns if not t.get("withheld")
             and all(pins.get(s["ref"]) == s["revision"] for s in t["sources"])]
     talk_theme = next((t["theme"] for t in reversed(sent) if t["theme"]), None)
+    without_search = bool(agent.get("own") and agent["own"].without_search)
     payload = {"history": [{"user": t["question"][:1800], "assistant": t["answer"][:2200]} for t in sent],
                "talk_theme": talk_theme, "question": question,
                # the keeper's own notes, by this question and the newest (agents.memory)
-               "keeper_memory": memory.recall(conn, question, owner=owner, partition=slot,
-                                              provider=search_provider() if search_provider else None)}
+               "keeper_memory": [] if without_search else memory.recall(
+                   conn, question, owner=owner, partition=slot,
+                   provider=search_provider() if search_provider else None)}
     if attached.documents:
         payload["attached_files"] = attached.documents
     pictures = {"pictures": attached.pictures, "root": root} if attached.pictures else None
@@ -1472,7 +1519,9 @@ def _work(conn, row, asking, activity, *, login, owner, slot, agent, env, config
     def check_profile():
         asking.go_on()
         catalyst_scope.recheck(conn)
-        _profile(conn, slot, asking.profile, env)
+        current = _profile(conn, slot, asking.profile, env)
+        if current.get("own") != agent.get("own"):
+            raise ChatError(409, "agent_changed", "the selected connection has changed")
         if basis:
             _, valid = memory_policy.eligible(conn, owner, slot, needed=basis)
             if not basis.issubset(valid):
@@ -1487,6 +1536,10 @@ def _work(conn, row, asking, activity, *, login, owner, slot, agent, env, config
     answer = private.strip(answer).strip()
     if not answer or _broken(answer):
         raise ChatError(503, "client_error", "the agent did not return a visible answer")
+    # Never send this exchange again automatically for missing follow-up questions.
+    followups = tail.followups if asks else None
+    if agent.get("own") and followups is None:
+        followups = []
     activity.save(asking)
     with conn.transaction():
         if tail.remember is not None:
@@ -1498,12 +1551,13 @@ def _work(conn, row, asking, activity, *, login, owner, slot, agent, env, config
         conn.execute("UPDATE agent_chat_thread SET updated_at=now() WHERE id=%s", (thread,))
         written = conn.execute(
             "UPDATE agent_chat_turn SET answer=%s, sources=%s, statistics=%s, grouping=%s, followups=%s, "
-            "memory_context=%s, duplicates=%s, theme=%s, answered_at=clock_timestamp() "
+            "memory_context=%s, duplicates=%s, theme=%s, without_search=%s, answered_at=clock_timestamp() "
             f"WHERE id=%s AND {UNANSWERED} RETURNING {TURN_FIELDS}",
             (answer, Jsonb(sources), Jsonb(statistics) if statistics is not None else None,
              Jsonb(group) if group else None,
-             Jsonb(tail.followups) if asks and tail.followups is not None else None, list(basis),
-             Jsonb(tail.pairs) if tail.pairs else None, clean_theme(tail.theme, talk_theme), row)).fetchone()
+             Jsonb(followups) if followups is not None else None, list(basis),
+             Jsonb(tail.pairs) if tail.pairs else None, clean_theme(tail.theme, talk_theme), without_search,
+             row)).fetchone()
         if written is None:
             raise ChatError(404, "no_thread", "this chat does not exist")
         pruned = _prune(conn, login, slot)       # a question that fails or is stopped deletes no chat

@@ -94,8 +94,9 @@ def _job(conn, registry, jobs_owner, job):
 
 def _write(conn, slot, config, question, text, env, complete):
     env = accounts.effective(conn, os.environ if env is None else env)
-    agent = next((a for a in chat._agents(conn, env, runs.state(conn)) if a["slot"] == slot and a["connected"]), None)
-    if agent is None or not agent["available"]:
+    agents, _ = chat._panel_agents(conn, env, runs.state(conn))
+    agent = next((a for a in agents if a["slot"] == slot and a["connected"]), None)
+    if agent is None or not agent["available"] or agent["client"] == "own":
         return []
     levels = providers.efforts(agent["client"], agent["model"]) or []
     lowest = next((level for level in LEVELS if level in levels), None)

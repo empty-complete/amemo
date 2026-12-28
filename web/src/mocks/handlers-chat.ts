@@ -11,9 +11,20 @@ import type { Talk } from "./talk";
 type Agents = components["schemas"]["ChatAgents"];
 type Slot = components["schemas"]["ChatSlot"];
 type Turn = components["schemas"]["ChatTurn"];
+type Own = components["schemas"]["OwnModel"];
+type Input = components["schemas"]["OwnModelInput"];
+type Check = components["schemas"]["OwnModelCheck"];
+
+/** Each scene can set the initial model and what the next check will say. */
+export interface OwnModelScene {
+  model?: Own;
+  result?: Check["result"];
+  models?: string[];
+  pass?: { profile: string; state: "organizing" | "reviewing" | "background_error"; reason?: string };
+}
 
 /** sample — a talk that is there already (sampleTalk), Catalyst connected; without it the chats are empty. */
-export function chatHandlers(sample?: Talk) {
+export function chatHandlers(sample?: Talk, scene: OwnModelScene = {}) {
   type Account = components["schemas"]["KeeperAccount"];
   const system = (active = true): Account => ({
     id: "system",
@@ -133,14 +144,42 @@ export function chatHandlers(sample?: Talk) {
         : { state: "idle", reason: null };
   }
   const inWork = () => threads.flatMap((x) => x.unanswered).find((q) => q.state === "working") ?? null;
+  let saved: Own | null = scene.model ?? null;
+  let secret: string | undefined;
+  let checked: { input: Input; result: Own["result"]; at: string } | null = null;
+  const chosen = () => (saved?.active ? saved : null);
+  const resolveKey = (input: Input) => input.key ?? (input.address === saved?.address ? secret : "");
   const agents = (): Agents => {
-    const asking = state.agents[0]?.connected ? inWork() : null;
-    return {
-      ...state,
-      agents: state.agents.map((a) => ({ ...a, pictures: a.connected && a.client === "claude-code" })),
-      asking,
-      activity: asking?.stage ? { state: asking.stage, reason: null } : state.activity,
-    };
+    const own = chosen();
+    const rows = state.agents.map((a) => ({ ...a, pictures: a.connected && a.client === "claude-code" }));
+    if (own) {
+      rows[0] = {
+        slot: "linker",
+        connected: true,
+        client: "own",
+        model: own.name,
+        effort: null,
+        source: "settings",
+        available: true,
+        reason: null,
+        pictures: false,
+      };
+    }
+    const asking = rows[0]?.connected ? inWork() : null;
+    let activity = state.activity;
+    if (own) activity = { state: "idle", reason: null };
+    const background = state.agents[0];
+    const pass = scene.pass;
+    if (
+      pass &&
+      background &&
+      pass.profile === `${background.client}:${background.model}` &&
+      (activity.state === "idle" || (activity.state === "error" && pass.state !== "background_error"))
+    ) {
+      activity = { state: pass.state, reason: pass.reason ?? null };
+    }
+    if (asking?.stage) activity = { state: asking.stage, reason: null };
+    return { ...state, agents: rows, asking, activity };
   };
   const path = "/api/v1/chat/conversations/:slot";
   const list = () => ({
@@ -428,6 +467,41 @@ export function chatHandlers(sample?: Talk) {
         : problem(404, "not_found");
     }),
     http.get("/api/v1/chat/agents", () => HttpResponse.json(agents())),
+    http.get("/api/v1/chat/own-model", () => HttpResponse.json({ model: saved })),
+    http.post("/api/v1/chat/own-model/check", async ({ request }) => {
+      const input = (await request.json()) as Input;
+      const result = scene.result ?? "answers";
+      const at = new Date().toISOString();
+      checked = null;
+      if (result === "answers" || result === "no_search") {
+        checked = { input: { ...input, key: resolveKey(input) }, result, at };
+      }
+      return HttpResponse.json({ result, models: scene.models ?? [input.name], checked_at: at });
+    }),
+    http.put("/api/v1/chat/own-model", async ({ request }) => {
+      const input = (await request.json()) as Input;
+      const { address, name } = input;
+      const key = resolveKey(input);
+      if (
+        !checked ||
+        address !== checked.input.address ||
+        name !== checked.input.name ||
+        key !== checked.input.key
+      ) {
+        return problem(409, "own_not_checked");
+      }
+      secret = key;
+      let hint = key === undefined ? (saved?.hint ?? null) : null;
+      if (key) hint = key.length > 4 ? `…${key.slice(-4)}` : "…";
+      saved = { address, name, hint, result: checked.result, checked_at: checked.at, active: true };
+      return HttpResponse.json({ model: saved });
+    }),
+    http.delete("/api/v1/chat/own-model", () => {
+      checked = null;
+      secret = undefined;
+      saved = null;
+      return HttpResponse.json({ model: null });
+    }),
     http.get("/api/v1/chat/providers", () => HttpResponse.json({ providers })),
     http.get("/api/v1/chat/usage", () => {
       // расход лимитов: время сброса — от текущего, чтобы «через 3ч 30м» не уходило в прошлое
@@ -514,6 +588,15 @@ export function chatHandlers(sample?: Talk) {
         effort?: string | null;
         process_new?: boolean;
       };
+      if (body.profile?.startsWith("own:")) {
+        if (body.slot !== "linker" || body.effort != null || body.process_new !== undefined) {
+          return problem(400, "bad_request");
+        }
+        if (!saved || body.profile !== `own:${saved.name}`) return problem(409, "own_not_checked");
+        saved = { ...saved, active: true };
+        return HttpResponse.json(agents());
+      }
+      if (body.slot === "linker" && saved) saved = { ...saved, active: false };
       const [client, model] = (body.profile ?? "").split(":");
       const agent = state.agents.find((a) => a.slot === body.slot);
       // as the service: the first agent turns the work in the background on, unless the person turned it off
@@ -542,7 +625,7 @@ export function chatHandlers(sample?: Talk) {
         ? HttpResponse.json({ thread: found.meta, turns: found.turns, unanswered: found.unanswered })
         : problem(404, "no_thread");
     }),
-    http.post(path, async ({ request }) => {
+    http.post(path, async ({ request, params }) => {
       const body = (await request.json()) as {
         message: string;
         client_key: string;
@@ -601,6 +684,7 @@ export function chatHandlers(sample?: Talk) {
       target.meta = { ...target.meta, updated_at: now };
       const turn: Turn = {
         id: client_key,
+        ...(params.slot === "linker" && chosen()?.result === "no_search" ? { without_search: true } : {}),
         question: message,
         files: attached,
         answer: "Sample reply / Ответ на примере",

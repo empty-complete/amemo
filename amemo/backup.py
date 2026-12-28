@@ -110,7 +110,7 @@ EXTENDED_COUNTS = {"0018_verbatim.sql": ("revision_verbatim",),
                    "0025_agent_chat.sql": ("agent_chat_turn",)}
 # Tables whose rows never go into a dump: run_credential holds hashes of one-run Bearer secrets of automatic agent
 # runs (0015). A copy is not a way to bring a credential back; restore also revokes any an older dump carried.
-# keeper_account holds the API keys of the keeper's accounts (0030): a dump never carries a provider key.
+# keeper_account and own_model hold provider keys (0030, 0093): a dump never carries them.
 # remote holds the plain tokens of the team crystals this person joined (0033, kept like Catalyst keys): a copy never
 # carries them either; after a restore the person adds the crystal again (amemo remote add with a device invitation).
 # sync_known and sync_outbox describe the exchange with that server (0036) and go with remote, and so does cloud_file
@@ -126,7 +126,8 @@ NO_DATA = ("catalyst_research_offer", "catalyst_research_grant", "document_attac
            "catalyst_revision_topic", "catalyst_report", "catalyst_snapshot_item", "catalyst_report_dependency", "catalyst_revision_unit",
            "catalyst_finding", "ontology_preview", "catalyst_turn_job", "catalyst_text_proposal", "catalyst_app_lease", "catalyst_job", "catalyst_request", "catalyst_step", "catalyst_decision", "catalyst_usage",
            "model_run", "limit_reading",
-           "run_credential", "keeper_account", "remote", "asked", "sync_known", "sync_outbox", "sync_object", "sync_parked",
+           "run_credential", "keeper_account", "own_model", "remote", "asked", "sync_known", "sync_outbox",
+           "sync_object", "sync_parked",
            "sync_fetch", "oauth_token", "oauth_request", "people_there", "far_page", "cloud_file")      # токены и коды облачных чатов в копию не идут
 # One line for amemo backup create: the person's secret (<state>/keys) is not in a copy of the base.
 KEYS_NOTE = "The private key is not in the copy: keep the key file or the 12 words."

@@ -141,6 +141,14 @@ def test_every_400_404_and_422_code_a_screen_can_meet_has_a_text_where_the_scree
         assert not missing, f"no text in {lang} for: {missing}"
 
 
+def test_own_model_refusals_have_a_text_in_both_languages():
+    for lang in ("ru", "en"):
+        assert {"own_key_invalid", "own_name_invalid", "own_key_refused", "own_no_model", "own_silent",
+                "own_not_checked"} <= set(_texts(lang))
+        assert {"own_key_refused", "own_no_model", "own_silent", "address_private"} <= set(
+            _texts(lang, "features/chat/i18n", "chat.errors"))
+
+
 def test_a_text_that_stands_alone_is_a_sentence_and_one_before_a_detail_is_not():
     """problemText of web/src/api/errors.ts puts the detail of the service after the texts of DETAILED only."""
     source = (ROOT / "web/src/api/errors.ts").read_text(encoding="utf-8")
