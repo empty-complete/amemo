@@ -281,45 +281,50 @@ export function SettingsView({
             parentElement?.toggleAttribute("data-scrolled", scrollTop > 2);
           }}
         >
-          {finding ? (
-            <Found
-              query={query}
-              met={met}
-              onOpen={(next, row) => go(next, next.page ? ".setpage__back" : "h2", row)}
-            />
-          ) : (
-            <div key={drawn} className="setview__page" data-way={at.way} data-lost={lost || undefined}>
+          <div
+            key={finding ? "search" : drawn}
+            className="setview__page"
+            data-way={finding ? undefined : at.way}
+            data-lost={lost || undefined}
+          >
+            {!finding && (
               <div ref={setHead} className="setpage__head" data-named={inBar ? undefined : ""} inert={lost}>
                 {!inBar && heading}
               </div>
-              {lost && (
-                <div className="setlost" role="status">
-                  {t("settings.lost")}
-                  <Button size="sm" variant="ghost" onPress={again}>
-                    {t("region.retry")}
-                  </Button>
-                </div>
-              )}
-              {/* without an answer nothing can be changed, and all of it can still be read */}
-              <div className="setview__rows" inert={lost}>
-                {open || known ? (
-                  <HeadPlace value={head}>
-                    <Page
-                      page={spot.page}
-                      anchor={spot.anchor}
-                      go={(id, focus = ".setpage__back") => go({ section: spot.section, page: id }, focus)}
-                      back={back}
-                      become={(id) =>
-                        setAt({ spot: { section: spot.section, page: id }, way: at.way, as: drawn })
-                      }
-                    />
-                  </HeadPlace>
-                ) : (
-                  <RegionState state="loading" />
-                )}
+            )}
+            {lost && (
+              <div className="setlost" role="status">
+                {t("settings.lost")}
+                <Button size="sm" variant="ghost" onPress={again}>
+                  {t("region.retry")}
+                </Button>
               </div>
+            )}
+            {/* without an answer nothing can be changed, and all of it can still be read */}
+            <div className="setview__rows" inert={lost}>
+              {finding ? (
+                <Found
+                  query={query}
+                  met={met}
+                  onOpen={(next, row) => go(next, next.page ? ".setpage__back" : "h2", row)}
+                />
+              ) : open || known ? (
+                <HeadPlace value={head}>
+                  <Page
+                    page={spot.page}
+                    anchor={spot.anchor}
+                    go={(id, focus = ".setpage__back") => go({ section: spot.section, page: id }, focus)}
+                    back={back}
+                    become={(id) =>
+                      setAt({ spot: { section: spot.section, page: id }, way: at.way, as: drawn })
+                    }
+                  />
+                </HeadPlace>
+              ) : (
+                <RegionState state="loading" />
+              )}
             </div>
-          )}
+          </div>
         </div>
         <SettingsMessage />
       </section>
@@ -361,30 +366,25 @@ function Found({
   const rows = hits.filter(
     (x) => x.id !== "automatic" || (updates && !updates.auto_locked && updates.install !== "docker"),
   );
+  if (!rows.length) return <None>{t("settings.none")}</None>;
   return (
-    <div className="setview__page">
-      {rows.length ? (
-        <ul className="setlist" aria-label={t("settings.found")}>
-          {rows.map((x) => {
-            const Control = x.control ?? CONTROLS[x.id];
-            const Result = x.result;
-            const way = x.names.slice(0, -1).join(" › ");
-            const open = () => onOpen(resolve(x.at), x.label && t(x.label));
-            if (Result) return <Result key={x.id} way={way} open={open} />;
-            return (
-              <Item
-                key={x.id}
-                name={x.names.at(-1)}
-                state={way}
-                action={Control && <Control />}
-                onOpen={Control ? undefined : open}
-              />
-            );
-          })}
-        </ul>
-      ) : (
-        <None>{t("settings.none")}</None>
-      )}
-    </div>
+    <ul className="setlist" aria-label={t("settings.found")}>
+      {rows.map((x) => {
+        const Control = x.control ?? CONTROLS[x.id];
+        const Result = x.result;
+        const way = x.names.slice(0, -1).join(" › ");
+        const open = () => onOpen(resolve(x.at), x.label && t(x.label));
+        if (Result) return <Result key={x.id} way={way} open={open} />;
+        return (
+          <Item
+            key={x.id}
+            name={x.names.at(-1)}
+            state={way}
+            action={Control && <Control />}
+            onOpen={Control ? undefined : open}
+          />
+        );
+      })}
+    </ul>
   );
 }

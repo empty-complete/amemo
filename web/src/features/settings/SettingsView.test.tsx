@@ -236,6 +236,14 @@ test("nobody answers: one line says so, the page is read and not changed, «‹�
   await user.click(within(line).getByRole("button", { name: "Повторить" }));
   await waitFor(() => expect(line).not.toBeInTheDocument());
   expect(rows.closest("[inert]")).toBeNull();
+  // Search also has live controls, with the same guard as the page itself.
+  await user.type(menu().getByRole("searchbox", { name: "Найти настройку" }), "тема");
+  const theme = selectTrigger("Тема");
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  server.use(http.get("*/api/v1/session", () => HttpResponse.error()));
+  await act(() => client.refetchQueries({ queryKey: ["session"] }));
+  await screen.findByText("Нет связи с amemo");
+  expect(theme.closest("[inert]")).not.toBeNull();
 });
 
 test("no network on the computer: the page is off only when amemo itself is silent", async () => {
