@@ -57,3 +57,7 @@ test("в правке у выноски те же цвет и знак, что �
   const theme = readFileSync(resolve(process.cwd(), "src/styles/theme.css"), "utf8");
   for (const look of looks) expect(theme.match(new RegExp(`\n  --co-${look}: #`, "g")), look).toHaveLength(2);
 });
+
+test("панель на телефоне занимает окно до нижней полосы", () => {
+  expect(src("record/page.css")).toMatch(/\.beside \{\s*position: fixed;\s*align-self: stretch;/);
+});

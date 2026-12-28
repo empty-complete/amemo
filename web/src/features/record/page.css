@@ -1063,6 +1063,7 @@ dd:is(:hover, :focus-within) > .facts__menu,
   }
   .rec[data-room="phone"] > .beside {
     position: fixed;
+    align-self: stretch;
     inset: var(--page-top, 0px) 0 var(--status-height, 0px);
     height: auto;
   }
