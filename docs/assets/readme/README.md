@@ -30,7 +30,7 @@ GitHub theme with `<picture>`.
 | Scene | What it shows |
 |---|---|
 | `write` | A thought typed on the Capture screen, <kbd>Ctrl</kbd>+<kbd>Enter</kbd>, Thought saved and the Open note link |
-| `source` | Find in memory, the record, the quote highlighted on the PDF page, then the dark theme |
+| `source` | The search window, the record, the quote highlighted on the PDF page, then the dark theme |
 | `review` | The queue from the keyboard: <kbd>J</kbd> to move, <kbd>Y</kbd> to confirm, the Confirmed toast |
 | `card` | A required field marked Needed, a value typed in, completeness growing after the undo window |
 | `map` | The memory map laying itself out, arrows to pick a record, <kbd>Enter</kbd> to open its record |
