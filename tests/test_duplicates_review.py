@@ -44,6 +44,7 @@ def test_different_is_remembered_and_closes_the_item(kb):
     item = queue(kb, a, b)
     done = duplicates.mark_distinct(kb, b, a, agent=PERSON, review_item=item["id"])
     assert done["reason"] == "marked different in review"
+    assert done["id"] == duplicates.distinct_mark(kb, a, b)["id"]
     assert kb.execute("SELECT state FROM review_item WHERE id = %s", (item["id"],)).fetchone()[0] == "done"
     assert duplicates.distinct(kb, a, b)
     assert duplicates.candidates(kb, dict(OWNER), of=a, exclude=[a]) == []

@@ -23912,6 +23912,8 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        /** Format: uuid */
+                        id?: string;
                         a: string;
                         b: string;
                         reason: string;

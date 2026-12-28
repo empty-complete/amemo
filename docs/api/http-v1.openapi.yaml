@@ -4431,6 +4431,7 @@ paths:
                 type: object
                 required: [a, b, reason]
                 properties:
+                  id: { type: string, format: uuid }
                   a: { type: string }
                   b: { type: string }
                   reason: { type: string }
