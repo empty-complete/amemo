@@ -1,6 +1,6 @@
 // The tools of the page of a record (FINAL 2.4): the pencil and «⋯»; while one writes «Готово» alone.
 import { type ReactNode, useEffect, useRef } from "react";
-import { Button, type PressEvent } from "react-aria-components";
+import { Button } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { IconButton, Tip } from "../../ui/IconButton";
 import { MOD } from "../../ui/platform";
@@ -38,10 +38,9 @@ export function Tools({
     if (lost) pencil.current?.focus({ preventScroll: true });
     wrote.current = finishing;
   }, [finishing]);
-  // Ctrl+Enter pressed twice ends the writing, and then falls on the pencil that has just got the focus
-  const open = (e: PressEvent) => {
-    if (e.pointerType !== "keyboard" || !(e.ctrlKey || e.metaKey)) onToggle();
-  };
+  // Ctrl+Enter pressed twice ends the writing, and then falls on the pencil that has just got the focus. Ctrl may be
+  // let go before Enter: how the press began decides.
+  const chord = useRef(false);
   if (finishing)
     return (
       <Tip text={`${MOD}Enter`}>
@@ -61,7 +60,12 @@ export function Tools({
           isDisabled={shut && !editing}
           isPending={opening}
           onHoverStart={preloadEditor}
-          onPress={open}
+          onPressStart={(e) => {
+            chord.current = e.pointerType === "keyboard" && (e.ctrlKey || e.metaKey);
+          }}
+          onPress={() => {
+            if (!chord.current) onToggle();
+          }}
         />
       )}
       {!editing && children}
