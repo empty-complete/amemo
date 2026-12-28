@@ -902,6 +902,34 @@ def test_a_version_made_from_a_lost_text_goes_after_it_when_the_server_moved_on(
     assert summary["parked"] == 0 and summary["lost"] == 0
 
 
+def test_a_waiting_version_of_another_member_leaves_from_their_own_computer(two):
+    """Предложение уходит от того, кто нажал: чужая версия под моим именем снялась бы моей следующей."""
+    a, b, server = two["a"], two["b"], two["server"]
+    record_id = rid(a.write(doc("Общая")))
+    a.exchange()
+    b.exchange()
+    first = server.execute("SELECT id FROM atom_revision WHERE atom_id = %s", (record_id,)).fetchone()[0]
+    base = {"proposal": True, "base_revision": 1, "base_revision_id": str(first)}
+    theirs = [_lost_waiting(m, record_id, "Версия Беллы", agent=b.agent, **base) for m in (a, b)][0]
+    # моя версия, продолжившая её: сервер не знает её основы, и она уходит от прежнего текста
+    _lost_waiting(a, record_id, "Моя поверх неё", proposal=True, base_revision=2, base_revision_id=str(theirs))
+    done = sync.resend_lost(a.conn, "team", agent=a.agent, transport=a.transport)
+    assert (done["resent"], done["skipped"]) == ([f"atm:{record_id}"], [f"atm:{record_id}"])
+    done = sync.resend_lost(a.conn, "team", agent=a.agent, transport=a.transport)
+    assert (done["resent"], done["skipped"]) == ([], [f"atm:{record_id}"])
+    assert _texts(server, record_id) == [("Общая", "none"), ("Моя поверх неё", "pending")]
+    done = sync.resend_lost(b.conn, "team", agent=b.agent, transport=b.transport)
+    assert (done["resent"], done["skipped"]) == ([f"atm:{record_id}"], [])
+    assert server.execute("SELECT r.payload->'label'->>'ru', i.details->>'person', i.state FROM review_item i "
+                          "JOIN atom_revision r ON r.id = i.atom_revision_id WHERE i.record_id = %s ORDER BY r.n",
+                          (record_id,)).fetchall() == [("Моя поверх неё", str(a.uid), "queued"),
+                                                       ("Версия Беллы", str(b.uid), "queued")]
+    # её версия пришла с сервера: здесь она больше не числится потерянной и второй раз не уходит
+    done = sync.resend_lost(a.conn, "team", agent=a.agent, transport=a.transport)
+    assert (done["resent"], done["skipped"]) == ([f"atm:{record_id}"], [])
+    assert len(_texts(server, record_id)) == 3 and _texts(a.conn, record_id) == _texts(server, record_id)
+
+
 def test_a_version_the_server_took_without_an_answer_is_not_sent_twice(two):
     from amemo.versions import store
     a, server = two["a"], two["server"]
