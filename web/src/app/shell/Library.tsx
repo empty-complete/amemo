@@ -28,8 +28,12 @@ import { stateText } from "../../features/team/words";
 import { MoveDialog } from "../../features/write/MoveDialog";
 import { useMoveRecord, useMoveRecords } from "../../features/write/move";
 import { failed } from "../../features/write/submitQueue";
-import { Icon } from "../../ui/icons";
+import { Icon, type IconName } from "../../ui/icons";
+import { MOD_KEY } from "../../ui/platform";
+import { useFamily } from "../../ui/useFamily";
 import { Window } from "../../ui/Window";
+import { recordMark } from "../tabs/names";
+import { linkBeside } from "../tabs/openBeside";
 import { asksMenu, atButton, FrameMenu, type MenuPlace, type MenuRows, underRow } from "./FrameMenu";
 import { foldColumn } from "./fold";
 import { type FolderAt, fits, pathsOf, useFolderMove, wordsOf } from "./folderMove";
@@ -217,7 +221,20 @@ function useTreeDrop(
 
 /** Запись в дереве: щелчок открывает её. Выбирают отметкой у строки, пробелом и Shift (диапазон); меню говорит о
  * выбранных, если строка среди них, иначе о ней одной. Строку или все выбранные можно перетащить в папку. */
-function TreeRecord({ r, depth, picked, ask }: { r: Summary; depth: number; picked: boolean; ask: Ask }) {
+function TreeRecord({
+  r,
+  mark,
+  depth,
+  picked,
+  ask,
+}: {
+  r: Summary;
+  /** For the tab it is opened in. */
+  mark: IconName;
+  depth: number;
+  picked: boolean;
+  ask: Ask;
+}) {
   const { t } = useTranslation();
   const path = useRouterState({ select: (st) => st.location.pathname });
   const { dragProps, isDragging } = useDrag({
@@ -261,6 +278,7 @@ function TreeRecord({ r, depth, picked, ask }: { r: Summary; depth: number; pick
       <Link
         className="frec"
         {...recordPath(r.ref)}
+        data-mark={mark}
         aria-current={path.endsWith(`/${r.ref}`) ? "page" : undefined}
         aria-keyshortcuts="Shift+F10 Space"
         data-tip=""
@@ -306,6 +324,7 @@ function TreeRecords({ folder, depth, ask }: { folder: string; depth: number; as
   const view = useContext(TreeView);
   const list = useQuery(q.treeRecords(folder, { crystal: view.crystal ?? undefined, author: view.author }));
   const picked = useTreePick();
+  const family = useFamily();
   if (list.isPending) return folder === "-" ? null : <GreyRows count={1} depth={depth} />;
   const items = list.data?.items ?? [];
   if (!items.length) return null;
@@ -313,7 +332,14 @@ function TreeRecords({ folder, depth, ask }: { folder: string; depth: number; as
   return (
     <ul className="frecs">
       {items.map((r) => (
-        <TreeRecord key={r.ref} r={r} depth={depth} picked={picked.has(r.ref)} ask={ask} />
+        <TreeRecord
+          key={r.ref}
+          r={r}
+          mark={recordMark(r.kind_or_class, family(r.kind_or_class))}
+          depth={depth}
+          picked={picked.has(r.ref)}
+          ask={ask}
+        />
       ))}
       {more > 0 && (
         <li className="folder-row" style={deep(depth)}>
@@ -671,10 +697,21 @@ export function Library() {
     label: t("folders.new"),
     run: () => addFolder(path, crystal),
   });
+  // the same as Ctrl and a press on the row itself
+  const beside: MenuRows = [
+    {
+      id: "beside",
+      label: t("tabs.open_beside"),
+      keys: byFinger() ? undefined : t("tabs.click", { key: MOD_KEY }),
+      run: () => menu && linkBeside(menu.place.el),
+    },
+    "-",
+  ];
   function rowsOf(of: MenuOf): MenuRows {
     if (of.on === "library") return [...(person ? [newFolder(null, null)] : []), fold];
     if (of.on === "crystal")
       return [
+        ...beside,
         {
           id: "about",
           label: t("nav.base"),
@@ -688,6 +725,7 @@ export function Library() {
       ];
     if (of.on === "records")
       return [
+        ...(of.refs.length === 1 ? beside : []),
         { id: "share", label: t("tree.share"), run: () => setSharing(of.refs) },
         ...(canWrite ? [{ id: "move", label: t("folders.move_to"), run: () => setMoving(of.refs) }] : []),
         ...(treePick.get().size
@@ -709,6 +747,7 @@ export function Library() {
     const whole = findFolder(tree.data?.folders ?? [], f.path);
     const full = !!whole && (whole.count > 0 || whole.children.length > 0);
     return [
+      ...beside,
       ...(canWrite
         ? [
             {

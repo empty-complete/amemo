@@ -11,6 +11,7 @@ import { byItself } from "./refetch";
 import { parseSearch, stringifySearch } from "./search-url";
 import { openHistory, watchBack } from "./tabs/history";
 import { watchPages } from "./tabs/memory";
+import { watchLinks } from "./tabs/openBeside";
 import { watchSystemTheme } from "./theme";
 
 const queryClient = new QueryClient({
@@ -42,6 +43,7 @@ export function App() {
   useEffect(() => watchSystemTheme(), []);
   useEffect(watchDesktopContextMenu, []);
   useEffect(() => watchBack(router.history), []);
+  useEffect(() => watchLinks(router.history), []);
   return (
     <I18nProvider locale={i18n.language}>
       <QueryClientProvider client={queryClient}>
