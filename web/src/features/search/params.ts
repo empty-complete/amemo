@@ -14,7 +14,10 @@ function authors(v: unknown) {
   if (v == null) return undefined;
   const words = (Array.isArray(v) ? v : [v]).flatMap((x) => String(x).split(","));
   // «ai» is in older addresses: agents and the keeper together
-  const ids = words.flatMap((x) => (x === "ai" ? ["agents", "keeper"] : AUTHOR.test(x) ? [programOf(x)] : []));
+  const ids = words.flatMap((x) => {
+    if (x === "ai") return ["agents", "keeper"];
+    return AUTHOR.test(x) ? [programOf(x)] : [];
+  });
   return [...new Set(ids)];
 }
 

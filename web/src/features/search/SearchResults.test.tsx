@@ -91,7 +91,7 @@ test("putting a hit away removes it from this person's recent things and the res
   expect(recent.of("other")).toEqual([seen]);
 });
 
-test("a state is said only of a record that is put away, and only an older address asks for one", async () => {
+test("only older addresses ask for put-away records, the only rows with a state", async () => {
   const asked: string[][] = [];
   const states = [
     "draft",
@@ -155,7 +155,7 @@ test("an address with an author sets the choice of the whole program and keeps i
   await waitFor(() => expect(asked.at(-1)).toBe(""));
 });
 
-test("«Фильтры» stays open while one ticks, ← goes back to the kinds of filters, its last row clears all", async () => {
+test("«Фильтры» stays open, ← goes back and the last row clears all filters", async () => {
   await open("погрешность", "&status=verified");
   await screen.findAllByRole("link");
   const button = screen.getByRole("button", { name: "Фильтры" });
@@ -181,7 +181,7 @@ test("«Фильтры» stays open while one ticks, ← goes back to the kinds 
   await waitFor(() => expect(screen.queryByRole("button", { name: /^Убрать фильтр/ })).toBeNull());
 });
 
-test("nothing found: a record with these words; under a filter, also of the author alone, that one goes first", async () => {
+test("no hits offers to clear filters first, then to make a record with the words", async () => {
   const { router } = await open("нет такого");
   await screen.findByText("Ничего не нашлось");
   const chosen = authors();
@@ -195,7 +195,7 @@ test("nothing found: a record with these words; under a filter, also of the auth
   dropDraft(key);
 });
 
-test("without words the address is that of all records with its filters, and the window asks for the words", async () => {
+test("without words, open search over all records with the same filters", async () => {
   const asked = renderHook(() => useFindWindow()).result;
   const { router } = await renderWithApp(<Page />, "/search?period=week");
   await waitFor(() => expect(router.state.location.pathname).toBe("/records"));

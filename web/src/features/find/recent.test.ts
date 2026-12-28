@@ -27,7 +27,7 @@ test("fifty things of each of the last three people are kept, and «Выйти»
   expect(localStorage.getItem("amemo.recent")).toBeNull();
 });
 
-test("a page is a thing only when it shows one: a crystal or a folder without filters, a record, a file", () => {
+test("recent pages include unfiltered crystals and folders, records and files", () => {
   expect(placeOf("/atom/atm%3A1", {})).toEqual({ of: "record", id: "atm:1" });
   expect(placeOf("/object/obj:2", {})).toEqual({ of: "document", id: "obj:2" });
   expect(placeOf("/records", { crystal: "c", author: "mine", tag: [] })).toEqual({ of: "crystal", id: "c" });

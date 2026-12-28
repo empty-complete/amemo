@@ -12,7 +12,7 @@ const ALL = [
   chip("when", "today"),
 ];
 
-test("the chips as the service takes them: the names of one person together, the time as its first moment", () => {
+test("the service gets every name of a person and the start of the period", () => {
   expect(narrow(ALL, new Date(2026, 11, 28, 15))).toEqual({
     crystal: ["a"],
     author: ["person:boris", "person:bob"],
@@ -22,7 +22,7 @@ test("the chips as the service takes them: the names of one person together, the
   });
 });
 
-test("the address of the results keeps every chip but the authors; kinds of one name come back as one", () => {
+test("the address omits authors and restores kinds with one name as one chip", () => {
   const search = toSearch(ALL);
   expect(search).toEqual({
     crystal: ["a"],
@@ -39,7 +39,7 @@ test("one of a kind is chosen once, and another time takes the place of the firs
   expect(withChip(two, chip("when", "week"))).toEqual([two[0], chip("when", "week")]);
 });
 
-test("«Все записи» gets the author of the column under its own name, a person by the names they wrote under", () => {
+test("«Все записи» gets the column author or all the names a person wrote under", () => {
   expect(toRecords([chip("crystal", "a"), chip("author", "keeper")])).toMatchObject({
     crystal: "a",
     author: "library,keeper",

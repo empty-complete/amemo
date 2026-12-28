@@ -4,7 +4,7 @@ import { signOf, withoutSign } from "./signs";
 /** What is half bold in a name. */
 const lit = (name: string, typed: string) => marksOf(name, typed).map(([from, to]) => name.slice(from, to));
 
-test("the letters are marked where a word begins: the whole text, else its words, also in another form", () => {
+test("mark word beginnings in a phrase or its words, including other word forms", () => {
   expect(lit("Нагрузка на анкер", "нагр")).toEqual(["Нагр"]);
   expect(lit("Перегрузка анкера", "груз")).toEqual([]);
   expect(lit("Анкер: нагрузка", "нагрузка анкер")).toEqual(["Анкер", "нагрузка"]);

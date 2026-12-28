@@ -84,11 +84,8 @@ export const recent = {
   /** It is gone from the base. */
   drop(owner: string, key: string) {
     const items = recent.of(owner);
-    if (items.some((x) => seenKey(x) === key))
-      write(
-        owner,
-        items.filter((x) => seenKey(x) !== key),
-      );
+    const kept = items.filter((x) => seenKey(x) !== key);
+    if (kept.length !== items.length) write(owner, kept);
   },
   dropRecords(owner: string, refs: string[]) {
     const gone = new Set(refs);

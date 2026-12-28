@@ -7,7 +7,7 @@ import { FarSearch } from "./FarSearch";
 
 const crystal = { id: "0190a4b2-7c3d-7e5f-8a9b-0c1d2e3f4a5b", name: "Кухня" };
 
-test("the words leave by a press alone; nothing found is one line, and what else can be done stays", async () => {
+test("only a click sends the words and an empty answer leaves the other actions", async () => {
   const asked: unknown[] = [];
   server.use(
     http.get("*/api/v1/search/far", () => HttpResponse.json({ crystals: [{ ...crystal, topics: [] }] })),

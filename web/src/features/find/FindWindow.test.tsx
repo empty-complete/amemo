@@ -107,7 +107,7 @@ test("the rows stay till the next answer; Enter waits for it, and a late one cha
   await gone();
 });
 
-test("before typing: what this person opened in this base, else the last changes, and the first deeds", async () => {
+test("before typing, show this person's recent items or last changes, then actions", async () => {
   recent.add(JSON.stringify([session.base, "person:boris"]), seen(SENSOR, "Открыто другим"));
   recent.add(OWNER, seen(SENSOR, "Датчик влажности В-2"));
   await open();
@@ -121,7 +121,7 @@ test("before typing: what this person opened in this base, else the last changes
   expect(screen.queryByText("Открыто другим")).toBeNull();
 });
 
-test("the arrows move the choice, on an empty field they turn the sections, Esc goes one step back", async () => {
+test("arrows move the choice or switch sections in an empty field, Esc goes back", async () => {
   const { user, field } = await open();
   await user.type(field, "влаж");
   expect(await row(/^Погрешность влажности/)).toHaveAttribute("aria-selected", "true");
