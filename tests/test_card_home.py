@@ -250,3 +250,24 @@ def test_a_signature_stands_beside_filled_fields_and_not_beside_words_nobody_wro
     monkeypatch.setattr(cards, "filled", forged)
     _, fits, mark = sent("13")
     assert fits is False and mark["why"] == "bad"
+
+
+def test_a_card_edit_the_person_typed_is_signed_as_the_server_stores_it(signing):
+    two = signing
+    a, b = two["a"], two["b"]
+    card_id = a.write(card_payload())["records"][0]["record_id"]
+    a.exchange()
+    for n, title in ((2, "Отчёт о кронштейнах"), (3, "Отчёт о кронштейнах, часть 2")):
+        base, body = a.conn.execute("SELECT n, payload FROM atom_current WHERE atom_id = %s", (card_id,)).fetchone()
+        api.submit(a.conn, a.store, a.docs, agent=a.agent, crystal=str(a.crystal), typed=True,
+                   proposals=[proposal(card_id, base, written(body, title=title))])
+        # the name and the origins the server writes are in the version key: they left with the edit, and were signed
+        now, stored = there(two, card_id)
+        assert now == n and stored["bib_by"]["title"] == a.agent and title in stored["label"]["ru"]
+        assert two["server"].execute("SELECT s.role FROM revision_signature s JOIN atom_current c ON c.id = s.revision "
+                                     "WHERE c.atom_id = %s", (card_id,)).fetchall() == [("author",)]
+    b.exchange()
+    seen = b.conn.execute("SELECT r.id, s.role, s.fits FROM atom_revision r JOIN revision_signature s "
+                          "ON s.revision = r.id WHERE r.atom_id = %s AND r.n > 1 ORDER BY r.n", (card_id,)).fetchall()
+    assert [row[1:] for row in seen] == [("author", True)] * 2
+    assert [text_signatures.check(b.conn, row[0]) for row in seen] == [None, None]

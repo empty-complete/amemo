@@ -139,6 +139,16 @@ def label(bib: dict, bib_en: dict | None = None, file_name: str | None = None) -
     return out
 
 
+def named(payload: dict, old: dict | None, file_name: str | None = None) -> dict:
+    """Тело карточки с названием по правилу 5.5; old — тело, от которого начата ревизия. Карточка, у которой title не
+    было и нет, держит имя, которое ей дал человек, а не имя файла (4.7; cards-page-4)."""
+    was = (old or {}).get("bib")
+    name = label(payload["bib"], payload.get("bib_en"), file_name)
+    if not name or (old and not payload["bib"].get("title") and not (isinstance(was, dict) and was.get("title"))):
+        return payload
+    return {**payload, "label": name}
+
+
 # --- происхождение ---
 
 def rank(origin: str | None) -> int:
@@ -178,6 +188,15 @@ def written_by(old_bib: dict | None, old_by: dict | None, bib: dict, agent: str)
     old_bib, old_by = old_bib or {}, old_by or {}
     return {name: (old_by[name] if name in old_by and old_bib.get(name) == value else agent)
             for name, value in bib.items()}
+
+
+def as_saved(payload: dict, old: dict, agent: str, file_name: str | None = None) -> dict:
+    """Правка карточки, как её запишет сервер (check._card_body), в виде для отправки: записи person: и название
+    ставит служба, а в ключ версии входят и они. Копия шлёт и подписывает уже это тело: подпись человека покрывает
+    записанный текст (10.4). old — текст основы на сервере, agent — имя человека там."""
+    was = old.get("bib") if isinstance(old.get("bib"), dict) else None
+    by = old.get("bib_by") if isinstance(old.get("bib_by"), dict) else None
+    return wire(named({**payload, "bib_by": written_by(was, by, payload["bib"], agent)}, old, file_name))
 
 
 # --- ключи ---

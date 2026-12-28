@@ -1646,15 +1646,21 @@ def keep_member(conn: psycopg.Connection, remote: Remote, member: str) -> None:
                          f"WHERE {_MISNAMED}", (remote.id,))
 
 
+def member_there(conn: psycopg.Connection, remote: Remote, transport: Transport) -> str | None:
+    """The name of this person on the server, asked once; no connection is a SyncError (offline)."""
+    member = known_member(conn, remote.crystal)
+    if member is None and (member := ask_member(transport)) is not None:
+        keep_member(conn, remote, member)
+    return member
+
+
 def program_header(conn: psycopg.Connection, remote: Remote, transport: Transport, agent: str) -> dict:
     """X-Amemo-Agent of a request to the server: nothing for the person; for a program, its name with the member at
     its end (identity.on_server), so that one program works for every member of a server of any version. The name of
     the member is asked once; no connection is a SyncError (offline)."""
     if agent.startswith(identity.PERSON_PREFIX):
         return {}
-    member = known_member(conn, remote.crystal)
-    if member is None and (member := ask_member(transport)) is not None:
-        keep_member(conn, remote, member)
+    member = member_there(conn, remote, transport)
     return {"X-Amemo-Agent": identity.on_server(agent, member) if member else agent}
 
 
@@ -2991,7 +2997,7 @@ def forward(conn: psycopg.Connection, remote: Remote, method: str, path: str, bo
     path, body, params = ids.outward(path), ids.outward(body), ids.outward(params)
     if sign_as is not None and path == "/api/v1/submit" and isinstance(body, dict):
         try:
-            body = _sign_forwarded(conn, remote, transport, ids, body, sign_as)
+            body = _sign_forwarded(conn, remote, transport, ids, body, sign_as, agent=agent)
         except Exception:                               # noqa: BLE001 — подпись не останавливает правку
             logging.getLogger("amemo.keys").info("the edit leaves without a signature", exc_info=True)
     try:
@@ -3529,10 +3535,20 @@ def _expect_filled(conn, remote: Remote, hashes: dict, rev_id, atom_id, base: in
         hashes[rev_id] = there
 
 
-def _sign_forwarded(conn, remote: Remote, transport, ids, body: dict, sign_as: str) -> dict:
+def _text_there(ids, payload: dict, origin_hash: str | None) -> dict:
+    """The text of a local revision as the server has it, with its ids: a text that left from here is there in the
+    sent form (origin_hash is the hash of that form), a received one as it came."""
+    from . import outgoing
+    sent = ids.body_out(outgoing.wire(payload)[0])
+    return sent if origin_hash is not None and canon.content_hash(sent) == origin_hash else ids.body_out(payload)
+
+
+def _sign_forwarded(conn, remote: Remote, transport, ids, body: dict, sign_as: str, *, agent: str) -> dict:
     """net-11: правка облачной записи уходит подписанной — над телом после outgoing.forwarded и Ids.outward, после
-    них тело не меняет ничто. Роль передаёт api.submit (author — набрал человек, agent — модель, иначе sender);
-    основа — ревизия сервера с номером base_revision. Сервер без signatures — тело как есть."""
+    них тело не меняет ничто, кроме одного: правка карточки, которую делает человек, уходит с теми происхождениями и
+    тем названием, которые запишет сервер (cards.as_saved), и подпись покрывает записанный текст. Роль передаёт
+    api.submit (author — набрал человек, agent — модель, иначе sender); основа — ревизия сервера с номером
+    base_revision. Сервер без signatures — тело как есть."""
     from . import person_keys, text_signatures
     try:
         signing = server_state(transport)
@@ -3545,15 +3561,22 @@ def _sign_forwarded(conn, remote: Remote, transport, ids, body: dict, sign_as: s
         if isinstance(p, dict) and isinstance(p.get("record_id"), str) and isinstance(p.get("payload"), dict) \
                 and not p.get("restore_revision") and type(p.get("base_revision")) is int:
             local = ids.record(p["record_id"])
-            row = conn.execute("SELECT r.id FROM atom_revision r JOIN sync_known k ON k.ref = r.id AND k.confirmed "
+            row = conn.execute("SELECT r.id, r.payload, r.origin_hash FROM atom_revision r "
+                               "JOIN sync_known k ON k.ref = r.id AND k.confirmed "
                                "WHERE r.atom_id = %s AND coalesce(r.origin_n, r.n) = %s LIMIT 1",
                                (local or p["record_id"], p["base_revision"])).fetchone()
+            payload = p["payload"]
+            if row and agent.startswith(identity.PERSON_PREFIX) and cards.is_card(payload.get("kind"), payload):
+                member = member_there(conn, remote, transport)
+                if member is not None:
+                    payload = cards.as_saved(payload, _text_there(ids, row[1], row[2]), member,
+                                             cards.own_file(conn, ids.body_in(payload)))
             envelope = text_signatures.sign(
                 conn, person_keys.HOME[0], record=p["record_id"],
                 base=str(ids.revision_wire(row[0])) if row else None, as_=sign_as,
-                text=text_signatures.text_key(conn, remote.crystal, p["payload"], ids)) if row else None
+                text=text_signatures.text_key(conn, remote.crystal, payload, ids)) if row else None
             if envelope is not None:
-                p = {**p, "signature": envelope}
+                p = {**p, "payload": payload, "signature": envelope}
         out.append(p)
     return {**body, "proposals": out}
 
