@@ -227,7 +227,7 @@ export default ({ base, t, open, openPlace, openMenu, shot, box, json, fakeRight
         currency: "USD",
         order: ["claude-code", "codex", "opencode", "claude-api", "codex-api"],
         roles: {},
-        choices: { linker: CHOICES },
+        choices: { analyst: CHOICES },
         tariff: {
           version: "2026-12-21",
           checked: "2026-12-21",
@@ -901,10 +901,11 @@ export default ({ base, t, open, openPlace, openMenu, shot, box, json, fakeRight
       const now = await service(page, { own: [LETTERS] });
       await to(page, "team/linker");
       await usual(page, "catalyst-helper");
-      const task = `${t("keeper.helper.linker.task")} Не больше пяти связей за раз.`;
-      now.helpers = { linker: { task } };
-      now.settings.roles = { linker: CHOICES[1] };
-      await to(page, "team/linker");
+      // the analyst works on request and may have a model of his own
+      const task = `${t("keeper.helper.analyst.task")} Не больше пяти выводов за раз.`;
+      now.helpers = { analyst: { task } };
+      now.settings.roles = { analyst: CHOICES[1] };
+      await to(page, "team/analyst");
       await win(page).locator(".catalyst__end").waitFor();
       await shot(page, "catalyst-helper-changed");
       await to(page, `team/${LETTERS.id}`);

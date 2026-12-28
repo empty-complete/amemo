@@ -290,7 +290,8 @@ your transcribed request and full draft. The rest is asked for in words too:
 
 A check, a search and a choice of kinds show a card first: nothing starts before you press. Any answer becomes a
 record by **Write it down** beside Catalyst or in the menu of its message. The length and the language of the answers
-are in Settings → Catalyst → **Answers**. **Helpers** there shows who it gives work to, each with a task and a model.
+are in Settings → Catalyst → **Answers**. **Helpers** there shows who it gives work to, each with a task. One
+that works on request can have a model of its own.
 
 - **Files in a question.** Choose **+**, drop files on the panel or paste a picture. Attach up to five files, 20 MB
   each, or 5 MB per picture. Catalyst reads UTF-8 text, PDF text, DOCX, XLSX and PPTX on this computer at once; a file

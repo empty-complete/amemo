@@ -39,6 +39,9 @@ export const switched = (r: Helper) => r.id !== "verifier" && r.id !== "reviewer
 export const works = (r: Helper, compares: boolean) =>
   r.id === "verifier" ? compares : r.id === "reviewer" || !r.archived;
 
+/** The three of the background work use the model of Catalyst: one of their own would change nothing there. */
+export const modelled = (id: string) => id !== "linker" && id !== "verifier" && id !== "reviewer";
+
 /** What a helper is for, by the first sentence of its task. */
 const purposeOf = (task: string) => task.trim().split(/[.!?\n]/)[0]?.trim() || task.trim();
 

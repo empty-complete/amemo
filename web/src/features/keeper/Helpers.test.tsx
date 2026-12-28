@@ -132,15 +132,15 @@ test("the task of a helper is the person's: kept as typed, and as it was with on
 test("a helper is switched off and given a model of its own", async () => {
   const user = userEvent.setup();
   const sent = catalyst();
-  await catalystPage("team/linker");
+  await catalystPage("team/analyst");
   await user.click(await screen.findByRole("switch", { name: "Работает" }));
   await waitFor(() => expect(screen.getByRole("switch", { name: "Работает" })).not.toBeChecked());
   expect(selectTrigger("Модель")).toHaveTextContent("Как у Каталиста");
   await choose(user, "Модель", "Sonnet 5.5");
   await waitFor(() => expect(selectTrigger("Модель")).toHaveTextContent("Sonnet 5.5"));
-  expect(changes(sent)).toEqual([{ action: "local", data: { id: "linker", patch: { archived: true } } }]);
+  expect(changes(sent)).toEqual([{ action: "local", data: { id: "analyst", patch: { archived: true } } }]);
   const model = { id: "claude", client: "claude-code", model: "claude-sonnet-5-5", effort: null };
-  await waitFor(() => expect(sent).toContainEqual(["PUT /catalyst/settings", { roles: { linker: model } }]));
+  await waitFor(() => expect(sent).toContainEqual(["PUT /catalyst/settings", { roles: { analyst: model } }]));
 });
 
 test("without the one who checks nothing is taken over: it has no switch", async () => {
@@ -148,6 +148,13 @@ test("without the one who checks nothing is taken over: it has no switch", async
   await catalystPage("team/reviewer");
   await screen.findByLabelText("Задача");
   expect(screen.queryByRole("switch")).toBeNull();
+});
+
+test("the helpers of the background work have no model of their own: it would change nothing", async () => {
+  catalyst();
+  await catalystPage("team/linker");
+  await screen.findByRole("switch", { name: "Работает" });
+  expect(screen.queryByText("Модель")).toBeNull();
 });
 
 test("the task of an own helper is kept when the model it was given is gone", async () => {

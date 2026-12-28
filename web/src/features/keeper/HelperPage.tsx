@@ -23,6 +23,7 @@ import {
   helperLine,
   helperName,
   helpersOf,
+  modelled,
   OWN_TASK,
   switched,
   TASK,
@@ -49,9 +50,11 @@ export function HelperPage({ id, go, back }: { id: string } & Pick<PageProps, "g
         <Row label={t("keeper.team.works")}>
           <Gray of="switch" />
         </Row>
-        <Row label={t("keeper.model")}>
-          <Gray of="line" />
-        </Row>
+        {modelled(id) && (
+          <Row label={t("keeper.model")}>
+            <Gray of="line" />
+          </Row>
+        )}
       </Group>
     );
   const helper = helpersOf(query.data.roles).find((r) => r.id === id) ?? kept;
@@ -82,7 +85,7 @@ function One({ helper, leaves, back }: { helper: Helper; leaves: () => void; bac
   // while a change is on its way its new value stands
   const sent: LocalPatch =
     change.isPending && change.variables.action === "local" ? change.variables.data.patch : {};
-  const given = spending.data?.roles[id];
+  const given = modelled(id) ? spending.data?.roles[id] : undefined;
   const changed = builtin && (helper.task !== null || !!helper.alias || !!given);
   // the service takes no model that is gone, and the words of the task are worth more than it
   const bound = query.data?.choices.some((c) => choiceKey(c) === helper.connection_id);
@@ -138,7 +141,7 @@ function One({ helper, leaves, back }: { helper: Helper; leaves: () => void; bac
             set={(on) => void run("works", () => local({ archived: !on }))}
           />
         )}
-        <Model helper={helper} given={given} />
+        {modelled(id) && <Model helper={helper} given={given} />}
         <Task saved={helper.task ?? first} first={first} max={builtin ? TASK : OWN_TASK} save={task} />
       </Group>
       {(changed || !builtin) && (
