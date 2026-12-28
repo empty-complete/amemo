@@ -217,6 +217,30 @@ test("«⋯» без строк, которые ничего не сделают
   expect(screen.queryByText("Убрана сегодня")).toBeNull();
 });
 
+test("отметку «Не дубликаты» снимают в «Похожих» и у записи без связей", async () => {
+  const user = userEvent.setup();
+  const other = { ref: A3, label: "Предел температуры для Т-1" };
+  const mark = { id: "mark-1", other, reason: "разные датчики", agent: "model:test", by_person: false };
+  const withdrawn: unknown[] = [];
+  serve(views[N1], { about: [], distinct: [mark] });
+  server.use(
+    http.get("/api/v1/records/:ref/links", () => HttpResponse.json([])),
+    http.post("/api/v1/duplicates/distinct/:id/withdraw", ({ params }) => {
+      withdrawn.push(params.id);
+      serve(views[N1], { about: [] });
+      return HttpResponse.json({});
+    }),
+  );
+  await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
+  await user.click(await screen.findByRole("button", { name: "Ещё" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Похожие" }));
+  const marks = within(await screen.findByRole("list", { name: "Не дубликаты" }));
+  expect(marks.getByRole("link")).toHaveTextContent("разные датчики");
+  await user.click(marks.getByRole("button", { name: "Снять отметку" }));
+  await waitFor(() => expect(screen.queryByRole("list", { name: "Не дубликаты" })).toBeNull());
+  expect(withdrawn).toEqual(["mark-1"]);
+});
+
 test("открытый вопрос: «Ответить» начинает решение, кристалл не выбирается; ответ есть — кнопки нет", async () => {
   const user = userEvent.setup();
   serve(views[N1], { payload: { kind: "question", label: { ru: "Какой хомут взять?" } } });

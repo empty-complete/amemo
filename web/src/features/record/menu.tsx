@@ -44,7 +44,7 @@ export function RecordMenu({
   saved: View;
   rights: Rights;
   writing: Pick<ReturnType<typeof useWriting>, "idle" | "waiting" | "own">;
-  /** It has links: there is something to see on the map and among similar ones. */
+  /** It has links: there is something to see on the map. Without them the near ones stand on the page itself. */
   linked: boolean;
   onDetails: () => void;
   onNear: () => void;
@@ -64,6 +64,8 @@ export function RecordMenu({
   const { own, waiting } = writing;
   const gone = !!view.merge?.into || !!view.away_at;
   const title = titleOf(view, i18n.language);
+  // the records marked as not the same stand among the near ones, also when this one has no links
+  const near = linked || !!view.distinct?.length;
   const other = versions?.other;
   // the crystal that holds an older text of this record takes mine as its new version
   const newer =
@@ -110,7 +112,7 @@ export function RecordMenu({
         ...row(linked, "map", t("page.map"), {
           run: () => navigate({ to: "/", search: { center: ref } as never }),
         }),
-        ...row(linked && !gone, "near", t("page.similar"), { run: onNear }),
+        ...row(near && !gone, "near", t("page.similar"), { run: onNear }),
         ...row(true, "details", t("page.details"), { run: onDetails }),
       ],
       [
