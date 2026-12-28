@@ -57,7 +57,7 @@ function Line({
         {!!tags?.length && (
           <span>
             {fields.length > 0 && ", "}
-            {t("docs.proposal.tags", { count: tags.length })}
+            <span className="muted">{t("docs.proposal.tags")}:</span> {tags.join(", ")}
           </span>
         )}
       </span>

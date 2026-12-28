@@ -85,7 +85,7 @@ test("a refused save of the text of the card stops «Принять»: nothing i
   expect(asked).toEqual([]);
 });
 
-test("proposed tags from Zotero show as one line «Теги: 2»", async () => {
+test("proposed tags are named before one takes them", async () => {
   server.use(
     http.get(`/api/v1/documents/${CARD}/proposals`, () =>
       HttpResponse.json({
@@ -96,12 +96,12 @@ test("proposed tags from Zotero show as one line «Теги: 2»", async () => {
             origin: "zotero",
             created: "2026-12-26T10:00:00Z",
             fields: [],
-            tags: ["a", "b"],
+            tags: ["ветер", "снег"],
           },
         ],
       }),
     ),
   );
   await renderWithApp(<Proposals card={CARD} code="book" />);
-  expect(await screen.findByText("Теги: 2")).toBeInTheDocument();
+  expect(await screen.findByRole("listitem")).toHaveTextContent("Теги: ветер, снег");
 });

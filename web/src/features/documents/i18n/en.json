@@ -150,7 +150,7 @@
     },
     "proposal": {
       "title": "Proposal",
-      "tags": "Tags: {{count}}",
+      "tags": "Tags",
       "do": {
         "accept": "Accept",
         "no": "No",
