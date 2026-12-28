@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { cpus, totalmem } from "node:os";
 import { expect, test } from "@playwright/test";
+import { openSearch, searchField } from "../e2e/frame";
 
 const nodes = Number(process.env.BENCH_NODES);
 const first = "atm:01990000-0000-7000-8001-000000000000";
@@ -85,7 +86,7 @@ test("map pan, capture focus and first visible search hit in a warm window", asy
   await page.mouse.up();
   const focus: number[] = [];
   const search: number[] = [];
-  const input = page.getByRole("search").getByRole("combobox");
+  const input = searchField(page);
   for (let i = 0; i <= (nodes === 1138 ? 24 : 5); i++) {
     await page.evaluate(() => {
       performance.clearMarks("capture-key");
@@ -117,8 +118,11 @@ test("map pan, capture focus and first visible search hit in a warm window", asy
       () => performance.measure("key-to-focus", "capture-key", "capture-focused").duration,
     );
     await page.keyboard.press("Escape");
+    // Ctrl+K opens nothing over another window
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     const label = `Memo${String(i).padStart(5, "0")}`;
-    await input.focus();
+    await page.keyboard.press("Control+k");
+    await expect(input).toBeFocused();
     await page.evaluate(() =>
       document.addEventListener("input", () => performance.mark("search-entry"), {
         capture: true,
@@ -147,8 +151,10 @@ test("map pan, capture focus and first visible search hit in a warm window", asy
       focus.push(focusMs);
       search.push(searchMs);
     }
+    // the list goes first, then the window
     await input.press("Escape");
-    await input.blur();
+    await input.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
   }
   const metrics = {
     nodes,
@@ -278,8 +284,7 @@ test("capture and local search remain usable while the full map is arriving", as
     await page.keyboard.press("Escape");
     const found = await (await page.request.get("/api/v1/search?q=Memo00003&limit=5")).json();
     expect(JSON.stringify(found), "the service finds the record without the map").toContain("Memo00003");
-    const input = page.getByRole("search").getByRole("combobox");
-    await input.fill("Memo00003");
+    await (await openSearch(page)).fill("Memo00003");
     await expect(page.getByRole("option").filter({ hasText: "Memo00003" }).first()).toBeVisible();
   } finally {
     release();
