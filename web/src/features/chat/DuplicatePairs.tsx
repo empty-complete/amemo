@@ -1,5 +1,5 @@
 // Ответ Каталиста на «найди дубликаты» (G19; спецификация 2026-12-15-amemo-duplicates-design, «Интерфейс»): пары
-// карточками с теми же двумя делами, что у пары в «Новом», — «Объединить» (то же окно) и «Разные».
+// карточками с двумя делами — «Разные» и «Объединить».
 import { Button } from "@heroui/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -91,11 +91,11 @@ function PairCard({ pair }: { pair: Pair }) {
         </p>
       ) : (
         <Acts>
-          <Button size="sm" isDisabled={busy} onPress={() => setMerging(true)}>
-            {t("dup.merge")}
-          </Button>
           <Button size="sm" variant="outline" isDisabled={busy} onPress={different}>
             {t("dup.chat_different")}
+          </Button>
+          <Button size="sm" isDisabled={busy} onPress={() => setMerging(true)}>
+            {t("dup.merge")}
           </Button>
         </Acts>
       )}
