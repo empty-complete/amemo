@@ -1,0 +1,343 @@
+import type { TFunction } from "i18next";
+import type { components } from "../../api/schema";
+import { agentName, dayText, formatTime, formatValue, usd } from "../../ui/format";
+import { shownId } from "../settings/identity/api";
+import "./i18n/load";
+
+export type S = components["schemas"];
+export type Need = S["Need"];
+export type Wait = Pick<S["CatalystProposal"], "retry" | "late">;
+export type Kind = keyof S["NeedValues"];
+export type Place = S["NeedPlace"];
+export type Side = NonNullable<S["NeedValues"]["two_values"]>["sides"][number];
+export type Action = "left" | "right" | "both" | "open" | "undo" | "copy" | "show" | `atm:${string}`;
+export type Button = { label: string; action: Action };
+export type Fact = { text: string; place?: Place | null; path?: boolean; rest?: string };
+type Target = "record" | "values" | "documents" | "team" | "storage";
+
+export const values = <K extends Kind>(row: Need, _kind: K) => row.values as NonNullable<S["NeedValues"][K]>;
+export const titleOf = (row: Need, n = 0) => row.refs[n]?.title || row.refs[n]?.ref || "";
+export const groupOf = (row: Need) => row.items.length > 0;
+export const keyOnly = (reason: string) => reason === "independent_review" || reason === "key_changed";
+export const whoOf = (row: Need, lang: string) =>
+  row.who?.name || row.who?.client || agentName(row.who?.agent, lang);
+export const shortId = (id?: string | null) => {
+  const name = shownId(id) || id || "";
+  const chars = name.replaceAll("-", "");
+  return (chars.slice(0, 4) + " " + chars.slice(4, 8)).trim();
+};
+export const cut = (text: string) =>
+  text.length <= 60 ? text : `${text.slice(0, 60).replace(/\s+\S*$/, "")}…`;
+export const together = (text: string) =>
+  text
+    .replace(/(\d) (?=\p{L})/gu, "$1\u00a0")
+    .replace(/(^|\s)(в|к|с|у|о|из|на|по|от|до|за|для) (?=\p{L})/giu, "$1$2\u00a0")
+    .replace(/(\p{L})\/(?=\p{L})/gu, "$1/\u2060");
+
+const today = (at: string) => new Date(at).toDateString() === new Date().toDateString();
+
+export function when(at: string | null, t: TFunction, lang: string) {
+  if (!at) return "";
+  const day = today(at) ? t("changes.today").toLocaleLowerCase(lang) : dayText(at, lang);
+  return `${day}, ${formatTime(at, lang)}`;
+}
+
+export function changeText(row: Need, t: TFunction, lang: string) {
+  const { fields, value } = values(row, "edit");
+  if (value) return `${formatValue(value.before, lang)} → ${formatValue(value.after, lang)}`;
+  return [...new Set((fields ?? []).map((name) => t(`news.${name}`, { defaultValue: t("news.body") })))].join(
+    ", ",
+  );
+}
+
+export function minutes(until: string) {
+  return Math.max(0, Math.ceil((Date.parse(until) - Date.now()) / 60_000));
+}
+
+export function describeNeed(row: Need, t: TFunction, lang: string, inside = false) {
+  const who = whoOf(row, lang);
+  const crystal = row.crystal?.name ?? "";
+  const { n, kind, items } = row;
+  const group = groupOf(row);
+  const first = titleOf(row);
+  const word = (key: string) => t(`news.${key}`);
+  let name = first;
+  let question = "";
+  let target: Target | undefined;
+  let facts: Fact[] = [];
+  let buttons: Button[] = [];
+  let left = "";
+  let right = "";
+  const fact = (...parts: (string | null | undefined)[]) => {
+    facts = parts.flatMap((text) => (text ? [{ text }] : []));
+  };
+  const button = (label: string, action: Action = "right") => {
+    buttons = [{ label: word(label), action }];
+  };
+  const pair = (a: string, b: string, l: string, r: string) => {
+    buttons = [
+      { label: word(a), action: "left" },
+      { label: word(b), action: "right" },
+    ];
+    left = word(l);
+    right = word(r);
+  };
+  const either = (a: string, b: string) => {
+    question = t("news.either", { name: cut(name), a, b });
+    buttons = [
+      { label: a, action: "left" },
+      { label: b, action: "right" },
+    ];
+    left = t("news.chosen", { value: a });
+    right = t("news.chosen", { value: b });
+  };
+  const day = (at: string | null) => (at ? dayText(at, lang, { month: "short" }) : "");
+  const names = (get: (one: Need) => string, limit = 3) => {
+    const text = items.slice(0, limit).map(get).join(", ");
+    facts = [{ text, rest: n > limit ? t("news.andMore", { n: n - limit }) : "" }];
+  };
+  const crystalFact = t("news.crystal", { name: crystal });
+  switch (kind as Kind) {
+    case "ask": {
+      const v = values(row, "ask");
+      const id = shortId(v.person_id);
+      name = who;
+      target = "team";
+      if (group) {
+        question = t("news.groupAsk", { name: crystal, n });
+        names((one) => whoOf(one, lang));
+        facts.push({ text: word("readOnly") });
+        pair("refuseAll", "letAll", "refused", "invitedAll");
+      } else if (v.known) {
+        question = t("news.known", { who, records: t("news.records", { count: v.records ?? 0 }) });
+        fact(crystalFact, id && `id ${id}`);
+        button("compareId", "open");
+        left = word("refused");
+        right = word("invited");
+      } else {
+        question = t("news.ask", { who, name: crystal });
+        fact(inside ? "" : word("readOnly"), id && `id ${id}`);
+        pair("refuse", "let", "refused", "invited");
+      }
+      break;
+    }
+    case "accepted":
+      question = t("news.join", { name: crystal });
+      button("connect");
+      right = word("connected");
+      break;
+    case "new_id":
+      question = t("news.newId", { who });
+      target = "team";
+      fact(shortId(values(row, "new_id").id), word("askInPerson"));
+      pair("refuse", "accept", "refused", "accepted");
+      break;
+    case "mine":
+      question = t("news.mine", { name: values(row, "mine").computer ?? "" });
+      if (row.at) fact(t("news.signed", { when: when(row.at, t, lang) }));
+      pair("yesMine", "disconnect", "yours", "disconnected");
+      break;
+    case "made_on":
+      question = t("news.madeOn", { name: values(row, "made_on").computer ?? "" });
+      pair("notMe", "confirm", "refused", "confirmed");
+      break;
+    case "signin": {
+      const v = values(row, "signin");
+      question = t("news.signin", { who });
+      fact(v.host, t("news.within", { n: minutes(v.until) }));
+      pair("refuse", "access", "refused", "given");
+      break;
+    }
+    case "folder": {
+      const { path, folder } = values(row, "folder");
+      question = t("news.folder", { name: crystal, folder });
+      facts = [{ text: path, path: true }];
+      pair("refuse", "allow", "refused", "allowed");
+      break;
+    }
+    case "file":
+      target = "documents";
+      if (group) {
+        question = t("news.groupFile", { who, n });
+        names((one) => values(one, "file").file);
+        pair("refuseFiles", "giveAll", "refused", "filesGiven");
+      } else {
+        const { file, path } = values(row, "file");
+        name = file;
+        question = t("news.file", { who, name: cut(file) });
+        facts = [{ text: path.slice(0, -file.length).replace(/[\\/]+$/, ""), path: true }];
+        pair("refuse", "give", "refused", "fileGiven");
+      }
+      break;
+    case "key":
+      question = word("key");
+      fact(word("risk"));
+      pair("later", "save", "inMonth", "saved");
+      break;
+    case "login":
+      question = t("news.login", { who });
+      button("sign");
+      right = word("in");
+      break;
+    case "paid": {
+      const v = values(row, "paid");
+      const clients: Record<string, string> = { "claude-api": "Anthropic", "codex-api": "OpenAI" };
+      const client = clients[v.clients[0] ?? ""] ?? v.clients[0] ?? "";
+      const price = v.cost == null ? "" : usd(v.cost, lang);
+      const only = keyOnly(v.reason);
+      question = word(only ? v.reason : "paid");
+      fact(
+        v.text && `«${v.text}»`,
+        t("news.apiKey", { name: client.charAt(0).toUpperCase() + client.slice(1) }),
+        price && t("news.price", { price }),
+      );
+      if (only) pair("stop", "go", "stopped", "goes");
+      else pair("hold", "go", "held", "goes");
+      break;
+    }
+    case "backup": {
+      const v = values(row, "backup");
+      target = "storage";
+      question = word("backup");
+      fact(
+        t(`news.${v.reason}`, { name: v.name }),
+        v.last ? t("news.last", { when: when(v.last, t, lang) }) : word("never"),
+      );
+      button("retry");
+      break;
+    }
+    case "refuted": {
+      const v = values(row, "refuted");
+      target = "record";
+      if (v.says && v.value) {
+        const a = formatValue(v.value, lang);
+        const b = formatValue(v.says, lang);
+        either(a, b);
+        facts = [{ text: `${a} – ${word("here")}` }, { text: `${b} –`, place: row.place }];
+      } else {
+        name = v.claim ?? "";
+        question = name ? t("news.otherwise", { name: cut(name) }) : word("other");
+        facts = [{ text: row.place?.quote ? `«${row.place.quote}»` : "", place: row.place }];
+        pair("keep", "removeRecord", "kept", "gone");
+      }
+      break;
+    }
+    case "two_values": {
+      const { property, sides } = values(row, "two_values");
+      target = "values";
+      name = property.label || first;
+      const amounts = sides.map((s) => formatValue(s.value, lang));
+      if (amounts.length === 2 && amounts.every((v) => v && v.length <= 15)) {
+        either(amounts[0] ?? "", amounts[1] ?? "");
+        facts = sides.map((s, i) => ({
+          text: `${amounts[i]} –${s.place ? "" : ` ${s.title ?? word("here")}`}`,
+          place: s.place,
+        }));
+      } else {
+        question = t("news.values", { name: cut(name) });
+        fact(...amounts);
+        button("compare", "open");
+      }
+      break;
+    }
+    case "edit":
+      target = "record";
+      if (group) {
+        question = t("news.groupEdit", { who, n });
+        names((one) => titleOf(one), 2);
+        pair("keepAll", "acceptAll", "stayAll", "acceptedAll");
+      } else {
+        question = t("news.edit", { who, name: cut(first) });
+        fact(changeText(row, t, lang));
+        pair("keepMine", "accept", "stays", "accepted");
+      }
+      break;
+    case "deviation":
+      name = titleOf(row, 1);
+      target = "record";
+      question = t("news.depart", { who, name: cut(name) });
+      fact(values(row, "deviation").text);
+      pair("keepDecision", "agree", "staysDecision", "agreed");
+      break;
+    case "versions": {
+      target = "record";
+      question = group ? t("news.groupVersions", { n }) : t("news.versions", { name: cut(first) });
+      if (group) fact(crystalFact);
+      else {
+        const v = values(row, "versions");
+        fact(inside ? "" : t("news.own", { day: day(v.mine) }), `${who}, ${day(v.theirs)}`);
+      }
+      button("compare", "open");
+      left = word("stays");
+      right = word("replaced");
+      break;
+    }
+    case "import":
+      target = "record";
+      if (group) {
+        name = values(row, "import").file ?? "";
+        question = t("news.import", { name: cut(name), n });
+        fact(t("news.imported", { when: when(row.at, t, lang) }));
+        pair("keepAll", "takeFile", "stayAll", "takenFile");
+      } else {
+        question = first;
+        fact(changeText(row, t, lang));
+        pair("keepMine", "take", "stays", "taken");
+      }
+      break;
+    case "rule":
+      target = "record";
+      question = t(values(row, "rule").kind ? "news.rule" : "news.ownRule", { who, name: cut(name) });
+      pair("keep", "remove", "kept", "gone");
+      break;
+    case "refused":
+      target = "team";
+      question = t("news.rejected", { name: crystal, n });
+      fact(values(row, "refused").reason);
+      button("open", "open");
+      right = word("sent");
+      break;
+    case "answered":
+      question = t("news.reply", { who });
+      target = "record";
+      fact(t("news.replyText", { name: first, text: values(row, "answered").text ?? "" }));
+      button("read");
+      right = word("seen");
+      break;
+    case "declined":
+      target = "record";
+      question = group ? t("news.groupDeclined", { n }) : t("news.declined", { name: cut(name) });
+      fact(group ? crystalFact : `${who}, ${day(row.at)}`);
+      button(group ? "show" : "open", group ? "show" : "right");
+      right = word("seen");
+      break;
+    case "tidy":
+      question = t("news.tidy", { records: t("news.records", { count: n }) });
+      pair("skip", "tidyNow", "skipped", "next");
+      break;
+  }
+  const singleLink = buttons[0]?.action !== "open" && !["declined", "answered"].includes(kind);
+  const link = inside || (!group && singleLink);
+  return { question, name, facts, buttons, left, right, target, link: link && !!target };
+}
+
+export const choice = (row: Need, action: string) =>
+  row.kind === "rule" ? (action === "right" ? "left" : "right") : action;
+
+export function outcome(row: Need, action: string | null, t: TFunction, lang: string, wait?: Wait) {
+  if (wait?.retry) {
+    const at = new Date(wait.retry * 1000).toISOString();
+    if (wait.late) return t("news.tooLate", { when: when(at, t, lang) });
+    return t("news.until", { time: today(at) ? formatTime(at, lang) : when(at, t, lang) });
+  }
+  if (wait?.late) return t("news.noRetry");
+  if (action === "finished") return t("news.finished");
+  if (action === "stopped") return t("news.stopped");
+  if (action === "both") return t(values(row, "two_values").sides.length === 2 ? "news.both" : "news.all");
+  if (action?.startsWith("atm:")) {
+    const side = values(row, "two_values").sides.find((s) => s.ref === action);
+    if (side) return t("news.chosen", { value: formatValue(side.value, lang) });
+  }
+  const v = describeNeed(row, t, lang);
+  return (action === "left" ? v.left : action === "right" ? v.right : "") || t("news.answered");
+}

@@ -185,7 +185,13 @@ function Edit({ crystal, page, onDone }: { crystal: string; page: Page; onDone: 
     >
       <label>
         {t("about.what")}
-        <textarea maxLength={500} value={text} onChange={(e) => setText(e.target.value)} rows={3} />
+        <textarea
+          className="fld"
+          maxLength={500}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          rows={3}
+        />
       </label>
       <fieldset>
         <legend>{t("about.topics")}</legend>
@@ -343,6 +349,7 @@ function Neighbours({
           <label>
             {t("about.crystal_link")}
             <input
+              className="fld"
               type="url"
               value={paste}
               onChange={(e) => {
@@ -422,7 +429,7 @@ function Links({ crystal, base }: { crystal: string; base: string }) {
       >
         <label>
           {t("about.whom")}
-          <input maxLength={80} value={whom} onChange={(e) => setWhom(e.target.value)} />
+          <input className="fld" maxLength={80} value={whom} onChange={(e) => setWhom(e.target.value)} />
         </label>
         <Button size="sm" type="submit" variant="secondary">
           {t("about.make")}

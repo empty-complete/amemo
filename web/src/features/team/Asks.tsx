@@ -14,9 +14,12 @@ import type { TeamPlace } from "../../api/queries/teamSection";
 import type { components } from "../../api/schema";
 import { dayText } from "../../ui/format";
 import { Select } from "../../ui/Select";
+import { told } from "../news/state";
+import { shownId } from "../settings/identity/api";
 import { useProfileName } from "../settings/profile";
 import { Confirm } from "./Confirm";
 import { roleName, teamError } from "./words";
+import "../news/i18n/load";
 import "./i18n/load";
 import "./team-dialogs.css";
 
@@ -371,6 +374,7 @@ export function TeamAsks({ place }: { place: TeamPlace }) {
     setFailure("");
     try {
       await a.answer(ask.id, accept, chosen(ask), accept && ask.known ? knownAs(ask) : undefined);
+      told(qc, "ask", ask.id, accept);
     } catch (e) {
       setFailure(teamError(e, t) || errorText(e, t("region.offline")));
     } finally {
@@ -385,7 +389,7 @@ export function TeamAsks({ place }: { place: TeamPlace }) {
       <h4 className="teamsec__head">{t("team.asks.title", { count: list.data.length })}</h4>
       <ul className="teamsec__list">
         {list.data.map((ask) => (
-          <li key={ask.id} className="teamsec__item">
+          <li key={ask.id} className="teamsec__item" data-need={ask.id} tabIndex={-1}>
             <div className="teamrow">
               <span className="teamrow__main">
                 <span className="teamrow__name">{who(ask)}</span>
@@ -402,6 +406,18 @@ export function TeamAsks({ place }: { place: TeamPlace }) {
                 )}
                 {ask.known === "author" && !ask.proven && (
                   <span className="teamrow__meta">{t("team.asks.claims", { count: ask.records ?? 0 })}</span>
+                )}
+                {ask.person_id && (
+                  <span className="teamrow__meta teamdlg__id">
+                    {t("news.asks")} · {shownId(ask.person_id) || ask.person_id}
+                  </span>
+                )}
+                {ask.known && (
+                  <span className="teamrow__meta teamdlg__id">
+                    {t("news.author", { records: t("news.records", { count: ask.records ?? 0 }) })}
+                    {" · "}
+                    {shownId(ask.accepted_id) || ask.accepted_id || t("news.noId")}
+                  </span>
                 )}
                 {ask.note && <span className="teamrow__meta">{ask.note}</span>}
               </span>
@@ -445,6 +461,7 @@ export function TeamAsks({ place }: { place: TeamPlace }) {
           run={async () => {
             try {
               await a.answer(sure.id, true, chosen(sure), knownAs(sure));
+              told(qc, "ask", sure.id, true);
             } finally {
               void qc.invalidateQueries({ queryKey: ["team"] });
             }

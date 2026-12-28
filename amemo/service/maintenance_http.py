@@ -18,7 +18,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from .. import api
+from .. import api, identity
 from . import problems
 
 API = "/api/v1"
@@ -152,7 +152,13 @@ def _apply(app, body: dict) -> dict:
         if "auto_merge" in body:
             runs.set_flags(conn, auto_merge=body["auto_merge"])
         if "tidies" in body:
-            runs.set_flags(conn, tidies=body["tidies"])
+            with conn.transaction():
+                runs.set_flags(conn, tidies=body["tidies"])
+                if body["tidies"]:
+                    # Accepting the offer in New and enabling the same switch in Settings settle it for good.
+                    person = identity.ensure(conn, app.state.settings.agent)
+                    conn.execute("INSERT INTO need_mark (person, key, seen_at) VALUES (%s, 'tidy:old', now()) "
+                                 "ON CONFLICT (person, key) DO UPDATE SET seen_at = now()", (person,))
         if "when" in body:
             runs.set_when(conn, body["when"])
         if "week_share" in body:

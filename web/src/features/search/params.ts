@@ -35,8 +35,8 @@ export const searchParams = z.object({
     .regex(/^(today|week|month|year)$/)
     .optional()
     .catch(undefined),
-  /** Only in older addresses: without it — the records in use. */
-  status: list,
+  /** An old address cannot leave an invisible filter on the results. */
+  status: list.transform((): string[] => []),
   limit: z.preprocess((v) => (v == null ? 20 : Number(v)), z.number().int().min(1).max(100).catch(100)),
   /** An address that names authors sets the choice of the whole program, then forgets them: find/authors.ts. */
   author: z.preprocess(authors, z.array(z.string()).optional()),

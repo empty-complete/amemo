@@ -15,7 +15,7 @@ test("антология: собрать, HTML-отчёт в окне прило
   await expect(frame).toHaveAttribute("srcdoc", /<h1>Датчики<\/h1>/);
 });
 
-test("импорт: проверка → пробный импорт → влить; пункты импорта — в проверке", async ({ page }) => {
+test("импорт: проверка → пробный импорт → влить → открыть кристалл", async ({ page }) => {
   await page.goto("./bundles");
   await page.getByRole("tab", { name: "Импорт" }).click();
   await page
@@ -24,15 +24,15 @@ test("импорт: проверка → пробный импорт → вли�
   const card = page.getByRole("region", { name: "В подборке" });
   await expect(card).toContainText("7 записей · 3 связей · 1 файлов");
   await expect(card).toContainText("Части целы");
-  await page.getByRole("radio", { name: /Всё на проверку/ }).check({ force: true });
+  await page.getByRole("radio", { name: /Не доверять/ }).check({ force: true });
   await page.getByRole("button", { name: "Пробный импорт" }).click();
   await expect(page.getByRole("region", { name: "Пробный импорт" })).toContainText(
     "Будет: 4 новых, 2 без изменений, 1 изменённых",
   );
   await page.getByRole("button", { name: "Влить в кристалл" }).click();
   await expect(page.getByText("Влито. Новых записей: 4")).toBeVisible();
-  await page.getByRole("link", { name: "Открыть в проверке" }).click();
-  await expect(page).toHaveURL(/\/review/);
+  await page.getByRole("link", { name: "Открыть кристалл" }).click();
+  await expect(page).toHaveURL(/\/records/);
 });
 
 test("повреждённая подборка — пробный импорт недоступен", async ({ page }) => {

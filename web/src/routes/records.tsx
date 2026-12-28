@@ -10,7 +10,7 @@ import { useKindVocab } from "../features/crystals/kindVocab";
 import { oneAuthor } from "../features/records/RecordFilters";
 import { kindLabel } from "../features/records/RecordLinks";
 import { RecordList } from "../features/records/RecordList";
-import { PERIODS, STATUSES } from "../features/records/useFilterOptions";
+import { PERIODS } from "../features/records/useFilterOptions";
 import { list } from "../features/search/params";
 import type { IconName } from "../ui/icons";
 
@@ -87,7 +87,6 @@ function Records() {
     target,
     tag: s.tag,
     kind: s.kind,
-    status: STATUSES.filter((st) => s.status?.includes(st)),
     writers: s.writers,
     subjects: s.subjects,
     crystals: s.crystals,

@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { q } from "../api/queries";
 import { onRenewed } from "../api/renew";
 import { routeTree } from "../routeTree.gen";
+import { Broken } from "./Broken";
 import { watchDesktopContextMenu } from "./desktopContextMenu";
 import { i18n } from "./i18n";
 import { NotFound } from "./NotFound";
@@ -31,6 +32,7 @@ export const router = createRouter({
   history: openHistory(),
   defaultPreload: "intent",
   defaultNotFoundComponent: NotFound,
+  defaultErrorComponent: Broken,
   parseSearch,
   stringifySearch,
 });

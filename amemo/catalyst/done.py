@@ -196,24 +196,25 @@ _NOT_AS_IT_WAS = (records.RecordError, merges.MergeError, link_review.LinkReview
                   psycopg.errors.RaiseException)
 
 
-def take_back(call: needs.Call, *, key=None, day=None, group=None) -> dict:
+def take_back(call: needs.Call, *, key=None, day=None, group=None, keys=None, expected=None) -> dict:
     """undo() for the page: also undo, the id by which needs.undo puts it all, or one thing by its key, back; null —
     there is no way back."""
     kept: list[dict] = []
-    out = undo(call.conn, agent=call.agent, key=key, day=day, group=group, kept=kept)
+    out = undo(call.conn, agent=call.agent, key=key, day=day, group=group, kept=kept, keys=keys, expected=expected)
     # the last thing went first: a record that took in two repeats is put back in the order they came
     return {**out, "undo": needs.keep(call.conn, call.person, key or f"done:{day}:{group}", "done", "undo",
                                       kept[::-1])}
 
 
-def undo(conn: psycopg.Connection, *, agent: str, key=None, day=None, group=None, kept: list | None = None) -> dict:
+def undo(conn: psycopg.Connection, *, agent: str, key=None, day=None, group=None, kept: list | None = None,
+         keys: list[str] | None = None, expected: int | None = None) -> dict:
     """Take back one thing (key) or a group of a day → {undone, skipped: [{key, ref, code}]}. What stays as it is now
     is named: changed_since; needs_connection — a thing of a cloud crystal whose server does not answer; refused — its
     server did not take it back. The other things of the group go back all the same. One thing alone — SyncError.
     kept — gets what again() needs of each thing that went back."""
     if key is not None:
         found = KEY.fullmatch(key) if isinstance(key, str) else None
-        if found is None or day is not None or group is not None:
+        if found is None or any(x is not None for x in (day, group, keys, expected)):
             raise needs.NeedError("key, or day and group", code="bad_request", status=400)
         try:
             id_ = uuid.UUID(found[2])
@@ -223,6 +224,10 @@ def undo(conn: psycopg.Connection, *, agent: str, key=None, day=None, group=None
     else:
         since, until, group = _chosen(day, group)
         things = _things(conn, since=since, until=until, group=group)
+        # Compare the very list we are about to use, before touching even the first link.
+        if (keys is not None and sorted(keys) != sorted(f"{name}:{id_}" for name, id_, _, _ in things)) or (
+                expected is not None and expected != len(things)):
+            raise needs.NeedError("the group has changed", code="group_changed")
     if not things:
         raise needs.NeedError("it is taken back already", code="already_undone")
     done, skipped, silent = 0, [], set()

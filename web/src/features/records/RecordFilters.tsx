@@ -419,14 +419,6 @@ export function RecordFilters({
             {`${title("about")}: ${label("about", value.about, picked.about.length)}`}
           </FilterChip>
         )}
-        {value.status?.map((status) => (
-          <FilterChip
-            key={status}
-            onRemove={() => apply({ status: value.status?.filter((st) => st !== status) }, true)}
-          >
-            {t(`status.${status}`)}
-          </FilterChip>
-        ))}
         {names.map((n) => {
           if (!picked[n].length) return null;
           const words = picked[n].map((k, i) => label(n, k, i)).join(", ");

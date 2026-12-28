@@ -3,7 +3,6 @@
 // плашка выходит с другой стороны со значком того, что с записью произошло. Под кристаллом — строка хода, по
 // окончании — итог со ссылкой на проверку. «Спокойные» эффекты — без плашек; «выключены» — только строка.
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -199,12 +198,7 @@ export function CatalystPass({
         <p className="crpass__line">{progressLine(p, t)}</p>
       ) : (
         <p className="crpass__line" role="status">
-          {resultLine(p, t)}{" "}
-          {(p.last?.proposed?.links ?? 0) + (p.last?.proposed?.groups ?? 0) > 0 && (
-            <Link to="/review" className="crpass__link">
-              {t("crystal.pass.open_review")}
-            </Link>
-          )}
+          {resultLine(p, t)}
         </p>
       )}
     </section>

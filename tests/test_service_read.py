@@ -893,6 +893,8 @@ def test_changes(serve, wind):
     assert body["ref"] is None and {"revision", "status", "folder", "link_created"} <= {e["type"] for e in
                                                                                         body["events"]}
     events = body["events"]
+    assert all(e["crystal"]["id"] for e in events if e.get("ref"))
+    assert any(e.get("whole_batch") for e in events)
     assert [e["at"] for e in events] == sorted(e["at"] for e in events)
     assert len(contract.check(client.get(f"{V1}/changes", params={"limit": 2}), "/changes")["events"]) == 2
     assert contract.check(client.get(f"{V1}/changes", params={"who": "model"}), "/changes")["events"] == []

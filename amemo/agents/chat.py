@@ -1014,7 +1014,7 @@ NEWS_WAITING = {
     "refuted": "records whose document says something else", "two_values": "records that contradict each other",
     "edit": "edits of records the owner has checked", "deviation": "records that depart from one of the owner's",
     "versions": "other versions of a record", "import": "imported versions of a record",
-    "rule": "records the owner wants to look at themself",
+    "rule": "records the owner wants to look at themself", "tidy": "old records in one wall of text",
     "refused": "edits a cloud crystal did not take", "answered": "answers to questions of the owner",
     "declined": "edits of the owner that were declined"}
 NEWS_DONE = {"compared": "records you compared with their documents: they say the same",

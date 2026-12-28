@@ -320,6 +320,9 @@ export function editorReady(view: EditorView, firstParagraph?: (line: number) =>
       },
       write: (at) => {
         if (!waiting()) return;
+        // A formula comes a moment after the words. The source in its place can take more lines, and the extra room
+        // measured with it would be too small. A library that is slow to load does not hold the page for long.
+        if (left > 5 && view.contentDOM.querySelector(".cm-block[data-source]")) return;
         if (at && left && (!at.here || Math.abs(at.by) > 1)) {
           const box = scrollBox(note);
           const old = box.scrollTop;

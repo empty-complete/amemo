@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { components } from "../../api/schema";
 import { failed, say } from "../write/submitQueue";
 import { useSubmit } from "../write/useSubmit";
-import type { LinkView } from "./groups";
+import type { LinkView } from "./grouping";
 import type { Picked } from "./PickRecord";
 
 /** A link that is not written yet, or that no link of the base stands for: nothing to ask or to take away. */

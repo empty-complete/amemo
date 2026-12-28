@@ -67,7 +67,6 @@
     "backCount": "Back: {{records}}",
     "putCount": "Put away: {{records}}",
     "skipped": "Skipped: {{count}}",
-    "moved": "Moved to “{{name}}”: {{count}}",
     "more": "More {{count}}",
     "add": "Add",
     "tagged": "Tagged: {{count}}",

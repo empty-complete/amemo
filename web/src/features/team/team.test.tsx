@@ -25,7 +25,7 @@ import { renderWithApp } from "../../test/render";
 import { selectTrigger } from "../../test/select";
 import { RecordPage } from "../record/RecordPage";
 import { CrystalsSection } from "../settings/CrystalsSection";
-import { settingsWindow } from "../settings/store";
+import { refusedOf, settingsWindow } from "../settings/store";
 import { enqueue, flushAll, resetQueue } from "../write/submitQueue";
 import { splitLink } from "./ConnectDialog";
 import { PublishDialog } from "./PublishDialog";
@@ -342,6 +342,21 @@ test("a crystal connected already is said before joining", async () => {
   expect(await within(dialog).findByText(ru.team.already)).toBeInTheDocument();
   expect(within(dialog).getByRole("button", { name: ru.team.open })).toBeInTheDocument();
   expect(within(dialog).queryByRole("button", { name: ru.team.connect_do })).toBeNull();
+});
+
+test("opening a refusal from New shows just the refused records and the reason", async () => {
+  connectTeam({ rejected: 1 });
+  team.records = [
+    { ref: A3, label: "Замер ветра", state: "unsent", reason: null, item: null },
+    { ref: OTHER, label: "Отчёт за ноябрь", state: "rejected", reason: "kind unknown", item: null },
+  ];
+  settingsWindow.open(refusedOf(TEAM));
+  onTestFinished(() => settingsWindow.close());
+  await renderWithApp(<CrystalsSection />);
+  const row = await teamRow();
+  expect(await within(row).findByRole("button", { name: "Отчёт за ноябрь" })).toBeVisible();
+  expect(row).toHaveTextContent("kind unknown");
+  expect(row).not.toHaveTextContent("Замер ветра");
 });
 
 // --- turning synchronisation off and disconnecting ---

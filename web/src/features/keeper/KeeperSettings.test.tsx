@@ -431,7 +431,7 @@ test("без поля catalyst_verifies (служба старее) перекл
   delete older.catalyst_verifies;
   server.use(http.get("/api/v1/maintenance", () => HttpResponse.json(older)));
   await renderWithApp(<KeeperSettings />);
-  expect(await screen.findByRole("switch", { name: "Каталист проверяет записи" })).not.toBeChecked();
+  expect(await screen.findByRole("switch", { name: "Сравнивать с документами" })).not.toBeChecked();
 });
 
 test("проход без новых записей не называет модель: она не запускалась", async () => {
@@ -447,7 +447,7 @@ test("проход без новых записей не называет мод
   expect(screen.queryByText(/модель неизвестна/)).toBeNull();
 });
 
-test("«Каталист проверяет записи» включается переключателем; служебная память и заметки не по правилам — владельцу", async () => {
+test("«Сравнивать с документами» и сведения для владельца", async () => {
   const user = userEvent.setup();
   const { calls } = serve();
   const moved: string[] = [];
@@ -458,7 +458,7 @@ test("«Каталист проверяет записи» включается 
     }),
   );
   await renderWithApp(<KeeperSettings />);
-  const verifies = await screen.findByRole("switch", { name: "Каталист проверяет записи" });
+  const verifies = await screen.findByRole("switch", { name: "Сравнивать с документами" });
   expect(verifies).not.toBeChecked();
   await user.click(verifies);
   await waitFor(() =>

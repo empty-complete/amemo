@@ -1,4 +1,4 @@
-"""One OpenAI-compatible address, for the person's questions in the panel only.
+"""One OpenAI-compatible address for the person's panel questions and spoken changes.
 
 Only a check or an answer opens a connection. No program, tool, proxy or redirect between amemo and the address.
 """

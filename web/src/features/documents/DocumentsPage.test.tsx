@@ -39,7 +39,6 @@ function mock(asked: unknown[]) {
     http.get("/api/v1/documents", () => HttpResponse.json({ items: rows, cursor: null, no_card: 0 })),
     http.get("/api/v1/documents/jobs", () => HttpResponse.json({ items: [] })),
     http.get("/api/v1/documents/held", () => HttpResponse.json({ count: 0, size: 0 })),
-    http.get("/api/v1/documents/requests", () => HttpResponse.json({ items: [] })),
     http.post("/api/v1/documents/add", async ({ request }) => {
       asked.push(await request.json());
       rows = [ROW];
@@ -71,6 +70,31 @@ test("в браузере «Добавить» берёт путь, запоми
   expect(await screen.findByRole("link", { name: "Ветер в городе" })).toBeInTheDocument();
   expect(screen.getByText("На месте")).toBeInTheDocument();
   expect(localStorage.getItem("amemo.remember.docs-folder")).toBe("C:\\Docs\\");
+});
+
+test("a document added while the first list is still on its way stands in the list", async () => {
+  mock([]);
+  let answer = () => {};
+  const late = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  let asked = 0;
+  server.use(
+    http.get("/api/v1/documents", async () => {
+      asked += 1;
+      if (asked > 1) return undefined;
+      await late;
+      return HttpResponse.json({ items: [], cursor: null, no_card: 0 });
+    }),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<DocumentsPage />);
+  await waitFor(() => expect(asked).toBe(1));
+  await user.type(await screen.findByLabelText("Путь"), "C:\\Docs\\статья.pdf");
+  await user.click(screen.getByRole("button", { name: "Добавить" }));
+  expect(await screen.findByText("Добавлено: 1")).toBeInTheDocument();
+  answer();
+  expect(await screen.findByRole("link", { name: "Ветер в городе" })).toBeInTheDocument();
 });
 
 test("файл, который меняется или не скачан, назван по имени", async () => {

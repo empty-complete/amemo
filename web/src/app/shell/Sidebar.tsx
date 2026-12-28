@@ -23,6 +23,7 @@ import { authorOf, useLibraryAuthor, WRITERS, writersOf } from "./folderTree";
 import { watchHolds } from "./hold";
 import { Library } from "./Library";
 import { menuStore, useMenuOpen } from "./menu";
+import "../../features/news/i18n/load";
 import { useNewsCount } from "./news";
 import { useRailDrawn } from "./sidebarRail";
 import { useWidth } from "./width";
@@ -165,10 +166,9 @@ export function Sidebar({ chatOpen, onChat }: { chatOpen: boolean; onChat: () =>
             <Link
               to="/news"
               className="sidebar__news"
+              aria-current={location.pathname === "/changes" ? "page" : undefined}
               {...label(t("nav.news"))}
-              aria-label={
-                unread ? `${t("nav.news")}, ${t("teamwork.news.unread", { count: unread })}` : t("nav.news")
-              }
+              aria-label={unread ? `${t("nav.news")}, ${t("news.wait", { n: unread })}` : t("nav.news")}
             >
               <Icon name="bell" />
               {word(t("nav.news"))}

@@ -74,10 +74,12 @@ test("от записи к источнику: место в таблице, и�
   await expect(page.getByRole("table", { name: "Лист В-2" }).locator("td[data-cited]")).toHaveCount(12);
 });
 
-test("изменения: дни и фильтр «Люди»", async ({ page }) => {
+test("изменения: дни и фильтр по автору", async ({ page }) => {
   await page.goto("./changes");
   await expect(page.getByRole("region", { name: "Сегодня" })).toBeVisible();
-  await page.getByRole("radio", { name: "Люди" }).click();
+  await page.locator(".change-filter").click();
+  await page.locator(".stepmenu__row").getByText("Автор", { exact: true }).click();
+  await page.locator(".stepmenu__row").getByText("Вы", { exact: true }).click();
   await expect(page).toHaveURL(/who=person/);
   await expect(page.getByText("(агент)")).toHaveCount(0);
 });

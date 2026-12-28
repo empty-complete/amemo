@@ -36,7 +36,7 @@ test("CSP службы: тема и zod из boot.js до модулей", async
   expect(problems).toEqual([]);
 });
 
-test("CSP службы: карта, PDF с цитатой, формулы, редактор, таблица, проверка", async ({ page }) => {
+test("CSP службы: карта, PDF с цитатой, формулы, редактор, таблица, новое", async ({ page }) => {
   const problems = await watch(page);
   await page.goto("./");
   await expect(page.getByPlaceholder("One thought, in your own words")).toBeVisible();
@@ -59,7 +59,7 @@ test("CSP службы: карта, PDF с цитатой, формулы, ре�
   await expect(page.locator("table").first()).toBeVisible();
   await page.goto(`./atom/${E3}`);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-  await page.goto("./review/5f0c2a8e-1d3b-4c6a-9e7f-0a1b2c3d4e01");
+  await page.goto("./news?needs=import");
   await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
   await page.goto("./bundles");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();

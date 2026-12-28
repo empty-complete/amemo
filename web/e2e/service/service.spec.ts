@@ -112,59 +112,17 @@ test("запись по N: полный редактор, «Отменить» �
   expect(problems).toEqual([]);
 });
 
-test("проверка: Y — решено в службе после окна; второй раз — «Уже решено»", async ({ page }) => {
+test("the old queue opens New and its link opens Changes", async ({ page }) => {
   const problems = watch(page);
-  // черновик образца, у которого есть похожие записи: пункт по ссылке открыт в любой вкладке
-  const queued = (await (await page.request.get("/api/v1/review/items?state=queued&limit=500")).json()) as {
-    id: string;
-    label?: string;
-    reason: string;
-    details?: { candidates?: unknown[] } | null;
-  }[];
-  const draft = queued.find(
-    (i) => i.reason === "semantic" && i.label?.includes("В-2") && i.details?.candidates?.length,
-  );
-  expect(draft, "у черновика образца есть похожие записи").toBeTruthy();
-  const id = draft?.id as string;
-  await page.goto(`./review/${id}`);
-  const issues = page.getByRole("region", { name: "Замечания проверки" });
-  // похожие записи — ссылками на записи, а не @именами пачки (ядро: check._details)
-  await expect(issues.getByRole("link").first()).toBeVisible();
-  await expect(issues).not.toContainText("@");
-  await page.keyboard.press("y");
-  await expect(page.getByText("Подтверждено", { exact: true })).toBeVisible();
-  await page.waitForTimeout(WINDOW);
-  const item = await page.request.get(`/api/v1/review/items/${id}`);
-  expect(((await item.json()) as { item: { state: string } }).item.state).toBe("done");
-  const again = await page.request.post(`/api/v1/review/items/${id}/resolve`, {
-    data: { outcome: "confirmed" },
-    headers: { origin: new URL(page.url()).origin },
-  });
-  expect(again.status()).toBe(409);
+  await page.goto("./review?group=source");
+  await expect(page).toHaveURL(/\/news(?:\?|$)/);
+  await expect(page.locator("#news-head")).toHaveText("Новое");
+  await expect(page.locator(".news-page [role=listbox]")).toHaveCount(0);
   await axe(page);
-  expect(problems).toEqual([]);
-});
-
-test("очередь по документам: пункт знает документ, группа с его именем", async ({ page }) => {
-  const problems = watch(page);
-  const items = (await (await page.request.get("/api/v1/review/items?state=queued&limit=500")).json()) as {
-    id: string;
-    reason: string;
-    source: { object_name: string } | null;
-  }[];
-  const hit = items.find((i) => i.source?.object_name);
-  const named = hit?.source?.object_name;
-  expect(named, "у открытого пункта образца есть документ").toBeTruthy();
-  // вкладку пункта называет служба; пункт, который никого не ждёт, находят по причине
-  const compared = (await (
-    await page.request.get(`/api/v1/review/queue?who=model&reason=${hit?.reason}&limit=500`)
-  ).json()) as { items: { id: string }[] };
-  const tab = compared.items.some((i) => i.id === hit?.id) ? "&who=model" : "";
-  await page.goto(`./review?group=source&reason=${hit?.reason}${tab}`);
-  const list = page.getByRole("listbox", { name: "Очередь проверки" });
-  // заголовок группы называет документ пункта (порядок групп одного размера — по имени)
-  await expect(list.locator(".qhead").filter({ hasText: named as string })).toHaveCount(1);
-  await axe(page);
+  await page.locator(".news-lines").getByRole("link", { name: "Изменения" }).click();
+  await expect(page.locator("#ch-title")).toHaveText("Изменения");
+  await page.goBack();
+  await expect(page.locator("#news-head")).toHaveText("Новое");
   expect(problems).toEqual([]);
 });
 
@@ -184,6 +142,8 @@ test("вещь по профилю пакета-образца: только и�
 test("папки: создать, перенести запись из «Сведений», переименовать, удалить пустую", async ({ page }) => {
   const problems = watch(page);
   const ref = await refOf(page, "Проверить растяжки мачты после ветра");
+  const original = await page.request.get(`/api/v1/records/${ref}`);
+  const { crystal }: { crystal: { id: string; name: string } } = await original.json();
   await page.goto("./records");
   const nav = page.getByRole("navigation", { name: "Разделы" });
   // действия папок — правой кнопкой: по пустому месту панели — новая папка
@@ -198,22 +158,24 @@ test("папки: создать, перенести запись из «Све�
   await page.getByRole("button", { name: "Ещё", exact: true }).click();
   await page.getByRole("menuitem", { name: "Сведения" }).click();
   const details = page.getByRole("complementary", { name: "Сведения" });
-  await details.getByRole("button", { name: "Без папки" }).click();
-  await page.getByRole("menuitem", { name: "Обходы", exact: true }).click();
+  await details.getByRole("button", { name: "Без папки", exact: true }).click();
+  const tree = page.getByRole("treegrid", { name: "Куда" });
+  await expect(tree.getByRole("row", { name: `${crystal.name}, здесь`, exact: true })).toBeVisible();
+  await tree.getByRole("row", { name: "Обходы", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Перенести", exact: true }).click();
   await expect(details.getByRole("button", { name: "Обходы" })).toBeVisible();
   await page.goto(`./records?folder=${encodeURIComponent("Обходы")}`);
-  await expect(page.getByRole("link", { name: /Проверить растяжки мачты/ })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("link", { name: /Проверить растяжки мачты/ })).toBeVisible();
 
-  // A folder containing the capture appears under the capture's own crystal.
-  const stored = await page.request.get(`/api/v1/records/${ref}`);
-  await openCrystalBranch(page, (await stored.json()).crystal.id);
+  // The folder now holds the capture in its original crystal.
+  await openCrystalBranch(page, crystal.id);
   await nav.getByRole("link", { name: "Обходы 1", exact: true }).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Переименовать" }).click();
   await nav.getByRole("textbox", { name: "Переименовать" }).fill("Обходы площадки");
   await page.keyboard.press("Enter");
   await expect(nav.getByRole("link", { name: "Обходы площадки 1", exact: true })).toBeVisible();
   const moved = await page.request.get(`/api/v1/records/${ref}`);
-  expect(((await moved.json()) as { folder: string }).folder).toBe("Обходы площадки");
+  expect(await moved.json()).toMatchObject({ folder: "Обходы площадки", crystal: { id: crystal.id } });
 
   await page.request.patch(`/api/v1/records/${ref}/folder`, {
     data: { folder: null },

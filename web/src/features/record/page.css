@@ -779,8 +779,16 @@ dd:is(:hover, :focus-within) > .facts__menu,
 .rec[data-room="phone"] :is(.facts__row > dt, .facts__row > dd, .details__row > dt, .details__row > dd) {
   padding-block: 0.625rem;
 }
+/* the dots of a row stand under the dots of the page, inside the window */
 .rec[data-room="phone"] .facts__row--links > dd {
+  grid-template-columns: minmax(0, 1fr) auto 2.5rem;
+  column-gap: var(--s-2xs);
+  margin-right: calc(-1 * var(--s-sm));
   padding-block: 0;
+}
+.rec[data-room="phone"] .facts__menu {
+  width: 2.5rem;
+  height: 2.5rem;
 }
 .rec[data-room="phone"] .facts__row--links > dd > a {
   white-space: normal;

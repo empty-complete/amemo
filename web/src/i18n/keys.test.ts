@@ -24,6 +24,8 @@ import builderEn from "../features/keeper/team-i18n/en.json";
 import builderRu from "../features/keeper/team-i18n/ru.json";
 import liveEn from "../features/live/i18n/en.json";
 import liveRu from "../features/live/i18n/ru.json";
+import newsEn from "../features/news/i18n/en.json";
+import newsRu from "../features/news/i18n/ru.json";
 import peopleEn from "../features/people/i18n/en.json";
 import peopleRu from "../features/people/i18n/ru.json";
 import passEn from "../features/people/pass-i18n/en.json";
@@ -34,8 +36,6 @@ import recordsEn from "../features/records/i18n/en.json";
 import recordsRu from "../features/records/i18n/ru.json";
 import refsEn from "../features/references/i18n/en.json";
 import refsRu from "../features/references/i18n/ru.json";
-import reviewEn from "../features/review/i18n/en.json";
-import reviewRu from "../features/review/i18n/ru.json";
 import settingsEn from "../features/settings/i18n/en.json";
 import settingsRu from "../features/settings/i18n/ru.json";
 import identityEn from "../features/settings/identity/i18n/en.json";
@@ -68,7 +68,7 @@ test("ru и en имеют одинаковые ключи", () => {
   expect(flat(builderEn).sort()).toEqual(flat(builderRu).sort());
   expect(flat(dialogueEn).sort()).toEqual(flat(dialogueRu).sort());
   expect(flat(settingsEn).sort()).toEqual(flat(settingsRu).sort());
-  expect(flat(reviewEn).sort()).toEqual(flat(reviewRu).sort());
+  expect(flat(newsEn).sort()).toEqual(flat(newsRu).sort());
   expect(flat(docsEn).sort()).toEqual(flat(docsRu).sort());
   expect(flat(refsEn).sort()).toEqual(flat(refsRu).sort());
   expect(flat(stylesEn).sort()).toEqual(flat(stylesRu).sort());
@@ -96,7 +96,7 @@ test("ru и en имеют одинаковые ключи", () => {
     cloudEn,
     crystalsEn,
     settingsEn,
-    reviewEn,
+    newsEn,
     docsEn,
     liveEn,
     stylesEn,
@@ -138,4 +138,30 @@ test.each([
         .map((text) => `${file}: ${text}`),
     );
   expect(named).toEqual([]);
+});
+
+test("no record status or retired queue in screen text", () => {
+  const bundles = import.meta.glob<{ default: object }>("../**/*i18n/{ru,en}.json", { eager: true });
+  const allowed = new Set([
+    "docs.card.draft",
+    "docs.card.checked",
+    "refs.draft", // document card
+    "finding_status.verified", // a finding in a dialogue
+  ]);
+  const status = /^(черновик|проверено( автоматически)?|draft|verified|automatically verified)$/i;
+  const queue = /жд[ёуе]т проверки|на проверку|очередь проверки/i;
+  const review = /awaiting review|needs review|wait for review|review queue/i;
+  const stale: string[] = [];
+  function scan(o: object, prefix = "") {
+    for (const [k, v] of Object.entries(o)) {
+      const key = prefix + k;
+      if (typeof v === "object" && v) scan(v, key + ".");
+      if (typeof v !== "string" || allowed.has(key)) continue;
+      if (/^chat\.pass\.done_(one|few|many|other)$/.test(key)) continue; // link proposals
+      if (status.test(v) || queue.test(v) || review.test(v) || /\bAI\b/.test(v)) stale.push(key + " — " + v);
+    }
+  }
+  expect(Object.keys(bundles).length).toBeGreaterThan(16);
+  for (const bundle of Object.values(bundles)) scan(bundle.default);
+  expect(stale).toEqual([]);
 });

@@ -46,7 +46,7 @@ const MARKS: Record<string, IconName> = {
   news: "bell",
   drafts: "text",
   changes: "history",
-  review: "check",
+  review: "bell",
   bundles: "down",
 };
 

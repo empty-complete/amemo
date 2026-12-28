@@ -16,6 +16,7 @@ import crystalScenes, { storage as crystalStorage } from "./crystal-scenes.mjs";
 import findScenes from "./find-scenes.mjs";
 import frameScenes, { only as frameOnly } from "./frame-scenes.mjs";
 import { dictionaries, literatureScenes } from "./literature-scenes/index.mjs";
+import { atWidths, newsScene } from "./news-scenes.mjs";
 import noteScenes from "./note-scenes.mjs";
 import windowScenes from "./window-scenes.mjs";
 
@@ -52,7 +53,7 @@ for (const feature of [
   "crystals/far",
   "settings",
   "record",
-  "review",
+  "news",
   "records",
   "documents",
   "versions",
@@ -352,6 +353,48 @@ const probe = (page) =>
     };
   });
 
+/** The parts of the screen that go sideways under a finger: something in them stands past their edge. The window itself
+ * is one of them on a phone, where the body scrolls. */
+const sideways = (page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll("*")]
+      .filter((el) => {
+        if (el.clientWidth < 100 || el.matches("input, textarea")) return false;
+        if (el.scrollWidth <= el.clientWidth + 1) return false;
+        const { overflowX, visibility } = getComputedStyle(el);
+        return visibility === "visible" && (overflowX === "auto" || overflowX === "scroll");
+      })
+      .map((el) => {
+        const name = el.className && typeof el.className === "string" ? `.${el.className.split(" ")[0]}` : "";
+        return `${el.localName}${name} ${el.scrollWidth}>${el.clientWidth}`;
+      }),
+  );
+
+/** Fields to type in that nobody sees: no edge and no ground of their own, nor of a box drawn close around them. */
+const bare = (page) =>
+  page.evaluate(() => {
+    const seen = (color) => !/^(transparent|rgba\(.*, 0\)|.*\/ 0\))$/.test(color);
+    const drawn = (el) => {
+      const s = getComputedStyle(el);
+      const edge = ["Top", "Bottom"].some(
+        (side) => parseFloat(s[`border${side}Width`]) > 0 && seen(s[`border${side}Color`]),
+      );
+      return edge || seen(s.backgroundColor) || s.boxShadow !== "none";
+    };
+    return [...document.querySelectorAll("input, textarea")]
+      .filter((el) => {
+        if (/^(checkbox|radio|file|hidden|range|color)$/.test(el.type) || !el.checkVisibility()) return false;
+        const { width, height } = el.getBoundingClientRect();
+        if (width < 40 || height < 10) return false;
+        for (let box = el; box && box !== document.body; box = box.parentElement) {
+          if (box.getBoundingClientRect().height > height + 120) return true;
+          if (drawn(box)) return false;
+        }
+        return true;
+      })
+      .map((el) => el.getAttribute("aria-label") ?? el.labels?.[0]?.textContent ?? el.placeholder ?? "");
+  });
+
 /** Words squeezed into a column of letters: five lines or more, none wider than 48 px. A picture of them comes out as
  * well as any other, so nobody sees the fault until somebody opens the picture. */
 const squeezed = (page) =>
@@ -548,7 +591,17 @@ async function shot(page, scene, extra = {}) {
   for (const words of await squeezed(page))
     report.failed.push({ scene, error: `слова сжаты в столбик: ${words}` });
   const { backgrounds: bgs, ...layout } = measured;
-  report.scenes.push({ scene, file, url: page.url().replace(base, ""), ...layout, ...extra });
+  const past = await sideways(page);
+  const unseen = await bare(page);
+  report.scenes.push({
+    scene,
+    file,
+    url: page.url().replace(base, ""),
+    ...layout,
+    ...(past.length ? { sideways: past } : {}),
+    ...(unseen.length ? { bare: unseen } : {}),
+    ...extra,
+  });
   backgrounds.push({ scene, ...bgs });
   console.log(file);
   return measured;
@@ -835,7 +888,9 @@ function remoteOf(s) {
 
 const json = (route, body, status = 200) => {
   const url = new URL(route.request().url());
-  if (VERSIONS_PATH.test(url.pathname)) notTimed.add(url.pathname + url.search);
+  // an invented version of a real record: the service has none of that number
+  const version = VERSIONS_PATH.test(url.pathname) || url.searchParams.has("revision");
+  if (version) notTimed.add(url.pathname + url.search);
   return route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
 };
 
@@ -2020,6 +2075,10 @@ async function fakeVersions(page, ref, st) {
       const g = versionGraph(st.graph ?? "fork", ref);
       // st.who: Анна's dots written by someone else (her agent, scene 66)
       if (st.who) g.nodes = g.nodes.map((n) => (n.who?.name === "Анна" ? { ...n, who: st.who } : n));
+      // the version the address names: the page chooses what the service found, never by itself
+      const revision = new URL(route.request().url()).searchParams.get("revision");
+      const found = g.nodes.some((n) => n.id === revision);
+      if (revision) g.wanted = { revision, id: found ? revision : null, found };
       return json(route, g);
     },
   );
@@ -2906,14 +2965,14 @@ const scenes = {
       sources: [],
       followups: [],
     };
-    // числа кристалла: ссылки, большая очередь проверки — ссылка на неё
+    // Числа кристалла и ответ о вопросах в «Новом».
     const stats = {
       ...long,
       id: T(103),
       task: "statistics",
       created_at: at(0.8),
       question: "Сколько у меня записей и связей?",
-      answer: "Вас ждут 34 вопроса, больше половины — где источник говорит другое. Откройте проверку.",
+      answer: "Вас ждут 34 вопроса, больше половины — где источник говорит другое. Они в «Новом».",
       sources: [],
       statistics: {
         atoms: 1155,
@@ -3775,37 +3834,22 @@ const scenes = {
     if (await line.getByText(/astra|xhigh/i).count()) throw new Error("Серая строка раскрывает модель");
     await shot(page, "38-author-mark", { mark: await box(mark) });
   },
-  // 41. очередь проверки владельца в сотни пунктов (tools/seed_review_queue.py): группы по причине, совет Каталиста,
-  // «Принять уверенные» со списком и отменой, настройки Каталиста со служебной памятью и заметкой не по правилам
-  async "41-review-queue"(page) {
-    await open(page, "/ui/review", 2000);
-    const head = page.locator(".qhead--reason").first();
-    await head.waitFor();
-    await shot(page, "41-review-by-reason", {
-      head: await box(head),
-      bar: await box(page.locator(".rbatchbar")),
-      groups: await page.locator(".qhead--reason").count(),
+  // 41. Файл раскрыт. Ошибка в строке и общая остаются у своего вопроса.
+  async "41-news-file"(page) {
+    const view = await newsScene(page, "import");
+    view.fail = true;
+    await atWidths(page, phone, async (suffix) => {
+      await open(page, "/ui/news");
+      await page.locator("button.need-title").first().click();
+      const child = page.locator(".need-child").first();
+      await child.waitFor();
+      await shot(page, "41-news-open" + suffix);
+      await child.locator(".news-word").last().click();
+      await child.locator("[role=alert]").waitFor();
+      await page.locator(".need[data-group] > .need-actions button").last().click();
+      await page.locator(".need[data-group] > .need-text [role=alert]").waitFor();
+      await shot(page, "41-news-failed" + suffix);
     });
-    const advised = page.locator('.qrow:has(.recchip[data-sure="true"])').first();
-    await advised.click();
-    await page.locator(".recpanel").waitFor();
-    await shot(page, "41-review-advice", { chip: await box(page.locator(".qrow .recchip").first()) });
-    // на телефоне открытый пункт закрывает список: групповое действие — со списка
-    await open(page, "/ui/review", 1500);
-    await page.locator(".rbatchbtn").first().click();
-    const dialog = page.locator(".rbatch");
-    await dialog.locator(".rbatch__list li").first().waitFor();
-    await shot(page, "41-review-batch-confirm", {
-      dialog: await box(dialog),
-      listed: await dialog.locator(".rbatch__list li").count(),
-    });
-    await dialog.locator(".modal__foot .pillbtn").click();
-    const done = page.locator(".rbatch-done");
-    await done.waitFor();
-    await page.waitForTimeout(800);
-    await shot(page, "41-review-batch-undo", { done: await box(done) });
-    await done.locator(".pillbtn").click();
-    await page.waitForTimeout(800);
   },
   async "41-catalyst-settings"(page) {
     await keeperMocks(page);
@@ -4315,7 +4359,9 @@ const scenes = {
     await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
     const folder = (await details(page)).locator(".details__row").filter({ hasText: t("page.folder") });
     await folder.getByRole("button").click();
-    await page.getByRole("menuitem", { name: t("page.folder_none"), exact: true }).click();
+    const dialog = page.locator(".move-window");
+    await dialog.getByRole("row").first().click();
+    await dialog.getByRole("button", { name: t("tree.move"), exact: true }).click();
     await page.locator(".undo-failed").waitFor();
     await shot(page, "53-cloud-move-refused", { text: await page.locator(".undo-failed").textContent() });
   },
@@ -5073,20 +5119,19 @@ const scenes = {
     // the next scenes start from «Все»
     await page.locator("#sidebar .library__filter").click();
   },
-  // 45. дубликаты (спецификация 2026-12-15-amemo-duplicates-design; образец — шаг «Duplicates» в ui-review.yml):
-  // пара в очереди проверки и окно объединения из неё
-  async "45-review-duplicate"(page) {
-    const r = await api.request.get(`${base}/api/v1/review/items?reason=duplicate&state=queued`);
-    const item = (await r.json()).find((i) => (i.label ?? "").startsWith("Пальчиковский"));
-    if (!item) throw new Error("образец: нет пункта «дубликат» с Пальчиковским");
-    await open(page, `/ui/review/${item.id}`);
-    await page.locator(".dpair").waitFor();
-    await shot(page, "45-review-duplicate", { pair: await box(page.locator(".dpair")) });
-    await page.getByRole("button", { name: t("dup.merge") }).click();
-    await page.locator(".modal input.fld").first().waitFor();
-    await page.waitForTimeout(400);
-    await shot(page, "45-merge-dialog-from-review", { dialog: await box(page.locator(".modal")) });
-    await page.keyboard.press("Escape");
+  async "45-news-values"(page) {
+    const view = await newsScene(page, "many");
+    view.fail = true;
+    await page.route(/\/api\/v1\/records\/atm(?:%3A|:)0194a3c0-/i, (route) =>
+      json(route, { agent: "person:author", payload: {}, sources: [] }),
+    );
+    await open(page, "/ui/news");
+    await page.locator(".need-actions button").click();
+    await page.locator(".news-value").first().waitFor();
+    await atWidths(page, phone, (s) => shot(page, "45-news-values" + s));
+    await page.locator(".news-value button").first().click();
+    await page.locator(".news-value [role=alert]").waitFor();
+    await atWidths(page, phone, (s) => shot(page, "45-news-value-failed" + s));
   },
   // 46. «Объединить с записью» в меню «Ещё» записи: пункт меню, выбор записи того же вида, объединённый текст
   async "46-record-merge"(page) {
@@ -5121,14 +5166,54 @@ const scenes = {
     await recordRow(page, t("page.separate"));
     await shot(page, "47-merged-retired", { word: await box(word) });
   },
-  // 49. явные пары одной группой над очередью: список и действие «Объединить N пар»
-  async "49-clear-pairs"(page) {
-    await open(page, "/ui/review");
-    const group = page.locator(".clearpairs");
-    await group.waitFor();
-    await group.getByRole("button", { name: t("dup.clear_show") }).click();
-    await page.waitForTimeout(300);
-    await shot(page, "49-clear-pairs", { group: await box(group) });
+  async "49-news-known"(page) {
+    await fakeTeam(page, { states: [{ state: "in_sync", role: "admin" }] });
+    const { rows } = await newsScene(page, "known");
+    const row = rows[0];
+    const id = row.key.split(":").at(-1);
+    row.crystal = { id: teamId(0), name: NAMES[0] };
+    const ask = {
+      ...row.values,
+      id,
+      name: row.who.name,
+      uid: "0193b7c2-0000-7000-8000-00000000a002",
+      created_at: row.at,
+      link: null,
+      no_address: false,
+      role: "reader",
+    };
+    await page.route("**/api/v1/crystals/*/team/asks", (route) => json(route, { asks: [ask] }));
+    await open(page, "/ui/news");
+    await page.locator(".need-actions button").click();
+    const ids = page.locator(".teamsec__item[data-need] .teamdlg__id");
+    await ids.nth(1).waitFor();
+    await atWidths(page, phone, async (s) => {
+      await ids.first().scrollIntoViewIfNeeded();
+      await shot(page, "49-news-known" + s);
+    });
+  },
+  async "49-news-access"(page) {
+    const { rows } = await newsScene(page, "signin");
+    const { id, host } = rows[0].values;
+    const until = new Date(Date.now() + 240_000).toISOString();
+    rows[0].values.until = until;
+    const request = { id, redirect_host: host, client_name: "Claude", expires_at: until, approved: false };
+    await page.route("**/api/v1/cloud-access/requests", (route) =>
+      json(route, { requests: [request], rights: rightsPage(SOME_CRYSTALS, "grant:new") }),
+    );
+    await page.route("**/api/v1/cloud-access/requests/*", (route) =>
+      json(route, { id, decision: "approved", confirm: "K7M-2QX" }),
+    );
+    await open(page, "/ui/news");
+    await page.locator(".need-actions button").last().click();
+    await page.locator(".news-access").waitFor();
+    await atWidths(page, phone, (s) => shot(page, "49-news-access" + s));
+    await page
+      .locator(".news-access")
+      .getByRole("button", { name: t("news.allow") })
+      .click();
+    await page.locator(".need code").waitFor();
+    await atWidths(page, phone, (s) => shot(page, "49-news-code" + s));
   },
   // 50. «Настройки → Теги» (спецификация 2026-12-21-amemo-tag-management-design): список, поиск, «такого тега нет»,
   // правка в строке, неподходящее имя, окно объединения, итог со строками причин, пустой список, подсказка значка.
@@ -5216,21 +5301,26 @@ const scenes = {
     await page.locator(".samename").waitFor();
     await shot(page, "48-capture-same-name", { hint: await box(page.locator(".samename")) });
   },
-  // 50. «Найти дубликаты» в строке заголовка очереди: значок, затем итог обхода (новых пар в образце нет)
-  async "50-duplicate-scan"(page) {
-    await open(page, "/ui/review");
-    const button = page.getByRole("button", { name: t("dup.scan") });
-    await button.waitFor();
-    await rest(button);
-    await page.waitForTimeout(300);
-    await shot(page, "50-duplicate-scan-button", { row: await box(page.locator(".review__top")) });
-    await button.click();
-    const status = page.locator(".dupscan__text");
-    await status.waitFor();
-    await page.waitForFunction(() => !document.querySelector(".dupscan button[disabled]"));
-    await page.waitForLoadState("networkidle").catch(() => {});
-    await page.waitForTimeout(400);
-    await shot(page, "50-duplicate-scan-result", { text: await status.textContent() });
+  async "50-news-record"(page) {
+    const ref = await find("Проверить крепление мачты");
+    const view = await newsScene(page, "edit");
+    const row = view.rows[0];
+    row.refs = [{ ref, title: "Проверить крепление мачты" }];
+    row.values = { fields: ["label"], value: null };
+    await page.route("**/api/v1/review/items/*", (route) =>
+      json(route, {
+        current: { payload: { label: { ru: row.refs[0].title } } },
+        proposed: { payload: { label: { ru: "Проверить крепление мачты после грозы" } } },
+      }),
+    );
+    await open(page, "/ui/news");
+    await page.locator("a.need-title").click();
+    await page.locator(".news-record .ritem").waitFor();
+    await atWidths(page, phone, (s) => shot(page, "50-news-record" + s));
+    view.already = true;
+    await page.locator(".news-record .need-actions button").last().click();
+    await page.locator(".news-record [data-done]").waitFor();
+    await atWidths(page, phone, (s) => shot(page, "50-news-decided" + s));
   },
 
   // 51. Каталист в чате на «найди дубликаты» (G19): ответ и пары карточками с «Объединить» и «Разные»;
@@ -5977,30 +6067,49 @@ const scenes = {
     await shot(page, "80-catalyst-chips", { chips: await box(chips) });
   },
 
-  // 60–69. работа команды (спецификация 2026-12-14-amemo-team-screens-design): «Новое» с событиями всех видов,
-  // пустое и без связи; форма отклонения пустая, с ошибкой и заполненная; страница отклонения; заменённая запись
-  // с цепочкой; закрытый вопрос; виды записей у администратора, у участника и подтверждение выключения.
   async "60-news-events"(page) {
-    await newsMocks(page, { events: NEWS_EVENTS });
+    const view = await newsScene(page, "three");
     await open(page, "/ui/news");
-    await page.locator(".tw-news__row").first().waitFor();
-    await shot(page, "60-news-events");
-    if (phone) {
-      await openMenu(page);
-      await shot(page, "60-news-sidebar");
+    await page.locator(".needs").waitFor();
+    await atWidths(page, phone, (s) => shot(page, "60-news-three" + s));
+    await page.locator('[data-question^="edit:"] button').last().click();
+    await page.locator(".need[data-done]").waitFor();
+    await atWidths(page, phone, (s) => shot(page, "60-news-answered" + s));
+    view.gone.clear();
+    for (const scene of ["crowded", "long", "backup", "all"]) {
+      const sample = await newsScene(page, scene);
+      await open(page, "/ui/news", 400);
+      await page.locator(".needs").waitFor();
+      await atWidths(page, phone, async (suffix) => {
+        await shot(page, "60-news-" + scene + suffix);
+        if (scene !== "all") return;
+        const rows = page.locator(".needs > li");
+        for (let n = 0; n < sample.rows.length; n += 4) {
+          await rows.nth(n).evaluate((el) => el.scrollIntoView({ block: "start" }));
+          await shot(page, "60-news-kinds-" + n + suffix);
+        }
+      });
     }
+    await open(page, "/ui/changes");
+    await atWidths(page, phone, (s) => shot(page, "60-news-changes" + s));
   },
   async "61-news-empty"(page) {
-    await newsMocks(page, { events: [], mark: "2026-12-14T17:20:00+00:00" });
+    await newsScene(page, "usual");
     await open(page, "/ui/news");
-    await page.locator(".tw-news__empty").waitFor();
-    await shot(page, "61-news-empty");
+    await page.locator(".news-empty").waitFor();
+    await atWidths(page, phone, (s) => shot(page, "61-news-empty" + s));
   },
   async "62-news-offline"(page) {
-    await newsMocks(page, { events: NEWS_EVENTS.slice(0, 3), offline: true });
-    await open(page, "/ui/news");
-    await page.locator(".tw-band--warn").waitFor();
-    await shot(page, "62-news-offline");
+    const view = await newsScene(page, "usual");
+    view.loading = true;
+    await page.goto(base + "/ui/news");
+    await page.locator(".need-loading").first().waitFor();
+    await atWidths(page, phone, (s) => shot(page, "62-news-loading" + s));
+    view.loading = false;
+    view.down = true;
+    view.resume();
+    await page.locator(".news-empty[role=alert]").waitFor();
+    await atWidths(page, phone, (s) => shot(page, "62-news-offline" + s));
   },
   async "63-deviation-empty"(page) {
     await open(page, "/ui/new?kind=deviation");
@@ -6747,7 +6856,7 @@ const scenes = {
     await shot(page, "120-rights-many");
   },
   async "121-rights-notice"(page) {
-    await newsMocks(page, { events: NEWS_EVENTS.slice(0, 2) });
+    await newsScene(page, "three");
     await page.route(
       (u) => u.pathname === "/api/v1/rights/notice",
       (route) => json(route, { due: true }),
@@ -6755,7 +6864,7 @@ const scenes = {
     await open(page, "/ui/news");
     const notice = page.locator(".rights-notice");
     await notice.waitFor();
-    await page.locator(".tw-news__row").first().waitFor();
+    await page.locator(".need").first().waitFor();
     await shot(page, "121-rights-notice", { notice: await box(notice) });
   },
   // 84. Своя Pass Card в «Профиле» (a20): лицо, оборот и окно «Изменить» с новым словом: печать бледная, рисунок тот же.
@@ -7360,74 +7469,7 @@ async function openReport(panel, id) {
   return report;
 }
 
-const NEWS_BY = { uid: "0193b7c2-0000-7000-8000-00000000b001", name: "Борис Ким", agent: "person:boris" };
-const NEWS_MODEL = {
-  uid: "0193b7c2-0000-7000-8000-00000000b002",
-  name: "Вера Петрова",
-  agent: "model:claude-code",
-};
 const ago = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
-const NEWS_EVENTS = [
-  {
-    event: "divergence",
-    kind: "decision",
-    ref: "atm:0193b7c2-0000-7000-8000-0000000e0001",
-    label: "Утеплитель павильона — минвата 150 мм",
-    by: NEWS_BY,
-    at: ago(5),
-    related: null,
-  },
-  {
-    event: "created",
-    kind: "deviation",
-    ref: "atm:0193b7c2-0000-7000-8000-0000000e0002",
-    label: "Мачту поставили на 1,5 м на бетонном основании",
-    by: NEWS_BY,
-    at: ago(30),
-    related: { ref: "atm:0193b7c2-0000-7000-8000-0000000e0003", label: "Ставим мачту на 2 м" },
-  },
-  {
-    event: "created",
-    kind: "decision",
-    ref: "atm:0193b7c2-0000-7000-8000-0000000e0004",
-    label: "Датчик ветра — на крыше павильона, 10 м над землёй",
-    by: NEWS_MODEL,
-    at: ago(90),
-    related: null,
-  },
-  {
-    event: "question_closed",
-    kind: "question",
-    ref: "atm:0193b7c2-0000-7000-8000-0000000e0005",
-    label: "Как часто снимать показания зимой?",
-    by: NEWS_BY,
-    at: ago(60 * 26),
-    related: { ref: "atm:0193b7c2-0000-7000-8000-0000000e0006", label: "Зимой — раз в 30 минут" },
-  },
-  {
-    event: "created",
-    kind: "question",
-    ref: "atm:0193b7c2-0000-7000-8000-0000000e0007",
-    label:
-      "Нужен ли обогрев датчика осадков при морозе ниже −25 °C и сильном ветре с позёмкой у самой мачты?",
-    by: NEWS_BY,
-    at: ago(60 * 27),
-    related: null,
-  },
-  {
-    event: "superseded",
-    kind: "decision",
-    ref: "atm:0193b7c2-0000-7000-8000-0000000e0003",
-    label: "Ставим мачту на 2 м",
-    by: NEWS_BY,
-    at: ago(60 * 50),
-    related: {
-      ref: "atm:0193b7c2-0000-7000-8000-0000000e0002",
-      label: "Мачту поставили на 1,5 м на бетонном основании",
-    },
-  },
-];
-
 /** Свои и облачные кристаллы, один не как все: для окна входа и для окна программы. */
 const SOME_CRYSTALS = [
   ["Метеоплощадка", "own"],
@@ -7521,44 +7563,6 @@ async function fakeAgents(page) {
         })),
       });
     },
-  );
-}
-
-/** «Новое» без сервера команды: ответы news и read подставлены, счётчик колонки — из них. */
-async function newsMocks(page, { events, offline = false, mark = null }) {
-  // события — у основного кристалла; у остальных «Нового» нет
-  let main = null;
-  await page.route(
-    (u) => u.pathname === "/api/v1/crystals",
-    async (route) => {
-      if (route.request().method() !== "GET") return route.fallback();
-      const real = await (await route.fetch()).json();
-      main = real.crystals.find((c) => c.main)?.id ?? null;
-      real.crystals = real.crystals.map((c) => ({ ...c, unread: c.main ? events.length : 0 }));
-      return json(route, real);
-    },
-  );
-  await page.route(
-    (u) => /^\/api\/v1\/crystals\/[^/]+\/news$/.test(u.pathname),
-    (route) => {
-      const id = new URL(route.request().url()).pathname.split("/")[4];
-      const mine = id === main ? events : [];
-      return json(route, {
-        crystal: id,
-        all: false,
-        topic: null,
-        unread: mine.length,
-        unread_all: mine.length,
-        events: mine,
-        cursor: offline ? "" : "42",
-        mark,
-        ...(offline ? { offline: true, fetched_at: ago(95) } : {}),
-      });
-    },
-  );
-  await page.route(
-    (u) => /^\/api\/v1\/crystals\/[^/]+\/read$/.test(u.pathname),
-    (route) => json(route, { crystal: "x", mark: "42" }),
   );
 }
 
@@ -8407,6 +8411,15 @@ if (report.failed.length) {
 }
 if (slow.size) {
   console.error(`без ответа дольше 4 с: ${JSON.stringify(report.slow)}`);
+  process.exitCode = 1;
+}
+// parts that are meant to go sideways: the strip of tabs, the sections of the search on a phone, a sheet of a table
+const RUNS_SIDEWAYS = ["div.strip ", "div.fwin__tabs ", "section.sheet__scroll "];
+const cutOff = report.scenes.flatMap((s) =>
+  (s.sideways ?? []).filter((x) => !RUNS_SIDEWAYS.some((r) => x.startsWith(r))).map((x) => `${s.scene} ${x}`),
+);
+if (cutOff.length) {
+  console.error(`прокрутка вбок: ${cutOff.join(", ")}`);
   process.exitCode = 1;
 }
 if (layoutFailures.length) {

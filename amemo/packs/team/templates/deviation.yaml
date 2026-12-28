@@ -1,5 +1,5 @@
 code: deviation
-version: 1.0.0
+version: 1.0.1
 target: atom
 applies_to: deviation
 description: {ru: "Отклонение: было, не прошло, решили; решает человек."}

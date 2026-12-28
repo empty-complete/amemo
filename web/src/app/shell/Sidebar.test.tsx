@@ -5,8 +5,8 @@ import { useState } from "react";
 import { onTestFinished } from "vitest";
 import { settingsWindow } from "../../features/settings/store";
 import session from "../../mocks/fixtures/session.json";
+import { needsMock } from "../../mocks/needs";
 import { server } from "../../mocks/node";
-import { rightsMock } from "../../mocks/rights";
 import { renderWithApp } from "../../test/render";
 import { Sidebar } from "./Sidebar";
 import { sidebarStore } from "./sidebarRail";
@@ -45,10 +45,10 @@ test("с карты «Запись» ведёт на главную одним �
   expect(router.state.location.search).toEqual({});
 });
 
-test("the notice of the update counts as one unread piece of «Новое»", async () => {
-  rightsMock.state.due = true;
+test("one group counts as a single unanswered question", async () => {
+  needsMock.show("import");
   await renderWithApp(<Sidebar chatOpen={false} onChat={noop} />);
-  expect(await column().findByRole("link", { name: "Новое, 1 непрочитанное" })).toBeInTheDocument();
+  expect(await column().findByRole("link", { name: "Новое, Ждут ответа: 1" })).toBeInTheDocument();
 });
 
 /** Как оболочка: кнопка колонки открывает и закрывает панель хранителя. */

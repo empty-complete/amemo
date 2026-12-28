@@ -429,7 +429,8 @@ def get_graph_bridge(request: Request) -> JSONResponse:
 def get_changes(request: Request) -> JSONResponse:
     with connection(request) as conn:
         result = api.changes(conn, since=_q(request, "since"), until=_q(request, "until"),
-                             who=_q(request, "who"), limit=_q(request, "limit"), crystal=_q(request, "crystal"))
+                             who=_q(request, "who"), limit=_q(request, "limit"), crystal=_q(request, "crystal"),
+                             principal=getattr(request.state, "team", None))
         _people_names(request, conn, [e.get("person") for e in result.get("events") or []])
         return JSONResponse(result)
 

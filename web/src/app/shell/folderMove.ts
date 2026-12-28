@@ -6,24 +6,26 @@ import { ApiError, problemText } from "../../api/errors";
 import { folderApi } from "../../api/folders";
 import type { components } from "../../api/schema";
 import { savedScope, saveScope } from "../../features/map/prefs";
+import { movedTo } from "../../features/write/move";
+import { type FolderAt, fits, leafOf, parentOf, pathsOf, within } from "../../features/write/moveTree";
 import { enqueue, failed } from "../../features/write/submitQueue";
 import { lightUp } from "../../ui/motion/light";
 import { inFolder, moveFolderPreferences, remapFolderPath, setFolderOpen } from "./folderTree";
 
 type Folder = components["schemas"]["Folder"];
-export const pathsOf = (folders: Folder[]): string[] =>
-  folders.flatMap((f) => [f.path, ...pathsOf(f.children)]);
-export const leafOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
-export const parentOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
-const within = (parent: string, name: string) => (parent ? `${parent}/${name}` : name);
-
-/** A folder in the tree: the same path stands under every crystal that has records in it. */
-export type FolderAt = { path: string; crystal: string | null };
-/** Whether a folder can go into this one ("" — the top of its crystal): not where it is, not into itself. */
-export const fits = (from: string, parent: string) => parent !== parentOf(from) && !inFolder(parent, from);
 
 export const wordsOf = (e: unknown) =>
   (e instanceof ApiError ? problemText(e) : String(e)).replace(/\.$/, "");
+
+/** A menu opened or a field begun while the tree was on its way: the focus stays with the person, the row only
+ * lights up. */
+const busyElsewhere = () => {
+  const at = document.activeElement;
+  if (at?.closest('[role="menu"]')) return true;
+  // a window that closes after its deed still holds the focus: it goes to the row
+  const typing = !!at?.matches('input:not(.fname), textarea, [contenteditable="true"]');
+  return typing && !at?.closest('[role="dialog"]');
+};
 
 /** What is done to a folder: a new one, another name, another place. After it the tree goes to the folder. */
 export function useFolderMove(folders: Folder[] | undefined) {
@@ -41,8 +43,10 @@ export function useFolderMove(folders: Folder[] | undefined) {
     const rows = document.querySelectorAll<HTMLElement>(`[data-folder-path="${CSS.escape(sought.path)}"]`);
     const row = [...rows].find((el) => el.dataset.crystal === (sought.crystal ?? ""));
     if (!row) return;
-    row.scrollIntoView?.({ block: "nearest" });
-    row.focus({ preventScroll: true });
+    if (!busyElsewhere()) {
+      row.scrollIntoView?.({ block: "nearest" });
+      row.focus({ preventScroll: true });
+    }
     lightUp(row);
     seek(null);
   }, [sought, paths, loading]);
@@ -92,7 +96,7 @@ export function useFolderMove(folders: Folder[] | undefined) {
       const name = leafOf(path);
       const to = within(parent, name);
       if (paths.has(to)) return failed(t("tree.taken", { name }));
-      const what = t("folders.moved", { to: parent ? leafOf(parent) : t("folders.root") });
+      const what = movedTo(qc, { folder: { path, crystal } }, parent);
       const go = async (a: string, b: string) => {
         await take(a, b);
         seek({ path: b, crystal });

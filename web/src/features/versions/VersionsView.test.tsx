@@ -144,7 +144,7 @@ test("a row says who, when, the code, and one word when there is something to sa
 test("the version of Catalyst says what he did at the words of the note", async () => {
   Object.assign(versionsMock, { state: "newer", obeyed: true });
   await open();
-  expect(await row(R.mine2)).toHaveTextContent(/^Каталист19 дек\..*Связь, теги$/);
+  expect(await row(R.mine2)).toHaveTextContent(/^Каталист19 дек\..*Связь, теги/);
 });
 
 test("a text written together names the others after its author", async () => {
@@ -504,4 +504,23 @@ test("no word of the service stands on the screen", async () => {
   expect(document.body.textContent).not.toMatch(
     /entity_class|primary|sha256:|obj:|atm:|\bAI\b|ветк|черновик/i,
   );
+});
+
+test("other changes count only events that have words", async () => {
+  const at = "2026-11-02T08:30:00Z";
+  const events = [
+    { type: "status", id: "1", status: "needs_review", at },
+    { type: "status", id: "2", status: "auto_verified", at },
+    { type: "review", id: "3", at },
+    { type: "link_retired", id: "4", at },
+  ];
+  server.use(
+    http.get("/api/v1/records/:ref/history", () =>
+      HttpResponse.json({ ref: VERSIONED, since: null, until: null, events }),
+    ),
+  );
+  await open();
+  await press(new RegExp(`^${V.others_line}`));
+  expect(await screen.findByText(V.other.unlink)).toBeInTheDocument();
+  expect(document.querySelectorAll(".vs__events li")).toHaveLength(1);
 });

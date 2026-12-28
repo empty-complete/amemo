@@ -191,6 +191,32 @@ def test_a_subscription_limit_offers_the_key_once_and_the_answer_covers_the_job(
     assert pg.execute("SELECT state FROM catalyst_job").fetchone()[0] in ("completed", "partial")
 
 
+def test_a_paid_job_can_be_stopped_after_a_private_revision_changes_the_epoch(compare, pg, monkeypatch):
+    import contract
+
+    client, body, calls = compare
+    signin(monkeypatch)
+    keyed(client, pg)
+    limited(client, calls)
+    client.post(URL, json=body).raise_for_status()
+    run(client, rounds=3)
+    confirmed = answer_offer(client, pg, "confirm")
+    url = f"/api/v1/catalyst/jobs/{confirmed['id']}"
+    atom(pg, "Private note", "<private>For the author</private>")
+    assert client.get(url).status_code == 403
+    stop = {"action_key": "stop", "action": "cancel"}
+    contract.component("CatalystAction", stop)
+    with pytest.raises(AssertionError):
+        contract.component("CatalystAction", {**stop, "action": "pause"})
+    assert client.post(url + "/actions", json={**stop, "action": "pause"}).status_code == 400
+    result = client.post(url + "/actions", json=stop).json()
+    contract.component("CatalystReceipt", result)
+    assert result["state"] == "cancelled"
+    again = {**stop, "action_key": "again", "expected_version": confirmed["version"]}
+    assert client.post(url + "/actions", json=again).json() == result
+    assert pg.execute("SELECT count(*) FROM catalyst_decision WHERE job = %s", (confirmed["id"],)).fetchone() == (2,)
+
+
 def test_the_next_connection_is_not_told_to_resume_a_run_it_never_saw(compare, pg, monkeypatch):
     client, body, calls = compare
     signin(monkeypatch)

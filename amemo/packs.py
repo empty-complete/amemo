@@ -409,6 +409,7 @@ SHIPPED_LEGACY: dict[tuple[str, str, str], frozenset[str]] = {
 # amemo отказался бы от них.
 SAME_CODES: dict[tuple[str, str], tuple[str, str]] = {
     ("core", "2.2.2"): ("2.2.0", "531c779624f34b7e318537f4cb581fb4156553b2ee3c5a39ee7191412cc86344"),    # v0.1.0a19
+    ("team", "1.0.1"): ("1.0.0", "216c2c59f9c6a0aeb544418001578d2d15ba23ca78f409927fbb9753463e22f1"),    # v0.1.0a19
 }
 
 

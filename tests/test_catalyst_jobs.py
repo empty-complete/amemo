@@ -74,6 +74,8 @@ def test_unknown_dispatch_is_visible_and_can_be_stopped_without_resending(serve,
     action = {"action_key": "stop", "expected_version": pending["version"]}
     assert client.post(url, json={**action, "action": "confirm"}).status_code == 409
     assert client.post(url, json={**action, "action": "resume"}).status_code == 409
+    action["expected_version"] = pending["version"] - 1        # the last version an older page saw
+    assert client.post(url, json={**action, "action": "pause"}).json()["code"] == "state_conflict"
     receipt = client.post(url, json={**action, "action": "cancel"}).json()
     assert receipt["state"] == "cancelled"
     assert client.post(url, json={**action, "action": "cancel"}).json() == receipt
@@ -159,7 +161,9 @@ def test_stopping_after_one_completed_step_preserves_partial_result(pg, dsn, sto
         assert jobs.claim(pg, reg, owner, job, lambda: True) is None
     else:
         version = jobs.inspect(pg, reg, owner, job)["version"]
-        jobs.action(pg, reg, owner, job, {"action_key": "stop", "action": "cancel", "expected_version": version})
+        stop = {"action_key": "stop", "action": "cancel", "expected_version": version}
+        assert jobs.action(pg, reg, owner, job, stop)["stopped"] is True
+        assert "stopped" not in jobs.action(pg, reg, owner, job, {**stop, "action_key": "again"})
     result = jobs.inspect(pg, reg, owner, job)
     assert result["state"] == "partial"
     assert [(s["step"], s["state"]) for s in result["steps"]] == [("a", "completed")]

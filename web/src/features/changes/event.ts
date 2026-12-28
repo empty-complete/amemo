@@ -1,6 +1,7 @@
 import type { TFunction } from "i18next";
 import type { components } from "../../api/schema";
 import { agentName, creditName } from "../../ui/format";
+import "../news/i18n/load";
 
 export type ChangeEvent = components["schemas"]["ChangeEvent"];
 
@@ -9,8 +10,12 @@ export type ChangeEvent = components["schemas"]["ChangeEvent"];
 export const isMerge = (e: ChangeEvent) =>
   (e.type === "revision" && !!e.merge) || (e.type === "link_created" && e.rel === "merged_into");
 
-/** Событие одной строкой с действующим лицом: «Вы перенесли в «Архив»», «Новая запись: Extractor»,
- * «Проверено автоматически». me — агент сессии: свои действия — «Вы …». */
+const away = new Set(["rejected", "deprecated", "superseded"]);
+
+export const visibleEvent = (e: ChangeEvent) =>
+  (e.type !== "status" || e.returned || away.has(e.status ?? "")) &&
+  (e.type !== "review" || e.review_state === "accepted" || e.review_state === "declined");
+
 export function eventText(e: ChangeEvent, t: TFunction, lang = "ru", me?: string | null, whoText?: string) {
   // у решения проверки свой автор (reviewed_by): человек пакета к нему не относится
   const who =
@@ -30,16 +35,14 @@ export function eventText(e: ChangeEvent, t: TFunction, lang = "ru", me?: string
       return e.revision === 1
         ? t(`changes.ev.${as}.first`, { who })
         : t(`changes.ev.${as}.revision`, { who, n: e.revision });
-    case "status": {
-      if (e.status === "auto_verified") return t("changes.ev.auto_verified");
-      return t(`changes.ev.${as}.status`, { who, status: e.status ? t(`status.${e.status}`) : "" });
-    }
+    case "status":
+      return visibleEvent(e) ? t(e.returned ? "news.backRecord" : "news.awayRecord") : "";
     case "review":
       return e.review_state === "accepted"
         ? t(`changes.ev.${as}.accepted`, { who })
         : e.review_state === "declined"
           ? t(`changes.ev.${as}.declined`, { who })
-          : t(`changes.ev.${as}.review`, { who });
+          : "";
     case "folder":
       return e.to
         ? t(`changes.ev.${as}.moved`, { who, to: e.to.split("/").pop() })

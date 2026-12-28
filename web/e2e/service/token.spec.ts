@@ -34,6 +34,7 @@ test("с токеном: PDF источника грузится (pdf.js с за
     .getByRole("option", { name: /^Погрешность влажности В-2/ })
     .first()
     .click();
+  await page.getByRole("button", { name: /Руководство_МС-1\.pdf, стр\. 12$/ }).click();
   await expect(page.locator(".textLayer mark, mark.q").first()).toBeVisible({ timeout: 15_000 });
   await (await openPlace(page, "profile")).getByRole("button", { name: "Выйти" }).click();
   await page.reload();

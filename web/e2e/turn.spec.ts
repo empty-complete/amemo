@@ -101,7 +101,8 @@ const coords = (body: Locator) =>
   }, letters);
 
 const note = ".rec__page:not(.rec__page--still)";
-const reader = `${note} .rec__text > .prose`;
+// the lead over the text is no part of it; a text of two fields holds both in one box
+const reader = `${note} .rec__text > .prose:not(.rec__lead)`;
 const editor = `${note} .bodyedit .cm-content`;
 
 for (const theme of ["light", "dark"])
@@ -131,7 +132,9 @@ for (const theme of ["light", "dark"])
     await page.evaluate(() => {
       const probe = () => {
         if (!document.body.hasAttribute("data-watch-turn")) return;
-        const bodies = document.querySelectorAll(".rec__text > .prose, .rec__page .bodyedit .cm-content");
+        const bodies = document.querySelectorAll(
+          ".rec__text > .prose:not(.rec__lead), .rec__page .bodyedit .cm-content",
+        );
         const visible = [...bodies].some(
           (el) => getComputedStyle(el).visibility === "visible" && el.textContent?.includes("Начало"),
         );
@@ -362,7 +365,7 @@ test("reduced motion keeps the copy still and the rendered words remain searchab
   const pane = page.locator(".rec");
   await pane.evaluate((el) => {
     const observer = new MutationObserver(() => {
-      const copy = el.querySelector(".rec__page--still .rec__text > .prose");
+      const copy = el.querySelector(".rec__page--still .rec__text > .prose:not(.rec__lead)");
       if (!copy) return;
       const style = getComputedStyle(copy);
       (el as HTMLElement).dataset.held = [style.animationName, style.transitionProperty].join("/");

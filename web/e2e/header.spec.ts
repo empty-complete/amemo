@@ -12,9 +12,9 @@ const labels = {
     collapse: "Collapse sidebar",
     expand: "Expand sidebar",
     back: "Back",
-    review: "Open review",
+    news: "New",
     changes: "Changes",
-    headings: { review: /^Review(?:\s*\d+)?$/, changes: "Changes" },
+    headings: { news: "New", changes: "Changes" },
   },
   ru: {
     menu: "Меню",
@@ -24,9 +24,9 @@ const labels = {
     collapse: "Свернуть панель",
     expand: "Развернуть панель",
     back: "Назад",
-    review: "Открыть проверку",
+    news: "Новое",
     changes: "Изменения",
-    headings: { review: /^Проверка(?:\s*\d+)?$/, changes: "Изменения" },
+    headings: { news: "Новое", changes: "Изменения" },
   },
 };
 
@@ -112,7 +112,7 @@ for (const locale of ["en", "ru"] as const) {
     await page.goto("./");
     await expect(searchButton(page)).toBeVisible();
     const search = searchField(page);
-    for (const route of ["changes", "review"] as const) {
+    for (const route of ["changes", "news"] as const) {
       await page.keyboard.press("Control+k");
       await expect(search).toBeFocused();
       await page.keyboard.insertText(copy[route]);

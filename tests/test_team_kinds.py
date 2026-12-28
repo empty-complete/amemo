@@ -62,7 +62,7 @@ def supersedes(target: str) -> list[dict]:
 def test_the_team_pack_is_shipped_and_loaded(kb):
     assert [packs.manifest_name(p) for p in packs.discover()[:2]] == ["core", "team"]
     assert kb.execute("SELECT origin FROM concept WHERE scheme = 'kind' AND code = 'deviation'").fetchone() == ("team",)
-    assert kb.execute("SELECT version FROM template_active WHERE code = 'deviation'").fetchone() == ("1.0.0",)
+    assert kb.execute("SELECT version FROM template_active WHERE code = 'deviation'").fetchone() == ("1.0.1",)
 
 
 @pytest.mark.parametrize("missing, code", [("body", "template"), ("description", "template"), ("about", "template"),

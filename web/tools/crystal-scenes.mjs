@@ -484,6 +484,8 @@ export default ({
                 uid: PERSON,
                 known: "author",
                 records: 14,
+                person_id: code("V"),
+                accepted_id: code("A"),
                 invited_at: SEEN,
                 role: "member",
               }),

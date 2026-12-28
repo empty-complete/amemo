@@ -42,6 +42,12 @@ async function openCapture() {
   return within(await screen.findByRole("dialog")).getByRole("textbox");
 }
 
+test("the field has the focus with the first render of its window, before any frame", async () => {
+  await renderWithApp(<TopBar />);
+  vi.spyOn(window, "requestAnimationFrame").mockReturnValue(0);
+  expect(await openCapture()).toHaveFocus();
+});
+
 const NFD = "Кафе\u0301 у моста\n\n  второй абзац, e\u0301 и пробелы  \n";
 const EN = "Check the mast  \n\n  after the wind, cafe\u0301 ";
 const MIXED = "Проверить API endpoint после deploy";

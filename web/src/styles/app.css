@@ -147,3 +147,19 @@ mark {
   overflow-wrap: anywhere;
   pointer-events: none;
 }
+
+.rfilters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-xs);
+}
+.issues {
+  display: grid;
+  gap: var(--s-2xs);
+  font-size: var(--t-label);
+}
+.issues li {
+  display: flex;
+  gap: var(--s-xs);
+  align-items: baseline;
+}

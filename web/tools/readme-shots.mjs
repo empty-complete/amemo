@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
+import { newsScene } from "./news-scenes.mjs";
 
 const base = (process.argv[2] ?? "http://127.0.0.1:8770").replace(/\/$/, "");
 const lang = process.argv[3] ?? "en";
@@ -15,13 +16,11 @@ const out = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "docs", "a
 const SAMPLES = {
   en: {
     fact: "TH-20 humidity accuracy",
-    review: "WS-4 anemometer starts only",
     card: "WS-100 automatic weather station",
     map: () => "/ui/?view=map",
   },
   ru: {
     fact: "Погрешность влажности В-2",
-    review: "",
     card: "Датчик влажности В-2",
     map: (card) => `/ui/?view=map&center=${encodeURIComponent(card)}`,
   },
@@ -39,12 +38,6 @@ const find = async (q) => {
 };
 const fact = await find(sample.fact);
 const card = await find(sample.card);
-const items = await api("/review/items?state=queued");
-const item = items.find((x) => (x.label ?? "").startsWith(sample.review)) ?? items[0];
-// чей это пункт, решает служба, а не причина: пункт сравнения стоит во второй вкладке
-const compared = (await api("/review/queue?who=model&limit=500")).items;
-const reviewTab = compared.some((x) => x.id === item.id) ? "?who=model" : "";
-
 // «О кристалле» облачного кристалла: в образце нет сервера, поэтому ответ GET /crystals/{id}/about подставлен
 const ABOUT_WORDS =
   {
@@ -105,7 +98,7 @@ const screens = [
   ["map", sample.map(card), 4500],
   // рядом с записью — страница её источника с подсвеченной цитатой
   ["record", `/ui/atom/${fact}`, 3000, (page) => page.locator(".rec__from .golink").first().click()],
-  ["review", `/ui/review/${item.id}${reviewTab}`, 3000],
+  ["review", "/ui/news", 2000, null, (page) => newsScene(page, "three", lang)],
   ["card", `/ui/atom/${card}`, 3000],
   // кристаллы в настройках: список, «Подключить кристалл», переезд из других приложений, проекты
   ["crystals", "/ui/settings", 2000, (page) => page.locator('button[data-sec="storage"]').click()],
@@ -142,7 +135,6 @@ const WORDS = {
     source: "source",
     page: "page",
     version: "version",
-    review: "review",
     helpful: "marked as helpful",
     nothing: "nothing",
     session: "agent session · MCP server: amemo mcp",
@@ -157,7 +149,6 @@ const WORDS = {
     source: "источник",
     page: "стр.",
     version: "версия",
-    review: "проверка",
     helpful: "отмечено как полезное",
     nothing: "ничего",
     session: "сессия агента · MCP-сервер: amemo mcp",
@@ -166,7 +157,6 @@ const WORDS = {
 };
 const W = WORDS[lang] ?? WORDS.en;
 const short = (ref) => (ref && ref.length > 20 ? `${ref.slice(0, 12)}…${ref.slice(-4)}` : ref);
-const status = (s) => `<span class="st ${esc(s)}">${esc(String(s).replace("_", " "))}</span>`;
 const args = (a) =>
   Object.entries(a)
     .map(
@@ -182,7 +172,8 @@ function agentHtml(t, theme) {
       body = `<div class="res">${W.hits(r.items.length)} · ${W.retrieval} ${esc(short(r.retrieval_id))}</div>${r.items
         .map(
           (i) =>
-            `<div class="row"><span class="ref">${esc(short(i.ref))}</span><span class="lab">${esc(i.label)}</span><span class="meta">${esc(i.kind)} · ${status(i.status)}</span></div>`,
+            `<div class="row"><span class="ref">${esc(short(i.ref))}</span>` +
+            `<span class="lab">${esc(i.label)}</span><span class="meta">${esc(i.kind)}</span></div>`,
         )
         .join("")}`;
     } else if (tool === "amemo_get") {
@@ -200,8 +191,12 @@ function agentHtml(t, theme) {
               return `<div class="row"><span class="k2">${W.source}</span><span>${esc(s.object_name ?? s.object)}${page ? ` · ${W.page} ${esc(page.label ?? page.value)}` : ""} · ${W.version} ${esc(s.object_version)} · <span class="ok">${esc(W.verdict[s.verdict] ?? String(s.verdict ?? "").replace("_", " "))}</span></span></div>${s.quote ? `<div class="row"><span class="k2"></span><mark>“${esc(s.quote)}”</mark></div>` : ""}`;
             })
             .join("");
-          const open = (v.open_items ?? []).map((i) => `${esc(i.reason)} ${esc(i.state)}`).join(", ");
-          return `<div class="res"><b>${esc(text(p.label))}</b> <span class="meta">${esc(p.kind)} · ${status(v.status)}</span></div>${value}<div class="row"><span class="k2">${W.summary}</span><span>${esc(text(p.summary_plain))}</span></div>${sources}${open ? `<div class="row"><span class="k2">${W.review}</span><span>${open}</span></div>` : ""}`;
+          return (
+            `<div class="res"><b>${esc(text(p.label))}</b> ` +
+            `<span class="meta">${esc(p.kind)}</span></div>${value}` +
+            `<div class="row"><span class="k2">${W.summary}</span>` +
+            `<span>${esc(text(p.summary_plain))}</span></div>${sources}`
+          );
         })
         .join("");
     } else if (tool === "amemo_helpful") {
@@ -230,7 +225,6 @@ main{padding:26px 34px}.prompt{font-weight:600;margin-bottom:22px}.prompt span{c
 .k{color:var(--muted)}.v{color:var(--src)}.body{border-left:2px solid var(--line);margin:6px 0 0 4px;padding-left:20px}
 .res{margin:2px 0}.row{display:flex;gap:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ref{color:var(--muted);min-width:205px}
 .lab{flex:1;overflow:hidden;text-overflow:ellipsis}.meta,.muted{color:var(--muted)}.k2{color:var(--muted);min-width:80px}
-.st{font-weight:600}.st.verified,.st.auto_verified{color:var(--ok)}.st.needs_review,.st.draft{color:var(--warn)}
 .ok{color:var(--ok)}mark{background:var(--mark);color:inherit;padding:0 4px;border-radius:3px}
 </style><div class="win"><div class="bar"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><span class="t">${W.session}</span></div>
 <main><div class="prompt"><span>›</span>${esc(t.prompt)}</div>${blocks.join("")}</main></div>`;

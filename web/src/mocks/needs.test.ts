@@ -144,7 +144,11 @@ test("what Catalyst did: groups of a day, their rows, seen and taken back", asyn
 
   await call("POST", "/catalyst/done/undo", { key: linked[0]?.key });
   needsMock.moved = 3;
-  const back = await call("POST", "/catalyst/done/undo", { day: today?.day, group: "linked" });
+  const back = await call("POST", "/catalyst/done/undo", {
+    day: today?.day,
+    group: "linked",
+    keys: linked.slice(1).map((row) => row.key),
+  });
   const taken = (await back.json()) as S["NeedUndone"];
   expect(taken).toMatchObject({ undone: 4, skipped: [{}, {}, {}] });
 
@@ -154,6 +158,10 @@ test("what Catalyst did: groups of a day, their rows, seen and taken back", asyn
   expect(await put.json()).toEqual({ undone: 4, skipped: [] });
   const group = `?day=${today?.day}&group=linked`;
   expect((await done(group)).days[0]?.groups[0]?.rows).toEqual(linked.slice(1));
-  const verdicts = await call("POST", "/catalyst/done/undo", { day: today?.day, group: "no_proof" });
+  const verdicts = await call("POST", "/catalyst/done/undo", {
+    day: today?.day,
+    group: "no_proof",
+    expected: 12,
+  });
   expect(await verdicts.json()).toMatchObject({ undone: 12, undo: null });
 });

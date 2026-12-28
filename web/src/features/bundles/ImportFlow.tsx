@@ -128,17 +128,7 @@ export function ImportFlow() {
         setTried(crystal?.id ?? null);
       } else {
         setDone(r.data ?? null);
-        for (const k of [
-          "records",
-          "folders",
-          "review-items",
-          "review-stats",
-          "base",
-          "changes",
-          "graph",
-          "crystals",
-          "tags",
-        ])
+        for (const k of ["records", "folders", "needs", "base", "changes", "graph", "crystals", "tags"])
           qc.invalidateQueries({ queryKey: [k] });
       }
     } catch (e) {
@@ -148,8 +138,6 @@ export function ImportFlow() {
     }
   };
   const c = (d: Imported | null) => (d?.counts ?? {}) as Record<string, number>;
-  const queuedN = (d: Imported | null) =>
-    (d?.queued ?? []).reduce((n, x) => n + Number((x as { count?: number }).count ?? 1), 0);
   const rep = ins?.report;
   const notes = rep?.format === "markdown";
 
@@ -273,7 +261,6 @@ export function ImportFlow() {
             })}
           </p>
           {!!c(dry).skipped && <p className="muted">{t("bundles.notes_skipped", { n: c(dry).skipped })}</p>}
-          {queuedN(dry) > 0 && <p>{t("bundles.queued", { n: queuedN(dry) })}</p>}
           <Warnings list={dry.warnings ?? []} />
           <p className="muted">
             {dry.collisions?.length
@@ -299,30 +286,16 @@ export function ImportFlow() {
               ? t("bundles.imported_into", { new: c(done).new ?? 0, crystal: crystal.name })
               : t("bundles.imported", { new: c(done).new ?? 0 })}
           </h2>
-          {/* nothing went to the review queue: the next step is the crystal itself, not an empty queue */}
-          {queuedN(done) > 0 && <p>{t("bundles.queued", { n: queuedN(done) })}</p>}
           <Warnings list={(done.warnings ?? []).filter((w) => !dry?.warnings?.includes(w))} />
           <div className="editor__foot">
-            {queuedN(done) > 0 ? (
-              // the import stands in the window of settings: the page it leads to must not stay under it
-              <Link
-                className="pillbtn"
-                to="/review"
-                search={{ reason: "imported" } as never}
-                onClick={() => settingsWindow.close()}
-              >
-                {t("bundles.to_review")}
-              </Link>
-            ) : (
-              <Link
-                className="pillbtn"
-                to="/records"
-                search={{ crystal: tried ?? crystal?.id } as never}
-                onClick={() => settingsWindow.close()}
-              >
-                {t("bundles.open_crystal")}
-              </Link>
-            )}
+            <Link
+              className="pillbtn"
+              to="/records"
+              search={{ crystal: tried ?? crystal?.id } as never}
+              onClick={() => settingsWindow.close()}
+            >
+              {t("bundles.open_crystal")}
+            </Link>
             <Button variant="ghost" onPress={() => reset()}>
               {t("bundles.other_file")}
             </Button>
