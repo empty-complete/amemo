@@ -79,9 +79,11 @@ class _Plan:
         return [a for a in self.acts if a.do == do and not a.already]
 
 
-def write(conn, jobs: Iterable[Job], *, agent: str, owner: str, new: NewPerson | None = None) -> Package:
+def write(conn, jobs: Iterable[Job], *, agent: str, owner: str, new: NewPerson | None = None,
+          always: bool = False) -> Package:
     """Carry out the acts of all jobs as one package. A record whose current revision is not the one that was read, or
-    that may not be written, is left alone. new — a person the package makes first; owner — whose wish it is."""
+    that may not be written, is left alone. new — a person the package makes first; owner — whose wish it is. always —
+    a package even when nothing changes: an answer of the person is taken back by it."""
     records._require_autocommit(conn)
     jobs = sorted(jobs, key=lambda j: j.record)
     acts = [a for j in jobs for a in j.acts]
@@ -97,7 +99,7 @@ def write(conn, jobs: Iterable[Job], *, agent: str, owner: str, new: NewPerson |
         written = {p.job.record: p.n for p in plans}
         refused = {p.job.record: p.refused for p in plans if p.refused}
         doing = [p for p in plans if p.changes]
-        if not doing and new is None:
+        if not doing and new is None and not always:
             return Package(None, written, refused)
         at = max(records._now(), last) if last else records._now()
         report = {"format": authorship.REQUEST_REPORT, "records": [_told(p) for p in doing]}
@@ -266,6 +268,12 @@ def _carry_out(conn, p: _Plan, changeset, agent: str, owner: str, at) -> int:
     for act in p.new("crystal"):
         crystals.move(conn, act.to, [p.ref], agent=agent)
     return n
+
+
+def linked(conn, record: uuid.UUID) -> frozenset[uuid.UUID]:
+    return frozenset(row[0] for row in conn.execute(
+        "SELECT CASE WHEN src_atom = %(id)s THEN dst_atom ELSE src_atom END FROM link "
+        "WHERE retired_at IS NULL AND (src_atom = %(id)s OR dst_atom = %(id)s)", {"id": record}))
 
 
 # --- a note of a turn ---

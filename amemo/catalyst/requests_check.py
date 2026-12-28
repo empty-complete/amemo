@@ -69,6 +69,8 @@ class Lists:
     spell: Callable[[str], str] = lambda tag: tag
     allowed: Callable[[str], bool] = lambda kind: True
     decide: Callable[[str, bool, bool], who.Decision] = lambda name, sure, asked: who.DROP
+    # the second look (again.py) also hears whom the model chose: (name, the chosen, sure, asked)
+    pick: Callable[[str, uuid.UUID | None, bool, bool], who.Decision] | None = None
 
     def of(self, do: str) -> dict[str, Named]:
         return {"link": self.records, "person": self.people, "kind": self.kinds, "folder": self.folders,
@@ -245,7 +247,12 @@ def _person(note: Note, act: dict, lists: Lists, inside: bool):
     asked = act["cut"] and words.asks(act["say"])
     if not who.key(name):
         raise _Refused(9, "unknown" if asked else None)
-    found = lists.decide(name, act["sure"], asked)
+    if lists.pick is None:
+        found = lists.decide(name, act["sure"], asked)
+        if here := next((p for p in found.options if p in note.about), None):
+            found = who.Decision("bind", here)    # one of them stands at the record already: nothing to ask
+    else:
+        found = lists.pick(name, lists.people[act["to"]].id if act["to"] else None, act["sure"], asked)
     if found.do == "bind":
         return Act("person", "", (0, 0), False, found.person, name, found.sure, already=found.person in note.about)
     if found.do == "drop" or inside:

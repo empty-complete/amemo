@@ -811,7 +811,8 @@ def record(conn: psycopg.Connection, ref, *, revision=None, agent: str | None = 
         "merge": merge,
         # отметки «это разные» (утверждение модели или решение человека); человек может снять любую (H3 рецензии)
         "distinct": duplicates.marks_of(conn, record_id),
-    } | _away_at(conn, record_id) | _versions_of(conn, record_id, agent)
+    } | _away_at(conn, record_id) | _versions_of(conn, record_id, agent) \
+        | (_notes_of(conn, record_id, payload) if n is None and (agent or "").startswith("person:") else {})
 
 
 def _away_at(conn: psycopg.Connection, record_id: uuid.UUID) -> dict:
@@ -819,6 +820,54 @@ def _away_at(conn: psycopg.Connection, record_id: uuid.UUID) -> dict:
     row = conn.execute("SELECT status_changed_at FROM atom WHERE id = %s AND status IN ('deprecated', 'rejected')",
                        (record_id,)).fetchone()
     return {"away_at": _iso(row[0])} if row else {}
+
+
+def _notes_of(conn: psycopg.Connection, record_id: uuid.UUID, payload: dict) -> dict:
+    """{"catalyst": NoteLine, "marks": [NoteMark]}: what Catalyst did at the words of this note, what he left, and
+    what he asks (amemo/catalyst/marks.py). For the person alone: no program is told, and on a server there is none."""
+    from .catalyst import marks
+    line, open_ = marks.line(conn, record_id, payload), marks.shown(conn, record_id, payload)
+    if line is None and not open_:
+        return {}
+    refs = [act.get("to") for act in (line or {}).get("acts", []) if act["do"] in ("link", "person")]
+    refs += [ref for mark in open_ for ref in mark.get("options", [])]
+    names = _labels(conn, refs)
+    out: dict = {"marks": [{**mark, "options": _told_apart(conn, [names[r] for r in mark["options"]])}
+                           if "options" in mark else mark for mark in open_]}
+    if line is not None:
+        acts = [_note_act(conn, act, names) for act in line["acts"]]
+        out["catalyst"] = {**line, "acts": [act for act in acts if act]}
+    return out
+
+
+def _note_act(conn, act: dict, names: dict) -> dict | None:
+    do, to = act["do"], act.get("to")
+    if do in ("link", "person"):
+        return {"do": do, "ref": names[to]["ref"], "label": names[to]["label"], "sure": act["sure"]}
+    if do == "kind":
+        label = next((lang.pick(e["label"]) for e in vocab.entries(conn, "kind") if e["code"] == to), None)
+    elif do == "crystal":
+        row = conn.execute("SELECT name FROM crystal WHERE id = %s", (to,)).fetchone()
+        label = row and row[0]
+    else:
+        label = to.rsplit("/", 1)[-1] if do == "folder" else act.get("name")
+    return {"do": do, "label": label or act.get("name") or to or ""}
+
+
+def _told_apart(conn, options: list[dict]) -> list[dict]:
+    """People with one name: each with its folder, or with what it is about."""
+    same = {o["label"] for i, o in enumerate(options) if any(o["label"] == p["label"] for p in options[:i])}
+    out = []
+    for option in options:
+        hint = None
+        if option["label"] in same:
+            row = conn.execute(f"SELECT a.folder, c.payload->'about'->>0 FROM atom a JOIN "
+                               f"{records.present_sql('a.id')} c ON true WHERE a.id = %s",
+                               (option["ref"].split(":", 1)[1],)).fetchone()
+            folder, about = row or (None, None)
+            hint = folder.rsplit("/", 1)[-1] if folder else about and _labels(conn, [about])[about]["label"]
+        out.append({**option, **({"hint": hint} if hint else {})})
+    return out
 
 
 def _versions_of(conn: psycopg.Connection, record_id: uuid.UUID, agent: str | None) -> dict:

@@ -21,7 +21,7 @@ import psycopg
 from .. import authorship, cards, identity, lang, recipes, records, rights, search, tags, verbatim, visibility, vocab
 from ..maintenance import access
 from . import requests_text as words
-from . import requests_write, scope, who
+from . import marks, requests_write, scope, who
 from .requests_check import LATEST, SAY_MAX, Lists, Named, Note, check
 from .requests_write import Job, was_read
 
@@ -148,6 +148,11 @@ def pass_over(conn) -> None:
 
 def waiting(conn) -> list[Reading]:
     """The notes to read, those with a request word first, then the newest. Called inside his sight (inside)."""
+    for record, before, n in conn.execute(
+            f"SELECT d.atom_id, d.before, d.n FROM ({_due_sql()}) d WHERE EXISTS (SELECT 1 FROM atom_revision h "
+            "JOIN changeset hc ON hc.id = h.changeset_id WHERE h.atom_id = d.atom_id "
+            f"AND {authorship.requested_sql('hc')})", {}).fetchall():
+        marks.corrected(conn, record, before, n)
     pass_over(conn)
     out = []
     for record, n, at, before in conn.execute(f"{_due_sql()} ORDER BY r.recorded_at DESC LIMIT {LOOK}", {}).fetchall():
@@ -175,8 +180,7 @@ def _reading(conn, record, n: int, at: datetime, before: int) -> Reading | None:
     row = tags._current(conn, record)
     if row is None or row[4]:
         return None
-    revision, head, payload, crystal, _pending, cloud = row
-    payload = verbatim.overlay(conn, "atom", revision, payload)
+    payload = verbatim.overlay(conn, "atom", row[0], row[2])
     texts = payload.get("body") if isinstance(payload.get("body"), dict) else {}
     olds, pasted, typed = _older(conn, record, n, before)
     text_head = authorship.text_head(conn, record)
@@ -186,17 +190,33 @@ def _reading(conn, record, n: int, at: datetime, before: int) -> Reading | None:
                 next(iter(texts), lang.LANGS[0]))
     text = texts.get(slot) if isinstance(texts.get(slot), str) else ""
     before_it = tuple(o[slot] for o in olds if isinstance(o.get(slot), str))
+    note = _note(conn, record, row, payload, text=text, at=at, olds=before_it, pasted=_places(text, pasted, slot),
+                 typed=typed)
+    asked = any(words.asks(text[slice(*s)]) for s in new_sentences(note))
+    return Reading(record, row[1], n, slot, payload, at, note, asked)
+
+
+def _note(conn, record, row, payload: dict, *, text: str, at: datetime, olds: tuple[str, ...], pasted, typed) -> Note:
+    _revision, _n, _payload, crystal, _pending, cloud = row
     folder, kind, may = conn.execute(
         f"SELECT a.folder, a.kind, {access.writable_sql('a')} FROM atom a WHERE a.id = %s", (record,)).fetchone()
-    note = Note(
-        text=text, day=at.astimezone().date(), new=words.new_places(text, before_it), olds=before_it,
-        pasted=_places(text, pasted, slot), title=lang.pick(payload.get("label")) or "", kind=kind,
-        folder=folder or "", crystal=crystal, tags=tuple(t for t in payload.get("tags") or [] if isinstance(t, str)),
+    return Note(
+        text=text, day=at.astimezone().date(), new=words.new_places(text, olds), olds=olds, pasted=pasted,
+        title=lang.pick(payload.get("label")) or "", kind=kind, folder=folder or "", crystal=crystal,
+        tags=tuple(t for t in payload.get("tags") or [] if isinstance(t, str)),
         about=frozenset(i for r in payload.get("about") or [] if (i := requests_write._id(r))),
-        linked=_linked(conn, record), valid_from=payload.get("valid_from"), valid_to=payload.get("valid_to"),
-        writable=may and not cloud, whole=not cards.is_card(kind, payload), typed=typed)
-    asked = any(words.asks(text[slice(*s)]) for s in new_sentences(note))
-    return Reading(record, head, n, slot, payload, at, note, asked)
+        linked=requests_write.linked(conn, record), valid_from=payload.get("valid_from"),
+        valid_to=payload.get("valid_to"), writable=may and not cloud, whole=not cards.is_card(kind, payload),
+        typed=typed)
+
+
+def as_it_stands(conn, record, row, *, slot: str, text: str, at: datetime, read: int, pasted) -> Reading:
+    """The whole text for a second look (again.py), nothing of it read before. pasted None — it was not typed here:
+    all of it is a quotation, only the people in it count."""
+    payload = verbatim.overlay(conn, "atom", row[0], row[2])
+    note = _note(conn, record, row, payload, text=text, at=at, olds=(), typed=True,
+                 pasted=((0, len(text)),) if pasted is None else pasted)
+    return Reading(record, row[1], read, slot, payload, at, note, True)
 
 
 def new_sentences(note: Note) -> list[words.Span]:
@@ -241,12 +261,6 @@ def _places(text: str, pasted, slot: str) -> tuple[words.Span, ...]:
     return tuple(out)
 
 
-def _linked(conn, record) -> frozenset[uuid.UUID]:
-    return frozenset(row[0] for row in conn.execute(
-        "SELECT CASE WHEN src_atom = %(id)s THEN dst_atom ELSE src_atom END FROM link "
-        "WHERE retired_at IS NULL AND (src_atom = %(id)s OR dst_atom = %(id)s)", {"id": record}))
-
-
 def batch(readings: Iterable[Reading]) -> list[Reading]:
     """The notes of one turn, in their order: up to ten, together no longer than LETTERS."""
     out: list[Reading] = []
@@ -287,7 +301,6 @@ def gather(conn, owner: str, readings: list[Reading], *, provider=None) -> tuple
     """DATA of the prompt and, for every note, the same candidates for the check."""
     from .. import api, drafts
     known = who.people(conn)
-    by_id = {p.id: p for p in known}
     near = _Ids("R", RECORDS_TURN)
     people = _Ids("P", PEOPLE_TURN)
     kinds = _Ids("K", 1000)
@@ -329,7 +342,7 @@ def gather(conn, owner: str, readings: list[Reading], *, provider=None) -> tuple
             kinds={k: kinds.named[k] for _name, k in mine.values() if k}, folders=folders_.named,
             crystals=crystals_.named, people=people.named,
             spell=lambda tag: drafts.spelling(conn, [tag])[0],
-            allowed=_allowed(conn, reading), decide=decider(conn, reading.record, note.crystal, known, by_id)))
+            allowed=_allowed(conn, reading), decide=who.decider(conn, reading.record, note.crystal, known)))
     data = {"today": datetime.now().astimezone().date().isoformat(), "notes": notes, "records": near.told,
             "people": people.told}
     if any(r.asked for r in readings):
@@ -346,18 +359,6 @@ def _labels(label) -> list[str]:
 def _allowed(conn, reading: Reading) -> Callable[[str], bool]:
     from ..enrichment import template_issues
     return lambda kind: not template_issues(conn, reading.record, reading.payload, kind)
-
-
-def decider(conn, record, crystal, known, by_id) -> Callable[[str, bool, bool], who.Decision]:
-    """Who a name of this note means: the program answers, not the model."""
-    def decide(name: str, sure: bool, asked: bool) -> who.Decision:
-        fit = who.fitting(name, crystal, known)
-        if not asked:                                             # a wish of now is newer than an old «no»
-            never = who.never_here(conn, record)
-            fit = [p for p in fit if p not in never]
-        return who.decide(fit, who.said(conn, crystal, who.key(name)), full=len(who.words(name)) > 1, sure=sure,
-                          alive=by_id.__contains__)
-    return decide
 
 
 def _likely(names: list[str], text: str, *, key=lambda name: name) -> list[str]:
@@ -505,28 +506,47 @@ def alone(conn):
 
 
 def work(conn, owner: str, generate: Callable[[str, int], str], *, provider=None, turns: int = 1,
-         asked_only: bool = False, stop: Callable[[], bool] = lambda: False) -> int:
+         asked_only: bool = False, second: Callable[[str, int], str] | None = None,
+         stop: Callable[[], bool] = lambda: False) -> int:
     """Up to so many turns over what waits; how many notes were read. asked_only — no turn is started without a
-    request word; the other notes only go along."""
-    done, tried = 0, set()
+    request word; the other notes only go along. Otherwise in this order: what the person marked «Перепроверить», the
+    notes with a request word, his own doubts, all other notes. second — the model of a second look."""
+    from . import again
+    done, looked, tried, began = 0, 0, set(), datetime.now(timezone.utc)
+
+    def looks(by: str) -> list:
+        return [] if asked_only or looked >= again.PASS else again.due(conn, by, before=began, skip=tried)
+
     with alone(conn) as free:
+        if free:
+            with inside(conn, owner):
+                marks.refresh(conn, owner)
         while free and turns > 0:
             with inside(conn, owner):
-                chosen = batch(r for r in waiting(conn) if r.record not in tried)
-            if not chosen or asked_only and not chosen[0].asked or stop():
+                chosen, marked = [], looks("person")
+                if not marked:
+                    chosen = batch(r for r in waiting(conn) if r.record not in tried)
+                    if not (chosen and chosen[0].asked):
+                        marked = looks("catalyst")
+            if not marked and not chosen or asked_only and not chosen[0].asked or stop():
                 break
-            tried |= {r.record for r in chosen}
-            done += turn(conn, owner, chosen, generate, provider=provider)
+            if marked:
+                looked += len(marked)
+                tried |= {look.reading.record for look in marked}
+                done += again.turn(conn, owner, marked, second or generate, provider=provider)
+            else:
+                tried |= {r.record for r in chosen}
+                done += turn(conn, owner, chosen, generate, provider=provider)
             turns -= 1
     return done
 
 
-def asker(conn, client: str, model: str, env, *, cancel=None) -> Callable[[str, int], str]:
+def asker(conn, client: str, model: str, env, *, effort: str = "low", cancel=None) -> Callable[[str, int], str]:
     """The connected model, with the least effort: it only points at words. Its run goes into the journal."""
     from ..agents import chat
     from . import spending
 
     def generate(prompt: str, items: int) -> str:
         with spending.journal(conn, asked=True, purpose=PURPOSE, items=items):
-            return chat.completion(client, model, prompt, env, effort="low", cancel=cancel)
+            return chat.completion(client, model, prompt, env, effort=effort, cancel=cancel)
     return generate

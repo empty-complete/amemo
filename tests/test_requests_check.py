@@ -150,3 +150,9 @@ def test_a_person_is_a_thought_and_her_words_stay():
     # in a quotation a known person is bound and an unknown one is not asked about
     got = rc.check(note("Он пишет: «Анна уехала»."), [act("person", "Анна", False, to="P1", name="Анна")], LISTS)
     assert [a.to for a in got.do] == [ANNA]
+    # one of two is at the record already: nothing to ask
+    either = replace(LISTS, decide=lambda *_: who.Decision("ask", kind="which", options=(TIM, ANNA)))
+    raw = [act("person", "Анна", False, name="Анна")]
+    assert [q.kind for q in rc.check(note("Анна уехала."), raw, either).ask] == ["which"]
+    got = rc.check(note("Анна уехала.", about=frozenset({ANNA})), raw, either)
+    assert got.ask == [] and [(a.to, a.already) for a in got.do] == [(ANNA, True)]

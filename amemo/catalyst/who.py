@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import re
 import uuid
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 from .. import lang, names, records, visibility, vocab
@@ -170,6 +170,20 @@ def never_here(conn, record) -> set[uuid.UUID]:
     """The people the person took away from this record: they are not put back."""
     return {row[0] for row in conn.execute(
         "SELECT person FROM name_word WHERE record = %s AND NOT yes AND person IS NOT NULL", (record,))}
+
+
+def decider(conn, record, crystal, known: list[Person]) -> Callable[[str, bool, bool], Decision]:
+    """Who a name of this record means: the program answers, not the model."""
+    alive = {p.id for p in known}
+
+    def decide_(name: str, sure: bool, asked: bool) -> Decision:
+        fit = fitting(name, crystal, known)
+        if not asked:                                             # a wish of now is newer than an old «no»
+            never = never_here(conn, record)
+            fit = [p for p in fit if p not in never]
+        return decide(fit, said(conn, crystal, key(name)), full=len(words(name)) > 1, sure=sure,
+                      alive=alive.__contains__)
+    return decide_
 
 
 def learn(conn, crystal, name_key: str, person, *, yes: bool, changeset=None, record=None) -> None:

@@ -579,7 +579,8 @@ def _verify_stage(conn, *, st, linker: Role, flags, spawn, executors, env, amemo
             "handled": handled}
 
 
-def _requests_stage(conn, *, linker: Role, flags, env, holder, begin, wish, ask, provider) -> dict:
+def _requests_stage(conn, *, linker: Role, reviewer: Role, strict: bool, flags, env, holder, begin, wish, ask,
+                    provider) -> dict:
     """What the person wrote since he last read, before anything else of the pass: requests, people, marks
     «Перепроверить». A failure here does not stop the pass; the notes wait."""
     from .. import team
@@ -595,9 +596,14 @@ def _requests_stage(conn, *, linker: Role, flags, env, holder, begin, wish, ask,
         waits = _waits(conn, linker, flags, wish, begin)
         return waits is not None
 
+    # the second look: the other model when the person has turned it on, else the same one with a step more effort
+    other = strict and reviewer.problem is None
+    second = ask or requests.asker(conn, *((reviewer.client, reviewer.model) if other else
+                                           (linker.client, linker.model)), env, effort="low" if other else "medium",
+                                   cancel=wish)
     ask = ask or requests.asker(conn, linker.client, linker.model, env, cancel=wish)
     try:
-        read = requests.work(conn, runs.owner(), ask, provider=provider, turns=NOTE_TURNS, stop=over)
+        read = requests.work(conn, runs.owner(), ask, second=second, provider=provider, turns=NOTE_TURNS, stop=over)
     except (api.Forbidden, api.Conflict):
         raise                                    # the policy has changed: the whole pass stops
     except Exception as e:                       # noqa: BLE001 — by its type: a refusal may quote the text of a note
@@ -675,8 +681,8 @@ def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, 
             out["flagged_notes"] = lessons.flag_existing(conn)
             out["withdrawn"] = link_review.withdraw_placeholders(conn)
         # before the window closes: the linker reads the notes as they are after their requests
-        out["requests"] = _requests_stage(conn, linker=linker, flags=flags, env=env, holder=holder, begin=begin,
-                                          wish=wish, ask=ask, provider=provider)
+        out["requests"] = _requests_stage(conn, linker=linker, reviewer=reviewer, strict=strict, flags=flags,
+                                          env=env, holder=holder, begin=begin, wish=wish, ask=ask, provider=provider)
         if out["requests"]["state"] == "failed" and reasonless(out["requests"]["reason"]) in CLIENT_DOWN:
             out["reasons"].append(out["requests"]["reason"])
         # after the sweep: an own record whose link it closed is read in this pass already (scan.reopened_sql)

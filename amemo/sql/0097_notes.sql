@@ -51,6 +51,9 @@ CREATE TABLE name_word (
 CREATE INDEX name_word_key ON name_word (crystal, key, id DESC);
 CREATE INDEX name_word_changeset ON name_word (changeset) WHERE changeset IS NOT NULL;
 
+-- the packages of requests are a few of all: what he did at one record is read from their reports
+CREATE INDEX changeset_requests ON changeset (created_at) WHERE report_format = 'amem.requests/1';
+
 ALTER TABLE written_here ADD COLUMN pasted jsonb;            -- [[from, to], …] in the text of this package
 ALTER TABLE maintenance_state
     ADD COLUMN requests_since timestamptz NOT NULL DEFAULT now(),
