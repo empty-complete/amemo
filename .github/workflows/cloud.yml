@@ -4,7 +4,7 @@ name: cloud
 # check it through SSL_CERT_FILE), and members as separate installations of the built wheel, driven through the
 # routes of the app (tests/cloud). cloud — the scenarios s*.py on the sources of this checkout (target web);
 # cloud-release — the release target the operator builds (amemo[web] from PyPI) up to a healthy service;
-# cloud-upgrade — a server and members made by 0.1.0a18 updated to this build (u*.py); cloud-walk — the random walk
+# cloud-upgrade updates a18 and a19 teams to this build (u*.py). cloud-walk runs the random walk
 # of three computers, one seed per job (w*.py); cloud-versions — the versions of one record beyond the twelve
 # scenarios of job cloud (p*, m*, r*, o*); cloud-wheels — the wheels amemo, amemo-web and amemo-gate of this
 # branch, one artifact; cloud-small — the release target an operator builds, from those wheels (AMEMO_WHEELS=1) at
@@ -266,6 +266,10 @@ jobs:
     if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        FROM: ["0.1.0a18", "0.1.0a19"]
     services:
       members-pg:
         image: pgvector/pgvector:0.8.7-pg18
@@ -275,7 +279,7 @@ jobs:
           --health-cmd "pg_isready -U members -d members"
           --health-interval 2s --health-timeout 3s --health-retries 30
     env:
-      FROM: 0.1.0a18
+      FROM: ${{ matrix.FROM }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -296,19 +300,18 @@ jobs:
           echo "CLOUD_CADDYFILE=$RUNNER_TEMP/cloud/Caddyfile" >> "$GITHUB_ENV"
           echo "CLOUD_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
           git worktree add --detach "$RUNNER_TEMP/server" "v$FROM"
-          echo "CLOUD_A18_REPO=$RUNNER_TEMP/server" >> "$GITHUB_ENV"
-          for who in a18 a18q; do
+          echo "CLOUD_UPGRADE_REPO=$RUNNER_TEMP/server" >> "$GITHUB_ENV"
+          for who in FIRST SECOND; do
             python -m venv "$RUNNER_TEMP/venv-$who"
             "$RUNNER_TEMP/venv-$who/bin/pip" install -q --disable-pip-version-check "amemo==$FROM"
+            echo "CLOUD_VENV_$who=$RUNNER_TEMP/venv-$who" >> "$GITHUB_ENV"
           done
-          echo "CLOUD_VENV_A18=$RUNNER_TEMP/venv-a18" >> "$GITHUB_ENV"
-          echo "CLOUD_VENV_A18Q=$RUNNER_TEMP/venv-a18q" >> "$GITHUB_ENV"
       - name: The wheel of this build
         run: |
           python -m pip install -q build
           python -m build --wheel -o "$RUNNER_TEMP/dist" .
           echo "CLOUD_WHEEL=$(ls "$RUNNER_TEMP"/dist/amemo-*.whl)" >> "$GITHUB_ENV"
-      - name: From 0.1.0a18 to this build (tests/cloud/u*.py)
+      - name: From ${{ matrix.FROM }} to this build (tests/cloud/u*.py)
         run: python3 tests/cloud/run.py upgrade
       - if: failure()
         working-directory: ${{ runner.temp }}/server
@@ -369,9 +372,8 @@ jobs:
       - if: always()
         run: docker compose -f docker-compose.team.yml -f "$CLOUD_WORK/compose.ci.yml" --env-file .env.team down -v
 
-  # The versions of one record beyond the twelve scenarios (job cloud runs those, v*.py; cloud-walk the walk): 5000
-  # records, a client of the older main with this server, the server rebuilt from a backup and a bundle (last: it
-  # replaces the server), then this client with a server of the older main.
+  # A released client with this server, then 5000 records and a rebuild from a backup and a bundle (last: it
+  # replaces the server). Finally this client with a fresh server from the release tag.
   cloud-versions:
     if: github.event_name != 'pull_request'          # by hand before a tag, and in the release
     runs-on: ubuntu-latest
@@ -385,7 +387,7 @@ jobs:
           --health-cmd "pg_isready -U members -d members"
           --health-interval 2s --health-timeout 3s --health-retries 30
     env:
-      OLD: 4b915f6d                      # main before the versions of one record: the older side of mixed versions
+      OLD: v0.1.0a19
     steps:
       - uses: actions/checkout@v4
         with:
@@ -393,7 +395,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: The test domain, the older main checked out, the wheels of both
+      - name: The test domain, the release tag, the branch wheel and the released member from PyPI
         run: |
           echo "127.0.0.1 $CLOUD_DOMAIN" | sudo tee -a /etc/hosts
           echo "$CLOUD_SECOND_ADDRESS $CLOUD_SECOND_DOMAIN" | sudo tee -a /etc/hosts
@@ -406,21 +408,20 @@ jobs:
           echo "CLOUD_OLD_REPO=$RUNNER_TEMP/old" >> "$GITHUB_ENV"
           python -m pip install -q build
           python -m build --wheel -o "$RUNNER_TEMP/dist" .
-          python -m build --wheel -o "$RUNNER_TEMP/dist-old" "$RUNNER_TEMP/old"
           for v in venv venv-old; do python -m venv "$RUNNER_TEMP/$v"; done
           "$RUNNER_TEMP/venv/bin/pip" install -q --disable-pip-version-check "$RUNNER_TEMP"/dist/amemo-*.whl
-          "$RUNNER_TEMP/venv-old/bin/pip" install -q --disable-pip-version-check "$RUNNER_TEMP"/dist-old/amemo-*.whl
+          "$RUNNER_TEMP/venv-old/bin/pip" install -q --disable-pip-version-check "amemo==${OLD#v}"
           echo "CLOUD_VENV=$RUNNER_TEMP/venv" >> "$GITHUB_ENV"
           echo "CLOUD_VENV_OLD=$RUNNER_TEMP/venv-old" >> "$GITHUB_ENV"
       - name: .env.team, the test Caddyfile and the build of this checkout
         run: |
           python3 tests/cloud/run.py prepare
           docker compose -f docker-compose.team.yml -f "$CLOUD_WORK/compose.ci.yml" --env-file .env.team build
-      - name: 5000 records, an older client, the server rebuilt (tests/cloud/p*, m*, r*)
+      - name: A released client, 5000 records, the server rebuilt (tests/cloud/m*, p*, r*)
         run: python3 tests/cloud/run.py versions
       - if: always()
         run: docker compose -f docker-compose.team.yml -f "$CLOUD_WORK/compose.ci.yml" --env-file .env.team down -v
-      - name: This client with a server of the older main (tests/cloud/o*.py)
+      - name: This client with the released server (tests/cloud/o*.py)
         if: always()
         run: python3 tests/cloud/run.py older-server
       - if: always()

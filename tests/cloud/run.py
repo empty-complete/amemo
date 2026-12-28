@@ -2,9 +2,9 @@
 
 prepare — .env.team and the test Caddyfile in the checkout (before the documented build); main — amemo init && amemo
 team init, up, then the scenarios s*.py in order and the version scenarios v*.py (each part runs even when one
-before it failed); versions — p*.py (5000 records), m*.py (an older client), r*.py (the server rebuilt, last);
+before it failed); versions — m*.py (a released client), p*.py (5000 records), r*.py (the server rebuilt, last);
 walk — w*.py, the random walk of three computers for the seeds of CLOUD_WALK_SEEDS; older-server — o*.py, this
-client with a server built from CLOUD_OLD_REPO; upgrade — the same from a checkout of 0.1.0a18, then u*.py;
+client with a server built from CLOUD_OLD_REPO; upgrade — the scenario u* for the release in FROM;
 release — the release target (built before with CLOUD_TARGET=release) only up to a healthy service;
 small FIRST-LAST — the release target built from the wheels of the branch (AMEMO_WHEELS=1, the job cloud-small) at
 1 GB: the image names «wheels», every migration of the checkout is applied, then the scenarios of the range (s01-s09
@@ -106,35 +106,38 @@ def main(argv: list[str]) -> int:
         venvs = {"branch": Path(os.environ["CLOUD_VENV"])}
         return live.main(scenarios("s") + scenarios("v"), setup=lambda: started(live.Server(), venvs),
                          teardown=finished, go_on=True, chains=(*ORDERED, "v"))
-    if what == "versions":                                   # 5000 records, an older client, the server rebuilt
+    if what == "versions":                                   # the released client joins before the large import
         venvs = {"branch": Path(os.environ["CLOUD_VENV"]), "old": Path(os.environ["CLOUD_VENV_OLD"])}
-        return live.main(scenarios("p") + scenarios("m") + scenarios("r"),
+        return live.main(scenarios("m") + scenarios("p") + scenarios("r"),
                          setup=lambda: started(live.Server(), venvs), teardown=finished)
     if what == "walk":                                       # the random walk, one seed per job (CLOUD_WALK_SEEDS)
         venvs = {"branch": Path(os.environ["CLOUD_VENV"])}
         return live.main(scenarios("w"), setup=lambda: started(live.Server(), venvs), teardown=finished)
-    if what == "older-server":                               # this client with a server of the older main
+    if what == "older-server":                               # this client with the released server
         repo = Path(os.environ["CLOUD_OLD_REPO"])
         venvs = {"branch": Path(os.environ["CLOUD_VENV"])}
 
         def older():
             server = live.Server(repo)
             server.prepare()
-            with live.step("the older main: its own documented build"):
+            with live.step("the release tag: its own documented build"):
                 server.build()
             return started(server, venvs)
         return live.main(scenarios("o"), setup=older, teardown=finished)
     if what == "upgrade":
-        repo = Path(os.environ["CLOUD_A18_REPO"])
-        venvs = {"a18": Path(os.environ["CLOUD_VENV_A18"]), "a18q": Path(os.environ["CLOUD_VENV_A18Q"])}
+        release = os.environ["FROM"]
+        selected = {"0.1.0a18": "u01_from_a18", "0.1.0a19": "u02_from_a19"}[release]
+        live.check(selected in scenarios("u"), f"missing upgrade scenario for {release}: {selected}")
+        repo = Path(os.environ["CLOUD_UPGRADE_REPO"])
+        venvs = {"first": Path(os.environ["CLOUD_VENV_FIRST"]), "second": Path(os.environ["CLOUD_VENV_SECOND"])}
 
         def setup():
             server = live.Server(repo)
             server.prepare()
-            with live.step("0.1.0a18: the documented build of the release"):
+            with live.step(f"{release}: the documented build of the release"):
                 server.build()
             return started(server, venvs)
-        return live.main(scenarios("u"), setup=setup)
+        return live.main([selected], setup=setup)
     if what in ("small", "load"):                             # the release image from the wheels, 1 GB
         venvs = {"branch": Path(os.environ["CLOUD_VENV"])}
         live.check(len(argv) == 2, "small FIRST-LAST or load NAME")
