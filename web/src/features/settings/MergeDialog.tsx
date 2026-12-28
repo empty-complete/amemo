@@ -10,6 +10,7 @@ import { Select } from "../../ui/Select";
 import { Window, WindowFoot } from "../../ui/Window";
 import { type Crystal, rememberTarget, useTarget } from "../crystals/choice";
 import { Fault, Group, Row } from "./Row";
+import "./i18n/load";
 
 export function MergeDialog({
   from,

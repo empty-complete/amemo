@@ -3,6 +3,7 @@ import { type ReactNode, useState } from "react";
 import { Window, WindowFoot } from "../../../ui/Window";
 import { DiscardText } from "../DiscardText";
 import "../../write/write.css";
+import "./i18n/load";
 import "./identity.css";
 
 export function KeyDialog({

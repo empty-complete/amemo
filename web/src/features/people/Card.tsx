@@ -184,7 +184,7 @@ export default function Card({
       <Group>
         <Row label={t("people.card.title")} fault={t("people.failed")}>
           <Button size="sm" variant="outline" onPress={() => void card.refetch()}>
-            {t("identity.retry")}
+            {t("region.retry")}
           </Button>
         </Row>
         {children?.(() => void card.refetch())}

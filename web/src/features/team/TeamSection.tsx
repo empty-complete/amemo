@@ -52,6 +52,7 @@ import { NewIds } from "./NewIds";
 import { roleName, teamError } from "./words";
 import "./i18n/load";
 import "../crystals/about/i18n/load";
+import "../settings/i18n/load";
 import "./team-dialogs.css";
 
 const ROLES: TeamRole[] = ["reader", "member", "admin"];

@@ -48,6 +48,14 @@ const askRemoval = async (user: UserEvent) => {
 const gone = (name: string, role = "dialog") =>
   waitFor(() => expect(screen.queryByRole(role, { name })).toBeNull(), { timeout: 3000 });
 
+test("a failed first read can be retried before opening the card editor", async () => {
+  const user = userEvent.setup();
+  server.use(http.get("*/api/v1/people/me", () => HttpResponse.error(), { once: true }));
+  await renderWithApp(<Card name="anna" />);
+  await user.click(await screen.findByRole("button", { name: "Повторить" }));
+  expect(await screen.findByRole("button", { name: w.show })).toBeVisible();
+});
+
 test("shown to nobody: «Показать» puts the card with the words typed there where it is switched on", async () => {
   const user = userEvent.setup();
   await renderWithApp(<Card name="anna" />);

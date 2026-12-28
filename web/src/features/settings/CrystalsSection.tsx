@@ -30,6 +30,7 @@ import { GrayRows, Group, Item, None, PageRow, Row } from "./Row";
 import { ONTOLOGY_LIBRARY, useSettingsWindow } from "./store";
 import "../crystals/crystals.css";
 import "../team/i18n/load";
+import "./i18n/load";
 
 const MigrationFlow = lazy(() =>
   import("../crystals/MigrationFlow").then((m) => ({ default: m.MigrationFlow })),

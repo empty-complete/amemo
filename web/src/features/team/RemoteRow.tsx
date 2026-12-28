@@ -23,6 +23,8 @@ import { StateIcon, TeamMark } from "./marks";
 import { RawDetails } from "./RawDetails";
 import { type Crystal, linkState, STOPPED } from "./state";
 import { accessKey, loginHint, nextStep, teamError } from "./words";
+import "../settings/i18n/load";
+import "./i18n/load";
 import "./team.css";
 
 const MORE = ["conflict", "partial", "ontology_changed", "other_server", "history_changed", "format_newer"];
