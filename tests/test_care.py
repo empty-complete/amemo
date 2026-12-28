@@ -170,6 +170,10 @@ def test_create_makes_every_card_and_leaves_a_lost_file_to_find(kb, store, tmp_p
     job = ended(kb, store, care_jobs.cards_(kb, agent=PERSON))
     assert (job["total"], job["done"], job["failed"], cards_count(kb)) == (3, 3, 0, 3)
     assert "no_card" not in counted(kb)
+    doc_jobs.undo(kb, store, job["id"], agent=PERSON)
+    assert counted(kb)["no_card"] == 3
+    with pytest.raises(doc_jobs.JobError):
+        doc_jobs.undo(kb, store, job["id"], agent=PERSON)
 
 
 def test_scans_are_read_page_by_page_and_stay_scans_until_the_last_page(kb, store, tmp_path, monkeypatch):
@@ -273,6 +277,10 @@ def test_files_in_the_trash_of_zotero_are_kept_and_a_closed_zotero_is_named(kb, 
     job = ended(kb, store, care_jobs.keep(kb, agent=PERSON))
     assert (job["done"], job["failed"], job["result"]) == (1, 0, {})
     assert "zotero_trash" not in counted(kb) and copies.counts(kb)["files"] == 1
+    # Корзина — не надёжное место. Последняя копия остаётся и после «Отменить».
+    with pytest.raises(doc_jobs.JobError, match="not found anywhere else"):
+        doc_jobs.undo(kb, store, job["id"], agent=PERSON)
+    assert copies.counts(kb)["files"] == 1
 
 
 @pytest.mark.scale(reason="a bound on time: by hand before a tag")

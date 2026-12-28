@@ -68,11 +68,15 @@ def test_p6_6_p2_3_forty_files_by_one_folder_path_are_all_in_place_and_ask_no_ne
     got = client.post(ADD, json={"paths": [str(folder)]})
     assert got.status_code == 200, got.text
     job = _wait(client, got.json()["job"])
-    assert (job["total"], job["done"], job["failed"]) == (40, 40, 0)
+    assert (job["total"], job["done"], job["failed"], job["folder"]) == (40, 40, 0, folder.name)
     states = [d["state"] for d in client.get("/api/v1/documents").json()["items"]]
     assert len(states) >= 30 and set(states) == {"in_place"}        # the first page of the list
     assert pg.execute("SELECT count(DISTINCT object_id) FROM object_place WHERE gone_at IS NULL").fetchone()[0] == 40
     assert calls == []
+    undo = client.post(f"/api/v1/documents/jobs/{job['id']}/undo")
+    assert undo.status_code == 200, undo.text
+    assert client.get("/api/v1/documents").json()["items"] == []
+    assert len(list(folder.glob("*.pdf"))) == 40
 
 
 def test_p6_7_a_folder_with_subfolders_is_one_job_and_stop_and_continue_add_every_file(pg, store, tmp_path):

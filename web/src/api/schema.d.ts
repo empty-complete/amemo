@@ -1048,6 +1048,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/jobs/{id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Undo new cards or copies of a completed folder, care_cards or care_keep job */
+        post: operations["documentJobUndo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents/lookup": {
         parameters: {
             query?: never;
@@ -8862,6 +8879,7 @@ export interface components {
             cards: string[];
         };
         DocJob: {
+            folder?: string;
             /** Format: uuid */
             id: string;
             kind: string;
@@ -17347,6 +17365,29 @@ export interface operations {
         };
     };
     documentJobContinue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocJob"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentJobUndo: {
         parameters: {
             query?: never;
             header?: never;

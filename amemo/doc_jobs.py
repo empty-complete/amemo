@@ -121,11 +121,10 @@ def resume(conn: psycopg.Connection, job_id) -> dict:
 
 
 def view(conn: psycopg.Connection, limit: int = 5) -> list[dict]:
-    """Идущие и остановленные работы, потом последние законченные. Только виды с шагами: у «Прочитать» Zotero нет
-    «Стоп» и «Продолжить», его счёт — в разделе Zotero."""
+    """Идущие и остановленные работы, потом последние законченные. Счёт чтения Zotero — на его странице."""
     # a kind with its own place on the screen (OWN_PLACE) is never in the bar of «Документы»
-    rows = conn.execute("SELECT id, kind, state, total, done, failed, started_at, stopped_at, finished_at FROM doc_job "
-                        "WHERE kind = ANY(%s) "
+    rows = conn.execute("SELECT id, kind, state, total, done, failed, started_at, stopped_at, finished_at, "
+                        "CASE WHEN kind = 'folder' THEN params->>'folder' END FROM doc_job WHERE kind = ANY(%s) "
                         # a look up put away («Убрать», «Принять» on a set) leaves the bar (documents-pages-3)
                         "AND NOT (kind = 'lookup' AND coalesce(params->>'closed', '') = 'true') "
                         # one card is answered in its own window; a finished set waits before the other finished
@@ -133,7 +132,7 @@ def view(conn: psycopg.Connection, limit: int = 5) -> list[dict]:
                         "AND NOT (kind = 'lookup' AND state IN ('done', 'failed') AND coalesce(total, 0) <= 1) "
                         "ORDER BY (state IN ('running', 'stopped')) DESC, (kind = 'lookup') DESC, started_at DESC "
                         "LIMIT %s", ([k for k in STEPS if k not in OWN_PLACE], limit)).fetchall()
-    return [_view(r) for r in rows]
+    return [{**_view(r[:9]), **({"folder": r[9]} if r[9] else {})} for r in rows]
 
 
 def last(conn: psycopg.Connection, kinds: list[str]) -> list[dict]:
@@ -243,9 +242,12 @@ def folder_files(root: Path, *, forbidden: tuple = ()) -> list[str]:
 
 def _folder_step(conn, ctx, params: dict, cursor) -> tuple[object, bool | None]:
     files = params.get("files") or []
-    i = cursor if isinstance(cursor, int) else 0
+    if isinstance(cursor, int):
+        cursor = {"i": cursor, "undo": []}
+    i = cursor["i"]
     if i >= len(files):
-        return i, None
+        return cursor, None
+    cursor = {**cursor, "i": i + 1}
     file = Path(files[i])
     try:
         places.allowed(str(file), forbidden=getattr(ctx, "forbidden", ()))
@@ -253,15 +255,74 @@ def _folder_step(conn, ctx, params: dict, cursor) -> tuple[object, bool | None]:
         from . import held
         held.settle(conn, file, got.version.digest, file.name)
     except (places.PathRefused, objects.ObjectError, OSError):
-        return i + 1, False
+        return cursor, False
     from . import cards_fill
     from .catalyst.dispatch import Refused
     try:
         # every added file has a card (lit-15, П5.1), also one of a folder
-        cards_fill.from_file(conn, ctx.store, got.version.object_id, got.version.n, agent=params["agent"], file=file)
+        new = got.version.created and got.version.n == 1
+        cards_fill.from_file(conn, ctx.store, got.version.object_id, got.version.n, agent=params["agent"],
+                             file=file, created=cursor["undo"] if new else None)
     except Refused:
         pass                                # the file stays added; «Создать» makes its card later
-    return i + 1, True
+    return cursor, True
 
 
 register("folder", _folder_step)
+
+
+def undo(conn, store, job_id, *, agent: str) -> dict:
+    """Отменить только сделанное этой работой. Курсор хранит номера версий, которые ещё можно вернуть."""
+    from . import copies, document_list, records, visibility
+
+    job_id = _uuid(job_id)
+    with conn.transaction(), visibility.using([r[0] for r in conn.execute("SELECT id FROM crystal")]):
+        row = conn.execute(
+            "SELECT kind, cursor->'undo' FROM doc_job WHERE id = %s AND state = 'done' AND by = %s "
+            "AND finished_at >= now() - interval '10 minutes' FOR UPDATE", (job_id, agent)).fetchone()
+        if not row or not row[1] or row[0] not in ("folder", "care_cards", "care_keep"):
+            raise JobError("no changes to undo", "not_found", 404)
+        kind, made = row
+        if kind == "care_keep":
+            objects._lock(conn)
+            for object_id, n, kept_at in made:
+                current = conn.execute(
+                    "SELECT 1 FROM object_copy c JOIN object_version v USING (digest) "
+                    "WHERE v.object_id = %s AND v.n = %s AND c.kept_at = %s AND c.kept_by = %s",
+                    (object_id, n, kept_at, agent)).fetchone()
+                if not current:
+                    raise JobError("another copy", "no_copy")
+                try:
+                    copies._plan(conn, store, copies._version(conn, _uuid(object_id), n)[0])
+                except copies.CopyError as e:
+                    raise JobError(str(e), e.code, e.status) from None
+            for object_id, n, _ in made:
+                try:
+                    copies.forget(conn, store, object_id, n, by=agent)
+                except copies.CopyError as e:
+                    raise JobError(str(e), e.code, e.status) from None
+        else:
+            ids = []
+            for card, revision in sorted(made):
+                key = _uuid(card)
+                records._lock(conn, "atom", key)
+                current = conn.execute(
+                    "SELECT 1 FROM atom a JOIN atom_current r ON r.atom_id = a.id WHERE a.id = %s AND r.id = %s "
+                    "AND a.status <> 'verified' AND a.status <> ALL(%s)", (key, revision, document_list.RETIRED))
+                if not current.fetchone():
+                    raise JobError("card changed", "revision_conflict")
+                ids.append(card)
+            if kind == "folder":
+                try:
+                    document_list.remove(conn, ids, agent=agent)
+                except document_list.Cited as exc:
+                    raise JobError(str(exc), "document_cited") from None
+            else:
+                # Карточки не было. Файл остаётся на месте и в поиске.
+                for card in ids:
+                    key = _uuid(card)
+                    at = max(_now(), records._lock(conn, "atom", key))
+                    records.set_status_locked(conn, "atom", key, "deprecated", agent=agent,
+                                              reason="undo card creation", at=at)
+        conn.execute("UPDATE doc_job SET cursor = cursor - 'undo' WHERE id = %s", (job_id,))
+    return _row(conn, job_id)

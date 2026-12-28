@@ -97,7 +97,8 @@ def _write(conn, store, items: list[tuple], *, agent: str) -> list[uuid.UUID]:
     return ids
 
 
-def from_file(conn, store, object_id, n: int, *, agent: str, file: Path | None = None) -> uuid.UUID | None:
+def from_file(conn, store, object_id, n: int, *, agent: str, file: Path | None = None,
+              created: list | None = None) -> uuid.UUID | None:
     """Карточка добавленного файла (П5.1) или держатель, который у него уже есть (П5.19). Карточку этого файла убрали
     из списка — возвращается она, а не вторая."""
     object_id = objects.object_uuid(object_id)
@@ -117,6 +118,9 @@ def from_file(conn, store, object_id, n: int, *, agent: str, file: Path | None =
         by_pattern(conn, store, atom_id, agent=agent, file=file)
     except Exception:                                   # noqa: BLE001 — шаг 1 необязателен: карточка уже есть
         log.info("the pattern step of a card failed", exc_info=True)
+    if created is not None:
+        row = conn.execute("SELECT id FROM atom_current WHERE atom_id = %s", (atom_id,)).fetchone()
+        created.append([str(atom_id), str(row[0])])
     return atom_id
 
 

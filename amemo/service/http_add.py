@@ -60,7 +60,8 @@ def add(conn, settings, store, agent: str, kind: str, paths: list[str], *, chose
             files = doc_jobs.folder_files(folders[0], forbidden=_forbidden(settings))
             if not files:
                 raise Refused("path_not_document", 422)
-            job = doc_jobs.start(conn, "folder", params={"files": files, "agent": agent}, total=len(files), by=agent)
+            params = {"files": files, "agent": agent, "folder": folders[0].name}
+            job = doc_jobs.start(conn, "folder", params=params, total=len(files), by=agent)
         except doc_jobs.JobError as e:
             raise Refused(e.code, e.status) from None
         return {"added": [], "refused": [], "job": job["id"]}

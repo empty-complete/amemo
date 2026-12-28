@@ -294,12 +294,13 @@ def _keep_step(conn, ctx, params: dict, cursor) -> tuple[object, bool | None]:
         return cursor, None
     library, item, key, object_id, n = params["items"][i]
     kept = False
+    created = list(cursor.get("undo") or [])
     try:
         if object_id is None and "code" not in result:  # Zotero уже не ответил: о прочих его не спрашивают
             object_id, n = zotero_files.take(conn, ctx.store, library, item, key, agent=agent,
                                              forbidden=ctx.forbidden) or (None, None)
         if object_id is not None:
-            copies.keep(conn, ctx.store, object_id, n, by=agent)
+            copies.keep(conn, ctx.store, object_id, n, by=agent, created=created)
             kept = True
     except ZoteroError as e:
         result["code"] = f"zotero_{e.kind}" if e.kind in ("closed", "forbidden", "version") else "zotero_silent"
@@ -307,7 +308,7 @@ def _keep_step(conn, ctx, params: dict, cursor) -> tuple[object, bool | None]:
         raise
     except Exception:                                   # noqa: BLE001 — один файл не кончает работу
         log.warning("a file in the trash of Zotero was not kept", exc_info=True)
-    return {"i": i + 1, "result": result}, kept
+    return {"i": i + 1, "result": result, "undo": created}, kept
 
 
 # --- «Создать» ---
@@ -320,6 +321,7 @@ def cards_(conn: psycopg.Connection, *, agent: str) -> dict:
 def _cards_step(conn, ctx, params: dict, cursor) -> tuple[object, tuple[int, int] | None]:
     after, until = uuid.UUID(cursor["after"]) if cursor.get("after") else scans.FIRST, _seconds()
     done = failed = 0
+    created = list(cursor.get("undo") or [])
     with visibility.using([row[0] for row in conn.execute("SELECT id FROM crystal")]):
         rows = cards_fill.without_card(conn, BATCH, after=after)
         if not rows:
@@ -328,7 +330,7 @@ def _cards_step(conn, ctx, params: dict, cursor) -> tuple[object, tuple[int, int
             try:
                 # в транзакции файл берётся со своего места: потерянный ищет «Найти», а не каждая карточка
                 with conn.transaction():
-                    cards_fill.from_file(conn, ctx.store, object_id, n, agent=params["agent"])
+                    cards_fill.from_file(conn, ctx.store, object_id, n, agent=params["agent"], created=created)
                 done += 1
             except psycopg.OperationalError:
                 raise
@@ -338,7 +340,7 @@ def _cards_step(conn, ctx, params: dict, cursor) -> tuple[object, tuple[int, int
             after = object_id
             if time.monotonic() > until:
                 break
-    return {"after": str(after)}, (done, failed)
+    return {"after": str(after), "undo": created}, (done, failed)
 
 
 # --- «Распознать» ---
