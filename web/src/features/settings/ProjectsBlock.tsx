@@ -107,8 +107,8 @@ export function ProjectsBlock({ of, readOnly }: { of?: string; readOnly?: boolea
       {t(projects.length ? "storage.add" : "storage.bind")}
     </Button>
   );
-  return (
-    <section className="crystals-set__projects" aria-label={t("crystals.projects_title")}>
+  const rows = (
+    <>
       {projects.length > 0 ? (
         <>
           {of && <PageHead>{add}</PageHead>}
@@ -192,6 +192,12 @@ export function ProjectsBlock({ of, readOnly }: { of?: string; readOnly?: boolea
           onCancel={() => closeForm()}
         />
       )}
+    </>
+  );
+  if (!of) return rows;
+  return (
+    <section className="crystals-set__projects" aria-label={t("crystals.projects_title")}>
+      {rows}
     </section>
   );
 }

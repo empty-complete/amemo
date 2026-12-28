@@ -4924,7 +4924,7 @@ const scenes = {
         route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ projects }) }),
     );
     await openStorage(page);
-    const block = page.locator(".crystals-set__projects");
+    const block = page.getByRole("list", { name: t("crystals.projects_title") });
     await block.waitFor();
     await block.scrollIntoViewIfNeeded();
     await page.waitForTimeout(400);
