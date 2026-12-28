@@ -200,6 +200,7 @@ def test_no_work_no_run(kb):
     out = go(kb, agent)
     assert [s["role"] for s in agent.seen] == ["linker", "reviewer"]
     assert out["verifier"]["reason"] == "nothing_to_verify"
+    assert out["tidied"] == {"doubts": 0, "changed": 0, "drafts": 0} and "tidied" not in go(kb, agent)
 
 
 def test_a_large_queue_in_chat_offers_a_pass_while_verification_is_on(kb):

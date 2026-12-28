@@ -1,9 +1,10 @@
 """One background pass (plan 2026-12-04-amemo-linking-agents, section 4), first to last.
 
-lease → paused / disabled → duplicates (amemo.duplicates.scan) → executors → reconcile → linker run → reviewer run →
-records compared with their sources (maintenance.verify; an old debt of them goes before the linker) → result. Each
-run is one child process with its own one-run credential, passed only in the child's environment; OpenCode that went
-on without the amemo tools is started once more in the same run. After the process ends the
+lease → paused / disabled → what the old rules left (maintenance.tidy, once after the update) → duplicates
+(amemo.duplicates.scan) → executors → reconcile → linker run → reviewer run → records compared with their sources
+(maintenance.verify; an old debt of them goes before the linker) → result. Each run is one child process with its own
+one-run credential, passed only in the child's environment; OpenCode that went on without the amemo tools is started
+once more in the same run. After the process ends the
 runner records the model it observed in the client's output, closes the run (revoking the credential and, for a
 completed linker, moving the checkpoint), then seals it in the link store (link_review.complete_run). Staged
 verdicts are applied only when both runs are sealed (link_review.gate): an interrupted or expired run, or one run
@@ -465,6 +466,16 @@ def _carry_out(conn, run, *, role: Role, prompt: str, flags, spawn, executors, s
     return _outcome(conn, run, state, reason)
 
 
+def _tidied(conn) -> dict | None:
+    """The one step after the update (tidy.once). A failure does not stop the pass: the next one tries again."""
+    from . import tidy
+    try:
+        return tidy.once(conn)
+    except Exception as e:                       # noqa: BLE001 — in the result of the pass, as of _duplicates
+        log.exception("tidying after the update failed")
+        return {"error": type(e).__name__}
+
+
 def _duplicates(conn) -> dict:
     """Задача обхода «дубликаты» (спецификация 2026-12-15-amemo-duplicates-design): пары признаков 1–3, явные
     объединяются (настройка auto_merge), остальные — в очередь. Сбой не останавливает обход: он в итоге."""
@@ -661,13 +672,15 @@ def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, 
             return _finish(conn, {"result": "paused", "reasons": ["paused"]})
         if scheduled and not st["enabled"]:
             return _finish(conn, {"result": "skipped", "reasons": ["disabled"]}, record=False)
+        tidied = _tidied(conn)
         with runs.publication(conn):
             dups = _duplicates(conn)
         roles = configured(conn, env, executors=executors, st=st)
         strict = bool(st.get("independent_review"))
         pub = publication(roles, executors=executors, independent=strict)
         linker, reviewer = roles["linker"], roles["reviewer"]
-        base = {"executors": {k: v.to_json() for k, v in roles.items()}, "publication": pub, "duplicates": dups}
+        base = {"executors": {k: v.to_json() for k, v in roles.items()}, "publication": pub, "duplicates": dups,
+                **({"tidied": tidied} if tidied else {})}
         if pub["reason"] in ("executor_unsupported", "model_unpinned", "same_model", "agent_not_connected") or (
                 not st.get("explicit_agents") and pub["reason"] == "model_unattested" and linker.client not in
                 getattr(executors, "OBSERVABLE", DEFAULT_OBSERVABLE)):

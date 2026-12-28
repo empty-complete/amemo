@@ -6,10 +6,10 @@ from datetime import datetime, timezone
 import pytest
 
 from amemo import api, authorship, check, db, link_review, objects, records, review, review_batch
-from amemo.catalyst import done
+from amemo.catalyst import done, scope
 from amemo.check import Proposal
 from amemo.ids import uuid7
-from amemo.maintenance import progress, runs, verify
+from amemo.maintenance import progress, runs, tidy, verify
 from catalyst_support import distinct
 from check_support import CHECK_PACK, PDF, atom, source_md, source_pdf
 from maintenance_support import cloud
@@ -40,12 +40,12 @@ def semantic(result) -> str:
     return str(next(q["id"] for q in result.queued if q["reason"] == "semantic"))
 
 
-def person_item(conn, result, reason="warning") -> str:
+def person_item(conn, result, reason="warning", **details) -> str:
     rec = result.records[0]
     with conn.transaction():
         records._ensure_agent(conn, "person:ann")
         item = review.insert_item(conn, "atom", rec["record_id"], rec["revision_id"], reason,
-                                  changeset_id=result.changeset_id, details={}, agent="person:ann",
+                                  changeset_id=result.changeset_id, details=details, agent="person:ann",
                                   at=datetime.now(timezone.utc))
     return str(item["id"])
 
@@ -402,6 +402,27 @@ def test_an_open_source_changed_item_holds_the_other_items_of_the_record(kb, sto
     assert verify.unverifiable(kb, semantic(s), {"source": 0, "quote": OLD}) == "source_changed"
 
 
+def test_what_the_old_rules_left_is_tidied_once_and_without_a_model(kb, store, docs, monkeypatch):
+    """Старое сомнение и вопрос о файле, где цитаты на месте, закрыты; запись, о которой никого не спрашивают, — снова
+    черновик. Опровергнутое, ушедшая цитата и статус, поставленный рукой человека, остаются."""
+    monkeypatch.setattr(tidy, "PORTION", 1)
+    doubt, refuted, mine, standing = (send(kb, store, docs, n) for n in range(4))
+    changed, gone = changed_note(kb, store, docs)
+    old = person_item(kb, doubt, "semantic_doubt", outcome="uncertain")
+    asked = person_item(kb, refuted, "semantic_doubt", outcome="refuted")
+    stands = person_item(kb, standing, "source_changed")
+    for s, agent in ((doubt, KEEPER), (refuted, KEEPER), (mine, "person:ann"), (changed, AUTHOR)):
+        records.set_status(kb, "atom", s.records[0]["record_id"], "needs_review", agent=agent)
+    with scope.operation(kb, runs.owner(), service=True):
+        assert tidy.once(kb) == {"doubts": 1, "changed": 1, "drafts": 2}
+        assert tidy.once(kb) is None
+    assert [item_state(kb, i) for i in (old, stands, asked, gone)] == ["obsolete", "obsolete", "queued", "queued"]
+    assert [status(kb, s) for s in (doubt, changed)] == ["draft", "draft"]
+    assert [status(kb, s) for s in (refuted, mine)] == ["needs_review", "needs_review"]
+    assert kb.execute("SELECT agent, reason FROM status_log WHERE record_id = %s ORDER BY id DESC LIMIT 1",
+                      (doubt.records[0]["record_id"],)).fetchone() == (KEEPER, tidy.REASON)
+
+
 @pytest.mark.parametrize("quote, verdict, after", [
     ("крепится одним анкером М10", ("confirmed", None), "auto_verified"),
     (OLD, ("uncertain", "quote_not_in_fragment"), "draft"),            # прежний текст о новой версии не говорит
@@ -566,8 +587,6 @@ def test_verdicts_that_fail_twice_are_void_and_their_items_wait_again(kb, store,
 
 
 def test_verifier_selection_precedes_limits_counts_and_replay(kb, store, docs):
-    from amemo.catalyst import scope
-
     hidden, visible = (send(kb, store, docs, n) for n in (1, 2))
     selection = scope.Selection(atoms=frozenset({visible.records[0]["record_id"]}))
     with scope.operation(kb, runs.owner(), selection=selection, service=True):
