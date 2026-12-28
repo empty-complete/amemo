@@ -732,7 +732,7 @@ test("выбор: флажок и Shift — диапазон; «Все N» и п
   expect(within(bar).getByText(`Выбрано ${total}`)).toBeInTheDocument();
   await user.click(await within(bar).findByRole("button", { name: "В папку" }));
   const dlg = await screen.findByRole("dialog");
-  await user.click(within(dlg).getByRole("radio", { name: "Архив" }));
+  await user.click(await within(dlg).findByRole("radio", { name: "Архив" }));
   await user.click(within(dlg).getByRole("button", { name: /^Перенести/ }));
   await waitFor(() => expect(active().every((r) => r.folder === "Архив")).toBe(true));
   expect(screen.queryByRole("toolbar", { name: "Выбранные записи" })).not.toBeInTheDocument();

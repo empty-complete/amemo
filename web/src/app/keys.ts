@@ -61,7 +61,7 @@ function ofProgram(e: KeyboardEvent, find: () => void): (() => void) | undefined
 }
 
 /** Клавиши оболочки: по event.code, работают в русской раскладке. */
-export function useHotkeys(h: { focusSearch: () => void }) {
+export function useHotkeys({ focusSearch }: { focusSearch: () => void }) {
   const navigate = useNavigate();
   useEffect(() => {
     let g = false;
@@ -76,7 +76,7 @@ export function useHotkeys(h: { focusSearch: () => void }) {
     }
     function onKey(e: KeyboardEvent) {
       if (e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
-      const deed = inApp ? ofProgram(e, h.focusSearch) : undefined;
+      const deed = inApp ? ofProgram(e, focusSearch) : undefined;
       if (deed) {
         // удержанная клавиша тоже не достаётся окну: у него на F10 своё меню, на Ctrl+P — печать
         e.preventDefault();
@@ -112,7 +112,7 @@ export function useHotkeys(h: { focusSearch: () => void }) {
         void navigate({ to: page });
       } else if (e.code === "Slash") {
         e.preventDefault();
-        h.focusSearch();
+        focusSearch();
       } else if (e.code === "KeyN" && !e.shiftKey) {
         e.preventDefault();
         placeStore.openQuick(true);
@@ -135,5 +135,5 @@ export function useHotkeys(h: { focusSearch: () => void }) {
       window.removeEventListener("keydown", onKey);
       clearTimeout(gTimer);
     };
-  }, [h, navigate]);
+  }, [focusSearch, navigate]);
 }

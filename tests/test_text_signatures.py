@@ -280,11 +280,11 @@ def test_words_of_a_program_the_server_lost_go_first_and_not_under_the_hand_of_t
         api.submit(a.conn, a.store, a.docs, agent=a.agent, typed=True, proposals=[
             {"target": "atom", "record_id": record, "base_revision": 2, "payload": doc(label)}])
 
-    def texts(record) -> list:
+    def texts(record, state="none") -> list:
         return server.execute(
             "SELECT r.payload->'label'->>'ru', c.agent, s.role FROM atom_revision r JOIN changeset c "
             "ON c.id = r.changeset_id LEFT JOIN revision_signature s ON s.revision = r.id WHERE r.atom_id = %s "
-            "AND r.review_state = 'none' ORDER BY r.n", (record,)).fetchall()
+            "AND r.review_state = %s ORDER BY r.n", (record, state)).fetchall()
 
     record = str(_of_a_program(a, "Сушка дуба"))
     lost = _lost_revision(a, uuid.UUID(record), "Сушка дуба, по нормам", agent="model:claude")
@@ -304,8 +304,8 @@ def test_words_of_a_program_the_server_lost_go_first_and_not_under_the_hand_of_t
     b.write(records=[(record, 1, doc("Сушка липы у коллеги"))])
     a.exchange()
     edited(record, "Сушка липы, по нормам и опыту")
-    assert texts(record)[1:] == [("Сушка липы у коллеги", b.agent, None),
-                                 ("Сушка липы, по нормам и опыту", a.agent, "sender")]
+    assert texts(record)[1:] == [("Сушка липы у коллеги", b.agent, None)]
+    assert texts(record, "pending") == [("Сушка липы, по нормам и опыту", a.agent, "sender")]
 
 
 # --- подборка: подписи и keys.jsonl (часть 8) ---

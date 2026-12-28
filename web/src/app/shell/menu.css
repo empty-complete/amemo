@@ -106,13 +106,13 @@
 .fmenu__with {
   position: relative;
 }
-.fmenu__with > .fmenu__row {
+.fmenu__with:has(.fmenu__x) > .fmenu__row {
   padding-right: 2.375rem;
 }
-.fmenu__with .fmenu__tick {
+.fmenu__with:has(.fmenu__x) .fmenu__tick {
   margin-right: -1.75rem;
 }
-.fmenu__with:is(:hover, :focus-within) .fmenu__tick {
+.fmenu__with:has(.fmenu__x):is(:hover, :focus-within) .fmenu__tick {
   visibility: hidden;
 }
 .fmenu__x {
@@ -147,7 +147,7 @@
   .fmenu__with .fmenu__x {
     opacity: 1;
   }
-  .fmenu__with .fmenu__tick {
+  .fmenu__with:has(.fmenu__x) .fmenu__tick {
     visibility: hidden;
   }
 }

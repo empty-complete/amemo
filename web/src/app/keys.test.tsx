@@ -1,5 +1,6 @@
 // The keys of the tabs, in the program alone: jsdom is no shell, so the mark of the program is given here.
 import { act, fireEvent, renderHook, waitFor } from "@testing-library/react";
+import { useState } from "react";
 import { placeStore } from "../features/write/place";
 import { renderWithApp } from "../test/render";
 import { useHotkeys } from "./keys";
@@ -8,12 +9,15 @@ import { tabs } from "./tabs/store";
 
 vi.mock("./shell/WindowControls", async (original) => ({ ...(await original<object>()), inApp: true }));
 
-const field = { focusSearch: findWindow.open };
+let redraw = () => {};
 function Frame() {
-  useHotkeys(field);
+  const [, again] = useState(0);
+  redraw = () => again((n) => n + 1);
+  useHotkeys({ focusSearch: findWindow.open });
   return null;
 }
 
+let app: Awaited<ReturnType<typeof renderWithApp>>;
 /** true — the page has kept the key from the window. */
 const press = (code: string, more: KeyboardEventInit = {}) =>
   !fireEvent.keyDown(window, { code, ctrlKey: true, ...more });
@@ -32,7 +36,7 @@ beforeEach(async () => {
   tabs.tell(tabs.front().entries[0]?.state.__TSR_key, "Запись");
   tabs.open("/ui/news", { name: "Новое" });
   tabs.open("/ui/records", { name: "Все записи" });
-  await renderWithApp(<Frame />);
+  app = await renderWithApp(<Frame />);
 });
 
 test("Ctrl with Tab, Page Down and a number walk the tabs; a key held down walks once", () => {
@@ -51,6 +55,13 @@ test("Ctrl with Tab, Page Down and a number walk the tabs; a key held down walks
   expect(row()).toEqual(["Запись", "Новое*", "Все записи"]);
   press("Digit9");
   expect(row()).toEqual(["Запись", "Новое", "Все записи*"]);
+});
+
+test("G and a letter open a page, also when the head is drawn anew between them", async () => {
+  fireEvent.keyDown(window, { code: "KeyG" });
+  act(() => redraw());
+  fireEvent.keyDown(window, { code: "KeyC" });
+  await waitFor(() => expect(app.router.state.location.pathname).toBe("/changes"));
 });
 
 test("Ctrl+W closes, Ctrl+Shift+T brings back, Ctrl+T asks what to open", () => {

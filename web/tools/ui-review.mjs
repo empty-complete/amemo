@@ -3050,6 +3050,8 @@ const scenes = {
     await shot(page, "14b-catalyst-picture", { phone });
     hold?.();
     await panel.locator(".chat-error").waitFor();
+    // the words of a failed question open the new chat after a reload: the scene goes on to the saved ones
+    await field.fill("");
     // сохранённые чаты и длинный ответ
     threads = [
       { id: T(1), title: "Что у меня записано о датчиках влажности?", created_at: at(2), updated_at: at(1) },
@@ -6227,6 +6229,8 @@ const scenes = {
     await page.keyboard.press("ControlOrMeta+e");
     await page.locator(".note:not([data-turn]) .cm--edit .cm-block").last().waitFor();
     await shot(page, "68-text-look-editor");
+    // the line at the top of the window has the cursor, and a block with the cursor shows its own signs
+    await page.locator(".cm--edit .cm-content").press("ControlOrMeta+End");
     // the editor draws only what is near the window: the way up goes until the code is there
     const code = page.locator(".cm--edit .cm-block pre").last();
     for (let i = 0; i < 40 && !(await code.isVisible()); i++) {

@@ -253,7 +253,7 @@ test.each([true, false])("проверка ждёт отправки отлож�
   server.use(
     http.post("/api/v1/review/enqueue", () => {
       calls.push("review");
-      return HttpResponse.json({ item_id: "1" });
+      return HttpResponse.json({ item_id: "0193b7c2-5e1a-7d40-9f2e-000000000001" });
     }),
   );
   const user = userEvent.setup();

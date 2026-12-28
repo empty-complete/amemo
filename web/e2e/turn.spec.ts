@@ -178,10 +178,13 @@ test("the keyboard keeps the line in view and returns to the same caret", async 
 
 test("plain and formatted paragraphs keep the same ink in a replaced record", async ({ page }) => {
   await open(page, "dark", "Тропа\n\n**Река**", { status: "superseded" });
-  const ink = await page
-    .locator(reader)
-    .getByText("Тропа")
-    .evaluate((el) => getComputedStyle(el).color);
+  let ink = "";
+  // the text is drawn once more when its links are known: a line taken before that has no colour
+  await expect(async () => {
+    const line = page.locator(reader).getByText("Тропа");
+    ink = await line.evaluate((el) => getComputedStyle(el).color);
+    expect(ink).toMatch(/^rgb/);
+  }).toPass();
   await page.getByRole("button", { name: /^Править,/ }).click();
   for (const word of ["Тропа", "Река"])
     await expect(page.locator(editor).getByText(word)).toHaveCSS("color", ink);

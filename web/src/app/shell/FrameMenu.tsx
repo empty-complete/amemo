@@ -28,7 +28,7 @@ export interface MenuRow {
   stays?: boolean;
   /** The press turns the menu into the next one: the caller gives other rows and another view. */
   into?: boolean;
-  /** × at the end of the row and Delete on it. */
+  /** × at the end of the row and Delete on it. Given as undefined: a row of the same list that cannot be closed now. */
   close?: () => void;
   run: () => void;
 }
@@ -161,9 +161,9 @@ function Rows({
     const first = items.find((el) => el.dataset.current !== undefined) ?? items[0];
     ((byKey && first) || box.current)?.focus({ preventScroll: true });
   }, []);
-  /** The row goes; the next one takes the focus before that, so it is never lost. */
+  /** The row goes; the next one of its kind takes the focus before that: Delete closes one after another. */
   const closeRow = (row: MenuRow) => {
-    const items = all();
+    const items = all().filter((el) => el.parentElement?.className === "fmenu__with");
     const at = items.findIndex((el) => el.dataset.row === row.id);
     (items[at + 1] ?? items[at - 1] ?? box.current)?.focus({ preventScroll: true });
     row.close?.();
@@ -238,16 +238,18 @@ function Rows({
             {row.into && <Icon name="chev" className="fmenu__into" />}
           </button>
         );
-        if (!row.close) return button;
+        if (!("close" in row)) return button;
         return (
           <div key={row.id} className="fmenu__with" role="none">
             {button}
             {/* a reader and the keyboard close with Delete */}
-            <span className="fmenu__x" aria-hidden="true">
-              <button type="button" tabIndex={-1} onClick={() => closeRow(row)}>
-                <Icon name="close" />
-              </button>
-            </span>
+            {row.close && (
+              <span className="fmenu__x" aria-hidden="true">
+                <button type="button" tabIndex={-1} onClick={() => closeRow(row)}>
+                  <Icon name="close" />
+                </button>
+              </span>
+            )}
           </div>
         );
       })}

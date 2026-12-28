@@ -209,7 +209,22 @@ test("two sign-ins to the same site keep their days on the author chip and in th
   const user = userEvent.setup();
   const writers = ["model:cloud-claude.ai-00dd", "model:cloud-claude.ai-00ee"];
   const days = ["2026-01-03T10:00:00Z", "2026-01-05T10:00:00Z"];
-  const grants = writers.map((agent, i) => ({ agent, kind: "sign_in", created_at: days[i] }));
+  const grants = writers.map((agent, i) => ({
+    id: newId("obj"),
+    kind: "sign_in",
+    client_name: "Claude",
+    redirect_host: "claude.ai",
+    known: true,
+    name_unverified: false,
+    agent,
+    write: true,
+    crystals: [],
+    key_tail: null,
+    outside: true,
+    outdated: false,
+    created_at: days[i],
+    last_used_at: null,
+  }));
   const items = writers.map((id) => ({ id, n: 1 }));
   server.use(
     http.get("/api/v1/cloud-access/grants", () => HttpResponse.json({ grants, restored: [] })),
