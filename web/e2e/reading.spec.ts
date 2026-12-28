@@ -87,6 +87,10 @@ test("изменения: дни и фильтр по автору", async ({ pa
   await page.locator(".stepmenu__row").getByText("Вы", { exact: true }).click();
   await expect(page).toHaveURL(/who=person/);
   await expect(page.getByText("(агент)")).toHaveCount(0);
+  const author = page.locator(".change-chips .uifilter__chip");
+  await expect(author).toHaveCSS("height", "28px");
+  await author.getByRole("button").click();
+  await expect(author).toHaveCount(0);
 });
 
 test("⌘K: в окне поиска находится место программы", async ({ page, isMobile }) => {

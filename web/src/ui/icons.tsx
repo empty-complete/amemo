@@ -85,7 +85,6 @@ const paths = {
   /** the plain tick inside a box or a chip; «check» is the tick in a circle */
   tick: <path d="m3.6 8.4 2.9 2.8 5.9-6.2" />,
   changes: <path d="M8 2v7M4.5 5.5h7M4.5 13h7" strokeWidth={1.5} />,
-  filter: <path d="M2.4 4.4h11.2M4.6 8h6.8M6.6 11.6h2.8" />,
   choose: (
     <>
       <rect x="2.5" y="2.5" width="11" height="11" rx="2" />

@@ -117,7 +117,7 @@ export function TagFilter({
       ))}
       <span className="suggest__wrap">
         <input
-          className="fld fld--inline"
+          className={chips ? "fld fld--inline" : "fld"}
           role="combobox"
           aria-expanded={sug.open}
           aria-label={t("filters.tag")}
@@ -347,8 +347,8 @@ export function RecordFilters({
           show(next);
         }}
       >
-        <Button className="crysel__btn record-filter">
-          <Icon name="filter" />
+        <Button className="crysel__btn uifilter__btn record-filter">
+          <Icon name="funnel" size={14} />
           {t("filters.title")}
         </Button>
         <Popover className="palette record-filter__menu" placement="bottom end" offset={4}>

@@ -279,15 +279,6 @@
 .record-list .recfilters:empty {
   display: none;
 }
-.record-list .uifilter__chip {
-  max-width: 100%;
-  border-radius: var(--radius);
-}
-.record-list .uifilter__chip button {
-  flex: none;
-  width: 1.5rem;
-  height: 1.5rem;
-}
 .record-list .uifilter__chip .record-filter__edit {
   display: block;
   flex: 1 1 auto;
@@ -369,13 +360,6 @@
   }
   .record-list .choicebar__deeds > button {
     padding-inline: var(--s-xs);
-  }
-  .record-list .uifilter__chip,
-  .record-list .uifilter__chip button {
-    height: 2.5rem;
-  }
-  .record-list .uifilter__chip button:not(.record-filter__edit) {
-    width: 2.5rem;
   }
 }
 @media (width < 40rem), (pointer: coarse) {
