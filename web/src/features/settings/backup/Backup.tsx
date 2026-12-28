@@ -154,6 +154,14 @@ export function Backup({ shown }: { shown: boolean }) {
                     else take(typed.trim());
                   }
                 }}
+                onBlur={(e) => {
+                  const field = e.currentTarget;
+                  // Leave time for Escape, closing the window or choosing another page.
+                  setTimeout(() => {
+                    if (field.isConnected && !field.readOnly && !error && field.value.trim())
+                      take(field.value.trim());
+                  }, 80);
+                }}
               />
             ) : (
               <Button size="sm" variant="outline" isPending={busy} onPress={() => void choose()}>

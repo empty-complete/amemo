@@ -83,9 +83,6 @@ test("a new folder gets a first copy even while the schedule stays off", async (
   await user.clear(path);
   await user.type(path, "/another");
   await user.tab();
-  expect(autobackupMock.view.folder).not.toBe("/another");
-  await user.click(path);
-  await user.keyboard("{Enter}");
   expect(await screen.findByText("Делаем…")).toBeVisible();
   expect(screen.getByRole("switch", { name: "Автобэкап" })).not.toBeChecked();
 });
