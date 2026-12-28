@@ -521,4 +521,6 @@ test("a draft left behind stays for one letter, an order, a tag taken out, anoth
   expect(nothingNew(picked, now, [E3])).toBe(true);
   expect(nothingNew(left({ links: { answers: [E3] } }), NOW, [E3])).toBe(false);
   expect(nothingNew(left({ links: { answers: [E3] } }), NOW, [`answers ${E3}`])).toBe(true);
+  // a field that waits for its record
+  expect(nothingNew(left({ asked: [{ key: "k", label: "Трос", at: "values.about" }] }))).toBe(false);
 });

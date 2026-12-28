@@ -18,6 +18,7 @@ import {
   type Around,
   asRead,
   differs,
+  keyOf,
   type Session,
   settle,
   standing,
@@ -53,13 +54,16 @@ export async function dropSaid(qc: QueryClient, key: string, now: View, forms: T
   const form = forms?.find((x) => x.code === left?.kind);
   if (!left?.revision || left.revision === now.revision || !form) return;
   const from = left.revision;
+  // one that went out has told that a field stays without its record: that field waits no more
+  const { session: s } = left;
+  const text = s?.sent && s.sent.key === keyOf(s) ? { ...left, asked: undefined } : left;
   const ask = { retry: false, networkMode: "always" } as const;
   const compare = async () => {
     const [was, known] = await Promise.all([
       qc.fetchQuery({ ...q.recordAt(now.ref, from), ...ask }),
       qc.fetchQuery({ ...q.links(now.ref), ...ask }),
     ]);
-    return saysNothingNew(left, form, was.payload as never, now.payload as never, linksTo(known, now));
+    return saysNothingNew(text, form, was.payload as never, now.payload as never, linksTo(known, now));
   };
   const said = await within(
     compare().catch(() => false),

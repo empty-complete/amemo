@@ -505,7 +505,7 @@ export function storedBodies(base: Record<string, unknown> | undefined): string[
 /** A draft left behind (the window was closed after «Готово», or others wrote the shared text since) over the record
  * as it is now. True: each field it changed since its own revision (begun) stands in the record so, with what a save
  * adds (a summary, the #tags of the text), and each link picked in it is there (linked). Strict: another order,
- * language or letter is news. */
+ * language or letter is news, and so is a field that waits for its record. */
 export function saysNothingNew(
   left: Draft,
   t: Template,
@@ -518,7 +518,7 @@ export function saysNothingNew(
   const named = new Set(namedLinks(d.body).flatMap(wikiTitles).map(wikiKey));
   const picks = Object.entries(d.wiki ?? {}).filter(([label]) => named.has(label));
   const links = Object.entries(d.links ?? {}).flatMap(([rel, refs]) => refs.map((ref) => ({ rel, ref })));
-  if (typedBeside(d)) return false;
+  if (typedBeside(d) || d.asked?.length) return false;
   if (!picks.every(([, ref]) => linked(ref)) || !links.every((l) => linked(l.ref, l.rel))) return false;
   const field = (d.values.tags as string[] | undefined) ?? [];
   const before = new Set([...field, ...storedBodies(was).flatMap(bodyTags)].map((x) => x.toLowerCase()));
