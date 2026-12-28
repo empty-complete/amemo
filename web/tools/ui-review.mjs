@@ -73,6 +73,7 @@ merge(
 // the Pass Card and the first step that asks for it (a20)
 for (const texts of [
   ["features", "people", "pass-i18n"],
+  ["features", "chat", "file-i18n"],
   ["app", "first", "i18n"],
   // what Catalyst did at the words of a note (note-scenes.mjs)
   ["features", "record", "notes-i18n"],

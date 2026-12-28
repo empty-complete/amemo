@@ -1,4 +1,4 @@
-import { Button, Dropdown, Label } from "@heroui/react";
+import { Button } from "@heroui/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -8,6 +8,7 @@ import { Check } from "../../ui/Check";
 import { Field, type Wrong } from "../../ui/Field";
 import { Icon } from "../../ui/icons";
 import { useCopy } from "../../ui/useCopy";
+import { atButton, FrameMenu, type MenuPlace } from "./FrameMenu";
 
 /** «Вход»: служба ответила 401 — нужен ключ доступа, его даёт тот, у кого служба (amemo token create). Поверх интерфейса,
  * пока не войдёте; после входа запросы повторяются. */
@@ -106,6 +107,7 @@ function LeftDrafts() {
   const { t } = useTranslation();
   const { copy, message } = useCopy(t("signin.copy_failed"));
   const [list] = useState<LeftDraft[]>(leftDrafts);
+  const [menu, show] = useState<{ place: MenuPlace; draft: LeftDraft } | null>(null);
   if (!list.length) return null;
   return (
     <section className="signin__box signin__drafts" aria-labelledby="signin-drafts">
@@ -121,22 +123,37 @@ function LeftDrafts() {
               <Button size="sm" variant="secondary" onPress={() => void copy(d.text, t("signin.copied"))}>
                 {t("signin.copy")}
               </Button>
-              <Dropdown>
-                <Button isIconOnly size="sm" variant="ghost" aria-label={t("record.more")}>
-                  <Icon name="more" />
-                </Button>
-                <Dropdown.Popover>
-                  <Dropdown.Menu onAction={() => download(d.name, d.text)}>
-                    <Dropdown.Item id="download" textValue={t("signin.download")}>
-                      <Label>{t("signin.download")}</Label>
-                    </Dropdown.Item>
-                  </Dropdown.Menu>
-                </Dropdown.Popover>
-              </Dropdown>
+              <button
+                type="button"
+                className="iconbtn"
+                aria-label={t("record.more")}
+                aria-haspopup="menu"
+                aria-expanded={menu?.draft === d}
+                onClick={(e) => show({ place: atButton(e), draft: d })}
+                onKeyDown={(e) => {
+                  if (e.key !== "ArrowDown" || menu) return;
+                  e.preventDefault();
+                  show({ place: { el: e.currentTarget, byKey: true }, draft: d });
+                }}
+              >
+                <Icon name="more" />
+              </button>
             </li>
           );
         })}
       </ul>
+      <FrameMenu
+        place={menu?.place ?? null}
+        label={t("record.more")}
+        rows={[
+          {
+            id: "download",
+            label: t("signin.download"),
+            run: () => menu && download(menu.draft.name, menu.draft.text),
+          },
+        ]}
+        onClose={() => show(null)}
+      />
       <span role="status" className="muted">
         {message}
       </span>

@@ -35,7 +35,6 @@ import { recordPath } from "../record/ref";
 import { kindGroupOf } from "../records/kindGroups";
 import { useRowNeeds } from "../records/listRows";
 import { useRecordMenu } from "../records/RecordMenu";
-import { useNeeds } from "../settings/needs";
 import { FilterMenu } from "./FilterMenu";
 import type { SearchParams } from "./params";
 import { results } from "./query";
@@ -88,7 +87,6 @@ function Results({ params }: { params: SearchParams }) {
   const { t, i18n } = useTranslation();
   const lang = langOf(i18n.language);
   const navigate = useNavigate();
-  const { met } = useNeeds();
   const [chosen, choose] = useAuthors();
   const [filtering, setFiltering] = useState(false);
   const { q, status, limit, author } = params;
@@ -176,7 +174,7 @@ function Results({ params }: { params: SearchParams }) {
   const count = res.data?.candidate_count ?? 0;
   const shown = res.data?.items ?? [];
   const removed = useRef<number | null>(null);
-  const { menu, windows, review } = useRecordMenu({
+  const { menu, windows, review, person } = useRecordMenu({
     scope: JSON.stringify([key, question, authors]),
     finish: (ref) => {
       if (ref) removed.current = shown.findIndex((hit) => hit.ref === ref);
@@ -306,7 +304,7 @@ function Results({ params }: { params: SearchParams }) {
                 {t("filters.clear")}
               </Button>
             ) : (
-              met.has("writes") && (
+              person && (
                 <Button size="sm" variant="secondary" onPress={() => void navigate(draftPage(q) as never)}>
                   {t("edit.new_title")}
                 </Button>

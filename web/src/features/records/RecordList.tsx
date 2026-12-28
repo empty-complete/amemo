@@ -10,18 +10,14 @@ import { RECORD_MIME } from "../../app/shell/Library";
 import { usePageMemory, usePagePlace } from "../../app/tabs/memory";
 import { tabs } from "../../app/tabs/store";
 import { ChoiceBar, type Deed } from "../../ui/ChoiceBar";
-import { CrystalLabel } from "../../ui/CrystalLabel";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { pickText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { RowGrid, RowsWait } from "../../ui/RowGrid";
-import { Window } from "../../ui/Window";
-import { ExportForm } from "../bundles/ExportForm";
 import { CrystalSelect } from "../crystals/CrystalSelect";
 import { rememberCrystal, useCrystal } from "../crystals/choice";
 import { useKindVocab } from "../crystals/kindVocab";
-import { MoveCrystalDialog } from "../crystals/MoveCrystalDialog";
 import { recordPath } from "../record/ref";
 import { useReferenceWindow } from "../references/open";
 import { linkState } from "../team/state";
@@ -30,6 +26,7 @@ import { hasFilter, RecordFilters } from "./RecordFilters";
 import { useRecordMenu } from "./RecordMenu";
 import "./records.css";
 
+const RecordListWindow = lazy(() => import("./RecordListWindow"));
 const About = lazy(() => import("../crystals/about/About").then((m) => ({ default: m.About })));
 
 type Vocab = components["schemas"]["VocabEntry"][];
@@ -260,8 +257,6 @@ export function RecordList({
   };
   const create = () => navigate({ to: "/new", search: { folder: folder ?? "-", crystal } as never });
   const tools = onFilter && !brief && !blank;
-  const targets = dialog?.rows ?? [];
-  const refs = targets.map((r) => r.ref);
   return (
     <section className="record-list" ref={root} aria-labelledby={bare ? undefined : "records-title"}>
       {(!onFilter || brief) && (
@@ -349,7 +344,7 @@ export function RecordList({
               canDrag: !list.isPlaceholderData && writable(r) && !away(r),
               mark: labels && r.crystal && (
                 <span className="sr-only">
-                  <CrystalLabel name={r.crystal.name} />
+                  {t("crystals.label")} {r.crystal.name}
                 </span>
               ),
             }))}
@@ -391,28 +386,18 @@ export function RecordList({
         </>
       )}
       {windows}
-      {dialog?.mode === "crystal" && (
-        <MoveCrystalDialog
-          records={targets}
-          count={refs.length}
-          refs={refs}
-          onClose={() => open(null)}
-          onMoved={finish}
-          onUndo={restore}
-        />
-      )}
-      <Window
-        title={t("bundles.dialog")}
-        isOpen={dialog?.mode === "export"}
-        onOpenChange={(o) => !o && open(null)}
-      >
-        {dialog?.mode === "export" && (
-          <ExportForm
-            refs={refs}
-            onBuilt={() => open((now) => (now === dialog ? { ...dialog, built: true } : now))}
+      {dialog && (
+        <Suspense fallback={null}>
+          <RecordListWindow
+            mode={dialog.mode}
+            rows={dialog.rows}
+            close={() => open(null)}
+            finish={finish}
+            restore={restore}
+            built={() => open((now) => (now === dialog ? { ...dialog, built: true } : now))}
           />
-        )}
-      </Window>
+        </Suspense>
+      )}
       {references.window}
     </section>
   );

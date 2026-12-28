@@ -25,17 +25,17 @@ test("with every crystal shown, list rows name their crystal; with one crystal c
   const row = (await screen.findByText("Метеостанция МС-1", { selector: ".rowgrid__title" })).closest(
     "li",
   ) as HTMLElement;
-  await waitFor(() => expect(within(row).getByText("Работа")).toBeInTheDocument());
+  await waitFor(() => expect(within(row).getByText("Кристалл: Работа")).toBeInTheDocument());
   const sensor = "Датчик температуры Т-1";
   const other = screen.getByText(sensor, { selector: ".rowgrid__title" }).closest("li") as HTMLElement;
-  expect(within(other).getByText("Основной")).toBeInTheDocument();
+  expect(within(other).getByText("Кристалл: Основной")).toBeInTheDocument();
   rememberCrystal(WORK);
   await waitFor(() => expect(screen.queryByText(sensor, { selector: ".rowgrid__title" })).toBeNull());
-  expect(screen.queryByText("Работа", { selector: ".crylabel__name" })).not.toBeInTheDocument();
+  expect(screen.queryByText("Кристалл: Работа")).not.toBeInTheDocument();
 });
 
 test("with a single crystal the rows carry no label", async () => {
   await renderWithApp(<RecordList folder={null} title="Все записи" />, "/records");
   await screen.findByText("30 записей");
-  expect(screen.queryByText("Основной", { selector: ".crylabel__name" })).not.toBeInTheDocument();
+  expect(screen.queryByText("Кристалл: Основной")).not.toBeInTheDocument();
 });

@@ -5,6 +5,7 @@ import { formatSize } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import type { Chip, Receipt } from "./files";
 import "./attachments.css";
+import "./file-i18n/FileTexts";
 
 function Picture({ file, name }: { file: File; name: string }) {
   const [url, setUrl] = useState<string>();
