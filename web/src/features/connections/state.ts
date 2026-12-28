@@ -51,15 +51,19 @@ export const isOdd = (r: CloudSignIn) => !r.known || r.name_unverified;
 /** Who asks: a known site by its name, another one by its address. */
 export const askerOf = (r: CloudSignIn) => chatName(r.redirect_host);
 
-/** It turns when a wait for a site runs out. */
-function useNow(waits: ReadonlyMap<string, number>): number {
+/** Until when amemo lets a sign-in begin; 0 — it does not. */
+const signInUntil = (s: CloudAccess | null | undefined): number =>
+  s?.enabled && s.window_until ? Date.parse(s.window_until) : 0;
+
+/** It turns when a wait for a site runs out; until — the wait for any sign-in. */
+function useNow(waits: ReadonlyMap<string, number>, until: number): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    const left = [...waits.values()].filter((until) => until > now);
+    const left = [...waits.values(), until].filter((x) => x > now);
     if (!left.length) return;
     const timer = setTimeout(() => setNow(Date.now()), Math.max(0, Math.min(...left) - Date.now()) + 50);
     return () => clearTimeout(timer);
-  }, [waits, now]);
+  }, [waits, until, now]);
   return now;
 }
 
@@ -75,7 +79,6 @@ export function useAppsState() {
   const { t, i18n } = useTranslation();
   const client = useQueryClient();
   const seen = useVisit();
-  const now = useNow(seen.waits);
   const list = useConnections(true, true);
   const away = useAskAway();
   const cloud = useQuery({
@@ -85,6 +88,8 @@ export function useAppsState() {
     refetchIntervalInBackground: away,
   }).data;
   const on = !!cloud?.enabled;
+  const until = signInUntil(cloud);
+  const now = useNow(seen.waits, until);
   // its answer also says with what rights a new app begins, so it is asked for while the address is closed too
   const asks = useQuery({
     ...cloudSignIns,
@@ -148,7 +153,7 @@ export function useAppsState() {
 
   // the site that was waited for asks already, or has come; or nobody is let in any more: the first app that is allowed
   // ends the waiting for all, and so does the address when it closes
-  const shut = !!cloud && !(cloud.enabled && cloud.window_until);
+  const shut = !!cloud && !until;
   useEffect(() => {
     for (const site of seen.waits.keys())
       if (asking.has(site) || places.some((p) => p.id === site && p.state === "connected"))
@@ -189,12 +194,17 @@ export function useAppsState() {
   }, [lost]);
   useEffect(() => () => visit.leave(), []);
 
+  // the row of a site or the request itself says it better
+  const itself = requests.some((r) => !tooOld(r)) || [...seen.waits.values()].some((x) => x > now);
+
   return {
     list,
     families,
     places,
     /** null — this amemo has no access over the internet. */
     cloud,
+    /** Until when a site without a row of its own is waited for. */
+    guest: until > now && !itself ? until : null,
     grants,
     requests,
     /** What an app gets if the person changes nothing. */

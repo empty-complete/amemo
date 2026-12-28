@@ -5,6 +5,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { Unfold } from "../../ui/Fold";
+import { formatTime } from "../../ui/format";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { Leaving } from "../../ui/Leaving";
@@ -15,7 +16,6 @@ import { intoView } from "../settings/turn";
 import { remark } from "../write/submitQueue";
 import { Asks, AskWindow } from "./Ask";
 import { AppsContext, useApps } from "./apps";
-import { copy } from "./clipboard";
 import { type Family, familyWork, type Place, placesOf } from "./connections";
 import { useDeeds } from "./deeds";
 import { KeyWindow } from "./KeyWindow";
@@ -254,15 +254,17 @@ function Other() {
   );
 }
 
-/** «Адрес MCP», while it is open: whole, as it is typed into a program. */
+/** «Адрес MCP», while it is open: whole, as it is typed into a program. After its copy amemo waits for the sign-in of
+ * another site, and the row says until when. */
 function Address({ shown }: { shown?: boolean }) {
-  const { t } = useTranslation();
-  const { cloud, show, deeds } = useApps();
+  const { t, i18n } = useTranslation();
+  const { cloud, guest, show, deeds } = useApps();
   if (!cloud?.enabled) return null;
   const name = t("apps.mcp.name");
   const url = cloud.state === "on" && cloud.connector_url;
   const closed = whyClosed(cloud);
   const asks = cloud.state === "needs_sign_in" || cloud.state === "needs_approval";
+  const time = url && guest !== null && formatTime(new Date(guest).toISOString(), i18n.language);
   return (
     <div className="apps__mcp" ref={shown ? intoView : undefined}>
       <Group short label={name}>
@@ -270,16 +272,13 @@ function Address({ shown }: { shown?: boolean }) {
           <Item
             mark={<Icon name="link" />}
             name={name}
+            note={time && t("apps.mcp.until", { time })}
             state={url || <Works>{t("apps.state.getting")}</Works>}
             fault={cloud.state === "error" && t("apps.mcp.down")}
             why={t(closed.key, { port: closed.port })}
             action={
               url ? (
-                <IconButton
-                  icon="copy"
-                  label={t("apps.mcp.copy")}
-                  onPress={() => void copy(url, t("apps.said.address"))}
-                />
+                <IconButton icon="copy" label={t("apps.mcp.copy")} onPress={() => void deeds.share(url)} />
               ) : (
                 asks && <Do word={t("apps.do.show")} of={name} onPress={() => deeds.site(null)} />
               )

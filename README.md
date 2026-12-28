@@ -269,9 +269,10 @@ one button each:
 3. The site asks for access, and the window shows what it will read and where it will write. Press **Allow** and type
    the code from amemo on the page of the site.
 
-For another site copy the address from the row **MCP address**, which stands there while the address is open; the
-request appears at the top of the same page. A site works while the computer is on and amemo is running. When you
-disconnect the last one, the address closes too. ChatGPT has not been tried on a real account yet.
+For another site press the copy sign in the row **MCP address**, which stands there while the address is open, and paste
+the address on that site. amemo waits for its sign-in for ten minutes, the row says until when, and the request appears
+at the top of the same page. A site works while the computer is on and amemo is running. When you disconnect the last
+one, the address closes too. ChatGPT has not been tried on a real account yet.
 
 **Access key.** An app that cannot sign in uses a key. Press **Add** in the row **Another app**, give the app a name,
 say whether it is on this computer or on the internet, and what it may do. **Create key** shows the address, the key and

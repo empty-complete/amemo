@@ -188,7 +188,7 @@ const SECONDS = {
   "apps-no-list": 10,
   "apps-site": 36,
   "apps-site-other": 11,
-  "apps-address": 10,
+  "apps-address": 12,
   "apps-crystals": 9,
   "apps-other": 19,
   "apps-other-net": 13,

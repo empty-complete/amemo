@@ -17,7 +17,10 @@ const TEAM = {
 };
 const LATE = { id: "01900000-0000-7000-8000-0000000000ee", name: "Рыбалка", ...made };
 
-beforeEach(() => cloudMock.open());
+beforeEach(() => {
+  cloudMock.open();
+  cloudMock.window();
+});
 afterEach(resetApps);
 
 /** «Посмотреть» of the request, and the window it opens. */

@@ -204,6 +204,23 @@ test("«Адрес MCP» stands whole with its copy; closed, the places that nee
   await says("claude-web", "Подключено");
 });
 
+test("another site is let in after the copy of the address, and the row says until when", async () => {
+  const user = userEvent.setup();
+  cloudMock.open();
+  const sent = sentFromHere();
+  const { reread } = await appsPage();
+  const notes = { redirect_host: "notes.example.net", client_name: "Notes", known: false };
+  expect(() => cloudMock.ask(notes)).toThrow("window_closed");
+  await press(user, "Скопировать адрес MCP");
+  expect(await screen.findByText(/^ждём вход до \d/)).toBeInTheDocument();
+  expect(sent).toEqual([["cloud-access/window", null]]);
+  cloudMock.ask(notes);
+  await reread();
+  expect(await screen.findByRole("button", { name: "Посмотреть, notes.example.net" })).toBeInTheDocument();
+  // the request says it now
+  expect(screen.queryByText(/^ждём вход до/)).toBeNull();
+});
+
 test("«Свой адрес»: who came by the earlier one says so, and the change can be taken back", async () => {
   const user = userEvent.setup();
   cloudMock.open();

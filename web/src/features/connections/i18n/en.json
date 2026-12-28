@@ -162,7 +162,8 @@
       "own": "Own address",
       "tailscale": "Tailscale address",
       "close": "Close",
-      "copy": "Copy the MCP address"
+      "copy": "Copy the MCP address",
+      "until": "waiting for a sign-in until {{time}}"
     },
     "ask": {
       "title": "Access for {{name}}",

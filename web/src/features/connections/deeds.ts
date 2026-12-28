@@ -6,6 +6,7 @@ import { ApiError, errorText } from "../../api/errors";
 import {
   type CloudAccess,
   type CloudSignIn,
+  openCloudWindow,
   refuseSignIn,
   revokeGrant,
   setCloudAddress,
@@ -13,7 +14,7 @@ import {
   stopCloud,
 } from "../cloud/api";
 import { enqueue, failed, hush, remark, say } from "../write/submitQueue";
-import { openPage } from "./clipboard";
+import { copy, openPage } from "./clipboard";
 import { type Place, useConnectionCalls } from "./connections";
 import { movedKeys } from "./moved";
 import { type AppsState, askerOf } from "./state";
@@ -228,6 +229,13 @@ export function useDeeds(state: AppsState) {
         await refresh();
       });
 
+    /** The copy of «Адрес MCP»: another site gets it, and a site is let in only while amemo waits for a sign-in. */
+    const share = (url: string) =>
+      guard(async () => {
+        await copy(url, t("apps.said.address"));
+        put(await openCloudWindow());
+      });
+
     /** «Закрыть» of «Адрес MCP». */
     const close = () =>
       guard(async () => {
@@ -245,7 +253,7 @@ export function useDeeds(state: AppsState) {
         moved(was);
       });
 
-    return { press, run, site, look, connectAll, refuse, open, close, tailscale, moved, refused };
+    return { press, run, site, look, connectAll, refuse, open, share, close, tailscale, moved, refused };
   }, [t, calls]);
 }
 export type Deeds = ReturnType<typeof useDeeds>;

@@ -302,8 +302,9 @@ the call.
   the Claude app. Open a session on this computer while amemo is running. The client decides whether to show the
   panel. [Interactive connectors in Claude](https://support.claude.com/en/articles/13454812-use-interactive-connectors-in-claude)
 - **ChatGPT Work.** If the workspace permits custom MCP servers, connect amemo under Plugins → Add custom MCP server.
-  Use the address from the row **MCP address** in Settings → Apps (OAuth sign-in). Select amemo in a conversation and
-  ask to explore. [OpenAI connection guide](https://developers.openai.com/plugins/deploy/connect-chatgpt)
+  Copy the address from the row **MCP address** in Settings → Apps: amemo then waits for the sign-in (OAuth) for ten
+  minutes. Select amemo in a conversation and ask to explore.
+  [OpenAI connection guide](https://developers.openai.com/plugins/deploy/connect-chatgpt)
 - **What is shared.** Successful opens with `amemo_browse(ref=…)` and `amemo_get` enter the list. Search hits and
   neighbours enter it when opened. The visible panel asks amemo for updates through the host, and the server checks
   access to the revisions each time. Private and retired notes are left out. The host receives the displayed contents.

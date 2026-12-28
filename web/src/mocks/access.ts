@@ -59,9 +59,13 @@ export const cloudMock = {
   starts: (over: Partial<Access>) => {
     start = over;
   },
-  /** An app has come to the sign-in page. */
+  /** The person went to connect a site: it is let in for ten minutes. */
+  window: () => change({ window_until: new Date(Date.now() + 600_000).toISOString() }),
+  /** An app has come to the sign-in page. Like the service, it lets nobody in while no site is waited for. */
   ask(over: Partial<SignIn> = {}): SignIn {
     const time = new Date();
+    if (!access.enabled || !access.window_until || Date.parse(access.window_until) <= time.getTime())
+      throw new Error("window_closed");
     const made: SignIn = {
       id: newId("task"),
       redirect_host: "claude.ai",
@@ -153,7 +157,7 @@ export const accessHandlers = [
     return HttpResponse.json(now());
   }),
   http.post("/api/v1/cloud-access/window", () => {
-    change({ window_until: new Date(Date.now() + 600_000).toISOString() });
+    cloudMock.window();
     return HttpResponse.json(now());
   }),
   // an empty address closes the access: it does not stay open without one

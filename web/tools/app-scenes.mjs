@@ -739,6 +739,10 @@ export default ({ base, t, open, openPlace, shot, box, json, problemJson, phone,
         places: [...usual(), key(6, "Заметки", true, { last_seen: ago(2) })],
       });
       const field = win(page).getByRole("textbox", { name: t("apps.own.address"), exact: true });
+      // whoever gets the copy may sign in, and the row says until when
+      await button(page, t("apps.mcp.copy")).click();
+      await page.locator(".apps__mcp .setitem__note").waitFor();
+      await atWidths(page, phone, (w) => shot(page, `apps-address-wait${w}`));
       await menu(page, MCP, t("apps.mcp.own"));
       await field.waitFor();
       await pic(page, "apps-address");
