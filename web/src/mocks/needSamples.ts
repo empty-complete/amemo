@@ -75,6 +75,7 @@ const CASES: { [K in NeedKind]: Sample<K> } = {
       text: "Сравнение опор",
       clients: ["anthropic"],
       cost: 40,
+      total_cost: 80,
     },
   },
   backup: { values: { reason: "away", name: null, last: ago(45) } },

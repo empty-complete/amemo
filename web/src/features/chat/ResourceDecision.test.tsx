@@ -51,6 +51,11 @@ test("лимит подписки: одна фраза и три кнопки �
   expect(document.body.textContent).not.toMatch(/0193b7c2|signin|gpt-|dialectician/);
 });
 
+test("цена всей оставшейся работы стоит в кнопке вместо цены шага", async () => {
+  await renderWithApp(<ResourceDecision job={job({ ...question, total_cost: 56 })} refresh={() => {}} />);
+  expect(await screen.findByRole("button", { name: /^Продолжить за деньги, до 0,56\s\$$/ })).toBeVisible();
+});
+
 test("цена шага неизвестна: так и сказано в кнопке", async () => {
   await renderWithApp(<ResourceDecision job={job({ ...question, cost: null })} refresh={() => {}} />);
   expect(

@@ -303,8 +303,9 @@ Settings → Catalyst → Team.
   A question goes on its way with the panel closed too. If it did not leave, **Try again** stands beside it.
 - **Connections and budget.** You set the order of the connections and the limits in Settings → Catalyst → Job
   limits. For jobs the API key limits start at zero. To use a key, raise the budget, tokens and model calls per 24
-  hours. When a subscription reaches its limit, Catalyst asks whether to wait or to go on with the key, and names the
-  price of a step. Without a subscription, or when the key comes first in the order, the key is used without a question,
+  hours. When a subscription reaches its limit, Catalyst asks before using a paid key and shows the
+  maximum cost of the remaining work when known. Without a subscription, or when the key comes first in the
+  order, the key is used without a question,
   within these limits. A check of a crystal and a search on the web start only from your button: the spending limit
   stands in the button, and the words that will leave are in sight before you press it.
 - **What it may do.** Settings → Catalyst → **Crystals** gives every crystal **Read and write**, **Read** or **No

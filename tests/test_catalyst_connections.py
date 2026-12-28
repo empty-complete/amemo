@@ -4,6 +4,7 @@ Nothing here calls a provider: the transport and the client process are fakes.
 """
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -165,6 +166,33 @@ def due(pg):
     pg.execute("UPDATE catalyst_job SET retry_at=now()")
 
 
+def test_price_of_the_unfinished_steps(monkeypatch):
+    def options(_registry, kind, _snap):
+        return SimpleNamespace(role=kind, connections=[
+            SimpleNamespace(id="key", client="codex-api", cost=c) for c in prices[kind]])
+
+    monkeypatch.setattr(jobs.orchestrator, "definition", options)
+    prices = {"read": [2, 5], "review": [3, 1], "free": []}
+    plan = {"a/read": {"kind": "read"}, "a/reviewer": {"kind": "review"}, "a/local": {"kind": "free"}}
+
+    def quote(done=(), pages=1):
+        row = {"intent": "deep_revision" if pages > 1 else "compare"}
+        return jobs._question(None, row, {}, plan, done, {"order": [], "roles": {}}, "a/read",
+                              {"switch": "provider_limit"}, pages=pages)
+
+    assert quote()["total_cost"] == 8
+    assert quote(["a/read"])["total_cost"] == 3
+    assert quote(["a/read"], 3)["total_cost"] == 2 * 5 + 6 * 3
+    plan["a/recheck"] = plan["a/reviewer"]
+    assert quote(["a/read", "a/reviewer"], 3)["total_cost"] == 2 * 5 + 5 * 3
+    prices["review"].append(None)
+    assert quote()["total_cost"] is None
+    assert quote()["cost"] is None
+    key = SimpleNamespace(id="key", client="codex-api", cost=4)
+    consent = {"keys": [["key", "codex-api"]], "cost": 5, "left": 3}
+    assert not jobs._covered({"consent": consent}, key)
+
+
 def test_a_subscription_limit_offers_the_key_once_and_the_answer_covers_the_job(compare, pg, monkeypatch):
     """Claude Code reaches its limit: the turn settles at no cost and amemo asks once whether to continue on the
     paid OpenAI key; «continue» runs every remaining step on the key without asking again or retrying Claude."""
@@ -179,6 +207,7 @@ def test_a_subscription_limit_offers_the_key_once_and_the_answer_covers_the_job(
     # the question names the key and the dearest step left (the reviewer's model), never one model or a step code
     assert row["proposal"]["clients"] == ["codex-api"]
     assert row["proposal"]["cost"] == max(c.cost for c in tariffs.candidates(pg) if c.client == "codex-api")
+    assert row["proposal"]["total_cost"] == 2 * row["proposal"]["cost"]
     assert "expires" not in row["proposal"] and "connection" not in row["proposal"]
     assert [c for c, _, _ in calls] == ["claude-code"]
     refused = pg.execute("SELECT s.status, s.reason, b.cost, b.calls FROM catalyst_step s "
@@ -975,6 +1004,7 @@ def paid(calls):
 CONSENT = [
     # moment           event            state             switch  paid calls
     ("question",      "add_key",       "waiting_user",   "ask",  []),
+    ("question",      "price",         "waiting_user",   "ask",  []),
     ("question",      "order",         "waiting_user",   None,   []),
     ("after_paid",    "replace_key",   "waiting_user",   "ask",  []),
     ("after_paid",    "same_provider", "waiting_user",   "ask",  []),
@@ -1038,6 +1068,14 @@ def test_the_consent_rule_over_connection_changes(compare, pg, monkeypatch, mome
         answer_offer(client, pg, "confirm" if moment == "after_paid" else "wait")
     if moment != "during_step":
         happen()
+    if moment == "question" and event == "price":
+        job, version, proposal = pg.execute("SELECT id,version,proposal FROM catalyst_job").fetchone()
+        state = client.app.state
+        with pytest.raises(Refused) as exc:
+            jobs.action(pg, state.catalyst_registry, state.catalyst_owner, job,
+                        {"action_key": "old", "expected_version": version, "action": "confirm",
+                         "proposal_id": proposal["id"]})
+        assert exc.value.code in ("scope_changed", "settings_changed")
     the_job(client, pg)          # the page reads the job once after the change
     if moment == "after_wait":
         due(pg)

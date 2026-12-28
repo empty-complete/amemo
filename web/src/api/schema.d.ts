@@ -9265,6 +9265,8 @@ export interface components {
             clients: ("claude-api" | "codex-api")[];
             /** @description The highest price of one remaining step on those connections, in US cents (null when unknown) */
             cost: number | null;
+            /** @description The upper bound for all remaining steps in US cents, if known */
+            total_cost?: number | null;
             /**
              * @description subscription — the owner chose to wait; retry — a temporary failure is tried again by itself
              * @enum {string}
@@ -11680,6 +11682,7 @@ export interface components {
                 text: string | null;
                 clients: string[];
                 cost: number | null;
+                total_cost?: number | null;
             };
             /** @description Goes by itself after a good copy: POST /autobackup/run */
             backup?: {

@@ -187,13 +187,14 @@ export function describeNeed(row: Need, t: TFunction, lang: string, inside = fal
       const v = values(row, "paid");
       const clients: Record<string, string> = { "claude-api": "Anthropic", "codex-api": "OpenAI" };
       const client = clients[v.clients[0] ?? ""] ?? v.clients[0] ?? "";
-      const price = v.cost == null ? "" : usd(v.cost, lang);
+      const cost = v.total_cost ?? v.cost;
+      const price = v.total_cost == null ? "news.priceStep" : "news.price";
       const only = keyOnly(v.reason);
       question = word(only ? v.reason : "paid");
       fact(
         v.text && `«${v.text}»`,
         t("news.apiKey", { name: client.charAt(0).toUpperCase() + client.slice(1) }),
-        price && t("news.price", { price }),
+        cost == null ? "" : t(price, { price: usd(cost, lang) }),
       );
       if (only) pair("stop", "go", "stopped", "goes");
       else pair("hold", "go", "held", "goes");

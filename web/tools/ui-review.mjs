@@ -7113,6 +7113,7 @@ const REPORT_WAITING = {
       switch: "provider_limit",
       clients: ["codex-api"],
       cost: 28,
+      total_cost: 191 * 7 * 28,
       waiting: "subscription",
       retry: ahead(90),
     },
@@ -7170,6 +7171,7 @@ const questionItem = (reason) =>
     switch: reason,
     clients: ["codex-api"],
     cost: 28,
+    total_cost: 56,
   });
 const waitingItem = (extra = {}, reason = "provider_limit", clients = ["codex-api"]) =>
   dialogueJob(2, "waiting_budget", [dialogueStep(1, "dialectician", "failed", reason)], {
@@ -7178,6 +7180,7 @@ const waitingItem = (extra = {}, reason = "provider_limit", clients = ["codex-ap
     switch: reason,
     clients,
     cost: clients.length ? 28 : null,
+    total_cost: clients.length ? 56 : null,
     waiting: "subscription",
     retry: ahead(90),
     ...extra,

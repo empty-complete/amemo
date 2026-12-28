@@ -218,9 +218,11 @@ export function ResourceDecision({
         )}
         {p && paid && (
           <Button size="sm" variant="outline" aria-disabled={busy} onPress={() => send("confirm")}>
-            {p.cost == null
-              ? t("dialogue.resource.pay_unknown")
-              : t("dialogue.resource.pay", { cost: usd(p.cost, i18n.language) })}
+            {p.total_cost != null
+              ? t("dialogue.resource.pay", { cost: usd(p.total_cost, i18n.language) })
+              : p.cost != null
+                ? t("dialogue.resource.pay_step", { cost: usd(p.cost, i18n.language) })
+                : t("dialogue.resource.pay_unknown")}
           </Button>
         )}
         <Button size="sm" variant="ghost" aria-disabled={busy} onPress={() => send("cancel")}>

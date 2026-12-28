@@ -681,7 +681,8 @@ def _paid(call: Call) -> list[Row]:
             out.append(Row("paid", proposal["id"], at, values={
                 "id": str(job), "version": version, "proposal": proposal["id"], "reason": proposal["switch"],
                 "text": None if (message or "/").startswith("/") else _cut(message, WORDS),
-                "clients": proposal["clients"], "cost": proposal.get("cost")}))
+                "clients": proposal["clients"], "cost": proposal.get("cost"),
+                "total_cost": proposal.get("total_cost")}))
     return out
 
 
