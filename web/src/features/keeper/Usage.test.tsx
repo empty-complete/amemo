@@ -124,6 +124,10 @@ test("by a key: the tokens and the money of the week, and how much a day may tak
   expect(screen.queryByText("Каталисту в неделю")).toBeNull();
   await choose(user, "Тратить по ключам в сутки", "До $2");
   await waitFor(() => expect(sent).toEqual([["PUT /catalyst/settings", { cost: 200 }]]));
+  // and he can be told to stop spending without losing the key
+  await waitFor(() => expect(selectTrigger("Тратить по ключам в сутки")).toHaveTextContent("До $2"));
+  await choose(user, "Тратить по ключам в сутки", "Не тратить");
+  await waitFor(() => expect(sent.at(-1)).toEqual(["PUT /catalyst/settings", { cost: 0 }]));
 });
 
 test("«Подключения и траты»: the order, the mode, and the numbers are erased after a question", async () => {

@@ -5,8 +5,8 @@ import { OneOf } from "./parts";
 import { useSpending } from "./state";
 import { moneyText } from "./usage";
 
-/** Cents a day. */
-const SUMS = [100, 200, 500, 1000];
+/** Cents a day; the last one – a key is never paid for, as at first. */
+const SUMS = [100, 200, 500, 1000, 0];
 
 export function Money() {
   const { t, i18n } = useTranslation();
