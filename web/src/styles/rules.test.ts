@@ -46,3 +46,10 @@ test("a field of several lines has no corner to pull: it grows with its text", (
   const resized = rules.filter((r) => /(^|[\s;])(resize|field-sizing):/.test(r.body));
   expect(where(resized)).toEqual(["styles/app.css: :where(textarea)"]);
 });
+
+test("the frame takes no border from the status line: on a phone the line of trouble has one", () => {
+  const frame = rules.filter((r) => /\.keeper-status$/.test(r.name));
+  expect(frame.length).toBeGreaterThan(0);
+  expect(where(frame.filter((r) => /(^|[\s;])border/.test(r.body)))).toEqual([]);
+  expect(rules.find((r) => r.name === ".sbar--line")?.body).toContain("border-top: 1px solid");
+});

@@ -20,7 +20,6 @@
 }
 .shell > .keeper-status {
   grid-area: status;
-  border-block-start: 0;
   background: var(--sidebar);
 }
 .skip {
