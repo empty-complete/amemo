@@ -344,13 +344,16 @@ test("один клик записывает по отпечатку, отмен
   await user.click(await screen.findByRole("button", { name: "Предложить правку" }));
   const edit = within(await screen.findByRole("region", { name: "Предложить правку" }));
   expect(sent).toHaveLength(1);
+  await waitFor(() => expect(edit.getByRole("button", { name: "Подтвердить запись" })).toHaveFocus());
   await user.click(edit.getByRole("button", { name: "Отмена" }));
+  expect(screen.getByRole("button", { name: "Предложить правку" })).toHaveFocus();
   await user.click(screen.getByRole("button", { name: "Записать" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Предложение изменилось");
   expect(sent).toHaveLength(2);
   stale = false;
   await user.click(screen.getByRole("button", { name: "Записать" }));
-  expect(await screen.findByText("Записано в «От агентов»")).toBeVisible();
+  expect(await screen.findByRole("status")).toHaveTextContent("Записано в «От агентов»");
+  await waitFor(() => expect(screen.getByRole("button", { name: "Отменить" })).toHaveFocus());
   expect(sent).toEqual([
     { mode: "edit", finding: 0, source: 0, text: finding.claim },
     { mode: "create", finding: 0, source: 0, text: finding.claim },

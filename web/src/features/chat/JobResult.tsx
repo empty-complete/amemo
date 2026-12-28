@@ -1,7 +1,7 @@
 import { Button } from "@heroui/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError, errorText, problemTitle } from "../../api/errors";
@@ -83,6 +83,8 @@ function FindingCard({
 }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
+  const box = useRef<HTMLElement>(null);
+  const onward = useRef<string | null>(null);
   const [edit, setEdit] = useState<Offer | null>(null);
   // Show the receipt at once. A new answer from the service takes precedence over it.
   const [local, setLocal] = useState<{ before: Saved | undefined; now: Saved }>();
@@ -100,6 +102,7 @@ function FindingCard({
   const change = useMutation({
     mutationFn: (from: number) => proposal("edit", from),
     onSuccess: (offer, from) => {
+      if (!edit) onward.current = ".cat-choice button";
       setSource(from);
       setEdit(offer);
     },
@@ -128,6 +131,7 @@ function FindingCard({
       };
     },
     onSuccess: (receipt) => {
+      onward.current = ".tnote__foot button";
       setLocal({ before: written, now: receipt });
       setEdit(null);
       wrote(qc);
@@ -151,13 +155,25 @@ function FindingCard({
         : null;
     },
     onSuccess: (next) => {
-      if (next && saved) setLocal({ before: written, now: { ...saved, ...next } });
+      if (next && saved) {
+        onward.current = ".tnote__foot button";
+        setLocal({ before: written, now: { ...saved, ...next } });
+      }
       wrote(qc);
       refresh();
     },
   });
   useCrystalAttention(!!edit);
   const busy = save.isPending || change.isPending;
+  useLayoutEffect(() => {
+    if (!onward.current || busy || undo.isPending) return;
+    const target = box.current?.querySelector<HTMLElement>(onward.current);
+    onward.current = null;
+    const active = document.activeElement;
+    if (!active || active === document.body || box.current?.contains(active)) {
+      (target ?? box.current?.querySelector<HTMLElement>(".tnote__ok > a"))?.focus({ preventScroll: true });
+    }
+  });
   const changed =
     undo.data === null || (undo.error instanceof ApiError && undo.error.code === "changed_since");
   const error = changed ? null : (undo.error ?? (saved ? null : (change.error ?? save.error)));
@@ -171,7 +187,7 @@ function FindingCard({
     }
   };
   return (
-    <section className="cat-finding">
+    <section ref={box} className="cat-finding">
       <Body text={item.claim} target={wikiTarget} />
       {!item.confirmed && <p className="muted">{t("dialogue.not_confirmed")}</p>}
       {item.alternative && <p className="muted">{item.alternative}</p>}
@@ -180,7 +196,7 @@ function FindingCard({
       {item.citations && item.citations.length > 0 && <BrowserPanel items={item.citations} />}
       {saved ? (
         <div className="tnote__foot">
-          <span className="tnote__ok">
+          <span className="tnote__ok" role="status">
             {saved.gone && saved.mode === "create" ? (
               <span>{t("talk.note.gone")}</span>
             ) : (
@@ -210,6 +226,7 @@ function FindingCard({
           label={t("dialogue.edit")}
           busy={busy}
           onNo={() => {
+            onward.current = ".cat-acts .cat-edit";
             change.reset();
             save.reset();
             setEdit(null);
@@ -247,6 +264,7 @@ function FindingCard({
           {again}
           {canSave && !item.research && sources.length > 0 && (
             <IconButton
+              className="cat-edit"
               icon="pencil"
               label={t("dialogue.edit")}
               placement="top"
