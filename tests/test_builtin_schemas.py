@@ -113,5 +113,13 @@ def test_adding_the_library_keeps_the_research_kinds(serve, pg):
     assert body["diff"]["removed"] == [] and not body["conflicts"] and body["preview"]
     assert "concept.kind.log_entry" in body["diff"]["added"]
     assert client.post(root + "/apply", json={"preview": body["preview"]}).status_code == 200
-    codes = {row["code"] for row in client.get("/api/v1/vocab/kind", params={"crystal": home}).json()}
-    assert {"hypothesis", "experiment", "log_entry"} <= codes
+    assert {"hypothesis", "experiment", "log_entry"} <= kinds_of(client, home)
+
+
+def test_the_core_keeps_object_and_formula(serve, pg):
+    """The core as a chosen schema: the kinds of «Исследование» go, the two that every base has out of the box stay."""
+    client = person(serve())
+    home = str(crystals.main_id(pg))
+    apply_builtin(client, home, "research")
+    assert "concept.kind.hypothesis" in apply_builtin(client, home, "core")["diff"]["removed"]
+    assert {"note", "object", "formula"} <= kinds_of(client, home)

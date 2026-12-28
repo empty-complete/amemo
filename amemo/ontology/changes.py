@@ -83,7 +83,16 @@ def _candidate(conn, crystal, request, *, network):
         pin, raw, _ = registry.library(conn)
         return pin, raw
     if "builtin" in request:
-        return artifact.builtin(request["builtin"])
+        pin, raw = artifact.builtin(request["builtin"])
+        if request["builtin"] == "core":
+            # the two kinds that every base has out of the box go with the core
+            core = decode(raw, ARTIFACT_LIMIT)
+            full = registry.with_box(conn, core)
+            if full is not core:
+                doc = {**full, "id": "installed"}
+                raw = encode(doc)
+                pin = make_lock(doc, raw, {"kind": "local", "path": "ontology.json"})
+        return pin, raw
     if "rollback" in request:
         return _past(conn, crystal, request["rollback"])
     lock = request["lock"]
