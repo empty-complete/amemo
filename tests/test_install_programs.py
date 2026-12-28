@@ -230,6 +230,93 @@ def _store(home, env, monkeypatch, family="Claude_pzs8sxrjxfjjc"):
     return win, plain, msix
 
 
+@pytest.mark.parametrize(("old", "new", "mark", "active"), [
+    (True, False, False, "old"), (False, True, False, "new"),
+    (True, True, True, "new"), (True, True, False, "new"),
+    (True, False, True, "new"), (False, False, False, "plain"),
+])
+def test_desktop_follows_the_store_move(home, env, monkeypatch, old, new, mark, active):
+    from amemo.agents import connections
+
+    monkeypatch.setattr(platforms, "system_name", lambda system=None: "windows")
+    moved = home / "AppData/Local/Claude-Data/claude_pzs8sxrjxfjjc/claude_desktop_config.json"
+    moved.parent.mkdir(parents=True)
+    plain, msix = platforms.desktop_configs(env)
+    if old:
+        msix = home / "AppData/Local/Packages" / platforms.MSIX_FAMILY / "LocalCache/Roaming/Claude" / moved.name
+        msix.parent.mkdir(parents=True)
+        ours = install.server_entry("stdio", install.amemo_command(env)[0], "claude-desktop", env)
+        msix.write_text(json.dumps({"mcpServers": {"amemo": ours}}))
+    if mark:
+        (msix.parent / (".user-data-left.claude_pzs8sxrjxfjjc" if new else ".user-data-left.old")).touch()
+    if new:
+        moved.write_text('{"preferences":{"theme":"dark"}}')
+    expected = {"new": moved, "plain": plain, "old": msix}[active]
+    assert platforms.desktop_config(env) == platforms.layout("claude-desktop", env).servers_json == expected
+    app = connections.row(connections.BY_ID["claude-desktop"], env)
+    assert app.installed and app.state == ("never_called" if active == "old" else "not_connected")
+    assert connections.row(connections.BY_ID["claude-code"], env).state == "not_installed"
+    assert (install.inspect("claude-desktop", env) is not None) == (active == "old")
+
+
+def test_connect_and_disconnect_after_the_store_move(home, env, monkeypatch):
+    from amemo.agents import connections
+
+    win, plain, msix = _store(home, env, monkeypatch)
+    moved = home / "Local/Claude-Data" / platforms.MSIX_FAMILY.lower() / plain.name
+    ours = install.server_entry("stdio", install.amemo_command(win)[0], "claude-desktop", win)
+    mine = {"command": "personal"}
+    original = {"preferences": {"theme": "dark"}, "mcpServers": {"other": mine}}
+    for path, data in ((plain, {"mcpServers": {"amemo": mine, "a": mine}}),
+                       (msix, {"mcpServers": {"amemo": ours, "b": mine}}), (moved, original)):
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps(data))
+    dead = {path: path.read_bytes() for path in (plain, msix)}
+    assert platforms.desktop_configs(win) == (moved, None)
+    assert connections.connect("claude-desktop", win).changed
+    assert read_json(moved) == {**original, "mcpServers": {"other": mine, "amemo": ours}}
+    assert read_json(install._backup_path(moved)) == original
+    assert all(path.read_bytes() == text and not install._backup_path(path).exists() for path, text in dead.items())
+    assert connections.disconnect("claude-desktop", win).changed
+    assert read_json(moved) == original and read_json(msix) == {"mcpServers": {"b": mine}}
+    assert plain.read_bytes() == dead[plain]
+
+
+def test_desktop_aborts_if_claude_moves_or_writes_during_connect(home, env, monkeypatch):
+    win, plain, msix = _store(home, env, monkeypatch)
+    msix.parent.mkdir(parents=True)
+    msix.write_text("{}")
+    plan = install.plan("claude-desktop", win)
+    (msix.parent / ".user-data-left.claude_pzs8sxrjxfjjc").touch()
+    with pytest.raises(install.InstallError, match="changed while"):
+        install.apply(plan, win)
+    assert msix.read_text() == "{}" and not plain.exists()
+    moved = platforms.desktop_config(win)
+    assert not moved.exists()
+    install.install("claude-desktop", win)
+    assert "amemo" in read_json(moved)["mcpServers"] and msix.read_text() == "{}"
+    moved.write_text("{}")
+    monkeypatch.setattr(install, "backup", lambda path: path.write_text('{"preferences":{"size":2}}'))
+    with pytest.raises(install.InstallError, match="changed while"):
+        install.install("claude-desktop", win)
+    assert read_json(moved) == {"preferences": {"size": 2}}
+
+
+def test_disconnect_keeps_the_new_file_even_when_empty_and_skips_a_broken_old_copy(home, env, monkeypatch):
+    win, plain, msix = _store(home, env, monkeypatch)
+    moved = home / "Local/Claude-Data" / platforms.MSIX_FAMILY.lower() / plain.name
+    ours = install.server_entry("stdio", install.amemo_command(win)[0], "claude-desktop", win)
+    for path in (plain, msix, moved):
+        path.parent.mkdir(parents=True)
+    plain.write_text('{"mcpServers":{"amemo":{"command":"personal"}}}')
+    msix.write_text("{")
+    moved.write_text(json.dumps({"mcpServers": {"amemo": ours}}))
+    report = install.uninstall("claude-desktop", win)
+    assert read_json(moved) == {} and platforms.desktop_config(win) == moved
+    assert len(report.warnings) == 2 and msix.read_text() == "{"
+    assert read_json(plain)["mcpServers"]["amemo"] == {"command": "personal"}
+
+
 def test_desktop_plain_file_with_servers_and_no_private_copy_gets_amemo_and_no_copy(home, env, monkeypatch):
     win, plain, msix = _store(home, env, monkeypatch)
     plain.parent.mkdir(parents=True)

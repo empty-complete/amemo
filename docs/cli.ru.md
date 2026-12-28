@@ -45,8 +45,9 @@ amemo identity [adopt UID] [--name ИМЯ]   ваш постоянный id и �
 amemo token create|list|revoke            токены общей службы
 
 # агенты
-amemo connect [ПРОГРАММА|all]             программы этого компьютера и их подключение; ПРОГРАММА@wsl:ИМЯ печатает
-                                          команду для дистрибутива WSL
+amemo connect [ПРОГРАММА|all]             список и подключение (у агента и общей службы all пропускает WSL)
+amemo connect ПРОГРАММА@wsl:ИМЯ           подключить claude-code или codex в WSL (--dry-run покажет команду)
+amemo disconnect ПРОГРАММА@wsl:ИМЯ        отключить программу в WSL (--dry-run покажет команду)
 amemo install|uninstall АГЕНТ             подключить или отключить одного агента
 amemo tasks list|cancel                   задачи агентам
 amemo maintain enable|disable|pause|resume|status|now|configure   фоновая работа Каталиста
@@ -55,7 +56,8 @@ amemo hook СОБЫТИЕ                        хук; его запускае
 ```
 
 Все параметры команды показывает `amemo КОМАНДА --help`. Служба, Docker, OCR и смысловой поиск описаны
-в [service.ru.md](service.ru.md); `connect`, `install`, `mcp`, `hook` и `maintain` — в [agents.ru.md](agents.ru.md).
+в [service.ru.md](service.ru.md). Про `connect`, `disconnect`, `install`, `mcp`, `hook` и `maintain` читайте
+в [agents.ru.md](agents.ru.md).
 
 ## Вывод
 

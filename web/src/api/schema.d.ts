@@ -2107,7 +2107,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Connect one program, or every program found ("all"), the best way for it (person in the app) */
+        /** Connect one place or all eligible places, optionally in one family (person in the app) */
         post: operations["connectPrograms"];
         delete?: never;
         options?: never;
@@ -2124,7 +2124,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Remove from one program only what amemo wrote into its settings (its MCP server, hooks and skills; for Claude Code also the amemo plugin and the amemo catalogue amemo added). The .amemo-backup copy made when connecting stays. Only programs amemo connects (actions holds disconnect). A place in WSL: the answer is the command to run there; person in the app */
+        /** Remove from one program only what amemo wrote into its settings (its MCP server, hooks and skills; for Claude Code also the amemo plugin and the amemo catalogue amemo added). The .amemo-backup copy made when connecting stays. Only programs amemo connects (actions holds disconnect). In WSL the program removes its own entry or plugin. A failed command is returned for manual use. Person in the app */
         post: operations["disconnectProgram"];
         delete?: never;
         options?: never;
@@ -2158,7 +2158,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Look whether Claude Code or Codex is in a WSL distribution of this computer; may wake the distribution, reads only (person in the app). Nothing else starts wsl.exe */
+        /** Look whether Claude Code or Codex is in a WSL distribution of this computer; may wake the distribution, reads only (person in the app) */
         post: operations["lookIntoDistribution"];
         delete?: never;
         options?: never;
@@ -10055,7 +10055,7 @@ export interface components {
             programs: components["schemas"]["ConnectionRow"][];
             /** @description The page «Приложения»: places grouped by family, only what is found; a family without places is left out */
             families: components["schemas"]["ConnectionFamily"][];
-            /** @description Places of this computer that are not connected and that connect with "all" sets up; the Claude app with an amemo plugin of the account (note account_copy) is left to its own button */
+            /** @description Unconnected local and known WSL places eligible for all. Only a compatible synced Claude plugin awaiting a call leaves connection to the app button. An older manifest alone does not block setup */
             connect_all: string[];
         };
         /** @description Connections after an action, with what each connection did */
@@ -10115,7 +10115,7 @@ export interface components {
             /** @description Reaches amemo through the internet address */
             outside: boolean;
             /**
-             * @description waiting — written, the program has not called yet; step — one step is left to the person (step); connected — only after a real call; choose — the person described amemo there (conflict); unchecked — a WSL distribution nobody looked into, or nothing was found there (reason nothing_found); restored — a restore of a backup switched the access off
+             * @description waiting — written, the program has not called yet; step — one step is left to the person (step); connected — after a real call or a compatible plugin confirmed by the Claude app manifest; choose — the person described amemo there (conflict); unchecked — a WSL distribution nobody looked into, or nothing was found there (reason nothing_found); restored — a restore of a backup switched the access off
              * @enum {string}
              */
             state: "not_connected" | "connecting" | "waiting" | "step" | "connected" | "failed" | "choose" | "unchecked" | "restored";
@@ -10125,14 +10125,14 @@ export interface components {
              */
             does: "plugin" | "settings" | "ask" | "link" | "command" | "address" | "look" | null;
             /**
-             * @description The button. connect, retry and repair — POST /connections/connect for local places, the internet address when does is address; choose — the same with replace; look — POST /connections/look; renew — give the access again
+             * @description The button. connect, retry and repair — POST /connections/connect for local and WSL places, the internet address when does is address; choose — the same with replace; look — POST /connections/look; renew — give the access again
              * @enum {string|null}
              */
             action: "connect" | "show" | "retry" | "repair" | "choose" | "look" | "renew" | null;
             /** @description crystals: the rights of the place, GET /rights with its program or with grant:{id} for each id of grants; look: POST /connections/look for the distribution of a WSL place (wsl:{where}); disconnect: POST /connections/disconnect for local and WSL places, DELETE /cloud-access/grants/{id} for each id of grants for the others */
             menu: ("check" | "look" | "crystals" | "disconnect")[];
             /** @enum {string|null} */
-            reason: "unreadable" | "by_hand" | "other_entry" | "changed" | "unclear" | "no_write" | "refused" | "github" | "busy" | "not_here" | "parts" | "old_plugin" | "twice" | "two_servers" | "no_command" | "looking" | "nothing_found" | "address_closed" | "address_wait" | "address_down" | "address_changed" | null;
+            reason: "unreadable" | "by_hand" | "other_entry" | "changed" | "unclear" | "no_write" | "refused" | "github" | "busy" | "no_wsl" | "timeout" | "wsl_failed" | "not_here" | "parts" | "old_plugin" | "twice" | "two_servers" | "no_command" | "looking" | "nothing_found" | "address_closed" | "address_wait" | "address_down" | "address_changed" | null;
             /** @description What the system said about the reason, in English */
             detail: string | null;
             last_seen: string | null;
@@ -10153,7 +10153,7 @@ export interface components {
                 file: string | null;
             };
             /**
-             * @description account_copy — the Claude app also has the amemo plugin of the account: beside its own entry, or not connected yet and the plugin has not called; several_plugins — Claude Code loads more than one amemo plugin; unverified — the name of the sign-in is not checked
+             * @description account_copy — a Claude account plugin beside the app entry, a compatible synced copy awaiting a call, or a copy in an older app manifest; several_plugins — Claude Code loads more than one amemo plugin; unverified — the name of the sign-in is not checked
              * @enum {string|null}
              */
             note: "account_copy" | "several_plugins" | "unverified" | null;
@@ -10193,7 +10193,7 @@ export interface components {
             };
         };
         ConnectionResult: {
-            /** @description The id of the program or of its place in WSL */
+            /** @description The program or WSL place id, or wsl:NAME if discovery failed */
             program: string;
             ok: boolean;
             /** @description Something was really written */
@@ -10209,7 +10209,7 @@ export interface components {
              * @description The reason of a failure
              * @enum {string|null}
              */
-            code: "unreadable" | "by_hand" | "other_entry" | "changed" | "unclear" | "no_write" | "refused" | "github" | "busy" | "not_here" | null;
+            code: "unreadable" | "by_hand" | "other_entry" | "changed" | "unclear" | "no_write" | "refused" | "github" | "busy" | "no_wsl" | "timeout" | "wsl_failed" | "not_here" | null;
             /** @description left command — run it in the terminal of the distribution; left link — open it */
             command: string | null;
         };
@@ -18869,8 +18869,13 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /** @description a program id, "all", or a place in WSL (claude-code@wsl:Debian): amemo starts nothing there, the answer is one command for the person (left command) */
+                    /** @description A program id, all, or a WSL place (claude-code@wsl:Debian). In WSL the program adds the server itself. A failed command is returned for manual use */
                     program: string;
+                    /**
+                     * @description Only with all. Claude and ChatGPT also look in unchecked WSL distributions. Without a family only known WSL places are included
+                     * @enum {string}
+                     */
+                    family?: "claude" | "chatgpt" | "others";
                     /**
                      * @description replace an amemo entry the person wrote; one program only, after a confirmation that showed both texts
                      * @default false

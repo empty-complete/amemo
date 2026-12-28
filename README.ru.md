@@ -236,10 +236,10 @@ amemo serve                                        # откройте http://127
 | Программа | Как amemo её подключает |
 |---|---|
 | Claude Code | плагин `amemo@amemo` с автообновлением |
-| Приложение Claude (Claude Desktop) | команда в `claude_desktop_config.json` |
+| Приложение Claude (Claude Desktop) | уже установленный плагин аккаунта или команда в `claude_desktop_config.json` |
 | Codex, OpenCode | команда в их настройках и навыки |
 | Gemini CLI, Cursor, Kimi Code, VS Code | адрес службы amemo этой машины |
-| Claude Code, Codex внутри WSL | одна команда для терминала дистрибутива |
+| Claude Code, Codex внутри WSL | «Подключить» запускает команду `mcp add` самой программы в дистрибутиве |
 | Orca IDE | свой плагин со страницы релизов |
 | ChatGPT, чат claude.ai | публичный адрес: «Облачные чаты» |
 | Любое другое приложение, которому нужны адрес MCP и ключ | ключ доступа: «Настройки → Приложения → Другое приложение» |

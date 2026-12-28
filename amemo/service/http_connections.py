@@ -6,12 +6,11 @@
 
 GET  /api/v1/connections                 — места по семьям (families.py), строки программ, версии, wizard_due;
 POST /api/v1/connections/connect         — {"program": ИМЯ | МЕСТО | "all", "replace": false} → результаты; replace —
-                                           только для одной программы, после подтверждения человеком; место в WSL
-                                           («claude-code@wsl:Debian») — команда, которую человек копирует к себе;
+                                           только для одного места после подтверждения. С "all" можно задать family;
 POST /api/v1/connections/disconnect      — {"program": ИМЯ | МЕСТО} → убрать то, что amemo записал в её настройки;
 POST /api/v1/connections/check           — {"program": ИМЯ} → reason ok | service_down | not_configured | old_version | failed;
 POST /api/v1/connections/look            — {"place": "wsl:Debian"} → посмотреть, есть ли в дистрибутиве Claude Code и
-                                           Codex; только он запускает wsl.exe и может разбудить дистрибутив;
+                                           Codex. Как и подключение и отключение, может разбудить дистрибутив;
 POST /api/v1/connections/wizard          — {"steps": {connect: accepted | skipped, cloud: …}} → мастер пройден.
 """
 from __future__ import annotations
@@ -22,7 +21,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from .. import api
-from ..agents import connections, seen, wsl
+from ..agents import connections, families, seen, wsl
 from . import problems, session
 from .http_v1 import _body
 
@@ -83,8 +82,11 @@ async def post_connect(request: Request) -> JSONResponse:
     session.person_only(request, "connecting programs to amemo")
     body = await _body(request)
     program = _program(body, allow_all=True, places=True)
+    family = body.get("family")
+    if "family" in body and (program != "all" or not isinstance(family, str) or family not in dict(families.FAMILIES)):
+        raise problems.Problem(400, "bad_request", "family: claude, chatgpt or others, only with all")
     replace = body.get("replace", False)
-    if not isinstance(replace, bool) or (replace and program not in connections.BY_ID):
+    if not isinstance(replace, bool) or (replace and program == "all"):
         raise problems.Problem(400, "bad_request", "replace: true or false, and only for one program")
     shown = body.get("shown")
     if replace and not (isinstance(shown, str) and shown.startswith("sha256:")):
@@ -92,7 +94,7 @@ async def post_connect(request: Request) -> JSONResponse:
                                "required with replace")
     env, state_dir = connections.environment(), request.app.state.settings.state
     if program == "all":
-        results = await run_in_threadpool(connections.connect_all, env, state_dir)
+        results = await run_in_threadpool(connections.connect_all, env, state_dir, family=family)
     else:
         results = [await run_in_threadpool(lambda: connections.connect(program, env, replace=replace,
                                                                        state_dir=state_dir, shown=shown))]

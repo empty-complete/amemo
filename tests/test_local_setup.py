@@ -403,7 +403,7 @@ def test_the_persons_own_entry_in_claude_code_stays_in_the_setup_and_in_every_ch
 
 def test_the_wizard_offers_the_programs_amemo_connects():
     """Один список у страницы «Приложения», amemo setup и мастера: в Rust — что искать, на странице — имена."""
-    from amemo.agents import connections, cowork, families
+    from amemo.agents import connections, cowork, families, platforms
 
     here = [p for _, programs in families.FAMILIES for p in programs if p in connections.AUTO]
     assert local.AGENTS == tuple(here) and set(here) == set(connections.AUTO)
@@ -412,6 +412,9 @@ def test_the_wizard_offers_the_programs_amemo_connects():
     listed = re.search(r"pub const PROGRAMS: &\[&str\] =\s*&\[(.+?)\];", rust, re.S).group(1)
     assert re.findall(r'"([\w-]+)"', listed) == here
     assert f"const MIN_PLUGIN_API: u32 = {cowork.MIN_PLUGIN_API};" in rust       # an older plugin is not «подключено»
+    assert f'const CLAUDE_PACKAGE: &str = "{platforms.MSIX_FAMILY}";' in rust
+    assert f'const CLAUDE_CONFIG: &str = "{platforms.DESKTOP_CONFIG}";' in rust
+    assert f"const PLUGIN_JSON_LIMIT: usize = {connections.PLUGIN_JSON_LIMIT:_};" in rust
     page = (root / "web" / "src" / "setup" / "bridge.ts").read_text(encoding="utf-8")
     listed = re.search(r"export const PROGRAMS = \{(.+?)\} as const;", page, re.S).group(1)
     assert re.findall(r'^\s*"?([\w-]+)"?: "', listed, re.M) == [*here, "orca"]

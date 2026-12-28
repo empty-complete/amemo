@@ -166,10 +166,10 @@ def _agents(raw: str | None) -> list[str]:
 def _connect(ctx, name: str):
     """Подключить программу name; ответ — connections.Result, отказ — в нём же.
 
-    Claude Code — прямо, а стоит в нём плагин amemo — только плагин (install.prefer_plugin): amemo не окажется там
-    дважды, и GitHub для установки не нужен. Описание amemo, которое человек написал сам, остаётся у любой программы.
-    Приложению Claude, для которого в аккаунте уже есть годный плагин amemo, вторая запись не пишется
-    (connections.own_button_only)."""
+    Claude Code — прямо или через установленный плагин (install.prefer_plugin). Плагин лишь для приложения Claude
+    не снимает прямую установку в редакторе. Описание amemo, которое человек написал сам, остаётся у любой программы.
+    При годной общей копии плагина (synced) команду в настройки приложения Claude добавляет только кнопка
+    самого приложения (connections.own_button_only)."""
     from ...agents import connections, install
 
     env, state = ctx.env, ctx.settings.state
