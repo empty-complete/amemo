@@ -54,6 +54,11 @@ def writable_sql(alias: str) -> str:
     return f"({own_sql(alias)} AND {rights.writable_sql(alias)})"
 
 
+def writable(conn, atom) -> bool:
+    """writable_sql for one record by its id."""
+    return conn.execute(f"SELECT 1 FROM atom a WHERE a.id = %s AND {writable_sql('a')}", (atom,)).fetchone() is not None
+
+
 def work_sql(alias: str) -> str:
     """The records Catalyst takes as work: every crystal the person lets him write, a cloud one too (amemo/rights.py).
     With no limit set nobody gave him a cloud crystal: only the own ones."""
