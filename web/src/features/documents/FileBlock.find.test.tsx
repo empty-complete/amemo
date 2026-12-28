@@ -52,8 +52,16 @@ test("the answer of «Найти» stays after the file it found is bound", asyn
   expect(screen.getByText("Найдено 1 из 3")).toBeTruthy();
 });
 
-test("«Ещё файл» stays for an own card of a file sent to a cloud, not for a cloud card", async () => {
+test("«Ещё файл» takes the first whole local card, even with several local cards", async () => {
+  const joined: string[] = [];
   server.use(
+    http.post("*/api/v1/documents/add", () =>
+      HttpResponse.json({ added: [{ id: view("copy").id, version: 1 }] }),
+    ),
+    http.post("*/api/v1/documents/:id/files", ({ params }) => {
+      joined.push(String(params.id));
+      return HttpResponse.json({ added: true, quotes: { found: 0, total: 0 } });
+    }),
     http.post("*/api/v1/objects/:id/versions/:n/place", () =>
       HttpResponse.json(
         { type: "about:blank", title: "other", status: 409, code: "other_file" },
@@ -84,8 +92,13 @@ test("«Ещё файл» stays for an own card of a file sent to a cloud, not f
     await screen.findByText(ru.docs.file.other);
     return page;
   };
-  const own = await locate({ ...view("not_found"), cloud, cards: [card] });
-  expect(screen.getByRole("button", { name: ru.docs.file.do.another_file })).toBeVisible();
+  const own = await locate({
+    ...view("not_found"),
+    cloud,
+    cards: [{ ...card, id: "atm:cloud", cloud: true }, card, { ...card, id: "atm:second" }],
+  });
+  await user.click(screen.getByRole("button", { name: ru.docs.file.do.another_file }));
+  await vi.waitFor(() => expect(joined).toEqual([id.slice(4)]));
   own.unmount();
   await locate({ ...view("not_found"), cloud: { ...cloud, mine: false }, cards: [{ ...card, cloud: true }] });
   expect(screen.queryByRole("button", { name: ru.docs.file.do.another_file })).toBeNull();

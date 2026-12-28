@@ -247,7 +247,7 @@ export function FileBlock({
           <MissingFile
             id={o.id}
             version={file.n}
-            card={ownCard(o)?.id.replace(/^atm:/, "")}
+            card={o.cards?.find((c) => !c.part && !c.cloud)?.id.replace(/^atm:/, "")}
             gone={state === "not_found"}
             may={owner}
             partly={lost && look.data?.partly}
