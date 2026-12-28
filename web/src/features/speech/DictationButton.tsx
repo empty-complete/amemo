@@ -20,7 +20,8 @@ export type DictationHandle = { finish: (send: boolean) => void; cancel: () => v
 type Sound = { blob: Blob; broken: boolean };
 
 // A field can leave while recording (another page or conversation). Its sound stays in memory for «Again».
-// A delayed recorder stop can arrive after a second field has already left.
+// The final chunk can arrive after the next page opens. Reserve the key until the recorder hands it over.
+const stopping = new Map<AbortController, string>();
 const interrupted = new Map<string, Sound[]>();
 const returning = new Map<string, () => void>();
 
@@ -82,7 +83,6 @@ export function useDictation({
   callbacks.current = { onTranscript, onBusyChange, onPhaseChange, record };
   const submit = useRef(false);
   const kept = useRef<Sound | null>(null);
-  const interruptedSession = useRef<AbortController | null>(null);
   function setPhase(next: Phase) {
     changePhase(next);
     callbacks.current.onPhaseChange?.(next);
@@ -95,7 +95,8 @@ export function useDictation({
   }
 
   function resumePending() {
-    if (!resumeKey || !interrupted.has(resumeKey)) return false;
+    if (!resumeKey) return false;
+    if (!interrupted.has(resumeKey)) return [...stopping.values()].includes(resumeKey);
     returning.get(resumeKey)?.();
     return true;
   }
@@ -115,8 +116,8 @@ export function useDictation({
     setNotice("");
   }
   function keepSound() {
-    if (session.current) interruptedSession.current = session.current;
     if (kept.current) save(kept.current);
+    else if (resumeKey && session.current && recorder.current) stopping.set(session.current, resumeKey);
   }
   useImperativeHandle(ref, () => ({ finish: stop, cancel }));
   // Offer on opening the editor. Ending a turn during a shared save is not another opening.
@@ -301,7 +302,7 @@ export function useDictation({
         release();
         const sound = new Blob(chunks, { type: rec.mimeType });
         if (signal.aborted) {
-          if (interruptedSession.current === controller) save({ blob: sound, broken });
+          if (stopping.delete(controller)) save({ blob: sound, broken });
           return;
         }
         if (broken && !sound.size) {

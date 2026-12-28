@@ -41,7 +41,7 @@ const payload = (body: string) => ({
   basis: "author",
 });
 const asked = vi.fn();
-let recorder: { stop: () => void; onerror?: () => void };
+let recorder: { stop: () => void; onerror?: () => void; onstop?: () => void };
 const broken = "Запись прервалась. Конец не записан.";
 const answer = { edits: [{ before: "12", after: "14" }], numbers: ["12 → 14"], negations: [] };
 const spoken = "/api/v1/records/:ref/spoken";
@@ -415,10 +415,14 @@ test("the reading shortcut offers each interrupted sound before starting another
     say();
     await screen.findByText("Диктуйте");
     const original = recorder;
+    // On the second visit the recorder hands over the sound only after the editor has reopened.
+    const finish = original.onstop;
+    if (!ctrlKey) original.onstop = undefined;
     app.unmount();
     app = await open({ model: false });
     fireEvent.keyDown(window, { code: "KeyR", ctrlKey, metaKey: !ctrlKey });
     const view = await editor();
+    if (!ctrlKey) act(() => finish?.());
     const again = await screen.findByRole("button", { name: "Ещё раз" });
     expect(recorder).toBe(original);
     if (ctrlKey) {
