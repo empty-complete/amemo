@@ -206,6 +206,7 @@ function Keys() {
       [
         [`${MOD}E`, t("settings.key_edit")],
         [`${MOD}Enter`, t("settings.key_save")],
+        [`${MOD}\\`, t("settings.key_source")],
       ],
     ],
     [
