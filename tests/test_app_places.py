@@ -553,7 +553,10 @@ def test_wsl_run_uses_bytes_a_deadline_and_no_console_and_keeps_the_command_on_f
 
     def slow(argv, **kwargs):
         assert [Path(argv[0]).name, *argv[1:]] == LOOK
-        assert b"\r" not in kwargs["input"] and "Путь с пробелами" in kwargs["input"].decode("utf-8")
+        assert b"\r" not in kwargs["input"]
+        script = kwargs["input"].decode("utf-8")
+        assert ("Путь с пробелами" in script) == (action is wsl.connect)
+        assert ("wslpath" in script) == (action is wsl.connect)
         assert kwargs["creationflags"] == getattr(subprocess, "CREATE_NO_WINDOW", 0)
         assert kwargs["env"]["WSL_UTF8"] == "1" and kwargs["capture_output"] and kwargs["timeout"] > 0
         raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
