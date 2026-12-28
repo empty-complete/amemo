@@ -514,7 +514,7 @@ function Inside({ asked }: { asked: Asked }) {
         >
           {waiting &&
             GREY.map((width) => (
-              <div key={width} className="fwin__grey" aria-hidden="true">
+              <div key={width} className="fwin__grey waits" aria-hidden="true">
                 <i />
                 <i style={{ width: `${width}rem` }} />
               </div>

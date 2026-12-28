@@ -294,7 +294,6 @@
   height: 2rem;
   margin-top: 0.75rem;
 }
-/* an answer that comes at once shows no waiting */
 .fwin__grey {
   display: flex;
   align-items: center;
@@ -308,7 +307,6 @@
   height: 0.75rem;
   border-radius: 0.25rem;
   background: var(--select);
-  animation: fwin-in var(--dur-micro) 150ms both;
 }
 .fwin__foot {
   display: flex;
