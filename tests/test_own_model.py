@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 import contract
-from amemo import db
+from amemo import cards_fill, db
 from amemo.agents import chat, chat_followups, own_model, providers
 from amemo.catalyst import spending, spending_report
 from amemo.maintenance import executors, runner, runs
@@ -186,14 +186,42 @@ def test_one_private_address_refuses_the_name_and_a_good_one_is_pinned(monkeypat
     assert err.value.code == "own_silent" and tried == [("93.184.216.34", 443)]
 
 
-def test_own_answers_do_not_supply_a_missing_client_or_change_the_background_or_reviewer(site, pg, monkeypatch):
+def test_panel_selection_preserves_default_and_environment_roles_without_connecting_cards(site, pg, monkeypatch):
+    db.prepare(pg)
+    monkeypatch.setattr(executors, "available", lambda *_, **kw: None)
+    monkeypatch.delenv(runner.ENV["linker"], raising=False)
+    runs.set_flags(pg, enabled=True, independent_review=True)
+    env = {runner.ENV["linker"]: "codex:gpt-5.4"}
+    both = {**env, runner.ENV["reviewer"]: "claude-code:claude-opus-5-5"}
+
+    def background():
+        return runs.state(pg), [runner.configured(pg, e) for e in ({}, env, both)]
+
+    before = background()
+    assert before[0]["linker"] is None and before[1][0]["linker"].source == "default"
+    assert before[1][1]["reviewer"].source == "default"
+    checks = own_model.Checks()
+    body = {"address": site().url, "name": NAME}
+    checks.test(pg, body)
+    assert background() == before
+    checks.save(pg, body)
+    assert background() == before
+    with pytest.raises(cards_fill.Refused) as err:
+        cards_fill.model(pg)
+    assert err.value.code == "agent_not_connected"
+    chat.configure(pg, "linker", "own:" + NAME, both)
+    assert background() == before
+    checks.remove(pg)
+    assert background() == before
+
+
+def test_own_answers_do_not_change_the_saved_background_or_reviewer(site, pg, monkeypatch):
     db.prepare(pg)
     monkeypatch.setattr(executors, "available", lambda *_, **kw: None)
     s, checks = site(), own_model.Checks()
     body = {"address": s.url, "name": NAME}
     checks.test(pg, body)
     checks.save(pg, body)
-    assert runner.configured(pg, {})["linker"].problem == "agent_not_connected"
     assert not runs.state(pg)["enabled"]
     assert not providers.pictures("own", NAME)
     with pytest.raises(chat.ChatError) as err:
@@ -201,18 +229,19 @@ def test_own_answers_do_not_supply_a_missing_client_or_change_the_background_or_
     assert err.value.code == "file_no_images"
     chat.configure(pg, "linker", "codex:gpt-5.4", {}, "low")
     assert not own_model.read(pg)["model"]["active"]
-    before = runner.configured(pg, {})
+    before, state = runner.configured(pg, {}), runs.state(pg)
     assert before["linker"].client == "codex"
     chat.configure(pg, "linker", "own:" + NAME, {})
     with pytest.raises(chat.ChatError):
         chat.configure(pg, "reviewer", "own:" + NAME, {})
-    assert runner.configured(pg, {}) == before
+    assert runner.configured(pg, {}) == before and runs.state(pg) == state
     panel, reviewer = chat.connections(pg, {})["agents"]
     assert (panel["client"], panel["model"], panel["pictures"]) == ("own", NAME, False)
     assert reviewer["client"] == chat._agents(pg, {}, runs.state(pg))[0]["client"] == "codex"
     assert not chat_followups._write(pg, "linker", {}, "a question", "answer", {}, pytest.fail)
     assert len(s.calls) == 2
     checks.remove(pg)
+    assert runner.configured(pg, {}) == before and runs.state(pg) == state
     assert chat.connections(pg, {})["agents"][0]["client"] == "codex"
 
 

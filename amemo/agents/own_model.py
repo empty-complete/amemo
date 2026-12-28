@@ -213,8 +213,6 @@ def choose(conn, name):
         raise chat.ChatError(400, "own_name_invalid", "enter the model name")
     if not conn.execute("UPDATE own_model SET active=true WHERE name=%s RETURNING 1", (name,)).fetchone():
         raise chat.ChatError(409, "own_not_checked", "check and save this model first")
-    # No previous client: keep the background disconnected instead of falling back to a legacy default.
-    conn.execute("UPDATE maintenance_state SET explicit_agents=true WHERE id=1 AND linker IS NULL")
 
 
 def _submitted(conn, body):
