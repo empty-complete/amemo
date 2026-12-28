@@ -1,4 +1,5 @@
 import { i18n } from "../app/i18n";
+import { type LangLike, pickText } from "../ui/lang";
 import { rejectedText, russian } from "./issues";
 import type { components } from "./schema";
 
@@ -8,10 +9,27 @@ export type CheckIssue = components["schemas"]["CheckIssue"];
 /** Заголовок ошибки на языке интерфейса (словарь error.*): по code ответа problem+json — точнее, чем по статусу
  * (503 бывает и «нет службы», и «не уложилась»); кода в словаре нет — по статусу. Ответ вовсе без code — не от
  * службы amemo: его собственный заголовок (fallback) точнее общего по статусу. */
-export function problemTitle(code: string | undefined, status: number, fallback?: string): string {
-  const byCode = code ? i18n.t(`error.code.${code}`, { defaultValue: "" }) : "";
+export function problemTitle(
+  code: string | undefined,
+  status: number,
+  fallback?: string,
+  named?: { crystal: string; kind: string },
+): string {
+  const byCode = code ? i18n.t(`error.code.${code}`, { ...named, defaultValue: "" }) : "";
   const byStatus = i18n.t(`error.status.${status}`, { defaultValue: "" });
   return byCode || (code ? byStatus || fallback : fallback || byStatus) || i18n.t("error.unknown");
+}
+
+/** What the words of a refusal may name: the crystal, and the kind as the screen calls it (without a name, its code).
+ * Nothing else of an answer gets into a text. */
+function namedIn(extra: Record<string, unknown>): { crystal: string; kind: string } {
+  const word = (value: unknown) => (typeof value === "string" ? value : "");
+  // vocabularies hold the names in small letters
+  const label = pickText(extra.kind_label as LangLike | null | undefined, i18n.language);
+  return {
+    crystal: word(extra.crystal),
+    kind: label.charAt(0).toLocaleUpperCase(i18n.language) + label.slice(1) || word(extra.kind),
+  };
 }
 
 /** Почему нельзя человеку: reason отказа forbidden → код, чьи слова это говорят. */
@@ -26,6 +44,8 @@ function wordsCode(code: string | undefined, extra: Record<string, unknown>): st
   }
   // a signature with a wrong time: the clock is to be set right, an update of amemo would not help
   if (code === "proof_invalid" && extra.reason === "clock") return "clock";
+  // in a crystal of one's own nobody else adds the kind
+  if (code === "kind_missing" && extra.own === true) return "kind_missing_own";
   return code === "review_forbidden" && extra.review === "claimed" ? "review_claimed" : code;
 }
 
@@ -62,7 +82,7 @@ export async function problemFromResponse(res: Response): Promise<ApiError> {
       } = p as Partial<Problem> & Record<string, unknown>;
       return new ApiError(
         p.status ?? res.status,
-        problemTitle(wordsCode(p.code, extra), p.status ?? res.status, p.title),
+        problemTitle(wordsCode(p.code, extra), p.status ?? res.status, p.title, namedIn(extra)),
         p.detail,
         p.code,
         // у check_rejected рядом с ошибками — предупреждения (private_removed и др.): человек видит всё сразу

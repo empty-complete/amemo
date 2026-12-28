@@ -181,3 +181,19 @@ test.each([
   expect(await refused("claimed")).toBe(claimed);
   expect(await refused("forbidden")).toBe(other);
 });
+
+test.each([
+  ["ru", "В кристалле «Фасады» нет вида «Замер»", ". Его добавляет администратор"],
+  ["en", "The crystal “Фасады” has no kind “Survey”", ". Its administrator adds it"],
+] as const)("a crystal without the kind (%s): both are named, and who adds it", async (lang, says, who) => {
+  await changeLocale(lang);
+  const refused = async (extra: object) =>
+    problemText(
+      await problem({ status: 409, code: "kind_missing", detail: "the crystal has no kind", ...extra }, 409),
+    );
+  const kind = { crystal: "Фасады", kind: "zamer", kind_label: { ru: "замер", en: "survey" } };
+  expect(await refused(kind)).toBe(says + who);
+  expect(await refused({ ...kind, own: true })).toBe(says);
+  // a kind without a name goes by its code
+  expect(await refused({ ...kind, kind_label: undefined, own: true })).toContain("zamer");
+});
