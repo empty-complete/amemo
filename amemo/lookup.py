@@ -312,6 +312,9 @@ def _revision_filters(r: str, params: dict, lang: str | None) -> list[str]:
     return where
 
 
+_IN_CRYSTALS = "vpo.crystal = ANY(%(crystal)s::uuid[])"
+
+
 def _list_conditions(conn, params: dict, *, nested: bool, objects_only: bool, author, owner, lang,
                      cards: bool = False, fold: bool = True) -> tuple[list[str], list[str]]:
     """Условия списка, его размера и чисел в меню. Если фильтр не требует ревизии, размер считаем по atom."""
@@ -331,9 +334,11 @@ def _list_conditions(conn, params: dict, *, nested: bool, objects_only: bool, au
     where = [visibility.sql("rec"), *row("rec")]
     if params["crystal"]:
         where.append("rec.crystal = ANY(%(crystal)s::uuid[])")
-    elif fold:
+    if fold and len(params["crystal"] or []) != 1:
         # Облачная строка уступает своей, только если та проходит те же фильтры.
         own = row("vpo")
+        if params["crystal"]:
+            own.append(_IN_CRYSTALS)
         revision = _revision_filters("vpr", params, lang)
         if revision:
             own.append(f"EXISTS (SELECT 1 FROM atom_revision vpr WHERE vpr.atom_id = vpo.id "
@@ -403,10 +408,11 @@ def _count_field(conn, field: str, params: dict, scope: dict) -> dict:
     where, revision = _list_conditions(conn, params, **scope, cards=field == "kind", fold=False)
     source = _list_from(where, revision, need_revision=field in ("author", "tag", "project", "subject"))
     record = "rec.id"
-    if not params["crystal"] and field != "crystal":
+    if len(params["crystal"] or []) != 1 and field != "crystal":
         # У личной базы без пар не нужен поиск версии для каждой строки.
+        passes = _IN_CRYSTALS if params["crystal"] else "TRUE"
         record = ("CASE WHEN EXISTS (SELECT 1 FROM version_pair) OR EXISTS (SELECT 1 FROM atom_family) "
-                  f"THEN {versions_view.shown_as_sql('rec')} ELSE rec.id END")
+                  f"THEN {versions_view.shown_as_sql('rec', passes)} ELSE rec.id END")
     if field == "author":
         writers = credits.shown_writers_sql(
             f"SELECT {record} AS record, r.id, r.atom_id, r.n, r.changeset_id, r.review_state {source}")
@@ -549,7 +555,7 @@ def list_records(conn: psycopg.Connection, *, folder: str | None = None, kinds: 
     path = folder if folder in (None, "", folders.NO_FOLDER) else folders.check(folder)
     params = {"folder": path, "kinds": kinds, "statuses": statuses, "tag": Jsonb(tags) if tags else None,
               "take": limit + 1, "after_at": after[0] if after else None, "after_id": after[1] if after else None,
-              "crystal": crystal if isinstance(crystal, list) or crystal is None else [crystal],
+              "crystal": list(dict.fromkeys(crystal)) if isinstance(crystal, list) else [crystal] if crystal else None,
               "count_kinds": count_kinds,
               "writers": writers, "since": _moment(since), "until": _moment(until), "words": words,
               "ids": [str(i) for i in ids] if ids is not None else None}

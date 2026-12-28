@@ -360,6 +360,17 @@ def two_clouds(kb, body):
     return mine, clouds[0], clouds[1]
 
 
+def test_lists_and_counts_fold_only_among_the_requested_crystals(kb):
+    mine, first, second = two_clouds(kb, note("Насос", tags=["общий"]))
+    home, lab, team = [main_crystal(kb, row) for row in (mine, first, second)]
+    for places, shown in [([home, team], mine), ([lab, team], first), ([team], second)]:
+        page = api.record_list(kb, crystal=places)
+        assert listed(page) == [ref(shown)] and page["total"] == 1
+        counts = api.record_counts(kb, crystal=places, by="kind,status,tag,author")
+        for field in counts.values():
+            assert field["items"] and all(item["n"] == 1 for item in field["items"])
+
+
 def test_two_cloud_versions_fold_into_one_in_the_python_folds(kb):
     mine, first, second = two_clouds(kb, note("Насос"))
     other = write(kb, note("Другая запись"), status="verified")

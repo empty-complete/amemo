@@ -107,19 +107,22 @@ def folded_sql(alias: str, passes: str = "TRUE") -> str:
             f"AND NOT {_family_sql(alias, passes)}")
 
 
-def shown_as_sql(alias: str) -> str:
+def shown_as_sql(alias: str, passes: str = "TRUE") -> str:
     """SQL: the id the row alias counts as in «Все кристаллы»: its own version when it steps back, else the first of
     the cloud versions of the same own record that this call may read (_sibling_key) — only through an own row it
     may read (exposure-r4-4) —, else itself. Tag counts count distinct such ids, so a tag on both versions, or only
-    on one, counts the record once."""
-    return (f"coalesce((SELECT vpf.mine {_steps_back_from(f'{alias}.id')} LIMIT 1), "
+    on one, counts the record once. As in folded_sql, passes limits the candidates to the chosen crystals."""
+    sibling = re.sub(r"\bvpo\b", "vps", passes)
+    head = re.sub(r"\bvpo\b", "afh", passes)
+    return (f"coalesce((SELECT vpf.mine {_steps_back_from(f'{alias}.id')} AND ({passes}) LIMIT 1), "
             f"(SELECT vps.id FROM version_pair vpf JOIN version_pair vpg ON vpg.mine = vpf.mine "
             f"AND vpg.different IS NULL JOIN atom vps ON vps.id = vpg.cloud JOIN atom vpm ON vpm.id = vpf.mine "
             f"WHERE vpf.cloud = {alias}.id AND vpf.different IS NULL AND {visibility.sql('vps')} "
-            f"AND {visibility.sql('vpm')} AND {_home('vpm')} ORDER BY vps.status <> ALL({_RETIRED}) DESC, vps.id "
+            f"AND {visibility.sql('vpm')} AND {_home('vpm')} AND ({sibling}) "
+            f"ORDER BY vps.status <> ALL({_RETIRED}) DESC, vps.id "
             f"LIMIT 1), (SELECT aff.head FROM atom_family aff JOIN atom afh ON afh.id = aff.head "
             f"WHERE aff.atom = {alias}.id AND aff.folded_at IS NOT NULL AND aff.apart IS NULL "
-            f"AND {visibility.sql('afh')} LIMIT 1), {alias}.id)")
+            f"AND {visibility.sql('afh')} AND ({head}) LIMIT 1), {alias}.id)")
 
 
 def paired_sql(a: str, b: str) -> str:
