@@ -1,6 +1,7 @@
 import type { TFunction } from "i18next";
 import type { components } from "../../api/schema";
 import { agentName, dayText, formatTime, formatValue, usd } from "../../ui/format";
+import { drawTitle } from "../../ui/textMarks";
 import { shownId } from "../settings/identity/api";
 import "./i18n/load";
 
@@ -31,7 +32,7 @@ export const shortId = (id?: string | null) => {
 export const cut = (text: string) =>
   text.length <= 60 ? text : `${text.slice(0, 60).replace(/\s+\S*$/, "")}…`;
 export const together = (text: string) =>
-  text
+  drawTitle(text)
     .replace(/(\d) (?=\p{L})/gu, "$1\u00a0")
     .replace(/(^|\s)(в|к|с|у|о|из|на|по|от|до|за|для) (?=\p{L})/giu, "$1$2\u00a0")
     .replace(/(\p{L})\/(?=\p{L})/gu, "$1/\u2060")

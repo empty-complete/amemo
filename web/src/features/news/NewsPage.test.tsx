@@ -11,7 +11,7 @@ import { renderWithApp } from "../../test/render";
 import { settingsWindow } from "../settings/store";
 import { Done } from "./Done";
 import { HOLD, useGuard } from "./guard";
-import { choice, describeNeed, type Need, shortId } from "./kinds";
+import { choice, describeNeed, type Need, shortId, together } from "./kinds";
 import { NewsPage } from "./NewsPage";
 import { openItems, reconcile, Visit } from "./state";
 import { Values } from "./Values";
@@ -28,6 +28,10 @@ test.each(NEED_KINDS)("%s has a question and only the intended links", (kind) =>
   expect(view.buttons.length).toBeGreaterThan(0);
   if (kind === "rule") expect(choice(row, "left")).toBe("right");
   if (kind === "tidy") expect(view.question).toBe("12 записей сплошным текстом");
+});
+
+test("measurements in questions stay together, including signs and thousands", () => {
+  expect(together("При 5 °C: 1 860 мм ±2 %")).toBe("При 5\u00a0°C: 1\u00a0860\u00a0мм ±2\u00a0%");
 });
 
 test("the two short groups match the id in settings", () => {
