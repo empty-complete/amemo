@@ -958,11 +958,11 @@ test("the «агент» tooltip holds only the model; with an unknown model the
   const { container: known } = await renderWithApp(
     <Author name="Анна" agent="model:claude-code" model="claude-opus-5-6" effort="xhigh" lang="ru" />,
   );
-  expect(known.querySelector(".author__ai")?.getAttribute("title")).toMatch(/Opus/);
+  expect(known.querySelector(".author__ai")?.getAttribute("data-tip")).toMatch(/Opus/);
   const { container: unknown } = await renderWithApp(
     <Author name="Анна" agent="model:claude-code" lang="ru" />,
   );
-  expect(unknown.querySelector(".author__ai")?.hasAttribute("title")).toBe(false);
+  expect(unknown.querySelector(".author__ai")?.hasAttribute("data-tip")).toBe(false);
 });
 
 test("in a suggestion «Сравнить» opens the suggested text and names its author", async () => {

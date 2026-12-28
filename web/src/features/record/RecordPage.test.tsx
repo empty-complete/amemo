@@ -297,7 +297,7 @@ test("the property «Кристалл» names the record's crystal", async () =>
   await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
   const props = await screen.findByLabelText("Свойства");
   const row = (await within(props).findByText("Кристалл")).closest(".prop") as HTMLElement;
-  expect(within(row).getByTitle("Основной")).toHaveTextContent("Основной");
+  expect(within(row).getByText("Основной")).toBeVisible();
 });
 
 test("a record of kind document with a text of its own keeps the text, and its card is drawn under it", async () => {
