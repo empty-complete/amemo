@@ -666,7 +666,7 @@ test("a personal record offers no «Скопировать в «Основной
 
 // --- publish ---
 
-test("publish: nothing is chosen beforehand, the button says why it waits, the last step who will see it", async () => {
+test("publish: the whole chain is named before the only press that sends it", async () => {
   const user = userEvent.setup();
   connectTeam();
   team.start = [OTHER];
@@ -676,71 +676,96 @@ test("publish: nothing is chosen beforehand, the button says why it waits, the l
   ];
   await renderWithApp(<PublishDialog refs={[A3]} label="Погрешность" onClose={() => {}} />);
   const dialog = await screen.findByRole("dialog", { name: "Опубликовать в облачный кристалл" });
-  // nothing personal is chosen without a press; the linked records stand by name in the row that takes them
-  const all = await within(dialog).findByRole("radio", { name: /^Вместе с 2 связанными записями/ });
-  expect(all).toHaveAccessibleName(/Метеостанция МС-1, Площадка$/);
-  expect(all).not.toBeChecked();
-  const hand = within(dialog).getByRole("radio", { name: "Выбрать самому" });
-  expect(hand).not.toBeChecked();
-  const next = within(dialog).getByRole("button", { name: "Опубликовать…" });
-  expect(next).toBeDisabled();
-  expect(within(dialog).getByRole("status")).toHaveTextContent(ru.team.publish.choose);
-  await user.click(hand);
-  await user.click(within(dialog).getByRole("checkbox", { name: "Метеостанция МС-1" }));
-  expect(await within(dialog).findByText("Отметьте ещё 1 запись: на неё ведёт ссылка")).toBeInTheDocument();
-  await user.click(within(dialog).getByRole("checkbox", { name: "Площадка" }));
-  await waitFor(() => expect(next).toBeEnabled());
-  expect(within(dialog).queryByRole("status")).toBeNull();
-  await user.click(next);
-  expect(within(dialog).getByText("Увидят все в «Метеостанция». Отозвать нельзя")).toBeInTheDocument();
-  await user.click(within(dialog).getByRole("button", { name: "Опубликовать (3)" }));
+  const list = await within(dialog).findByRole("list", { name: ru.team.publish.out.title });
+  for (const title of ["Погрешность", "Метеостанция МС-1", "Площадка"])
+    expect(within(list).getByText(title, { selector: ".teamout__name" })).toBeVisible();
+  expect(within(dialog).queryByRole("radio")).toBeNull();
+  expect(within(dialog).queryByRole("checkbox")).toBeNull();
+  expect(within(dialog).getByText("Увидят все в «Метеостанция». Отозвать нельзя")).toBeVisible();
+  expect(db.placement["atm:p3"]).not.toBe(TEAM);
+  await user.click(within(dialog).getByRole("button", { name: "Опубликовать" }));
   await waitFor(() => expect(db.placement["atm:p3"]).toBe(TEAM));
 });
 
-test("publish by hand: no answer about the choice is said, and «Повторить» asks again", async () => {
+test("publish: a failed preview has a fault and a retry in its row", async () => {
   const user = userEvent.setup();
   connectTeam();
-  team.start = [OTHER];
-  team.chain = [{ ref: OTHER, label: "Метеостанция МС-1", kind: "object", person: false, refers: [] }];
   let down = true;
   server.use(
-    http.post("/api/v1/crystals/:id/publish/preview", async ({ request }) => {
-      const { refs } = (await request.clone().json()) as { refs: string[] };
-      if (!down || refs.length < 2) return undefined;
-      return HttpResponse.json(
-        { type: "about:blank", title: "x", status: 503, code: "unreachable" },
-        { status: 503, headers: { "content-type": "application/problem+json" } },
-      );
-    }),
+    http.post("/api/v1/crystals/:id/publish/preview", () =>
+      down ? problem(503, "x", undefined, "unreachable") : undefined,
+    ),
   );
   await renderWithApp(<PublishDialog refs={[A3]} label="Погрешность" onClose={() => {}} />);
   const dialog = await screen.findByRole("dialog");
-  await user.click(await within(dialog).findByRole("radio", { name: ru.team.publish.hand }));
-  await user.click(within(dialog).getByRole("checkbox", { name: "Метеостанция МС-1" }));
   const refusal = await within(dialog).findByRole("alert");
   expect(refusal).toHaveTextContent("Нет связи с сервером.");
   expect(refusal).toHaveClass("settings__row");
   expect(refusal.querySelector(".setfault")).toBeInTheDocument();
-  const next = within(dialog).getByRole("button", { name: "Опубликовать…" });
-  expect(next).toBeDisabled();
+  expect(within(dialog).queryByRole("button", { name: "Опубликовать" })).toBeNull();
   down = false;
   await user.click(within(refusal).getByRole("button", { name: ru.region.retry }));
-  await waitFor(() => expect(next).toBeEnabled());
+  expect(await within(dialog).findByRole("button", { name: "Опубликовать" })).toBeEnabled();
   expect(within(dialog).queryByRole("alert")).toBeNull();
 });
 
-test("publish of a record without personal references goes straight to the confirmation", async () => {
+test("publish: a changed text needs a new press with the latest digest, files and mark", async () => {
   const user = userEvent.setup();
   connectTeam();
+  const sent: unknown[] = [];
+  server.use(
+    http.post("/api/v1/crystals/:id/publish/preview", async ({ request }) => {
+      const { files } = (await request.json()) as { files?: Record<string, boolean> };
+      const send = files?.file ?? true;
+      const label = sent.length ? "Другой текст" : "Погрешность";
+      return HttpResponse.json({
+        records: [{ ref: A3, label, same: ["Лаборатория"] }],
+        chain: [],
+        missing: [],
+        mark: true,
+        server_files: true,
+        outgoing: [
+          {
+            record: A3,
+            body: {},
+            files: [{ object: "obj:1", name: "вид.png", kind: "file", send, digests: ["file"] }],
+            refused: [],
+            new_tags: [],
+            removed: [],
+            links: [],
+            mentions: [],
+            mentions_total: 0,
+          },
+        ],
+        digest_with_links: `${sent.length}-${send}`,
+      });
+    }),
+    http.post("/api/v1/crystals/:id/publish", async ({ request }) => {
+      sent.push(await request.json());
+      if (sent.length === 1) return problem(409, "moved", undefined, "version_moved");
+      return HttpResponse.json({ published: [A3] });
+    }),
+  );
   await renderWithApp(<PublishDialog refs={[A3]} label="Погрешность" onClose={() => {}} />);
-  const dialog = await screen.findByRole("dialog");
-  expect(await within(dialog).findByText(ru.team.publish.none)).toBeInTheDocument();
-  await user.click(within(dialog).getByRole("button", { name: "Опубликовать…" }));
-  expect(within(dialog).getByRole("button", { name: "Опубликовать (1)" })).toBeEnabled();
+  const file = await screen.findByRole("checkbox", { name: "Отправить вид.png", checked: false });
+  await waitFor(() => expect(file).toBeEnabled());
+  const mark = screen.getByRole("checkbox", { name: /Лаборатория/ });
+  expect(mark).toBeChecked();
+  await user.click(mark);
+  await user.click(file);
+  await screen.findByText(ru.team.publish.out.files);
+  const publish = screen.getByRole("button", { name: "Опубликовать" });
+  expect(sent).toEqual([]);
+  await user.click(publish);
+  expect(await screen.findByText(ru.team.publish.out.moved)).toBeVisible();
+  expect(await screen.findByText("Другой текст")).toBeVisible();
+  const choice = { refs: [A3], with_links: true, files: { file: true }, mark: false };
+  expect(sent).toEqual([{ ...choice, digest: "0-true" }]);
+  await user.click(publish);
+  await waitFor(() => expect(sent[1]).toEqual({ ...choice, digest: "1-true" }));
 });
 
 test("publish: a link whose other end stays where it is is named in the confirmation", async () => {
-  const user = userEvent.setup();
   connectTeam();
   server.use(
     http.post("/api/v1/crystals/:id/publish/preview", () =>
@@ -752,16 +777,15 @@ test("publish: a link whose other end stays where it is is named in the confirma
         outgoing: [],
         digest: "sha256:a3",
         digest_with_links: "sha256:links:a3",
-        home_links: [{ ref: A3, target: "atm:c1", label: "Насос из кристалла «Склад»", chain: false }],
+        home_links: [{ ref: A3, target: "atm:c1", label: "Насос из кристалла «Склад»", chain: true }],
       }),
     ),
   );
   await renderWithApp(<PublishDialog refs={[A3]} label="Погрешность" onClose={() => {}} />);
   const dialog = await screen.findByRole("dialog");
-  await within(dialog).findByText(ru.team.publish.none);
-  await user.click(within(dialog).getByRole("button", { name: "Опубликовать…" }));
-  const kept = within(dialog).getByRole("list", { name: "Связи останутся у вас: 1" });
+  const kept = await within(dialog).findByRole("list", { name: "Связи останутся у вас: 1" });
   expect(within(kept).getByText("Насос из кристалла «Склад»")).toBeInTheDocument();
+  expect(within(dialog).getByRole("button", { name: "Опубликовать" })).toBeDisabled();
 });
 
 test("publish: the confirmation lists exactly what leaves, then the digest of it goes", async () => {
@@ -769,9 +793,7 @@ test("publish: the confirmation lists exactly what leaves, then the digest of it
   connectTeam();
   await renderWithApp(<PublishDialog refs={[A3]} label="Погрешность" onClose={() => {}} />);
   const dialog = await screen.findByRole("dialog");
-  await within(dialog).findByText(ru.team.publish.none);
-  await user.click(within(dialog).getByRole("button", { name: "Опубликовать…" }));
-  const out = within(dialog).getByRole("list", { name: ru.team.publish.out.title });
+  const out = await within(dialog).findByRole("list", { name: ru.team.publish.out.title });
   expect(
     within(out).getByText("Останутся у вас: откуда запись пришла при переносе, папка"),
   ).toBeInTheDocument();
@@ -781,7 +803,7 @@ test("publish: the confirmation lists exactly what leaves, then the digest of it
   // the confidence of a link is under the digest too
   expect(within(out).getByText(/Площадка/)).toHaveTextContent(`${main.review.part.confidence}: 0.8`);
   expect(within(out).getByText(/Мой черновик/)).toHaveTextContent("И ещё 2.");
-  await user.click(within(dialog).getByRole("button", { name: "Опубликовать (1)" }));
+  await user.click(within(dialog).getByRole("button", { name: "Опубликовать" }));
   await waitFor(() => expect(db.placement[A3]).toBe(TEAM));
 });
 
@@ -806,10 +828,9 @@ test("publish: one's own text that waits goes into the record first, while nobod
   );
   await renderWithApp(<PublishDialog refs={[A3]} label="Погрешность" onClose={() => {}} />);
   const dialog = await screen.findByRole("dialog");
-  await within(dialog).findByText(ru.team.publish.none);
-  await user.click(within(dialog).getByRole("button", { name: "Опубликовать…" }));
+  const publish = await within(dialog).findByRole("button", { name: "Опубликовать" });
   expect(went).toEqual([]);
-  await user.click(within(dialog).getByRole("button", { name: "Опубликовать (1)" }));
+  await user.click(publish);
   await waitFor(() => expect(went).toEqual(["text", "record"]));
 });
 
@@ -820,9 +841,10 @@ test("a person record among the linked ones: its name and why, no choice that ca
   await renderWithApp(<PublishDialog refs={[A3]} label="Погрешность" onClose={() => {}} />);
   const dialog = await screen.findByRole("dialog");
   expect(await within(dialog).findByText(ru.team.publish.person_block)).toBeInTheDocument();
-  expect(within(dialog).getByText("Иван")).toBeInTheDocument();
+  expect(within(dialog).getByText("Иван", { selector: ".teamout__name" })).toBeInTheDocument();
   expect(within(dialog).queryByRole("radio")).toBeNull();
-  expect(within(dialog).getByRole("button", { name: "Опубликовать…" })).toBeDisabled();
+  expect(within(dialog).getByText(ru.team.publish.out.refused.person_record)).toBeVisible();
+  expect(within(dialog).getByRole("button", { name: "Опубликовать" })).toBeDisabled();
 });
 
 // --- the team section ---

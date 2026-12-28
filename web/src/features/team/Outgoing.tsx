@@ -69,23 +69,32 @@ export function OutgoingFields({ body }: { body: Record<string, unknown> }) {
   );
 }
 
-export function Outgoing({ items }: { items: Out[] }) {
+export function OutgoingRefusal({ reasons }: { reasons: Out["refused"] }) {
+  const { t } = useTranslation();
+  if (!reasons.length) return null;
+  return (
+    <p className="crymerge__warn">
+      <Icon name="warn" />
+      <span>{reasons.map((r) => t(`team.publish.out.refused.${r}`)).join(" ")}</span>
+    </p>
+  );
+}
+
+export function Outgoing({ items, records }: { items: Out[]; records: { ref: string; label: string }[] }) {
   const { t, i18n } = useTranslation();
+  if (!items.length) return null;
+  const names = new Map(records.map((r) => [r.ref, r.label]));
   return (
     <ul className="teamout" aria-label={t("team.publish.out.title")}>
       {items.map((o) => {
         const body = (o.body ?? {}) as Record<string, unknown>;
-        const label = pickText(body.label as LangString | undefined, i18n.language) || o.record;
+        const label =
+          pickText(body.label as LangString | undefined, i18n.language) || names.get(o.record) || o.record;
         const more = o.mentions_total - o.mentions.length;
         return (
           <li key={o.record} className="teamout__item" data-refused={o.refused.length > 0 || undefined}>
             <span className="teamout__name">{label}</span>
-            {o.refused.length > 0 && (
-              <p className="crymerge__warn">
-                <Icon name="warn" />
-                <span>{o.refused.map((r) => t(`team.publish.out.refused.${r}`)).join(" ")}</span>
-              </p>
-            )}
+            <OutgoingRefusal reasons={o.refused} />
             <Fold summary={t("team.publish.out.text")} className="teamout__fold">
               <OutgoingFields body={body} />
             </Fold>

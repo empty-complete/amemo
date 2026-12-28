@@ -4,7 +4,7 @@
 // «Уже есть в облаке: N» (lit-32).
 import { useTranslation } from "react-i18next";
 import type { components } from "../../api/schema";
-import { OutgoingFile } from "./Outgoing";
+import { OutgoingFile, OutgoingRefusal } from "./Outgoing";
 import "./i18n/load";
 
 type Doc = NonNullable<components["schemas"]["PublishPreview"]["documents"]>[number];
@@ -37,10 +37,12 @@ export function PublishDocuments({
       {there}
       <ul className="teamout">
         {documents.map((d) => {
-          const files = items.find((o) => o.document && o.record === d.ref)?.files ?? [];
+          const item = items.find((o) => o.record === d.ref);
+          const files = item?.files.filter((f) => f.send !== false) ?? [];
           return (
             <li key={d.ref} className="teamout__item">
               <span className="teamout__name">{d.label || d.ref}</span>
+              {item && <OutgoingRefusal reasons={item.refused} />}
               {files.length > 0 && (
                 <div className="teamout__list">
                   <span className="teamdlg__note">{t("team.publish.out.files")}</span>

@@ -76,7 +76,7 @@
   min-width: 0;
 }
 
-/* publish: the chain with a check per record when chosen by hand */
+/* Links whose other end stays at home. */
 .teampub__chain {
   display: grid;
   gap: 2px;
@@ -92,22 +92,7 @@
   line-height: 20px;
 }
 .teampub__chain li {
-  display: flex;
-  align-items: center;
-  gap: var(--s-xs);
-  min-width: 0;
-}
-.teampub__pick {
-  display: flex;
-  align-items: center;
-  gap: var(--s-xs);
-  min-width: 0;
-  cursor: pointer;
-  outline: none;
-}
-.teampub__pick[data-disabled] {
-  cursor: default;
-  opacity: 0.6;
+  overflow-wrap: anywhere;
 }
 /* «Команда»: the groups set their own spacing and edges. */
 .teamsec,

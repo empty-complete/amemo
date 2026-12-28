@@ -601,7 +601,6 @@ export default ({
           digest_with_links: digest("e"),
         }),
       );
-      await dialog.getByRole("button", { name: `${t("team.publish.do")}…` }).click();
       await dialog.getByTestId("publish-documents").waitFor();
       await dialog.getByTestId("publish-documents").scrollIntoViewIfNeeded();
       await shot(page, "publish-documents");

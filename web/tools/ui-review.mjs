@@ -1298,7 +1298,7 @@ async function fakeTeam(
   await page.route(
     (u) => /\/api\/v1\/crystals\/[^/]+\/publish\/preview$/.test(u.pathname),
     (route) => {
-      const refs = route.request().postDataJSON().refs;
+      const { refs, files } = route.request().postDataJSON();
       const chain = [
         {
           ref: "atm:0193b7c2-0000-7000-8000-0000000000b1",
@@ -1322,6 +1322,7 @@ async function fakeTeam(
         records: refs.map((r) => ({ ref: r, label: r, kind: "parameter", person: false })),
         missing: publish ? missing : [],
         chain: publish ? chain : [],
+        server_files: publish,
         // what leaves, record by record, and the digests the click carries back (amemo.outgoing)
         outgoing: [
           ...refs,
@@ -1345,6 +1346,8 @@ async function fakeTeam(
                     {
                       object: "obj:0193b7c2-0000-7000-8000-0000000f0f01",
                       name: "Руководство_МС-1.pdf",
+                      send: files?.manual ?? false,
+                      digests: ["manual"],
                       kind: "file",
                       media_type: "application/pdf",
                       url: null,
@@ -3342,26 +3345,22 @@ const scenes = {
     await (await recordRow(page, t("page.send"))).click();
     await page.getByRole("menuitem", { name: NAMES[0], exact: true }).click();
     const dialog = page.getByRole("dialog", { name: t("team.publish.title") });
-    const linked = dialog.getByRole("radio", { name: t("team.publish.with_few", { count: 2 }) });
-    await linked.waitFor();
+    const file = dialog.getByTestId("publish-files").locator(".uicheck");
+    await file.waitFor();
     await shot(page, "44-team-publish-chain");
-    await dialog.getByRole("radio", { name: t("team.publish.hand") }).click({ force: true });
-    const asked = page.waitForResponse((r) => r.url().endsWith("/publish/preview"));
-    await dialog.locator(".teampub__pick").first().click();
-    await asked;
-    await dialog.getByText(t("team.publish.missing_one", { count: 1 })).waitFor();
+    await file.click();
+    await dialog.getByText(t("team.publish.out.files")).waitFor();
     await shot(page, "44-team-publish-hand");
-    // no answer about the choice: said, with «Повторить»
+    // A failed preview after a file choice leaves nothing to send until the retry.
     await page.route(
       (u) => u.pathname.endsWith("/publish/preview"),
       (route) => route.fulfill(problemJson(503, "unreachable")),
       { times: 1 },
     );
-    await dialog.locator(".teampub__pick").nth(1).click();
+    await file.click();
     await dialog.getByRole("alert").waitFor();
     await shot(page, "44-team-publish-hand-failed");
-    await linked.click({ force: true });
-    await dialog.getByRole("button", { name: `${t("team.publish.do")}…` }).click();
+    await dialog.getByRole("button", { name: t("region.retry") }).click();
     await dialog.locator(".teamdlg__confirm").waitFor();
     await shot(page, "44-team-publish-confirm");
   },

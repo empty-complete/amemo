@@ -66,8 +66,6 @@ export default ({ open, shot, team, find, t }) => ({
     await page.getByRole("menuitem", { name: t("page.send") }).click();
     await page.getByRole("menuitem", { name: team.crystal.name, exact: true }).click();
     const dialog = page.getByRole("dialog", { name: t("team.publish.title") });
-    // the files stand in the confirmation, with what leaves: «Опубликовать…» opens it
-    await dialog.getByRole("button", { name: `${t("team.publish.do")}…` }).click();
     await dialog.locator('[data-testid="publish-files"]').waitFor();
     await shot(page, "lit31-publish-files");
   },
