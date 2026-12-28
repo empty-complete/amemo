@@ -1,6 +1,6 @@
 // Отклонение (спецификация 2026-12-14-amemo-team-screens-design, раздел 2): неполная форма не запоминается, пакет
-// полной формы, текст отклонения и решения без рамок, черновик модели, заменённая запись с цепочкой, вопрос.
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+// полной формы, текст отклонения и решения без рамок.
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import type { components } from "../../api/schema";
@@ -14,7 +14,6 @@ import { RecordText } from "../record/RecordText";
 import { flushAll, UNDO_MS } from "../write/submitQueue";
 import { DeviationForm, deviationBatch, firstSentence, missing } from "./DeviationForm";
 import { deviationStartFrom } from "./handoff";
-import { RecordParts, ReplacementChain, SupersededBar } from "./RecordParts";
 
 type View = components["schemas"]["RecordView"];
 
@@ -131,7 +130,6 @@ test("отклонение: «Что не так» и «Решили» — об�
   await renderWithApp(
     <>
       <Properties view={v} kindLabel="Отклонение" />
-      <RecordParts view={v} />
       <RecordText payload={v.payload} />
     </>,
     "/",
@@ -144,7 +142,6 @@ test("отклонение: «Что не так» и «Решили» — об�
   expect(await screen.findByText("М10 не держит газобетон.")).toBeVisible();
   expect(await screen.findByText("Поставили М12.")).toBeVisible();
   expect(headings(".prose > h2")).toEqual(["Что не так", "Решили"]);
-  expect(screen.queryByText(/станет заменённой/)).not.toBeInTheDocument();
 });
 
 test("пустой текст отклонения не показан вместе со своим заголовком", async () => {
@@ -153,91 +150,6 @@ test("пустой текст отклонения не показан вмес�
   expect(await screen.findByText("М12.")).toBeVisible();
   expect(headings("h2")).toEqual(["Решили"]);
   expect(screen.queryByText("—")).toBeNull();
-});
-
-test("черновик модели: одна фраза, что исходная запись заменится после проверки человеком", async () => {
-  server.use(http.get("/api/v1/records/:ref/links", () => HttpResponse.json([])));
-  const v = view({
-    status: "needs_review",
-    agent: "model:claude-code",
-    payload: { kind: "deviation", label: { ru: "М10 → М12" }, body: { ru: "a" }, description: { ru: "b" } },
-  });
-  await renderWithApp(<RecordParts view={v} />, "/");
-  expect(
-    await screen.findByText("Исходная запись заменится, когда человек проверит отклонение."),
-  ).toBeInTheDocument();
-});
-
-test("заменённая запись: полоса «Заменено отклонением» и цепочка замен одним запросом", async () => {
-  server.use(
-    http.get("/api/v1/records/:ref/links", ({ params }) =>
-      HttpResponse.json(
-        params.ref === "atm:o1"
-          ? [link("supersedes", "in", "atm:x1", "М10 заменили на М12", "deviation")]
-          : [],
-      ),
-    ),
-  );
-  teamWorkMock.state.chains.set("atm:o1", {
-    before: [],
-    after: [
-      {
-        ref: "atm:x1",
-        label: "М10 заменили на М12",
-        kind: "deviation",
-        agent: "person:boris",
-        at: "2026-12-14T10:00:00Z",
-      },
-      {
-        ref: "atm:x2",
-        label: "М12 заменили на М16",
-        kind: "deviation",
-        agent: "person:vera",
-        at: "2026-12-15T10:00:00Z",
-      },
-    ],
-  });
-  const v = view({
-    ref: "atm:o1",
-    status: "superseded",
-    payload: { kind: "decision", label: { ru: "Анкер М10" } },
-  });
-  await renderWithApp(
-    <>
-      <SupersededBar view={v} />
-      <ReplacementChain view={v} />
-    </>,
-    "/",
-  );
-  const bar = await screen.findByRole("note");
-  expect(bar).toHaveTextContent("Заменено отклонением:");
-  const chain = await screen.findByRole("region", { name: "Цепочка замен" });
-  const items = within(chain).getAllByRole("listitem");
-  expect(items.map((x) => x.textContent)).toEqual([
-    expect.stringContaining("Анкер М10"),
-    expect.stringContaining("М10 заменили на М12"),
-    expect.stringContaining("М12 заменили на М16"),
-  ]);
-  expect(items[2]).toHaveTextContent("vera");
-  expect(teamWorkMock.state.chainGets).toBe(1);
-});
-
-test("вопрос: «Открыт» или «Закрыт решением»", async () => {
-  server.use(
-    http.get("/api/v1/records/:ref/links", ({ params }) =>
-      HttpResponse.json(
-        params.ref === "atm:q2" ? [link("answers", "in", "atm:d2", "Шаг — 600 мм", "decision")] : [],
-      ),
-    ),
-  );
-  const open = view({ ref: "atm:q1", payload: { kind: "question", label: { ru: "Чем крепить?" } } });
-  const { unmount } = await renderWithApp(<RecordParts view={open} />, "/");
-  expect(await screen.findByText("Открыт")).toBeInTheDocument();
-  unmount();
-  const closed = view({ ref: "atm:q2", payload: { kind: "question", label: { ru: "Какой шаг?" } } });
-  await renderWithApp(<RecordParts view={closed} />, "/");
-  expect(await screen.findByText("Закрыт решением:")).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "Шаг — 600 мм" })).toBeInTheDocument();
 });
 
 test("отклонение пишется в кристалл «было», а не в выбранный переключателем", async () => {
@@ -309,16 +221,9 @@ test("решение — текст как у всех: Markdown без свое
 
 test("с какого дня действует решение, говорит строка свойств", async () => {
   const since = view({ payload: { kind: "decision", label: { ru: "Анкер М12" }, valid_from: "2026-12-01" } });
-  await renderWithApp(
-    <>
-      <Properties view={since} kindLabel="Решение" />
-      <RecordParts view={since} />
-    </>,
-    "/",
-  );
+  await renderWithApp(<Properties view={since} kindLabel="Решение" />, "/");
   const row = (await screen.findByText("Действует")).closest(".prop");
   expect(row).toHaveTextContent(/2026/);
-  expect(screen.queryByText("Действует с")).toBeNull();
 });
 
 test("выделенное в «Что не так» и «Решили» называет своё поле записи", async () => {

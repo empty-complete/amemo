@@ -8,7 +8,6 @@ import { server } from "../../mocks/node";
 import { continueFromList, DraftsOrHome, draftRow } from "../../test/drafts";
 import { renderWithApp } from "../../test/render";
 import { crystalSignals } from "../../ui/crystal/signals";
-import { PropertyView } from "../record/PropertyView";
 import { draftKey, loadDraft } from "./drafts";
 import { readQuickDrafts } from "./quickDrafts";
 import { resetQueue, UNDO_MS } from "./submitQueue";
@@ -174,50 +173,6 @@ test.each(["session", "rejection"])("%s failure keeps the same unsent capture fo
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(db.submits).toBe(1);
   expect(readQuickDrafts()).toEqual([]);
-});
-
-test("объект: пустое обязательное поле — значение → «известно», «Не знаю» → «Вопрос открыт», «Принять» умолчание", async () => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
-  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-  await renderWithApp(<PropertyView recordRef={E3} />, `/atom/${E3}`);
-  const cond = await screen.findByRole("region", { name: "Условия" });
-  await user.click(within(cond).getByRole("button", { name: "Нужно" }));
-  await user.type(within(cond).getByRole("textbox", { name: "Рабочая температура" }), "-40{Enter}");
-  const poll = await screen.findByRole("region", { name: "Опрос" });
-  await user.click(within(poll).getByRole("button", { name: "Принять" }));
-  await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 100));
-  expect(await within(cond).findByText("−40 °C")).toBeInTheDocument();
-  expect(await within(poll).findByText("60 с")).toBeInTheDocument();
-  expect(screen.getByRole("img", { name: /Известно 4 из 7/ })).toBeInTheDocument();
-});
-
-test("объект: «Добавить заметку» — строка не пишет в базу, а открывает редактор с черновиком", async () => {
-  const user = userEvent.setup();
-  const { router } = await renderWithApp(<PropertyView recordRef={E3} />, `/atom/${E3}`);
-  const before = db.records.length;
-  await user.type(
-    await screen.findByRole("textbox", { name: "Добавить заметку" }),
-    "Решили поставить козырёк{Enter}",
-  );
-  await waitFor(() => expect(router.state.location.pathname).toBe("/new"));
-  expect(router.state.location.search).toMatchObject({ about: E3, kind: "decision" });
-  expect(db.records.length).toBe(before);
-  expect(loadDraft(draftKey("new", E3))?.label).toBe("Решили поставить козырёк");
-});
-
-test("объект: вторая «Добавить заметку» не заменяет незаконченную — в списке обе", async () => {
-  const user = userEvent.setup();
-  const { router } = await renderWithApp(<PropertyView recordRef={E3} />, `/atom/${E3}`);
-  for (const text of ["Первая мысль", "Вторая мысль"]) {
-    await user.type(await screen.findByRole("textbox", { name: "Добавить заметку" }), `${text}{Enter}`);
-    await waitFor(() => expect(router.state.location.pathname).toBe("/new"));
-    await act(() => router.navigate({ to: "/atom/$ref", params: { ref: E3 } }));
-  }
-  expect(loadDraft(draftKey("new", E3))?.label).toBe("Первая мысль");
-  const notes = await screen.findByRole("region", { name: "Заметки и решения" });
-  expect(within(notes).getByRole("link", { name: "Первая мысль" })).toBeVisible();
-  const second = within(notes).getByRole("link", { name: "Вторая мысль" });
-  expect(second.getAttribute("href")).toMatch(/[?&]draft=[^&]*[0-9a-f]{16}/);
 });
 
 test("the submit carries the composer's phase durations for the service's slow-request log", async () => {

@@ -56,12 +56,7 @@ export function ThoughtSuggestions({ text, scope }: { text: string; scope: strin
           <ul>
             {results.data.map((note) => (
               <li key={note.ref}>
-                <Link
-                  to="/atom/$ref"
-                  params={{ ref: note.ref }}
-                  search={{ view: "human" }}
-                  data-thought-ref={note.ref}
-                >
+                <Link to="/atom/$ref" params={{ ref: note.ref }} data-thought-ref={note.ref}>
                   <Icon name="file" />
                   <span className="thought-suggestions__main">
                     <span className="thought-suggestions__title">

@@ -92,7 +92,7 @@ export function CaptureHome() {
                       )}
                       <Icon name="check" />
                       <span>{t("capture.saved")}</span>
-                      <Link to="/atom/$ref" params={{ ref: saved }} search={{ view: "human" }}>
+                      <Link to="/atom/$ref" params={{ ref: saved }}>
                         {t("capture.open")}
                       </Link>
                     </div>

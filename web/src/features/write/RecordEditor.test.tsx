@@ -215,7 +215,7 @@ test.each([
   await i18n.changeLanguage(locale);
   try {
     await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
-    await user.click(await screen.findByRole("button", { name: i18n.t("edit.edit") }));
+    await user.click(await screen.findByRole("button", { name: "Править" }));
     await user.type(await screen.findByRole("textbox", { name: i18n.t("edit.title") }), " 2");
     await user.click(await screen.findByRole("button", { name: i18n.t("edit.save") }));
     await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 50));

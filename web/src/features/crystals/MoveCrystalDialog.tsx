@@ -1,6 +1,6 @@
-// «Перенести в кристалл» (Figma P-02, P-05): one record from its page, or the selected rows of a list. The crystal
-// they are in stands dimmed, «сейчас здесь»; when they sit in different ones, each says how many it has, and those
-// already in the chosen crystal stay where they are.
+// «Перенести в кристалл» (Figma P-02, P-05): the selected rows of a list, or one record its server refused. The
+// crystal they are in stands dimmed, «сейчас здесь»; when they sit in different ones, each says how many it has, and
+// those already in the chosen crystal stay where they are.
 import { Button } from "@heroui/react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
