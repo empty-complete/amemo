@@ -32,7 +32,6 @@ def follow(conn, atom_id, old: tuple, new_id, at, *, same_words: bool = True) ->
     revision new_id: source verdicts, the vector (only of the same words), open questions, pins, proposals and links."""
     old_id, old_n, payload = old
     new_n, written = conn.execute("SELECT n, payload FROM atom_revision WHERE id = %s", (new_id,)).fetchone()
-    old_texts = [link_review.revision_text(p) for p in verbatim.payloads(conn, "atom", old_id, payload)]
     conn.execute("UPDATE source n SET verdict = o.verdict, page = o.page, anchor = o.anchor, checked_at = o.checked_at "
                  "FROM source o WHERE n.atom_revision_id = %(new)s AND o.atom_revision_id = %(old)s "
                  "AND o.position = n.position AND o.verdict IS NOT NULL", {"new": new_id, "old": old_id})
@@ -57,9 +56,16 @@ def follow(conn, atom_id, old: tuple, new_id, at, *, same_words: bool = True) ->
     review.close_stale(conn, "atom", atom_id, at=at)
     pins(conn, atom_id, old_id, old_n, new_id, new_n)
     enrichment.carry(conn, atom_id, old_n=old_n, new_n=new_n, old=payload, new=written)
-    link_review.carry(conn, atom_id, old_n=old_n, old_texts=old_texts, new_n=new_n,
-                      new_texts=[link_review.revision_text(p) for p in verbatim.payloads(conn, "atom", new_id,
-                                                                                        written)])
+    links(conn, atom_id, old, new_id)
+
+
+def links(conn, atom_id, old: tuple, new_id) -> None:
+    """The proposals and links of Catalyst whose quote stands in the new text go on with it."""
+    old_id, old_n, payload = old
+    new_n, written = conn.execute("SELECT n, payload FROM atom_revision WHERE id = %s", (new_id,)).fetchone()
+    old_texts, new_texts = ([link_review.revision_text(p) for p in verbatim.payloads(conn, "atom", revision, body)]
+                            for revision, body in ((old_id, payload), (new_id, written)))
+    link_review.carry(conn, atom_id, old_n=old_n, old_texts=old_texts, new_n=new_n, new_texts=new_texts)
 
 
 def pins(conn, atom_id, old_id, old_n, new_id, new_n) -> None:

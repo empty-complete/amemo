@@ -3,14 +3,14 @@ join leaves the words of a person alone, and the way back."""
 import pytest
 from psycopg.types.json import Jsonb
 
-from amemo import db, duplicates, merges, objects, records, tags
+from amemo import authorship, db, duplicates, merges, objects, records, review, tags
 from amemo.catalyst import scope
 from amemo.link_review import PUBLISHER
 from amemo.maintenance import runs
 from check_support import MD, PDF
 from maintenance_support import cloud
-from merge_support import OWNER, PERSON, active_links, edit, link, put, retired_at, status
-from versions_support import cloud_crystal, twin
+from merge_support import MODEL, OWNER, PERSON, active_links, edit, link, put, retired_at, status
+from versions_support import cloud_crystal, head, twin
 
 WHY = "Both sign the same reports of one site."
 
@@ -210,6 +210,108 @@ def test_server_and_cloud_copy_are_left_alone(kb):
 
 
 # --- the join ---
+
+def judged(kb, older, newer, rule="same_name", item=None) -> dict:
+    """What the service does with «one and the same» of Catalyst."""
+    return merges.merge(kb, older, newer, agent=duplicates.CATALYST, judged=True, rule=rule, review_item=item)
+
+
+def test_which_card_stays(kb):
+    def stays(one: dict, second: dict, agent=MODEL, version=False):
+        name = {"kind": "person", "label": {"ru": "Лебедев К.Н."}}
+        a, b = put(kb, {**name, **one}), put(kb, {**name, **second}, agent=agent)
+        if version:
+            twin(kb, b, cloud_crystal(kb))
+        survivor, _ = duplicates.stays(kb, a, b, *(head(kb, x)[2] for x in (a, b)))
+        return "older" if survivor == a else "newer"
+
+    text, more = ({"summary_plain": {"ru": words}}
+                  for words in ("Главный инженер.", "Главный инженер.\n\nПодписал акт."))
+    full = {"label": {"ru": "Лебедев Кирилл Николаевич"}}
+    assert [stays(more, {}, agent=PERSON), stays(more, {}, version=True), stays(text, more), stays({}, full),
+            stays(full, more | {"label": {"ru": "Лебедев К.Н."}}), stays({}, {}), stays(text, text)] == [
+        "newer", "newer", "newer", "newer", "newer", "older", "older"]
+    assert stays(text, {"summary_plain": {"ru": "Главный инженер. Подписал акт."}}) == "older"    # a part of a sentence
+
+
+def test_a_persons_card_is_not_written(kb):
+    """A double that would add only a name or a tag is joined at once and leaves the person's words as they are."""
+    about = {"about": [f"atm:{named(kb, 'Мост', 'project')}"]}
+    theirs = named(kb, "Лебедев К.Н.", tags=["люди"], confidence=0.6, **about)
+    mine = put(kb, {"kind": "person", "label": {"ru": "Лебедев Кирилл Николаевич"},
+                    "summary_plain": {"ru": "Главный инженер."}, **about}, agent=PERSON)
+    before = head(kb, mine)
+    done = judged(kb, theirs, mine, "initials")
+    assert (done["survivor"], done["retired"]) == (f"atm:{mine}", f"atm:{theirs}")
+    assert status(kb, theirs) == "superseded" and head(kb, mine) == before
+    assert authorship.is_persons(kb, mine, "auto_verified")
+    assert records.resolve(kb, f"atm:{theirs}", follow_merge=True) == ("atom", mine)
+    merges.undo(kb, done["id"], agent=PERSON)
+    assert head(kb, mine) == before and status(kb, theirs) == "draft"
+    assert duplicates.judge_blocker(kb, theirs, mine, "initials") == "person"
+    longer = named(kb, "Лебедев К.Н.", summary_plain={"ru": "Подписал акт."}, **about)
+    with pytest.raises(merges.MergeError) as e:
+        judged(kb, mine, longer, "initials")
+    assert e.value.why == "person_text" and head(kb, mine) == before and status(kb, longer) == "draft"
+
+
+def test_marks_and_verdicts_follow_the_joined_text(kb, store, docs):
+    """The joined text is compared with its sources like any other, and so is each of the two after the way back."""
+    file = objects.ingest(kb, store, docs, PDF, agent=PERSON)
+
+    def sourced(words, page):
+        record = named(kb, "Лебедев Кирилл Николаевич", summary_plain={"ru": words}, sources=[
+            {"object": f"obj:{file.object_id}", "object_version": file.n, "quote": words,
+             "selectors": [{"type": "page", "value": str(page)}]}])
+        kb.execute("UPDATE source SET verdict = 'ok', page = %s, checked_at = now() WHERE atom_revision_id = %s",
+                   (page, head(kb, record)[0]))
+        return record
+
+    def quotes(record):
+        return kb.execute("SELECT quote, verdict, page FROM source WHERE atom_revision_id = %s ORDER BY position",
+                          (head(kb, record)[0],)).fetchall()
+
+    def marks(record):
+        return kb.execute(f"SELECT ri.reason, {review.lane_sql()} FROM review_item ri WHERE ri.record_id = %s "
+                          "AND ri.state = 'queued' AND ri.reason <> 'duplicate'", (record,)).fetchall()
+
+    a, b = sourced("Отвечает за мачту.", 1), sourced("Принимал датчики.", 2)
+    third = named(kb, "Лебедев Кирилл Николаевич")
+    records.set_status(kb, "atom", a, "needs_review", agent=MODEL)
+    with kb.transaction():
+        review.insert_item(kb, "atom", b, head(kb, b)[0], "semantic", changeset_id=None, details={}, agent=MODEL,
+                           at=records._now())
+    rows = {q["record"]: q["id"] for q in duplicates.scan(kb)["queued"]}
+    one, two = quotes(a), quotes(b)
+    done = judged(kb, a, b, item=rows[f"atm:{b}"])
+    assert done["survivor"] == f"atm:{a}" and quotes(a) == one + two == [
+        ("Отвечает за мачту.", "ok", 1), ("Принимал датчики.", "ok", 2)]
+    assert marks(a) == [("semantic", "catalyst")] and marks(b) == [] and status(kb, a) == "needs_review"
+    states = dict(kb.execute("SELECT id::text, state FROM review_item WHERE reason = 'duplicate'").fetchall())
+    assert states == {rows[f"atm:{b}"]: "done", rows[f"atm:{third}"]: "queued"}      # he goes on to the third card
+    merges.undo(kb, done["id"], agent=PERSON)
+    assert (quotes(a), quotes(b)) == (one, two) and (marks(a), marks(b)) == ([], [("semantic", "catalyst")])
+    assert (status(kb, a), status(kb, b)) == ("needs_review", "draft")
+    assert f"atm:{b}" not in {q["record"] for q in duplicates.scan(kb)["queued"] if q["pair"] == f"atm:{a}"}
+
+
+@pytest.mark.parametrize("seen", [True, False])
+def test_a_link_of_a_person_goes_along_when_it_is_seen(kb, seen):
+    a, b = (named(kb, "Лебедев Кирилл Николаевич") for _ in range(2))
+    target = named(kb, "Мост", "project")
+    edge = link(kb, "see_also", b, target, agent=PERSON)
+    atoms = frozenset(r[0] for r in kb.execute("SELECT id FROM atom") if seen or r[0] != target)
+    with scope.operation(kb, runs.owner(), selection=scope.Selection(atoms=atoms), service=True):
+        if seen:
+            judged(kb, a, b)
+        else:
+            with pytest.raises(merges.MergeError) as e:
+                judged(kb, a, b)
+            assert e.value.why == "hidden"
+    assert (retired_at(kb, edge) is not None) is seen
+    assert kb.execute("SELECT src_atom, agent FROM link WHERE rel = 'see_also' AND retired_at IS NULL").fetchall() == [
+        (a if seen else b, PERSON)]
+
 
 def test_a_persons_link_wins_over_a_machine_link(kb):
     a, b, target = put(kb, OWNER), put(kb, OWNER), put(kb, {"kind": "project", "label": {"ru": "Мост"}})

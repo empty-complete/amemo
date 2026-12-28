@@ -405,8 +405,9 @@ def _reopen(conn, items: list[dict], at) -> int:
     return count
 
 
-def _check_scope(conn, a, b):
-    """The pair and the complete set of rows a merge would rewrite must be authorized."""
+def _check_scope(conn, a, b, *, judged: bool = False):
+    """The pair and the complete set of rows a merge would rewrite must be authorized. judged — a visible link of a
+    person or a program goes along with its author and note (duplicates.judge_blocker has looked at them)."""
     from . import link_review, visibility
     from .maintenance import access
 
@@ -418,12 +419,13 @@ def _check_scope(conn, a, b):
     conn.execute("SELECT id FROM atom WHERE id IN (SELECT CASE WHEN src_atom=%s THEN dst_atom ELSE src_atom END "
                  "FROM link WHERE retired_at IS NULL AND %s IN (src_atom,dst_atom)) ORDER BY id FOR SHARE",
                  (b, b)).fetchall()
+    published = ("TRUE" if judged else "l.agent=%(publisher)s AND EXISTS (SELECT 1 FROM link_proposal p WHERE "
+                 f"p.link_id=l.id AND p.state='published' AND p.link_created AND {link_review.visible_proposal()})")
     unavailable = conn.execute(
         f"SELECT 1 FROM atom a JOIN atom_current c ON c.atom_id=a.id WHERE a.id=ANY(%(ids)s) "
         f"AND NOT ({visibility.sql('a')} AND {access.references_sql('c.payload')}) "
         "UNION ALL SELECT 1 FROM link l WHERE l.retired_at IS NULL AND %(retired)s IN (l.src_atom,l.dst_atom) "
-        "AND NOT (l.agent=%(publisher)s AND EXISTS (SELECT 1 FROM link_proposal p WHERE p.link_id=l.id "
-        f"AND p.state='published' AND p.link_created AND {link_review.visible_proposal()}) "
+        f"AND NOT ({published} "
         f"AND {visibility.edge_sql('l.src_atom', 'l.dst_atom')} AND {access.references_sql('l.qualifiers')} "
         f"AND {access.references_sql('l.note')}) "
         "UNION ALL SELECT 1 FROM review_item ri WHERE ri.state IN ('queued','claimed') "
@@ -502,9 +504,10 @@ def _move_links(conn, a: uuid.UUID, b: uuid.UUID, cs, at) -> list[dict]:
     return moved
 
 
-def _close_items(conn, a: uuid.UUID, b: uuid.UUID, review_item, at) -> None:
-    """Пункт, из которого объединили, — done; другие открытые пункты duplicate этой пары или с B — obsolete."""
-    open_ = list(review.OPEN)
+def _close_items(conn, a: uuid.UUID, b: uuid.UUID, review_item, at, *, leaving: bool = False) -> None:
+    """Пункт, из которого объединили, — done; другие открытые пункты duplicate этой пары или с B — obsolete. leaving —
+    только пункты с B: остающаяся ещё ждёт ответа о других."""
+    open_, gone = list(review.OPEN), [b] if leaving else [a, b]
     if review_item is not None:
         conn.execute("UPDATE review_item SET state = 'done', closed_at = %s, claimed_by = NULL, claimed_until = NULL "
                      "WHERE id = %s AND state = ANY(%s) AND reason='duplicate' AND "
@@ -512,20 +515,61 @@ def _close_items(conn, a: uuid.UUID, b: uuid.UUID, review_item, at) -> None:
                      (at, records.as_uuid(review_item, "review_item"), open_, a, f"atm:{b}", b, f"atm:{a}"))
     conn.execute("UPDATE review_item SET state = 'obsolete', closed_at = %s WHERE reason = 'duplicate' "
                  "AND state = ANY(%s) AND (record_id = ANY(%s::uuid[]) OR details->>'pair' = ANY(%s))",
-                 (at, open_, [str(a), str(b)], [f"atm:{a}", f"atm:{b}"]))
+                 (at, open_, [str(x) for x in gone], [f"atm:{x}" for x in gone]))
+
+
+def _follow(conn, a: uuid.UUID, b: uuid.UUID, was: tuple, theirs, new_id, *, agent: str, at) -> None:
+    """Метки, ссылки и сверенные цитаты идут за объединённым текстом new_id, и его сравнят с источником, как любой
+    другой: у A — как за переименованным тегом (carried.follow; was — её прежний текст: id, номер, тело), от B (её текст
+    — theirs) — по одному пункту на причину. «Файл изменился» ставится заново по источникам обеих. Спорный текст одной
+    из них снова ждёт сравнения: прежняя пометка была о прежних словах."""
+    from . import carried, link_review
+
+    disputed = review.refutations(conn, [was[0], theirs])
+    conn.execute("UPDATE review_item SET state = 'obsolete', closed_at = %s WHERE reason = 'source_changed' "
+                 "AND state = ANY(%s) AND record_id = ANY(%s::uuid[])", (at, list(review.OPEN), [str(a), str(b)]))
+    carried.follow(conn, a, was, new_id, at, same_words=False)
+    _quotes_follow(conn, new_id, was[0], theirs)
+    marks = conn.execute("SELECT reason, changeset_id, details, created_by, created_at FROM review_item "
+                         "WHERE record_id = %s AND state = ANY(%s) AND reason <> 'duplicate' ORDER BY created_at, id",
+                         (b, list(review.OPEN))).fetchall()
+    if stale := review._stale_sources(conn, "atom", new_id):
+        marks.append(("source_changed", None, review.source_changed_details(stale), agent, at))
+    if disputed:
+        marks.append(("semantic", None, {}, agent, at))
+    for reason, changeset, details, by, since in marks:
+        review.insert_item(conn, "atom", a, new_id, reason, changeset_id=changeset, details=details or {}, agent=by,
+                           at=since)
+    link_review.reconcile(conn, atoms=[a])
+
+
+def _quotes_follow(conn, new_id, *olds) -> None:
+    """Итог сверки каждого источника ревизии new_id — у такого же из прежних olds: файл, версия, место, цитата."""
+    conn.execute(
+        "UPDATE source m SET verdict = p.verdict, page = p.page, anchor = p.anchor, checked_at = p.checked_at "
+        "FROM source n LEFT JOIN LATERAL (SELECT s.verdict, s.page, s.anchor, s.checked_at FROM source s "
+        "WHERE s.atom_revision_id = ANY(%s::uuid[]) AND s.verdict IS NOT NULL AND s.object_id = n.object_id "
+        "AND s.object_version = n.object_version AND s.quote IS NOT DISTINCT FROM n.quote "
+        "AND s.selectors IS NOT DISTINCT FROM n.selectors ORDER BY s.checked_at DESC LIMIT 1) p ON true "
+        "WHERE n.id = m.id AND m.atom_revision_id = %s", ([str(x) for x in olds], new_id))
 
 
 def merge(conn: psycopg.Connection, survivor, retired, *, agent: str, text: dict | None = None, auto: bool = False,
           rule: str = "chosen", review_item=None, choices: dict | None = None, files: bool = True,
-          editions: list | None = None, again: dict | None = None) -> dict:
+          editions: list | None = None, again: dict | None = None, judged: bool = False) -> dict:
     """Объединить retired с survivor одним пакетом (решение 5). text — правка человека (EDITABLE) поверх proposal;
     auto — автоматическое объединение Каталиста (пометка в пакете и в record_merge). Ответ: id объединения,
     changeset_id, survivor, retired, revision (номер текущей ревизии A после), moved. files=False — остающаяся
     теряет собственные источники-файлы (без цитаты) в этой же ревизии («Другая редакция»: файлы — у редакций);
     editions — записи-редакции, сделанные для этого объединения: отмена их убирает (cards-programs-3). again — строка
-    отменённого объединения, которое по нажатию человека делается ещё раз (функция again)."""
+    отменённого объединения, которое по нажатию человека делается ещё раз (функция again).
+    judged — Каталист прочёл обе и ответил «одно и то же» (survivor — старшая, retired — новая, rule — признак пары):
+    условие пары проверяется под блокировкой ещё раз (duplicates.judge_blocker), какая остаётся — решает
+    duplicates.stays, а словам человека объединение ничего не добавляет (иначе отказ, why = person_text)."""
     records._require_autocommit(conn)
-    by_model = auto and again is None         # повторить решил человек: проверки и очередь — как у его объединения
+    auto = auto or judged
+    by_model = auto and again is None and not judged      # повторить решил человек: проверки и очередь — его
+    follow = judged or (auto and again is not None)       # метки обеих идут за объединённым текстом
     a, b = _uuid(conn, survivor, "survivor"), _uuid(conn, retired, "retired")
     if a == b:
         raise MergeError("a record cannot be merged with itself", code="merge_self")
@@ -535,16 +579,22 @@ def merge(conn: psycopg.Connection, survivor, retired, *, agent: str, text: dict
         records._ensure_agent(conn, agent)
         last = records._lock_many(conn, [("atom", x) for x in sorted([a, b])])
         at = max(records._now(), last)
+        if judged:
+            why = duplicates.judge_blocker(conn, a, b, rule)
+            if why is not None:
+                raise MergeError(f"Catalyst does not merge this pair: {why}", code="merge_not_clear", why=why)
+            a, b = duplicates.stays(conn, a, b, _current(conn, a)[2], _current(conn, b)[2])
         rows = {r[0]: r for r in conn.execute("SELECT id, kind, crystal, status FROM atom WHERE id = ANY(%s::uuid[])",
                                               ([str(a), str(b)],))}
-        _check_scope(conn, a, b)
+        _check_scope(conn, a, b, judged=judged)
         _check_pair(conn, rows, a, b)
         if by_model:
             _check_model_merge(conn, rows, a, b)
         ca, cb = _current(conn, a), _current(conn, b)
         if ca is None or cb is None:
             raise MergeError("both records need a current revision", code="merge_missing")
-        reason = (f"Catalyst merged an obvious duplicate: atm:{b} into atm:{a}" if auto
+        reason = (f"Catalyst read both and merged a duplicate: atm:{b} into atm:{a}" if judged
+                  else f"Catalyst merged an obvious duplicate: atm:{b} into atm:{a}" if auto
                   else f"merge atm:{b} into atm:{a}")
         author_b = conn.execute(f"SELECT coalesce({authorship.text_agent_sql('r.atom_id', 'r.n')}, c.agent) "
                                 "FROM atom_current r JOIN changeset c ON c.id = r.changeset_id "
@@ -560,12 +610,12 @@ def merge(conn: psycopg.Connection, survivor, retired, *, agent: str, text: dict
         if again is not None:
             body = _text_at(conn, a, again["survivor_after"])
         else:
-            p = plan(pa, pb, f"atm:{a}", f"atm:{b}", None if auto else choices)
+            p = plan(pa, pb, f"atm:{a}", f"atm:{b}", SURENESS if judged else None if auto else choices)
             if p["conflicts"]:
                 fields = ", ".join(c["field"] for c in p["conflicts"])
                 raise MergeError(f"the records differ in {fields}: choose which value stays (choices)",
                                  code="merge_choice_required", conflicts=p["conflicts"])
-            body = p["body"]
+            body = _by_word(conn, a, pa, pb, p) if judged else p["body"]
         if not files:
             body["sources"] = [s for s in body.get("sources") or [] if s.get("quote")
                                or not str(s.get("object", "")).startswith("obj:")]
@@ -579,28 +629,36 @@ def merge(conn: psycopg.Connection, survivor, retired, *, agent: str, text: dict
         body = legacy_entities.as_atom_payload(body)
         planned = records._Planned(records.Item("atom", body, a), a, f"atm:{a}", new=False, crystal=rows[a][2])
         records._prepare_body(conn, planned, {})
-        rev = records._write_revision(conn, planned, cs, agent, reason, at)
+        open_before = [] if by_model else _open_items(conn, a, b)
+        rev = records._write_revision(conn, planned, cs, agent, reason, at, links=not follow)
+        if not by_model:                      # модель пункты очереди не закрывает и не решает
+            _close_items(conn, a, b, review_item, at, leaving=follow)
+        if follow and rev.created:
+            _follow(conn, a, b, (ca[1], ca[0], ca[2]), cb[1], rev.revision_id, agent=agent, at=at)
         records.set_status_locked(conn, "atom", b, "superseded", agent=agent, reason=f"merged into atm:{a}", at=at)
-        if auto and RANK[rows[b][3]] < RANK[rows[a][3]]:
+        low = rows[a][3]
+        if auto and again is not None:
+            low = _status_after(conn, again)
+        elif auto and (rev.created or not judged):
             # текст менее проверенной записи вошёл в остающуюся: её статус — не выше меньшего из двух
-            records.set_status_locked(conn, "atom", a, rows[b][3], agent=agent, reason=reason, at=at)
+            low = min(low, rows[b][3], key=RANK.__getitem__)
+        records.set_status_locked(conn, "atom", a, low, agent=agent, reason=reason, at=at)
         moved = _move_links(conn, a, b, cs, at)
         moved += [{"from": str(e), "to": None, "how": "edition"} for e in editions or []]
         citekeys.carry(conn, a, b)            # имена слитой карточки остаются именами остающейся (8.3)
         _insert_link(conn, uuid7(), REDIRECT, b, a, None, None, None, cs, agent, at)
-        open_before = [] if by_model else _open_items(conn, a, b)
-        if not by_model:                      # модель пункты очереди не закрывает и не решает
-            _close_items(conn, a, b, review_item, at)
         merge_id = uuid7()
         for record_id in (a, b):
             records._refresh(conn, "atom", record_id)
             search.refresh_record(conn, "atom", record_id)
             if not by_model:
                 review.close_stale(conn, "atom", record_id, at=at)
-        # пункты, которые объединение закрыло, — для отмены (M3 рецензии); пункт, из которого объединили, тоже
+        # пункты, которые объединение закрыло, — для отмены (M3 рецензии); пункт, из которого объединили, тоже, но не
+        # после ответа Каталиста: отмена — слово человека, и о паре больше не спрашивают
         still = {r[0] for r in conn.execute("SELECT id FROM review_item WHERE id = ANY(%s::uuid[]) "
                                             "AND state IN ('queued', 'claimed')", ([i["id"] for i in open_before],))}
-        closed = [i for i in open_before if uuid.UUID(i["id"]) not in still]
+        closed = [i for i in open_before if uuid.UUID(i["id"]) not in still
+                  and not (judged and i["id"] == str(review_item))]
         conn.execute("INSERT INTO record_merge (id, crystal, kind, survivor, retired, changeset_id, survivor_before, "
                      "survivor_after, retired_status, survivor_status, moved, closed_items, auto, rule, agent, "
                      "created_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
@@ -608,6 +666,20 @@ def merge(conn: psycopg.Connection, survivor, retired, *, agent: str, text: dict
                       Jsonb(closed), auto, rule, agent, again["created_at"] if again else at))
     return {"id": str(merge_id), "changeset_id": str(cs), "survivor": f"atm:{a}", "retired": f"atm:{b}",
             "revision": rev.n, "moved": [x for x in moved if x["how"] != "replaced"], "auto": auto}
+
+
+def _by_word(conn, a: uuid.UUID, pa: dict, pb: dict, p: dict) -> dict:
+    """Текст остающейся после ответа Каталиста (p — план тел pa и pb). Слов человека объединение не пишет: другое имя
+    и теги уходящей остаются в её истории, а большего без его согласия не добавить. У двух программ — общий текст с
+    меньшей уверенностью из двух."""
+    if duplicates._touched_by_person(conn, a):
+        if set(p["changes"]) - {"aliases", "tags", "confidence"}:
+            raise MergeError("the union would add to the words of a person", code="merge_not_clear", why="person_text")
+        return {k: v for k, v in pa.items() if k != "ref"}
+    sure = [x["confidence"] for x in (pa, pb) if x.get("confidence") is not None]
+    if set(p["changes"]) <= {"confidence"}:
+        return {k: v for k, v in pa.items() if k != "ref"}
+    return p["body"] if len(sure) < 2 else p["body"] | {"confidence": min(sure)}
 
 
 # --- отмена ---
@@ -706,6 +778,8 @@ def _taken_out(joined: dict, now: dict, before: dict) -> dict:
 def undo(conn: psycopg.Connection, merge_id, *, agent: str) -> dict:
     """Отменить объединение новым пакетом (решение 6). Ответ: changeset_id отмены, survivor, retired, links —
     сколько исходных связей создано заново."""
+    from . import carried, link_review
+
     records._require_autocommit(conn)
     with conn.transaction():
         records._ensure_agent(conn, agent)
@@ -723,16 +797,19 @@ def undo(conn: psycopg.Connection, merge_id, *, agent: str) -> dict:
         stands = authorship.text_stands(conn, a, m["survivor_after"])
         if m["survivor_after"] != m["survivor_before"]:
             source, body = _revision_at(conn, a, m["survivor_before"])
+            quoted, (n, latest, now) = source, _current(conn, a)
             if not stands:
-                _, source, now = _current(conn, a)
+                source = latest
                 body = _taken_out(_text_at(conn, a, m["survivor_after"]), verbatim.overlay(conn, "atom", source, now),
                                   body)
             plan = records._Planned(records.Item("atom", legacy_entities.as_atom_payload(body), a), a, f"atm:{a}",
                                     new=False, crystal=m["crystal"])
             records._prepare_body(conn, plan, {})
-            written = records._write_revision(conn, plan, cs, agent, reason, at)
-            if written.created:               # слова прежние, и автор у них прежний
+            written = records._write_revision(conn, plan, cs, agent, reason, at, links=False)
+            if written.created:               # слова прежние, и автор, сверка цитат и ссылки у них прежние
                 credits.copy(conn, written.revision_id, source, restored=stands)
+                _quotes_follow(conn, written.revision_id, quoted, latest)
+                carried.links(conn, a, (latest, n, now), written.revision_id)
         # переадресация выводится этим же пакетом, до смены статуса (иначе её вывела бы смена статуса своим пакетом)
         redirect = [r[0] for r in conn.execute("SELECT id FROM link WHERE rel = %s AND src_atom = %s AND dst_atom = %s "
                                                "AND retired_at IS NULL", (REDIRECT, b, a))]
@@ -743,7 +820,8 @@ def undo(conn: psycopg.Connection, merge_id, *, agent: str) -> dict:
         made = [x["to"] for x in m["moved"] if x["how"] == "moved" and x["to"] not in shared]
         _retire(conn, redirect + [uuid.UUID(x) for x in made], cs, at, "merge_undone")
         records.set_status_locked(conn, "atom", b, m["retired_status"], agent=agent, reason=reason, at=at)
-        if stands and _status_left(conn, m):
+        if stands and _status_after(conn, m) == conn.execute("SELECT status FROM atom WHERE id = %s",
+                                                             (a,)).fetchone()[0]:
             records.set_status_locked(conn, "atom", a, m["survivor_status"], agent=agent, reason=reason, at=at)
         symmetric = _symmetric(conn)
         restored = 0
@@ -769,18 +847,18 @@ def undo(conn: psycopg.Connection, merge_id, *, agent: str) -> dict:
             search.refresh_record(conn, "atom", record_id)
             review.close_stale(conn, "atom", record_id, at=at)
             records._hide_outdated_links(conn, "atom", record_id)
+        link_review.revive(conn, b)
         reopened = _reopen(conn, m["closed_items"], at)
     return {"changeset_id": str(cs), "survivor": f"atm:{a}", "retired": f"atm:{b}", "links": restored,
             "items": reopened}
 
 
-def _status_left(conn, m: dict) -> bool:
-    """Статус остающейся — тот, с которым её оставило объединение m."""
+def _status_after(conn, m: dict) -> str:
+    """Статус, с которым остающуюся оставило объединение m."""
     return conn.execute(
-        "SELECT a.status = coalesce((SELECT s.status FROM status_log s WHERE s.record_id = a.id "
-        "AND s.changed_at <= c.created_at ORDER BY s.changed_at DESC, s.id DESC LIMIT 1), %s) "
-        "FROM atom a, changeset c WHERE a.id = %s AND c.id = %s",
-        (m["survivor_status"], m["survivor"], m["changeset_id"])).fetchone()[0]
+        "SELECT coalesce((SELECT s.status FROM status_log s WHERE s.record_id = %s AND s.changed_at <= c.created_at "
+        "ORDER BY s.changed_at DESC, s.id DESC LIMIT 1), %s) FROM changeset c WHERE c.id = %s",
+        (m["survivor"], m["survivor_status"], m["changeset_id"])).fetchone()[0]
 
 
 def _revision_at(conn, record: uuid.UUID, n: int) -> tuple[uuid.UUID, dict]:
