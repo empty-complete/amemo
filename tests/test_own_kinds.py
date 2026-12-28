@@ -2,6 +2,7 @@
 theirs at once, and a base of an earlier release gets what its crystals lack at the first start."""
 import logging
 import os
+import time
 
 import pytest
 import yaml
@@ -65,6 +66,21 @@ def test_a_saved_kind_is_in_every_own_crystal_until_it_is_deleted(kb):
     mine.delete(kb, "walk", agent=PERSON)
     assert not [home for home in (None, lab, later) if "walk" in kinds_in(kb, home)] and "walk" not in first_kinds(kb)
     assert registry.state(kb, copy) == team_schema                  # what a server decides is not touched
+
+
+def test_a_save_over_five_crystals_and_a_start_that_finds_nothing_to_add(kb):
+    """The two times are for the log of CI: the person waits for the first, every start of a base for the second."""
+    for name in ("Лаборатория", "Мастерская", "Склад", "Архив"):
+        crystals.create(kb, name, agent=PERSON)
+    began = time.perf_counter()
+    mine.put(kb, "walk", inspection(), agent=PERSON)
+    print(f"a save of a kind, five own crystals: {time.perf_counter() - began:.3f} s")
+    homes, before = own.homes(kb), everything(kb)
+    assert len(homes) == 5 and all("walk" in kinds_in(kb, home) for home in homes)
+    began = time.perf_counter()
+    own.upgrade(kb)
+    print(f"a start that adds no kinds, five own crystals: {time.perf_counter() - began:.3f} s more")
+    assert everything(kb) == before
 
 
 def test_a_crystal_where_the_code_is_another_kind_is_left_alone(kb):
