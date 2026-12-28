@@ -478,6 +478,7 @@ def confirm(conn, registry, owner, login, job, body, store, docs):
             written = result["records"][0]
             if not plan["human"] and cloud is None:         # a cloud crystal knows it as the person's
                 credits.from_step(conn, written["revision_id"], role=author.role, evidence=author.evidence, effort=author.effort)
-            receipt = {"atom": str(written["record_id"]), "revision": str(written["revision_id"])}
+            receipt = {"atom": str(written["record_id"]), "revision": str(written["revision_id"]),
+                       "changeset": result["changeset_id"]}
             conn.execute("UPDATE catalyst_text_proposal SET receipt=%s WHERE id=%s", (Jsonb(receipt), body["id"]))
             return receipt

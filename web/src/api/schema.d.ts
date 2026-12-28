@@ -18015,6 +18015,8 @@ export interface operations {
                         atom: string;
                         /** Format: uuid */
                         revision: string;
+                        /** Format: uuid */
+                        changeset?: string;
                     };
                 };
             };

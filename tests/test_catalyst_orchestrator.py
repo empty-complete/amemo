@@ -132,6 +132,8 @@ def test_http_review_replays_without_new_payment_and_preserves_credit(dialogue_r
         assert created.status_code == 200, created.text
         assert client.post(job + "/confirm", json={**chosen, "confirm": True}).json() == created.json()
         revision = created.json()["revision"]
+        assert pg.execute("SELECT changeset_id::text FROM atom_revision WHERE id=%s", (revision,)).fetchone() == (
+            created.json()["changeset"],)
         signature = credits.revisions(pg, [revision])[revision]
         assert signature["role"] == author
         if author:

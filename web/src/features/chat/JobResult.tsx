@@ -1,24 +1,29 @@
 import { Button } from "@heroui/react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
-import { errorText } from "../../api/errors";
+import { ApiError, errorText, problemTitle } from "../../api/errors";
 import type { components } from "../../api/schema";
-import { Check } from "../../ui/Check";
-import { CrystalLabel } from "../../ui/CrystalLabel";
 import { useCrystalAttention } from "../../ui/crystal/signals";
-import { Fold } from "../../ui/Fold";
+import { IconButton } from "../../ui/IconButton";
+import { Icon } from "../../ui/icons";
 import { Select } from "../../ui/Select";
+import { Body } from "../record/Body";
+import { wikiTarget } from "../record/ref";
+import "../talk/i18n/load";
+import { spoken } from "../talk/rows";
+import { wrote } from "../talk/sent";
+import { remark } from "../write/submitQueue";
 import { BrowserPanel, type Citation } from "./BrowserPanel";
-import { Acts, More } from "./Card";
+import { Acts, Card, Choice } from "./Card";
 import { chatError } from "./chatError";
 import type { Source } from "./context";
-import { ANSWERED, asks, codeWord, type DialogueJob, stateText } from "./jobState";
+import { ANSWERED, asks, type DialogueJob, stateText } from "./jobState";
 import { type OntologyAnswer, OntologyProposal } from "./OntologyProposal";
 import { type Researched, ResearchFinding } from "./ResearchOffer";
-import { ResourceDecision, stepName } from "./ResourceDecision";
+import { ResourceDecision } from "./ResourceDecision";
 import { RevisionReport } from "./RevisionReport";
 
 type Finding = {
@@ -29,7 +34,6 @@ type Finding = {
   status: string;
   alternative: string;
   limitations: string;
-  action: string;
   evidence: Source[];
   unverified: boolean;
 };
@@ -54,7 +58,8 @@ function Sources({ items }: { items: Source[] }) {
     </ul>
   );
 }
-type RecordKind = NonNullable<components["schemas"]["DialogueOffer"]["record_kind"]>;
+type Offer = components["schemas"]["DialogueOffer"];
+type Saved = { atom: string; changeset?: string; name?: string; gone?: boolean; settled?: boolean };
 
 function FindingCard({
   job,
@@ -63,246 +68,212 @@ function FindingCard({
   index,
   refresh,
   saving = true,
+  again,
 }: {
   job: string;
   thread: string;
   item: Finding;
   index: number;
   refresh: () => void;
-  /** false: an answer of one model (a single step or one specialist), shown without saving */
+  /** Only a reviewed finding may be saved. */
   saving?: boolean;
+  again?: ReactNode;
 }) {
   const { t } = useTranslation();
-  const [offer, setOffer] = useState<components["schemas"]["DialogueOffer"] | null>(null);
-  const [text, setText] = useState(item.claim);
-  const [source, setSource] = useState(0);
-  const [receipt, setReceipt] = useState<string | null>(null);
-  const preview = useMutation({
-    mutationFn: async ({
-      mode,
-      links,
-      kind,
-    }: {
-      mode: "edit" | "create";
-      links?: string[];
-      kind?: RecordKind;
-    }) =>
-      data(
-        await api.POST("/catalyst/dialogue/{job}/proposal", {
-          params: { path: { job } },
-          body: {
-            mode,
-            finding: index,
-            source,
-            text,
-            ...(links ? { links } : {}),
-            ...(kind ? { kind } : {}),
-          },
-        }),
-      ),
-    onSuccess: setOffer,
+  const qc = useQueryClient();
+  const [edit, setEdit] = useState<Offer | null>(null);
+  const [saved, setSaved] = useState<Saved | null>(null);
+  const sources = item.evidence.flatMap((src, i) => (src.field === "body" ? [i] : []));
+  const [source, setSource] = useState(sources[0] ?? 0);
+  const params = { path: { job } };
+  const proposal = async (mode: "create" | "edit", from: number) =>
+    data(
+      await api.POST("/catalyst/dialogue/{job}/proposal", {
+        params,
+        body: { mode, finding: index, source: from, text: item.claim },
+      }),
+    );
+  const change = useMutation({
+    mutationFn: (from: number) => proposal("edit", from),
+    onSuccess: (offer, from) => {
+      setSource(from);
+      setEdit(offer);
+    },
   });
-  // a linked record left out: the offer is made again without it (the confirmation names that offer)
-  const toggleLink = (ref: string, keep: boolean) => {
-    if (!offer?.links) return;
-    const kept = offer.links.filter((l) => (l.ref === ref ? keep : l.kept)).map((l) => l.ref);
-    preview.mutate({ mode: offer.before ? "edit" : "create", links: kept, kind: offer.record_kind });
-  };
-  // a new record is a note or, where the crystal has the kind, a question: the offer is made again with it
-  const chooseKind = (kind: RecordKind) =>
-    preview.mutate({
-      mode: "create",
-      kind,
-      links: offer?.links?.filter((l) => l.kept).map((l) => l.ref),
-    });
-  const confirm = useMutation({
-    mutationFn: async () =>
-      offer
-        ? data(
-            await api.POST("/catalyst/dialogue/{job}/confirm", {
-              params: { path: { job } },
-              body: { id: offer.id, fingerprint: offer.fingerprint, confirm: true },
-            }),
-          )
-        : null,
-    onSuccess: (r) => {
-      if (r) setReceipt(r.atom);
-      setOffer(null);
+  const save = useMutation({
+    mutationFn: async () => {
+      const offer = edit ?? (await proposal("create", 0));
+      if (!edit && (offer.before || offer.after !== item.claim))
+        throw new ApiError(409, problemTitle("proposal_changed", 409), undefined, "proposal_changed");
+      const receipt = data(
+        await api.POST("/catalyst/dialogue/{job}/confirm", {
+          params,
+          body: { id: offer.id, fingerprint: offer.fingerprint, confirm: true },
+        }),
+      );
+      return { ...receipt, name: offer.destination_name };
+    },
+    onSuccess: (receipt) => {
+      setSaved(receipt);
+      setEdit(null);
+      wrote(qc);
       refresh();
     },
   });
-  const error = preview.error ?? confirm.error;
-  // a previewed change waits for the person to confirm it
-  useCrystalAttention(!!offer);
-  // the conclusion and its state in one line: «Гипотеза · предварительно»
-  const kind = codeWord(t, "finding_kind", item.kind);
-  const status = item.unverified ? t("dialogue.insufficient") : codeWord(t, "finding_status", item.status);
-  const action = codeWord(t, "finding_action", item.action);
-  const offerKind = offer && t(`dialogue.job_kind.${offer.kind}`, { defaultValue: "" });
+  const undo = useMutation({
+    mutationFn: async (id: string) => {
+      const params = { path: { id } };
+      if (saved?.gone) {
+        const r = data(await api.POST("/changesets/{id}/revert/undo", { params }));
+        return r.undone ? { gone: false } : null;
+      }
+      const r = data(await api.POST("/changesets/{id}/revert", { params, body: {} }));
+      return r.retired.length || r.restored.length || r.declined.length
+        ? { gone: true, settled: !r.undoable }
+        : null;
+    },
+    onSuccess: (next) => {
+      if (next && saved) setSaved({ ...saved, ...next });
+      wrote(qc);
+      refresh();
+    },
+  });
+  useCrystalAttention(!!edit);
+  const busy = save.isPending || change.isPending;
+  const error = undo.error ?? (saved ? null : (change.error ?? save.error));
+  const canSave = saving && !item.unverified && !!(item.evidence.length || item.citations?.length);
+  const uncertain =
+    item.unverified ||
+    (item.kind === "hypothesis" && !["confirmed", "supported", "verified"].includes(item.status));
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(spoken(item.claim));
+      remark(t("talk.copied"), true);
+    } catch {
+      remark(t("talk.copy_failed"), true);
+    }
+  };
   return (
     <section className="cat-finding">
-      <p className="cat-finding__claim">{item.claim}</p>
-      {(kind || status) && <p className="cat-finding__state">{[kind, status].filter(Boolean).join(" · ")}</p>}
+      {saved && !saved.gone ? (
+        <Link className="tnote__t" to="/atom/$ref" params={{ ref: "atm:" + saved.atom }}>
+          {item.claim}
+        </Link>
+      ) : (
+        <Body text={item.claim} target={wikiTarget} />
+      )}
+      {uncertain && <p className="muted">{t("dialogue.finding_kind.hypothesis")}</p>}
       {item.alternative && <p className="muted">{item.alternative}</p>}
       {item.limitations && <p className="muted">{item.limitations}</p>}
-      {action && <p className="muted">{t("dialogue.finding_next", { action })}</p>}
       <Sources items={item.evidence} />
       {item.citations && item.citations.length > 0 && <BrowserPanel items={item.citations} />}
-      {saving && !item.unverified && !item.research && (
+      {saved ? (
+        <div className="tnote__foot">
+          <span className="tnote__ok">
+            <span>
+              {saved.gone
+                ? t("talk.note.gone")
+                : saved.name
+                  ? t("talk.note.written_to", { name: saved.name })
+                  : t("talk.note.written")}
+            </span>
+            {!saved.gone && <Icon name="tick" />}
+          </span>
+          {saved.changeset && !saved.settled && (
+            <IconButton
+              className="tic"
+              icon="undo"
+              placement="top"
+              label={t(saved.gone ? "talk.note.back" : "talk.note.undo")}
+              isDisabled={undo.isPending}
+              onPress={() => saved.changeset && undo.mutate(saved.changeset)}
+            />
+          )}
+        </div>
+      ) : edit ? (
+        <Card
+          label={t("dialogue.edit")}
+          busy={busy}
+          onNo={() => {
+            change.reset();
+            save.reset();
+            setEdit(null);
+          }}
+        >
+          {sources.length > 1 && (
+            <Select
+              label={t("dialogue.source")}
+              value={String(source)}
+              disabled={busy}
+              onChange={(v) => change.mutate(Number(v))}
+            >
+              {sources.map((i) => (
+                <option key={i} value={String(i)}>
+                  {item.evidence[i]?.quote}
+                </option>
+              ))}
+            </Select>
+          )}
+          <Body text={edit.after} was={edit.before} target={wikiTarget} />
+          <Choice yes={t("dialogue.confirm")} busy={busy} onYes={() => save.mutate()} />
+        </Card>
+      ) : (
         <Acts>
-          <ResearchFinding thread={thread} claim={item.claim} finding={{ job, index }} onStart={refresh} />
+          <IconButton icon="copy" label={t("talk.copy")} placement="top" onPress={copy} />
+          {canSave && (
+            <IconButton
+              icon="note"
+              label={t("talk.note.yes")}
+              placement="top"
+              isDisabled={busy}
+              onPress={() => save.mutate()}
+            />
+          )}
+          {again}
+          {canSave && !item.research && sources.length > 0 && (
+            <IconButton
+              icon="pencil"
+              label={t("dialogue.edit")}
+              placement="top"
+              isDisabled={busy}
+              onPress={() => change.mutate(source)}
+            />
+          )}
+          {saving && !item.unverified && !item.research && (
+            <ResearchFinding thread={thread} claim={item.claim} finding={{ job, index }} onStart={refresh} />
+          )}
         </Acts>
       )}
-      {saving && !item.unverified && !receipt && (
-        <Fold summary={t("dialogue.actions")} level={4} className="cat-finding__actions">
-          <div className="cat-finding__form">
-            <textarea
-              className="fld"
-              aria-label={t("dialogue.new_text")}
-              value={text}
-              onChange={(e) => {
-                setOffer(null);
-                setText(e.target.value);
-              }}
-            />
-            {item.evidence.length > 1 && (
-              <Select
-                label={t("dialogue.source")}
-                value={String(source)}
-                onChange={(v) => {
-                  setOffer(null);
-                  setSource(Number(v));
-                }}
-              >
-                {item.evidence.map((s, i) => (
-                  <option key={JSON.stringify(s)} value={String(i)}>
-                    {s.quote}
-                  </option>
-                ))}
-              </Select>
-            )}
-            <Acts>
-              <Button
-                size="sm"
-                variant="outline"
-                isDisabled={item.research || preview.isPending || item.evidence[source]?.field !== "body"}
-                onPress={() => preview.mutate({ mode: "edit" })}
-              >
-                {t("dialogue.edit")}
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                isDisabled={preview.isPending}
-                onPress={() => preview.mutate({ mode: "create" })}
-              >
-                {t("dialogue.create")}
-              </Button>
-            </Acts>
-            {offer && (
-              <div className="cat-finding__offer">
-                <p className="muted">
-                  {[offerKind, offer.author && stepName(t, offer.author)].filter(Boolean).join(" · ")}
-                </p>
-                {offer.kinds && offer.kinds.length > 1 && (
-                  <Select
-                    label={t("dialogue.record_kind")}
-                    value={offer.record_kind ?? "note"}
-                    disabled={preview.isPending}
-                    onChange={(v) => chooseKind(v as RecordKind)}
-                  >
-                    {offer.kinds.map((k) => (
-                      <option key={k} value={k}>
-                        {t(`dialogue.record_kinds.${k}`)}
-                      </option>
-                    ))}
-                  </Select>
-                )}
-                {/* where the record goes: the crystal with its mark, as on the record cards */}
-                {offer.destination_name && (
-                  <p className="muted">
-                    <CrystalLabel name={offer.destination_name} />
-                  </p>
-                )}
-                {offer.links && offer.links.length > 0 && (
-                  <ul className="cat-finding__links" aria-label={t("dialogue.finding_links")}>
-                    {offer.links.map((link) => (
-                      <li key={link.ref}>
-                        <Check
-                          checked={link.kept}
-                          disabled={preview.isPending}
-                          onChange={(keep) => toggleLink(link.ref, keep)}
-                        >
-                          {link.title || t("dialogue.record")}
-                        </Check>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {offer.before && <del>{offer.before}</del>}
-                <ins>{offer.after}</ins>
-                <Acts>
-                  <Button
-                    size="sm"
-                    isDisabled={confirm.isPending || preview.isPending}
-                    onPress={() => confirm.mutate()}
-                  >
-                    {t("dialogue.confirm")}
-                  </Button>
-                </Acts>
-              </div>
-            )}
-            {error && <p role="alert">{errorText(error, t("chat.offline"))}</p>}
-          </div>
-        </Fold>
-      )}
-      {receipt && (
-        <Link to="/atom/$ref" params={{ ref: "atm:" + receipt }}>
-          {t("dialogue.saved")}
-        </Link>
-      )}
+      {error && <p role="alert">{errorText(error, t("chat.offline"))}</p>}
+      {undo.data === null && <p role="alert">{t("talk.note.page")}</p>}
     </section>
   );
 }
 type JobStep = DialogueJob["steps"][number];
 
-/** At most one line per step about its refusals: the last refused attempt, or a quiet note when a later attempt
- *  finished it. Nothing while a later attempt runs or while the key question (or the wait) is open: it says why. */
-function refusals(job: DialogueJob): { shown: JobStep; done?: JobStep }[] {
-  const out: { shown: JobStep; done?: JobStep }[] = [];
-  for (const name of new Set(job.steps.filter((s) => s.reason).map((s) => s.step))) {
-    const attempts = job.steps.filter((s) => s.step === name);
-    const refused = attempts.filter((s) => s.reason);
-    const [first] = refused;
-    const lastRefused = refused.at(-1);
-    if (!first || !lastRefused) continue;
-    const later = attempts.filter((d) => d.attempt > lastRefused.attempt);
-    const done = later.find((d) => d.state === "completed");
-    if (done) out.push({ shown: first, done });
-    else if (!later.some((d) => d.state === "running") && !job.proposal?.switch)
-      out.push({ shown: lastRefused });
+/** Only the last refusal of an unanswered step. An open proposal already says why. */
+function refusals(job: DialogueJob): JobStep[] {
+  if (job.proposal?.switch) return [];
+  const last = new Map<string, JobStep>();
+  for (const step of job.steps) {
+    if (step.attempt > (last.get(step.step)?.attempt ?? 0)) last.set(step.step, step);
   }
-  return out;
-}
-
-/** Who worked on the answer, and a step that came out only from another connection or attempt. Nothing for one model
- *  that answered at once: the question itself named it. */
-function made(t: (key: string, o?: Record<string, unknown>) => string, job: DialogueJob) {
-  const notes = new Map<string, string>();
-  for (const { shown, done } of refusals(job)) {
-    if (!done) continue;
-    const same =
-      done.connection.client === shown.connection.client && done.connection.id === shown.connection.id;
-    notes.set(shown.step, t(same ? "dialogue.attempt_repeated" : "dialogue.attempt_replaced"));
-  }
-  const steps = job.steps.filter((s) => s.state === "completed");
-  if (steps.length < 2 && !notes.size) return [];
-  return [...new Set(steps.map((s) => [stepName(t, s), notes.get(s.step)].filter(Boolean).join(" · ")))];
+  return [...last.values()].filter((step) => step.reason && step.state !== "completed");
 }
 
 /** The question of a finished job asked once more; `check`: the answer of one model goes to the two whose answer can
  *  be saved. */
-function Again({ job, check = false, refresh }: { job: string; check?: boolean; refresh: () => void }) {
+function Again({
+  job,
+  check = false,
+  icon,
+  refresh,
+}: {
+  job: string;
+  check?: boolean;
+  icon?: boolean;
+  refresh: () => void;
+}) {
   const { t } = useTranslation();
   // a press repeated after a lost answer asks once
   const [key] = useState(() => crypto.randomUUID());
@@ -320,16 +291,21 @@ function Again({ job, check = false, refresh }: { job: string; check?: boolean; 
   });
   return (
     <>
-      <Acts>
-        <Button
-          size="sm"
-          variant={check ? "outline" : "primary"}
+      {icon ? (
+        <IconButton
+          icon="refresh"
+          label={t("talk.again")}
+          placement="top"
           isDisabled={ask.isPending}
           onPress={() => ask.mutate()}
-        >
-          {t(check ? "dialogue.check_save" : "chat.retry_send")}
-        </Button>
-      </Acts>
+        />
+      ) : (
+        <Acts>
+          <Button size="sm" isDisabled={ask.isPending} onPress={() => ask.mutate()}>
+            {t(check ? "dialogue.check_save" : "chat.retry_send")}
+          </Button>
+        </Acts>
+      )}
       {ask.error && <p role="alert">{chatError(ask.error)}</p>}
     </>
   );
@@ -406,13 +382,11 @@ export function Result({
       : stateText(t, job.state, job.proposal);
   // once a key was offered or chosen in this job, the advice to connect a key is left out
   const advised = job.switch || job.offered || job.ended === "key_budget";
-  const reasons = refusals(job).flatMap(({ shown, done }) => {
-    if (done) return [];
+  const reasons = refusals(job).flatMap((shown) => {
     if (shown.reason === "browser_isolation_unavailable") return [t("research.isolation")];
     const short = advised && t(`dialogue.refused.${shown.reason}`, { defaultValue: "" });
     return [short || t(`error.code.${shown.reason}`, { defaultValue: t("chat.offline") })];
   });
-  const steps = over ? made(t, job) : [];
   return (
     <>
       {state && (
@@ -440,7 +414,12 @@ export function Result({
         <FindingCard
           key={JSON.stringify([i, item])}
           item={reviewed || single ? item : { ...item, unverified: true }}
-          saving={!single}
+          saving={reviewed && over}
+          again={
+            over && !asked && job.intent !== "research" && i === (result.findings?.length ?? 0) - 1 ? (
+              <Again job={job.id} icon refresh={refresh} />
+            ) : null
+          }
           index={i}
           job={job.id}
           thread={thread}
@@ -466,13 +445,6 @@ export function Result({
           ),
       )}
       {!!result?.cut && <p className="muted">{t("dialogue.records_cut", { count: result.cut })}</p>}
-      {steps.length > 0 && (
-        <More>
-          {steps.map((step) => (
-            <p key={step}>{step}</p>
-          ))}
-        </More>
-      )}
       {/* research is asked again from its own card: the words that leave and the price stand in it */}
       {(empty || job.state === "failed") &&
         !asked &&

@@ -11,6 +11,7 @@ import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { Check } from "../../ui/Check";
 import { Fold } from "../../ui/Fold";
+import { IconButton } from "../../ui/IconButton";
 import { useAutoGrow } from "../write/useAutoGrow";
 import { Card, Choice } from "./Card";
 import { followJob, ownerKey } from "./results";
@@ -231,14 +232,19 @@ export function ResearchFinding({
 }) {
   const { t } = useTranslation();
   const [topic, setTopic] = useState<string | null>(null);
+  if (topic === null && finding)
+    return (
+      <IconButton
+        icon="search"
+        label={t("dialogue.deeds.research")}
+        placement="top"
+        onPress={() => setTopic(claim.slice(0, QUESTION.max))}
+      />
+    );
   if (topic === null)
     return (
-      <Button
-        size="sm"
-        variant={finding ? "ghost" : "primary"}
-        onPress={() => setTopic(claim.slice(0, QUESTION.max))}
-      >
-        {t(finding ? "dialogue.deeds.research" : "chat.retry_send")}
+      <Button size="sm" onPress={() => setTopic(claim.slice(0, QUESTION.max))}>
+        {t("chat.retry_send")}
       </Button>
     );
   return (

@@ -1108,7 +1108,7 @@ paths:
           description: OK
           content:
             application/json:
-              schema: {"type": "object", "additionalProperties": false, "required": ["atom", "revision"], "properties": {"atom": {"type": "string", "format": "uuid"}, "revision": {"type": "string", "format": "uuid"}}}
+              schema: {"type": "object", "additionalProperties": false, "required": ["atom", "revision"], "properties": {"atom": {"type": "string", "format": "uuid"}, "revision": {"type": "string", "format": "uuid"}, "changeset": {"type": "string", "format": "uuid"}}}
         default: { $ref: "#/components/responses/Problem" }
   /catalyst/jobs:
     get:

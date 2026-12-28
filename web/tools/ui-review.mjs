@@ -5753,7 +5753,7 @@ const scenes = {
     await shot(page, "79b-ontologist-invalid", { button: await box(edit) });
   },
   // 79. Один вопрос на задачу «ключ API или подождать»: по каждой причине, ожидание подписки со временем следующей
-  // попытки, повторённая попытка под «Подробнее», вопрос без ответа и причина, по которой проверка остановилась.
+  // попытки, готовый ответ, вопрос без ответа и причина, по которой проверка остановилась.
   async "79-catalyst-question"(page) {
     for (const reason of SWITCH_REASONS) {
       const panel = await catalystChat(page, { items: [questionItem(reason)] });
@@ -5773,11 +5773,9 @@ const scenes = {
       await wait.scrollIntoViewIfNeeded();
       await shot(page, `79-catalyst-${name}`, { question: await box(wait) });
     }
-    // an answer whose step went to another connection: said under «Подробнее»; then a question without an answer
+    // an answer whose step went to another connection: then a question without an answer
     const done = await catalystChat(page, { items: [answeredItem(HEIGHTS)] });
-    await done.locator(".cat-finding").waitFor();
-    await done.getByRole("button", { name: t("dialogue.revision_details") }).click();
-    const made = done.locator(".cat-more").getByText(t("dialogue.attempt_replaced"));
+    const made = done.locator(".cat-finding");
     await made.waitFor();
     await made.scrollIntoViewIfNeeded();
     await shot(page, "79-catalyst-replaced", { line: await box(made) });
@@ -5822,8 +5820,8 @@ const scenes = {
     await shot(page, "79-catalyst-settings-jobs", { card: await box(section) });
   },
 
-  // 80. Каталист отвечает тем, что предлагает: ответ одной модели по файлу, прочитанному не целиком; предложение
-  // записи — имя кристалла, связи по названиям с галочками, выбор «заметка или вопрос»; вопрос перед долгой проверкой.
+  // 80. Каталист отвечает тем, что предлагает: ответ одной модели по файлу, прочитанному не целиком; запись
+  // проверенного ответа и её отмена; вопрос перед долгой проверкой.
   async "80-catalyst-offer"(page) {
     const hits = await (
       await api.request.get(`${base}/api/v1/search?q=${encodeURIComponent("точка росы")}`)
@@ -5874,30 +5872,19 @@ const scenes = {
         proposal: null,
       },
     };
-    let kind = "note";
-    await page.route(
-      (url) => /\/api\/v1\/catalyst\/dialogue\/[^/]+\/proposal$/.test(url.pathname),
-      (route) => {
-        const body = route.request().postDataJSON();
-        kind = body.kind ?? kind;
-        const kept = body.links ?? real.map((r) => r.ref);
-        return route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({
-            id: "0193b7c2-0000-7000-8000-00000000f401",
-            fingerprint: `fp-${kind}-${kept.length}`,
-            before: "",
-            after: finding.claim,
-            destination: "0193b7c2-0000-7000-8000-0000000000c2",
-            destination_name: "От агентов",
-            dependencies: kept,
-            links: real.map((r) => ({ ref: r.ref, title: r.label, kept: kept.includes(r.ref) })),
-            kinds: ["note", "question"],
-            record_kind: kind,
-          }),
-        });
-      },
+    await page.route("**/api/v1/catalyst/dialogue/*/proposal", (route) =>
+      json(route, {
+        id: "0193b7c2-0000-7000-8000-00000000f401",
+        fingerprint: "fp-note",
+        before: "",
+        after: finding.claim,
+        destination: "0193b7c2-0000-7000-8000-0000000000c2",
+        destination_name: "От агентов",
+        dependencies: real.map((r) => r.ref),
+      }),
+    );
+    await page.route("**/api/v1/catalyst/dialogue/*/confirm", (route) =>
+      json(route, { atom, revision: atom, changeset: "0193b7c2-0000-7000-8000-00000000f402" }),
     );
     // a deep revision of an ordinary crystal: more runs than a day holds, said in days
     await page.route(
@@ -5929,18 +5916,11 @@ const scenes = {
     await shot(page, "80-catalyst-pages-read", { line: await box(read) });
     // the offer of a reviewed finding
     const card = panel.locator(".cat-finding").first();
-    await card.locator(".uifold__trigger").first().click();
-    await card.getByRole("button", { name: t("dialogue.create") }).click();
-    const offer = card.locator(".cat-finding__offer");
-    await offer.getByText("От агентов").waitFor();
-    await offer.scrollIntoViewIfNeeded();
-    await shot(page, "80-catalyst-offer", { offer: await box(offer) });
-    await offer.getByText(real[1].label).click();
-    await page.waitForTimeout(400);
-    await offer.getByRole("button", { name: new RegExp(t("dialogue.record_kind")) }).click();
-    await page.getByRole("option", { name: t("dialogue.record_kinds.question") }).click();
-    await page.waitForTimeout(400);
-    await shot(page, "80-catalyst-offer-question", { offer: await box(offer) });
+    await card.scrollIntoViewIfNeeded();
+    await shot(page, "80-catalyst-offer", { offer: await box(card) });
+    await card.getByRole("button", { name: t("talk.note.yes"), exact: true }).click();
+    await card.getByRole("button", { name: t("talk.note.undo") }).waitFor();
+    await shot(page, "80-catalyst-offer-question", { offer: await box(card) });
     const ask = panel.getByRole("region", { name: t("dialogue.revision_ask", { name: "Образец" }) });
     await ask.waitFor();
     await ask.scrollIntoViewIfNeeded();

@@ -30,7 +30,7 @@ test("a long answer without a chat model scrolls, its last button takes a click"
             result: {
               findings: [
                 {
-                  research: true,
+                  research: false,
                   kind: "hypothesis",
                   claim: `Вывод ${n}: ${long}`,
                   status: "provisional",
@@ -99,15 +99,16 @@ test("a long answer without a chat model scrolls, its last button takes a click"
   expect(await log.evaluate((el) => el.scrollTop)).toBe(reading);
   await page.mouse.wheel(0, 600);
   await expect.poll(atEnd).toBe(true);
-  const last = log.getByRole("button", { name: "Действия с выводом" }).last();
+  const last = log.getByRole("button", { name: "Спросить ещё раз" }).last();
   const at = await last.boundingBox();
   const area = await log.boundingBox();
   if (!at || !area) throw new Error("no box");
   // the whole button lies inside the visible part of the log
   expect(at.y).toBeGreaterThanOrEqual(area.y - 1);
   expect(at.y + at.height).toBeLessThanOrEqual(area.y + area.height + 1);
+  await page.route("**/catalyst/dialogue/*/again", (route) => route.abort());
   await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
-  await expect(last).toHaveAttribute("aria-expanded", "true");
+  await expect(log.getByRole("alert")).toBeVisible();
 });
 
 test("the figure below a note stays in the log when writing fails", async ({ page }) => {

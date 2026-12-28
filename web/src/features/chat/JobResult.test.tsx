@@ -33,39 +33,6 @@ const FINDING = {
   unverified: false,
 };
 
-test("шаг выполнен через другое подключение: это сказано под «Подробнее», без совета", async () => {
-  const job = {
-    id: "0193b7c2-0000-7000-8000-0000000000e1",
-    state: "completed",
-    version: 5,
-    proposal: null,
-    steps: [step(1, "failed", "provider_limit"), step(2, "completed", null, "codex-api")],
-  };
-  // biome-ignore lint/suspicious/noExplicitAny: the history job is assembled by hand for this test
-  await renderWithApp(<Result job={job as any} thread="t" refresh={() => {}} />);
-  const note = await screen.findByText("Диалектик · шаг выполнен через другое подключение");
-  expect(note.closest(".cat-more")).not.toBeNull();
-  expect(screen.queryByText(/Лимит Claude Code или Codex исчерпан/)).toBeNull();
-});
-
-test("после ожидания тот же Claude Code выполнил шаг: одна тихая строка «со второй попытки», не «другое подключение»", async () => {
-  const job = {
-    id: "0193b7c2-0000-7000-8000-0000000000e2",
-    state: "completed",
-    version: 7,
-    proposal: null,
-    steps: [
-      step(1, "failed", "provider_limit"),
-      step(2, "failed", "provider_limit"),
-      step(3, "completed", null),
-    ],
-  };
-  // biome-ignore lint/suspicious/noExplicitAny: the history job is assembled by hand for this test
-  await renderWithApp(<Result job={job as any} thread="t" refresh={() => {}} />);
-  expect(await screen.findAllByText(/шаг выполнен повторной попыткой/)).toHaveLength(1);
-  expect(screen.queryByText(/другое подключение/)).toBeNull();
-});
-
 test("пока открыт вопрос о ключе, строка отказа с советом не показывается", async () => {
   const job = {
     id: "0193b7c2-0000-7000-8000-0000000000e3",
@@ -86,7 +53,7 @@ test("пока открыт вопрос о ключе, строка отказ�
   expect(screen.queryByText(/добавьте ключ API/)).toBeNull();
 });
 
-test("над ответом нет строки «Готово»; кто работал, сказано под «Подробнее» словами, не кодом", async () => {
+test("проверенный ответ без имён шагов и полей, непроверенный вывод остаётся гипотезой", async () => {
   const finding = { ...FINDING, claim: "Замеры утром точнее" };
   const job = {
     id: "0193b7c2-0000-7000-8000-0000000000e4",
@@ -100,20 +67,19 @@ test("над ответом нет строки «Готово»; кто раб�
         step: "reviewer",
         role: "reviewer",
         label: "reviewer",
-        result: { findings: [finding] },
+        result: { findings: [finding, { ...finding, claim: "Может быть", unverified: true }] },
       },
     ],
   };
   // biome-ignore lint/suspicious/noExplicitAny: the history job is assembled by hand for this test
   await renderWithApp(<Result job={job as any} thread="t" refresh={() => {}} />);
-  // the folded actions keep the same words in the field of the future record
-  expect(await screen.findByText("Замеры утром точнее", { selector: "p" })).toBeInTheDocument();
+  expect(await screen.findByText("Замеры утром точнее", { selector: "p" })).toBeVisible();
+  expect(screen.getAllByText("Гипотеза")).toHaveLength(1);
+  expect(screen.queryByRole("textbox")).toBeNull();
   expect(screen.queryByRole("status")).toBeNull();
-  for (const name of ["Диалектик", "Рецензент"])
-    expect(screen.getByText(name).closest(".cat-more")).not.toBeNull();
-  expect(document.body.textContent).not.toMatch(/Готово|dialectician|reviewer/);
-  // an answer is there: nothing to ask again
-  expect(screen.queryByRole("button", { name: "Повторить" })).toBeNull();
+  expect(document.body.textContent).not.toMatch(/Готово|Диалектик|Рецензент|dialectician|reviewer/);
+  expect(screen.getByRole("button", { name: "Спросить ещё раз" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Записать" })).toBeNull();
 });
 
 test("ответа нет: одна строка и «Повторить», которое задаёт тот же вопрос один раз", async () => {
@@ -229,7 +195,7 @@ test("ключ подключён, но бюджет 0: сказано подн�
   expect(document.body.textContent).not.toMatch(/добавьте ключ API/);
 });
 
-test("предложение называет кристалл, показывает связи по названиям с галочками и даёт выбрать вопрос", async () => {
+test("один клик записывает по отпечатку, отмена не затирает более позднюю правку", async () => {
   const user = userEvent.setup();
   const source = {
     atom: "0193b7c2-0000-7000-8000-0000000000a1",
@@ -259,50 +225,52 @@ test("предложение называет кристалл, показыва
     proposal: null,
     steps: [step(1, "completed", null), { ...reviewed, result: { findings: [finding] } }],
   };
-  const morning = "atm:0193b7c2-0000-7000-8000-0000000000a1";
-  const evening = "atm:0193b7c2-0000-7000-8000-0000000000a2";
-  const bodies: Record<string, unknown>[] = [];
+  const sent: unknown[] = [];
+  const id = "0193b7c2-0000-7000-8000-00000000f001";
+  const changeset = crypto.randomUUID();
+  let stale = true;
   server.use(
     http.post("/api/v1/catalyst/dialogue/:job/proposal", async ({ request }) => {
-      const body = (await request.json()) as { links?: string[]; kind?: string };
-      bodies.push(body);
-      const kept = body.links ?? [morning, evening];
+      const body = (await request.json()) as { mode: string };
+      sent.push(body);
       return HttpResponse.json({
-        id: `0193b7c2-0000-7000-8000-00000000f00${bodies.length}`,
-        fingerprint: `fp${bodies.length}`,
-        before: "",
-        after: finding.claim,
-        author: { role: "dialectician", label: "Диалектик", model: "Sample-Model" },
-        destination: "0193b7c2-0000-7000-8000-0000000000c2",
+        id,
+        fingerprint: "checked",
+        before: body.mode === "edit" ? source.quote : "",
+        after: stale && body.mode === "create" ? "Другой текст" : finding.claim,
         destination_name: "От агентов",
-        dependencies: kept,
-        links: [
-          { ref: morning, title: "Утренний замер", kept: kept.includes(morning) },
-          { ref: evening, title: "Вечерний замер", kept: kept.includes(evening) },
-        ],
-        kinds: ["note", "question"],
-        record_kind: body.kind ?? "note",
       });
     }),
+    http.post("/api/v1/catalyst/dialogue/:job/confirm", async ({ request }) => {
+      sent.push(await request.json());
+      return HttpResponse.json({ atom: JOB, revision: crypto.randomUUID(), changeset });
+    }),
+    http.post("/api/v1/changesets/:id/revert", ({ params }) => {
+      sent.push(params.id);
+      return HttpResponse.json({ retired: [], restored: [], declined: [], skipped: [{ ref: JOB }] });
+    }),
   );
-  // biome-ignore lint/suspicious/noExplicitAny: the history job is assembled by hand for this test
-  await renderWithApp(<Result job={job as any} thread="t" refresh={() => {}} />);
-  await user.click(await screen.findByText("Действия с выводом"));
-  await user.click(screen.getByRole("button", { name: "Новая запись" }));
-  // only the name of the crystal, never its id
-  expect(await screen.findByText(/От агентов/)).toBeInTheDocument();
-  expect(document.querySelector(".cat-finding__offer")).toHaveTextContent("Диалектик");
-  expect(document.body).not.toHaveTextContent("Sample-Model");
-  expect(document.body.textContent).not.toContain("0000000000c2");
-  const links = screen.getByRole("list", { name: "Связи" });
-  expect(within(links).getByRole("checkbox", { name: "Утренний замер" })).toBeChecked();
-  await user.click(within(links).getByRole("checkbox", { name: "Вечерний замер" }));
-  await waitFor(() => expect(bodies.at(-1)).toMatchObject({ mode: "create", links: [morning] }));
-  expect(await within(links).findByRole("checkbox", { name: "Вечерний замер" })).not.toBeChecked();
-  // a note or a question: the offer is made again with the kept links
-  await user.click(screen.getByRole("button", { name: /Вид записи/ }));
-  await user.click(await screen.findByRole("option", { name: "Вопрос" }));
-  await waitFor(() => expect(bodies.at(-1)).toMatchObject({ kind: "question", links: [morning] }));
+  await renderWithApp(<Result job={job as Job} thread="t" refresh={() => {}} />);
+  await user.click(await screen.findByRole("button", { name: "Предложить правку" }));
+  const edit = within(await screen.findByRole("region", { name: "Предложить правку" }));
+  expect(sent).toHaveLength(1);
+  await user.click(edit.getByRole("button", { name: "Отмена" }));
+  await user.click(screen.getByRole("button", { name: "Записать" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Предложение изменилось");
+  expect(sent).toHaveLength(2);
+  stale = false;
+  await user.click(screen.getByRole("button", { name: "Записать" }));
+  expect(await screen.findByText("Записано в «От агентов»")).toBeVisible();
+  expect(sent).toEqual([
+    { mode: "edit", finding: 0, source: 0, text: finding.claim },
+    { mode: "create", finding: 0, source: 0, text: finding.claim },
+    { mode: "create", finding: 0, source: 0, text: finding.claim },
+    { id, fingerprint: "checked", confirm: true },
+  ]);
+  await user.click(screen.getByRole("button", { name: "Отменить" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(/Запись уже изменена/);
+  expect(sent.at(-1)).toBe(changeset);
+  expect(screen.getByRole("link", { name: finding.claim })).toBeVisible();
 });
 
 test("ответ одной модели называет каждый файл, прочитанный не целиком или без текста, сокращённые записи и как сохранить", async () => {
@@ -347,7 +315,7 @@ test("ответ одной модели называет каждый файл,
   expect(screen.queryByText(/Полный\.txt/)).toBeNull();
   expect(screen.getByText("Сокращено записей: 2")).toBeInTheDocument();
   // an answer of one model is not saved: a button asks the two whose answer can be
-  expect(screen.queryByText("Действия с выводом")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Записать" })).toBeNull();
   let body: unknown;
   server.use(
     http.post("/api/v1/catalyst/dialogue/:job/again", async ({ request }) => {

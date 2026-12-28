@@ -115,7 +115,7 @@ test("a literature review goes from its card to one confirmed atom", async ({ pa
         author: { role: "reviewer", model: null },
         dependencies: [],
         before: "",
-        after: "MLP — аналогия для предсказательного восприятия. “Perception in the MLP.”",
+        after: "MLP — аналогия для предсказательного восприятия.",
       },
       [`/api/v1/catalyst/dialogue/${job}/confirm`]: { atom, revision: atom },
     };
@@ -160,11 +160,8 @@ test("a literature review goes from its card to one confirmed atom", async ({ pa
       .first(),
   ).toHaveAttribute("href", "https://doi.org/10.1234/perception");
   // the panel scrolls like a chat: plain clicks reach the actions, no keyboard workaround
-  await panel.getByRole("button", { name: "Действия с выводом" }).click();
-  await panel.getByRole("button", { name: "Новая запись" }).click();
-  await expect(panel.locator("ins")).toContainText("Perception in the MLP.");
-  await panel.getByRole("button", { name: "Подтвердить запись" }).click();
-  await expect(panel.getByRole("link", { name: "Открыть запись" })).toBeVisible();
+  await panel.getByRole("button", { name: "Записать", exact: true }).click();
+  await expect(panel.getByRole("link", { name: /MLP — аналогия/ })).toBeVisible();
   const made = await calls();
   expect(made.filter((p) => p.endsWith("/confirm"))).toHaveLength(1);
   expect(made.filter((p) => p.endsWith("/research/decisions"))).toHaveLength(1);

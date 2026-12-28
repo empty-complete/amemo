@@ -47,18 +47,15 @@
 .cat-finding__claim {
   font-weight: 600;
 }
-.cat-finding__form,
-.cat-finding__offer {
-  display: grid !important;
-  gap: var(--s-xs);
+.cat-result .cat-finding > .prose {
+  display: block;
 }
-.cat-finding__buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-xs);
+.cat-result .cat-finding > .cat-acts {
+  justify-content: flex-start;
+  gap: var(--s-2xs);
 }
-.cat-finding__buttons > p {
-  flex: 1 1 100%;
+.cat-result .cat-finding > .tnote__foot > .tnote__ok {
+  flex: 1 1 0;
 }
 .cat-finding__sources {
   font-size: var(--t-meta);
