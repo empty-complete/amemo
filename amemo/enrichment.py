@@ -44,7 +44,7 @@ from psycopg.types.json import Jsonb
 
 from .catalyst import credits
 from .check.level1 import catalyst_text
-from . import authorship, derived, link_review, private, records, rights, textform, verbatim, visibility
+from . import authorship, derived, link_review, private, records, rights, textform, verbatim, visibility, vocab
 from .maintenance import access, runs
 from .ids import uuid7
 
@@ -164,7 +164,7 @@ def resolve_kind(conn, code) -> str | None:
     alias of the same spelling; atoms always store the kind code."""
     if not isinstance(code, str):
         return None
-    if conn.execute("SELECT 1 FROM concept WHERE scheme = 'kind' AND code = %s", (code,)).fetchone():
+    if vocab.known_kind(conn, code):
         return code
     row = conn.execute("SELECT kind FROM kind_alias WHERE alias = %s AND retired_at IS NULL", (code,)).fetchone()
     return row[0] if row else None

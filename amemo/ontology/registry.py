@@ -31,15 +31,46 @@ def _data(model):
     return model.model_dump(mode="json", exclude_none=True)
 
 
+def bodies(doc):
+    """Templates by code that act in a crystal with this schema: the ones of the core and its own."""
+    out = {t.code: _data(t) for t in artifact.core().templates}
+    out.update((t["code"], t) for t in doc["templates"])
+    return out
+
+
+def _names(code, label):
+    return {name.strip().casefold() for name in (code, *(label or {}).values()) if isinstance(name, str)}
+
+
+def missing_box(conn, doc):
+    """The kinds out of the box that this schema lacks and nobody else has. A code or a name in use is left to its
+    owner, in any case of letters: a kind of the schema, one of the library (own or of a pack) or a live alias."""
+    kinds = [c for c in doc["concepts"] if c["scheme"] == "kind"]
+    wanted = [c for c in artifact.BOX_KINDS if c not in kinds]
+    if not wanted:
+        return []
+    taken = set().union(*(_names(c["code"], c["label"]) for c in kinds))
+    for code, label in conn.execute(
+        "SELECT code,data->'label' FROM concept WHERE scheme='kind' AND origin<>'@snapshot' "
+        "UNION ALL SELECT alias,label FROM kind_alias WHERE retired_at IS NULL"
+    ):
+        taken |= _names(code, label)
+    return [c for c in wanted if not _names(c["code"], c["label"]) & taken]
+
+
+def with_box(conn, doc):
+    """The schema with the kinds out of the box it can take; the same object when it takes none."""
+    added = missing_box(conn, doc)
+    return {**doc, "concepts": [*doc["concepts"], *added]} if added else doc
+
+
 def store(conn, pin, raw, *, origins=None):
     doc = artifact.verify(encode(pin), raw)
     checksum = pin["ontology"]["sha256"]
     core = artifact.core()
-    templates = {t.code: _data(t) for t in core.templates}
-    templates.update((t["code"], t) for t in doc["templates"])
     fresh = conn.execute(
         "INSERT INTO ontology_snapshot VALUES (%s,%s,%s) ON CONFLICT DO NOTHING RETURNING digest",
-        (checksum, raw, Jsonb(templates)),
+        (checksum, raw, Jsonb(bodies(doc))),
     ).fetchone()
     if fresh:
         shared = [_data(c) for c in [*core.concepts, *packs.service_concepts()]]
@@ -57,6 +88,8 @@ def store(conn, pin, raw, *, origins=None):
             }
         for c in doc["concepts"]:
             origin = (origins or {}).get((c["scheme"], c["code"]))
+            if origin in (None, "ontology") and c in artifact.BOX_KINDS:
+                origin = "core"  # out of the box for a person and for a cloud chat, though the schema defines it
             internal = "@snapshot/" + digest(encode(c))
             definitions.append((c, internal, origin or "ontology"))
         with conn.cursor() as cur:
@@ -86,17 +119,20 @@ def library(conn):
         )
         if code not in core_templates
     ]
-    if not rows and not templates:
-        pin, raw = artifact.builtin("core")
-    else:
-        doc = {
+    doc = with_box(
+        conn,
+        {
             "format": "amemo.ontology/1",
             "id": "installed",
             "core": version,
             "version": version,
             "concepts": [r[2] for r in rows],
             "templates": templates,
-        }
+        },
+    )
+    if not doc["concepts"] and not doc["templates"]:
+        pin, raw = artifact.builtin("core")
+    else:
         raw = encode(doc)
         pin = make_lock(doc, raw, {"kind": "local", "path": "ontology.json"})
     return pin, raw, {(s, c): origin for s, c, _, origin in rows}

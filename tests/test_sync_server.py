@@ -6,6 +6,7 @@ import uuid
 import pytest
 
 from amemo.ids import uuid7
+from amemo.ontology import registry
 from test_service_write import V1
 from test_team_service import auth
 
@@ -14,7 +15,9 @@ pytest_plugins = ["test_team_service"]          # фикстуры world, server
 
 def body(kb, *units) -> dict:
     crystal = kb.execute("SELECT value #>> '{}' FROM meta WHERE key = 'base_id'").fetchone()[0]
-    return {"format": "amem.sync/1", "base": crystal, "crystal": crystal, "units": list(units)}
+    schema = registry.state(kb, crystal)          # a client sends the pin of the schema its records were checked with
+    return {"format": "amem.sync/1", "base": crystal, "crystal": crystal, "units": list(units),
+            "ontology": {key: schema[key] for key in ("digest", "generation")}}
 
 
 def record(label: str, **payload) -> dict:

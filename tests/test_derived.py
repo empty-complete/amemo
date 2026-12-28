@@ -96,6 +96,13 @@ def test_split_keeps_the_original_and_pins_each_child_to_its_span(kb, parent):
     assert kb.execute("SELECT count(*) FROM link").fetchone()[0] == 0
 
 
+def test_a_part_may_be_a_formula(kb, parent):
+    """«Формула» is in the schema of the crystal and in no pack."""
+    first, second = two_parts(kb, parent)
+    split = derived.split_apply(kb, parent, [{**first, "kind": "formula"}, second], agent=OWNER, revision=1)
+    assert [current(kb, child["ref"])[1]["kind"] for child in split["children"]] == ["formula", "fact"]
+
+
 def test_split_preserves_parent_author_and_marks_children_as_owner_work(kb, parent):
     done = derived.split_apply(kb, parent, two_parts(kb, parent), agent="person:other", revision=1)
     for child in done["children"]:

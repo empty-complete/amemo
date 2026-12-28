@@ -179,7 +179,8 @@ def test_views_of_every_kind_and_class(kb):
     assert done.revisions
     atoms = {v["code"]: v for v in forms.views(kb, target="atom")}
     kinds = {code for (code,) in kb.execute("SELECT code FROM concept WHERE scheme = 'kind'").fetchall()}
-    assert set(atoms) == kinds and {"note", "decision", "fact", "reading"} <= kinds
+    # «Объект» and «Формула» stand in the schema of the crystal only
+    assert set(atoms) == kinds | {"object", "formula"} and {"note", "decision", "fact", "reading"} <= kinds
     assert all(v["target"] == "atom" and v["applies_to"] == v["code"] and not v["editable"] for v in atoms.values())
     assert (atoms["reading"]["family"], atoms["plain"]["family"], atoms["note"]["family"]) == ("source", "work", "work")
     assert (atoms["reading"]["pack"], atoms["note"]["pack"]) == ("forms", "core")

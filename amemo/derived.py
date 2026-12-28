@@ -31,7 +31,7 @@ from datetime import datetime
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import authorship, lang, link_review, records, review, search, verbatim
+from . import authorship, lang, link_review, records, review, search, verbatim, vocab
 from .ids import uuid7
 
 INACTIVE = ("rejected", "deprecated", "superseded")
@@ -214,7 +214,7 @@ def _parts(conn, payload: dict, parts) -> list[dict]:
         seen_text.add(flat)
         seen_span.add((start, end))
         kind = part.get("kind") or payload["kind"]
-        if conn.execute("SELECT 1 FROM concept WHERE scheme = 'kind' AND code = %s", (kind,)).fetchone() is None:
+        if not vocab.known_kind(conn, kind):
             raise Invalid("bad_kind", f"{label}: kind {kind!r}: the loaded packs have no such code")
         out.append({"position": i, "start": start, "end": end, "quote": quote, "text": child_text, "kind": kind})
     return out
