@@ -126,6 +126,13 @@ test("property names and values share a quiet field only while the row is idle a
   expect(quiet?.body).toContain("background: transparent");
 });
 
+test("renaming a folder keeps the row height and the focus ring inside the tree", () => {
+  const tree = (name: string) => rules.find((r) => r.file === "app/shell/sidebar.css" && r.name === name);
+  expect(tree(".fname")?.body).toContain("--field-height: 2.25rem");
+  expect(tree('[data-w="slim"] .fname')?.body).toContain("--field-height: 2.75rem");
+  expect(tree(".sidebar .fname:focus-visible")?.body).toContain("outline-offset: -2px");
+});
+
 test("the frame takes no border from the status line: on a phone the line of trouble has one", () => {
   const frame = rules.filter((r) => /\.keeper-status$/.test(r.name));
   expect(frame.length).toBeGreaterThan(0);

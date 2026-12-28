@@ -331,8 +331,14 @@
 }
 /* the name of a folder is typed where it will stand */
 .fname {
+  --field-height: 2.25rem;
+  display: block;
   width: 100%;
   padding-inline-start: calc(var(--in2) + 1.5625rem);
+  padding-inline-end: var(--s-sm);
+}
+.sidebar .fname:focus-visible {
+  outline-offset: -2px;
 }
 /* the first answer is not here yet: pale rows, and only when it takes more than a moment */
 .fgrey > i {
@@ -539,6 +545,9 @@ html:where([data-w="slim"]) .sidebar {
 }
 [data-w="slim"] .sidebar :is(a, .frow-btn, .sidebar__find, .sidebar__theme, .profile-link) {
   min-height: 2.75rem;
+}
+[data-w="slim"] .fname {
+  --field-height: 2.75rem;
 }
 [data-w="slim"] .sidebar :is(ul, .library) {
   gap: 0;
