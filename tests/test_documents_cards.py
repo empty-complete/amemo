@@ -59,6 +59,16 @@ def test_p5_1_every_added_file_has_a_card_also_when_only_its_name_is_known(start
     assert card["files"][0]["name"] == "wind.pdf"
 
 
+@pytest.mark.parametrize("state", ["busy", "offline"])
+def test_preview_preserves_the_catalogue_failure(start, monkeypatch, state):
+    from amemo.cite import lookup
+
+    monkeypatch.setattr(lookup, "look", lambda *args, **kw: {"state": state})
+    client = start(person=True)
+    response = client.post(f"{V1}/documents/add", json={"identifier": "10.1234/Example", "preview": True})
+    assert response.status_code == 503 and response.json()["code"] == "lookup_" + state
+
+
 def test_preview_sends_only_the_identifier_and_writes_only_after_add(start, monkeypatch):
     from amemo.cite import lookup
 

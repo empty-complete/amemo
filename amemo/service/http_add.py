@@ -138,7 +138,7 @@ async def add_endpoint(request):
                     else:
                         answer = await asyncio.to_thread(lookup.look, bib, first_page=None, pages=None)
                         if answer["state"] in ("offline", "busy"):
-                            raise Refused("lookup_offline", 503)
+                            raise Refused("lookup_" + answer["state"], 503)
                         result = {}
                         if answer["candidates"]:
                             one = answer["candidates"][0]

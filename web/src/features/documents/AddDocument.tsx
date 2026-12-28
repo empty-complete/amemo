@@ -94,7 +94,9 @@ export function AddDocument({ onImport, onFolder }: Props) {
   };
   const link = dialog === "link";
   const answer = preview.data;
-  const invalid = preview.error instanceof ApiError && preview.error.code === "identifier_invalid";
+  const code = preview.error instanceof ApiError ? preview.error.code : null;
+  const invalid = code === "identifier_invalid";
+  const offline = code === "lookup_offline" || (preview.error instanceof ApiError && !preview.error.status);
   const send = () => {
     const value = path.trim();
     if (!value) return;
@@ -168,7 +170,15 @@ export function AddDocument({ onImport, onFolder }: Props) {
             <Row label={t("docs.page.nothing")} hint={t("docs.page.verify")} />
           )}
           {preview.error && !invalid && (
-            <Row label={t("docs.page.offline")} hint={t("docs.page.network")} />
+            offline ? (
+              <Row label={t("docs.page.offline")} hint={t("docs.page.network")} />
+            ) : (
+              <Fault role="alert">
+                {code === "lookup_busy"
+                  ? t("docs.page.busy")
+                  : errorText(preview.error, t("docs.page.read_failed"))}
+              </Fault>
+            )
           )}
           <WindowFoot>
             {answer?.known ? (

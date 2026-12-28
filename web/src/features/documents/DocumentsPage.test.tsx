@@ -130,6 +130,31 @@ test("приложение без команды выбора: «Обновит�
   expect(asked).toEqual([]);
 });
 
+test("a busy catalogue can be retried without an offline warning", async () => {
+  mock([]);
+  const user = userEvent.setup();
+  let asked = 0;
+  server.use(
+    http.post("/api/v1/documents/add", () =>
+      ++asked === 1
+        ? HttpResponse.json(
+            { type: "about:blank", title: "busy", status: 503, code: "lookup_busy" },
+            { status: 503, headers: { "content-type": "application/problem+json" } },
+          )
+        : HttpResponse.json({ added: [], refused: [], preview: { known: CARD, line: ROW.label } }),
+    ),
+  );
+  await renderWithApp(<DocumentsPage />);
+  await user.click(await screen.findByRole("button", { name: "Добавить" }));
+  await user.click(await screen.findByRole("menuitem", { name: "По ссылке или DOI…" }));
+  await user.type(await screen.findByLabelText("Ссылка или DOI"), "10.1234/abc");
+  await user.click(screen.getByRole("button", { name: "Найти" }));
+  expect(await screen.findByText("Сервис занят")).toBeVisible();
+  expect(screen.queryByText("Найти работу можно только через сеть.")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Повторить" }));
+  expect(await screen.findByRole("link", { name: "Открыть" })).toBeVisible();
+});
+
 test("the DOI window finds before adding and never adds an existing card", async () => {
   mock([]);
   const asked: unknown[] = [];
