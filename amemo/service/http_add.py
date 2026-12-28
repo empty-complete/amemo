@@ -16,6 +16,7 @@ POST /documents/add — {"ticket": id} от приложения (окно вы�
 PUT /objects/{id}/agents — {"allowed": bool}: галочка «Для агентов» (object_agents), только человек."""
 from __future__ import annotations
 
+import asyncio
 import os
 from pathlib import Path, PurePath
 
@@ -105,17 +106,46 @@ async def add_endpoint(request):
         except tickets.TicketRefused:
             raise problems.Problem(409, "ticket_unavailable", "the ticket is used, older than a minute or unknown") \
                 from None
-    elif set(body) == {"identifier"}:
-        if not isinstance(body["identifier"], str):
+    elif set(body) in ({"identifier"}, {"identifier", "preview"}, {"identifier", "details"}):
+        from ..cite import lookup
+
+        if not isinstance(body["identifier"], str) or not isinstance(body.get("details", {}), dict) \
+                or body.get("preview", True) is not True:
             raise problems.Problem(422, "identifier_invalid", "a DOI, an ISBN, an arXiv id or an address")
 
         def by_identifier(conn):
             if team.initialised(conn):
                 raise Refused("unavailable", 403)
-            card = cards_fill.from_identifier(conn, request.app.state.store, body["identifier"], agent=agent)
+            if body.get("preview"):
+                field, value, known = cards_fill.identifier(conn, body["identifier"])
+                if known:
+                    row = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (known,)).fetchone()
+                    label = (row[0].get("label") or {}) if row else {}
+                    return {"known": str(known), "line": label.get("ru") or label.get("en") or value}
+                return {"bib": {field: value}}
+            card = cards_fill.from_identifier(conn, request.app.state.store, body["identifier"],
+                                              agent=agent, details=body.get("details"))
             return {"added": [], "refused": [], "cards": [str(card)]}
         try:
             result = await _call(request, by_identifier)
+            if body.get("preview"):
+                # К реестру — без соединения с базой. Произвольный адрес не открываем.
+                if "bib" in result:
+                    bib = result["bib"]
+                    if "URL" in bib:
+                        result = {"line": bib["URL"], "bib": bib}
+                    else:
+                        answer = await asyncio.to_thread(lookup.look, bib, first_page=None, pages=None)
+                        if answer["state"] in ("offline", "busy"):
+                            raise Refused("lookup_offline", 503)
+                        result = {}
+                        if answer["candidates"]:
+                            one = answer["candidates"][0]
+                            fields = {**one["csl"], **bib}
+                            if "retracted" in one:
+                                fields["status"] = "retracted"
+                            result = {"line": one["line"], "bib": fields}
+                result = {"added": [], "refused": [], "preview": result}
         except Refused as exc:
             raise problems.Problem(exc.status, exc.code, exc.code.replace("_", " ")) from None
         return JSONResponse(result, headers={"Cache-Control": "no-store"})

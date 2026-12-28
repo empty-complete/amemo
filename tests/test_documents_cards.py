@@ -59,6 +59,30 @@ def test_p5_1_every_added_file_has_a_card_also_when_only_its_name_is_known(start
     assert card["files"][0]["name"] == "wind.pdf"
 
 
+def test_preview_sends_only_the_identifier_and_writes_only_after_add(start, monkeypatch):
+    from amemo.cite import lookup
+
+    calls = []
+
+    def answer(bib, **options):
+        calls.append(bib)
+        return {"state": "found", "candidates": [{"line": "An example", "csl": {"title": "An example"}}]}
+
+    monkeypatch.setattr(lookup, "look", answer)
+    client = start(person=True)
+
+    def send(**params):
+        body = {"identifier": "10.1234/Example", **params}
+        contract.check_request(body, "/documents/add", "post")
+        return contract.check(client.post(f"{V1}/documents/add", json=body), "/documents/add", "post")
+
+    preview = send(preview=True)["preview"]
+    assert preview["line"] == "An example" and not client.get(f"{V1}/documents").json()["items"]
+    [card] = send(details=preview["bib"])["cards"]
+    assert send(preview=True)["preview"]["known"] == card
+    assert calls == [{"DOI": "10.1234/example"}]
+
+
 def test_one_address_one_card(kb, store):
     """An address has no key of a card: the card of this crystal with the same address is given, not a second one."""
     address = "https://example.org/wind/loads"

@@ -8693,6 +8693,14 @@ export interface components {
              * @description A folder: the id of the job with a count that adds its documents (lit-7)
              */
             job?: string;
+            preview?: {
+                /** Format: uuid */
+                known?: string;
+                line?: string;
+                bib?: {
+                    [key: string]: unknown;
+                };
+            };
         };
         /** @description One row of Documents: a card (card is set), an older record of kind document without bib (card is set, type null), or a file without a card (card null, label is the file name). */
         DocumentRow: {
@@ -16389,6 +16397,11 @@ export interface operations {
                     paths?: string[];
                     /** @description A DOI, an ISBN, an arXiv id or an address: a card without a file with this identifier, origin person (lit-15). Nothing goes to the network. */
                     identifier?: string;
+                    /** @description Look up this number without adding a card. Sends only the identifier to the registry. */
+                    preview?: boolean;
+                    details?: {
+                        [key: string]: unknown;
+                    };
                 };
                 "application/octet-stream": string;
             };
