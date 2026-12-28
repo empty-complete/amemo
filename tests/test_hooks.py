@@ -594,19 +594,19 @@ def test_review_status_keeps_user_labels(status, source, expected):
 
 def test_only_the_text_that_was_compared_is_told_as_compared(kb, env, tmp_path):
     """auto_verified переживает правку: слова человека — его, слова программы не сравнивал никто, и без ответа о тексте
-    он тоже не сравнен. У вещи статуса в строке нет."""
+    он тоже не сравнен. У изделия статус есть, у карточки документа его нет."""
     letter = objects.message(kb, "Письмо о креплении")
     sourced = atom("sourced", project="@alpha", status="auto_verified", codes=["ВН-48"], label="Кронштейн ВН-48")
     sourced.payload["sources"] = [{"object": letter.ref, "object_version": 1,
                                    "selectors": [{"type": "page", "value": "12"}]}]
-    thing = Item("atom", {"ref": "@thing", "kind": "document", "label": {"ru": "Паспорт ВН-50"}, "codes": ["ВН-50"],
-                          "scope": {"project": "@alpha"}}, status="auto_verified")
-    refs = records.commit(kb, [project("alpha", "Альфа"), sourced, thing,
-                               atom("bare", project="@alpha", status="auto_verified", codes=["ВН-49"],
-                                    label="Кронштейн ВН-49")], agent=AGENT).refs
+    card = Item("atom", {"ref": "@card", "kind": "document", "label": {"ru": "Паспорт ВН-50"}, "codes": ["ВН-50"],
+                         "scope": {"project": "@alpha"}}, status="auto_verified")
+    bare = atom("bare", project="@alpha", status="auto_verified", codes=["ВН-49"], label="Кронштейн ВН-49")
+    bare.payload["kind"] = "artifact"
+    refs = records.commit(kb, [project("alpha", "Альфа"), sourced, card, bare], agent=AGENT).refs
     lines = {f"- {refs['@sourced']} — «Кронштейн ВН-48» (fact; compared with its source; source: Письмо о креплении, "
-             "page 12)", f"- {refs['@bare']} — «Кронштейн ВН-49» (fact; not compared with a source)",
-             f"- {refs['@thing']} — «Паспорт ВН-50» (document)"}
+             "page 12)", f"- {refs['@bare']} — «Кронштейн ВН-49» (artifact; not compared with a source)",
+             f"- {refs['@card']} — «Паспорт ВН-50» (document)"}
     record = uuid.UUID(refs["@sourced"][4:])
     revision, payload = kb.execute("SELECT id, payload FROM atom_current WHERE atom_id = %s", (record,)).fetchone()
     with kb.transaction():
