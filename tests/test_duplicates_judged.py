@@ -62,7 +62,7 @@ def test_look_again_never_takes_a_double(kb):
 
 def test_what_the_service_must_see(kb, store, docs):
     """The table of proofs, a line each: two names, two bodies, the fact that is there, and is Catalyst asked."""
-    one, other = ({"sources": [{"object": f"obj:{v.object_id}", "object_version": v.n}]}
+    one, other = ({"sources": [{"object": f"obj:{v.object_id}", "object_version": v.n, "digest": v.digest}]}
                   for v in (objects.ingest(kb, store, docs, path, agent=PERSON) for path in (MD, PDF)))
     quoted = {"sources": [one["sources"][0] | {"quote": "Кронштейн"}]}
     bridge, tunnel = ({"about": [f"atm:{named(kb, name, 'project')}"]} for name in ("Мост", "Тоннель"))
@@ -284,7 +284,7 @@ def test_marks_and_verdicts_follow_the_joined_text(kb, store, docs):
 
     def sourced(words, page):
         record = named(kb, "Лебедев Кирилл Николаевич", summary_plain={"ru": words}, sources=[
-            {"object": f"obj:{file.object_id}", "object_version": file.n, "quote": words,
+            {"object": f"obj:{file.object_id}", "object_version": file.n, "digest": file.digest, "quote": words,
              "selectors": [{"type": "page", "value": str(page)}]}])
         kb.execute("UPDATE source SET verdict = 'ok', page = %s, checked_at = now() WHERE atom_revision_id = %s",
                    (page, head(kb, record)[0]))
@@ -470,7 +470,7 @@ def test_the_marks_of_both_cards_come_back_after_an_accepted_text(kb, store, doc
     about = {"about": [f"atm:{named(kb, 'Мост', 'project')}"]}
     mine = put(kb, {**OWNER, "summary_plain": {"ru": "Главный инженер."}, **about}, agent=PERSON)
     theirs = put(kb, {**OWNER, "summary_plain": {"ru": "Подписал акт."}, **about, "sources": [
-        {"object": file.ref, "object_version": 1, "quote": "Подписал акт приёмки."}]})
+        {"object": file.ref, "object_version": 1, "digest": file.digest, "quote": "Подписал акт приёмки."}]})
     note.write_text("# Акт\n\nАкт отозван.\n", encoding="utf-8")
     objects.ingest(kb, store, docs, "Заметки/акт.md", agent=PERSON)
     with kb.transaction():
