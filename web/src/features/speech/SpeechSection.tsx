@@ -1,6 +1,6 @@
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../../app/i18n";
 import { Leaving } from "../../ui/Leaving";
@@ -8,7 +8,7 @@ import { More } from "../../ui/More";
 import { RegionState } from "../../ui/RegionState";
 import { Select } from "../../ui/Select";
 import { Window, WindowFoot } from "../../ui/Window";
-import { announce, useMessage } from "../settings/Message";
+import { announce } from "../settings/Message";
 import { PageHead } from "../settings/PageHead";
 import { Gray, GrayRows, Group, Item, Row } from "../settings/Row";
 import {
@@ -74,16 +74,40 @@ export function SpeechLanguage({ way }: { way?: string }) {
   );
 }
 
+// The page can close while Undo is offered or a removal is in flight. A second removal can start meanwhile.
+type Removal = "pending" | { error: unknown };
+let removals = new Map<string, Removal>();
+const watchers = new Set<() => void>();
+function watch(fn: () => void) {
+  watchers.add(fn);
+  return () => watchers.delete(fn);
+}
+function mark(id: string, value?: Removal) {
+  removals = new Map(removals);
+  if (value) removals.set(id, value);
+  else removals.delete(id);
+  for (const fn of watchers) fn();
+}
+
 /** Keep the files until Undo expires, even for an unpublished link. */
 function remove(m: Model, chosen: boolean, update: (state: SpeechSettings) => void) {
+  mark(m.id, "pending");
   announce({
     text: i18n.t("speech.removed", { size: sizeOf(m) }),
-    removing: m.id,
     button: i18n.t("speech.undo"),
     press: () => {
+      mark(m.id);
       if (chosen) void setSpeech({ model: m.id }).then(update, failed);
     },
-    finish: () => void removeSpeech(m.id).then(update, failed),
+    finish: () => {
+      void removeSpeech(m.id).then(
+        (next) => {
+          update(next);
+          mark(m.id);
+        },
+        (error) => mark(m.id, { error }),
+      );
+    },
   });
 }
 
@@ -129,6 +153,7 @@ function RemoveWindow({ model, others, close }: { model: Model; others: Model[];
 
 export function SpeechSection() {
   const { t } = useTranslation();
+  const removed = useSyncExternalStore(watch, () => removals);
   const result = useQuery({
     ...speechSettings,
     refetchInterval: (query) => (query.state.data?.downloading ? 800 : false),
@@ -141,7 +166,7 @@ export function SpeechSection() {
       </Group>
       <Group title={t("speech.models")} info={t("speech.hint")} short>
         {result.data ? (
-          <Models state={result.data} />
+          <Models state={result.data} removed={removed} />
         ) : result.isPending ? (
           <GrayRows />
         ) : (
@@ -156,12 +181,12 @@ export function SpeechSection() {
   );
 }
 
-function Models({ state: s }: { state: SpeechSettings }) {
+function Models({ state: s, removed }: { state: SpeechSettings; removed: ReadonlyMap<string, Removal> }) {
   const { t } = useTranslation();
   const update = useUpdate();
   const [custom, setCustom] = useState(false);
   const [ask, setAsk] = useState<Model>();
-  const removing = useMessage()?.removing;
+  const pending = (id: string) => removed.get(id) === "pending";
   const save = useMutation({ mutationFn: setSpeech, onSuccess: update });
   const download = useMutation({ mutationFn: installSpeech, onSuccess: update });
   const stop = useMutation({
@@ -188,9 +213,10 @@ function Models({ state: s }: { state: SpeechSettings }) {
 
   const working = save.isPending || download.isPending || stop.isPending;
   const blocked = working || !!s.downloading || !s.runtime;
-  const models = s.models.filter((m) => m.name || m.id !== removing);
+  const models = s.models.filter((m) => !pending(m.id));
   const named = [s.download, s.failure].find((one) => one && !models.some((m) => m.id === one.model));
-  if (named) models.push({ id: named.model, label: named.label, name: null, installed: false, size_mb: 0 });
+  if (named && !pending(named.model))
+    models.push({ id: named.model, label: named.label, name: null, installed: false, size_mb: 0 });
   return (
     <>
       {!s.runtime && (
@@ -201,16 +227,19 @@ function Models({ state: s }: { state: SpeechSettings }) {
       <ul className="setlist" aria-label={t("speech.models")} data-tail="">
         {models.map((m) => {
           const job = s.download?.model === m.id && !custom ? s.download : null;
-          const installed = m.installed && m.id !== removing;
+          const installed = m.installed;
+          const removal = removed.get(m.id);
           const chosen = m.id === s.model;
           const error =
-            download.variables === m.id && download.error
-              ? refusalWords(download.error)
-              : save.variables?.model === m.id && save.error
-                ? refusalWords(save.error)
-                : s.failure?.model === m.id && !job
-                  ? speechWords(s.failure.code, s.failure)
-                  : "";
+            removal && removal !== "pending"
+              ? refusalWords(removal.error)
+              : download.variables === m.id && download.error
+                ? refusalWords(download.error)
+                : save.variables?.model === m.id && save.error
+                  ? refusalWords(save.error)
+                  : s.failure?.model === m.id && !job
+                    ? speechWords(s.failure.code, s.failure)
+                    : "";
           const action = installed ? "speech.use" : error ? "speech.again" : "speech.download";
           return (
             <Item
@@ -237,7 +266,7 @@ function Models({ state: s }: { state: SpeechSettings }) {
                       (download.isPending && download.variables === m.id) ||
                       (save.isPending && save.variables?.model === m.id)
                     }
-                    isDisabled={m.id === removing || (installed ? working : blocked)}
+                    isDisabled={installed ? working : blocked}
                     onPress={() => {
                       if (installed) save.mutate({ model: m.id });
                       else if (m.id.includes("~")) setCustom(true);
@@ -276,7 +305,7 @@ function Models({ state: s }: { state: SpeechSettings }) {
         {ask && (
           <RemoveWindow
             model={ask}
-            others={models.filter((m) => m.installed && m.id !== ask.id && m.id !== removing)}
+            others={models.filter((m) => m.installed && m.id !== ask.id)}
             close={() => setAsk(undefined)}
           />
         )}

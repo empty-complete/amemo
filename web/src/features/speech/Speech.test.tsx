@@ -472,6 +472,44 @@ it("stops a download from the model row without changing the chosen model", asyn
   expect(screen.getByText("Chosen")).toBeInTheDocument();
 });
 
+it("keeps a model hidden after Undo expires and restores a refused removal with its reason", async () => {
+  const user = userEvent.setup();
+  state({ ...initial, model: null });
+  const removing = vi.fn();
+  let release: () => void = () => {};
+  server.use(
+    http.post("/api/v1/speech/models/remove", async () => {
+      removing();
+      await new Promise<void>((done) => {
+        release = done;
+      });
+      return problem(409, "speech_model_chosen");
+    }),
+  );
+  await renderWithApp(
+    <>
+      <SpeechSection />
+      <SettingsMessage />
+    </>,
+  );
+  await user.click(await screen.findByRole("button", { name: /, Whisper Tiny$/ }));
+  await user.click(await screen.findByRole("menuitem", { name: "Remove from this computer" }));
+  await screen.findByRole("button", { name: "Undo" });
+  expect(screen.queryByText("Whisper Tiny")).toBeNull();
+  act(() => {
+    window.dispatchEvent(new Event("pagehide"));
+  });
+  try {
+    await waitFor(() => expect(removing).toHaveBeenCalledOnce());
+    expect(screen.queryByText("Whisper Tiny")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Choose" })).toBeNull();
+  } finally {
+    release();
+  }
+  const row = (await screen.findByText("Whisper Tiny")).closest("li") as HTMLElement;
+  expect(within(row).getByRole("alert")).toHaveTextContent(en.speech.errors.speech_model_chosen);
+});
+
 it("can remove the only model and undo the choice before deleting files", async () => {
   const choices: (string | null)[] = [];
   state();

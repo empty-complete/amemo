@@ -9,7 +9,6 @@ type Message = {
   button?: string;
   press?: () => void;
   finish?: () => void;
-  removing?: string;
 };
 
 let line: Message | undefined;
@@ -43,10 +42,8 @@ export function announce(message: Message) {
   start();
 }
 
-export const useMessage = () => useSyncExternalStore(watch, () => line);
-
 export function SettingsMessage() {
-  const message = useMessage();
+  const message = useSyncExternalStore(watch, () => line);
   if (!message) return null;
   return (
     <div className="set-message" role="status">
