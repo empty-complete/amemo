@@ -5042,7 +5042,7 @@ paths:
                 task: { type: string, enum: [ask, statistics, organize, duplicates], default: ask, description: "duplicates — list the duplicate pairs (also chosen for an ask like «найди дубликаты»)" }
                 message: { type: string, minLength: 1, maxLength: 4000 }
                 repeat_pictures: { type: boolean, description: "Pictures carried over from this chat, excluded from routing. Only fresh attachments can supply search terms." }
-                files: { type: array, maxItems: 5, uniqueItems: true, items: { type: string, format: uuid }, description: "Own uploads for an ordinary question. A repeated client key must name the same files in order. Pictures expire with the answer, including failures." }
+                files: { type: array, maxItems: 5, uniqueItems: true, items: { type: string, format: uuid }, description: "Own uploads for an ordinary question. Retry with the same client key, file order and document ids. Each attempt consumes its pictures, so upload them again in the same positions." }
                 thread: { type: string, format: uuid, description: "The open chat; omitted — start a new chat" }
       responses:
         "200": { description: Exchange, content: { application/json: { schema: { $ref: "#/components/schemas/ChatTurn" } } } }

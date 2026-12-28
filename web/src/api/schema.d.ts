@@ -24305,7 +24305,7 @@ export interface operations {
                     message: string;
                     /** @description Pictures carried over from this chat, excluded from routing. Only fresh attachments can supply search terms. */
                     repeat_pictures?: boolean;
-                    /** @description Own uploads for an ordinary question. A repeated client key must name the same files in order. Pictures expire with the answer, including failures. */
+                    /** @description Own uploads for an ordinary question. Retry with the same client key, file order and document ids. Each attempt consumes its pictures, so upload them again in the same positions. */
                     files?: string[];
                     /**
                      * Format: uuid
