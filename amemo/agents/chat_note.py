@@ -4,8 +4,9 @@ said   — the words stand in the question itself («Запиши: …»): writt
          the person;
 folded — the thought is in the talk («зафиксируй»): Catalyst put it together, and it waits on a card for a press;
 answer — an answer of Catalyst the person writes down themself: the page makes the card, the press comes here.
-check, research, literature — no note but a deed that waits on the same card: a check of the base, a search on the
-         internet, a review of articles. Its own request starts it (catalyst.dialogue, catalyst.research).
+check, research, literature, kinds — no note but a deed that waits on the same card: a check of the base, a search on
+         the internet, a review of articles, kinds of records for a crystal. Its own request starts it
+         (catalyst.dialogue, catalyst.research).
 
 The record stands under the person. Words a model put together carry a mark for good: written_here.helped."""
 from __future__ import annotations
@@ -22,7 +23,7 @@ from . import chat, grouping
 
 log = logging.getLogger("amemo.agents")
 
-DEEDS = ("check", "research", "literature")
+DEEDS = ("check", "research", "literature", "kinds")
 SHORTEST, LONGEST = 20, 1200                    # characters of a folded thought
 TITLE = (3, titles.TITLE_MAX)
 TALK = 12_000                                   # characters of the talk a thought is folded out of, the newest first
@@ -40,7 +41,8 @@ UNCLEAR = {"ru": "Не сложилось в одну мысль. Скажите
            "en": "It did not come out as one thought. Say what to write about."}
 WAITS = {"check": {"ru": "Проверить записи?", "en": "Check the records?"},
          "research": {"ru": "Искать в интернете?", "en": "Search the internet?"},
-         "literature": {"ru": "Искать статьи?", "en": "Search for articles?"}}
+         "literature": {"ru": "Искать статьи?", "en": "Search for articles?"},
+         "kinds": {"ru": "Подобрать виды записей?", "en": "Choose the kinds of records?"}}
 ASK = ('When the owner tells you to write down, record or fix a thought as a note of their own, return '
        '{"note":{"how":"said","text":"…"},"answer":"…"} if the words of the note stand in this message: text is copied '
        'from it letter for letter. If the thought is in the conversation, return '
@@ -50,7 +52,8 @@ ASK = ('When the owner tells you to write down, record or fix a thought as a not
        'talk_records it rests on. This is not {"remember"}: that is your own memory. ')
 DEED = ('To check the whole base or a crystal for contradictions and gaps return {"action":"check"}. When the owner '
         'asks to look something up on the internet return {"action":"research","topic":"the question in their words"}; '
-        'for a review of articles on a subject return {"action":"literature","topic":"…"}. ')
+        'for a review of articles on a subject return {"action":"literature","topic":"…"}. When they ask which kinds '
+        'of records a crystal should have return {"action":"kinds","topic":"what they keep there, in their words"}. ')
 
 
 def own(text: str) -> dict:

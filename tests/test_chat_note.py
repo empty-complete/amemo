@@ -174,14 +174,19 @@ def test_what_is_no_thought_is_said_and_a_newer_card_puts_the_old_one_aside(conn
 def test_the_record_on_the_screen_goes_with_the_question(connected, pg):  # noqa: F811
     ref, seen = put(pg, "Трос", "Трос менять в мае."), []
     turn = talk(pg, "Менять [в мае](1).", "Когда?", seen=seen)
-    assert "open_record" not in seen[0][1] and turn["sources"] == []
-    named = respond(pg, "Менять [в мае](1).", "Когда?", ref, seen)
-    assert seen[1][1]["open_record"] == {"number": 1, "title": "Трос", "text": "Трос менять в мае."}
+    assert "open_records" not in seen[0][1] and turn["sources"] == []
+    named = respond(pg, "Менять [в мае](1).", "Когда?", [ref], seen)
+    assert seen[1][1]["open_records"] == [{"number": 1, "title": "Трос", "text": "Трос менять в мае."}]
     assert named["answer"] == f"Менять [[{ref}|в мае]]." and [s["ref"] for s in named["sources"]] == [ref]
-    only_read = respond(pg, "Не знаю.", "Кто менял?", ref, seen)
+    only_read = respond(pg, "Не знаю.", "Кто менял?", [ref], seen)
     assert only_read["sources"] == []
+    # a record named in the question goes with the open one, each once; only what the answer names stays its source
+    other = put(pg, "Лебёдка")
+    both = respond(pg, "[Лебёдка](2) стоит рядом.", "А [[Лебёдка]]?", [ref, other, ref], seen)
+    assert [r["title"] for r in seen[-1][1]["open_records"]] == ["Трос", "Лебёдка"]
+    assert [s["ref"] for s in both["sources"]] == [other]
     with pytest.raises(chat.ChatError):
-        respond(pg, "Да.", "Да?", "atm:x", seen)
+        respond(pg, "Да.", "Да?", ["atm:x"], seen)
     # it was read with both: a new text of it takes neither away from the page, and none goes to a model again
     records.commit(pg, [Item("atom", {"kind": "note", "label": {"ru": "Трос"}, "body": {"ru": "Трос менять в июне."},
                                       "summary_plain": {"ru": "Трос"}, "basis": "author"},
@@ -191,12 +196,12 @@ def test_the_record_on_the_screen_goes_with_the_question(connected, pg):  # noqa
     assert seen[-1][1]["history"] == []
 
 
-def respond(conn, reply, question, ref, seen):
+def respond(conn, reply, question, refs, seen):
     def complete(_client, _model, prompt, _env, **_more):
         seen.append((prompt.split("\n", 1)[0], json.loads(prompt.split("\n", 1)[1])))
         return reply
     return chat.respond(conn, login="ann", owner=OWNER, slot="linker", profile=PROFILE, key=uuid.uuid4(),
-                        question=question, env=os.environ, complete=complete, seen=[ref])
+                        question=question, env=os.environ, complete=complete, seen=refs)
 
 
 def test_a_talk_takes_the_name_of_its_first_theme(connected, pg):  # noqa: F811

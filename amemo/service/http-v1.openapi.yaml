@@ -5176,7 +5176,7 @@ paths:
                 repeat_pictures: { type: boolean, description: "Pictures carried over from this chat, excluded from routing. Only fresh attachments can supply search terms." }
                 files: { type: array, maxItems: 5, uniqueItems: true, items: { type: string, format: uuid }, description: "Own uploads for an ordinary question. Retry with the same client key, file order and document ids. Each attempt consumes its pictures, so upload them again in the same positions." }
                 thread: { type: string, format: uuid, description: "The open chat; omitted — start a new chat" }
-                seen: { type: array, maxItems: 1, items: { type: string }, description: "The record on the owner's screen now. The model may read its first 6000 characters and is told that it is the one" }
+                seen: { type: array, maxItems: 12, items: { type: string }, description: "The records the question is about: the one on the owner's screen, those named in it. The model may read the beginning of each (6000 characters in all, at least 1000 of one)" }
                 write: { type: boolean, description: "The whole message is a note of the owner: it is written down as it is, no model reads it (an empty crystal). «Запиши: …» needs no such mark" }
                 crystal: { type: string, format: uuid, description: "Where a note goes that is written at once; omitted — where the owner's new notes go" }
                 folder: { type: string }
@@ -13191,7 +13191,7 @@ components:
       required: [id, how, title, text, links, crystal, folder, record, state]
       properties:
         id: { type: string, format: uuid }
-        how: { type: string, enum: [said, folded, answer, check, research, literature], description: "said — the owner's own words, written at once; folded — Catalyst put the thought together, it waits for the owner; answer — an answer the owner wrote down; check, research, literature — no note but a deed that waits for the press, text is its subject" }
+        how: { type: string, enum: [said, folded, answer, check, research, literature, kinds], description: "said — the owner's own words, written at once; folded — Catalyst put the thought together, it waits for the owner; answer — an answer the owner wrote down; check, research, literature, kinds — no note but a deed that waits for the press, text is its subject" }
         title: { type: string }
         text: { type: string }
         links:

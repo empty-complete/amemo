@@ -13555,10 +13555,10 @@ export interface components {
             /** Format: uuid */
             id: string;
             /**
-             * @description said — the owner's own words, written at once; folded — Catalyst put the thought together, it waits for the owner; answer — an answer the owner wrote down; check, research, literature — no note but a deed that waits for the press, text is its subject
+             * @description said — the owner's own words, written at once; folded — Catalyst put the thought together, it waits for the owner; answer — an answer the owner wrote down; check, research, literature, kinds — no note but a deed that waits for the press, text is its subject
              * @enum {string}
              */
-            how: "said" | "folded" | "answer" | "check" | "research" | "literature";
+            how: "said" | "folded" | "answer" | "check" | "research" | "literature" | "kinds";
             title: string;
             text: string;
             links: {
@@ -24852,7 +24852,7 @@ export interface operations {
                      * @description The open chat; omitted — start a new chat
                      */
                     thread?: string;
-                    /** @description The record on the owner's screen now. The model may read its first 6000 characters and is told that it is the one */
+                    /** @description The records the question is about: the one on the owner's screen, those named in it. The model may read the beginning of each (6000 characters in all, at least 1000 of one) */
                     seen?: string[];
                     /** @description The whole message is a note of the owner: it is written down as it is, no model reads it (an empty crystal). «Запиши: …» needs no such mark */
                     write?: boolean;
