@@ -621,12 +621,29 @@ dd:is(:hover, :focus-within) > .facts__menu,
   color: var(--muted);
 }
 .srcpage {
-  display: grid;
-  justify-items: start;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   gap: var(--s-sm);
 }
+.srcpage > * {
+  flex-shrink: 0;
+}
 .srcpage > :not(.smallbtn) {
-  justify-self: stretch;
+  align-self: stretch;
+}
+.srcpage > .srcpanel__view {
+  max-height: none;
+}
+/* a PDF fills the place and scrolls inside it; in a low window it keeps its height, and the place scrolls */
+.srcpage:has(> .srcpanel__view > .pdf:not([data-empty])) {
+  height: 100%;
+}
+.srcpage > .srcpanel__view:has(> .pdf:not([data-empty])) {
+  flex: 1 0 19rem;
+}
+.srcpage .srcpanel__other > .pdf:not([data-empty]) {
+  height: 24rem;
 }
 .srctext {
   margin: 0;
