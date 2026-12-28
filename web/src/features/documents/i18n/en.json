@@ -274,7 +274,8 @@
       "lines": "Lines {{lines}}.",
       "title": "Import",
       "records": "Records",
-      "with_files": "{{works}} · files {{count}}"
+      "with_files": "{{works}} · files {{count}}",
+      "linked": "Files linked: {{linked}} of {{total}}"
     },
     "page": {
       "about1": "The file lies in your folder.",

@@ -58,7 +58,8 @@ export default function Import({ initial: file, onClose }: { initial: File; onCl
       if (done.added && done.files && expected) {
         try {
           const result = await importApi.files(done.id);
-          if (result.linked < expected) failed(t("error.partly"));
+          if (result.linked < expected)
+            failed(t("docs.import.linked", { linked: result.linked, total: expected }));
         } catch (e) {
           failed(errorText(e, t("region.offline")));
         }
@@ -75,7 +76,8 @@ export default function Import({ initial: file, onClose }: { initial: File; onCl
             failed(errorText(e, t("region.offline")));
           }
         });
-      if (done.unread_count > (inspect.data?.unread_count ?? 0)) failed(t("error.partly"));
+      if (done.unread_count > (inspect.data?.unread_count ?? 0))
+        failed(`${t("docs.import.missed")}: ${done.unread_count}`);
     },
   });
   const preview = inspect.data;

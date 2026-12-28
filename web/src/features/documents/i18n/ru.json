@@ -274,7 +274,8 @@
       "lines": "Строки {{lines}}.",
       "title": "Импорт",
       "records": "Записей",
-      "with_files": "{{works}} · файлов {{count}}"
+      "with_files": "{{works}} · файлов {{count}}",
+      "linked": "Файлов привязано: {{linked}} из {{total}}"
     },
     "page": {
       "about1": "Файл лежит в вашей папке.",
