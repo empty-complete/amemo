@@ -122,6 +122,7 @@ function Text({ card, change, write, pen }: Edits & { pen: RefObject<(() => void
         </Suspense>
       </div>
     );
+  if (card.text.trim() === card.title.trim()) return null;
   return (
     // biome-ignore lint/a11y/useSemanticElements: the text of a record with its links and lists
     <div
@@ -307,9 +308,11 @@ function Frame({ turn, card }: { turn: Turn; card: Offer }) {
               card.title
             )}
           </p>
-          <div className="tnote__x">
-            <Body text={card.text} target={wikiTarget} />
-          </div>
+          {card.text.trim() !== card.title.trim() && (
+            <div className="tnote__x">
+              <Body text={card.text} target={wikiTarget} />
+            </div>
+          )}
         </div>
       )}
       {card.links.length > 0 && (

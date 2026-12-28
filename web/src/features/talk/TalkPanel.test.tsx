@@ -463,7 +463,7 @@ test("words that could not be written at once say why on their card; a record ch
     id: crypto.randomUUID(),
     how: "said",
     title: "Трос",
-    text: "Трос провисает.",
+    text: "Трос",
     links: [],
     crystal: null,
     folder: null,
@@ -478,10 +478,13 @@ test("words that could not be written at once say why on their card; a record ch
   const { panel, user } = await start(talk, post);
   const old = within(await panel.findByRole("region", { name: "Новая запись" }));
   expect(old.getByRole("link", { name: "Трос" })).toBeInTheDocument();
+  expect(old.getAllByText("Трос")).toHaveLength(1);
   expect(old.queryByRole("button", { name: "Отменить" })).toBeNull();
   await user.type(await fieldOf(panel), "Запиши: Трос провисает.{Enter}");
   await waitFor(() => expect(panel.getAllByRole("region", { name: "Новая запись" })).toHaveLength(2));
   const card = panel.getAllByRole("region", { name: "Новая запись" }).at(-1);
+  expect(card?.querySelector(".tnote__x")).toBeNull();
+  expect(card && within(card).getByRole("button", { name: "Править" })).toBeInTheDocument();
   expect(card && within(card).getByRole("alert")).not.toBeEmptyDOMElement();
   expect(card && within(card).getByRole("button", { name: "Записать" })).toBeInTheDocument();
 });

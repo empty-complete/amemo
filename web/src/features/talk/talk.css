@@ -236,6 +236,10 @@
 .talk .prose {
   max-width: none;
 }
+.talk .prose a.wiki {
+  text-decoration-color: color-mix(in srgb, var(--muted) 62%, transparent);
+  text-decoration-thickness: 1px;
+}
 .talk .prose :is(ul, ol) {
   padding-left: 1.125rem;
 }
@@ -1363,11 +1367,9 @@ button.tnote__place:not(:disabled):is(:hover, [aria-expanded="true"]) {
   height: 9px;
   margin: 0;
   overflow: visible;
-  background:
-    linear-gradient(var(--separator), var(--separator)) center / calc(100% - 1.25rem) 1px no-repeat,
-    var(--overlay);
+  background: var(--overlay);
 }
-/* more names follow: they go out over the line, and at the end of the list they do not */
+/* More names fade out above the actions. */
 .fmenu--talks .fmenu__line::before {
   content: "";
   position: absolute;
