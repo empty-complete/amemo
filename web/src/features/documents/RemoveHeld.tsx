@@ -8,7 +8,7 @@ import { ApiError, errorText } from "../../api/errors";
 import { IconButton } from "../../ui/IconButton";
 
 /** «Удалить» of a row «Без места»: the question, then the held bytes are erased; a cited file stays: «Записи: 14». */
-export function RemoveHeld({ row }: { row: { digest?: string | null } }) {
+export function RemoveHeld({ row }: { row: { digest?: string | null; records: number } }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const [asking, setAsking] = useState(false);
@@ -30,7 +30,13 @@ export function RemoveHeld({ row }: { row: { digest?: string | null } }) {
           </Button>
         </span>
       )}
-      {cited !== null && <span role="alert">{t("docs.records", { count: cited })}</span>}
+      {cited !== null ? (
+        <span role="alert">{t("docs.records", { count: cited })}</span>
+      ) : (
+        row.records > 0 && (
+          <span className="muted docs-row__records">{t("docs.records", { count: row.records })}</span>
+        )
+      )}
       {err && cited === null && <span role="alert">{errorText(err, t("chat.offline"))}</span>}
     </span>
   );

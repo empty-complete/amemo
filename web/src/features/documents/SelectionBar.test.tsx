@@ -31,6 +31,24 @@ const row = (n: number, more: Partial<DocumentRowData> = {}): DocumentRowData =>
   ...more,
 });
 
+test.each([14, 12])("отказ удаления заменяет прежнее число записей (%i) одним ответом", async (records) => {
+  server.use(
+    http.delete("*/api/v1/documents/held/:digest", () =>
+      HttpResponse.json(
+        { type: "about:blank", title: "x", status: 409, code: "records", count: 14 },
+        { status: 409, headers: { "content-type": "application/problem+json" } },
+      ),
+    ),
+  );
+  const doc = row(1, { state: "no_place", digest: "a".repeat(64), records });
+  await renderWithApp(<DocumentRow doc={doc} />);
+  expect(await screen.findByText(`Записи: ${records}`)).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Удалить" }));
+  await userEvent.click(screen.getByText("Удалить"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Записи: 14");
+  expect(screen.getAllByText(/^Записи:/)).toHaveLength(1);
+});
+
 test("П6.8: «Удалить» нет без строк «Без места»; в смешанном выборе вопрос называет только их", async () => {
   const user = userEvent.setup();
   const view = await renderWithApp(<SelectionBar rows={[row(1), row(2)]} done={() => {}} clear={() => {}} />);

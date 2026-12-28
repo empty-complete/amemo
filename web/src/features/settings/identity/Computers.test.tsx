@@ -146,7 +146,10 @@ test("«Да» with a saved key asks for the password and sends it as the opener
   const ul = await list("locked");
   await user.click(within(ul).getByRole("button", { name: "Да" }));
   const dialog = await screen.findByRole("dialog", { name: "Планшет ваш?" });
-  await user.type(dialog.querySelector("input[type=password]") as HTMLElement, "липа-Кедр-47-ольха");
+  const password = within(dialog).getByLabelText("Пароль");
+  expect(password).toHaveAccessibleName("Пароль");
+  expect(dialog.querySelector("label button")).toBeNull();
+  await user.type(password, "липа-Кедр-47-ольха");
   await user.click(within(dialog).getByRole("button", { name: "Да" }));
   await screen.findByText(/Планшет · с 5 декабря/);
   expect(keyMock.sent[0]?.body.opener).toEqual({ password: "липа-Кедр-47-ольха" });
@@ -184,7 +187,10 @@ test("«Отозвать» of a saved key: the result per crystal and «Паро
   await user.click(within(ul).getByRole("button", { name: "Отозвать" }));
   const dialog = await screen.findByRole("dialog", { name: "Отозвать: Ноутбук" });
   expect(within(dialog).getByText("Доступ закроется сразу.")).toBeInTheDocument();
-  await user.type(dialog.querySelector("input[type=password]") as HTMLElement, "липа-Кедр-47-ольха");
+  const password = within(dialog).getByLabelText("Пароль");
+  expect(password).toHaveAccessibleName("Пароль");
+  expect(dialog.querySelector("label button")).toBeNull();
+  await user.type(password, "липа-Кедр-47-ольха");
   await user.click(within(dialog).getByRole("button", { name: "Отозвать" }));
   expect(await within(dialog).findByText("Лаборатория: закрыто")).toBeInTheDocument();
   expect(within(dialog).getByText("Кухня: ждёт связи")).toBeInTheDocument();

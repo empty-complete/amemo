@@ -2,7 +2,7 @@
 // with the password (locked) a cancel is signed as well. The result: per crystal «закрыто» or «ждёт связи», then
 // «Пароль простой?» (the key was saved as a file) or «Ключ был открыт» (never saved) with «Новый ключ».
 import { Button } from "@heroui/react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../../api/client";
 import { InfoTip } from "../../../ui/InfoTip";
@@ -28,6 +28,7 @@ export function RevokeComputer({
   onNewKey: (stolen: boolean) => void;
 }) {
   const { t } = useTranslation();
+  const field = useId();
   const [password, setPassword] = useState("");
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState(false);
@@ -105,12 +106,13 @@ export function RevokeComputer({
     >
       <p>{t("identity.revoke_line")}</p>
       {locked && (
-        <label>
-          <span className="settings__label">
-            {t("identity.password")}
+        <>
+          <div className="keydlg__line">
+            <label htmlFor={field}>{t("identity.password")}</label>
             <InfoTip>{t("identity.revoke_locked")}</InfoTip>
-          </span>
+          </div>
           <input
+            id={field}
             className="fld"
             type="password"
             autoComplete="current-password"
@@ -118,7 +120,7 @@ export function RevokeComputer({
             disabled={busy}
             onChange={(e) => setPassword(e.target.value)}
           />
-        </label>
+        </>
       )}
       {failure && (
         <p className="fielderr" role="alert">
