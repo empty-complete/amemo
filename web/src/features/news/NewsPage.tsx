@@ -103,7 +103,7 @@ export function NewsPage({ item }: { item?: string }) {
   const [announcement, say] = useState("");
   const first = useRef(true);
   const title = useRef<HTMLHeadingElement>(null);
-  const recent = useRef<unknown>(visit.answers[visit.focus]);
+  const recent = useRef(visit.change);
   const resolved = list.isSuccess
     ? visit.rows.find(
         (row) =>
@@ -132,20 +132,19 @@ export function NewsPage({ item }: { item?: string }) {
       if (added) say(t("news.new", { q: describe(added, t, i18n.language).question }));
     }
     if (resolved) visit.answer(resolved, { action: "right" });
-    const latest = visit.answers[visit.focus];
-    if (latest !== recent.current) {
+    const latest = visit.change;
+    if (latest && latest !== recent.current) {
       recent.current = latest;
-      const all = flat(rows);
-      const current = all.find((r) => r.key === visit.focus);
-      const answer = visit.answers[visit.focus];
-      const group = rows.find((r) => r.items.some((i) => i.key === visit.focus));
+      const { key, answer } = latest;
+      const current = flat(rows).find((r) => r.key === key);
+      const group = rows.find((r) => r.items.some((i) => i.key === key));
       const n =
         (group && openItems(group, visit.answers).length) ||
         rows.filter((r) => openItems(r, visit.answers).length).length;
       if (current && answer) {
         const word = outcome(current, answer.action, t, i18n.language);
         say(`${word}. ${n ? t("news.left", { n }) : t("news.none")}`);
-      } else say(`${t("news.undone")}. ${t("news.wait", { n })}`);
+      } else if (!answer) say(`${t("news.undone")}. ${t("news.wait", { n })}`);
     }
   }, [rows, visit, list.data, i18n.language, item, t, resolved]);
   useEffect(() => {

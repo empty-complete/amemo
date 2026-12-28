@@ -81,6 +81,7 @@ export class Visit {
   more = new Set<string>();
   stack: string[] = [];
   focus = "";
+  change?: { key: string; answer?: Answer };
   reading = "";
   private version = 0;
   private listeners = new Set<() => void>();
@@ -107,6 +108,7 @@ export class Visit {
 
   answer(row: Need, answer: Answer) {
     this.answers[row.key] = answer;
+    this.change = { key: row.key, answer };
     this.stack = this.stack.filter((key) => key !== row.key);
     if (answer.undo) this.stack.push(row.key);
     this.focus = row.key;
@@ -114,6 +116,7 @@ export class Visit {
   }
 
   forget(row: Need, skipped: S["NeedUndone"]["skipped"] = []) {
+    this.change = { key: row.key };
     const id = this.answers[row.key]?.undo;
     for (const item of single(row)) {
       this.holding.add(item.key);

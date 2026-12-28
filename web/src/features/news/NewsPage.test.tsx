@@ -3,8 +3,10 @@ import userEvent from "@testing-library/user-event";
 import { i18n } from "../../app/i18n";
 import { autobackupMock } from "../../mocks/autobackup";
 import { NEED_KINDS, needsMock } from "../../mocks/needs";
+import { samples } from "../../mocks/needSamples";
 import { rightsMock } from "../../mocks/rights";
 import { renderWithApp } from "../../test/render";
+import { settingsWindow } from "../settings/store";
 import { Done } from "./Done";
 import { HOLD, useGuard } from "./guard";
 import { choice, describe, type Need, shortId } from "./kinds";
@@ -244,4 +246,21 @@ test("arrow keys still scroll when there is no question to focus", async () => {
   const heading = screen.getByRole("heading", { name: "Новое" });
   heading.focus();
   expect(fireEvent.keyDown(heading, { code: "ArrowDown" })).toBe(true);
+});
+
+test("opening settings from another question does not announce an undo", async () => {
+  needsMock.show("backup");
+  needsMock.rows.push(...samples("tidy"));
+  const user = userEvent.setup();
+  const { container } = await renderWithApp(<NewsPage />, "/news");
+  await user.click(await screen.findByRole("button", { name: /^Не надо,/ }));
+  const status = container.querySelector(".news-page > [role=status]");
+  await waitFor(() => expect(status).not.toBeEmptyDOMElement());
+  const message = status?.textContent;
+  try {
+    await user.click(screen.getByRole("button", { name: /^Бэкап не получился/ }));
+    expect(status?.textContent).toBe(message);
+  } finally {
+    act(() => settingsWindow.close());
+  }
 });
