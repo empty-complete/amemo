@@ -64,7 +64,11 @@ CLAUDE_DOCS = ("https://code.claude.com/docs/en/mcp", "https://code.claude.com/d
 CODEX_DOCS = ("https://developers.openai.com/codex/config-reference", "https://github.com/openai/codex")
 
 SERVER = "amemo"                                 # имя сервера MCP у агента
-SKILLS = ("amemo-remember", "amemo-answer", "amemo-verify", "amemo-link", "amemo-link-review")
+SKILLS = ("amemo-remember", "amemo-answer", "amemo-link", "amemo-link-review")
+# навыки, которых больше нет (amemo-verify — до 0.1.0a19 включительно): установщик
+# убирает копию, которую положил сам, — узнаёт её по sha256 текста
+RETIRED_SKILLS = {"amemo-verify": ("b52770385df685fa14a0f37754e6425812a2a5ef7a150da97f6ab14da848797f",
+                                   "82a42ed07e803a08f9f33d3f107cb64a6e8c38a8ed1e5a65de1ad47292c6b6c1")}
 CODEX_STARTUP = 60                              # с; startup_timeout_sec у Codex
 DESKTOP_FORMAT = "claude-desktop/2026-12-15"
 SERVERS_FORMAT = "mcp-servers-json/2026-12-15"

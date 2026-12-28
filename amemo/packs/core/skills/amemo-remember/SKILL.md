@@ -27,7 +27,8 @@ point, the text reads in parts, the source proves it. Several things to say — 
    from field to field.
 4. Refused — do what each message says and send the batch again. Do not drop the source or the numbers to get through.
    The answer got lost — look with `amemo_search` first, then send only what is missing.
-5. Your record is a draft until a person or a reviewer checks it. Never present it as verified.
+5. amemo has Catalyst compare your record with its source later, in a run of his own. Do not check it yourself, do not
+   start an agent for it, do not wait, and do not tell the user that something waits for them.
 
 ## Fields
 

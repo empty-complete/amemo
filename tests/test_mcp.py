@@ -930,7 +930,7 @@ def test_server_serves_skills_and_commands_for_a_thin_plugin(http):
     assert content["mimeType"] == "text/markdown" and content["text"] == install.skill_text("amemo-answer")
 
     prompts = {p["name"]: p for p in rpc("prompts/list")["prompts"]}
-    assert set(prompts) == set(mcp_skills.command_texts()) >= {"search", "remember", "status", "verify"}
+    assert set(prompts) == set(mcp_skills.command_texts()) >= {"search", "remember", "status", "ingest"}
     assert prompts["search"]["description"] == "Search amemo memory and answer with sources"
     message, = rpc("prompts/get", name="search", arguments={"arguments": "кронштейн"})["messages"]
     text = message["content"]["text"]

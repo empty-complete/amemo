@@ -349,7 +349,7 @@ def test_doctor_checks_installed_agents_globally_and_in_project(run, env, kb, tm
     detail = next(c["detail"] for c in js(out)["checks"] if c["name"] == "агент codex")
     assert "MCP" in detail and "codex mcp list" in detail
 
-    (project / ".claude" / "skills" / "amemo-verify" / "SKILL.md").unlink()       # нет части — warn
+    (project / ".claude" / "skills" / "amemo-link" / "SKILL.md").unlink()       # нет части — warn
     assert statuses(run("doctor", "--json")[1])[f"агент claude-code (проект {project})"] == "warn"
 
     mcp = project / ".mcp.json"                                  # команда не существует — fail, код 1

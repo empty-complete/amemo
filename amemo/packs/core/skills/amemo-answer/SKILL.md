@@ -30,8 +30,17 @@ unknown style is refused with `style_unknown` and the names that exist. `format:
 same cards as a file. Do not look a reference up on the web for amemo and do not press the person's buttons: lookups,
 Zotero, styles, copies and sending to a cloud crystal are theirs.
 
-**Show the status.** "verified by a human", "auto-verified", "under review", "not verified" — say so when a
-record is not verified by a human. Records disagree — show both with sources; do not pick one silently.
+**Say how far a record can be trusted.** The status is about a claim or a thought, not about a thing or the card of a
+document. In an answer say it in plain words:
+- `verified` — written or confirmed by a person.
+- `auto_verified` with a source — compared with its source.
+- `auto_verified` without a source, `draft` — not compared with a source. Use it, say so when the answer rests on it, and
+  open the source when a number matters.
+- `needs_review` — disputed or not settled. Open its source and show both sides.
+
+A source with `refuted` holds the words of the document that say otherwise: open it. If you see that a program's record
+is wrong, submit it corrected (`record_id`, `base_revision`, the quote). A person's record: tell the user, change
+nothing. Records disagree — show both with sources; do not pick one silently.
 
 **Be honest.** Not in memory — say "amemo has nothing on this" and go on with files or ask the user. Do not pad
 the answer with guesses dressed as records. A conclusion drawn from several records is your own conclusion — mark

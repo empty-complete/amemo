@@ -34,5 +34,5 @@ Order of work:
 Do not write tables of contents, forewords, repeats or intermediate numbers of a calculation. The test: could
 someone ask about this while doing their own work?
 
-Finish with three to five lines: which fields of the card are filled, how many named things and records are written
-and with which statuses, how many items went to the review queue, what is not covered and why, open questions.
+Finish with three to five lines: which fields of the card are filled, how many named things and records are written,
+what is not covered and why, open questions.

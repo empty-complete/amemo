@@ -70,7 +70,7 @@ def check_install() -> list[dict]:
         (handler,) = group["hooks"]
         assert handler["args"] == ["hook", event] and Path(handler["command"]).is_file(), handler
         handlers.append(handler)
-    for name in ("amemo-remember", "amemo-answer", "amemo-verify"):
+    for name in ("amemo-remember", "amemo-answer", "amemo-link"):
         assert (PROFILE / ".claude" / "skills" / name / "SKILL.md").is_file(), name
     return handlers
 

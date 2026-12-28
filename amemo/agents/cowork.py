@@ -19,7 +19,7 @@ reference, …/hooks, …/mcp; сверено 13.12.2026, FORMAT) — почти
   сервера `plugin:amemo:amemo` (amemo/agents/hook_tool.py). SessionStart при запуске сессии Claude Code у таких
   хуков пропускает — текст начала сессии приходит с первым запросом. PreCompact плагин не передаёт: указания к
   сводке сжатия берутся только из stdout хука-команды;
-- agents/ИМЯ.md — помощники (verifier, ingester, linker, link-reviewer); тексты — amemo/agents/plugin/agents.
+- agents/ИМЯ.md — помощники (ingester, linker, link-reviewer); тексты — amemo/agents/plugin/agents.
 
 Плагин тонкий (спецификация 2026-12-15, изменение вечера, п. 3): навыки ядра и команды отдаёт сам сервер MCP
 (amemo/service/mcp_skills.py — расширение MCP Skills и подсказки MCP), хуки зовут инструмент amemo_hook. В плагине

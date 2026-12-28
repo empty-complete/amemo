@@ -127,14 +127,14 @@
       "ru": {
         "term": "проверка",
         "forms": ["проверка", "проверки", "проверке", "проверку", "проверкой", "проверок"],
-        "what": "Проверка — решение человека, что запись или связь верна.",
-        "use": "Откройте то, что ждёт проверки, и примите или отклоните каждый пункт."
+        "what": "При проверке Каталист сравнивает запись агента с её источником.",
+        "use": "Делать ничего не нужно: что не совпало, видно на странице записи у её источника."
       },
       "en": {
         "term": "review",
         "forms": ["review", "reviews"],
-        "what": "A review is a person's decision that a record or a link is correct.",
-        "use": "Open what waits for review and accept or reject each item."
+        "what": "In a review Catalyst compares an agent's record with its source.",
+        "use": "You have nothing to do: what does not match is shown at the source on the page of the record."
       }
     },
     {
@@ -142,14 +142,14 @@
       "ru": {
         "term": "черновик",
         "forms": ["черновик", "черновика", "черновику", "черновиком", "черновике", "черновики", "черновиков"],
-        "what": "Черновик — сохранённая запись, которую ещё никто не проверил.",
-        "use": "Проверьте черновик, чтобы он стал проверенной записью."
+        "what": "Черновик — запись агента, которую ещё не сравнили с источником.",
+        "use": "Делать ничего не нужно: Каталист сравнит её сам, если у неё есть источник."
       },
       "en": {
         "term": "draft",
         "forms": ["draft", "drafts"],
-        "what": "A draft is a saved record that nobody has checked yet.",
-        "use": "Check a draft to make it a verified record."
+        "what": "A draft is a record of an agent that is not compared with its source yet.",
+        "use": "You have nothing to do: Catalyst compares it himself when it has a source."
       }
     },
     {

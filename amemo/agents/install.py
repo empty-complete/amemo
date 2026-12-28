@@ -30,6 +30,7 @@
 from __future__ import annotations
 
 import difflib
+import hashlib
 import json
 import os
 import re
@@ -47,7 +48,7 @@ from typing import Callable, Mapping
 
 from ..portable import WINDOWS, home
 from . import hostpath, platforms
-from .platforms import CODEX_STARTUP, HOOK_TIMEOUT, SERVER, SKILLS, Layout
+from .platforms import CODEX_STARTUP, HOOK_TIMEOUT, RETIRED_SKILLS, SERVER, SKILLS, Layout
 
 BACKUP = ".amemo-backup"
 ALL_EVENTS = ("SessionStart", "UserPromptSubmit", "PreCompact", "Stop")
@@ -457,7 +458,7 @@ def _apply(change: Change, *, desktop: Mapping[str, str] | None = None) -> None:
 
 def _prune(folder: Path) -> None:
     """Пустая папка навыка amemo-* после удаления SKILL.md убирается; чужие папки — нет."""
-    if folder.name in SKILLS:
+    if folder.name in (*SKILLS, *RETIRED_SKILLS):
         try:
             folder.rmdir()
         except OSError:
@@ -978,6 +979,15 @@ def plan(agent: str, env: Mapping[str, str], project: Path | None = None, *, rem
                 if before is not None:
                     report.notes.append(f"{path}: replacing another version of this skill. Backup: {path.name}{BACKUP}")
                 report.changes.append(Change(path, before, ours))
+        for name, texts in RETIRED_SKILLS.items():
+            path = lay.skills / name / "SKILL.md"
+            before = _read(path)
+            if before is None:
+                continue
+            if hashlib.sha256(before.encode("utf-8")).hexdigest() in texts:
+                report.changes.append(Change(path, before, None))
+            elif remove:
+                report.warnings.append(f"{path}: skill modified after installation and left in place")
     for change in report.changes:
         copy = _backup_path(Path(os.path.realpath(change.path)))
         if not remove and change.before is not None and change.after is not None and not copy.exists():

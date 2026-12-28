@@ -1290,7 +1290,7 @@ def stats(conn: psycopg.Connection, *, days: int = 7, now: datetime | None = Non
         "JOIN changeset cs ON cs.id = coalesce(ri.changeset_id, ar.changeset_id) "
         f"WHERE {visible_item()} AND ri.reason = 'audit' GROUP BY cs.agent ORDER BY cs.agent")}
 
-    # проверяющая модель (навык amemo-verify): когда решала последний раз и сколько решила за окно
+    # проверяющая модель: когда решала последний раз и сколько решила за окно
     last, decided = conn.execute(
         "SELECT max(created_at), count(*) FILTER (WHERE created_at > %s AND created_at <= %s) "
         "FROM verification v WHERE method = 'llm_judge' AND created_at <= %s "
