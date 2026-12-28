@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import shlex
 import shutil
 import subprocess
@@ -123,6 +124,22 @@ def _said(raw: bytes) -> str:
     return raw.decode("utf-16-le" if b"\0" in raw else "utf-8", "replace").lstrip("\ufeff").strip()
 
 
+# В ошибке бывает строка настроек или целая команда. После начала секрета не угадываем, где он кончается.
+_PRIVATE = re.compile(
+    r"""(?ix)amemo:settings|https?://\S*[@?#]|(?:amemo|amk|amr|amo[rcw]?)_|sk-|gh[pousr]_|eyJ[\w-]+\."""
+    r"""|\b(?:bearer|basic|authorization|cookie|headers?|api[ _-]?key|[\w-]*token|key|password|secret)\b"""
+    r"""|(?:^|[\s"'{,])(?!(?:error|warning|fatal|wsl|sh|node|claude|codex):)[a-z][\w-]*["']?\s*[:=]""")
+
+
+def _detail(text: str) -> str:
+    """Короткая причина отказа без значений заголовков, ключей и токенов."""
+    text = text[:1024]
+    private = _PRIVATE.search(text)
+    if private:
+        text = text[:private.start()].rstrip() + " …"
+    return text.strip()[:300]
+
+
 class _Failure(Exception):
     def __init__(self, code: str, message: str, *, removed: bool = False):
         super().__init__(message)
@@ -143,20 +160,25 @@ def _run(distro: str, env: Mapping[str, str], script: str, run: Callable) -> byt
         why = "the old entry was removed, then WSL timed out" if removed else "WSL timed out"
         raise _Failure("timeout", why, removed=removed) from e
     except OSError as e:
-        raise _Failure("wsl_failed", str(e)) from e
+        raise _Failure("wsl_failed", _detail(str(e))) from e
     if done.returncode:
         # Содержимое настроек в stdout никогда не идёт в текст ошибки.
-        marker = done.stdout.partition(b"\n")[0]
+        marker, _, rest = done.stdout.partition(b"\n")
+        marker = marker.rstrip(b"\r")
         if marker == b"amemo:missing":
             raise _Failure("not_here", "program not found in the distribution")
         if marker == b"amemo:changed":
             raise _Failure("changed", "settings changed before the command ran")
-        if marker in (b"amemo:command", b"amemo:removed"):
+        refused = marker in (b"amemo:command", b"amemo:removed")
+        detail = _said(done.stderr)
+        if not detail and marker != b"amemo:settings":
+            detail = _said(rest if refused else done.stdout)
+        detail = _detail(detail)
+        if refused:
             removed = marker == b"amemo:removed"
             why = "the old entry was removed but the new one was not added" if removed else "the command failed"
-            raise _Failure("refused", why, removed=removed)
-        detail = _said(done.stderr) or (_said(done.stdout) if script == SCRIPT else "")
-        raise _Failure("wsl_failed", detail[:300] or "WSL could not run the command")
+            raise _Failure("refused", f"{why}: {detail}"[:300] if detail else why, removed=removed)
+        raise _Failure("wsl_failed", detail or "WSL could not run the command")
     return done.stdout
 
 
@@ -168,7 +190,7 @@ def look(distro: str, env: Mapping[str, str], state: Path | None, *, run: Callab
         return Look(reason=e.code, detail=str(e))
     lines = reply.splitlines()
     if END not in lines:
-        return Look(reason="wsl_failed", detail=reply[:300] or None)
+        return Look(reason="wsl_failed", detail=_detail(reply) or None)
     found = tuple(program for program, name in PROGRAMS.items() if f"amemo:{name}" in lines)
     _keep(distro, state, found=found)
     return Look(found)
@@ -296,11 +318,12 @@ def _apply(program: str, distro: str, env: Mapping[str, str], run: Callable, com
            *, replace: bool = False) -> None:
     script = _start(program) + f"{{ {guard}; }} || {{ echo amemo:changed; exit 1; }}\n"
     if replace:
-        script += f"{disconnect_command(program)} </dev/null >/dev/null || {{ echo amemo:command; exit 1; }}\n"
+        script += f"out=$({disconnect_command(program)} </dev/null) || " \
+            "{ echo amemo:command; printf '%s\\n' \"$out\"; exit 1; }\n"
         script += "echo amemo:removed\n"
     else:
         script += "echo amemo:command\n"
-    script += f"{command} </dev/null >/dev/null || exit 1\necho amemo:end\n"
+    script += f"{command} </dev/null || exit 1\nprintf '\\namemo:end\\n'\n"
     if END.encode() not in _run(distro, env, script, run).splitlines():
         raise _Failure("wsl_failed", "WSL did not finish the command")
 

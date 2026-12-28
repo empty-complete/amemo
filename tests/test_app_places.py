@@ -309,6 +309,7 @@ if args[:2] == ["mcp", "remove"]:
     config.unlink()
 elif args[:2] == ["mcp", "add"]:
     if os.environ.get("FAIL_ADD"):
+        print("policy refused the change")
         sys.exit(1)
     exe, *tail = args[args.index("--") + 1:]
     if name == "claude":
@@ -438,6 +439,7 @@ def test_wsl_replaces_only_the_entry_shown_and_reports_a_partial_change(env, dis
     shown_now = shown(env, state)[here]["conflict"]["hash"]
     result = connections.connect(here, {**env, "FAIL_ADD": "1"}, state_dir=state, replace=True, shown=shown_now)
     assert not result.ok and result.changed and result.left == "command" and not file.exists()
+    assert "policy refused the change" in result.error and "old entry was removed" in result.error
     assert [a[1:3] for a in calls() if a[0] == "claude"] == [["mcp", "remove"], ["mcp", "add"]]
     assert shown(env, state)[here]["state"] == "step"
 
@@ -520,6 +522,27 @@ def test_family_discovers_only_on_request_and_keeps_going_after_a_timeout(env, h
     assert result.left == "decide" and not result.changed and "other" in config.read_text()
     assert connections.connect(result.program, env, state_dir=state, replace=True, shown=result.conflict["hash"]).ok
     assert calls()[-2] == ["codex", "mcp", "remove", "amemo"]
+
+
+def test_wsl_reports_bounded_errors_without_settings_headers_or_tokens(env, program):
+    program("wsl.exe")
+
+    def failed(stdout, stderr=b""):
+        def run(argv, **kwargs):
+            return subprocess.CompletedProcess(argv, 1, stdout, stderr)
+        return wsl.connect("codex", "Debian", env, run=run)
+
+    for secret in ("Authorization: Bearer private", "Custom-Header: private", 'http_headers = {"A": "private"}',
+                   "API_KEY=private", "--token private", "Bearer private", "amk_private", "sk-private",
+                   "https://private@server.test/mcp", "https://server.test/mcp?key=private"):
+        result = failed(b"amemo:command\nignored", f"node missing\n{secret}".encode())
+        assert result.code == "refused" and "node missing" in result.error
+        assert "private" not in result.error and "ignored" not in result.error
+    result = failed(b"amemo:settings\n/exe\npresent\nprivate")
+    assert result.code == "wsl_failed" and "private" not in result.error
+    assert failed("Distribution unavailable".encode("utf-16-le")).error == "Distribution unavailable"
+    assert failed(b"ignored", b"permission denied").error == "permission denied"
+    assert len(failed(b"x" * 600).error) == 300
 
 
 def test_wsl_run_uses_bytes_a_deadline_and_no_console_and_keeps_the_command_on_failure(env, program, monkeypatch):
