@@ -84,7 +84,6 @@ export function MergeDialog({
   reviewItem,
   onClose,
   onMerged,
-  edition,
 }: {
   current: Rec;
   kind: string;
@@ -92,9 +91,6 @@ export function MergeDialog({
   reviewItem?: string;
   onClose: () => void;
   onMerged?: (r: MergeResult) => void;
-  /** «Другая редакция» (literature 5.9): only the values that differ are chosen, the older card stays, and the
-   * choices go with the edition request instead of a merge, with the card shown as staying (read-9 live-screens-2). */
-  edition?: (choices: Choices, survivor: string) => Promise<void>;
 }) {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
@@ -161,19 +157,6 @@ export function MergeDialog({
   const shown = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
   const submit = async () => {
     if (!body) return;
-    if (edition) {
-      setBusy(true);
-      setError(null);
-      try {
-        await edition(choices, survivor);
-        onClose();
-      } catch (e) {
-        setError(errorText(e, t("region.offline")));
-      } finally {
-        setBusy(false);
-      }
-      return;
-    }
     const merged: MergeText = {
       label: { ...(body.label ?? {}), [slots.label]: text("label").trim() },
       aliases: lines(text("aliases")),
@@ -204,70 +187,61 @@ export function MergeDialog({
     <p className="fielderr">{errorText(preview.error, t("region.offline"))}</p>
   );
   return (
-    <Window
-      title={edition ? t("docs.pair.do.edition") : t("merge.title")}
-      onOpenChange={(open) => !open && onClose()}
-    >
-      {edition ? (
-        failed
-      ) : (
-        <>
-          <Radios
-            label={t("merge.title")}
-            value={survivor}
-            onChange={(ref) => {
-              setKeep(ref);
-              setChoices(turned);
-            }}
-            options={pair.map((r) => ({
-              value: r.ref,
-              label: r.label,
-              detail: (
-                <>
-                  <FirstLine recordRef={r.ref} />
-                  <When
-                    ref_={r.ref}
-                    fate={r.ref === retired ? t(r === pair[0] ? "merge.to_second" : "merge.to_first") : null}
-                  />
-                </>
-              ),
-            }))}
-          />
-          {failed}
-          <label className="merge__field">
-            <span className="merge__lbl">{t("merge.name")}</span>
-            <input {...input("label")} />
-          </label>
-          {has("aliases") && (
-            <label className="merge__field">
-              <span className="merge__lbl">{t("merge.aliases")}</span>
-              <textarea rows={2} {...input("aliases")} />
-            </label>
-          )}
-          <label className="merge__field">
-            <span className="merge__lbl">{t("merge.text")}</span>
-            <textarea rows={4} {...input("summary")} />
-          </label>
-          {has("long") && (
-            <label className="merge__field">
-              <span className="merge__lbl">
-                {t(kind === "deviation" ? "teamwork.deviation.failed" : "merge.body")}
-              </span>
-              <textarea rows={6} {...input("long")} />
-            </label>
-          )}
-          {(body?.description || has("decided")) && (
-            <label className="merge__field">
-              <span className="merge__lbl">{t("teamwork.deviation.decided")}</span>
-              <textarea rows={4} {...input("decided")} />
-            </label>
-          )}
-          {!!preview.data?.left?.length && (
-            <p className="muted">
-              {t("merge.left")}: {preview.data.left.map(field).join(", ")}
-            </p>
-          )}
-        </>
+    <Window title={t("merge.title")} onOpenChange={(open) => !open && onClose()}>
+      <Radios
+        label={t("merge.title")}
+        value={survivor}
+        onChange={(ref) => {
+          setKeep(ref);
+          setChoices(turned);
+        }}
+        options={pair.map((r) => ({
+          value: r.ref,
+          label: r.label,
+          detail: (
+            <>
+              <FirstLine recordRef={r.ref} />
+              <When
+                ref_={r.ref}
+                fate={r.ref === retired ? t(r === pair[0] ? "merge.to_second" : "merge.to_first") : null}
+              />
+            </>
+          ),
+        }))}
+      />
+      {failed}
+      <label className="merge__field">
+        <span className="merge__lbl">{t("merge.name")}</span>
+        <input {...input("label")} />
+      </label>
+      {has("aliases") && (
+        <label className="merge__field">
+          <span className="merge__lbl">{t("merge.aliases")}</span>
+          <textarea rows={2} {...input("aliases")} />
+        </label>
+      )}
+      <label className="merge__field">
+        <span className="merge__lbl">{t("merge.text")}</span>
+        <textarea rows={4} {...input("summary")} />
+      </label>
+      {has("long") && (
+        <label className="merge__field">
+          <span className="merge__lbl">
+            {t(kind === "deviation" ? "teamwork.deviation.failed" : "merge.body")}
+          </span>
+          <textarea rows={6} {...input("long")} />
+        </label>
+      )}
+      {(body?.description || has("decided")) && (
+        <label className="merge__field">
+          <span className="merge__lbl">{t("teamwork.deviation.decided")}</span>
+          <textarea rows={4} {...input("decided")} />
+        </label>
+      )}
+      {!!preview.data?.left?.length && (
+        <p className="muted">
+          {t("merge.left")}: {preview.data.left.map(field).join(", ")}
+        </p>
       )}
       {conflicts.length > 0 && (
         <fieldset className="merge__conflicts">
@@ -302,13 +276,11 @@ export function MergeDialog({
         </Button>
         <Button
           size="sm"
-          isDisabled={
-            !body || (!edition && !text("label").trim()) || busy || conflicts.some((c) => !choices[c.field])
-          }
+          isDisabled={!body || !text("label").trim() || busy || conflicts.some((c) => !choices[c.field])}
           onPress={submit}
         >
-          <Icon name={edition ? "fork" : "merge"} />
-          {edition ? t("docs.pair.do.edition") : t("merge.do")}
+          <Icon name="merge" />
+          {t("merge.do")}
         </Button>
       </WindowFoot>
     </Window>

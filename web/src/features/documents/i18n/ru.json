@@ -245,14 +245,6 @@
       "quotes": "Цитаты: {{found}} из {{total}}"
     },
     "checked": "Не найдено: {{not_found}} · Изменилось: {{changed}}",
-    "pair": {
-      "do": {
-        "edition": "Другая редакция"
-      },
-      "edition_done": "Две редакции одной работы.",
-      "pages": "{{n}} с.",
-      "differ": "Отличие с с. {{n}}"
-    },
     "selected_one": "Выбран {{count}}",
     "selected_few": "Выбрано {{count}}",
     "selected_many": "Выбрано {{count}}",
