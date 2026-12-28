@@ -372,7 +372,8 @@
       "disconnected": "No connection to amemo",
       "busy": "Service is busy",
       "left_out": "{{count}} left out",
-      "no_paths": "{{count}} without a path"
+      "no_paths": "{{count}} without a path",
+      "fill_limit": "Catalyst reads up to 40 cards at a time."
     },
     "care": {
       "clear": "All is well",

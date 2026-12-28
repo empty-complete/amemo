@@ -152,6 +152,28 @@ test("planning a fill names both destinations and cancellation sends nothing", a
   expect(requests).toEqual([{ cards }, { cards }]);
 });
 
+test.each([41, 500])("catalogue lookup still takes %i cards without sending pages", async (count) => {
+  const calls: unknown[] = [];
+  const cards = Array.from({ length: count }, (_, i) => row(i).id);
+  server.use(
+    http.post("*/api/v1/documents/fill", () => {
+      calls.push("fill");
+      return HttpResponse.json({ files: count });
+    }),
+    http.post("*/api/v1/documents/lookup", async ({ request }) => {
+      calls.push(await request.json());
+      return HttpResponse.json({ recipients: [{ to: "doi", count }] });
+    }),
+  );
+  const done = vi.fn();
+  await renderWithApp(<CardAction cards={cards} action="fill" close={() => {}} done={done} />);
+  expect(await screen.findByText(/doi\.org/)).toBeVisible();
+  expect(screen.getByText("Каталист читает до 40 карточек за раз.")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Заполнить" }));
+  await waitFor(() => expect(done).toHaveBeenCalledOnce());
+  expect(calls).toEqual([{ cards }, { cards, search: true }]);
+});
+
 test("when catalogues fail only the lookup is retried", async () => {
   const calls: string[] = [];
   server.use(

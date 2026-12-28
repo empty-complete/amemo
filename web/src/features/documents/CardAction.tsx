@@ -11,6 +11,7 @@ import { Window, WindowFoot } from "../../ui/Window";
 import { Fault } from "../settings/Row";
 import { remark } from "../write/submitQueue";
 import { Lookup, recipientLine } from "./Lookup";
+import { CHOICE } from "./useDocuments";
 
 type Props = {
   cards: string[];
@@ -26,14 +27,15 @@ export function CardAction({ cards, action, close, done }: Props) {
   const [accepted, setAccepted] = useState(false);
   const send = action === "send";
   const count = cards.length;
-  const limit = 40;
-  const tooMany = !send && count > limit;
+  const cataloguesOnly = !send && count > 40;
+  const tooMany = !send && count > CHOICE;
   const plan = useQuery({
-    queryKey: ["card-action", cards],
+    queryKey: ["card-action", cards, cataloguesOnly],
     queryFn: async () => {
       const lookup = data(await api.POST("/documents/lookup", { body: { cards } }));
-      const fill = data(await api.POST("/documents/fill", { body: { cards } }));
       const { recipients } = lookup as components["schemas"]["LookupPlan"];
+      if (cataloguesOnly) return { recipients, files: 0 };
+      const fill = data(await api.POST("/documents/fill", { body: { cards } }));
       return { recipients, files: (fill as { files: number }).files };
     },
     enabled: !send && !tooMany,
@@ -94,7 +96,8 @@ export function CardAction({ cards, action, close, done }: Props) {
       isDismissable={!submit.isPending}
       onOpenChange={(open) => !open && close()}
     >
-      {tooMany && <p>{t("docs.at_most", { most: limit })}</p>}
+      {tooMany && <p>{t("docs.at_most", { most: CHOICE })}</p>}
+      {cataloguesOnly && !tooMany && <p>{t("docs.page.fill_limit")}</p>}
       {!send && !tooMany && plan.isPending && <RegionState state="loading" />}
       {accepted && <p role="status">{t("docs.page.filling", { count })}</p>}
       {!accepted && files > 0 && <p>{t("docs.page.pages", { count: files })}</p>}

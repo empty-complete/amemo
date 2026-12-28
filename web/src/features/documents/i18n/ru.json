@@ -372,7 +372,8 @@
       "disconnected": "Нет связи с amemo",
       "busy": "Сервис занят",
       "left_out": "Не вошли {{count}}",
-      "no_paths": "Без пути {{count}}"
+      "no_paths": "Без пути {{count}}",
+      "fill_limit": "Каталист читает до 40 карточек за раз."
     },
     "care": {
       "clear": "Всё в порядке",
