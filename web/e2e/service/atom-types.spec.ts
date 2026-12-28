@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openSearch } from "../frame";
 import { openPlace } from "../settings";
 import { activateSampleLibrary } from "./sample-crystal";
 
@@ -115,9 +116,7 @@ test("the command palette opens record types and the full editor opens «Мои 
   await page.keyboard.press("Escape");
   await expect(settings).toBeHidden();
   await expect(kind).toBeVisible();
-  await page.keyboard.press("Control+k");
-  const search = page.getByRole("search").getByRole("combobox");
-  await expect(search).toBeFocused();
+  const search = await openSearch(page);
   await search.pressSequentially("Виды записей");
   await search.press("ArrowDown");
   await page.getByRole("option", { name: /Виды записей/ }).click();

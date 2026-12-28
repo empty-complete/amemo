@@ -1,4 +1,3 @@
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { openSampleCrystal } from "./sample-crystal";
 
@@ -12,7 +11,7 @@ test("перенос ветки мышью и с клавиатуры сохра
   await page.goto("./records");
   const crystal = await openSampleCrystal(page);
   const nav = page.getByRole("navigation", { name: "Разделы" });
-  const row = (name: string) => nav.getByRole("link", { name: new RegExp(`^${name} \\d+$`) });
+  const row = (name: string) => nav.getByRole("link", { name: new RegExp(`^${name}( \\d+)?$`) });
   const expand = (name: string) => nav.getByRole("button", { name: `Раскрыть «${name}»`, exact: true });
   const collapse = (name: string) => nav.getByRole("button", { name: `Свернуть «${name}»`, exact: true });
   await expect(row("Ресурсы")).toBeVisible();
@@ -51,56 +50,39 @@ test("перенос ветки мышью и с клавиатуры сохра
     await row("Астралит").dragTo(row("Листы"));
     expect(await readFolder()).toBe(`${source}/Листы`);
     await row("Астралит").dragTo(row("Проекты"));
-    const dialog = page.getByRole("dialog");
-    await expect(dialog.getByRole("alert")).toContainText("уже есть");
-    await expect(dialog.getByRole("textbox", { name: "Имя папки" })).toBeFocused();
-    const audit = await new AxeBuilder({ page }).include('[role="dialog"]').analyze();
-    expect(audit.violations.map((v) => v.id)).toEqual([]);
+    const refusal = page.getByRole("alert").filter({ hasText: "Папка «Астралит» там уже есть" });
+    await expect(refusal).toBeVisible();
+    await refusal.getByRole("button", { name: "Закрыть" }).click();
     expect(requests).toEqual([]);
-    await page.keyboard.press("Escape");
     expect(await readFolder()).toBe(`${source}/Листы`);
     await row("Астралит").dragTo(row("Архив"));
     await expect.poll(readFolder).toBe("Архив/Астралит/Листы");
     await expect.poll(() => new URL(page.url()).searchParams.get("folder")).toBe("Архив/Астралит/Листы");
     await expect(collapse("Астралит")).toHaveAttribute("aria-expanded", "true");
     await expect(link).toHaveAttribute("href", href as string);
-    await row("Астралит").dragTo(nav.getByText("Верхний уровень", { exact: true }));
+    await expect(row("Астралит")).toBeFocused();
+    // out of its folder: onto the row of its crystal, or onto the heading when there is only one
+    const branch = nav.locator(".crystal-branch > .folder-row").filter({
+      has: page.locator(`a[href*="${crystal}"]`),
+    });
+    await row("Астралит").dragTo((await branch.count()) ? branch : nav.locator(".library__head"));
     await expect.poll(readFolder).toBe("Астралит/Листы");
+    await expect(row("Астралит")).toBeFocused();
 
-    await row("Астралит").focus();
-    await page.keyboard.press("Shift+F10");
+    // the same from the keyboard: «Перенести» turns the menu into the list of the places
     const menu = page.getByRole("menu");
-    await menu.press("End");
-    await menu.press("ArrowUp");
-    await expect(page.getByRole("menuitem", { name: "Перенести…" })).toBeFocused();
-    await page.keyboard.press("Enter");
-    // the app's select (ui/Select.tsx): Enter opens the list, Home goes to its first entry, Enter picks
-    const destination = dialog.getByRole("button", { name: /Куда перенести$/ });
-    await destination.press("Enter");
-    const list = page.getByRole("listbox");
-    await list.waitFor();
-    await page.keyboard.press("Home");
-    const index = (await list.locator(".crymenu__name").allTextContents()).indexOf("Ресурсы");
-    expect(index).toBeGreaterThan(0);
-    for (let i = 0; i < index; ++i) await page.keyboard.press("ArrowDown");
-    await page.keyboard.press("Enter");
-    await expect(destination).toContainText("Ресурсы");
-    await expect(destination).toBeFocused();
-    // the name, «Отмена», «Перенести»
-    for (let i = 0; i < 3; ++i) await page.keyboard.press("Tab");
-    await page.keyboard.press("Enter");
+    const move = async (to: string) => {
+      await row("Астралит").press("Shift+F10");
+      await expect(menu.getByRole("menuitem").first()).toBeFocused();
+      await menu.getByRole("menuitem", { name: "Перенести", exact: true }).press("Enter");
+      await expect(menu.getByRole("menuitem").first()).toBeFocused();
+      await menu.getByRole("menuitem", { name: to, exact: true }).press("Enter");
+      await expect(menu).toHaveCount(0);
+    };
+    await move("Ресурсы");
     await expect.poll(readFolder).toBe(`${source}/Листы`);
-    await row("Астралит").press("Shift+F10");
-    await page.getByRole("menuitem", { name: "Перенести…" }).press("Enter");
-    // a key pressed in the very moment the window opens can be lost: pressed again until the list is there
-    const again = dialog.getByRole("button", { name: /Куда перенести$/ });
-    await expect(async () => {
-      if (!(await page.getByRole("listbox").isVisible())) await again.press("Enter", { timeout: 1000 });
-      await expect(page.getByRole("listbox")).toBeVisible({ timeout: 1000 });
-    }).toPass({ timeout: 10_000 });
-    await page.keyboard.press("Home");
-    await page.keyboard.press("Enter");
-    await dialog.getByRole("button", { name: "Перенести", exact: true }).press("Enter");
+    await expect(row("Астралит")).toBeFocused();
+    await move("Верхний уровень");
     await expect.poll(readFolder).toBe("Астралит/Листы");
     expect(requests).toEqual(["Архив/Астралит", "Астралит", source, "Астралит"]);
     await page.reload();
@@ -117,10 +99,8 @@ test("перенос ветки мышью и с клавиатуры сохра
     );
     await row("Астралит").dragTo(row("Области"));
     expect((await conflict).status()).toBe(409);
-    await expect(dialog.getByRole("alert")).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: "Не перенесено" })).toBeVisible();
     expect(await readFolder()).toBe("Астралит/Листы");
-    await page.keyboard.press("Escape");
-    await expect(row("Астралит")).toBeFocused();
     await link.click();
     await expect(page.getByRole("heading", { name: record.label, exact: true }).first()).toBeVisible();
   } finally {

@@ -1,4 +1,5 @@
 import { expect, type Locator, test } from "@playwright/test";
+import { openSearch } from "./frame";
 
 // dispatchEvent returns false only when a handler cancels the browser's default menu.
 function allowsNativeMenu(target: Locator, point?: { x: number; y: number }) {
@@ -44,7 +45,7 @@ for (const desktopShell of [true, false]) {
     ]);
     expect(canvasMenu).toBe(!desktopShell);
     expect(await allowsNativeMenu(bar)).toBe(!desktopShell);
-    expect(await allowsNativeMenu(bar.getByRole("combobox"))).toBe(true);
+    expect(await allowsNativeMenu(await openSearch(page))).toBe(true);
 
     await page.goto("./records");
     const heading = page.getByRole("heading", { name: "Все записи", level: 1 });
@@ -70,13 +71,13 @@ for (const desktopShell of [true, false]) {
     expect(await allowsNativeMenu(heading)).toBe(true);
 
     const tree = page.getByRole("navigation", { name: "Разделы" });
-    await tree.getByRole("link", { name: "Архив 2", exact: true }).click({ button: "right" });
-    await expect(page.getByRole("menuitem", { name: "Открыть списком" })).toBeVisible();
+    await tree.getByRole("link", { name: /^Архив \d+$/ }).click({ button: "right" });
+    await expect(page.getByRole("menuitem", { name: "Открыть в новой вкладке" })).toBeVisible();
     await page.keyboard.press("Escape");
     await tree
       .getByRole("link", { name: "Проверить крепление мачты после ветра" })
       .click({ button: "right" });
-    await expect(page.getByRole("menuitem", { name: "Перенести в папку…" })).toBeVisible();
+    await expect(page.getByRole("menuitem", { name: "Перенести в папку" })).toBeVisible();
 
     await page.goto("./new");
     expect(await allowsNativeMenu(page.getByRole("textbox", { name: "Заголовок" }))).toBe(true);

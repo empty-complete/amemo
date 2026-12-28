@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
+import { openSearch } from "../frame";
 import { openPlace } from "../settings";
 import { TOKENS } from "./tokens";
 
@@ -19,15 +20,17 @@ test("вход по токену: без токена — экран входа;
   await expect(page.locator("textarea[data-home-input]")).toBeVisible();
   await page.getByRole("link", { name: "Карта памяти", exact: true }).click();
   await expect(page.locator("canvas").first()).toBeVisible();
-  await expect(page.getByRole("banner").getByRole("button", { name: "Запомнить" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Запись", exact: true })).toBeVisible();
 });
 
 test("с токеном: PDF источника грузится (pdf.js с заголовком), «Выйти» стирает токен", async ({ page }) => {
   await page.goto("./");
   await page.getByLabel("Ключ доступа").fill(TOKENS.writer);
   await page.getByRole("button", { name: "Войти" }).click();
-  await page.getByRole("combobox", { name: "Найти в памяти" }).fill("погрешность влажности");
-  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Вход", exact: true })).toBeHidden();
+  const search = await openSearch(page);
+  await search.fill("погрешность влажности");
+  await search.press("Enter");
   await page
     // the record itself: a thought about it, left by another test, names it too
     .getByRole("link", { name: /^Погрешность влажности В-2/ })

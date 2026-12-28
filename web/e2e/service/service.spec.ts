@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
+import { openSearch } from "../frame";
 import { activateSampleLibrary, openCrystalBranch, openSampleCrystal } from "./sample-crystal";
 
 // e2e против настоящей службы на образце tools/seed_sample.py (метеостанция МС-1). Ссылки на записи — через
@@ -39,9 +40,9 @@ test("главная: карта и поиск по базе", async ({ page }) 
   await expect(page.locator("textarea[data-home-input]")).toBeVisible();
   await page.getByRole("link", { name: "Карта памяти", exact: true }).click();
   await expect(page.locator("canvas").first()).toBeVisible();
-  await expect(page.getByRole("banner").getByRole("button", { name: "Запомнить" })).toBeVisible();
-  await page.getByRole("combobox", { name: "Найти в памяти" }).fill("погрешность влажности");
-  await page.keyboard.press("Enter");
+  const search = await openSearch(page);
+  await search.fill("погрешность влажности");
+  await search.press("Enter");
   await expect(page.getByRole("link", { name: /Погрешность влажности В-2: ±2 %/ }).first()).toBeVisible();
   await axe(page);
   expect(problems).toEqual([]);
@@ -190,7 +191,8 @@ test("папки: создать, перенести запись из меню,
   await page.getByRole("menuitem", { name: "Новая папка" }).click();
   await page.getByRole("textbox", { name: "Имя новой папки" }).fill("Обходы");
   await page.keyboard.press("Enter");
-  await expect(nav.getByRole("link", { name: "Обходы 0", exact: true })).toBeVisible();
+  // a folder with nothing in it stands without a number
+  await expect(nav.getByRole("link", { name: "Обходы", exact: true })).toBeVisible();
 
   await page.goto(`./atom/${ref}`);
   await page.getByRole("button", { name: "Ещё" }).click();
@@ -208,7 +210,7 @@ test("папки: создать, перенести запись из меню,
   await openCrystalBranch(page, (await stored.json()).crystal.id);
   await nav.getByRole("link", { name: "Обходы 1", exact: true }).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Переименовать" }).click();
-  await page.getByRole("textbox").filter({ hasText: "" }).last().fill("Обходы площадки");
+  await nav.getByRole("textbox", { name: "Переименовать" }).fill("Обходы площадки");
   await page.keyboard.press("Enter");
   await expect(nav.getByRole("link", { name: "Обходы площадки 1", exact: true })).toBeVisible();
   const moved = await page.request.get(`/api/v1/records/${ref}`);

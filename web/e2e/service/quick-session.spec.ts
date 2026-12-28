@@ -1,4 +1,9 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
+
+// the button stands in the head of a window without the column (a wide one has «Запись» there)
+test.use({ viewport: { width: 900, height: 720 } });
+const head = (page: Page) =>
+  page.getByRole("banner").getByRole("button", { name: /^(Quick note|Быстрая запись)$/ });
 
 for (const opener of ["Ctrl+N", "header button"]) {
   test(`early quick capture from ${opener} waits for the person session`, async ({ page }) => {
@@ -17,7 +22,7 @@ for (const opener of ["Ctrl+N", "header button"]) {
       if (req.url().endsWith("/api/v1/submit")) submissions++;
     });
     await page.goto("./changes");
-    const write = page.getByRole("banner").getByRole("button", { name: /^(Remember|Запомнить)$/ });
+    const write = head(page);
     await expect(write).toBeVisible();
     await expect.poll(() => handshakes).toBe(1);
     await page.context().clearCookies();
@@ -64,10 +69,7 @@ test("Retry reacquires the session after the service rejects an expired cookie",
   await page.goto("./changes");
   await (await session).finished();
   await page.context().clearCookies();
-  await page
-    .getByRole("banner")
-    .getByRole("button", { name: /^(Remember|Запомнить)$/ })
-    .click();
+  await head(page).click();
   const sheet = page.getByRole("dialog");
   const text = "Synthetic note after session expiry";
   await sheet.getByRole("textbox").fill(text);

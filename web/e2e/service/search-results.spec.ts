@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { searchField } from "../frame";
 
 const query = "датчик";
 const text = {
@@ -103,7 +104,7 @@ test("an empty or unmatched query returns the keyboard to search", async ({ page
     await page.goto(path);
     const action = page.getByRole("main").getByRole("button", { name: "Найти в памяти" });
     await action.press("Enter");
-    const input = page.getByRole("search").getByRole("combobox");
+    const input = searchField(page);
     await expect(input).toBeFocused();
     await input.fill(query);
     await input.press("Enter");

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { columnButton } from "../frame";
 
 test("the first screen saves a thought, opens its record and keeps the map shortcut", async ({ page }) => {
   await page.goto("./");
@@ -10,7 +11,6 @@ test("the first screen saves a thought, opens its record and keeps the map short
   await expect(save).toHaveCount(0);
   await field.fill(text);
   await expect(save).toHaveText("Запомнить");
-  await expect(page.getByRole("banner").getByRole("button", { name: "Запомнить" })).toHaveCount(0);
   await page.reload();
   await expect(field).toHaveValue(text);
   const response = page.waitForResponse(
@@ -72,7 +72,7 @@ test("the English mobile home keeps a draft while switching between the keeper a
     scale: "css",
   });
   await field.fill("A thought to finish here");
-  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  const menu = columnButton(page);
   const column = page.getByRole("navigation", { name: "Sections" });
   await expect(page.getByRole("banner").getByRole("button", { name: "Catalyst" })).toHaveCount(0);
   await menu.click();

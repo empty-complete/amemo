@@ -1,5 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
+import { openColumn, openSearch } from "./frame";
 import { MOCK_APP, stillProfile } from "./russian-profile";
 import { chooseValue, selectButton } from "./select";
 
@@ -124,7 +125,6 @@ function expectSameCamera(actual: number[], before: number[]) {
 for (const mode of ["2D", "3D"]) {
   test(`${mode} Back restores the filtered map selection, focus and moved camera by history entry`, async ({
     page,
-    isMobile,
   }) => {
     await page.goto("./?view=map");
     await expect(page.locator(".home canvas").first()).toBeVisible();
@@ -194,9 +194,7 @@ for (const mode of ["2D", "3D"]) {
     await page.locator(".wordmark").click();
     const start = page.locator("textarea[data-home-input]");
     await expect(start).toBeVisible();
-    // on a phone the map is in the menu
-    if (isMobile) await page.locator(".bar__menu").click();
-    await page.getByRole("link", { name: "Memory Map", exact: true }).click();
+    await (await openColumn(page)).getByRole("link", { name: "Memory Map", exact: true }).click();
     await expect(page).toHaveURL(mapUrl);
     await expect(open).toHaveCount(0);
     await expect(three).toHaveAttribute("aria-pressed", "false");
@@ -228,7 +226,7 @@ for (const mode of ["2D", "3D"]) {
 }
 
 for (const mode of ["2D", "3D"]) {
-  test(`returning from search restores the ${mode} camera and search field focus`, async ({ page }) => {
+  test(`returning from search restores the ${mode} camera and puts the keys on the map`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.goto("./?f=source");
     await expect(page.locator(".home canvas").first()).toBeVisible();
@@ -236,9 +234,9 @@ for (const mode of ["2D", "3D"]) {
     await expect.poll(() => camera(page)).toHaveLength(mode === "3D" ? 6 : 3);
     await page.waitForTimeout(2500); // Sample after the normal-motion initial fit.
     await moveCamera(page);
-    const field = page.getByRole("search").getByRole("combobox");
-    await field.fill("amemo");
     const before = await sample(page, "before-search");
+    const field = await openSearch(page);
+    await field.fill("amemo");
     await field.press("Enter");
     await expect(page).toHaveURL(/\/search\?/);
     await expect(page.getByRole("heading", { level: 1, name: /amemo/ })).toBeVisible();
@@ -251,7 +249,7 @@ for (const mode of ["2D", "3D"]) {
     await expect(page.locator(".home canvas").first()).toBeVisible();
     await page.waitForTimeout(2500);
     expectSameCamera(await sample(page, "back-from-search"), before);
-    await expect(field).toBeFocused();
+    await expect(page.getByRole("application")).toBeFocused();
   });
 }
 

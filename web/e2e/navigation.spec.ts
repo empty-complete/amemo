@@ -1,12 +1,16 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
+import { columnButton, openColumn } from "./frame";
 
 const column = (page: Page) => page.getByRole("navigation", { name: "Разделы" });
 const screens = [
-  ["./", "Запись"],
-  ["./?view=map", "Карта памяти"],
-  ["./records", "Все записи"],
+  ["./", /^Запись$/],
+  ["./?view=map", /^Карта памяти$/],
+  // the number of the records stands at the end of its row
+  ["./records", /^Все записи/],
 ] as const;
+/** The strip of icons. */
+const RAIL = 64;
 
 async function axe(page: Page) {
   const r = await new AxeBuilder({ page }).analyze();
@@ -23,23 +27,22 @@ async function axe(page: Page) {
 }
 
 test("one column on the capture home, the map and the records list", async ({ page, isMobile }) => {
-  test.skip(isMobile, "a phone keeps the column behind «Меню»");
+  test.skip(isMobile, "a phone keeps the column behind its button");
   let width: number | undefined;
   for (const [path, current] of screens) {
     await page.goto(path);
     const nav = column(page);
     await expect(nav).toBeVisible();
     await expect(page.locator("#folders, .capture-nav")).toHaveCount(0);
-    await expect(nav.getByRole("link", { name: current, exact: true })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
+    await expect(nav.getByRole("link", { name: current })).toHaveAttribute("aria-current", "page");
+    await expect(nav.getByRole("button", { name: "Найти", exact: true })).toBeVisible();
     await expect(nav.getByRole("link", { name: "Запись", exact: true })).toBeVisible();
     await expect(nav.getByRole("link", { name: "Карта памяти", exact: true })).toBeVisible();
     await expect(nav.getByRole("button", { name: "Каталист", exact: true })).toBeVisible();
     await expect(nav.getByRole("region", { name: "Библиотека" })).toBeVisible();
     await expect(nav.getByRole("button", { name: /Профиль$/ })).toBeInViewport({ ratio: 1 });
-    await expect(page.getByRole("button", { name: "Меню", exact: true })).toBeHidden();
+    // what the agent changed and what it asks about have their pages, but no place in the column
+    await expect(nav.locator('a[href$="/changes"], a[href$="/review"]')).toHaveCount(0);
     await expect(page.getByRole("banner").getByRole("button", { name: "Каталист" })).toHaveCount(0);
     // the status bar opens the panel with its own words (the state), not a second «Каталист» button
     await expect(
@@ -73,57 +76,59 @@ test("a folder opens inline and its name opens the list, never a second panel", 
   await page.goto("./?view=map");
   const nav = column(page);
   await nav.getByRole("button", { name: "Раскрыть «Архив»" }).click();
-  await expect(nav.getByRole("link", { name: "Станция 2024 2" })).toBeVisible();
-  await nav.getByRole("link", { name: "Архив 2", exact: true }).click();
+  await expect(nav.getByRole("link", { name: /^Станция 2024/ })).toBeVisible();
+  await nav.getByRole("link", { name: /^Архив \d+$/ }).click();
   await expect(page).toHaveURL(
     (url) => url.pathname.endsWith("/records") && url.searchParams.get("folder") === "Архив",
   );
   await expect(page.locator("#folders")).toHaveCount(0);
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(nav).toBeVisible();
-  await nav.getByRole("link", { name: "Все записи", exact: true }).click();
+  await nav.getByRole("link", { name: /^Все записи/ }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Все записи" })).toBeVisible();
 });
 
 test("the rail is remembered and identical on every screen", async ({ page, isMobile }) => {
   test.skip(isMobile, "the rail is a desktop layout");
   await page.goto("./");
-  await column(page).getByRole("button", { name: "Свернуть колонку" }).click();
-  const expand = column(page).getByRole("button", { name: "Развернуть колонку" });
-  await expect(expand).toHaveAttribute("aria-expanded", "false");
-  const rail = (await column(page).boundingBox())?.width ?? 0;
-  expect(rail).toBeLessThan(80);
+  const fold = columnButton(page);
+  await expect(fold).toHaveAccessibleName("Свернуть панель");
+  await fold.click();
+  await expect(fold).toHaveAccessibleName("Развернуть панель");
+  await expect(fold).toHaveAttribute("aria-expanded", "false");
   for (const path of ["./?view=map", "./records", "reload"]) {
     if (path === "reload") await page.reload();
     else await page.goto(path);
     const nav = column(page);
-    await expect(nav.getByRole("button", { name: "Развернуть колонку" })).toBeVisible();
-    expect((await nav.boundingBox())?.width).toBe(rail);
+    await expect(fold).toHaveAccessibleName("Развернуть панель");
+    expect((await nav.boundingBox())?.width).toBe(RAIL);
     await expect(nav.getByRole("region", { name: "Библиотека" })).toBeHidden();
     for (const name of ["Запись", "Карта памяти", "Библиотека"])
       await expect(nav.getByRole("link", { name, exact: true })).toBeVisible();
-    await expect(nav.getByRole("button", { name: "Каталист", exact: true })).toBeVisible();
+    for (const name of ["Найти", "Каталист"])
+      await expect(nav.getByRole("button", { name, exact: true })).toBeVisible();
   }
-  await column(page).getByRole("button", { name: "Развернуть колонку" }).click();
+  // the key does what the button does
+  await page.keyboard.press("Control+b");
   await expect(column(page).getByRole("region", { name: "Библиотека" })).toBeVisible();
   await page.goto("./");
-  await expect(column(page).getByRole("button", { name: "Свернуть колонку" })).toBeVisible();
+  await expect(fold).toHaveAttribute("aria-expanded", "true");
 });
 
 test("the column works from the keyboard, expanded and as a rail", async ({ page, isMobile }) => {
   test.skip(isMobile, "desktop keyboard");
   await page.goto("./records");
   const nav = column(page);
+  const fold = columnButton(page);
+  const find = nav.getByRole("button", { name: "Найти", exact: true });
   const capture = nav.getByRole("link", { name: "Запись", exact: true });
   const map = nav.getByRole("link", { name: "Карта памяти", exact: true });
   const keeper = nav.getByRole("button", { name: "Каталист", exact: true });
-  await nav.getByRole("button", { name: "Свернуть колонку" }).focus();
-  await page.keyboard.press("Tab");
-  await expect(capture).toBeFocused();
-  await page.keyboard.press("Tab");
-  await expect(map).toBeFocused();
-  await page.keyboard.press("Tab");
-  await expect(keeper).toBeFocused();
+  await fold.focus();
+  for (const next of [find, capture, map, keeper]) {
+    await page.keyboard.press("Tab");
+    await expect(next).toBeFocused();
+  }
   await page.keyboard.press("Enter");
   await expect(page.getByRole("region", { name: "Каталист", exact: true })).toBeVisible();
   await expect(keeper).toHaveAttribute("aria-expanded", "true");
@@ -131,63 +136,66 @@ test("the column works from the keyboard, expanded and as a rail", async ({ page
   await expect(keeper).toBeFocused();
   await expect(keeper).toHaveAttribute("aria-expanded", "false");
   // the foot as drawn: the profile, then the author filter at the row's right end
-  await nav.getByRole("button", { name: /Профиль$/ }).focus();
+  const profile = nav.getByRole("button", { name: /Профиль$/ });
+  await profile.focus();
   await page.keyboard.press("Tab");
   await expect(nav.getByRole("button", { name: /^Чьи записи/ })).toBeFocused();
 
-  await nav.getByRole("button", { name: "Свернуть колонку" }).press("Enter");
-  const expand = nav.getByRole("button", { name: "Развернуть колонку" });
-  await expect(expand).toBeFocused();
+  await fold.press("Enter");
+  await expect(fold).toHaveAttribute("aria-expanded", "false");
+  await expect(fold).toBeFocused();
+  const library = nav.getByRole("link", { name: "Библиотека", exact: true });
+  await page.keyboard.press("Tab");
+  await expect(find).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(capture).toBeFocused();
-  expect(await capture.evaluate((el) => getComputedStyle(el, "::after").content)).toBe('"Запись"');
-  await page.keyboard.press("Tab");
-  await expect(map).toBeFocused();
-  await page.keyboard.press("Tab");
-  await expect(keeper).toBeFocused();
-  await page.keyboard.press("Tab");
-  await expect(nav.getByRole("link", { name: /^Новое/ })).toBeFocused();
-  for (const name of ["Изменения", "Документы"]) {
+  // in the strip of icons the name stands beside the one with the focus
+  await expect(page.locator(".frametip")).toHaveText("Запись");
+  for (const next of [
+    map,
+    keeper,
+    nav.getByRole("link", { name: /^Новое/ }),
+    nav.getByRole("link", { name: "Документы", exact: true }),
+    library,
+    profile,
+  ]) {
     await page.keyboard.press("Tab");
-    await expect(nav.getByRole("link", { name, exact: true })).toBeFocused();
+    await expect(next).toBeFocused();
   }
-  await page.keyboard.press("Tab");
-  const library = nav.getByRole("link", { name: "Библиотека", exact: true });
-  await expect(library).toBeFocused();
-  // collapsed, the author filter stands above the profile: it comes first, as drawn
-  await page.keyboard.press("Tab");
-  await expect(nav.getByRole("button", { name: /^Чьи записи/ })).toBeFocused();
-  await page.keyboard.press("Tab");
-  await expect(nav.getByRole("button", { name: /Профиль$/ })).toBeFocused();
   await library.press("Enter");
   await expect(page).toHaveURL(/\/records$/);
   await map.press("Enter");
   await expect(page.getByRole("application")).toBeVisible();
   await expect(map).toHaveAttribute("aria-current", "page");
-  await expand.press("Enter");
+  await fold.press("Enter");
   await expect(nav.getByRole("region", { name: "Библиотека" })).toBeVisible();
 });
 
-test("a phone keeps the column behind «Меню» and ignores a saved rail", async ({ page, isMobile }) => {
+test("a phone keeps the column behind its button and ignores a saved rail", async ({ page, isMobile }) => {
   test.skip(!isMobile, "phone layout");
   await page.addInitScript(() => localStorage.setItem("amemo.sidebar.rail", "1"));
   await page.goto("./?view=map");
-  const menu = page.getByRole("button", { name: "Меню", exact: true });
+  const button = columnButton(page);
   const nav = column(page);
+  await expect(button).toHaveAccessibleName("Развернуть панель");
   await expect(nav).toBeHidden();
-  await menu.click();
+  await button.click();
   await expect(nav).toBeFocused();
+  await expect(button).toHaveAccessibleName("Свернуть панель");
   await expect(nav.getByRole("region", { name: "Библиотека" })).toBeVisible();
-  await expect(nav.getByRole("button", { name: /панель$/ })).toBeHidden();
   await expect(nav.getByRole("link", { name: "Карта памяти", exact: true })).toHaveAttribute(
     "aria-current",
     "page",
   );
+  // the menu «…» is not drawn on a phone: the tone of the pages is changed at the end of the column
+  const dark = nav.getByRole("switch", { name: "Тёмная тема" });
+  await dark.scrollIntoViewIfNeeded();
+  await expect(dark).toBeInViewport({ ratio: 0.95 });
   await axe(page);
   await page.keyboard.press("Escape");
-  await expect(menu).toBeFocused();
+  await expect(button).toBeFocused();
   await expect(nav).toBeHidden();
-  await menu.click();
+  await button.click();
   await nav.getByRole("link", { name: "Запись", exact: true }).click();
   await expect(nav).toBeHidden();
   await expect(page.locator("textarea[data-home-input]")).toBeVisible();
@@ -226,8 +234,7 @@ for (const theme of ["light", "dark"] as const) {
         );
         await page.goto(path);
         await page.waitForLoadState("networkidle");
-        if (isMobile) await page.getByRole("button", { name: "Меню", exact: true }).click();
-        await expect(column(page)).toBeVisible();
+        await openColumn(page);
         if (rail) await column(page).getByRole("link", { name: "Запись", exact: true }).focus();
         await axe(page);
       });
