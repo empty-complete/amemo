@@ -2,6 +2,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { q } from "../../../api/queries";
 import { changeLocale, type Locale } from "../../../app/i18n";
 import { groups } from "../../../app/shortcuts";
 import { applyTheme, readTheme, type Theme } from "../../../app/theme";
@@ -11,14 +12,16 @@ import {
   setEffectsChoice,
   useEffectsLevel,
 } from "../../../ui/motion/effects";
+import { RegionState } from "../../../ui/RegionState";
 import { Select } from "../../../ui/Select";
+import { byTouch } from "../../field/keys";
 import { speechSettings } from "../../speech/api";
 import { SpeechSection, speechSummary } from "../../speech/SpeechSection";
 import { UpdatesSection, VersionRow } from "../../updates/UpdatesSection";
 import { Backup } from "../backup/Backup";
 import { useNeeds } from "../needs";
 import type { PageProps } from "../places";
-import { Group, PageRow, Row, Switch } from "../Row";
+import { Gray, Group, PageRow, Row, Switch } from "../Row";
 import { SearchRows } from "../SearchRows";
 import { CORE_PLUGINS, type CorePlugin, setCorePlugin, useCorePlugin } from "../store";
 
@@ -32,17 +35,21 @@ function Rows({ anchor, go }: Pick<PageProps, "anchor" | "go">) {
   const { t } = useTranslation();
   const { met } = useNeeds();
   const shown = anchor === "version";
+  const session = useQuery(q.session());
+  const waiting = session.isPending;
+  if (!session.data && session.isError)
+    return <RegionState state="error" message={t("autoBackup.unread")} retry={() => void session.refetch()} />;
   return (
     <>
       <Group title={t("settings.g_look")}>
         <Row label={t("settings.language")}>
-          <Language />
+          {waiting ? <Gray /> : <Language />}
         </Row>
         <Row label={t("settings.theme")}>
-          <ThemeSelect />
+          {waiting ? <Gray /> : <ThemeSelect />}
         </Row>
         <Row label={t("settings.effects")}>
-          <EffectsSelect />
+          {waiting ? <Gray /> : <EffectsSelect />}
         </Row>
         {CORE_PLUGINS.map((id) => (
           <Row
@@ -50,20 +57,53 @@ function Rows({ anchor, go }: Pick<PageProps, "anchor" | "go">) {
             label={t(`settings.core.${id}`)}
             info={id === "map.home" && t("settings.map_hint")}
           >
-            <CoreToggle id={id} />
+            {waiting ? <Gray of="switch" /> : <CoreToggle id={id} />}
           </Row>
         ))}
       </Group>
       <Group title={t("settings.g_search")}>
-        {met.has("documents") && <SearchRows shown={anchor === "search"} />}
-        {met.has("speech") && <DictationRow go={go} />}
+        {waiting ? (
+          <Row label={t("docset.search")}>
+            <Gray of="switch" />
+          </Row>
+        ) : (
+          met.has("documents") && <SearchRows shown={anchor === "search"} />
+        )}
+        {waiting ? (
+          <Row label={t("speech.title")}>
+            <Gray />
+          </Row>
+        ) : (
+          met.has("speech") && <DictationRow go={go} />
+        )}
       </Group>
-      {met.has("own") && <Backup shown={anchor === "autobackup"} />}
+      {waiting ? (
+        <Group title={t("autoBackup.title")}>
+          <Row label={t("autoBackup.on")}>
+            <Gray of="switch" />
+          </Row>
+        </Group>
+      ) : (
+        met.has("own") && <Backup shown={anchor === "autobackup"} />
+      )}
       <Group title={t("settings.g_program")}>
-        {!window.matchMedia?.("(pointer: coarse)").matches && (
+        {!byTouch() && (
           <PageRow label={t("settings.s_keys")} to="general/keys" onOpen={() => go("keys")} />
         )}
-        {met.has("updates") ? <UpdatesSection shown={shown} /> : <VersionRow shown={shown} />}
+        {waiting ? (
+          <>
+            <Row label={t("updates.row")}>
+              <Gray />
+            </Row>
+            <Row label={t("updates.auto")}>
+              <Gray of="switch" />
+            </Row>
+          </>
+        ) : met.has("updates") ? (
+          <UpdatesSection shown={shown} />
+        ) : (
+          <VersionRow shown={shown} />
+        )}
       </Group>
     </>
   );

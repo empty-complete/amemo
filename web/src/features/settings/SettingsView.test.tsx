@@ -75,10 +75,22 @@ test("«Профиль» is the person: the name and who is signed in; no langua
   expect(profile.queryByText("Версия")).toBeNull();
 });
 
+test("General waits for the session and lets the person try again after a refusal", async () => {
+  const user = userEvent.setup();
+  server.use(http.get("*/api/v1/session", () => HttpResponse.json({}, { status: 500 })));
+  await renderWithApp(<SettingsView initial="general" />);
+  const page = within(screen.getByRole("region", { name: "Общие" }));
+  expect(await page.findByRole("alert")).toHaveTextContent("Не удалось прочитать");
+  asLocalPerson();
+  await user.click(page.getByRole("button", { name: "Повторить" }));
+  expect(await page.findByRole("switch", { name: "Автобэкап" })).toBeVisible();
+});
+
 test("«Общие»: three groups — the look, the search and the voice, the program", async () => {
   await renderWithApp(<SettingsView initial="general" />);
   const page = screen.getByRole("region", { name: "Общие" });
   const group = (name: string) => within(page).getByRole("group", { name });
+  await within(page).findByRole("button", { name: /Язык$/ });
   for (const name of ["Язык", "Тема", "Анимация"])
     expect(selectTrigger(name, group("Вид"))).toBeInTheDocument();
   expect(
@@ -92,9 +104,7 @@ test("«Общие»: three groups — the look, the search and the voice, the p
   expect(
     await within(group("Поиск и голос")).findByRole("button", { name: /^Диктовка\s*Русский, Обычная$/ }),
   ).toBeInTheDocument();
-  expect(
-    within(group("Программа")).getByRole("button", { name: "Сочетания клавиш" }),
-  ).toBeInTheDocument();
+  expect(within(group("Программа")).getByRole("button", { name: "Сочетания клавиш" })).toBeInTheDocument();
   expect(await within(group("Программа")).findByText("Есть 0.1.0a2")).toBeInTheDocument();
 });
 
