@@ -59,6 +59,11 @@
       "!python/amemo_web/dist/assets/PassCard-*.js",
       "!python/amemo_web/dist/assets/CardStep-*.js",
       "!python/amemo_web/dist/assets/CardWindow-*.js",
+      "!python/amemo_web/dist/assets/CardDeed-*.js",
+      "!python/amemo_web/dist/assets/CardFields-*.js",
+      "!python/amemo_web/dist/assets/CardGroups-*.js",
+      "!python/amemo_web/dist/assets/CardLines-*.js",
+      "!python/amemo_web/dist/assets/CardRows-*.js",
       "!python/amemo_web/dist/assets/KeyWindows-*.js",
       "!python/amemo_web/dist/assets/FindWindow-*.js",
       "!python/amemo_web/dist/assets/RecordMenu-*.js",
@@ -179,8 +184,15 @@
     "gzip": true
   },
   {
-    "name": "Лениво: полный редактор записи (с общим текстом облачной записи)",
-    "path": "python/amemo_web/dist/assets/RecordEditor-*.js",
+    "name": "Лениво: полный редактор записи (с общим текстом облачной записи) и документ на странице записи: строки, поля, предложения и записи отсюда",
+    "path": [
+      "python/amemo_web/dist/assets/RecordEditor-*.js",
+      "python/amemo_web/dist/assets/CardDeed-*.js",
+      "python/amemo_web/dist/assets/CardFields-*.js",
+      "python/amemo_web/dist/assets/CardGroups-*.js",
+      "python/amemo_web/dist/assets/CardLines-*.js",
+      "python/amemo_web/dist/assets/CardRows-*.js"
+    ],
     "limit": "30 kB",
     "gzip": true
   },
