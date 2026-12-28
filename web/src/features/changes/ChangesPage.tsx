@@ -130,9 +130,13 @@ function Line({ row, name, live, visit }: { row: Piece; name: string; live: bool
       {(title, actions, result) => (
         <li className="change">
           <time dateTime={top.at}>{formatTime(top.at, i18n.language)}</time>
-          <span className="change-name" data-tip="">{name}</span>
+          <span className="change-name" data-tip="">
+            {name}
+          </span>
           <div className="change-title">{title}</div>
-          <span className="change-crystal" data-tip="">{top.crystal?.name}</span>
+          <span className="change-crystal" data-tip="">
+            {top.crystal?.name}
+          </span>
           {live && actions}
           <Unfold open={open}>
             <ul>

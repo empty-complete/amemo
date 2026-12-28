@@ -233,7 +233,9 @@ html:not([data-w="wide"]) .news-back {
   min-height: 2rem;
   color: var(--foreground);
   text-align: center;
-  transition: background 100ms, transform 80ms;
+  transition:
+    background 100ms,
+    transform 80ms;
 }
 .news-btn {
   flex: 1 1 0;
@@ -303,13 +305,19 @@ html:not([data-w="wide"]) .news-back {
   animation: news-lit 900ms ease-out;
 }
 @keyframes news-wheel {
-  to { transform: rotate(1turn); }
+  to {
+    transform: rotate(1turn);
+  }
 }
 @keyframes news-lit {
-  from { background: var(--select); }
+  from {
+    background: var(--select);
+  }
 }
 @keyframes news-appear {
-  from { opacity: 0; }
+  from {
+    opacity: 0;
+  }
 }
 .frametip[data-whole] {
   max-width: 28rem;

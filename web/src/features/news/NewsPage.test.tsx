@@ -2,8 +2,8 @@ import { act, fireEvent, renderHook, screen, waitFor, within } from "@testing-li
 import userEvent from "@testing-library/user-event";
 import { i18n } from "../../app/i18n";
 import { autobackupMock } from "../../mocks/autobackup";
-import { NEED_KINDS, needsMock } from "../../mocks/needs";
 import { samples } from "../../mocks/needSamples";
+import { NEED_KINDS, needsMock } from "../../mocks/needs";
 import { rightsMock } from "../../mocks/rights";
 import { renderWithApp } from "../../test/render";
 import { settingsWindow } from "../settings/store";

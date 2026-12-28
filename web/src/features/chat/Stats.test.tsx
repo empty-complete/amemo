@@ -14,7 +14,8 @@ test.each([12, 896])("the four counts omit the old queue even with %i items", as
   const stats = { atoms: 1155, entities: 0, objects: 279, links: 749, review_open, pending_proposals: 7 };
   await renderWithApp(<StatsCard stats={stats} />);
   const records = await screen.findByText("Records");
-  expect(records.closest("div")).toHaveAttribute("data-tip", "One thought, fact or decision with its source.");
+  const hint = "One thought, fact or decision with its source.";
+  expect(records.closest("div")).toHaveAttribute("data-tip", hint);
   expect(screen.queryByText(/Entities|Wait for review|Open the review/)).toBeNull();
   expect(screen.getAllByRole("link")).toHaveLength(3);
   expect(screen.getByRole("link", { name: "1,155" })).toHaveAttribute("href", "/records");

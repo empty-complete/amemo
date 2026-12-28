@@ -45,6 +45,7 @@ export function Hints() {
       at = host;
       fromFocus = keyboard;
       if (!host) return;
+      const delay = host.closest(".news-page, .news-record") ? (keyboard ? 0 : 500) : WAIT_MS;
       timer = setTimeout(() => {
         if (!host.isConnected) return;
         // A short title can stand next to a cut subject or kind on the same link.
@@ -61,7 +62,7 @@ export function Hints() {
             whole: !!host.closest(".news-page, .news-record"),
             above: host.classList.contains("need-title"),
           });
-      }, host.closest(".news-page, .news-record") ? (keyboard ? 0 : 500) : WAIT_MS);
+      }, delay);
     };
     const over = (e: PointerEvent) => rest(e.pointerType === "touch" ? null : e.target);
     const focus = (e: FocusEvent) => !hand && rest(e.target, true);
@@ -103,11 +104,12 @@ export function Hints() {
     const { width, height } = el.getBoundingClientRect();
     const { box, right } = tip;
     const left = right === null ? box.left + (box.width - width) / 2 : right + GAP;
-    const top = tip.above && box.top > height + GAP
-      ? box.top - height - GAP
-      : right === null
-        ? box.bottom + GAP - 2
-        : box.top + (box.height - height) / 2;
+    const top =
+      tip.above && box.top > height + GAP
+        ? box.top - height - GAP
+        : right === null
+          ? box.bottom + GAP - 2
+          : box.top + (box.height - height) / 2;
     el.style.left = `${Math.max(GAP, Math.min(left, window.innerWidth - width - GAP))}px`;
     el.style.top = `${Math.max(GAP, Math.min(top, window.innerHeight - height - GAP))}px`;
   }, [tip]);
