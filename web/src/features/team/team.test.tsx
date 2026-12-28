@@ -714,6 +714,33 @@ test("publish: a version already there has just one primary action and opens its
   await waitFor(() => expect(router.state.location.search).toMatchObject({ view: "versions" }));
 });
 
+test("publish: a matching card without a paired version only offers Close", async () => {
+  connectTeam();
+  server.use(
+    http.post("/api/v1/crystals/:id/publish/preview", () =>
+      HttpResponse.json({
+        name: "meteo",
+        records: [],
+        missing: [],
+        chain: [],
+        outgoing: [],
+        documents: [],
+        already_there: [{ ref: A3, label: "Погрешность" }],
+        digest_with_links: "sha256:empty",
+      }),
+    ),
+  );
+  await renderWithApp(<PublishDialog refs={[A3]} label="Погрешность" onClose={() => {}} />);
+  const list = await screen.findByRole("list", { name: ru.team.publish.there });
+  expect(within(list).getByText("Погрешность")).toBeVisible();
+  expect(screen.getAllByText("Погрешность")).toHaveLength(1);
+  expect(screen.queryByText(/Увидят все/)).toBeNull();
+  expect(screen.queryByRole("button", { name: ru.team.publish.do })).toBeNull();
+  expect(screen.queryByRole("button", { name: ru.team.publish.send_version })).toBeNull();
+  expect(screen.queryByRole("button", { name: ru.team.cancel })).toBeNull();
+  expect(screen.getByText(ru.window.close, { selector: ".modal__foot button" })).toBeVisible();
+});
+
 test("publish: a failed preview has a fault and a retry in its row", async () => {
   const user = userEvent.setup();
   connectTeam();
@@ -812,7 +839,7 @@ test("publish: a link whose other end stays where it is is named in the confirma
   const dialog = await screen.findByRole("dialog");
   const kept = await within(dialog).findByRole("list", { name: "Связи останутся у вас: 1" });
   expect(within(kept).getByText("Насос из кристалла «Склад»")).toBeInTheDocument();
-  expect(within(dialog).getByRole("button", { name: "Опубликовать" })).toBeDisabled();
+  expect(within(dialog).queryByRole("button", { name: "Опубликовать" })).toBeNull();
 });
 
 test("publish: the confirmation lists exactly what leaves, then the digest of it goes", async () => {
