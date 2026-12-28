@@ -562,5 +562,5 @@ test.each<[string, string, Partial<Draft>, object]>([
 ])("a press on a new thought opens the page it was begun on: %s", (_name, place, more, search) => {
   const key = draftKey("new", place);
   saveDraft(key, { ...text("Новая мысль"), ...more });
-  expect(goOn({ key, title: "", at: null, says: "" })).toEqual({ search });
+  expect(goOn({ key })).toEqual({ search });
 });

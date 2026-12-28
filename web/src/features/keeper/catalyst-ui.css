@@ -57,7 +57,7 @@
   border-radius: 12px;
   background: var(--surface);
 }
-.cat-ui :is(p, h4, ul, dl, pre) {
+.cat-ui :is(p, h4, ul, dl, pre):not(:where(.prose *)) {
   margin: 0;
 }
 .cat-ui :is(h4, legend, strong) {

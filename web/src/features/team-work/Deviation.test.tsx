@@ -68,7 +68,7 @@ test("форма: «Готово» говорит под первым пусты
   const user = userEvent.setup();
   await renderWithApp(<Deviation />, "/new");
   const save = await done();
-  await user.click(screen.getByRole("button", { name: "Вписать текстом" }));
+  await user.click(await screen.findByRole("button", { name: "Вписать текстом" }));
   // ничего не нажато — ничего не сказано
   expect(screen.queryByRole("alert")).toBeNull();
   await user.click(save);

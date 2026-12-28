@@ -552,8 +552,9 @@ def test_the_server_and_the_client_share_one_revision_limit(kb):
 # records.commit только связи. Применение порции участником (sync) проверяет номер до вставки. cards.publish_copy
 # (литература 10.8) пишет только новую запись — копию карточки с первой ревизией. needs («Вернуть» ответа) отдаёт
 # готовый Item с прежним текстом — тот же вызов. tags (те же слова в другой разметке) — тоже готовый Item.
+# merges (общий текст двух записей и шаг назад) — готовый Item с базой: тот же вызов.
 WRITE_PATHS = {"check/__init__.py", "review.py", "bundle.py", "legacy_entities.py", "derived.py", "enrichment.py",
-               "sync_docs.py", "cards.py", "needs.py", "tags.py"}
+               "sync_docs.py", "cards.py", "needs.py", "tags.py", "merges.py"}
 
 
 def test_the_list_of_revision_write_paths_is_complete():

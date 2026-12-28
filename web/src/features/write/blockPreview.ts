@@ -208,9 +208,9 @@ function enterBlock(view: EditorView, down: boolean) {
   return true;
 }
 
-/** Ctrl+E начинает с конца первого видимого абзаца, если здесь ещё не писали. */
+/** Ctrl+E начинает с конца первого видимого абзаца, если здесь ещё не писали. У новой записи блоков нет: с начала. */
 export function paragraphEnd(view: EditorView, line: number) {
-  const { blocks } = view.state.field(field);
+  const blocks = view.state.field(field, false)?.blocks ?? [];
   const paragraph =
     blocks.find((b) => b.first >= line && b.tag === "p") ?? blocks.find((b) => b.first >= line);
   return paragraph ? view.state.doc.line(paragraph.last).to : 0;

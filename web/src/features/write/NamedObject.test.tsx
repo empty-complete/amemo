@@ -9,6 +9,7 @@ import { writeLog } from "../../mocks/handlers-d";
 import { server } from "../../mocks/node";
 import { onPage } from "../../test/onPage";
 import { renderWithApp } from "../../test/render";
+import { loadDraft } from "./drafts";
 import { emptyDraft } from "./proposal";
 import { RecordEditor } from "./RecordEditor";
 
@@ -191,7 +192,7 @@ test("service rejection leaves the name and note editable; Esc returns without a
 });
 
 test("Cancel returns focus to the subject picker and keeps the open note", async () => {
-  const { user, dialog, picker, title } = await openPicker();
+  const { user, dialog, picker, title, onQueued } = await openPicker();
   await user.click(dialog.getByRole("button", { name: "Отмена" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   await waitFor(() => expect(picker).toHaveFocus());
@@ -203,9 +204,12 @@ test("Cancel returns focus to the subject picker and keeps the open note", async
   await user.keyboard("{Escape}");
   await waitFor(() => expect(picker).toHaveAttribute("aria-expanded", "false"));
   expect(picker).toHaveFocus();
-  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(onQueued).not.toHaveBeenCalled();
+  // the next one ends the writing: nothing is asked, and what is typed is kept
   await user.keyboard("{Escape}");
-  expect(await screen.findByRole("alertdialog")).toBeVisible();
+  expect(onQueued).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(loadDraft("named-object-test")).toMatchObject({ label: "Моя незаконченная заметка", body });
 });
 
 test("the field limits the kind choices to those its template accepts", async () => {

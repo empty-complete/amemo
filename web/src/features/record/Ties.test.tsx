@@ -55,12 +55,10 @@ test("связи пишутся вместе с текстом: убранная
   server.use(
     http.get("/api/v1/records/:ref/links", () => HttpResponse.json(now)),
     http.get("/api/v1/suggest", () =>
-      HttpResponse.json({
-        items: [
-          { ref: TERM, label: "Точка росы", kind: "term" },
-          { ref: METHOD, label: "Точка росы по формуле Магнуса", kind: "method" },
-        ],
-      }),
+      HttpResponse.json([
+        { ref: TERM, target: "atom", kind_or_class: "term", label: "Точка росы" },
+        { ref: METHOD, target: "atom", kind_or_class: "method", label: "Точка росы по формуле Магнуса" },
+      ]),
     ),
     http.post("/api/v1/links/:id/withdraw", ({ params }) => {
       calls.push(String(params.id));
@@ -136,6 +134,6 @@ test("пустое значение вещи пишут под «Все поля
 test("значение вещи, нажатое в письме, открывает свою запись уже в письме, с кареткой в значении", async () => {
   const { user, router } = await open(SENSOR);
   await user.click(await screen.findByRole("link", { name: /^±2.%$/ }));
-  await waitFor(() => expect(router.state.location.pathname).toBe(`/atom/${A3}`));
+  await waitFor(() => expect(decodeURIComponent(router.state.location.pathname)).toBe(`/atom/${A3}`));
   await waitFor(() => expect(screen.getByRole("textbox", { name: "Значение" })).toHaveFocus());
 });

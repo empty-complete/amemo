@@ -5,7 +5,8 @@ import { motion } from "../../ui/motion/chips";
 import { spotOf, type Theme } from "./rows";
 
 const FADE = 16;
-const FAR = 24;
+/** He alone under the bubbles is nothing to go down for. */
+const FAR = 64;
 /** The bubbles have to be so much higher than the view before a map helps. */
 const MAPPED = 48;
 /** The words of the records come a moment after their bubbles. */

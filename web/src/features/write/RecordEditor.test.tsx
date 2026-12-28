@@ -1369,8 +1369,13 @@ test("a property the source does not show stays after it", async () => {
   const src = await screen.findByLabelText("Исходник записи");
   await waitFor(() => expect(src).toHaveTextContent("maturity: росток"));
   expect(src).not.toHaveTextContent("Справочник");
+  const view = EditorView.findFromDOM(src);
+  if (!view) throw new Error("Missing editor");
+  const at = view.state.doc.toString().indexOf("росток");
+  act(() => view.dispatch({ changes: { from: at, to: at + 6, insert: "побег" }, userEvent: "input.type" }));
   await user.click(screen.getByRole("button", { name: "Исходник" }));
-  await waitFor(() => expect(loadDraft("source-own")).toMatchObject({ extra, removed: [] }));
+  const typed = [...extra.slice(0, 2), { ...extra[2], value: "побег" }];
+  await waitFor(() => expect(loadDraft("source-own")).toMatchObject({ extra: typed, removed: [] }));
 });
 
 test("«Сохранить своей версией» takes the text on the screen (spec-28 live-6)", async () => {

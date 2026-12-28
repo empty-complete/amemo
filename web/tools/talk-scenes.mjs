@@ -166,7 +166,10 @@ export default ({ t, open, openMenu, shot, box, find, json, phone }) => {
   const framing = async (page, panel, scene) => {
     const head = panel.locator(".talk__top");
     const check = async (name) => {
-      await head.locator('.brand[aria-hidden="true"]').filter({ hasText: /^catalyst$/ }).waitFor();
+      await head
+        .locator('.brand[aria-hidden="true"]')
+        .filter({ hasText: /^catalyst$/ })
+        .waitFor();
       const figures = await panel.locator("[data-catalyst]").count();
       if (figures !== 1 || (await head.locator("[data-catalyst]").count()))
         throw new Error("expected one figure below the conversation header");

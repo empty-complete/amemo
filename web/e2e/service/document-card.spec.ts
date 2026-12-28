@@ -68,10 +68,7 @@ test("a document is read, written in place and takes proposals; its DOI opens on
   await expect(proposals).toHaveCount(3);
   const year = page.locator(".facts__row").filter({ has: page.getByText("Год", { exact: true }) });
   await expect(year).toHaveCount(0);
-  await proposals
-    .filter({ hasText: "2019" })
-    .getByRole("button", { name: "Принять", exact: true })
-    .click();
+  await proposals.filter({ hasText: "2019" }).getByRole("button", { name: "Принять", exact: true }).click();
   await expect(year).toContainText("2019");
   await page.getByRole("button", { name: "Принять все" }).click();
   await expect(page.getByRole("heading", { name: "Wind loads on building facades", level: 1 })).toBeVisible();

@@ -339,7 +339,12 @@ function SaveButton({ join, label, onNext }: { join: Join; label: string; onNext
 }
 
 /** The same by its key, wherever the focus is. onEscape: what Esc does here. */
-function useKeys(join: Join, onNext: () => void, onEscape?: () => void) {
+function useKeys(
+  join: Join,
+  onNext: () => void,
+  column: RefObject<HTMLElement | null>,
+  onEscape?: () => void,
+) {
   const keys = useRef((_: KeyboardEvent) => {});
   keys.current = (e) => {
     if (e.defaultPrevented) return;
@@ -354,9 +359,20 @@ function useKeys(join: Join, onNext: () => void, onEscape?: () => void) {
   };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => keys.current(e);
+    // a choice takes every Enter for its own press and lets none out: here it is heard first
+    const inside = (e: KeyboardEvent) => {
+      if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey)) return;
+      keys.current(e);
+      e.stopPropagation();
+    };
+    const rows = column.current;
+    rows?.addEventListener("keydown", inside, true);
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+    return () => {
+      rows?.removeEventListener("keydown", inside, true);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [column]);
 }
 
 /** The joining as a mode of the page of a record. */
@@ -404,7 +420,7 @@ export function Joining({
     onCancel();
     if (join.chosen) say(aim.page, t("versions.merge.kept"), t("versions.merge.back"), onBack);
   };
-  useKeys(join, next, () => (join.asking ? join.answer(false) : cancel()));
+  useKeys(join, next, column, () => (join.asking ? join.answer(false) : cancel()));
   // the button that opened it is gone: the title takes the focus, so that the line under it is read next
   const focus = useCallback((el: HTMLHeadingElement | null) => el?.focus({ preventScroll: true }), []);
   const save = aim.into ? t("versions.merge.save_into", { crystal: aim.into }) : t("versions.merge.save");
@@ -464,7 +480,7 @@ export function JoinRows({
   const column = useRef<HTMLDivElement>(null);
   const join = useJoin(aim, onDone);
   const next = useNext(column);
-  useKeys(join, next);
+  useKeys(join, next, column);
   return (
     <div ref={column} className="join">
       <Line join={join} onNext={next} />

@@ -330,7 +330,11 @@ function landNew(qc: QueryClient, key: string, known: Known, now: boolean): Prom
         ? [{ src: NEW_REF, dst: was.begun.related, rel: "see_also" }]
         : [];
       const place = { forms, labels: known.labels ?? {}, stored: new Set<string>(), extraLinks: beside };
-      const packed = await within(pack(qc, text, () => text, place), ASK_MS, null);
+      const packed = await within(
+        pack(qc, text, () => text, place),
+        ASK_MS,
+        null,
+      );
       if (!there()) return end("gone");
       if (!packed) return unanswered();
       const { draft, form, proposal, sent } = packed;
@@ -573,7 +577,11 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
         return taken() ? end("gone") : send();
       }
       const place = { forms, recordId: ref, base, stored: storedTags(base), labels };
-      const packed = await within(pack(qc, text, () => text, place), ASK_MS, null);
+      const packed = await within(
+        pack(qc, text, () => text, place),
+        ASK_MS,
+        null,
+      );
       if (!there()) return end("gone");
       if (!packed) return unanswered();
       const { draft, form, proposal, sent, meta } = packed;

@@ -188,6 +188,8 @@
   display: grid;
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);
+  /* the short words stand beside their sign, in the room of the long ones */
+  text-align: start;
 }
 .sbar__variants > span,
 .sbar__state,

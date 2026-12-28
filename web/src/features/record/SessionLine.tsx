@@ -54,11 +54,7 @@ export function SessionLine({
   return (
     <span className="sessline" role={sign ? "alert" : undefined}>
       {sign && !why && <Icon name="alert" size={14} />}
-      {why ? (
-        <Reason words={t(text, { why: s?.why })} />
-      ) : (
-        <span>{t(words, { who: since.join(", ") })}</span>
-      )}
+      {why ? <Reason words={t(text, { why: s?.why })} /> : <span>{t(words, { who: since.join(", ") })}</span>}
       {act && press && (
         <button type="button" className="smallbtn" onClick={press}>
           {t(act.word)}

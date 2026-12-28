@@ -86,7 +86,7 @@ test("«Готово»: the text is read in the same place, and the address beco
   expect(await screen.findByRole("heading", { name: "Обход мачты" })).toBeVisible();
   expect(screen.queryByRole("textbox", { name: "Заголовок" })).toBeNull();
   await goes();
-  await waitFor(() => expect(router.state.location.pathname).toBe(`/atom/${MADE}`));
+  await waitFor(() => expect(decodeURIComponent(router.state.location.pathname)).toBe(`/atom/${MADE}`));
   expect(seen.sent).toHaveLength(1);
   await waitFor(() => expect(texts()).toEqual([]));
 });
@@ -120,7 +120,7 @@ test("left without a press and without a title, it becomes a record of one's own
 });
 
 test("in a crystal others see, leaving sends nothing: the text waits for a press", async () => {
-  connectTeam({ role: "author" });
+  connectTeam({ role: "member" });
   rememberTarget(TEAM);
   const seen = service();
   const { router } = await renderWithApp(<Page />, "/new");
@@ -167,7 +167,7 @@ test("the service was away: the text waits in its place and goes again", async (
   expect(screen.getByRole("heading", { name: "Обход мачты" })).toBeVisible();
   seen.answer = "ok";
   await userEvent.click(again);
-  await waitFor(() => expect(router.state.location.pathname).toBe(`/atom/${MADE}`));
+  await waitFor(() => expect(decodeURIComponent(router.state.location.pathname)).toBe(`/atom/${MADE}`));
   // the very same packet: a text is written once
   expect(new Set(seen.sent.map((x) => JSON.stringify(x))).size).toBe(1);
 });
