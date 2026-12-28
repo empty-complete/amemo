@@ -1,6 +1,7 @@
 // Until Enter, the order and the proposed text live only here. Dictation writes through the open editor.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ApiError, errorText } from "../../../api/errors";
 import { bindVoice } from "../../../app/keys";
 import { keeperOf, useConnections } from "../../chat/api";
 import { CATALYST, useRights } from "../../rights/rights";
@@ -184,7 +185,10 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
         const change = proposal(source, answer);
         finish(change ? { offer: change } : { error: t("voice.unclear") });
       },
-      () => finish({ error: t("voice.failed") }),
+      (error: unknown) => {
+        const known = error instanceof ApiError && error.code && i18n.exists(`error.code.${error.code}`);
+        finish({ error: known ? errorText(error, t("voice.failed")) : t("voice.failed") });
+      },
     );
   });
 

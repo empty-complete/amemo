@@ -310,6 +310,18 @@ test("the menu starts listening, an unclear order can be repeated and Esc discar
   expect(seen.sent).toEqual([]);
 });
 
+test.each([
+  ["spoken_too_long", "Текст длиннее 12 000 знаков."],
+  ["unknown_refusal", "Не получилось"],
+])("the strip explains a refusal with known words only: %s", async (code, message) => {
+  await open();
+  server.use(http.post(spoken, () => HttpResponse.json({ code, detail: "internal" }, { status: 422 })));
+  say();
+  await screen.findByText("Что изменить?");
+  press("Enter");
+  await screen.findByText(message);
+});
+
 test("the recorder reaching its limit does not send an order", async () => {
   await open();
   say();
