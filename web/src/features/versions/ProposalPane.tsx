@@ -6,6 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { LocalError } from "../../api/errors";
 import { refreshVersions, type VersionUndo, versionsApi } from "../../api/queries/versions";
 import { MergeStep } from "./MergeStep";
 import { versionError } from "./words";
@@ -61,7 +62,9 @@ export function ProposalPane({
               isPending={busy}
               onPress={() =>
                 run(async () => {
-                  if (done.undo) await versionsApi.undo(done.undo);
+                  const { undone } = done.undo ? await versionsApi.undo(done.undo) : { undone: 0 };
+                  // somebody has written since: nothing was taken back, and the line does not say it was
+                  if (!undone) throw new LocalError(t("versions.done.not_undone"));
                   return { text: t("session.undone") };
                 })
               }

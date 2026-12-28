@@ -9,7 +9,7 @@ import { HttpResponse, http } from "msw";
 import { refreshVersions } from "../../api/queries/versions";
 import mainRu from "../../i18n/ru.json";
 import { server } from "../../mocks/node";
-import { ITEM, LAB, R, resultDigest, VERSIONED, versionsMock } from "../../mocks/versions";
+import { CLOUD_REF, ITEM, LAB, R, resultDigest, VERSIONED, versionsMock } from "../../mocks/versions";
 import { renderWithApp } from "../../test/render";
 import { waitingSave } from "../../test/waitingSave";
 import { Author } from "../../ui/Author";
@@ -17,6 +17,7 @@ import { resetQueue } from "../write/submitQueue";
 import { CrystalSummary } from "./CrystalSummary";
 import ru from "./i18n/ru.json";
 import { MergeStep } from "./MergeStep";
+import { ProposalPane } from "./ProposalPane";
 import { SendVersion } from "./SendVersion";
 import { VersionsView } from "./VersionsView";
 import { personName } from "./words";
@@ -608,6 +609,29 @@ test("in a suggestion the sides are «Сейчас» and its author, and places 
   expect(within(first).getByRole("radio", { name: new RegExp(`^${V.merge.now}`) })).toBeInTheDocument();
   expect(within(first).getByRole("radio", { name: /^Пётр/ })).toBeInTheDocument();
   expect(within(first).queryByRole("radio", { name: new RegExp(`^${V.merge.mine}`) })).toBeNull();
+});
+
+test("an accepted suggestion that somebody has written over since is not called taken back", async () => {
+  versionsMock.state = "suggested_other";
+  server.use(
+    http.post("/api/v1/changesets/:id/revert", ({ params }) =>
+      HttpResponse.json({
+        changeset_id: ITEM,
+        reverted: String(params.id),
+        retired: [],
+        restored: [],
+        declined: [],
+        skipped: [{ ref: CLOUD_REF, why: "edited" }],
+        links: 0,
+        reopened: [],
+      }),
+    ),
+  );
+  await renderWithApp(<ProposalPane recordRef={CLOUD_REF} itemId={ITEM} who="Пётр" crystal={LAB.name} />);
+  await userEvent.click(await screen.findByRole("button", { name: V.merge.accept }));
+  await userEvent.click(await screen.findByRole("button", { name: M.write.undo }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(V.done.not_undone);
+  expect(screen.queryByText(M.session.undone)).toBeNull();
 });
 
 test("«Написать самому» is offered only where the place takes a written text", async () => {
