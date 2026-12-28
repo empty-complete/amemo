@@ -430,9 +430,6 @@ textarea.fld {
 .rec .unfold .facts + .facts {
   margin-top: 0;
 }
-.rec .unfold .editor__kind {
-  margin-top: var(--s-xs);
-}
 .facts--source {
   margin-top: 0;
 }
@@ -454,6 +451,11 @@ textarea.fld {
 }
 .facts--edit .srcfld > .srcfld__go {
   padding-right: 0.375rem;
+}
+/* where one may not write any more nothing under the text is added to or taken away */
+.editor[data-lost] :is(.pill > button, .refs__box, .suggest__wrap, .refs > .fld),
+.editor[data-lost] :is(.addprop, .src--edit > .iconbtn) {
+  display: none;
 }
 .srcfld__go > span {
   flex: 1;
@@ -759,13 +761,6 @@ textarea.fld {
   align-items: center;
   gap: var(--s-sm);
   margin-top: var(--s-sm);
-}
-/* the question of another person is in view however far one has scrolled: under the bar with «Готово» */
-.recsync.together__ask {
-  position: sticky;
-  z-index: 3;
-  top: calc(var(--page-top, 0px) + var(--view-top, 0px) + 3rem);
-  background: var(--background);
 }
 /* a field reached with Tab stops under the bar; the text does it itself (BodyEditor) */
 .rec .editor :is(a, button, input, select, textarea) {

@@ -130,11 +130,16 @@ html[data-keyboard] .shell > .keeper-status {
   margin-right: var(--s-xs);
 }
 
-/* the title leaves the place of the tools free, in reading and in writing: its lines break at the same words */
+.rec__done:not(:last-child) {
+  margin-right: var(--s-2xs);
+}
+
+/* the title leaves the place of the tools free, in reading and in writing: its lines break at the same words.
+   --tools: the width of a longer button there (Tools.tsx) */
 .rec__title {
   margin: 0;
   padding-block: 0.4375rem;
-  padding-right: 6.5rem;
+  padding-right: max(6.5rem, var(--tools, 0px) + var(--s-sm));
   font-size: var(--t-title);
   font-weight: 600;
   line-height: 2.125rem;
@@ -147,7 +152,7 @@ html[data-keyboard] .shell > .keeper-status {
 }
 .rec .title--edit {
   padding-block: 0.4375rem;
-  padding-right: 6.5rem;
+  padding-right: max(6.5rem, var(--tools, 0px) + var(--s-sm));
   border: 0;
   line-height: 2.125rem;
   letter-spacing: -0.01em;
@@ -263,13 +268,16 @@ html[data-keyboard] .shell > .keeper-status {
   border-radius: 6px;
 }
 
-/* the grey line: «·» stands before a part, and the one at the beginning of a line is cut off */
+/* the grey line: «·» stands before a part, and the one at the beginning of a line is cut off. A sentence under its mark
+   lies over the text below */
 .rec__meta {
+  position: relative;
+  z-index: 3;
   display: flex;
   flex-wrap: wrap;
   min-height: 1.5rem;
   margin: -0.125rem 0 0 -1.125rem;
-  clip-path: inset(-4px -4px -4px 0.875rem);
+  clip-path: inset(-20rem -100vw -20rem 0.875rem);
   color: var(--muted);
   line-height: 1.5rem;
 }
@@ -293,6 +301,21 @@ html[data-keyboard] .shell > .keeper-status {
 }
 .meta__need {
   gap: 0 var(--s-xs);
+}
+/* what needs the person stands in the place of who and when, in one line: the place gives way first */
+.rec__meta[data-tells] {
+  flex-wrap: nowrap;
+}
+.rec__meta[data-tells] > .meta__place {
+  display: block;
+  flex: 0 1000 auto;
+  min-width: 4rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rec__meta[data-tells] > .meta__need {
+  flex-wrap: nowrap;
 }
 .rec__meta a,
 .meta__ink {
@@ -773,12 +796,15 @@ dd:is(:hover, :focus-within) > .facts__menu,
   height: 2.5rem;
   margin-right: var(--s-sm);
 }
+.rec[data-room="phone"] .rec__done:not(:last-child) {
+  margin-right: 0;
+}
 .rec[data-room="phone"] :is(.rec__tools, .beside, .line__top) .iconbtn {
   width: 2.5rem;
   height: 2.5rem;
 }
 .rec[data-room="phone"] :is(.rec__title, .title--edit) {
-  padding-right: 7.125rem;
+  padding-right: max(7.125rem, var(--tools, 0px) + var(--s-sm));
 }
 .rec[data-room="phone"] :is(.rec__title, .title--edit)[data-long] {
   font-size: 1.25rem;
@@ -787,7 +813,10 @@ dd:is(:hover, :focus-within) > .facts__menu,
 .rec[data-room="phone"] .rec__meta {
   line-height: 1.75rem;
 }
-/* the place, who and when, and what is needed take a line each */
+/* the place, who and when or what is needed take a line each */
+.rec[data-room="phone"] .rec__meta[data-tells] {
+  flex-wrap: wrap;
+}
 .rec[data-room="phone"] :is(.meta__place, .meta__need) {
   flex-basis: 100%;
 }

@@ -74,13 +74,15 @@ function Site() {
 type User = ReturnType<typeof userEvent.setup>;
 async function openPage(address = `/atom/${N1}`) {
   const user = userEvent.setup();
-  const { router } = await renderWithApp(<Site />, address);
+  const { router, client } = await renderWithApp(<Site />, address);
   const away = () => act(() => router.navigate({ to: "/records" }));
   const back = () => act(() => router.navigate({ to: "/atom/$ref", params: { ref: N1 } }));
   const search = { view: "versions" } as never;
   const versions = () => act(() => router.navigate({ to: "/atom/$ref", params: { ref: N1 }, search }));
   const previous = () => act(() => router.history.back());
-  return { user, away, back, versions, previous };
+  /** What the service says of the crystals and the record is read anew. */
+  const again = () => act(() => client.invalidateQueries());
+  return { user, away, back, versions, previous, again };
 }
 /** The first of them: the card under a note has «Править» too. */
 const pencil = async () => (await screen.findAllByRole("button", PENCIL))[0] as HTMLElement;
@@ -99,6 +101,11 @@ const line = async (words: string | RegExp) =>
   (await screen.findByText(words, { selector: ".sessline span" })).closest(".sessline") as HTMLElement;
 const press = async (user: User, name: string, place = document.body) =>
   user.click(await within(place).findByRole("button", { name }));
+/** The names of what can be pressed there. */
+const buttons = (place: HTMLElement) => {
+  const all = within(place).queryAllByRole("button");
+  return all.map((b) => b.getAttribute("aria-label") ?? b.textContent);
+};
 /** A row of «⋯». */
 const choose = async (user: User, name: string) => {
   await press(user, "Ещё");
@@ -182,7 +189,7 @@ test("no answer: the text stays on the page, and «Повторить» sends th
   await user.click(await pencil());
   await screen.findByText("Сохранено");
   flushAll();
-  const left = await line("Не сохранилось");
+  const left = await line("Не записалось");
   expect(heading()).toHaveTextContent(TYPED);
   seen.answers = "ok";
   await press(user, "Повторить", left);
@@ -212,7 +219,7 @@ test("the sign-in is lost: the line leads to it, and it covers no text that wait
   expect(document.querySelector(".signin input")).toHaveFocus();
 });
 
-test("a full browser: the open editor says so, and the button of the line saves the text", async () => {
+test("a full browser: the open editor says so, and «Готово» saves the text", async () => {
   const seen = typedService();
   const { user } = await openPage();
   await user.click(await pencil());
@@ -223,8 +230,9 @@ test("a full browser: the open editor says so, and the button of the line saves 
   onTestFinished(() => full.mockRestore());
   await user.type(await title(), "!");
   const left = await line("На устройстве нет места");
+  expect(buttons(left)).toEqual([]); // «Готово» is the one button
   expect(loadDraft(KEY)?.label).toBe(`${OLD}!`); // in this window alone
-  await press(user, "Сохранить", left);
+  await user.click(await pencil());
   noEditor();
   expect(heading()).toHaveTextContent(`${OLD}!`);
   await screen.findByText("Сохранено");
@@ -337,20 +345,18 @@ test("a refused text: elsewhere a line names it, and the page of its record has 
   await away();
   await screen.findByText(/^Сохранено/);
   flushAll();
-  expect(await screen.findByText(`Не сохранилось: «${TYPED}». ${REASON}`)).toBeInTheDocument();
+  expect(await screen.findByText(`Не записалось: «${TYPED}». ${REASON}`)).toBeInTheDocument();
   await back();
-  const why = await line("Не сохранилось");
-  expect(why).toHaveTextContent("Не сохранилось: укажите единицу измерения");
-  // the reason stands under the one mark of the line, after the words
-  expect(why.querySelectorAll("svg")).toHaveLength(1);
-  expect(within(why).getByRole("button", { name: "Подсказка" })).toHaveAccessibleDescription(REASON);
+  const why = await line("Не записалось: укажите единицу измерения");
+  // the words say it all: no mark beside them
+  expect(buttons(why)).toEqual(["Исправить"]);
   expect(heading()).toHaveTextContent(TYPED);
   await press(user, "Исправить", why);
   expect(await title()).toHaveValue(TYPED);
   // left as it was: not sent once more, and not away
   await user.click(await title());
   await user.keyboard("{Escape}");
-  await line(/^Не сохранилось/);
+  await line(/^Не записалось/);
   expect(landing(ID)).toBe(false);
   // a press sends it again
   seen.answers = "ok";
@@ -465,6 +471,8 @@ test("Done keeps both callout signs when the first callout holds the caret", asy
 });
 
 const source = () => screen.findByRole("textbox", { name: "Исходник записи" });
+/** «Исходник» comes and goes by its key alone. */
+const toggleSource = () => fireEvent.keyDown(window, { ctrlKey: true, code: "Backslash" });
 
 test("Done releases the note and shows the typed words if Markdown fails", async () => {
   const text = "Тропа **к реке**";
@@ -500,7 +508,7 @@ test("Ctrl+\\ opens source even while the note waits for the editor", async () =
     await waitFor(() => expect(document.querySelector(".rec__page[data-turn] .bodyedit")).not.toBeNull());
     await act(async () => {});
     expect(document.querySelector(".rec__page--still")).not.toBeNull();
-    fireEvent.keyDown(window, { ctrlKey: true, code: "Backslash" });
+    toggleSource();
     expect(document.querySelector(".rec__page--still")).toBeNull();
     expect(document.querySelector(".rec__page[data-turn]")).toBeNull();
   } finally {
@@ -517,10 +525,9 @@ async function retype(was: string, now: string) {
   const changes = { from, to: from + was.length, insert: now };
   act(() => view.dispatch({ changes, userEvent: "input.type" }));
 }
-async function inSource(user: User, was: string, now: string) {
+async function inSource(was: string, now: string) {
   await title();
-  await press(user, "Все поля");
-  await press(user, "Исходник");
+  toggleSource();
   await retype(was, now);
 }
 
@@ -528,7 +535,7 @@ test("what is typed in «Исходник» is saved by the pencil too; one that
   const seen = typedService();
   const { user } = await openPage();
   await user.click(await pencil());
-  await inSource(user, `# ${OLD}`, `# ${TYPED}`);
+  await inSource(`# ${OLD}`, `# ${TYPED}`);
   await user.click(await pencil());
   expect(heading()).toHaveTextContent(TYPED);
   await screen.findByText("Сохранено");
@@ -537,10 +544,9 @@ test("what is typed in «Исходник» is saved by the pencil too; one that
   expect(seen.sent[0]?.payload.label).toEqual({ ru: TYPED });
 
   await user.click(await pencil());
-  await inSource(user, "kind: note", "kind: [");
+  await inSource("kind: note", "kind: [");
   await user.click(await pencil());
-  const why = await line("Не сохранилось");
-  expect(why).toHaveTextContent(": исходник не читается");
+  const why = await line("Не записалось: исходник не читается");
   expect(landing(ID)).toBe(false);
   await press(user, "Исправить", why);
   expect(await source()).toHaveTextContent("kind: [");
@@ -585,7 +591,7 @@ test("without a connection there is one line: what became of the text, else how 
   connectTeam({ state: "offline" });
   leave({ session: { ...HELD.session, state: "ended", silent: { times: 1, at: Date.now(), away: true } } });
   await openPage();
-  const left = await line("Нет сети, не отправлено");
+  const left = await line("Нет сети");
   expect(left.closest(".rec__meta")).not.toHaveTextContent(/данные от/);
   act(() => dropDraft(KEY));
   expect(await screen.findByText(/^Нет сети, данные от/)).toBeInTheDocument();
@@ -617,7 +623,10 @@ function noAccess() {
   return seen;
 }
 const OWN = "Сохранить у себя";
-const takeOwn = async (user: User) => press(user, OWN, await line("Здесь больше нельзя писать"));
+const takeOwn = async (user: User) => {
+  await line("Ваш текст не записан");
+  await press(user, OWN);
+};
 
 test("where one may write no more, «Сохранить у себя» makes an own record of the text", async () => {
   const seen = noAccess();
@@ -634,8 +643,7 @@ test("where one may write no more, «Сохранить у себя» makes an o
   const payload = expect.objectContaining({ label: { ru: TYPED } });
   expect(seen.made).toEqual([{ payload, base: revisionId(1) }]);
   expect(keysOf(ASIDE)).toEqual([]);
-  // nobody asks about such a record, and nothing is promised
-  expect(await screen.findByText("Это отдельная запись. Другие её не увидят.")).toBeInTheDocument();
+  expect(await screen.findByText("Сохранено в «Основной»")).toBeInTheDocument();
 });
 
 /** The window was closed over «Исходник», where one part was replaced; the fields are those of before. */
@@ -654,6 +662,69 @@ async function saveJoined(user: User) {
   await screen.findByText("Версии объединены");
 }
 
+const LAST: Record<string, (at: At) => Promise<unknown>> = {
+  "Ctrl+E": ({ user }) => user.keyboard("{Control>}e{/Control}"),
+  "Ctrl+Enter": async () => fireEvent.keyDown(window, { key: "Enter", ctrlKey: true }),
+  Esc: ({ user }) => user.keyboard("{Escape}"),
+  "another page": async ({ away, back }) => {
+    await away();
+    await back();
+  },
+  "the window closed": async () => {
+    fireEvent(window, new Event("pagehide"));
+    cleanup();
+    forgetPlaces();
+    await openPage();
+  },
+};
+test.each(Object.keys(LAST))("the right to write goes in writing: no letter is lost by %s", async (way) => {
+  const seen = sharedNote();
+  const at = await typing();
+  connectTeam({ state: "revoked" });
+  await at.again();
+  const now = await line("Здесь больше нельзя писать");
+  const why = `Доступ к «${TEAM_NAME}» закрыт. Ваш текст не пропал.`;
+  expect(buttons(now)).toEqual([why]);
+  // the letters can still be typed, and nothing that needs the right to write is offered
+  await at.user.type(await title(), " «ё»");
+  expect(await title()).toHaveValue(`${TYPED} «ё»`);
+  expect(screen.queryByRole("button", { name: "Готово" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Все поля" })).toBeNull();
+  await press(at.user, "Ещё");
+  const rows = (await screen.findAllByRole("menuitem")).map((x) => x.textContent);
+  expect(rows).toEqual(["Скопировать текст", "Скачать текст", "Убрать мой текст"]);
+  await at.user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  await at.user.click(await title());
+  await LAST[way]?.(at);
+  const left = await line("Ваш текст не записан");
+  expect(buttons(left)).toEqual([why]);
+  noEditor();
+  expect(heading()).toHaveTextContent(`${TYPED} «ё»`);
+  expect(screen.getByRole("button", { name: OWN })).toBeInTheDocument();
+  expect(loadDraft(KEY)).toMatchObject({ label: `${TYPED} «ё»`, revision: 1, session: { state: "held" } });
+  expect(landing(ID)).toBe(false);
+  expect(seen.sent).toEqual([]);
+});
+
+test("without a network «Готово» promises nothing: one line, and the text goes at once", async () => {
+  const seen = sharedNote();
+  const { user, again } = await typing();
+  connectTeam({ state: "offline" });
+  seen.answers = "away";
+  await again();
+  const one = await line("Нет сети");
+  const why = "Текст сохранён на этом устройстве. Когда появится сеть, он отправится сам.";
+  expect(buttons(one)).toEqual([why]);
+  await user.click(await pencil());
+  await waitFor(() => expect(seen.sent).toHaveLength(1)); // with nothing to undo
+  noEditor();
+  expect(buttons(await line("Нет сети"))).toEqual([why]);
+  expect(screen.queryByText(/^Сохранено/)).toBeNull();
+  expect(heading()).toHaveTextContent(TYPED);
+  expect(loadDraft(KEY)).toMatchObject({ label: TYPED, session: { state: "ended" } });
+});
+
 test("«Сохранить у себя» leaves an «Исходник» that cannot be read in «Черновики»", async () => {
   const seen = noAccess();
   leaveSource("kind: note", BROKEN);
@@ -670,18 +741,18 @@ test("a draft of 0.1.0a19 is on the page with a line; «⋯» puts it away, and 
   const seen = typedService();
   leave();
   const { user } = await openPage();
-  await line("Не сохранено");
+  await line("Не записалось");
   expect(heading()).toHaveTextContent(TYPED);
   await choose(user, "Убрать мой текст");
   expect(heading()).toHaveTextContent(OLD);
   expect(screen.getByText("Убрано")).toBeInTheDocument();
   await press(user, "Вернуть");
-  const again = await line("Не сохранено");
+  const again = await line("Не записалось");
   expect(heading()).toHaveTextContent(TYPED);
   // it goes out only with a press
   expect(landing(ID)).toBe(false);
   expect(seen.sent).toEqual([]);
-  await press(user, "Сохранить", again);
+  await press(user, "Повторить", again);
   await screen.findByText("Сохранено");
   flushAll();
   await waitFor(() => expect(loadDraft(KEY)).toBeNull());
@@ -694,7 +765,7 @@ test("a picture typed over the record is named to the service, one that was in i
   typedService({}, [{ ...views[N1].payload, body: { ru: text } }]);
   leave({ body: `${text}\n\n![Стало](${now})` });
   await openPage();
-  await line("Не сохранено");
+  await line("Не записалось");
   await waitFor(() =>
     expect(picturesMock.asked.at(-1)).toEqual({ ref: N1, urls: [was, now], typed: [now], load: false }),
   );
@@ -704,7 +775,7 @@ test("over a newer record such a draft hides nothing: a line joins it, and «⋯
   typedService({}, [views[N1].payload, THEIRS]);
   leave();
   const { user } = await openPage();
-  const left = await line("Есть набранный текст");
+  const left = await line("Ваши правки не записаны");
   expect(heading()).toHaveTextContent("Мачта и растяжки");
   expect(within(left).getByRole("button", { name: JOIN })).toBeInTheDocument();
   // the record stays as it is, and the text goes to «Черновики», not away
@@ -714,6 +785,15 @@ test("over a newer record such a draft hides nothing: a line joins it, and «⋯
   expect(keysOf(ASIDE).map((key) => loadDraft(key))).toEqual([
     expect.objectContaining({ label: TYPED, kept: expect.objectContaining({ as: "removed" }) }),
   ]);
+});
+
+test("the person has put another text in the place of the typed one: the line names nobody", async () => {
+  typedService({ credit: { writer: "person:anna", person: { name: "Анна" } } }, [views[N1].payload, THEIRS]);
+  leave(HELD);
+  await openPage();
+  const left = await line("Ваши правки не записаны");
+  expect(within(left).getByRole("button", { name: JOIN })).toBeInTheDocument();
+  expect(heading()).toHaveTextContent(TYPED);
 });
 
 test("a text left in «Исходник» is joined with the text of another, who is named", async () => {
@@ -753,7 +833,7 @@ test("an «Исходник» that cannot be read is mended first, and joined af
   noDispute();
   leaveSource("kind: note", BROKEN, { state: "refused", why: "исходник не читается" });
   const { user } = await openPage();
-  await press(user, "Исправить", await line("Не сохранилось"));
+  await press(user, "Исправить", await line("Не записалось: исходник не читается"));
   expect(await source()).toHaveTextContent(BROKEN);
   await retype(BROKEN, "kind: note");
   await retype(`# ${OLD}`, `# ${TYPED}`);
@@ -789,7 +869,7 @@ test("the versions say that a text is not saved: they save it, or lead back to i
   await press(user, "Сохранить", await line(HIDDEN));
   await screen.findByText("Сохранено");
   flushAll();
-  await press(user, "Исправить", await line("Не сохранилось"));
+  await press(user, "Исправить", await line("Не записалось: укажите единицу измерения"));
   expect(await title()).toHaveValue(TYPED);
   expect(seen.sent).toHaveLength(1);
 });

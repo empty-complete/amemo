@@ -17,7 +17,7 @@ import { rememberTarget } from "../crystals/choice";
 import { liveStream } from "../live/stream";
 import { draftKey, loadDraft, saveDraft } from "../write/drafts";
 import { type Draft, fromPayload, type Template } from "../write/proposal";
-import { flushAll, landing, resetQueue } from "../write/submitQueue";
+import { flushAll, landing, resetQueue, wayOf } from "../write/submitQueue";
 import { UndoToasts } from "../write/UndoToast";
 import { RecordPage } from "./RecordPage";
 import { OPEN_MS } from "./useWriting";
@@ -668,7 +668,7 @@ test("the pencil after a refused save opens the refused text, and what is typed 
   await user.click(screen.getByRole("button", { name: "Готово" }));
   await waitFor(() => expect(screen.queryByRole("textbox", { name: "Заголовок" })).toBeNull());
   flushAll();
-  await screen.findByText(/^Не сохранилось/);
+  await screen.findByText(/^Не записалось/);
   await user.click(pencil());
   expect(await title()).toHaveValue("Крепление мачты");
   await user.type(await title(), " и отвес");
@@ -776,7 +776,7 @@ test("the service is away: the text stays here, and the pencil opens it (read-22
   await write(); // its reading of the record fails too, and the record stays on the screen
   await waitFor(noEditor);
   flushAll();
-  expect(await screen.findByText("Не сохранилось")).toBeInTheDocument();
+  expect(await screen.findByText("Не записалось")).toBeInTheDocument();
   expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Крепление мачты");
   await pencil();
   expect(await title()).toHaveValue("Крепление мачты");
@@ -866,13 +866,13 @@ test("a refused text left as it was is not sent again (read-22 editor-5)", async
   await write();
   await waitFor(noEditor);
   flushAll();
-  await screen.findByText(/^Не сохранилось/);
+  await screen.findByText(/^Не записалось/);
   await pencil();
   expect(await title()).toHaveValue("Крепление мачты"); // refused, and nothing is typed after it
   await user.click(await title());
   await user.keyboard("{Escape}");
   await waitFor(noEditor);
-  expect(await screen.findByText(/^Не сохранилось/)).toBeInTheDocument();
+  expect(await screen.findByText(/^Не записалось/)).toBeInTheDocument();
   expect(landing(N1.slice(4))).toBe(false);
   expect(sent).toHaveLength(1);
 });
@@ -1123,37 +1123,32 @@ test("a shared text left here is read on the page, and the pencil goes back into
   await waitFor(() => expect(posted).toContainEqual(resumed));
 });
 
-test("«Сохранить своей версией» takes the typed text and its revision (spec-28 live-6)", async () => {
+/** N1 in one text with Борис: the shared text is on the screen. end: the server lets this page in no more. */
+async function inRoom() {
   const user = userEvent.setup();
   const doc = new Y.Doc();
   doc.getText("body").insert(0, "Хомуты и отвес");
   const state = btoa(String.fromCharCode(...Y.encodeStateAsUpdate(doc)));
-  const base = { id: REV1, n: 1 };
   const payload = { ...views[N1].payload, body: { ru: "Хомуты и отвес" } };
   const lineage = { ref: N1.slice(4), room: "R", key: "K", origin: "O" };
-  const posted = cloudNote({ ...lineage, base, payload, state, slot: "ru", dirty: false });
-  const made: unknown[] = [];
-  let dropped = 0;
+  const copy = { ...lineage, base: { id: REV1, n: 1 }, payload, state, slot: "ru", dirty: false };
+  const posted = cloudNote(copy);
+  const kept = { copy: true };
   server.use(
+    http.get("/api/v1/live/drafts/:ref", () => (kept.copy ? HttpResponse.json(copy) : problem(404, "нет"))),
     http.put("/api/v1/live/drafts/:ref", () => HttpResponse.json({ ref: N1.slice(4), saved: "device" })),
     http.delete("/api/v1/live/drafts/:ref", () => {
-      dropped += 1;
+      kept.copy = false;
       return new HttpResponse(null, { status: 204 });
     }),
-    http.post("/api/v1/records/:ref/versions/own", async ({ request }) => {
-      made.push(await request.json());
-      return HttpResponse.json({
-        ref: A3,
-        created: true,
-        revision: 1,
-        revision_id: REV2,
-        changeset_id: null,
-        answer: null,
-        status: "draft",
-      });
-    }),
   );
-  const { router } = await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
+  const { router } = await renderWithApp(
+    <>
+      <RecordPage recordRef={N1} />
+      <UndoToasts />
+    </>,
+    `/atom/${N1}`,
+  );
   await screen.findByText("Правки видны только вам");
   await user.click(screen.getByRole("button", { name: "Править" }));
   await waitFor(() => expect(posted.some((x) => x.type === "room.resume")).toBe(true));
@@ -1172,29 +1167,185 @@ test("«Сохранить своей версией» takes the typed text and 
     slot: "ru",
     fields,
     you: 1,
-    people: [{ ...you, n: 1, color: 0 }],
+    people: [
+      { ...you, n: 1, color: 0 },
+      { uid: "b", name: "Борис", n: 2, color: 1 },
+    ],
     try: posted.find((x) => x.type === "room.resume")?.try,
   });
-  // the shared text is on: «Исходник» goes, since what is typed there would not reach the others
-  await user.click(await screen.findByRole("button", { name: "Все поля" }));
-  await waitFor(() => expect(screen.queryByRole("button", { name: "Исходник" })).toBeNull());
-  await user.type(screen.getByRole("textbox", { name: "Заголовок" }), " М-2");
-  // the access ends: the server refuses this person's return
-  server.use(http.post("/api/v1/live", () => problem(403, "нет")));
-  say("hello", { live: true, open: true, you, editing: [], features: ["together"] });
-  expect(await screen.findByText("Доступ закрыт, текст у вас")).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Сохранить своей версией" }));
-  await waitFor(() => expect(made).toHaveLength(1));
+  await screen.findByText("Вместе: Борис");
+  const title = () => screen.findByRole("textbox", { name: "Заголовок" });
+  /** At the head of the text. */
+  const type = async (text: string) => {
+    const field = await screen.findByRole("textbox", { name: "Текст записи" });
+    const view = EditorView.findFromDOM(field);
+    act(() => view?.dispatch({ changes: { from: 0, insert: text }, userEvent: "input.type" }));
+  };
+  const end = (status: number, code?: string) => {
+    server.use(http.post("/api/v1/live", () => problem(status, "нет", undefined, code)));
+    say("hello", { live: true, open: true, you, editing: [], features: ["together"] });
+  };
+  return { user, router, title, type, end, kept };
+}
+const NAME = PLACE.base;
+
+test.each([
+  [403, undefined, `Доступ к «${TEAM_NAME}» закрыт.`],
+  [403, "forbidden", `В «${TEAM_NAME}» вам теперь можно только читать.`],
+  [410, "gone", `Этой записи в «${TEAM_NAME}» больше нет.`],
+  [409, "open_elsewhere", null],
+  [403, "bad_key", null],
+])("a room that is over (%s %s): one line, and no letter is lost in it or after it", async (...ends) => {
+  const [status, code, lost] = ends;
+  const { user, title, type, end, kept } = await inRoom();
+  // what is typed in the source would not reach the others
+  fireEvent.keyDown(window, { ctrlKey: true, code: "Backslash" });
+  expect(screen.queryByRole("textbox", { name: "Исходник записи" })).toBeNull();
+  await user.type(await title(), " М-2");
+  await type("Наш ");
+  end(status, code);
+  const words = await screen.findByText(lost ? "Здесь больше нельзя писать" : "Дальше пишете только вы");
+  const line = words.closest(".rec__meta") as HTMLElement;
+  if (lost) within(line).getByRole("button", { name: `${lost} Ваш текст не пропал.` });
+  expect(line.querySelectorAll(".sessline")).toHaveLength(1);
+  // one button: what would store nothing is not there
+  const button = (name: string) => screen.queryByRole("button", { name });
+  expect(!!button("Готово")).toBe(!lost);
+  expect(!!button("Сохранить у себя")).toBe(!!lost);
+  // the text goes on in the ordinary editor
+  expect(await title()).toHaveValue(`${NAME} М-2`);
+  await waitFor(() => expect(kept.copy).toBe(false));
+  await user.type(await title(), "!");
+  await type("Весь ");
+  fireEvent.keyDown(window, { key: "Escape" });
+  await waitFor(noEditor);
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(`${NAME} М-2!`);
+  expect(await screen.findByText("Весь Наш Хомуты и отвес")).toBeInTheDocument();
+  await screen.findByText(lost ? "Ваш текст не записан" : "Правки видны только вам");
+  expect(!!button("Сохранить у себя")).toBe(!!lost);
+  expect(!!button("Править")).toBe(!lost);
+  expect(loadDraft(DRAFT)).toMatchObject({
+    label: `${NAME} М-2!`,
+    body: "Весь Наш Хомуты и отвес",
+    revision: 1,
+    session: { state: "held" },
+  });
+  expect(landing(N1.slice(4))).toBe(false);
+});
+
+test("«Сохранить у себя» makes an own record of every letter; «Отменить» brings the page back", async () => {
+  const { user, router, title, type, end } = await inRoom();
+  const made: unknown[] = [];
+  const away: unknown[] = [];
+  server.use(
+    http.post("/api/v1/records/:ref/versions/own", async ({ request }) => {
+      made.push(await request.json());
+      return HttpResponse.json({
+        ref: A3,
+        created: true,
+        revision: 1,
+        revision_id: REV2,
+        changeset_id: null,
+        answer: null,
+        status: "draft",
+      });
+    }),
+    http.post("/api/v1/records/away", async ({ request }) => {
+      away.push(await request.json());
+      return HttpResponse.json({ done: [A3], skipped: [] });
+    }),
+  );
+  await user.type(await title(), " М-2");
+  end(403);
+  await screen.findByText("Здесь больше нельзя писать");
+  await type("Наш ");
+  await user.click(await screen.findByRole("button", { name: "Сохранить у себя" }));
+  expect(await screen.findByText("Сохранено в «Основной»")).toBeInTheDocument();
+  expect(made).toHaveLength(1);
   expect(made[0]).toMatchObject({
     base: REV1,
-    payload: {
-      kind: "note",
-      label: { ru: "Проверить крепление мачты после ветра М-2" },
-      body: { ru: "Хомуты и отвес" },
-    },
+    payload: { kind: "note", label: { ru: `${NAME} М-2` }, body: { ru: "Наш Хомуты и отвес" } },
   });
   await waitFor(() => expect(router.state.location.pathname).toContain(A3.slice(4)));
-  await waitFor(() => expect(dropped).toBe(1)); // it is in the own record now, not offered once more
+  expect(loadDraft(DRAFT)).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Отменить" }));
+  await waitFor(() => expect(router.state.location.pathname).toContain(N1.slice(4)));
+  expect(away).toEqual([{ refs: [A3] }]);
+  expect(await screen.findByText("Ваш текст не записан")).toBeInTheDocument();
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(`${NAME} М-2`);
+  expect(loadDraft(DRAFT)).toMatchObject({ label: `${NAME} М-2`, body: "Наш Хомуты и отвес" });
+});
+
+test.each([false, true])("after a lost room «Готово» is not held up; a newer text: %s", async (newer) => {
+  const { user, title, end } = await inRoom();
+  const sent: unknown[] = [];
+  const crystal = { id: TEAM, name: TEAM_NAME };
+  const credit = { writer: "person:boris", person: { uid: A3.slice(4), name: "Борис Орлов" } };
+  const theirs = { ...views[N1].payload, body: { ru: THEIRS } };
+  server.use(
+    http.get("/api/v1/records/:ref", ({ request }) => {
+      const first = !newer || new URL(request.url).searchParams.get("revision") === "1";
+      return HttpResponse.json(
+        first
+          ? { ...views[N1], crystal, revision_id: REV1 }
+          : { ...views[N1], crystal, credit, revision: 2, revision_id: REV2, payload: theirs },
+      );
+    }),
+    http.post("/api/v1/records/:ref/versions/draft/preview", () =>
+      HttpResponse.json({
+        base: { id: REV1, n: 1 },
+        digest: "sha256:draft",
+        heads: { mine: REV1, other: REV2 },
+        joined: 0,
+        places: [PLACE],
+        result: null,
+        status: "draft",
+        exposes: { chats: [], catalyst: false },
+      }),
+    ),
+    http.post("/api/v1/submit", async ({ request }) => {
+      sent.push(...((await request.json()) as { proposals: unknown[] }).proposals);
+      return HttpResponse.json(written("none"));
+    }),
+  );
+  await user.type(await title(), " М-2");
+  end(409, "open_elsewhere");
+  await screen.findByText("Дальше пишете только вы");
+  await user.click(screen.getByRole("button", { name: "Готово" }));
+  await waitFor(noEditor);
+  if (newer) {
+    const line = await anotherEdit();
+    expect(line).toHaveTextContent("Есть правка: Борис Орлов");
+    expect(within(line).getByRole("button", JOIN)).toBeInTheDocument();
+    flushAll();
+    expect(sent).toEqual([]);
+    expect(loadDraft(DRAFT)).toMatchObject({ label: `${NAME} М-2`, body: "Хомуты и отвес", revision: 1 });
+  } else {
+    await waitFor(() => expect(wayOf(N1.slice(4))).toBe("waits"));
+    flushAll();
+    await waitFor(() => expect(sent).toHaveLength(1));
+    const payload = { label: { ru: `${NAME} М-2` }, body: { ru: "Хомуты и отвес" } };
+    expect(sent[0]).toMatchObject({ base_revision: 1, payload });
+  }
+});
+
+test("the question of another stands in the line of the record, with its answers, and once", async () => {
+  const user = userEvent.setup();
+  const posted = cloudNote(null);
+  await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
+  await user.click(await screen.findByRole("button", { name: "Править" }));
+  expect(await screen.findByText("Борис тоже правит")).toBeInTheDocument();
+  const stream = liveStream as unknown as { handle: (event: string, data: string) => void };
+  const ask = { crystal: TEAM, record: N1.slice(4), conn: "b1", from: { uid: "b", name: "Борис" } };
+  act(() => stream.handle("ask", JSON.stringify(ask)));
+  const words = await screen.findByText("Борис хочет писать вместе");
+  const line = words.closest(".rec__meta") as HTMLElement;
+  expect(line).not.toHaveTextContent("тоже правит");
+  const answers = within(line).getAllByRole("button").slice(-2);
+  expect(answers.map((b) => b.textContent)).toEqual(["Да", "Нет"]);
+  await user.click(within(line).getByRole("button", { name: "Да" }));
+  const yes = expect.objectContaining({ type: "answer", to: "b1", yes: true });
+  await waitFor(() => expect(posted).toContainEqual(yes));
 });
 
 test("«Вместе» at «Борис правит» opens the editor and asks (spec-27 live-9)", async () => {

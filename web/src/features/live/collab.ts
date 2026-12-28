@@ -112,8 +112,8 @@ export interface SharedOptions {
   /** This text has a new document (move), of another lineage than `was`: the editor shows it anew. all: no copy of
    * another tab has letters of the old text that were not here. */
   onMoved?: (was: string | null, all: boolean) => void;
-  /** A change refused for a private mark or the length: the text stays on this screen. */
-  onRefused?: (code: string) => void;
+  /** A piece the shared text does not take: it is not in it, or stays on this screen. null: the next letter went in. */
+  onRefused?: (code: string | null) => void;
 }
 
 /** An own set the server has not answered yet, or whose answer was lost: its event, or the next room.open, tells
@@ -160,9 +160,9 @@ export class SharedText {
   saved: { revision: number; at: number; by: string | null } | null = null;
   /** «Два варианта: N» after the last merge of a revision written outside the room. */
   variants = 0;
-  /** Why the shared text ended for this person (spec «Доступ кончился»); the text stays on this screen. */
+  /** Why the shared text ended for this person: the page takes it into the ordinary editor and says why. */
   ended: Ended | null = null;
-  /** The last refusal of the server, for the words of the bar. */
+  /** The last refusal of the server, for the words of the line. */
   refusal: { status: number; code?: string } | null = null;
   /** The room opened for this editor once (room.open). */
   opened = false;
@@ -267,6 +267,7 @@ export class SharedText {
       this.strokes += 1;
       this.pending.push(update);
       this.schedule();
+      this.o.onRefused?.(null);
       this.o.onChange?.();
     });
     awareness.setLocalStateField("user", this.o.me);
@@ -424,7 +425,7 @@ export class SharedText {
     this.back = ms === null ? null : setTimeout(() => void this.enter(), ms);
   }
 
-  /** The right to write is gone: out of the room, and the text stays on this screen, to copy. */
+  /** The right to write is gone, or the room is another one: out of it. The text goes on in the ordinary editor. */
   end(why: Ended) {
     if (this.gone || this.is("closed")) return;
     if (this.is("open")) void this.o.post({ type: "room.leave", room: this.o.room });
@@ -1163,16 +1164,6 @@ export class SharedText {
     for (const key of Object.keys(fields))
       if (fields[key] === undefined || fields[key] === null) delete fields[key];
     return this.roomPayload(fields);
-  }
-
-  /** The text on this screen as a record of this person alone («Своя версия»): everything changed here stands in it,
-   * also a value that gave way to the one of another. */
-  ownPayload(payload: Record<string, unknown>): Record<string, unknown> {
-    const own = withoutSlot(payload, this.slot);
-    const plan = fieldPlan(own, this.start, this.fields);
-    const fields = { ...this.fields, ...this.aside, ...plan.set, ...plan.mine };
-    for (const key of plan.plain) fields[key] = own[key];
-    return this.roomPayload(Object.fromEntries(Object.entries(fields).filter(([, value]) => value != null)));
   }
 
   /** Out of the room: the last letters go first. */

@@ -192,14 +192,16 @@ describe("SharedText", () => {
 
   it("a refused change stays on this screen and is reported", async () => {
     const { room, a } = await two();
-    const seen: string[] = [];
+    const seen: (string | null)[] = [];
     a.o.onRefused = (c) => seen.push(c);
     room.refuse = "too_large";
     type(a, 0, "длинно");
     expect(await a.flush()).toBe(false);
-    expect(seen).toEqual(["too_large"]);
+    expect(seen).toEqual([null, "too_large"]);
     expect(a.text.toString()).toBe("длинно");
     expect(a.dirty).toBe(true);
+    a.text.delete(0, 1); // the next change takes the word of the refusal away
+    expect(seen).toEqual([null, "too_large", null]);
   });
 
   it("Ctrl+Z undoes only own changes", async () => {
@@ -233,7 +235,7 @@ describe("SharedText", () => {
 
   it("the editor does not take a private mark into a shared text", () => {
     const a = shared();
-    const seen: string[] = [];
+    const seen: (string | null)[] = [];
     a.o.onRefused = (c) => seen.push(c);
     const state = EditorState.create({ doc: "", extensions: a.extension() });
     const put = (insert: string) => state.update({ changes: { from: 0, insert } }).state.doc.toString();
@@ -535,7 +537,7 @@ describe("ids in a shared text", () => {
   it("an id typed or pasted here does not go in; the room's ids and [[links]] do, and nothing is rewritten", async () => {
     const { ySyncAnnotation } = await import("y-codemirror.next");
     const a = shared();
-    const seen: string[] = [];
+    const seen: (string | null)[] = [];
     a.o.onRefused = (c) => seen.push(c);
     const state = EditorState.create({ doc: `см. ${SERVER}`, extensions: a.extension() });
     const pasted = state.update({ changes: { from: state.doc.length, insert: ` и ${MINE}` } }).state;
@@ -1218,18 +1220,6 @@ describe("a field and its one person (spec-28 live-2, live-4)", () => {
     const by = { uid: "a", name: "Анна" };
     e.receive("room.revision", { room: "R", version: 2, revision: 6, base_id: "rev6", places: [], by });
     expect(e.news).toBeNull();
-  });
-
-  it("«Своя версия» holds everything changed here, also what gave way", async () => {
-    const { e } = withBoris();
-    e.text.insert(0, "текст");
-    boris(e);
-    await e.putFields(own);
-    expect(e.ownPayload({ ...own, confidence: "low", body: { ru: "старый" } })).toEqual({
-      ...own,
-      confidence: "low",
-      body: { ru: "текст" },
-    });
   });
 
   it("written: only what was typed after the frozen version is unwritten", async () => {

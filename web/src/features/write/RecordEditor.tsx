@@ -1,4 +1,3 @@
-import { Button } from "@heroui/react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   lazy,
@@ -7,6 +6,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -15,7 +15,6 @@ import { Keyboard, Menu, MenuItem, Popover, Separator, SubmenuTrigger } from "re
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
-import { Icon } from "../../ui/icons";
 import { pickText } from "../../ui/lang";
 import { useHeld } from "../../ui/motion/useHeld";
 import { MOD } from "../../ui/platform";
@@ -28,7 +27,6 @@ import { useAllowedKinds, useKindsOf } from "../team-work/allowed";
 import { type TextStyle, textAttributes } from "../text/textStyle";
 import { cardBegan, goesAlone, overShared } from "./afterShared";
 import type { BodyEditorApi, Hit, Suggest } from "./BodyEditor";
-import { putCard } from "./card";
 import {
   draftMark,
   dropDraft,
@@ -65,6 +63,7 @@ import { SourcesEditor } from "./SourcesEditor";
 import {
   asideOf,
   differs,
+  type Lost,
   onlyPressed,
   type Session,
   type SessionOf,
@@ -75,7 +74,7 @@ import {
 import { overlay, useSharedFields, withField } from "./sharedFields";
 import { sourceOf, withSource } from "./source";
 import { landsTogether, remark } from "./submitQueue";
-import { poolSpelling, typedFirst } from "./tagPool";
+import { typedFirst } from "./tagPool";
 import { settleLinks } from "./ties";
 import { longTitle } from "./title";
 import { bodyTags } from "./tokens";
@@ -83,10 +82,11 @@ import { WRITTEN } from "./useSubmit";
 import "./write.css";
 import { useCrystal } from "../crystals/choice";
 import { useKindVocab } from "../crystals/kindVocab";
-import type { SharedText } from "../live/collab";
-import { type OwnTextNow, partAside } from "../live/fields";
+import type { Ended, SharedText } from "../live/collab";
+import { partAside, slotText } from "../live/fields";
 import { HeldBy } from "../live/HeldBy";
-import { type OwnAction, QuestionBar, type Together, TogetherBar } from "../live/Together";
+import { Left } from "../live/Left";
+import type { Together } from "../live/Together";
 import { NamedText } from "../record/RecordText";
 
 const BodyEditor = lazy(() => import("./BodyEditor"));
@@ -94,12 +94,8 @@ const BodyEditor = lazy(() => import("./BodyEditor"));
 /** Kinds of a person's thought: their title reads best as a claim one can agree or argue with. */
 const CLAIM_KINDS = new Set(["note", "lesson", "decision"]);
 
-/** Why a shared text was not written, in the words beside its buttons. */
-const NOT_WRITTEN = {
-  moved: "live.new_edit_any",
-  old_server: "error.code.card_home_old",
-  failed: "live.not_saved",
-} as const;
+/** Why «Готово» did not write a shared text. moved: another set the same value; full: this device has no place. */
+export type NotWritten = "moved" | "old_server" | "failed" | "full";
 
 /** Слова из description под редактором текста: правка их не держит, но видно, что они у записи есть. */
 function AsideText({ name, text, textStyle }: { name: string; text: string; textStyle?: TextStyle }) {
@@ -161,9 +157,15 @@ export interface RecordEditorProps {
   writeTo?: string | null;
   /** «Вместе» (live/Together.tsx): the question, the shared text and its saving; none — the plain editor. */
   together?: Together;
-  /** «Своя версия» from a shared text that is over here: makes an own record of the text on the screen. text gives it
-   * as it stands when it is sent: the person may type on while the question about a chat waits. */
-  own?: Omit<OwnAction, "make"> & { make: (text: OwnTextNow) => void };
+  /** The shared text is over for this person: the whole of it lies in the ordinary draft now. caret: it stood in the
+   * text, at that letter of the title, or in neither. */
+  onAlone?: (why: Ended, caret: "text" | number | null) => void;
+  /** «Готово» of a shared text did not write it; null: that is over. */
+  onNotWritten?: (why: NotWritten | null) => void;
+  /** The person may not write there any more: the text is typed on and kept, and nothing sends it. */
+  lost?: Lost | null;
+  /** The text goes into a record of the person's own: nothing is typed meanwhile. */
+  taking?: boolean;
   /** The editor puts here whether a save still waits for its answer: the pencil does not close it then. */
   waits?: RefObject<(() => boolean) | null>;
 }
@@ -393,6 +395,7 @@ export function RecordEditor(p: RecordEditorProps) {
     setD(plain.current);
   }
   const root = useRef<HTMLDivElement>(null);
+  const { lost } = p;
   // the session of the text, and whether this editor has added a letter to it
   const typing = useRef<Session | undefined>(p.initial.session);
   const letters = useRef(false);
@@ -403,7 +406,9 @@ export function RecordEditor(p: RecordEditorProps) {
     // another window typed over this record too: its text goes aside, not away
     const others = !!there && there.session?.id !== was?.id;
     if (others) setAside(key, draftMark(key), "other");
-    typing.current = { ...touch(was, session.of), ...now };
+    // of a record that is gone from its server the text itself has to say so
+    const gone = lost === "record_closed" || sharedText?.ended === "record_closed";
+    typing.current = { ...touch(was, session.of), ...(gone ? { gone } : {}), ...now };
     if (there && !others && there.session?.hand !== was?.hand && there.session?.hand !== HAND) {
       // the text went on in another window at this very letter: what stands here is not to be lost
       const here = { ...text, session: typing.current };
@@ -585,7 +590,7 @@ export function RecordEditor(p: RecordEditorProps) {
   }, [waits]);
   // Save is disabled while the tag pool and the [[labels]] are asked
   const [busy, setBusy] = useState(false);
-  const [sharedNote, setSharedNote] = useState<string | null>(null);
+  const [notWritten, setNotWritten] = useState<NotWritten | null>(null);
   // the editor binds a document once: its key changes with the document, not with each letter
   const shared = useMemo(
     () =>
@@ -629,15 +634,12 @@ export function RecordEditor(p: RecordEditorProps) {
     const now = latest.current;
     return tagsOf(now, openedTags).length === ((now.values.tags as string[] | undefined) ?? []).length;
   };
-  const own = p.own;
-  const ownText: OwnTextNow = async () => {
-    const now = latest.current;
-    const typedTags = tagsOf(now, openedTags);
-    const tags = await poolSpelling(qc, typedTags).catch(() => typedTags);
-    const text = together?.ownText(fields.own({ ...now, values: { ...now.values, tags } })) ?? null;
-    if (text && now.card) putCard(text.payload, now.card);
-    return text;
-  };
+  // written by another meanwhile, it is no news that this press did not write it
+  const stuck = notWritten && !idle() ? notWritten : null;
+  const { onNotWritten } = p;
+  useEffect(() => {
+    onNotWritten?.(stuck);
+  }, [stuck, onNotWritten]);
   /** The shared text is written: true, once it is. */
   const save = async (text: SharedText, room: Together): Promise<boolean> => {
     if (idle()) return false;
@@ -645,6 +647,7 @@ export function RecordEditor(p: RecordEditorProps) {
     if (!first || saving.current) return false;
     saving.current = true;
     setBusy(true);
+    setNotWritten(null);
     const packing = async () => {
       // the labels as known now, not only when the editor opened: a late answer of the links counts
       const late = p.waitLabels ? await p.waitLabels().catch(() => ({})) : {};
@@ -683,7 +686,7 @@ export function RecordEditor(p: RecordEditorProps) {
     saving.current = false;
     setBusy(false);
     if (done !== "saved" && done !== "same") {
-      setSharedNote(t(NOT_WRITTEN[done]));
+      setNotWritten(done);
       return false;
     }
     // the others stay in the text (spec «Сейчас», «Общий редактор»)
@@ -704,33 +707,74 @@ export function RecordEditor(p: RecordEditorProps) {
       setD(next);
     }
     settleDraft(text, linksWait() || goesAlone(latest.current), mark);
-    setSharedNote(null);
     return true;
   };
 
   const ended = useRef(false);
+  /** All of a shared text that is in no record yet, as an ordinary one over the last revision its room stood on: also
+   * the values that gave way to those of another. false: there is nothing of this person in it. */
+  const takeOut = (text: SharedText, state: "held" | "typing", others?: boolean): boolean => {
+    const waits = dirty.current || text.wrote || Object.keys(text.aside).length > 0;
+    if (!(waits || fields.rest() || linksWait() || goesAlone(latest.current))) {
+      dropDraft(p.draftKey);
+      return false;
+    }
+    const { o, beside, slot } = text;
+    // the room may hold another language of the text than this screen
+    const slotted = (body: string, of: string): Draft => {
+      const now = latest.current;
+      if (of === (now.slots?.body ?? lang)) return { ...now, body };
+      return { ...now, body, slots: { ...now.slots, body: of } };
+    };
+    let left = slotted(text.text.toString(), slot);
+    const base = cardBegan(left, p.session.start, text.fields) ?? text.base;
+    for (const key of Object.keys(text.aside)) left = withField(left, key, text.aside, tpl);
+    const over = base?.n ? { id: base.id, n: base.n } : null;
+    if (over) left = { ...left, revision: over.n };
+    const room = { id: o.room, ...(others ? { others } : {}) };
+    keep(left, { state, room, ...(over ? { base: over } : {}) });
+    // the text of this screen's own language, typed before the shared one opened: only a save of the room took it
+    if (beside && slotText(text.fields, beside.slot) !== beside.text)
+      saveDraft(asideOf(p.draftKey, newDraftId()), {
+        ...slotted(beside.text, beside.slot),
+        revision: left.revision,
+        session: typing.current,
+        kept: { as: "other", at: Date.now() },
+      });
+    return true;
+  };
   /** A shared text is left: it goes on with those who stay in it. What of it is in no record yet the page shows from
-   * here on, also a value that gave way to the one of another. */
+   * here on. */
   const leaveRoom = (text: SharedText) => {
     if (ended.current) return;
     ended.current = true;
-    const waits = dirty.current || text.wrote || Object.keys(text.aside).length > 0;
+    takeOut(
+      text,
+      "held",
+      text.people.some((x) => x.n !== text.you),
+    );
     dirty.current = false;
-    if (waits || fields.rest() || linksWait() || goesAlone(latest.current)) {
-      const { o, people, you } = text;
-      let left: Draft = latest.current;
-      const base = cardBegan(left, p.session.start, text.fields) ?? text.base;
-      for (const key of Object.keys(text.aside)) left = withField(left, key, text.aside, tpl);
-      if (base?.n) left = { ...left, revision: base.n };
-      keep(left, {
-        state: "held",
-        room: { id: o.room, others: people.some((x) => x.n !== you) },
-        ...(base?.n ? { base: { id: base.id, n: base.n } } : {}),
-      });
-    } else dropDraft(p.draftKey);
     if (onScreen.current) p.onCancel();
     else tellHeld(p.draftKey);
   };
+  // the shared text is over for this person: every letter of it goes on in the ordinary editor. A save that waits for
+  // its answer says first what it wrote
+  const endedBy = sharedText?.ended ?? null;
+  const goAlone = useRef((_: Ended) => {});
+  goAlone.current = (why) => {
+    if (!sharedText || ended.current || saving.current) return;
+    const at = document.activeElement;
+    const here = at instanceof HTMLElement && root.current?.contains(at) ? at : null;
+    const title = here instanceof HTMLTextAreaElement && here.matches(".title--edit") ? here : null;
+    const caret = title ? title.selectionStart : here?.closest(".cm-editor") ? "text" : null;
+    here?.blur(); // a half-typed tag becomes a tag
+    p.together?.keep(); // with the letters another tab of this browser kept
+    takeOut(sharedText, "typing");
+    p.onAlone?.(why, caret);
+  };
+  useEffect(() => {
+    if (endedBy && !busy) goAlone.current(endedBy);
+  }, [endedBy, busy]);
   /** «Готово» wrote the text: what no save of it takes goes out after it. false: there is none, or it waits here with
    * something that is not written. */
   const landAlone = async (text: SharedText): Promise<boolean> => {
@@ -817,7 +861,8 @@ export function RecordEditor(p: RecordEditorProps) {
       if (there && there.session?.id === typing.current?.id) dropDraft(key);
       return close();
     }
-    const held = how === "leave" && session.seen;
+    // where one may not write any more nothing is sent, by a press either
+    const held = !!lost || (how === "leave" && session.seen);
     keep(text, { state: held ? "held" : "ended" });
     close();
     const known = { start, name, forms: templates.data, labels: { ...labels, ...p.labels } };
@@ -855,7 +900,7 @@ export function RecordEditor(p: RecordEditorProps) {
     if (leaving.current) return;
     if (!sharedText) return void end("leave");
     // left, its last letters lie on this computer alone: without a place for them the text stays here
-    if (!p.together?.keep()) return setSharedNote(t("session.full"));
+    if (!p.together?.keep()) return setNotWritten("full");
     if (!fields.rest()) return void end("leave");
     // a field typed just now goes to the others first
     leaving.current = true;
@@ -866,6 +911,12 @@ export function RecordEditor(p: RecordEditorProps) {
   };
   const leaveNow = useRef(cancel);
   leaveNow.current = cancel;
+
+  // where one may not write any more the rows under the text wait: a half-typed tag becomes a tag first
+  useLayoutEffect(() => {
+    const at = document.activeElement;
+    if (lost && at instanceof HTMLElement && root.current?.contains(at) && at.closest("dd, .v")) at.blur();
+  }, [lost]);
 
   // while its text is unsaved, a lost sign-in does not cover this editor (SignIn)
   useEffect(() => holdSignIn(() => dirty.current), []);
@@ -911,6 +962,7 @@ export function RecordEditor(p: RecordEditorProps) {
         press();
       } else if (mod && e.code === "Backslash") {
         e.preventDefault();
+        // not in a shared text: what is typed in the source would not reach the others
         if (source) fromSource();
         else if (!sharedText) toSource();
       } else if (e.key === "Escape" && !elsewhere && !e.defaultPrevented) {
@@ -943,32 +995,12 @@ export function RecordEditor(p: RecordEditorProps) {
       }}
     />
   );
-  // not in a shared text: what is typed there would not reach the others
-  const sourceButton = !sharedText && (
-    <Button
-      size="sm"
-      variant="ghost"
-      aria-pressed={source}
-      onPress={() => (source ? fromSource() : toSource())}
-    >
-      <Icon name="code" />
-      {t("record.mode_source")}
-    </Button>
-  );
   const text =
     tpl?.body === "none" ? (
       <p className="muted">{t("edit.no_body")}</p>
     ) : (
       <div className="bodyedit">
         <Suspense fallback={<RegionState state="loading" />}>
-          {p.together && (
-            <TogetherBar
-              together={p.together}
-              names={labels}
-              own={own && { ...own, make: () => own.make(ownText) }}
-            />
-          )}
-          {sharedNote && !idle() && <p className="muted">{sharedNote}</p>}
           <BodyEditor
             key={sharedText ? `shared-${sharedText.doc.guid}` : "plain"}
             shared={shared}
@@ -1036,7 +1068,7 @@ export function RecordEditor(p: RecordEditorProps) {
     onChange: change,
     crystal: p.crystal,
     holder: fields.holder,
-    shut: fields.shut,
+    shut: fields.shut || (!p.recordId && !!lost),
   };
 
   // a value of the thing is a record of its own, and a bibliography is one block: the room of a shared text holds neither
@@ -1051,7 +1083,7 @@ export function RecordEditor(p: RecordEditorProps) {
   const named = !!sharedText && cardTitled(p.base);
 
   return (
-    <div className="editor" ref={root}>
+    <div className="editor" data-lost={lost || undefined} ref={root}>
       {issues?.other.length ? (
         <p className="fielderr" role="alert">
           {issues.other.join(" ")}
@@ -1064,7 +1096,7 @@ export function RecordEditor(p: RecordEditorProps) {
       })()}
       {/* while a shared text is saved nothing can be typed that the frozen version does not hold: the save drops
           the draft (read-9 live-screens-3) */}
-      <div className="editor__fields" inert={(busy && !!p.together?.shared) || own?.busy || undefined}>
+      <div className="editor__fields" inert={(busy && !!p.together?.shared) || p.taking || undefined}>
         {/* заголовок переносится, как при чтении; Enter — к тексту, а не новая строка */}
         <textarea
           className="title title--edit"
@@ -1092,19 +1124,13 @@ export function RecordEditor(p: RecordEditorProps) {
           </p>
         )}
         {p.under}
-        {/* it stands under the head of the page however far one has scrolled */}
-        {p.together && !source && tpl?.body !== "none" && <QuestionBar together={p.together} />}
+        {sharedText && <Left shared={sharedText} names={labels} />}
         {!p.recordId && <SameNameHint kind={d.kind} label={d.label} crystal={p.writeTo ?? writeId} />}
-        {/* a stored record has its kind and «Исходник» under «Все поля» (RecordForm) */}
-        {(!p.recordId || source) && (
+        {/* a stored record has its kind under «Все поля» (RecordForm) */}
+        {!p.recordId && (
           <div className="editor__kind">
-            {!p.recordId && (
-              <>
-                <span className="muted">{t("record.p_kind")}</span>
-                {kindField}
-              </>
-            )}
-            {sourceButton}
+            <span className="muted">{t("record.p_kind")}</span>
+            {kindField}
           </div>
         )}
 
@@ -1135,7 +1161,7 @@ export function RecordEditor(p: RecordEditorProps) {
                 issues={issues}
                 body={text}
                 kind={kindField}
-                source={sourceButton && <div className="editor__kind">{sourceButton}</div>}
+                lost={!!lost}
                 parts={parts}
                 wide={wide}
                 onWide={setWide}

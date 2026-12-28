@@ -1,4 +1,5 @@
-// The grey line under the title (FINAL 3.2): place · author · date · versions · the one word that needs the person.
+// The grey line under the title (FINAL 3.2): place · author · date · versions, or place · the one thing that needs the
+// person.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
@@ -143,6 +144,7 @@ export function Meta({
   offer,
   readOnly,
   said,
+  live,
   onVersions,
   onAnswer,
 }: {
@@ -156,8 +158,10 @@ export function Meta({
   /** What is only offered (a better title): when nothing else stands here. */
   offer?: ReactNode;
   readOnly: boolean;
-  /** The line of the typed text, or of an exchange that failed: it stands in place of a need. */
+  /** The state of the typed text, or of writing with somebody: it stands in place of a need. */
   said?: ReactNode;
+  /** «Анна правит»: while nothing needs the person. */
+  live?: ReactNode;
   onVersions: (at?: string, step?: OtherText["step"]) => void;
   onAnswer: () => void;
 }) {
@@ -187,49 +191,53 @@ export function Meta({
     ),
   ].filter((x) => !!x);
   const count = view.version_count ?? 0;
-  const gone = need?.is === "away" && !said;
+  // who and when the stored text was written is in its versions: beside another word it would be a second thing to read
+  const tells = !!said || (!!need && need.is !== "answer");
   const deed = need && <NeedDeed view={view} need={need} onAnswer={onAnswer} />;
   return (
-    <div className="rec__meta">
+    <div className="rec__meta" data-tells={tells || undefined}>
       {place.length > 0 && (
-        <span className="meta__part meta__place">
+        <span className="meta__part meta__place" data-tip={tells ? "" : undefined}>
           {place.flatMap((link, i) => (i ? [" / ", link] : [link]))}
         </span>
       )}
-      <span className="meta__said">
-        {written.agent && (
-          <span className="meta__part">
-            <By agent={written.agent} person={written.person} />
-          </span>
-        )}
-        {!gone && <span className="meta__part">{dayWord(written.at, t, lang)}</span>}
-        {readOnly && <span className="meta__part">{t("page.read_only")}</span>}
-        {count > 1 && (
-          <span className="meta__part">
-            <Tip text={`${t("page.versions")} V`}>
-              <Button className="golink" onPress={() => onVersions()}>
-                <span>{t("page.versions_n", { count })}</span>
+      {!tells && (
+        <span className="meta__said">
+          {written.agent && (
+            <span className="meta__part">
+              <By agent={written.agent} person={written.person} />
+            </span>
+          )}
+          <span className="meta__part">{dayWord(written.at, t, lang)}</span>
+          {readOnly && <span className="meta__part">{t("page.read_only")}</span>}
+          {count > 1 && (
+            <span className="meta__part">
+              <Tip text={`${t("page.versions")} V`}>
+                <Button className="golink" onPress={() => onVersions()}>
+                  <span>{t("page.versions_n", { count })}</span>
+                  <Icon name="chev" size={14} />
+                </Button>
+              </Tip>
+            </span>
+          )}
+          {live && <span className="meta__part">{live}</span>}
+          {other && !need && (
+            <span className="meta__part">
+              <button
+                type="button"
+                className="golink meta__ink"
+                onClick={() => onVersions(other.at, other.step)}
+              >
+                <span>
+                  {other.crystal ? t("page.other_away", { crystal: other.crystal }) : t("page.other_text")}
+                </span>
                 <Icon name="chev" size={14} />
-              </Button>
-            </Tip>
-          </span>
-        )}
-        {other && !need && !said && (
-          <span className="meta__part">
-            <button
-              type="button"
-              className="golink meta__ink"
-              onClick={() => onVersions(other.at, other.step)}
-            >
-              <span>
-                {other.crystal ? t("page.other_away", { crystal: other.crystal }) : t("page.other_text")}
-              </span>
-              <Icon name="chev" size={14} />
-            </button>
-          </span>
-        )}
-        {offer && !other && !need && !said && <span className="meta__part">{offer}</span>}
-      </span>
+              </button>
+            </span>
+          )}
+          {offer && !other && !need && !live && <span className="meta__part">{offer}</span>}
+        </span>
+      )}
       {(said || need) && (
         <span className="meta__part meta__need">
           {said ?? (

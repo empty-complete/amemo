@@ -42,7 +42,7 @@ export function Left({ shared, names = {} }: { shared: SharedText; names?: Recor
     disabled: !set,
   });
   return (
-    <span className="together-left">
+    <div className="recsync together-left">
       <span className="muted">{t("live.left_out", { count: fields.length })}</span>
       <Button size="sm" variant="ghost" onPress={() => setOpen((o) => !o)} aria-expanded={open}>
         {t(open ? "live.hide" : "live.show")}
@@ -89,6 +89,6 @@ export function Left({ shared, names = {} }: { shared: SharedText; names?: Recor
           })}
         </ul>
       </Unfold>
-    </span>
+    </div>
   );
 }

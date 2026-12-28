@@ -19,14 +19,15 @@ import { useTidy } from "../text/useTidy";
 import { SendVersion } from "../versions/lazy";
 import { landOwnSaves } from "../write/afterOwnSaves";
 import { cardOf } from "../write/card";
-import { sessionLine, setAside } from "../write/session";
-import { failed, remark, say } from "../write/submitQueue";
+import { sessionLine } from "../write/session";
+import { failed, remark } from "../write/submitQueue";
 import { useZoteroOn } from "../zotero/useZoteroOn";
 import { useAway } from "./away";
 import { copyText } from "./copyText";
 import { type Picked, PickRecord } from "./PickRecord";
 import { titleOf } from "./RecordBody";
 import type { Rights } from "./rights";
+import { textRows } from "./textRows";
 import type { useWriting } from "./useWriting";
 import "./i18n/load";
 
@@ -56,7 +57,10 @@ export function RecordMenu({
   /** The stored record: only its own text is tidied. */
   saved: View;
   rights: Rights;
-  writing: Pick<ReturnType<typeof useWriting>, "idle" | "waiting" | "own">;
+  writing: Pick<
+    ReturnType<typeof useWriting>,
+    "idle" | "waiting" | "own" | "writing" | "lost" | "copy" | "download" | "discard"
+  >;
   /** A document whose bibliography a registry or a program may fill. */
   card: boolean;
   /** It has links: there is something to see on the map. Without them the near ones stand on the page itself. */
@@ -78,7 +82,7 @@ export function RecordMenu({
   /** The crystal «Отправить копию в ›» goes to, and what leaves: a new record there, or my text as a version. */
   const [send, setSend] = useState<{ into: string; version?: { id: string; name: string } } | null>(null);
   const { ref, versions, crystal } = view;
-  const { own, waiting } = writing;
+  const { own, waiting, lost } = writing;
   const gone = !!view.merge?.into || !!view.away_at;
   const title = titleOf(view, i18n.language);
   // the records marked as not the same stand among the near ones, also when this one has no links
@@ -109,14 +113,13 @@ export function RecordMenu({
   // a text on its way to the record is not put away: it lands, or its line says why it did not
   const { waits, draft, seen, server } = waiting;
   const dropped = !!waits && sessionLine(waits, draft?.session?.why, { seen, server }).drop;
-  const drop = () => {
-    const back = waiting.key && setAside(waiting.key, waiting.mark, "removed");
-    if (back) say(ref, t("session.removed"), t("session.back"), back);
-  };
 
   const rows = (): MenuRow[] => {
     const row = (on: unknown, id: string, label: string, rest: Omit<MenuRow, "id" | "label">): MenuRow[] =>
       on ? [{ id, label, ...rest }] : [];
+    const { copy, download, discard } = writing;
+    const typed = textRows(t, { lost: !!lost, drops: dropped, copy, download, discard });
+    if (writing.writing) return typed;
     const to = [
       ...row(newer, `version ${newer?.id}`, newer?.name ?? "", {
         run: () => newer && setSend({ into: newer.id, version: newer }),
@@ -180,7 +183,7 @@ export function RecordMenu({
         }),
       ],
       [
-        ...row(dropped, "drop", t("session.drop"), { run: drop }),
+        ...typed,
         ...row(
           rights.person && (into?.undoable || into?.why),
           "separate",

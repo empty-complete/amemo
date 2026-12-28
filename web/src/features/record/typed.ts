@@ -6,6 +6,7 @@ import { useAuthNeeded } from "../../api/auth";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { type LangString, pickText } from "../../ui/lang";
+import { useOnline } from "../../ui/useOnline";
 import { useRecordTeam } from "../team/RecordSync";
 import { linkState, writeGate } from "../team/state";
 import { readRecord } from "../write/afterOwnSaves";
@@ -18,6 +19,8 @@ import {
   type Around,
   asRead,
   differs,
+  type Lost,
+  lostBy,
   type Session,
   settle,
   standing,
@@ -35,8 +38,14 @@ type LinkView = { direction: string; rel: string; other: { ref: string } };
 const SOON_MS = 2000;
 /** How often it is asked whether the window that types the text is still there. */
 const LOOK_MS = 5000;
-/** The person may not write there any more. */
-const CLOSED = ["reader", "revoked", "detached"];
+/** Why nothing is written over a record any more. One of a crystal of others that is put away or joined there is gone
+ * for this person: here it cannot be brought back. */
+export function lostRight(
+  saved: Pick<View, "away_at" | "merge">,
+  { gate, may, shared }: { gate: string | null | undefined; may: boolean; shared: boolean },
+): Lost | null {
+  return lostBy(gate, may) ?? (shared && (saved.away_at || saved.merge?.into) ? "record_closed" : null);
+}
 
 /** The record has a link to this one, or names it in «О чём»: such a record gets no link of its own. */
 const linksTo = (links: readonly LinkView[], record: View) => (ref: string, rel?: string) =>
@@ -122,12 +131,21 @@ export interface Typed {
   name?: string;
   /** A page of a server. */
   server: boolean;
-  /** Who has written the record since the text was begun. */
+  /** Why the person may not write there any more. */
+  lost: Lost | null;
+  /** Who else has written the record since the text was begun; mine: only the person themselves has. */
   since: string[];
+  mine: boolean;
 }
 
-/** The text that waits over a record. writing: its editor is open, which holds the text itself. */
-export function useTyped(saved: View | undefined, writing = false): Typed {
+/** The text that waits over a record. writing: its editor is open, which holds the text itself; over: the revision that
+ * one was begun from. told: the server took the right away a moment ago, and the state of the crystal does not say so
+ * yet. */
+export function useTyped(
+  saved: View | undefined,
+  writing = false,
+  { told = null, over }: { told?: Lost | null; over?: number } = {},
+): Typed {
   const qc = useQueryClient();
   const session = useQuery(q.session());
   const ref = saved?.ref ?? "";
@@ -151,6 +169,7 @@ export function useTyped(saved: View | undefined, writing = false): Typed {
   const slow = useSlow(way === "going");
 
   const signin = useAuthNeeded();
+  const online = useOnline();
 
   const state = draft?.session?.state;
   const lives = useLives(key, draft?.session);
@@ -192,43 +211,48 @@ export function useTyped(saved: View | undefined, writing = false): Typed {
     else if (!says && !draft.session?.sent && waitsHere) dropDraft(key, mark);
   }, [key, saved, draft, state, says, waitsHere, mark]);
 
-  const since = useSince(saved, draft?.revision);
-  const about = { key, mark, can, seen, name, server, since };
+  const { since, mine } = useSince(saved, writing ? over : draft?.revision);
+  const shared = server || !!team.remote;
+  const right = who && saved && lostRight(saved, { gate: team.change, may: who.can_write, shared });
+  const lostNow = right || told || (draft?.session?.gone ? "record_closed" : null);
+  const about = { key, mark, can: can && !lostNow, seen, name, server, since, mine, lost: lostNow };
   // the open editor holds the text itself, and the browser does not
   const alone = writing && full ? "full" : null;
   if (!draft || !saved) return { ...about, draft: null, shown: false, waits: alone };
-  const closed = !who?.can_write || CLOSED.includes(team.change ?? "");
+  const closed = !who || !!lostNow;
   const news = known && says && !open;
   // the list of crystals may say it later than the answer to the save did
-  const gone = away || !!draft.session?.silent?.away || (server && !navigator.onLine);
+  const gone = away || !!draft.session?.silent?.away || (server && !online);
   const nobody: Around["lost"] = signin ? "signin" : gone ? "offline" : null;
   const around = { way, slow, news, closed, lives, lost: nobody, full };
   return { ...about, draft, ...standing(draft, saved, around) };
 }
 
-/** The text of a new record that is not typed any more and has no record yet. key: null while its editor is open. */
-export function useFresh(key: string | null, crystal: string | null): Typed {
-  const { draft, mark } = useDraft(key);
+/** The text of a new record that has no record yet. writing: its editor is open, which holds the text itself. */
+export function useFresh(key: string, crystal: string | null, writing = false): Typed {
+  const { draft, mark } = useDraft(writing ? null : key);
   const full = useInWindow(key);
   const signin = useAuthNeeded();
+  const online = useOnline();
   const who = useQuery(q.session()).data;
   const list = useQuery(q.crystals()).data?.crystals;
   usePending();
-  const way = key ? wayOf(key) : null;
+  const way = wayOf(key);
   const slow = useSlow(way === "going");
   const home = list?.find((c) => c.id === crystal);
   const server = !!who?.role;
   const seen = server || !!home?.remote || !list;
   const name = server || home?.remote ? home?.name : undefined;
-  const about = { key, mark, can: !!who?.can_write, seen, name, server, since: [] };
-  if (!draft) return { ...about, draft: null, shown: false, waits: null };
+  const gone = who ? lostBy(writeGate(home?.remote).create, who.can_write) : null;
+  const about = { key, mark, can: !!who?.can_write, seen, name, server, since: [], mine: false, lost: gone };
+  const alone = writing && full ? "full" : null;
+  if (!draft) return { ...about, draft: null, shown: false, waits: alone };
   const away =
     !!draft.session?.silent?.away ||
-    (server && !navigator.onLine) ||
+    (server && !online) ||
     (!!home?.remote && linkState(home.remote) === "offline");
   const lost: Around["lost"] = signin ? "signin" : away ? "offline" : null;
-  const closed = !!writeGate(home?.remote).create;
-  const around = { way, slow, news: true, closed, lives: false, lost, full };
+  const around = { way, slow, news: true, closed: !!gone, lives: false, lost, full };
   return { ...about, draft, ...standing(draft, { revision: 0 }, around) };
 }
 

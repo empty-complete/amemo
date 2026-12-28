@@ -2,68 +2,67 @@
 // versions. It is put away by «⋯» → «Убрать мой текст» (write/session.ts).
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { Icon } from "../../ui/icons";
-import { Reason } from "../../ui/Reason";
 import { draftText, NEW } from "../write/drafts";
 import { endText } from "../write/land";
-import { type Act, sessionLine } from "../write/session";
+import { type Act, lostWords, sessionLine, type Waits } from "../write/session";
 import { copyText } from "./copyText";
+import { type Said, StateLine } from "./StateLine";
 import type { Typed } from "./typed";
-import "./session.css";
 
-export function SessionLine({
-  typed: { key, draft, mark, waits, can, seen, name, server, since },
-  onOpen,
-  onJoin,
-  onOwn,
-  onGo,
-}: {
-  typed: Typed;
+export interface TextDeeds {
   /** Opens the editor with the text. */
   onOpen: () => void;
   /** «Объединить…». */
   onJoin?: () => void;
-  /** «Сохранить у себя»; none: this is not the place, or the person has no crystal of their own. */
+  /** «Сохранить у себя», where it stands in the line. */
   onOwn?: () => void;
-  /** The open editor sends its text itself. */
-  onGo?: () => void;
-}) {
+  /** The deed of a text that may not be written any more stands at the title (Tools.tsx), and not here. */
+  atTitle?: boolean;
+}
+
+/** The words of a text that waits. mine: the person has put another text in its place, or nobody knows who did. */
+export function useTextWords() {
+  const { t } = useTranslation();
+  return (waits: Waits, { key, name, seen, server, since, mine, lost }: Typed, why?: string): Said => {
+    const { text, sign, why: hint } = sessionLine(waits, why, { seen, server });
+    let words = text;
+    // nobody has seen a new record yet; of a stored one only what was typed over it is hidden
+    if (waits === "held" && key?.startsWith(NEW)) words = "session.held_new";
+    if (waits === "changed" && mine) words = "session.mine";
+    else if (waits === "changed" && since.length)
+      words = since.length > 1 ? "session.changed_many" : "session.changed_by";
+    return {
+      words: t(words, { why, who: since.join(", ") }),
+      warn: sign,
+      why: waits === "closed" ? lostWords(lost ?? "closed", name) : hint && t(hint),
+    };
+  };
+}
+
+/** The state of the text on its page, with the press that ends it; null: nothing needs a word. */
+export function useTextSaid(typed: Typed, deeds: TextDeeds): Said | null {
   const { t } = useTranslation();
   const qc = useQueryClient();
+  const said = useTextWords();
+  const { onOpen, onJoin, onOwn, atTitle } = deeds;
+  const { key, draft, mark, waits, can, seen, name, server } = typed;
   if (!key || !waits) return null;
   const s = draft?.session;
-  const { text, act, sign } = sessionLine(waits, s?.why, { seen, server });
-  // one nobody answered has had its time to undo
-  const go = () => void endText(qc, key, "press", { name }, !!s?.silent);
-  const deeds: Record<Act, (() => void) | undefined> = {
-    go: can ? (onGo ?? go) : undefined,
+  const { act } = sessionLine(waits, s?.why, { seen, server });
+  const runs: Record<Act, (() => void) | undefined> = {
+    // one nobody answered has had its time to undo
+    go: can ? () => void endText(qc, key, "press", { name }, !!s?.silent) : undefined,
     open: can ? onOpen : undefined,
     join: can ? onJoin : undefined,
     signin: () => document.querySelector<HTMLInputElement>(".signin input")?.focus(),
     own: onOwn,
     copy: () => void copyText(draftText(mark ?? "").text, t("record.copied")),
   };
-  const press = act && deeds[act.does];
-  // a reason stands under its own mark, after the words: one mark is enough
-  const why = waits === "refused" && !!s?.why;
-  let words = text;
-  // nobody has seen a new record yet; of a stored one only what was typed over it is hidden
-  if (waits === "held" && key.startsWith(NEW)) words = "session.held_new";
-  if (waits === "changed" && since.length)
-    words = since.length > 1 ? "session.changed_many" : "session.changed_by";
-  return (
-    <span className="sessline" role={sign ? "alert" : undefined}>
-      {sign && !why && <Icon name="alert" size={14} />}
-      {why ? (
-        <Reason words={t(text, { why: s?.why })} />
-      ) : (
-        <span>{t(words, { who: since.join(", ") })}</span>
-      )}
-      {act && press && (
-        <button type="button" className="smallbtn" onClick={press}>
-          {t(act.word)}
-        </button>
-      )}
-    </span>
-  );
+  const run = act && !(atTitle && waits === "closed") ? runs[act.does] : undefined;
+  return { ...said(waits, typed, s?.why), presses: act && run ? [{ word: t(act.word), run }] : undefined };
+}
+
+export function SessionLine({ typed, ...deeds }: { typed: Typed } & TextDeeds) {
+  const said = useTextSaid(typed, deeds);
+  return said && <StateLine said={said} />;
 }
