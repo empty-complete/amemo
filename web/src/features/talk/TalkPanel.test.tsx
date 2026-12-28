@@ -10,6 +10,7 @@ import session from "../../mocks/fixtures/session.json";
 import { chatHandlers } from "../../mocks/handlers-chat";
 import { server } from "../../mocks/node";
 import { sampleTalk, type Talk } from "../../mocks/talk";
+import { watchPlays } from "../../test/played";
 import { renderWithApp } from "../../test/render";
 import { crystalSignals } from "../../ui/crystal/signals";
 import { ownerKey, showContext } from "../chat/context";
@@ -441,8 +442,11 @@ test("a thought put together waits on its card: nothing is written before the ar
 
   await user.click(card.getByRole("button", { name: "Записать" }));
   expect(await card.findByRole("alert")).toBeInTheDocument();
+  const played = watchPlays();
   await user.click(card.getByRole("button", { name: "Записать" }));
-  expect(await card.findByText("Записано в «Основной»")).toBeInTheDocument();
+  const result = await card.findByText("Записано в «Основной»");
+  // the card stands where it stood, and its foot shows what came of it
+  expect(played.some(({ el, from }) => el.contains(result) && from.opacity === 0)).toBe(true);
   expect(card.getByRole("link", { name: "Запасной трос мачты" })).toBeInTheDocument();
   expect(written.map((one) => one.title)).toEqual(["Запасной трос мачты", "Запасной трос мачты"]);
 

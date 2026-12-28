@@ -86,7 +86,7 @@ function PairCard({ pair }: { pair: Pair }) {
         </p>
       )}
       {outcome ? (
-        <p className="clearpairs__head" role="status">
+        <p className={done ? "clearpairs__head shows" : "clearpairs__head"} role="status">
           <Icon name="check" />
           <span>{outcome}</span>
         </p>

@@ -20,7 +20,7 @@ type Props = {
 };
 
 /** What became of the group since: it can also be taken apart on the page of a record. */
-function Made({ id, first }: { id: string; first?: string }) {
+function Made({ id, first, fresh }: { id: string; first?: string; fresh: boolean }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const group = useQuery(q.molecule(id));
@@ -48,7 +48,7 @@ function Made({ id, first }: { id: string; first?: string }) {
   const gone = group.data?.state === "dissolved";
   return (
     <>
-      <div className="tnote__foot">
+      <div className={fresh ? "tnote__foot shows" : "tnote__foot"}>
         <span className="tnote__ok" role="status">
           {gone ? (
             t("chat.group.gone")
@@ -109,7 +109,7 @@ export function GroupingProposal({ turn, group, slot, profile, onApplied }: Prop
       </ul>
       {apply.error && <p role="alert">{chatError(apply.error)}</p>}
       {group.molecule_id ? (
-        <Made id={group.molecule_id} first={group.members[0]?.ref} />
+        <Made id={group.molecule_id} first={group.members[0]?.ref} fresh={apply.isSuccess} />
       ) : (
         <Acts>
           <Button size="sm" isDisabled={apply.isPending} onPress={() => apply.mutate()}>

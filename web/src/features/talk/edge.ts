@@ -1,6 +1,8 @@
-// The two moves of a card: it comes from a little below, and when it becomes shorter or longer only its lower edge goes.
+// The moves of a card: it comes from a little below, when it becomes shorter or longer only its lower edge goes, and
+// put away it goes up to the line in its place.
 import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
 import { motion, play } from "../../ui/motion/chips";
+import { fadeIn, riseIn, travels } from "../../ui/motion/slide";
 import { takeFresh } from "./cards";
 import { coarse, useTools } from "./tools";
 
@@ -11,13 +13,7 @@ const GROWS = 300;
 
 const able = (el: HTMLElement | null): el is HTMLElement => typeof el?.animate === "function";
 
-/** Mine and a card: 8 px from below. */
-export function rise(el: HTMLElement | null) {
-  const level = motion();
-  if (!able(el) || level === "still") return;
-  const from = level === "move" ? { opacity: 0, translate: "0 8px" } : { opacity: 0 };
-  play(el, [from, level === "move" ? { opacity: 1, translate: "0 0" } : { opacity: 1 }], 220, "--ease");
-}
+const edge = (px: number) => ({ height: `${px}px`, overflow: "clip" });
 
 /** A card that comes into the list just now is brought into view whole. After a press on an answer the cursor stands
  * on its round arrow. The time of that press comes back. */
@@ -38,7 +34,7 @@ export function useArrival(
       born.current = Date.now();
       if (!coarse()) yes?.current?.focus({ preventScroll: true });
     }
-    rise(el);
+    riseIn(el, 8, 220);
     show.current(el);
     if (typeof ResizeObserver === "undefined") return;
     const watch = new ResizeObserver(() => show.current(el));
@@ -68,6 +64,33 @@ export function useSaid(box: RefObject<HTMLElement | null>, words: string) {
   }, [box, words]);
 }
 
+/** The foot of a card that has become its result shows anew: the rest stands where it stood. */
+export function useAnew(foot: RefObject<HTMLElement | null>, state: string) {
+  const was = useRef(state);
+  useLayoutEffect(() => {
+    if (was.current === state) return;
+    was.current = state;
+    fadeIn(foot.current);
+  }, [foot, state]);
+}
+
+/** Tells how high a card was at the moment it goes. */
+export function useTall(box: RefObject<HTMLElement | null>, tall: RefObject<number>) {
+  useLayoutEffect(() => {
+    const el = box.current;
+    return () => {
+      tall.current = el?.offsetHeight ?? 0;
+    };
+  }, [box, tall]);
+}
+
+/** The line in the place of a card that high: it shows, and what stood under the card goes up to it. */
+export function shut(el: HTMLElement | null, tall: number) {
+  if (!el || !tall) return;
+  fadeIn(el);
+  if (travels() && tall > el.offsetHeight) play(el, [edge(tall), edge(el.offsetHeight)], 200, "--mv-out");
+}
+
 /** look: what the card shows; the edge goes from where it stood when this becomes another one. */
 export function useEdge(ref: RefObject<HTMLElement | null>, look: string) {
   const height = useRef(0);
@@ -81,7 +104,6 @@ export function useEdge(ref: RefObject<HTMLElement | null>, look: string) {
     if (shown.current === look) return;
     shown.current = look;
     if (!was || Math.abs(was - height.current) < 1 || motion() !== "move" || !able(el)) return;
-    const edge = (px: number) => ({ height: `${px}px`, overflow: "clip" });
     running.current = play(el, [edge(was), edge(height.current)], GROWS, "--sp-size");
   }, [ref, look]);
   useLayoutEffect(() => {
