@@ -1,9 +1,11 @@
 // Scenes of tools/ui-review.mjs for the windows and cards of records that had no picture: moving and renaming
 // a folder, filing a record with its «Отменить», why two records are linked, splitting and grouping, the
-// kinds, a new object, what Catalyst proposes, two records marked as different, the new address of a crystal,
-// «Подборки». Nothing here changes the base: what a press would write is answered by the scene. The ids are
-// hand-made (…-0000-7000-8000-…): tools/time_requests.py takes no 404 for them as a fault.
+// kinds, a record begun from a field, what Catalyst proposes, two records marked as different, the new address of a
+// crystal, «Подборки», a starting text. Nothing here changes the base: what a press would write is answered by the
+// scene. The ids are hand-made (…-0000-7000-8000-…): tools/time_requests.py takes no 404 for them as a fault.
 // The numbers begin at 140: the ones after 118 are for the other scenes of ui-review.mjs.
+import { program } from "./frame-scenes.mjs";
+
 const made = (n) => `0193b7c2-0000-7000-8000-0000000f28${String(n).padStart(2, "0")}`;
 const AT = "2026-12-20T09:30:00Z";
 const LATER = "2026-12-20T09:36:00Z";
@@ -493,17 +495,32 @@ export default ({ t, open, openMenu, shot, box, find, json, phone, team }) => {
         throw new Error("the list of kinds is not to be seen");
     },
 
-    // 147. an object that is not there yet, made from the field of a record: its name and its kind
+    // 147. a record that is not there yet: the last row in the list of a field, its own text on the next tab of the
+    // program, and the field that waits for it
     async "147-new-object"(page) {
+      const name = "Полевой психрометр";
+      await page.route(
+        (u) => u.pathname === "/api/v1/submit",
+        (route) => route.abort(),
+      );
+      await program(page);
       await open(page, "/ui/new?kind=note");
-      await page.getByPlaceholder(t("edit.add_object")).first().fill("Полевой психрометр");
-      await page.getByRole("option", { name: t("edit.create_object"), exact: true }).click();
-      const dialog = page.getByRole("dialog", { name: t("edit.create_object") });
-      await dialog.locator(".kindbtn").waitFor();
-      await shot(page, "147-new-object", { dialog: await box(dialog) });
-      await dialog.locator(".kindbtn").click();
-      await dialog.locator(".kindopt").first().waitFor();
-      await shot(page, "147-new-object-kinds", { dialog: await box(dialog) });
+      await page.getByRole("textbox", { name: t("edit.title"), exact: true }).fill("Сверили показания В-2");
+      await page.getByPlaceholder(t("edit.add_record")).first().fill(name);
+      const last = page.getByRole("option", { name: t("asked.new", { name }), exact: true });
+      await last.waitFor();
+      await shot(page, "147-new-object", { list: await box(page.locator(".palette__list")) });
+      await last.click();
+      await page.waitForFunction((n) => document.querySelector(".title--edit")?.value === n, name);
+      await page.waitForTimeout(400);
+      await shot(page, "147-new-object-beside");
+      if (phone) {
+        await page.locator(".bar__one").click();
+        await page.getByRole("menuitemradio").first().click();
+      } else await page.getByRole("tab").first().click();
+      const waits = page.locator(".pill--waits");
+      await waits.waitFor();
+      await shot(page, "147-new-object-waits", { chip: await box(waits) });
     },
 
     // 148. a better title Catalyst offers: the last words of the grey line, and the variants they open
@@ -694,6 +711,20 @@ export default ({ t, open, openMenu, shot, box, find, json, phone, team }) => {
       await page.getByRole("tab", { name: t("bundles.tab_import") }).click();
       await page.locator(".bimport").waitFor();
       await shot(page, "152-bundles-import");
+    },
+
+    // 153. a new record whose kind begins with a text of its own
+    async "153-starting-text"(page) {
+      const start = { ru: "## Что решили\n\n## Почему так\n\n## От чего отказались" };
+      await change(
+        page,
+        (u) => u.pathname === "/api/v1/templates",
+        (kinds) => kinds.map((kind) => (kind.code === "decision" ? { ...kind, start } : kind)),
+      );
+      await open(page, "/ui/new?kind=decision");
+      const text = page.locator(".cm--edit .cm-content").filter({ hasText: "От чего отказались" });
+      await text.waitFor();
+      await shot(page, "153-starting-text", { text: await box(text) });
     },
   };
 };

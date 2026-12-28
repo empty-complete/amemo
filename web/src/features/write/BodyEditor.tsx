@@ -4,7 +4,7 @@ import { autocompletion, type Completion, type CompletionContext } from "@codemi
 import { defaultKeymap, history, historyKeymap, isolateHistory } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { syntaxHighlighting } from "@codemirror/language";
-import { Compartment, EditorSelection, EditorState, type Extension } from "@codemirror/state";
+import { Compartment, EditorSelection, EditorState, type Extension, Transaction } from "@codemirror/state";
 import { EditorView, keymap, placeholder as ph } from "@codemirror/view";
 import { forwardRef, lazy, Suspense, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { pictureAddresses } from "../record/markdownRenderer";
@@ -158,6 +158,8 @@ const BodyEditor = forwardRef<
     /** Только у уже записанного текста есть вторая сторона — чтение. */
     record?: { id: string; text: string };
     onChange: (v: string) => void;
+    /** The value is not of the person (the starting text of a kind): Ctrl+Z does not step over its coming. */
+    quiet?: boolean;
     /** Text came by a paste or a drop: called before onChange, with the text it came into and the last words that
      * were cut out here. */
     onPasted?: (piece: string, into: string, cut: string) => void;
@@ -330,8 +332,9 @@ const BodyEditor = forwardRef<
 
   useEffect(() => {
     const v = view.current;
-    if (v && !live.current.shared && v.state.doc.toString() !== p.value)
-      v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: p.value } });
+    if (!v || live.current.shared || v.state.doc.toString() === p.value) return;
+    const changes = { from: 0, to: v.state.doc.length, insert: p.value };
+    v.dispatch({ changes, annotations: live.current.quiet ? Transaction.addToHistory.of(false) : [] });
   }, [p.value]);
 
   // the hint names the kind of @, and the names of kinds may come after the editor is on the screen

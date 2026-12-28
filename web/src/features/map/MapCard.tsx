@@ -81,14 +81,9 @@ export function MapCard({
             {t("map.around")}
           </button>
         )}
-        <Link
-          className="navlink"
-          to="/new"
-          search={node.object ? { about: node.id } : { related: node.id }}
-          state={{ fromMapCard: true }}
-        >
+        <Link className="navlink" to="/new" search={{ about: node.id }} state={{ fromMapCard: true }}>
           <Icon name="plus" />
-          {t(node.object ? "map.note_about" : "map.note_linked")}
+          {t("map.note_about")}
         </Link>
       </div>
       <button

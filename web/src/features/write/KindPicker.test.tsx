@@ -8,7 +8,7 @@ afterEach(() => vi.restoreAllMocks());
 
 async function open(value: string) {
   const user = userEvent.setup();
-  await renderWithApp(<KindPicker value={value} onChange={() => {}} placeholder="Вид записи" />);
+  await renderWithApp(<KindPicker value={value} onChange={() => {}} />);
   await user.click(await screen.findByRole("button", { name: /^Вид: / }));
   const list = within(await screen.findByRole("dialog", { name: "Вид" }));
   await list.findByRole("button", { name: "Заметка" });

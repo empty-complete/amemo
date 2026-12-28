@@ -16,6 +16,7 @@ import type { components } from "../../api/schema";
 import { i18n } from "../../app/i18n";
 import { deviationPacket, nameOf } from "../team-work/deviation";
 import { readRecord } from "./afterOwnSaves";
+import { cameTo, layDown, noLink, notMade, takeAway, withAsked, withRef } from "./asked";
 import {
   authorOf,
   draftMark,
@@ -32,6 +33,7 @@ import {
 import { HAND } from "./hands";
 import { pack, pastedIn, storedTags } from "./pack";
 import {
+  type Asked,
   type Draft,
   type FieldIssues,
   issuesToFields,
@@ -62,7 +64,7 @@ import {
   touch,
   whyNot,
 } from "./session";
-import { type Batch, failed, lands, noAnswer, post, remark, say, wayOf } from "./submitQueue";
+import { type Batch, failed, landSaves, lands, noAnswer, post, remark, say, wayOf } from "./submitQueue";
 import { settleLinks, tiesLeft, untie } from "./ties";
 import { fileMade, submitBatch, WRITTEN } from "./useSubmit";
 import { factProposals, factsLeft } from "./valueText";
@@ -240,6 +242,49 @@ const unsure = (qc: QueryClient) =>
 const mute = (e: unknown) =>
   noAnswer(e) || (e instanceof ApiError && (e.status === 401 || e.code === "session_old"));
 
+/** What the records begun from the fields of a text came to. lines: the words for each field left without its record;
+ * put: lays the written ones into another state of the same text; why: one was refused, and this text waits with it;
+ * silent: nobody took one yet. */
+interface Took {
+  lines: string[];
+  put?: (text: Draft) => Draft;
+  why?: string;
+  silent?: true;
+}
+
+/** A text that ends takes the records begun from its fields with it: one that ended a second before, here or in another
+ * window, is waited for. null: the text was taken up meanwhile. */
+async function takeAsked(qc: QueryClient, key: string, there: () => boolean): Promise<Took | null> {
+  const left = loadDraft(key);
+  const was = left?.session;
+  if (!left?.asked?.length || !was) return { lines: [] };
+  const { by } = was;
+  const hurry = async (one: string) => {
+    if (wayOf(one)) await landSaves(one);
+    else if (loadDraft(one)?.session?.hand === HAND) await landText(qc, one, {}, true);
+  };
+  const all = await Promise.all(
+    left.asked.map(async (a) => ({ a, came: await cameTo(a.key, by, () => hurry(a.key)) })),
+  );
+  const now = loadDraft(key);
+  const s = now?.session;
+  if (!there() || !now || s?.state !== "ended" || !sameText(s, was) || foreign(qc, was)) return null;
+  for (const { a, came } of all) if (came.is === "refused") return { lines: [], why: notMade(a, came.why) };
+  if (all.some(({ came }) => came.is === "silent")) return { lines: [], silent: true };
+  const made = all.flatMap(({ a, came }) => (came.is === "made" ? [{ ...a, ref: came.ref }] : []));
+  const waits: Asked[] = all.flatMap(({ a, came }) => (came.is === "typed" ? [a] : []));
+  const put = (text: Draft) =>
+    withAsked(
+      made.reduce((to, x) => withRef(to, x.at, x.ref), text),
+      waits,
+    );
+  // with a link more it is another text, and goes under another key: one key never has two contents
+  const session = made.length ? { ...s, n: (s.n ?? 0) + 1 } : s;
+  saveDraft(key, { ...put(now), session });
+  for (const { key: one } of made) takeAway(one);
+  return { lines: waits.map(noLink), put };
+}
+
 /** A new record is made of its text. The draft stays until its page has gone over to the record (NewRecord.tsx): a
  * tab that still stands on the empty form would offer to write it once more. */
 function landNew(qc: QueryClient, key: string, known: Known, now: boolean): Promise<Fate> {
@@ -248,7 +293,13 @@ function landNew(qc: QueryClient, key: string, known: Known, now: boolean): Prom
       tell(fate);
       return undefined;
     };
-    const left = loadDraft(key);
+    const first = loadDraft(key);
+    const s = first?.session;
+    // what went out may be written already: nothing is added to it
+    const asks = !!first?.asked?.length && s?.state === "ended" && !s.sent && !foreign(qc, s) && !unsure(qc);
+    const took: Took | null = asks ? await takeAsked(qc, key, there) : { lines: [] };
+    if (!took) return end("gone");
+    const left = asks ? loadDraft(key) : first;
     const was = left?.session;
     if (!left || was?.state !== "ended" || foreign(qc, was)) return end("gone");
     const text: Draft = { ...left, label: nameOf(left) };
@@ -282,11 +333,13 @@ function landNew(qc: QueryClient, key: string, known: Known, now: boolean): Prom
       record: key,
       key: keyOf(was),
       now,
-      toast: savedWords(text.label, { seen: known.name, here: pages.has(key) }),
+      toast: (!now && took.lines[0]) || savedWords(text.label, { seen: known.name, here: pages.has(key) }),
       taken,
       onDone: (answer: Submitted) => {
         // the last one: a deviation goes with the note it departs from
         const made = (answer.records as unknown as { ref?: string }[] | undefined)?.at(-1)?.ref;
+        // the text it was begun from finds it before this one is over
+        if (made && left.wanted) layDown(key, { ref: made, label: text.label, by: was.by });
         note(key, was, { state: "written", made, sent: undefined, silent: undefined });
         tell("written");
       },
@@ -298,7 +351,8 @@ function landNew(qc: QueryClient, key: string, known: Known, now: boolean): Prom
       },
     };
     try {
-      if (unsure(qc)) return unanswered();
+      if (unsure(qc) || took.silent) return unanswered();
+      if (took.why) return refused([], took.why);
       if (was.sent?.key === meta.key)
         return submitBatch(qc, null, was.sent.body, {
           ...meta,
@@ -345,6 +399,7 @@ function landNew(qc: QueryClient, key: string, known: Known, now: boolean): Prom
         ...(crystal ? { crystal } : {}),
       };
       if (taken()) return end("gone");
+      for (const line of now ? took.lines : took.lines.slice(1)) remark(line);
       return submitBatch(qc, null, body, {
         ...meta,
         ...packed.meta,
@@ -500,6 +555,22 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
         was = left.session;
       }
 
+      let lines: string[] = [];
+      let former = known.joined?.former;
+      // links and values that went out alone go again as they are
+      if (text.asked?.length && !was.sent) {
+        const took = await takeAsked(qc, key, there);
+        left = loadDraft(key);
+        if (!took || !left?.session) return end("gone");
+        text = left;
+        was = left.session;
+        if (took.silent) return unanswered();
+        if (took.why) return refused([], took.why);
+        lines = took.lines;
+        // the answers are taken away: the text of before the joining has the links too, should it come back
+        if (former && took.put) former = took.put(former);
+      }
+
       const found = await within(ground(qc, ref, text, { ...known, start }), ASK_MS, null);
       if (!there()) return end("gone");
       if (!found) return unanswered();
@@ -507,17 +578,26 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
       const base = found.start.payload;
       const formOf = (kind: string) => forms.find((x) => x.code === kind);
       const named = (to: string) => to in labels;
-      if (!differs(text, base, formOf, named)) {
+      // a field that waits on is no change of the record
+      const said: Draft = { ...text, asked: undefined };
+      if (!differs(said, base, formOf, named)) {
         dropDraft(key, draftMark(key));
+        for (const line of lines) remark(line);
         return end("gone");
       }
       const name = known.name ?? (othersSee(qc, was.crystal) || undefined);
+      const first = known.joined || now ? undefined : lines[0];
       const toast = known.joined?.toast ?? savedWords(text.label, { seen: name, here: pages.has(ref) });
       const common = {
         key: keyOf(was),
         now,
-        toast: was.voice ? i18n.t("voice.replaced", { defaultValue: toast }) : toast,
+        toast: first ?? (was.voice ? i18n.t("voice.replaced", { defaultValue: toast }) : toast),
         taken,
+      };
+      const goes = (send: () => string) => {
+        if (taken()) return end("gone");
+        for (const line of first ? lines.slice(1) : lines) remark(line);
+        return send();
       };
       /** «Отменить»: the text lies aside, and «Вернуть» sends it as before. Where others read, a typed text
        * stays on the page with «Отправить», a voice replacement goes aside. Of a joined text it is the
@@ -525,7 +605,6 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
       const undone = (send: () => void) => () => {
         const other = loadDraft(key)?.session;
         const its = !!other && sameText(other, was);
-        const former = known.joined?.former;
         const stays = its && !former && !was.voice && othersSee(qc, was.crystal) !== null;
         if (stays) keep({ state: "held", sent: undefined, silent: undefined });
         else if (its && former) {
@@ -542,7 +621,7 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
       };
       const home = homeOf(qc, ref, was.crystal);
       const facts = factProposals(ref, text.facts, i18n.language);
-      if (!differs(withoutBeside(text), base, formOf, named)) {
+      if (!differs(withoutBeside(said), base, formOf, named)) {
         // links and values of the thing make no version of the record
         const links = tieLinks(ref, text.ties);
         const body: Batch =
@@ -575,7 +654,7 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
               mute(e) ? unanswered(e) : refused(e instanceof ApiError ? e.issues : [], message),
             onUndo: undone(send),
           });
-        return taken() ? end("gone") : send();
+        return goes(send);
       }
       const place = { forms, recordId: ref, base, stored: storedTags(base), labels };
       const packed = await within(
@@ -621,7 +700,7 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
             onUndo: undone(send),
           },
         );
-      return taken() ? end("gone") : send();
+      return goes(send);
     } catch (e) {
       asks(false);
       if (!there()) return end("gone");

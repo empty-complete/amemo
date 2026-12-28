@@ -1,6 +1,7 @@
 // The way of a typed text to the service without its page (land.ts): at every moment the words are in this browser or
 // in the record, and the record gets them once.
 import { QueryClient } from "@tanstack/react-query";
+import { renderHook } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { onTestFinished } from "vitest";
 import { auth } from "../../api/auth";
@@ -16,18 +17,20 @@ import {
   ID,
   N1,
   noDispute,
+  REASON,
   revisionId,
   type Service,
   typedService,
   VALUE,
   watchWords,
 } from "../../test/typedService";
-import { ASIDE, authorOf, draftKey, keysOf, loadDraft, saveDraft } from "./drafts";
+import { laidDown, layDown } from "./asked";
+import { ASIDE, authorOf, draftKey, keysOf, loadDraft, ownDraftKey, saveDraft } from "./drafts";
 import { HAND, livingHands } from "./hands";
 import { endText, type Fate, landText, nextTry, tryAgain } from "./land";
-import { type Draft, fromPayload, type Template } from "./proposal";
+import { type Draft, emptyDraft, fromPayload, type Template } from "./proposal";
 import { type Session, type SessionState, touch } from "./session";
-import { flushAll, resetQueue, wayOf } from "./submitQueue";
+import { flushAll, resetQueue, undo, usePending, wayOf } from "./submitQueue";
 
 const KEY = draftKey("edit", N1);
 const TYPED = "Крепление мачты";
@@ -363,4 +366,128 @@ test("a text is left alone while the window that types it is there", async () =>
   Reflect.deleteProperty(navigator, "locks");
   expect(lives({ hand: "another", at: 0 })).toBe(true);
   expect(lives({ hand: "a closed one", at: Date.now() })).toBe(false);
+});
+
+const [FRESH, MAST, NAME] = [draftKey("new", null), ownDraftKey("a1"), "Мачта 2"];
+const ABOUT = views[N1].payload.about;
+const made = { ref: VALUE, label: NAME, by: "" };
+/** «О чём» of a text that ended waits for a record begun there. */
+function ask(key = KEY) {
+  if (key === KEY) lay();
+  else saveDraft(key, { ...emptyDraft(), label: TYPED, session: touch(undefined, of, "ended") });
+  const asked = [{ key: MAST, label: NAME, at: "values.about" }];
+  saveDraft(key, { ...(loadDraft(key) as Draft), asked });
+}
+/** The text of that record. */
+function begun(state: SessionState = "ended", more: Partial<Session> = {}) {
+  const session = { ...touch(undefined, of, state), ...more };
+  saveDraft(MAST, { ...emptyDraft(), label: NAME, wanted: { kinds: [] }, session });
+}
+const waits = (key: string) => vi.waitFor(() => expect(wayOf(key)).toBe("waits"));
+const lines = () => {
+  const { result, unmount } = renderHook(usePending);
+  unmount();
+  return result.current;
+};
+const labels = (seen: Service) => seen.sent.map((x) => (x.payload.label as { ru: string }).ru);
+
+test.each([
+  ["over a record", KEY],
+  ["of a new one", FRESH],
+])("both texts end within a second (%s): the record begun from the field goes first", async (_, key) => {
+  const seen = typedService();
+  const qc = known();
+  ask(key);
+  begun();
+  void landText(qc, MAST);
+  await waits(MAST);
+  expect(await landText(qc, key, {}, true)).toBe("written");
+  expect(labels(seen)).toEqual([NAME, TYPED]);
+  expect(seen.sent[1]?.payload.about).toEqual(key === KEY ? [...ABOUT, VALUE] : [VALUE]);
+  expect(laidDown(MAST)).toBeNull();
+});
+
+test("the record ended in another window: its address is waited for and goes with the text", async () => {
+  const seen = typedService();
+  ask();
+  begun("ended", { hand: "another" });
+  const fate = landText(known(), KEY, {}, true);
+  await vi.waitFor(() => expect(wayOf(ID)).toBe("going"));
+  layDown(MAST, made);
+  expect(await fate).toBe("written");
+  expect(labels(seen)).toEqual([TYPED]);
+  expect(seen.sent[0]?.payload.about).toEqual([...ABOUT, VALUE]);
+});
+
+const NO_LINK = `«${NAME}» ещё не записана: связи нет`;
+test.each<[string, (qc: QueryClient) => unknown, boolean]>([
+  ["is still typed", () => begun("typing"), true],
+  ["is of another person", () => begun("ended", { by: "boris" }), true],
+  [
+    "was taken back",
+    async (qc) => {
+      begun();
+      void landText(qc, MAST);
+      await waits(MAST);
+      undo(lines()[0]?.id ?? "");
+    },
+    true,
+  ],
+  ["was thrown away", () => layDown(MAST, { ...made, by: "boris" }), false],
+])("the record begun from a field %s: the text goes without it", async (_, put, says) => {
+  const seen = typedService();
+  const qc = known();
+  await put(qc);
+  ask();
+  void landText(qc, KEY);
+  await waits(ID);
+  expect(lines().map((x) => x.toast === NO_LINK)).toEqual([says]);
+  flushAll();
+  await gone();
+  expect(labels(seen)).toEqual([TYPED]);
+  expect(seen.sent[0]?.payload.about).toEqual(ABOUT);
+});
+
+test("the record begun from a field is refused: the text stays, and says why", async () => {
+  const seen = typedService();
+  seen.answers = "refused";
+  ask();
+  begun();
+  const qc = known();
+  expect(await landText(qc, KEY, {}, true)).toBe("kept");
+  expect(labels(seen)).toEqual([NAME]);
+  const why = `«${NAME}» не записана: ${REASON.charAt(0).toLowerCase()}${REASON.slice(1)}`;
+  const session = { state: "refused", why };
+  expect(loadDraft(KEY)).toMatchObject({ label: TYPED, asked: [{ key: MAST }], session });
+});
+
+test("nobody answers for the record begun from a field: both texts wait, and go again", async () => {
+  const seen = typedService();
+  seen.answers = "away";
+  ask();
+  begun();
+  const qc = known();
+  await unanswered(qc);
+  expect([MAST, KEY].map((key) => loadDraft(key)?.session?.silent?.times)).toEqual([1, 1]);
+  await vi.waitFor(() => expect(wayOf(MAST)).toBeNull());
+  seen.answers = "ok";
+  tryAgain(qc, "", true);
+  await gone();
+  expect(labels(seen)).toEqual([NAME, NAME, TYPED]);
+  expect(seen.sent[2]?.payload.about).toEqual([...ABOUT, VALUE]);
+});
+
+test("a text that went out goes again as it was: a record written since does not come into it", async () => {
+  const seen = typedService();
+  seen.answers = "lost";
+  ask();
+  begun("typing");
+  const qc = known();
+  await unanswered(qc);
+  layDown(MAST, made);
+  seen.answers = "ok";
+  tryAgain(qc, "", true);
+  await gone();
+  expect(seen.packets).toHaveLength(2);
+  expect(seen.packets[1]).toEqual(seen.packets[0]);
 });

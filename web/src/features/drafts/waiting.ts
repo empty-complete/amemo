@@ -13,10 +13,12 @@ import {
   loadDraft,
   NEW,
   oldTexts,
+  onlyStart,
   onTexts,
   ownDraftKey,
   refOf,
   saveDraft,
+  typedText,
 } from "../write/drafts";
 import { HAND, livingHands } from "../write/hands";
 import type { Draft } from "../write/proposal";
@@ -51,8 +53,10 @@ const LAID: Record<NonNullable<Draft["kept"]>["as"], string> = {
 };
 
 const firstLine = (text?: string) => (text ?? "").trim().split("\n")[0] ?? "";
-const titleOf = ({ label, summary, body, deviation: d }: Draft) =>
-  [label, summary, body, d?.decided, d?.wasText].map(firstLine).find(Boolean) ?? "";
+const titleOf = (text: Draft) => {
+  const { label, summary, body, deviation: d } = text;
+  return [label, summary, typedText(text), body, d?.decided, d?.wasText].map(firstLine).find(Boolean) ?? "";
+};
 
 /** Why the text of a record waits for the person; null: it does not. */
 function reasonOf(key: string, s: Session, lives: Lives): string | null {
@@ -72,8 +76,9 @@ function waitingTexts(by: string, writes: boolean, lives: Lives): WaitingText[] 
     return { key, title: d ? titleOf(d) : "", at: null, says: NOT_SAVED, ...more };
   };
   const typed = [...keysOf(EDIT), ...keysOf(NEW)].flatMap((key) => {
-    const s = loadDraft(key)?.session;
-    const says = s && s.by === by ? reasonOf(key, s, lives) : null;
+    const d = loadDraft(key);
+    const s = d?.session;
+    const says = d && s?.by === by && !onlyStart(d) ? reasonOf(key, s, lives) : null;
     const crystal = s?.crystal ?? (key.startsWith(NEW) ? undefined : null);
     return s && says ? [row(key, { at: s.at, crystal, says, why: s.why })] : [];
   });

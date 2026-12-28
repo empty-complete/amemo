@@ -17,6 +17,7 @@ import {
 } from "../../ui/lang";
 import { namedLinks, wikiTitles } from "../../ui/textMarks";
 import { oneText, sameText, wholeText } from "../../ui/textOf";
+import { slug } from "../kinds/slug";
 import { same } from "../live/fields";
 import type { Deviation } from "../team-work/deviation";
 import { type Bib, putCard, type TypedCard } from "./card";
@@ -68,6 +69,15 @@ export interface Tie {
 export interface Untied {
   id: string;
   ref: string;
+}
+/** A record begun from a field of this text and not written yet (asked.ts). */
+export interface Asked {
+  /** The key of its own text. */
+  key: string;
+  /** The name typed in the field. */
+  label: string;
+  /** The field it goes into: `values.<key of the form>` or `links.<rel>`. */
+  at: string;
 }
 /** A value of the thing typed on its page: it becomes a parameter, a record of its own about the thing. */
 export interface TypedFact {
@@ -123,6 +133,13 @@ export interface Draft {
   pasted?: string[];
   /** A new record with a key of its own: the key of the place it was begun at; not sent. */
   beside?: string;
+  /** A new record: the text its kind has put in, to the letter (drafts.withStart); not sent. */
+  start?: string;
+  /** The records begun from the fields of this text: each goes into its field once it is written; not sent. */
+  asked?: Asked[];
+  /** A new record begun from a field of another text: the kinds that field takes, none: any, and the crystal of that
+   * text; not sent. */
+  wanted?: { kinds: string[]; crystal?: string };
   /** A stored record: who types, over what, and what became of the text. Absent in drafts of 0.1.0a19; not sent. */
   session?: Session;
   /** The text lies aside under a key of its own (session.setAside), why and since when. */
@@ -207,6 +224,16 @@ export function fieldsOf(t: Template | undefined): FormField[] {
 
 const propIn = (path: string) => path.match(/\[property=([^\]]+)\]/)?.[1] ?? null;
 const propOf = (f: FormField) => propIn(f.path) ?? f.key;
+
+/** The code of an own property by its name, in the letters the service takes and free in this record. */
+export function propertyCode(name: string, extra: Draft["extra"], t?: Template): string {
+  const form = fieldsOf(t).filter((f) => f.path.startsWith("qualifiers"));
+  const taken = new Set([...extra, ...(t?.added ?? [])].map((x) => x.property).concat(form.map(propOf)));
+  const code = slug(name);
+  let free = code;
+  for (let n = 2; taken.has(free); n++) free = `${code}_${n}`;
+  return free;
+}
 
 const hasAmount = (q: Quantity) =>
   q.amount != null || q.lower_bound != null || q.upper_bound != null || !!q.value_text || !!q.value_state;
@@ -478,7 +505,7 @@ export function storedBodies(base: Record<string, unknown> | undefined): string[
 /** A draft left behind (the window was closed after «Готово», or others wrote the shared text since) over the record
  * as it is now. True: each field it changed since its own revision (begun) stands in the record so, with what a save
  * adds (a summary, the #tags of the text), and each link picked in it is there (linked). Strict: another order,
- * language or letter is news. */
+ * language or letter is news, and so is a field that waits for its record. */
 export function saysNothingNew(
   left: Draft,
   t: Template,
@@ -491,7 +518,7 @@ export function saysNothingNew(
   const named = new Set(namedLinks(d.body).flatMap(wikiTitles).map(wikiKey));
   const picks = Object.entries(d.wiki ?? {}).filter(([label]) => named.has(label));
   const links = Object.entries(d.links ?? {}).flatMap(([rel, refs]) => refs.map((ref) => ({ rel, ref })));
-  if (typedBeside(d)) return false;
+  if (typedBeside(d) || d.asked?.length) return false;
   if (!picks.every(([, ref]) => linked(ref)) || !links.every((l) => linked(l.ref, l.rel))) return false;
   const field = (d.values.tags as string[] | undefined) ?? [];
   const before = new Set([...field, ...storedBodies(was).flatMap(bodyTags)].map((x) => x.toLowerCase()));

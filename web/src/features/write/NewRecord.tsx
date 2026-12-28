@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { newNoteFolder } from "../../app/shell/folderTree";
+import { inApp } from "../../app/shell/WindowControls";
 import { usePagePlace } from "../../app/tabs/memory";
 import { CrystalLabel } from "../../ui/CrystalLabel";
 import { type LangString, useText } from "../../ui/lang";
@@ -35,9 +36,12 @@ import {
   onTexts,
   ownDraftKey,
   saveDraft,
+  untouched,
+  withStart,
 } from "./drafts";
 import { HAND } from "./hands";
 import { landText, showPage } from "./land";
+import { backToAsking } from "./openText";
 import { type Draft, emptyDraft, type Template, toProposal } from "./proposal";
 import { type EditorSession, type Ending, RecordEditor } from "./RecordEditor";
 import { rest, rouse } from "./rest";
@@ -154,7 +158,7 @@ export function NewRecord({
   /** Черновик со своим ключом: у каждой новой записи он свой. */
   draft?: string;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { text } = useText();
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -192,7 +196,9 @@ export function NewRecord({
   // it opens with decides, not one chosen later: the crystal in the crumbs does not change under the text
   const opens = useMemo(() => kind ?? loadDraft(key)?.kind ?? "note", [kind, key]);
   const place = usePlaceAbout(begun.data?.crystal?.id);
-  const writeTo = answers ? begun.data?.crystal?.id : place(opens)?.id;
+  // begun from a field of another text: it goes into the crystal of that one, whatever the address says
+  const wanted = useMemo(() => loadDraft(key)?.wanted, [key]);
+  const writeTo = wanted?.crystal ?? (answers ? begun.data?.crystal?.id : place(opens)?.id);
   // a text that is read goes where it was typed for, whatever crystal is chosen by now
   const goes = reads ? loadDraft(key)?.session : undefined;
   const crystal = goes ? (goes.crystal ?? inbox?.id) : writeTo || writeId || inbox?.id;
@@ -221,6 +227,7 @@ export function NewRecord({
   useEffect(() => holdSignIn(() => ["ended", "held"].includes(stageOf(key))), [key]);
 
   const back = () => {
+    if (wanted && inApp) return backToAsking(key);
     if (fromMap && canGoBack) return router.history.back();
     if (was && isFile(was)) return void navigate({ to: "/object/$id", params: { id: was.slice(4) } });
     const ref = answers ?? was ?? about ?? related;
@@ -288,9 +295,12 @@ export function NewRecord({
   if (loading) return <RegionState state="loading" />;
   const saved = loadDraft(key);
   // a text of its own is found again by its place (draftsBeside)
-  const initial = saved ?? { ...emptyDraft(kind ?? "note"), ...(own && { beside: plain }) };
+  const begins = saved ?? { ...emptyDraft(kind ?? "note"), ...(own && { beside: plain }) };
   const departs = kind === "deviation" || !!saved?.deviation;
-  const tpl = templates.data?.find((x) => x.code === initial.kind);
+  const tpl = templates.data?.find((x) => x.code === begins.kind);
+  // a kind may begin with a text of its own. One that lies here with it already is taken as it is
+  const bare = tpl && !departs && begins.start === undefined;
+  const initial = bare ? withStart(begins, tpl, i18n.language) : begins;
   const aboutKey = tpl?.form.find((f) => f.path === "about")?.key;
   const subjects = aboutKey && initial.values[aboutKey];
   if (related?.startsWith("atm:") && aboutKey && Array.isArray(subjects) && subjects.includes(related)) {
@@ -317,7 +327,8 @@ export function NewRecord({
     rests,
   };
   const onQueued = () => {
-    if (fromMap) back();
+    // begun from a field, it lands by itself, and that text comes back; one that waits for a press is still shown here
+    if (fromMap || (wanted && inApp && stageOf(key) === "ended")) back();
   };
   const line = (
     <div className="rec__meta">
@@ -393,9 +404,19 @@ export function NewRecord({
             // the text goes over into the form of that kind, under an address of its own
             ending.current?.("taken");
             const id = own ?? newDraftId();
-            const text = { ...toDeviation(draft), beside: plain, session: loadDraft(key)?.session };
-            if (!own) dropDraft(key);
-            if (hasText(text)) saveDraft(ownDraftKey(id), text);
+            // the starting text of the kind before is not «Что не так»
+            const said = untouched(draft) ? { ...draft, body: "" } : draft;
+            const text = {
+              ...toDeviation(said),
+              beside: plain,
+              session: loadDraft(key)?.session,
+              wanted: draft.wanted,
+            };
+            // a field may wait for it, also while it is empty
+            const kept = hasText(text) || !!text.wanted;
+            // nothing of before stays under the address, or the starting text would be «Что не так» all the same
+            if (!own || !kept) dropDraft(key);
+            if (kept) saveDraft(ownDraftKey(id), text);
             const search = { kind: "deviation", was: related, about, draft: id };
             void navigate({ to: "/new", search: writeTo ? { ...search, crystal: writeTo } : search });
             return true;

@@ -205,9 +205,9 @@ const even = (v: unknown): unknown => {
   return v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, even(x)])) : v;
 };
 
-/** Does a draft say anything the record it was begun from does not: a field, what was typed beside it, or a link
- * picked in the text (linked: the record has that one already). Both go through the same form, so what a save adds
- * by itself counts for neither. */
+/** Does a draft say anything the record it was begun from does not: a field, what was typed beside it, a record begun
+ * from a field, or a link picked in the text (linked: the record has that one already). Both go through the same form,
+ * so what a save adds by itself counts for neither. */
 export function differs(
   left: Draft,
   base: Record<string, unknown>,
@@ -215,7 +215,7 @@ export function differs(
   linked: (ref: string) => boolean,
 ): boolean {
   const draft = asRead(left);
-  if (!draft || typedBeside(draft)) return true;
+  if (!draft || typedBeside(draft) || draft.asked?.length) return true;
   if (Object.values(draft.links ?? {}).some((refs) => refs.length > 0)) return true;
   const text = draft.body.toLowerCase();
   const picks = Object.entries(draft.wiki ?? {});

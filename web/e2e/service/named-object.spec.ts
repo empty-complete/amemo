@@ -1,9 +1,15 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { relation } from "./parts";
 
-test("create a subject by keyboard, save the note, and open its mentions from the saved note", async ({
+const submitted = (page: Page) =>
+  page.waitForResponse((response) => response.url().endsWith("/api/v1/submit"));
+const ready = (page: Page) => page.getByRole("main").getByRole("button", { name: "Готово" });
+
+test("begin a missing record from «О чём» by keyboard, save both, and find the note on its page", async ({
   page,
 }) => {
+  // two texts, each with its time to undo
+  test.setTimeout(90_000);
   const title = "Synthetic note about a tool";
   const body = "Still here after choosing a subject.";
   await page.goto("./new");
@@ -12,23 +18,28 @@ test("create a subject by keyboard, save the note, and open its mentions from th
   await editor.fill(body);
   const picker = page.getByRole("combobox", { name: "О чём" });
   await picker.fill("InchTools");
-  await expect(page.getByRole("option", { name: /Создать объект/ })).toBeVisible();
+  await expect(page.getByRole("option", { name: "Новая запись: «InchTools»" })).toBeVisible();
   await expect(page.getByRole("option")).toHaveCount(1);
   await page.keyboard.press("ArrowDown");
+  // a browser opens it on a tab of its own
+  const opened = page.context().waitForEvent("page");
   await page.keyboard.press("Enter");
-  const dialog = page.getByRole("dialog", { name: "Создать объект" });
-  await expect(dialog.getByRole("textbox", { name: "Название" })).toHaveValue("InchTools");
-  // the kind of the new object — the shared kind picker, limited to object kinds (project, document, …)
-  const kind = dialog.getByRole("group", { name: "Вид объекта" });
-  await kind.getByRole("button", { name: /Вид:/ }).click();
-  await kind.getByRole("button", { name: /^проект/i }).click();
-  await page.context().clearCookies();
-  const submitted = () => page.waitForResponse((response) => response.url().endsWith("/api/v1/submit"));
-  const entityRequest = submitted();
-  await dialog.getByRole("button", { name: "Создать и добавить" }).press("Enter");
-  const entityResponse = await entityRequest;
-  expect(entityResponse.status()).toBe(200);
-  const [{ ref: entity }] = (await entityResponse.json()).records;
+  const other = await opened;
+  await expect(other.getByRole("textbox", { name: "Заголовок" })).toHaveValue("InchTools");
+  const waits = page.getByRole("button", { name: "«InchTools» ещё не записана" });
+  await expect(waits).toBeVisible();
+  await expect(picker).toHaveValue("");
+  await expect(picker).toHaveAttribute("aria-expanded", "false");
+
+  // it is an ordinary new record: any kind, and a text of its own
+  await other.getByRole("button", { name: /Вид:/ }).click();
+  await other.getByRole("button", { name: /^проект/i }).click();
+  await expect(other.getByRole("button", { name: /Вид: проект/i })).toBeVisible();
+  const objectResponse = submitted(other);
+  await ready(other).click();
+  const objectAnswer = await objectResponse;
+  expect(objectAnswer.status()).toBe(200);
+  const [{ ref: entity }] = (await objectAnswer.json()).records;
   const record = async (ref: string) => (await page.request.get(`/api/v1/records/${ref}`)).json();
   const object = await record(entity);
   expect(entity).toMatch(/^atm:/);
@@ -37,16 +48,18 @@ test("create a subject by keyboard, save the note, and open its mentions from th
     agent: expect.stringMatching(/^person:/),
     payload: { kind: "project", label: { en: "InchTools" } },
   });
-  await expect(dialog).toHaveCount(0);
-  await expect(picker).toBeFocused();
-  await expect(picker).toHaveAttribute("aria-expanded", "false");
+  await other.waitForURL(/\/atom\//);
+  await other.close();
+
+  // the field takes it by itself, and nothing else on the page has moved
+  await expect(waits).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Убрать InchTools" })).toBeVisible();
   await expect(editor).toHaveText(body);
-  const noteRequest = submitted();
-  await page.getByRole("main").getByRole("button", { name: "Готово" }).click();
-  const noteResponse = await noteRequest;
-  expect(noteResponse.status()).toBe(200);
-  const [{ ref: note }] = (await noteResponse.json()).records;
+  const noteResponse = submitted(page);
+  await ready(page).click();
+  const noteAnswer = await noteResponse;
+  expect(noteAnswer.status()).toBe(200);
+  const [{ ref: note }] = (await noteAnswer.json()).records;
   expect(await record(note)).toMatchObject({
     agent: object.agent,
     payload: { about: [entity], label: { en: title }, body: { en: body } },
@@ -56,10 +69,13 @@ test("create a subject by keyboard, save the note, and open its mentions from th
   await expect(page.getByRole("heading", { name: "InchTools" })).toBeVisible();
   // an object is an atom: its page has the records about it under their kind
   await expect(relation(page, "Заметки").getByRole("link", { name: title })).toBeVisible();
+
+  // the next time it is there by its name, and nothing is begun
   await page.goto("./new");
   await picker.fill("InchTools");
   await page.getByRole("option", { name: "InchTools", exact: true }).click();
   await picker.press("Tab");
   await expect(page.getByRole("button", { name: "Убрать InchTools" })).toBeVisible();
-  await expect(dialog).toHaveCount(0);
+  await expect(waits).toHaveCount(0);
+  expect(page.context().pages()).toHaveLength(1);
 });

@@ -17,8 +17,18 @@ import { server } from "../../mocks/node";
 import { picturesMock } from "../../mocks/pictures";
 import { connectTeam, TEAM, TEAM_NAME } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
-import { ID, N1, noDispute, REASON, revisionId, typedService, watchWords } from "../../test/typedService";
+import {
+  ID,
+  N1,
+  noDispute,
+  REASON,
+  revisionId,
+  typedService,
+  VALUE,
+  watchWords,
+} from "../../test/typedService";
 import { ownerKey, visible } from "../chat/context";
+import { layDown } from "../write/asked";
 import {
   ASIDE,
   draftKey,
@@ -27,11 +37,12 @@ import {
   keyInUse,
   keysOf,
   loadDraft,
+  ownDraftKey,
   saveDraft,
 } from "../write/drafts";
 import { openWith } from "../write/land";
-import { type Draft, fromPayload, type Template } from "../write/proposal";
-import { asideOf, type Session, touch } from "../write/session";
+import { type Draft, emptyDraft, fromPayload, type Template } from "../write/proposal";
+import { asideOf, keyOf, type Session, touch } from "../write/session";
 import { sourceOf } from "../write/source";
 import { flushAll, landing, resetQueue, say } from "../write/submitQueue";
 import { UndoToasts } from "../write/UndoToast";
@@ -733,6 +744,54 @@ test("a text left in «Исходник» is joined with the text of another, wh
   flushAll();
   await waitFor(() => expect(loadDraft(KEY)).toBeNull());
   expect(seen.sent).toMatchObject([{ base_revision: 2, payload: { label: { ru: TYPED } } }]);
+});
+
+const [MAST, NAME] = [ownDraftKey("a1"), "Мачта 2"];
+/** «О чём» of the text waits for a record begun there, whose own text is typed. */
+function asking(changed: Partial<Draft> = {}) {
+  saveDraft(MAST, { ...emptyDraft(), label: NAME, wanted: { kinds: [] } });
+  const asked = [{ key: MAST, label: NAME, at: "values.about" }];
+  leave({ ...HELD, asked, ...changed });
+  return asked;
+}
+
+test("a field that waits holds its text over a newer record, until that went out without it", async () => {
+  typedService({}, [views[N1].payload, THEIRS]);
+  const label = THEIRS.label.ru;
+  const asked = asking({ label });
+  await openPage();
+  await line("Есть правка");
+  expect(loadDraft(KEY)?.asked).toEqual(asked);
+  // the window was closed before the answer to it, and the record says all of it
+  const session: Session = { ...HELD.session, state: "ended" };
+  const sent = { key: keyOf(session), body: { proposals: [], links: [] } };
+  act(() => void asking({ label, session: { ...session, sent } }));
+  await waitFor(() => expect(loadDraft(KEY)).toBeNull());
+});
+
+test("a text is joined with the field that waits: with the link, or a line says there is none", async () => {
+  const seen = typedService({}, [views[N1].payload, THEIRS]);
+  noDispute();
+  asking();
+  const { user } = await openPage();
+  const join = async () => {
+    await press(user, JOIN, await line("Есть правка"));
+    await saveJoined(user);
+  };
+  await join();
+  expect(await screen.findByText(`«${NAME}» ещё не записана: связи нет`)).toBeInTheDocument();
+  await press(user, "Отменить");
+  expect(loadDraft(KEY)?.asked).toHaveLength(1);
+  // the record is written by now. Taking the joining back leaves the link in the text of before
+  act(() => layDown(MAST, { ref: VALUE, label: NAME, by: "" }));
+  const about = [...views[N1].payload.about, VALUE];
+  await join();
+  await press(user, "Отменить");
+  expect(loadDraft(KEY)).toMatchObject({ label: TYPED, revision: 1, values: { about } });
+  await join();
+  flushAll();
+  await waitFor(() => expect(loadDraft(KEY)).toBeNull());
+  expect(seen.sent).toMatchObject([{ base_revision: 2, payload: { label: { ru: TYPED }, about } }]);
 });
 
 test("what stands in <private>…</private> is kept aside when the text is joined without it", async () => {

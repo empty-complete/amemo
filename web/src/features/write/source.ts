@@ -2,13 +2,16 @@
 // goes, and by the page that shows it.
 import { langString } from "../../ui/lang";
 import { documentToRecord, KNOWN, recordToDocument } from "../record/doc";
-import type { Draft } from "./proposal";
+import { type Draft, propertyCode } from "./proposal";
 
 /** The own properties the source view can show: one text each, under a name that is no key of the source itself. */
 const inSource = (extra: Draft["extra"]) => {
   const alone = (name: string) => extra.filter((x) => x.property === name).length === 1;
   return extra.filter((x) => x.value.trim() && !KNOWN.has(x.property) && alone(x.property));
 };
+
+/** A key of the source that is a code already; any other is the name of a property. */
+const CODE = /^[a-z][a-z0-9_]*$/;
 
 /** Without the rows nobody reads back: «О чём», the file of the source with its page, the basis. They are after the
  * source as they were before it. */
@@ -40,8 +43,10 @@ export function withSource(d: Draft, text: string): Draft {
   const extra = d.extra
     .filter((x) => !gone.includes(x))
     .map((x) => (shown.includes(x) ? { ...x, value: r.qualifiers[x.property] ?? "" } : x));
-  for (const [property, value] of Object.entries(r.qualifiers))
-    if (!shown.some((x) => x.property === property)) extra.push({ property, label: property, value });
+  for (const [label, value] of Object.entries(r.qualifiers)) {
+    if (shown.some((x) => x.property === label)) continue;
+    extra.push({ property: CODE.test(label) ? label : propertyCode(label, extra), label, value });
+  }
   return {
     ...d,
     kind: r.kind,

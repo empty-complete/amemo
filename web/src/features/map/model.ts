@@ -10,7 +10,6 @@ export interface MapNode {
   kind: string;
   family: Family;
   status: string;
-  object: boolean;
   degree: number;
   depth: number;
   r: number;
@@ -73,7 +72,6 @@ export function buildMap(g: Graph): MapModel {
     neighbours.get(dst)?.add(src);
   }
   const nodes: MapNode[] = Array.from(records.values(), (n) => {
-    const object = n.family === "object";
     const degree = n.degree ?? neighbours.get(n.ref)?.size ?? 0;
     return {
       id: n.ref,
@@ -81,7 +79,6 @@ export function buildMap(g: Graph): MapModel {
       kind: n.kind_or_class,
       family: n.family,
       status: n.status,
-      object,
       degree,
       depth: n.depth ?? 0,
       author: n.author ?? "unknown",

@@ -6,7 +6,7 @@ import {
 } from "@codemirror/autocomplete";
 import { EditorView } from "@codemirror/view";
 import { QueryClient } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { useState } from "react";
@@ -21,11 +21,12 @@ import { rememberTarget } from "../crystals/choice";
 import { SharedText } from "../live/collab";
 import type { Together } from "../live/Together";
 import { RecordPage } from "../record/RecordPage";
-import { draftKey, loadDraft, saveDraft } from "./drafts";
+import { layDown } from "./asked";
+import { draftKey, loadDraft, ownDraftKey, saveDraft } from "./drafts";
 import { setMentionKind } from "./mentionKind";
 import { emptyDraft, fromPayload } from "./proposal";
 import { RecordEditor, type RecordEditorProps } from "./RecordEditor";
-import { flushAll, landing, resetQueue, UNDO_MS, wayOf } from "./submitQueue";
+import { flushAll, landing, resetQueue, UNDO_MS, usePending, wayOf } from "./submitQueue";
 
 vi.mock("../map/MapCanvas", () => ({ default: () => null }));
 vi.mock("../source/PdfPage", () => ({ default: () => null }));
@@ -241,18 +242,24 @@ test.each([
 
 test("смена вида подставляет форму шаблона; своё свойство переживает исходник", async () => {
   const user = userEvent.setup();
+  // the starting text of a kind is for new records: a written one keeps its own to the letter
+  Object.assign(db.templates.find((x) => x.code === "decision") ?? {}, { start: { ru: "## Решили\n" } });
   await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
   await user.click(await screen.findByRole("button", { name: "Править" }));
+  const text = EditorView.findFromDOM(await screen.findByRole("textbox", { name: "Текст записи" }));
+  const words = text?.state.doc.toString();
   await user.click(await screen.findByRole("button", { name: "Все поля" }));
   await user.click(await screen.findByRole("button", { name: "Вид: Заметка. Сменить" }));
   await user.click(await screen.findByRole("button", { name: "Решение" }));
   expect(await screen.findByLabelText("Действует")).toBeInTheDocument();
+  expect(words).toBeTruthy();
+  expect(text?.state.doc.toString()).toBe(words);
   await user.click(screen.getByRole("button", { name: "Свойство" }));
   await user.type(screen.getByRole("textbox", { name: "Имя свойства" }), "Срочность{Enter}");
   await user.type(screen.getByRole("textbox", { name: "Срочность" }), "высокая");
   await user.click(screen.getByRole("button", { name: "Исходник" }));
   const src = await screen.findByLabelText("Исходник записи");
-  await waitFor(() => expect(src).toHaveTextContent("срочность: высокая"));
+  await waitFor(() => expect(src).toHaveTextContent("srochnost: высокая"));
   await user.click(screen.getByRole("button", { name: "Исходник" }));
   expect(await screen.findByRole("textbox", { name: "Срочность" })).toHaveValue("высокая");
 });
@@ -1093,7 +1100,8 @@ async function besideBoris(
   };
   await renderWithApp(<Drawn again={again} editor={editor} />);
   const title = await screen.findByRole("textbox", { name: "Заголовок" });
-  fireEvent.click(await screen.findByRole("button", { name: "Все поля" }));
+  const fold = await screen.findByRole("button", { name: /^(Все поля|Свернуть)$/ });
+  if (fold.getAttribute("aria-expanded") === "false") fireEvent.click(fold);
   const room = (event: string, data: Record<string, unknown>) =>
     act(() => shared.receive(event, { room: "R", ...data }));
   const sets = () => sent.filter((b) => b.type === "room.set").map((b) => [b.key, b.value]);
@@ -1220,6 +1228,41 @@ test("a record picked for a [[Name]] here is not in another's save: «Готов
   room("room.saved", { revision: 6, base_id: "rev6", version: 3, written: 3 });
   done();
   await waitFor(() => expect(together.save).toHaveBeenCalledTimes(1));
+  shared.leave();
+});
+
+/** A shared text whose «О чём» waits for a record that is still typed. */
+async function besideAsked() {
+  const key = ownDraftKey("a1");
+  saveDraft(key, { ...emptyDraft(), label: "Мачта 2", wanted: { kinds: [] } });
+  const asked = [{ key, label: "Мачта 2", at: "values.about" }];
+  const initial = { ...emptyDraft(), label: "Мачта", body: "до общего", asked };
+  const boris = await besideBoris({}, { initial });
+  const chip = () => screen.queryByRole("button", { name: "«Мачта 2» ещё не записана" });
+  expect(chip()).toBeVisible();
+  return { ...boris, key, chip };
+}
+
+test("a shared text on the screen takes a record begun from its field, as one picked there", async () => {
+  const { shared, room, sets, key, chip } = await besideAsked();
+  // not while another person is in the field
+  room("room.people", { held: { about: 2 } });
+  act(() => layDown(key, { ref: N1, label: "Мачта 2", by: "" }));
+  expect(chip()).toBeVisible();
+  room("room.people", { held: {} });
+  await waitFor(() => expect(chip()).toBeNull());
+  await waitFor(() => expect(sets()).toContainEqual(["about", [N1]]));
+  shared.leave();
+});
+
+test("a shared text is left without waiting for a record begun from its field, and says so", async () => {
+  const { shared, room, done, onCancel } = await besideAsked();
+  room("room.set", { key: "tags", value: ["отвес"], version: 2, from: 2 });
+  room("room.saved", { revision: 6, base_id: "rev6", version: 2, written: 2 });
+  done();
+  await waitFor(() => expect(onCancel).toHaveBeenCalledTimes(1));
+  const { result } = renderHook(usePending);
+  expect(result.current.map((x) => x.toast)).toContain("«Мачта 2» ещё не записана: связи нет");
   shared.leave();
 });
 

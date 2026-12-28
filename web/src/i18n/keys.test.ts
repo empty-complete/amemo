@@ -52,6 +52,8 @@ import talkEn from "../features/talk/i18n/en.json";
 import talkRu from "../features/talk/i18n/ru.json";
 import updatesEn from "../features/updates/i18n/en.json";
 import updatesRu from "../features/updates/i18n/ru.json";
+import writeEn from "../features/write/i18n/en.json";
+import writeRu from "../features/write/i18n/ru.json";
 import zoteroEn from "../features/zotero/i18n/en.json";
 import zoteroRu from "../features/zotero/i18n/ru.json";
 import uiEn from "../ui/i18n/en.json";
@@ -93,6 +95,7 @@ test("ru и en имеют одинаковые ключи", () => {
   expect(flat(identityEn).sort()).toEqual(flat(identityRu).sort());
   expect(flat(talkEn).sort()).toEqual(flat(talkRu).sort());
   expect(flat(kindsEn).sort()).toEqual(flat(kindsRu).sort());
+  expect(flat(writeEn).sort()).toEqual(flat(writeRu).sort());
   const keys = [
     en,
     keeperEn,
@@ -123,6 +126,7 @@ test("ru и en имеют одинаковые ключи", () => {
     identityEn,
     talkEn,
     kindsEn,
+    writeEn,
   ].flatMap((bundle) => flat(bundle));
   expect(new Set(keys).size).toBe(keys.length);
 });

@@ -1,0 +1,8 @@
+{
+  "asked": {
+    "new": "New record: “{{name}}”",
+    "waits": "“{{name}}” is not saved yet",
+    "no_link": "“{{name}}” is not saved yet: no link",
+    "refused": "“{{name}}” is not saved: {{why}}"
+  }
+}

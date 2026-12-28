@@ -70,8 +70,9 @@ test("выбор атома показывает панель; «Открыть�
   const card = screen.getByRole("region", { name: "Выбранная запись" });
   const writeAction = within(card).getByRole<HTMLAnchorElement>("link", { name: /заметк/i });
   const writeUrl = new URL(writeAction.href);
-  expect(writeUrl.searchParams.get("related")).toBe(A3);
-  expect(writeUrl.searchParams.has("about")).toBe(false);
+  expect(writeAction).toHaveTextContent("Заметка об этом");
+  expect(writeUrl.searchParams.get("about")).toBe(A3);
+  expect(writeUrl.searchParams.has("related")).toBe(false);
   expect(card).toHaveTextContent("Погрешность влажности В-2: ±2 %");
   expect(card).not.toHaveTextContent("Ждёт проверки");
   expect(await within(card).findByRole("time")).toHaveAttribute("datetime");
@@ -204,7 +205,6 @@ test("событие «запись создана» добавляет атом
       kind: "note",
       family: "work",
       status: "draft",
-      object: false,
       degree: 1,
       depth: 1,
       r: 2.6,
@@ -221,7 +221,6 @@ test("карточка заметки показывает её слова бе�
     kind: "note",
     family: "object",
     status: "draft",
-    object: true,
     degree: 0,
     depth: 0,
     r: 2.6,

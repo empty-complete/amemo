@@ -148,9 +148,6 @@ h1.title {
 a.pill:hover {
   background: var(--surface-tertiary);
 }
-.pill.obj {
-  background: var(--fam-object-wash);
-}
 .pill.kind {
   font-weight: 500;
 }
