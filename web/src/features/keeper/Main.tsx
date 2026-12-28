@@ -148,7 +148,7 @@ export function Main({ go, anchor }: Pick<PageProps, "go" | "anchor">) {
   const key = active?.kind === "api_key" ? active : undefined;
   const mine = !!provider && provider === his;
 
-  /** An account came into use: by it he answers, a provider that did not answer before too. */
+  /** An account came into use: he answers by it, also when another provider answered before. */
   const taken = (now: Provider | undefined) => {
     setMended(true);
     if (signedOut(save.error)) save.reset();
