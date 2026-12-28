@@ -142,7 +142,7 @@ test("a kind out of the box: its own lines are only read, those added and the te
   await user.clear(price);
   await user.type(price, "Стоимость");
   leave();
-  await waitFor(() => expect(sent).toHaveLength(2));
+  await waitFor(() => expect(db.kindPages.decision?.added?.[0]?.label.ru).toBe("Стоимость"));
   const stamp = expect.any(String);
   expect(sent).toEqual([
     {
@@ -185,7 +185,8 @@ test("the text is saved when its field is left; what the page does not show goes
   // an emptied text is empty in both languages: the other one does not come into the field
   await write("");
   leave();
-  await waitFor(() => expect(sent[1]?.body.start).toEqual({}));
+  await waitFor(() => expect(stored(code).start).toBeUndefined());
+  expect(sent[1]?.body.start).toEqual({});
 });
 
 test("a rename changes the word alone, «Вернуть» gives a line back with its type and unit", async () => {
@@ -348,7 +349,8 @@ test("a new page nobody wrote in makes nothing", async () => {
   const { user } = await open(KIND_NEW);
   await user.type(await title(), "Осмотр");
   leave();
-  await waitFor(() => expect(sent.map((x) => x.code)).toEqual(["osmotr"]));
+  await waitFor(() => expect(isThere("osmotr")).toBe(true));
+  expect(sent).toHaveLength(1);
 });
 
 test("a name another kind has is refused under the field, and the typed stays", async () => {

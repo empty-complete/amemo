@@ -67,7 +67,7 @@ test("a person, a place and a document stand in the same list, allowed without a
   expect(rows.indexOf("person")).toBeLessThan(rows.indexOf("fact"));
 });
 
-test("a list made for the first time holds no kind of the family object: they are allowed without it", async () => {
+test("the first list of a crystal names no kind of the family object: they need no leave", async () => {
   const user = userEvent.setup();
   teamWorkMock.state.counts = {};
   await renderWithApp(<KindsDialog crystal={crystal(null)} editable onClose={() => {}} />, "/");
