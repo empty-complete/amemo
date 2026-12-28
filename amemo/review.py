@@ -662,10 +662,11 @@ def _apply(conn, item: dict, outcome: str, method: str, *, agent: str, confidenc
         final = True
     if final:
         # итоговое решение человека: остальные вопросы об этой ревизии сняты, кроме source_changed — новую версию
-        # файла решавший не видел, это отдельный вопрос (разд. 7.3); затем — устаревшее по записи
+        # файла решавший не видел, это отдельный вопрос (разд. 7.3); затем — устаревшее по записи. Новое оформление
+        # тех же слов (tags.lay_out) не отвечает ни на какой другой вопрос
         conn.execute("UPDATE review_item SET state = 'obsolete', closed_at = %s WHERE state = ANY(%s) "
-                     f"AND {t}_revision_id = %s AND id <> %s AND reason <> 'source_changed'",
-                     (at, list(OPEN), revision_id, item["id"]))
+                     f"AND {t}_revision_id = %s AND id <> %s AND reason <> 'source_changed' AND NOT %s",
+                     (at, list(OPEN), revision_id, item["id"], "tidied" in item["details"]))
         close_stale(conn, t, record_id, at=at)
     status = conn.execute(f"SELECT status FROM {t} WHERE id = %s", (record_id,)).fetchone()[0]
     return {"verification_id": verification_id, "status": status, "queued": new}

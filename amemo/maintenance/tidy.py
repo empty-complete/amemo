@@ -22,8 +22,8 @@ from typing import NamedTuple
 
 import psycopg
 
-from .. import (authorship, check, lang, legacy_entities, records, review, tags, textform, verbatim, visibility,
-               vocab)
+from .. import (authorship, check, lang, legacy_entities, link_review, records, review, tags, textform, verbatim,
+               visibility, vocab)
 from ..check import templates, writing
 from . import access, scan
 
@@ -312,14 +312,17 @@ def settle(conn: psycopg.Connection, wall: Wall, answers: Sequence[str | None]) 
         if revision != wall.revision or status in scan.INACTIVE or not access.writable(conn, [wall.atom]) \
                 or persons and _asked(conn, wall.atom):
             return None
-        return {**wall.body, "body": {**wall.body["body"], **laid}}, persons
+        body = {**wall.body, "body": {**wall.body["body"], **laid}}
+        if link_review.torn(conn, wall.atom, revision, body):
+            raise records.RecordError("a link of Catalyst rests on words that would stand apart")
+        return body, persons
 
     if all(laid.values()):
         try:
             with conn.transaction():
                 found = tags.lay_out(conn, wall.atom, change, agent=authorship.KEEPER_AGENT, reason=REASON)
         except (records.RecordError, *access.REFUSED):
-            pass                                    # an old body that cannot be written any more, or a right taken away
+            pass                        # a link would be lost, an old body cannot be written, a right was taken away
         else:
             if found is None:
                 return False
