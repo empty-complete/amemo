@@ -118,7 +118,7 @@ function Results({ params }: { params: SearchParams }) {
   }, [author?.join()]);
   const filters = useRef<HTMLDivElement>(null);
   const filter = (next: readonly Chip[], left = status) => {
-    const same = String(own(next).map(chipId)) === String(own(chips).map(chipId)) && left === status;
+    const same = String([...own(next).map(chipId), left]) === String([...own(chips).map(chipId), status]);
     if (String(authorsOf(next)) !== String(authorsOf(chips))) choose(authorsOf(next));
     if (!same) set({ ...toSearch(next), status: left, limit: STEP, author: undefined });
   };

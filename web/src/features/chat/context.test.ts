@@ -8,12 +8,15 @@ import {
   draftKey,
   type Entry,
   freezeContext,
+  launchWords,
   ownerKey,
+  pendingWords,
   renderedRange,
   renewed,
   type Source,
   selectionRange,
   showContext,
+  takeWords,
   writeDraft,
 } from "./context";
 import { mentionAt } from "./mentions";
@@ -158,4 +161,21 @@ it("reads whole records again before they are sent and leaves a chosen part as i
   // the service cannot read them now: everything stays, and it says so when they are sent
   server.use(http.post("*/api/v1/catalyst/dialogue/context", () => HttpResponse.error()));
   expect(await renewed(entries, "en")).toEqual(entries);
+});
+
+it("puts the words of the search after what already stands in the field, and once", () => {
+  const owner = ownerKey("vault", "searcher");
+  const key = draftKey(owner, null);
+  launchWords(owner, "ветер");
+  expect(pendingWords(owner)).toBe("ветер");
+  takeWords(owner, key);
+  expect(pendingWords(owner)).toBeUndefined();
+  expect(draft(key).text).toBe("ветер");
+  launchWords(owner, "ветер");
+  takeWords(owner, key);
+  expect(draft(key).text).toBe("ветер");
+  writeDraft(owner, key, "Почему?");
+  launchWords(owner, "ветер");
+  takeWords(owner, key);
+  expect(draft(key).text).toBe("Почему?\nветер");
 });
