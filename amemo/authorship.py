@@ -266,7 +266,8 @@ def _table(table: str) -> str:
 
 def _legacy_import(table: str, *, cs="o_cs", revision="o_r1") -> str:
     """Condition «the revision-1 changeset is an import before the amem.import/1 mark» (origin_sql, point 2). The first
-    part is worded as the index atom_revision_old_import (0082): only so is it answered from there."""
+    part is worded as the index atom_revision_old_import (0082), the second as review_item_old_import (0105): only so
+    are they answered from there."""
     return (f"{cs}.id IN (SELECT l_a.changeset_id FROM atom_revision l_a "
             "WHERE l_a.n = 1 AND l_a.payload->'provenance' ? 'origin_base') "
             f"OR {cs}.id IN (SELECT l_q.changeset_id FROM review_item l_q WHERE l_q.reason = 'imported' "
