@@ -3,6 +3,7 @@ import { EditorView } from "@codemirror/view";
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import { q } from "../../../api/queries";
 import { useHotkeys } from "../../../app/keys";
 import { MAIN_CRYSTAL } from "../../../mocks/db";
 import session from "../../../mocks/fixtures/session.json";
@@ -494,9 +495,32 @@ test("the versions face keeps Ctrl+R without starting speech", async () => {
   expect(document.querySelector(".voice")).toBeNull();
 });
 
+test("losing access closes the strip with a reason and keeps the dictated draft", async () => {
+  connectTeam();
+  const { client, seen } = await open({ crystal: cloud, model: false });
+  say();
+  await editor();
+  await screen.findByText("Диктуйте");
+  press("Enter");
+  await waitFor(() => expect(loadDraft(key)?.body).toContain(order));
+  say();
+  await screen.findByText("Диктуйте");
+  connectTeam({ role: "reader" });
+  await act(() => client.invalidateQueries({ queryKey: q.crystals().queryKey }));
+  await screen.findByText("Эту запись нельзя править.");
+  expect(document.querySelector(".voice")).toBeNull();
+  expect(loadDraft(key)?.body).toBe(text + " " + order);
+  expect(seen.sent).toEqual([]);
+  connectTeam();
+  await act(() => client.invalidateQueries({ queryKey: q.crystals().queryKey }));
+  await screen.findByRole("button", { name: "Ещё раз" });
+  press("Escape");
+});
+
 test("a local reader keeps Ctrl+R, a server page leaves it and offers no menu row", async () => {
   connectTeam({ role: "reader" });
   const app = await open({ crystal: cloud });
+  await screen.findByText("только чтение");
   expect(say()).toBe(false);
   await screen.findByText("Эту запись нельзя править.");
   app.unmount();

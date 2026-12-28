@@ -560,6 +560,17 @@ export function useWriting(saved: View, rights: Rights, lang: string) {
     editKey,
     tpl,
     sharedUndo: together.showing ? together.shared?.undo : undefined,
+    /** Access ended before the editor arrived, or while it was shared. Keep a local draft without
+     * writing into the room or replacing another draft. */
+    keepDictation: (words: string) => {
+      const text = fromPayload(saved.payload as never, tpl, saved.target);
+      const session = touch(undefined, typist(fromOf(saved)), "held");
+      const body = [text.body, words].filter(Boolean).join(" ");
+      const copy = { ...text, body, session, revision: saved.revision };
+      if (writing || loadDraft(editKey))
+        saveDraft(asideOf(editKey, session.id), { ...copy, kept: { as: "other", at: Date.now() } });
+      else saveDraft(editKey, copy);
+    },
     /** From reading, over the stored record alone. An existing draft always takes the editor's way. */
     saveVoice: (body: string) => {
       const start = fromOf(saved);

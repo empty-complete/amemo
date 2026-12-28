@@ -124,6 +124,17 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
     close();
     failed(t("session.moved"));
   };
+  const readOnly = () => {
+    if (turn?.mode === "insert") {
+      if (!turn.words) speech.keepSound();
+      else if (field?.view.dom.isConnected && !writing.sharedUndo && !field.view.dom.closest("[inert]")) {
+        const { changes, anchor } = dictated(field, turn.source, turn.words);
+        field.apply(changes, anchor);
+      } else writing.keepDictation(turn.words);
+    }
+    close();
+    failed(t("error.code.record_read_only"));
+  };
   const apply = (editor: VoiceField, changes: Proposal["changes"], anchor?: number) => {
     const undo = writing.sharedUndo;
     undo?.stopCapturing();
@@ -134,7 +145,8 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
   const accept = () => {
     if (!turn?.offer || !walk.current) return;
     const { source, offer } = turn;
-    if (!writable || !current(writing, field, source, lang)) return moved();
+    if (!writable) return readOnly();
+    if (!current(writing, field, source, lang)) return moved();
     if (source.editor && field) return apply(field, offer.changes);
     close();
     writing.saveVoice(offer.result);
@@ -158,7 +170,8 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
       return;
     }
     const { source, draft, words, opening, busy, error, offer } = turn;
-    if (!enabled || !writable) return close();
+    if (!enabled) return close();
+    if (!writable) return readOnly();
     if (turn.done && speech.phase === "recording") return speech.stop(true);
     if (source.editor && !editing) return moved();
     // The shared editor takes the ordinary one's place. Its caret is already mapped into the room.

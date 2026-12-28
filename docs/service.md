@@ -214,8 +214,9 @@ speech was not recognised, **Again** retries with the same sound. **Cancel** dro
 
 On a record, use **Ctrl+R** (**Command+R** on a Mac). In the editor, dictation goes to the current cursor.
 Starting from a form field moves the cursor to the end of the body. **Done** or **Ctrl+Enter** (**Command+Enter**
-on a Mac) waits for recognition before saving. If you switch pages or tabs in amemo, the sound stays in memory. Open the same
-editor and choose **Again** to finish the dictation.
+on a Mac) waits for recognition before saving. If you switch pages or tabs in amemo, the sound stays in memory.
+Open the same editor and choose **Again** to finish the dictation. If you lose write access, recognised words
+stay in a local draft.
 
 When reading, you can speak a change if an agent is available and allowed to read the text. Press **Enter**
 to finish speaking, review the marks, then press **Enter** to accept. If recording stops on its own, the
