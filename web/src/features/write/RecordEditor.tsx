@@ -819,7 +819,7 @@ export function RecordEditor(p: RecordEditorProps) {
       return close();
     }
     const held = how === "leave" && session.seen;
-    keep(text, { state: held ? "held" : "ended" });
+    keep(text, { state: held ? "held" : "ended", voice: letters.current ? undefined : typing.current?.voice });
     close();
     const known = { start, name, forms: templates.data, labels: { ...labels, ...p.labels } };
     if (!held) void landText(qc, key, { ...known, waitLabels: p.waitLabels });

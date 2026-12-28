@@ -57,6 +57,8 @@ export interface Session {
   began: number;
   at: number;
   state: SessionState;
+  /** Accepted in reading. A new letter (touch) clears the mark. */
+  voice?: true;
   /** Grows with each letter: a newer text of the same session is told by it. */
   n?: number;
   /** The window it is typed in, or was sent from (hands.ts). */

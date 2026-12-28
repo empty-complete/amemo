@@ -567,14 +567,13 @@ export function useWriting(saved: View, rights: Rights, lang: string) {
         ...fromPayload(saved.payload as never, tpl, saved.target),
         body,
         revision: saved.revision,
-        session: touch(undefined, typist(start), "ended"),
+        session: { ...touch(undefined, typist(start), "ended"), voice: true },
       });
       void landText(qc, editKey, {
         start,
         forms: templates.data,
         labels: knownLabels(links.data),
         waitLabels,
-        voice: t("voice.replaced"),
       });
     },
     /** Nothing typed waits here: a deed over the stored text may be offered. */

@@ -153,6 +153,11 @@ test("a selection after an emoji reaches the panel in UTF-16, Enter saves only a
   press("Enter");
   await screen.findByText("Текст заменён");
   expect(seen.sent).toEqual([]);
+  await userEvent.click(screen.getByRole("button", { name: "Отменить" }));
+  await waitFor(() => expect(document.querySelector(".rec__text p")).toHaveTextContent("Спуск 12 м."));
+  expect(loadDraft(key)).toBeNull();
+  await userEvent.click(await screen.findByRole("button", { name: "Вернуть" }));
+  await waitFor(() => expect(document.querySelector(".rec__text p")).toHaveTextContent("Спуск 14 м."));
   flushAll();
   await waitFor(() => expect(seen.sent).toHaveLength(1));
   expect(seen.packets[0]).toMatchObject({ reason: "voice" });
