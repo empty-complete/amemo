@@ -108,6 +108,13 @@ def folded_sql(alias: str, passes: str = "TRUE") -> str:
             f"AND NOT EXISTS (SELECT 1 {_family_from(alias, passes)})")
 
 
+def has_versions_sql(alias: str) -> str:
+    """SQL: the row alias is a cloud version or stands in a family. No other row is ever folded (folded_sql): a list
+    of many rows asks this first."""
+    return (f"(EXISTS (SELECT 1 FROM version_pair hvp WHERE hvp.cloud = {alias}.id) "
+            f"OR EXISTS (SELECT 1 FROM atom_family hvf WHERE hvf.atom = {alias}.id))")
+
+
 HAS_VERSIONS_SQL = "EXISTS (SELECT 1 FROM version_pair) OR EXISTS (SELECT 1 FROM atom_family)"
 
 

@@ -324,6 +324,7 @@ def tree(conn: psycopg.Connection, *, crystal: uuid.UUID | None = None, author: 
     кристалла, — у основного. author — один или несколько авторов (amemo.authorship.check_scope): счётчики
     по автору текущей ревизии; набор папок от автора не зависит. keeper считается в том же кристалле при любом author."""
     from . import authorship, visibility
+    from .versions import view as versions_view
 
     scope = authorship.check_scope(author)
     where, params = [], {}
@@ -337,7 +338,6 @@ def tree(conn: psycopg.Connection, *, crystal: uuid.UUID | None = None, author: 
     if crystal is None:
         # all crystals: a cloud row steps back when its own version is counted under the same filter — the author
         # and, for a folder, the same folder (versions.view.steps_back_sql); else it is the record's only row
-        from .versions import view as versions_view
         own: list[str] = [records.library_row_sql("vpo")]
         authorship.scope_condition(conn, "atom", "vpo.id", scope, owner, own, params)
         own_all = " AND ".join(own) or "TRUE"
@@ -350,19 +350,23 @@ def tree(conn: psycopg.Connection, *, crystal: uuid.UUID | None = None, author: 
     # одним запросом — один снимок: реестр и счётчики не расходятся. Строка: путь, число записей под фильтром
     # автора, есть ли там записи этого кристалла вообще, есть ли записи любого кристалла. Кто написал текст, спрошено
     # у каждой записи один раз (chosen, OFFSET 0), хотя счётчиков два
+    # В «Все кристаллы» запись без пары и без семьи всегда своя единственная строка (once); показанная во всей базе
+    # показана и в своей папке: правило папки спрашивает только у остальных
+    once = (f"CASE WHEN {versions_view.has_versions_sql('a')} THEN {' AND '.join(whole)} ELSE TRUE END"
+            if crystal is None else "TRUE")
     rows = conn.execute(
         f"{paths.replace('false, false', 'false, false, 0::bigint')}"
-        f"SELECT a.folder, count(*) FILTER (WHERE {' AND '.join(['a.chosen', *counted])}), bool_or({on}), true, "
-        f"count(*) FILTER (WHERE {' AND '.join(['a.chosen', *whole])}) "
+        f"SELECT a.folder, count(*) FILTER (WHERE a.chosen AND (a.once OR ({' AND '.join(counted) or 'TRUE'}))), "
+        f"bool_or({on}), true, count(*) FILTER (WHERE a.chosen AND a.once) "
+        f"FROM (SELECT a.id, a.folder, a.crystal, a.chosen, CASE WHEN a.chosen THEN {once} END AS once "
         f"FROM (SELECT a.id, a.folder, a.crystal, CASE WHEN {on} THEN {' AND '.join(chosen)} END AS chosen "
-        f"FROM atom a WHERE {visible} OFFSET 0) a GROUP BY a.folder",
+        f"FROM atom a WHERE {visible} OFFSET 0) a OFFSET 0) a GROUP BY a.folder",
         params,
     ).fetchall()
     # all crystals: versions of one record counted in two subfolders of a folder are one record there
     # (view-r4-folder-parent-twice): the counted rows of paired records, by the id they are shown as
     twice: dict[str, int] = {}
-    if crystal is None:
-        from .versions import view as versions_view
+    if crystal is None and (scope != "all" or sum(row[1] for row in rows) != sum(row[4] for row in rows)):
         spread: dict = {}
         for shown_id, path in conn.execute(
                 f"SELECT {versions_view.shown_as_sql('a')}, a.folder FROM atom a WHERE {visible} "
