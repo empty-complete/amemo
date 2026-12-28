@@ -22,7 +22,7 @@ const EMPTY = "__empty__";
 const toKey = (value: string) => (value === "" ? EMPTY : value);
 const fromKey = (key: string) => (key === EMPTY ? "" : key);
 
-type Option = { id: string; text: string; disabled: boolean };
+type Option = { id: string; text: string; disabled: boolean; note?: string; bad?: boolean };
 type Group = { label: string | null; options: Option[] };
 
 const text = (node: ReactNode): string =>
@@ -47,6 +47,8 @@ export function readOptions(children: ReactNode): Group[] {
         children?: ReactNode;
         disabled?: boolean;
         label?: string;
+        "data-note"?: string;
+        "data-tone"?: string;
       }>;
       if (el.type === "option") {
         const label = text(el.props.children);
@@ -54,6 +56,8 @@ export function readOptions(children: ReactNode): Group[] {
           id: toKey(String(el.props.value ?? label)),
           text: label,
           disabled: !!el.props.disabled,
+          note: el.props["data-note"],
+          bad: el.props["data-tone"] === "bad",
         });
       } else if (el.type === "optgroup") {
         const group: Group = { label: el.props.label ?? "", options: [] };
@@ -88,7 +92,8 @@ export function Select({
   label: string;
   value: string;
   onChange: (value: string) => void;
-  /** <option> and <optgroup> elements, as for a native select. */
+  /** <option> and <optgroup> elements, as for a native select. data-note — a quiet word at the right end of the
+   * entry, only in the list; data-tone="bad" — the entry takes something away. */
   children: ReactNode;
   look?: "field" | "pill";
   /** In a row of the settings: as wide as a field, for long entries. Without it the list takes one cell. */
@@ -110,9 +115,15 @@ export function Select({
     <ListBoxItem key={o.id} id={o.id} textValue={o.text} className="crymenu__item">
       {({ isSelected }) => (
         <>
-          <span className="crymenu__name" data-value={fromKey(o.id)} data-tip="">
+          <span
+            className="crymenu__name"
+            data-value={fromKey(o.id)}
+            data-tone={o.bad ? "bad" : undefined}
+            data-tip=""
+          >
             {o.text}
           </span>
+          {o.note && <span className="crymenu__note">{o.note}</span>}
           {isSelected && <Icon name="tick" />}
         </>
       )}
