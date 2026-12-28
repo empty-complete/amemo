@@ -135,6 +135,18 @@ def test_no_other_program_answers_for_localhost(monkeypatch):
         late.bind(("::1", port))
 
 
+def test_every_command_of_the_page_but_quitting_wants_the_word():
+    """desktop/src-tauri: a command the page may call without from_page is open to every frame of the window."""
+    app = Path(__file__).parent.parent / "desktop" / "src-tauri"
+    allowed = json.loads((app / "capabilities" / "service.json").read_text(encoding="utf-8"))["permissions"]
+    source = (app / "src" / "main.rs").read_text(encoding="utf-8")
+    commands = dict(re.findall(r"#\[tauri::command\]\n(?:async )?fn (\w+)\((.*?)\n}\n", source, re.S))
+    called = {name.removeprefix("allow-").replace("-", "_") for name in allowed if name.startswith("allow-")}
+    wants = {name for name in called if "from_page(&window, word)?;" in commands[name]}
+    # a silent service gives no word, and quitting must not hang on it (web/src/api/word.test.ts)
+    assert called - wants == {"quit_app"} and "service_page(&window)" in commands["quit_app"]
+
+
 def test_only_the_own_page_reads_the_word_of_the_app(start):
     person = start(person=True)
     file = person.app.state.settings.state / "keys" / "desktop-word"           # made before the app can ask

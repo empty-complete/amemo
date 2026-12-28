@@ -403,10 +403,13 @@ async fn update_now(window: tauri::WebviewWindow, word: Option<String>) -> Resul
 }
 
 /// «Выйти из amemo» в меню страницы службы — то же, что «Выход» значка. Окно прячется сразу: служба и база
-/// останавливаются несколько секунд.
+/// останавливаются несколько секунд. Слова команда не ждёт: выйти надо и тогда, когда служба молчит и дать его не
+/// может, а рамка без первого замка смогла бы этим только закрыть amemo.
 #[tauri::command]
-fn quit_app(window: tauri::WebviewWindow, word: Option<String>) -> Result<(), String> {
-    from_page(&window, word)?;
+fn quit_app(window: tauri::WebviewWindow) -> Result<(), String> {
+    if !service_page(&window) {
+        return Err("unavailable".into());
+    }
     let _ = window.hide();
     let app = window.app_handle().clone();
     std::thread::spawn(move || quit(&app));

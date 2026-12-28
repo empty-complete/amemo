@@ -6,8 +6,8 @@ POST /run {html, theme} — the press of the person. The block waits in memory o
   page this very service gave: the interface at another address has no frame.
 GET /run/<ticket> — the block in its wrapper: once, within TTL seconds, without a cookie; the ticket is the key. The
   headers leave the page its own drawing and counting: no network, no address of ours, no window, no form.
-GET /desktop/word — the second lock of the Windows app: its bridge stands in every frame, so its commands want a word
-  that only the page of this service can read (keyfile.desktop_word, desktop/src-tauri/src/main.rs).
+GET /desktop/word — the second lock of the Windows app: its bridge stands in every frame, so its commands, all but
+  quitting, want a word that only the page of this service can read (keyfile.desktop_word, main.rs of the app).
 A team server, a service with tokens and one open to the network have no such page (ui.run_port): 404."""
 from __future__ import annotations
 

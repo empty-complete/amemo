@@ -36,7 +36,7 @@ export async function setZoom(scale: number): Promise<void> {
   await desktop()?.webview?.getCurrentWebview().setZoom(scale);
 }
 
-/** «Выйти из amemo»: the app stops the service and the base, and closes. */
+/** «Выйти из amemo»: the app stops the service and the base, and closes. It wants no word (main.rs). */
 export async function quitApp(): Promise<void> {
   await desktop()?.core.invoke("quit_app", {});
 }
