@@ -272,22 +272,23 @@ export function Trouble({ place, local }: { place: Place; local: boolean }) {
               </p>
             )}
             {row.deed && (
-              <div className="small__buttons">
+              <div className="small__buttons" aria-busy={busy || undefined}>
                 <Button
                   size="sm"
                   variant="outline"
                   aria-disabled={busy || done}
-                  data-busy={busy || undefined}
                   className="sbar__spin"
                   onPress={() => (e.point ? go(e) : void act(e))}
                 >
                   {(busy || done) && <Icon name={done ? "check" : "refresh"} />}
                   {done ? t("statusbar.done") : row.deed}
                 </Button>
-                <span className="sr-only" role="status">
-                  {busy && t("statusbar.working")}
-                </span>
               </div>
+            )}
+            {row.deed && (
+              <span className="sr-only" role="status">
+                {busy && t("statusbar.working")}
+              </span>
             )}
           </section>
         );

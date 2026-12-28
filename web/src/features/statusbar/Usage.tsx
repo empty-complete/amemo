@@ -109,12 +109,11 @@ export function UsageDetails({ limits, close }: { limits: Limits; close: () => v
   };
   return (
     <>
-      <div className="small__head">
+      <div className="small__head" aria-busy={busy || reading || undefined}>
         <h3>{t("statusbar.limits")}</h3>
         <Button
           className="iconbtn sbar__spin"
           aria-label={t("statusbar.refresh")}
-          data-busy={busy || reading || undefined}
           onPress={async () => {
             if (busy || reading) return;
             setBusy(true);
@@ -124,10 +123,10 @@ export function UsageDetails({ limits, close }: { limits: Limits; close: () => v
         >
           <Icon name="refresh" />
         </Button>
-        <span className="sr-only" role="status">
-          {(busy || reading) && t("region.loading")}
-        </span>
       </div>
+      <span className="sr-only" role="status">
+        {(busy || reading) && t("region.loading")}
+      </span>
       {shown.map((p) => {
         const stale = p.state === "unavailable";
         return (

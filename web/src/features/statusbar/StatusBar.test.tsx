@@ -577,14 +577,15 @@ test("one limits button, one fullest window and model, pale figures after a fail
   const refresh = win.getByRole("button", { name: "Refresh" });
   await user.click(refresh);
   try {
-    expect(refresh).toHaveAttribute("data-busy");
-    expect(win.getByText(/^Loading/, { selector: '[role="status"]' })).toBeInTheDocument();
+    expect(refresh.parentElement).toHaveAttribute("aria-busy", "true");
+    const loading = win.getByText(/^Loading/, { selector: '[role="status"]' });
+    expect(loading.closest("[aria-busy]")).toBeNull();
     expect(win.getAllByText(/resets in/)).not.toHaveLength(0);
   } finally {
     release();
   }
   await waitFor(() => expect(win.getAllByText(/No answer, read at/)).toHaveLength(2));
-  expect(refresh).not.toHaveAttribute("data-busy");
+  expect(refresh.parentElement).not.toHaveAttribute("aria-busy");
   expect(win.queryByText(/resets in/)).toBeNull();
   expect(refresh).toHaveFocus();
   expect(limits.querySelectorAll("[data-stale]")).toHaveLength(2);
@@ -842,11 +843,12 @@ test("the browser waits for the install result before saying Done", async () => 
   const button = win.getByRole("button", { name: "Update" });
   await user.click(button);
   await waitFor(() => expect(client.getQueryData(["updates"])).toMatchObject({ state: "installing" }));
-  expect(button).toHaveAttribute("data-busy");
+  expect(button.parentElement).toHaveAttribute("aria-busy", "true");
   expect(button).toHaveTextContent("Update");
-  expect(win.getByText("Working", { selector: '[role="status"]' })).toBeInTheDocument();
+  const working = win.getByText("Working", { selector: '[role="status"]' });
+  expect(working.closest("[aria-busy]")).toBeNull();
   await win.findByRole("button", { name: "Done" }, { timeout: 4_000 });
-  expect(button).not.toHaveAttribute("data-busy");
+  expect(button.parentElement).not.toHaveAttribute("aria-busy");
   expect(button).toHaveFocus();
 });
 
@@ -873,7 +875,7 @@ test("an install postponed by the service gives the reason and keeps Update avai
   expect(alert).toHaveTextContent("It did not work again");
   expect(alert).toHaveTextContent(message);
   expect(button).toHaveFocus();
-  expect(button).not.toHaveAttribute("data-busy");
+  expect(button.parentElement).not.toHaveAttribute("aria-busy");
   expect(win.queryByRole("button", { name: "Done" })).toBeNull();
 });
 
