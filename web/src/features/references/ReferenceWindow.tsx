@@ -85,7 +85,10 @@ export default function ReferenceWindow({
   const picked = styles.data?.styles.find((s) => s.id === style);
   const gost = !!picked && picked.origin === "shipped" && picked.id.startsWith("gost-");
   const source: ReferenceSource = text?.trim() ? { text } : given;
-  const options = { style: style ?? "", order, language, latin: latin && !gost };
+  const options =
+    documents == null
+      ? { style: style ?? "", order, language, latin: latin && !gost }
+      : { style: style ?? "", order: "cited" as const, language: "en" as const, latin: false };
   // a long list still printing with other options is stopped first: one list job runs at a time
   const printing = useRef<string | null>(null);
   const answer = useQuery({

@@ -64,6 +64,16 @@ test("«Список» в «Ещё» «Документов»: список вс
   expect(sent[0]).not.toHaveProperty("refs");
 });
 
+test("the documents window ignores remembered options it does not show", async () => {
+  const sent = serve();
+  localStorage.setItem("amemo.remember.refs-order", "alpha");
+  localStorage.setItem("amemo.remember.refs-language", "ru");
+  localStorage.setItem("amemo.remember.refs-latin", "yes");
+  await renderWithApp(<ReferenceWindow source={{ all: true }} documents={10} onClose={() => {}} />);
+  await waitFor(() => expect(sent[0]).toMatchObject({ order: "cited", language: "en", latin: false }));
+  expect(localStorage.getItem("amemo.remember.refs-order")).toBe("alpha");
+});
+
 test("П8.20: Elsevier first; the order and the language change the list and are remembered", async () => {
   const sent = serve();
   const user = userEvent.setup();
