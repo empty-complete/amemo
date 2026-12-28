@@ -75,7 +75,7 @@ export function useOptions(wanted: boolean, chips: readonly Chip[]): Named {
   const crystals = useQuery(q.crystals()).data?.crystals;
   const vocab = useKindVocab().data;
   const tags = useQuery({ ...q.tagsAll(), enabled: wanted }).data;
-  const { met: people } = usePeople(wanted || chips.some((c) => c.of === "author" && c.value.includes(":")));
+  const people = usePeople(wanted || chips.some((c) => c.of === "author" && c.value.includes(":")));
   const ids = useMemo(
     () => [
       ...people.flatMap((p) => p.writers.map(programOf)),

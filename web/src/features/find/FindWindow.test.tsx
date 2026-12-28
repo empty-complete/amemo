@@ -228,6 +228,25 @@ test("«Открыть в новой вкладке»: the pages alone, and the 
   expect(decodeURIComponent(String(beside.mock.calls[0]?.[0]))).toMatch(new RegExp(`/atom/${SENSOR}$`));
 });
 
+test("only a populated directory adds People to the search window", async () => {
+  act(() => personPage.enable(true));
+  let met: { who: string; name: string }[] = [];
+  server.use(http.get("/api/v1/people", () => HttpResponse.json({ met })));
+  const { user, client } = await open();
+  const tab = () => screen.queryByRole("tab", { name: "Люди" });
+  await waitFor(() => expect(client.isFetching({ queryKey: ["people"] })).toBe(0));
+  expect(tab()).toBeNull();
+  met = [{ who: "one", name: "Лев" }];
+  await client.invalidateQueries({ queryKey: ["people"] });
+  await user.click(await screen.findByRole("tab", { name: "Люди" }));
+  await row(/^Лев/);
+  met = [];
+  await client.invalidateQueries({ queryKey: ["people"] });
+  await waitFor(() => expect(tab()).toBeNull());
+  expect(screen.getByRole("tab", { name: "Всё" })).toHaveAttribute("aria-selected", "true");
+  expect(screen.queryByRole("option", { name: /^Лев/ })).toBeNull();
+});
+
 test("a person and the program they use are separate author choices", async () => {
   act(() => personPage.enable(true));
   const { user, field } = await open();
