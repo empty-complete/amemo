@@ -122,6 +122,9 @@ def test_search_in_three_steps_and_query_log(env, base, tmp_path):
 
             err, vocab = await call(client, "amemo_vocab", scheme="kind")
             assert not err and "fact" in {e["code"] for e in vocab["entries"]}
+            # a kind comes with its fields and the place each is written to
+            fields = {e["code"]: [f["path"] for f in e.get("properties", [])] for e in vocab["entries"]}
+            assert fields["decision"] == ["valid_from"] and fields["formula"] == []
             err, objects = await call(client, "amemo_vocab", scheme="entity_class")      # устарело до 0.3.0
             assert not err and objects["deprecated"] is True
             assert "artifact" in {e["code"] for e in objects["entries"]}

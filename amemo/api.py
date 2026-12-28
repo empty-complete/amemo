@@ -1762,11 +1762,17 @@ def _schema_crystal(conn, value):
     return _crystal(conn, value)
 
 
-def vocab_entries(conn: psycopg.Connection, scheme, *, crystal=None) -> list[dict]:
-    """VocabEntry[] схемы словаря (kind, entity_class, property, rel, …); неизвестная схема — пустой список."""
+def vocab_entries(conn: psycopg.Connection, scheme, *, crystal=None, templates=False) -> list[dict]:
+    """VocabEntry[] схемы словаря (kind, entity_class, property, rel, …); неизвестная схема — пустой список.
+    templates — for an agent: each kind also has `start` and `properties` (forms.templates_of)."""
     if not _str(scheme, "scheme"):
         raise BadRequest("scheme: the name of a vocabulary scheme is required")
-    return vocab.entries(conn, scheme, crystal=_schema_crystal(conn, crystal))
+    crystal = _schema_crystal(conn, crystal)
+    entries = vocab.entries(conn, scheme, crystal=crystal)
+    if templates and scheme == "kind":
+        filled = forms.templates_of(conn, crystal=crystal)
+        entries = [{**entry, **filled.get(entry["code"], {})} for entry in entries]
+    return entries
 
 
 TAGS_LIMIT = 50

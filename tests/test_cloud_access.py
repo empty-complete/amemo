@@ -1501,6 +1501,26 @@ def test_hidden_records_do_not_shape_fuzzy_codes_graph_roles_or_vocabulary(kb, m
         assert "importedonly" not in {e["code"] for e in entries} and "fact" in {e["code"] for e in entries}
 
 
+def test_a_grant_of_one_crystal_reads_the_shipped_kinds_and_not_the_persons_text(kb):
+    """What the person wrote over a kind out of the box is their own: only a grant of the main crystal opens it."""
+    from amemo import api, cloud_scope, crystals, forms, kind_pages, visibility
+
+    team = uuid.UUID(crystals.create(kb, "Team", agent="person:ann")["id"])
+    [before] = forms.views(kb, code="decision", library=True)
+    kind_pages.put(kb, "decision", {"stamp": before["stamp"], "start": {"en": "## Decided at home"}},
+                   agent="person:ann")
+
+    def read(*granted):
+        with visibility.using(granted):
+            entries = api.vocab_entries(kb, "kind", crystal=str(team), templates=True)
+            return {e["code"]: e for e in cloud_scope.vocab(kb, cloud_scope.Scope(frozenset(granted)), "kind", entries)}
+
+    narrow, wide = read(team), read(team, _main(kb))
+    assert {"object", "formula", "note"} <= narrow.keys() == wide.keys()          # both box kinds, used by nothing yet
+    assert "start" not in narrow["decision"] and [f["path"] for f in narrow["decision"]["properties"]] == ["valid_from"]
+    assert wide["decision"]["start"] == {"en": "## Decided at home"}
+
+
 def test_a_public_client_id_cannot_be_used_to_block_its_real_client(svc, monkeypatch):
     """NEW-3: failures are counted per client_id and tunnel source; a live refresh token is never blocked."""
     svc.open_()
