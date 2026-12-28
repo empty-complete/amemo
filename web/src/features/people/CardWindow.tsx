@@ -41,6 +41,7 @@ export function CardWindow({
   start,
   keyState,
   old,
+  onDone,
   onClose,
   onRemove,
   onEnter,
@@ -52,6 +53,7 @@ export function CardWindow({
   keyState?: KeyState;
   /** the card is almost a year old: the same words are signed anew */
   old: boolean;
+  onDone: (message: string) => void;
   onClose: () => void;
   onRemove: () => void;
   onEnter: () => void;
@@ -87,6 +89,7 @@ export function CardWindow({
   const [password, setPassword] = useState<string | null>(null);
   const [error, setError] = useState<ReactNode>("");
   const [busy, setBusy] = useState(false);
+  const [receipt, setReceipt] = useState("");
   const [confirm, setConfirm] = useState(false);
   const [discard, setDiscard] = useState(false);
   const close = () => {
@@ -162,10 +165,14 @@ export function CardWindow({
         return;
       }
       const opener = password === null ? undefined : { password };
-      qc.setQueryData(OWN_CARD, await (where.length ? showCard(opener) : signCard(opener)));
+      const after = await (where.length ? showCard(opener) : signCard(opener));
+      qc.setQueryData(OWN_CARD, after);
       void qc.invalidateQueries({ queryKey: PEOPLE });
       void qc.invalidateQueries({ queryKey: IDENTITY });
-      onClose();
+      // A server that has not answered yet still says «Ждёт связи» on the page.
+      const seen = after.crystals.filter((c) => c.want && ["kept", "same", "seen"].includes(c.result ?? ""));
+      const crystals = seen.map((c) => c.crystal).join(", ");
+      setReceipt(crystals ? t("people.card.shown_now", { crystals }) : t("people.card.signed_now"));
     } catch (e) {
       const code = e instanceof ApiError ? e.code : "";
       if (code === "key_needed" && password === null) setPassword("");
@@ -223,6 +230,20 @@ export function CardWindow({
     (k) => typed[k] !== undefined && said[k] && !looksAddress(said[k]),
   );
   const offOnly = same && dropping.length > 0 && where.every((w) => standing.includes(w));
+  if (receipt)
+    return (
+      <Window title={t("people.card.title")} onOpenChange={(o) => !o && onDone(receipt)}>
+        <div className="people__own">
+          <PassCard {...ownFace(own, name)} />
+        </div>
+        <WindowFoot>
+          <span role="status">{receipt}</span>
+          <Button size="sm" onPress={() => onDone(receipt)}>
+            {t("people.card.done")}
+          </Button>
+        </WindowFoot>
+      </Window>
+    );
   const title = t(confirm ? "people.card.take_title" : "people.card.title");
   return (
     <Window title={title} busy={busy} onOpenChange={(o) => !o && close()}>

@@ -90,7 +90,10 @@
       "take_title": "Stop showing the card?",
       "why_key": "Only your key can sign the card.",
       "save": "Save",
-      "lose_choice": "Your choices will be lost."
+      "lose_choice": "Your choices will be lost.",
+      "signed_now": "Signed",
+      "shown_now": "Shown: {{crystals}}",
+      "done": "Done"
     },
     "not_met_n": "No shared records · {{count}}",
     "clear": "Clear",

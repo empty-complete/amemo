@@ -6746,6 +6746,10 @@ const scenes = {
       await make.click();
       const card = page.getByRole("dialog", { name: t("people.card.title"), exact: true });
       await card.getByRole("button", { name: t("people.card.sign"), exact: true }).click();
+      const done = card.getByRole("button", { name: t("people.card.done"), exact: true });
+      await done.waitFor({ timeout: 60_000 });
+      await shot(page, "80-profile-signed");
+      await done.click();
       await make.waitFor({ state: "detached", timeout: 60_000 });
     }
     await row.scrollIntoViewIfNeeded();

@@ -63,6 +63,7 @@ test("without a key there is one warning and one way to make the Pass Card", asy
   const dialog = await screen.findByRole("dialog", { name: "Pass Card" });
   expect(db.key.state).toBe("none");
   await user.click(within(dialog).getByRole("button", { name: "Подписать" }));
+  await user.click(await within(dialog).findByRole("button", { name: "Готово" }));
   expect(await within(region).findByText("Не сохранён")).toBeInTheDocument();
   expect(within(region).getByRole("button", { name: "Сохранить" })).toBeInTheDocument();
   expect(db.key.state).toBe("open");
@@ -560,6 +561,7 @@ test("a key made in another tab: «Сделать» reads the Profile again and 
   await user.click(within(row).getByRole("button", { name: "Сделать" }));
   const dialog = await screen.findByRole("dialog", { name: "Pass Card" });
   await user.click(within(dialog).getByRole("button", { name: "Подписать" }));
+  await user.click(await within(dialog).findByRole("button", { name: "Готово" }));
   expect(await within(region).findByText("Не сохранён")).toBeInTheDocument();
   expect(within(region).queryByText(/Уже решено|already/)).not.toBeInTheDocument();
 });

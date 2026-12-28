@@ -173,6 +173,7 @@ export default function Card({
   });
   const me = useQuery(identity);
   const [open, setOpen] = useState<null | "edit" | "show" | "remove" | "enter" | "connect">(null);
+  const [receipt, setReceipt] = useState("");
   const own = card.data;
   if (!own)
     return card.isPending ? (
@@ -272,6 +273,7 @@ export default function Card({
           <Row
             label={t("people.card.title")}
             info={t("people.card.tip")}
+            hint={!open && signed && receipt}
             value={value.map((line) => (
               <span key={line} className="people__place" data-part>
                 {line}
@@ -310,6 +312,10 @@ export default function Card({
               keyState={state}
               start={open}
               old={old}
+              onDone={(message) => {
+                setReceipt(message);
+                close();
+              }}
               onClose={close}
               onRemove={() => setOpen("remove")}
               onEnter={() => setOpen("enter")}

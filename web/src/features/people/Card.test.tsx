@@ -64,7 +64,11 @@ test("shown to nobody: «Показать» puts the card with the words typed t
   expect(await screen.findByText(at("waits", KITCHEN))).toBeInTheDocument();
   expect(peopleMock.own.card).toMatchObject({ name: "anna", about: "Гидролог" });
   expect(peopleMock.own.draft.about).toBeUndefined();
+  expect(await within(dialog).findByText(w.signed_now)).toBeVisible();
+  expect(within(dialog).queryByRole("textbox")).toBeNull();
+  await user.click(within(dialog).getByRole("button", { name: w.done }));
   await gone(w.title);
+  expect(await screen.findByText(w.signed_now)).toBeVisible();
 });
 
 test("closing asks only after an edit and Back keeps the typed words", async () => {
@@ -135,6 +139,7 @@ test("a locked key asks for the password at the signature; every switch off remo
   await user.type(await within(dialog).findByLabelText(w.password), SAMPLE_PASSWORD);
   await user.click(within(dialog).getByRole("button", { name: w.show }));
   expect(await screen.findByText(at("waits", LAB))).toBeInTheDocument();
+  await user.click(await within(dialog).findByRole("button", { name: w.done }));
   await gone(w.title);
   // the removal was signed together with the card
   await waitFor(() => expect(client.getQueryData(["identity"])).toMatchObject({ key: { state: "locked" } }));
@@ -253,7 +258,10 @@ test("«Раньше вы были» names the former id as the Profile does; «
   await user.click(screen.getByRole("button", { name: w.yes }));
   const dialog = await dialogReady();
   await user.click(within(dialog).getByRole("button", { name: w.update_all }));
+  expect(await within(dialog).findByText("Показана: Лаборатория")).toBeVisible();
+  await user.keyboard("{Escape}");
   await gone(w.title);
+  expect(await screen.findByText("Показана: Лаборатория")).toBeVisible();
   expect(peopleMock.own.draft.was).toEqual([id]);
 });
 
