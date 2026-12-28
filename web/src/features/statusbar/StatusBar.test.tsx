@@ -596,7 +596,10 @@ test("three limits keep the compact layout while one or all are loading", async 
   const second = { ...pending, provider: "openai", name: "OpenAI" };
   const third = { ...pending, provider: "opencode", name: "OpenCode" };
   let providers = [pending, second, third];
-  server.use(keeper("idle"), http.get("/api/v1/chat/usage", () => HttpResponse.json({ providers })));
+  server.use(
+    keeper("idle"),
+    http.get("/api/v1/chat/usage", () => HttpResponse.json({ providers })),
+  );
   const { bar: footer, client } = await bar();
   await waitFor(() => expect(footer.querySelector(".sbar__reserve")).toHaveAttribute("data-tight"));
   expect(footer.querySelector(".sbar__usage")).toBeNull();
