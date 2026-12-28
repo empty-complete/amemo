@@ -5,7 +5,7 @@ import { refuseSignIn, revokeGrant } from "../cloud/api";
 import { withDoor, withWindow } from "../settings/identity/api";
 import { settingsWindow } from "../settings/store";
 import { pause } from "./guard";
-import { type Action, choice, type Need, type S, values } from "./kinds";
+import { type Action, choice, keyOnly, type Need, type S, values } from "./kinds";
 import { type Answer, mark, needs, openItems, type Visit } from "./state";
 
 export const undoAnswer = async (id: string, key?: string, signal?: AbortSignal) =>
@@ -102,6 +102,7 @@ async function answer(row: Need, action: Action, signal: AbortSignal): Promise<A
         }
         break;
       case "paid": {
+        if (!yes && keyOnly(values(row, "paid").reason)) return { action: await stop(row, signal) };
         const receipt = await job(row, yes ? "confirm" : "wait", signal);
         if (yes) return { action, undo: "stop" };
         // The wait has already been accepted. A missing time does not reopen the question.

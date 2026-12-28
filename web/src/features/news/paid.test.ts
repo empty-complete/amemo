@@ -6,13 +6,14 @@ import { needsMock } from "../../mocks/needs";
 import { server } from "../../mocks/node";
 import { dayText } from "../../ui/format";
 import { decide } from "./actions";
-import { type Need, outcome, values } from "./kinds";
+import { describe, type Need, outcome, values } from "./kinds";
 import { Visit } from "./state";
 import "./i18n/load";
 
-function paid() {
+function paid(reason?: string) {
   needsMock.show("paid");
   const row = needsMock.rows[0] as Need;
+  if (reason) row.values = { ...row.values, reason };
   const visit = new Visit();
   const client = new QueryClient();
   const act = (action: "right" | "left" | "undo") =>
@@ -54,6 +55,26 @@ test.each([
     { action: "cancel", action_key: expect.any(String) },
   ]);
   expect(visit.answers[row.key]).toEqual({ action });
+});
+
+test.each([
+  ["independent_review", "Проверка возможна только по ключу. Продолжить за деньги?"],
+  ["key_changed", "Ключ или цены изменились. Продолжить за деньги?"],
+])("a paid question without a free option offers a stop (%s)", async (reason, question) => {
+  const { act, row, visit, id } = paid(reason);
+  const view = describe(row, i18n.t, "ru");
+  expect(view.question).toBe(question);
+  expect(view.buttons.map((b) => b.label)).toEqual(["Остановить", "Продолжить"]);
+  const sent: unknown[] = [];
+  server.use(
+    http.post("*/api/v1/catalyst/jobs/:id/actions", async ({ request }) => {
+      sent.push(await request.json());
+      return HttpResponse.json({ id, state: "cancelled", version: 5 });
+    }),
+  );
+  await act("left");
+  expect(sent).toEqual([{ action: "cancel", action_key: expect.any(String) }]);
+  expect(outcome(row, visit.answers[row.key]?.action ?? null, i18n.t, "ru")).toBe("Остановлено");
 });
 
 async function waitForLimit(date?: Date, late = false) {

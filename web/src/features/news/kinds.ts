@@ -18,6 +18,7 @@ type Target = "record" | "values" | "documents" | "team" | "storage";
 export const values = <K extends Kind>(row: Need, _kind: K) => row.values as NonNullable<S["NeedValues"][K]>;
 export const titleOf = (row: Need, n = 0) => row.refs[n]?.title || row.refs[n]?.ref || "";
 export const groupOf = (row: Need) => row.items.length > 0;
+export const keyOnly = (reason: string) => reason === "independent_review" || reason === "key_changed";
 export const whoOf = (row: Need, lang: string) =>
   row.who?.name || row.who?.client || agentName(row.who?.agent, lang);
 export const shortId = (id?: string | null) => {
@@ -183,13 +184,15 @@ export function describe(row: Need, t: TFunction, lang: string, inside = false) 
       const clients: Record<string, string> = { "claude-api": "Anthropic", "codex-api": "OpenAI" };
       const client = clients[v.clients[0] ?? ""] ?? v.clients[0] ?? "";
       const price = v.cost == null ? "" : usd(v.cost, lang);
-      question = word("paid");
+      const only = keyOnly(v.reason);
+      question = word(only ? v.reason : "paid");
       fact(
         v.text && `«${v.text}»`,
         t("news.apiKey", { name: client.charAt(0).toUpperCase() + client.slice(1) }),
         price && t("news.price", { price }),
       );
-      pair("hold", "go", "held", "goes");
+      if (only) pair("stop", "go", "stopped", "goes");
+      else pair("hold", "go", "held", "goes");
       break;
     }
     case "backup": {
