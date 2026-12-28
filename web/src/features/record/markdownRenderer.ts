@@ -419,7 +419,7 @@ export async function renderMarkdown(
   if (!firstLine) return finished(md.render(src), breaks, marks);
   const env = {};
   const tokens = md.parse(src, env);
-  const fragment = finished(md.renderer.render(tokens, md.options, env), breaks);
+  const fragment = finished(md.renderer.render(tokens, md.options, env), breaks, marks);
   let i = 0;
   for (const { map } of partsOf(tokens)) {
     fragment.children[i++]?.setAttribute("data-block", String(firstLine + map[0]));

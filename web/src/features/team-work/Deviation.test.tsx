@@ -152,6 +152,22 @@ test("пустой текст отклонения не показан вмес�
   expect(screen.queryByText("—")).toBeNull();
 });
 
+test("сравнение двух версий отклонения: изменённое размечено в обоих текстах", async () => {
+  const texts = (failed: string, decided: string) => ({
+    kind: "deviation",
+    body: { ru: failed },
+    description: { ru: decided },
+  });
+  const was = texts("Отвес не больше двух градусов", "болты, гайки и шайбы");
+  const now = texts("Отвес не больше трёх градусов", "шпильки, гайки и шайбы");
+  const { container } = await renderWithApp(<RecordText payload={now} base={was} />, "/");
+  const marks = () => [...container.querySelectorAll("del, ins")].map((x) => `${x.tagName} ${x.textContent}`);
+  await waitFor(() => expect(marks()).toEqual(["DEL двух", "INS трёх", "DEL болты", "INS шпильки"]));
+  // знаков сравнения не видно, а строки первого текста остались при нём
+  expect(container.textContent).not.toMatch(/[\u2e22-\u2e25]/);
+  expect(container.querySelector("[data-block]")).toHaveAttribute("data-block", "1");
+});
+
 test("отклонение пишется в кристалл «было», а не в выбранный переключателем", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
