@@ -149,6 +149,30 @@ def named(payload: dict, old: dict | None, file_name: str | None = None) -> dict
     return {**payload, "label": name}
 
 
+def titled(payload: dict, old: dict) -> dict:
+    """Имя, которое человек набрал над карточкой, уходит в её title: label собирает служба (named), и набранное без
+    этого пропало бы. Только слот, у которого title в этой же правке не трогали; обозначение остаётся своим полем."""
+    was, name, before = old.get("bib"), payload.get("label"), old.get("label")
+    if not (isinstance(was, dict) and isinstance(name, dict) and isinstance(before, dict)):
+        return payload
+    bib, latin = payload["bib"], payload.get("bib_en") or {}
+    main = language(bib)
+    blocks = [("bib", main, bib, was), ("bib_en", "en", latin, old.get("bib_en") or {})]
+    if main == "en":
+        blocks.pop(0 if _text(latin.get("title")) else 1)       # слот en один: его даёт bib_en, если он есть (label)
+    out = dict(payload)
+    for key, slot, block, prior in blocks:
+        typed = _text(name.get(slot))
+        if not typed or typed == _text(before.get(slot)) or _text(block.get("title")) != _text(prior.get("title")):
+            continue
+        number = _text(block.get("number") or bib.get("number")) \
+            if (bib.get("type") or "document") in designated() else ""
+        if number and (typed + " ").startswith(number + " "):
+            typed = typed[len(number):].strip()
+        out[key] = {k: v for k, v in block.items() if k != "title"} | ({"title": typed} if typed else {})
+    return out
+
+
 # --- происхождение ---
 
 def rank(origin: str | None) -> int:
@@ -196,6 +220,7 @@ def as_saved(payload: dict, old: dict, agent: str, file_name: str | None = None)
     записанный текст (10.4). old — текст основы на сервере, agent — имя человека там."""
     was = old.get("bib") if isinstance(old.get("bib"), dict) else None
     by = old.get("bib_by") if isinstance(old.get("bib_by"), dict) else None
+    payload = titled(payload, old)
     return wire(named({**payload, "bib_by": written_by(was, by, payload["bib"], agent)}, old, file_name))
 
 

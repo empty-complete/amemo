@@ -46,6 +46,26 @@ def test_p5_2_the_label_follows_its_rule():
                        {"title": "Wind"}) == {"ru": "Ветер", "en": "Wind"}
 
 
+def test_a_name_typed_over_a_card_becomes_its_title():
+    """The page of a document has one title: the label is made of the bibliography, and the typed one was lost."""
+    old = {"label": cards.label(STANDARD), "bib": STANDARD}
+
+    def after(ru, **fields):
+        return cards.named(cards.titled({"label": {"ru": ru}, "bib": {**STANDARD, **fields}}, old), old)
+    renamed = after("СП 20.13330.2016 Нагрузки на здания")
+    assert (renamed["bib"]["title"], renamed["label"]) == \
+        ("Нагрузки на здания", {"ru": "СП 20.13330.2016 Нагрузки на здания"})
+    assert after("Нагрузки на здания")["label"] == renamed["label"]              # the number is a field of its own
+    assert "title" not in after("СП 20.13330.2016")["bib"]
+    # a title changed in its own field, and a name nobody touched
+    assert after("СП 20.13330.2016 Иначе", title="Воздействия")["bib"]["title"] == "Воздействия"
+    assert after("СП 20.13330.2016 Нагрузки и воздействия") == {**old, "label": cards.label(STANDARD)}
+    latin = {"label": {"ru": "Ветер", "en": "Wind"}, "bib": {"type": "book", "title": "Ветер", "language": "ru"},
+             "bib_en": {"title": "Wind"}}
+    typed = cards.titled({**latin, "label": {"ru": "Ветер", "en": "Wind loads"}}, latin)
+    assert (typed["bib"], typed["bib_en"]) == (latin["bib"], {"title": "Wind loads"})
+
+
 def test_p5_2_a_written_card_gets_the_label_of_its_rule_and_the_file_name_without_a_title(kb, store, docs):
     version = objects.ingest(kb, store, docs, MD, agent=PERSON)
     got = write(kb, store, docs, card("Набрано руками", bib=STANDARD, sources=[own(version)]))
