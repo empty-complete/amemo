@@ -321,6 +321,8 @@ def disconnect(program: str, distro: str, env: Mapping[str, str], state: Path | 
                 _apply(program, distro, env, run, command, guard)
                 changed = True
     except _Failure as e:
+        if program in looked(state).get(distro, {}).get("waiting", ()):
+            _keep(distro, state, program=program)
         return Result(here, False, left="command", code=e.code, error=str(e), command=command)
     if not _keep(distro, state, program=program):
         return Result(here, False, changed, code="no_write", error="cannot save the connection state")

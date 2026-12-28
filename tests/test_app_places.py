@@ -225,12 +225,15 @@ def test_only_the_press_looks_into_a_distribution_and_only_a_call_connects(env, 
     left = connections.disconnect("claude-code@wsl:Debian", env, state)      # it came by the plugin
     assert left.command == "claude plugin uninstall amemo@amemo --scope user"
     place = shown(env, state)["claude-code@wsl:Debian"]
-    assert place["state"] == "connected" and calls() == [LOOK] * 3        # the failed removal forgot nothing
+    assert (place["state"], place["menu"]) == ("not_connected", ["look"]) and calls() == [LOOK] * 3
+    assert place["step"] is None and not seen.read(state)
 
     # Claude Code was removed there and Codex was installed
     assert wsl.look("Debian", {**env, "STUB_SAID": "amemo:codex\namemo:end\n"}, state).found == ("codex",)
     after = shown(env, state)
-    assert after["claude-code@wsl:Debian"]["last_seen"] and after["codex@wsl:Debian"]["menu"] == ["look"]
+    assert "claude-code@wsl:Debian" not in after and after["codex@wsl:Debian"]["menu"] == ["look"]
+    assert seen.record(state, "model:cowork", 2, client="claude-code", place="wsl:Debian")
+    assert shown(env, state)["claude-code@wsl:Debian"]["state"] == "connected"
 
 
 def test_a_name_is_one_argument_of_the_command(env):
@@ -345,6 +348,18 @@ def test_wsl_cli_runs_only_the_programs_commands_and_waits_for_a_real_call(env, 
     assert seen.record(state, "model:cowork", 2, client="claude-code", place="wsl:Debian")
     assert connections.disconnect(here, env, state).changed
     assert calls()[-1] == ["claude", "plugin", "uninstall", "amemo@amemo", "--scope", "user"]
+
+
+def test_a_failed_wsl_disconnect_clears_waiting_and_keeps_the_command_only_in_the_reply(env, distribution):
+    state, here = Path(env["AMEMO_STATE"]), "codex@wsl:Debian"
+    assert connections.connect(here, env, state_dir=state).ok
+    assert connections.disconnect(here, env, state, dry_run=True).left == "command"
+    assert shown(env, state)[here]["state"] == "waiting"
+    result = connections.disconnect(here, {**env, "STUB_SAID": "WSL unavailable"}, state)
+    assert not result.ok and result.left == "command" and result.command == "codex mcp remove amemo"
+    assert wsl.looked(state)["Debian"]["waiting"] == []
+    assert brief(shown(env, state)[here]) == ("not_connected", "connect", None)
+    assert here not in connections.pressed(state)[1]
 
 
 def test_wsl_replaces_only_the_entry_shown_and_reports_a_partial_change(env, distribution):

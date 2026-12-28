@@ -478,6 +478,11 @@ export const handlersConnections = [
         const done = result(program, { ok: false, code: "other_entry", error: "another command" });
         return HttpResponse.json({ ...answer(), results: [done] });
       }
+      const changed = Boolean(distro.seen?.[id] || distro.waiting?.includes(id));
+      delete distro.seen?.[id];
+      delete refused[program];
+      distro.waiting = (distro.waiting ?? []).filter((p) => p !== id);
+      distro.known = [...new Set([...(distro.known ?? []), id])];
       if (around.fail.includes(program)) {
         const command = id === "codex" ? "codex mcp remove amemo" : "claude mcp remove --scope user amemo";
         const done = result(program, {
@@ -489,11 +494,6 @@ export const handlersConnections = [
         });
         return HttpResponse.json({ ...answer(), results: [done] });
       }
-      const changed = Boolean(distro.seen?.[id] || distro.waiting?.includes(id));
-      delete distro.seen?.[id];
-      delete refused[program];
-      distro.waiting = (distro.waiting ?? []).filter((p) => p !== id);
-      distro.known = [...new Set([...(distro.known ?? []), id])];
       return HttpResponse.json({ ...answer(), results: [result(program, { changed })] });
     }
     const known = st.programs.find((r) => r.id === program)?.actions.includes("disconnect");

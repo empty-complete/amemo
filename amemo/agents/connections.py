@@ -937,11 +937,11 @@ def pressed(state_dir: Path | None) -> tuple[set[str], dict[str, Result]]:
                 {i: what for (s, i), what in _FAILED.items() if s == str(state_dir)})
 
 
-def _noted(result: Result, state_dir: Path | None) -> Result:
+def _noted(result: Result, state_dir: Path | None, *, disconnect: bool = False) -> Result:
     if state_dir is None:
         return result
     with _presses:
-        if result.ok or (result.left == "decide" and not result.conflict):
+        if disconnect or result.ok or (result.left == "decide" and not result.conflict):
             _FAILED.pop((str(state_dir), result.program), None)
         else:
             _FAILED[str(state_dir), result.program] = result
@@ -1054,7 +1054,7 @@ def _disconnect_wsl(program: str, distro: str, env: Mapping[str, str], state_dir
         command = wsl.disconnect_command(program, plugin=plugin)
         return Result(wsl.place(program, distro), True, left="command", command=command)
     result = wsl.disconnect(program, distro, env, state_dir, plugin=plugin)
-    if result.ok or result.changed:
+    if result.ok or result.changed or result.left == "command":
         seen.drop(state_dir, here)
     return result
 
@@ -1063,7 +1063,7 @@ def disconnect(program: str, env: Mapping[str, str], state_dir: Path | None = No
     """«Отключить» (строка «Подключений», после подтверждения): убрать у программы только то, что amemo в неё записал
     (install.uninstall: свой сервер MCP, хуки, навыки; копия .amemo-backup, сделанная при подключении, остаётся), а у
     Claude Code — ещё плагин amemo из каталога amemo и сам каталог, если его добавил amemo. Под тем же замком, что
-    подключение. В WSL dry_run даёт команду; обращения забываются только после отключения.
+    подключение. В WSL dry_run только даёт команду; нажатие забывает обращения и при ручном отключении.
     Ошибка — Result(ok=False, error=…)."""
     inside = wsl.split(program)
     if dry_run:
@@ -1080,7 +1080,7 @@ def disconnect(program: str, env: Mapping[str, str], state_dir: Path | None = No
     with _held(lock):
         try:
             if inside is not None:
-                return _noted(_disconnect_wsl(*inside, env, state_dir), state_dir)
+                return _noted(_disconnect_wsl(*inside, env, state_dir), state_dir, disconnect=True)
             result = _disconnect(program, env)
             if result.ok:
                 _noted(result, state_dir)

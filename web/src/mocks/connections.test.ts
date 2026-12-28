@@ -30,6 +30,15 @@ test("a family looks in WSL, all uses known places, disconnect keeps the place",
   expect(after.families[0]?.places[0]).toMatchObject({ id: program, action: "connect" });
 });
 
+test("a failed removal leaves its command in the reply and clears the WSL place", async () => {
+  const program = "codex@wsl:work";
+  const distros = [{ name: "work", inside: ["codex"], waiting: ["codex"], seen: { codex: "2026-12-15" } }];
+  resetConnections({ programs: [] }, { distros, fail: [program] });
+  const after = await post({ program }, "disconnect");
+  expect(after.results).toMatchObject([{ ok: false, left: "command", command: "codex mcp remove amemo" }]);
+  expect(after.families[0]?.places[0]).toMatchObject({ action: "connect", step: null, last_seen: null });
+});
+
 test("a conflict waits for confirmation and a failed command can be copied", async () => {
   const program = "codex@wsl:work";
   const conflicts = { codex: { theirs: "old", ours: "new", hash: "sha256:shown" } };
