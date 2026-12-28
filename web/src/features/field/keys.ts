@@ -9,6 +9,9 @@ function subscribe(change: () => void) {
   return () => media?.removeEventListener?.("change", change);
 }
 
+/** The screen is touched: a field that takes the focus by itself would bring the keyboard over what was opened. */
+export const byTouch = () => !!touch()?.matches;
+
 export function useEnterKey() {
   const coarse = useSyncExternalStore(subscribe, () => !!touch()?.matches);
   return ENTER_SENDS && !coarse ? "send" : "enter";

@@ -103,7 +103,7 @@ export default ({ t, open, openMenu, shot, box, find, json, phone, team }) => {
       const reason = t("folders.has_name", { name: "Области" });
       await tree.getByRole("row", { name: `Проекты, ${reason}` }).waitFor();
       await shot(page, "140-folder-move-taken", { dialog: await box(dialog) });
-      await tree.getByRole("row", { name: "Ресурсы", exact: true }).click();
+      await tree.getByRole("row", { name: "Архив", exact: true }).click();
       await shot(page, "140-folder-move", { dialog: await box(dialog) });
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "hidden" });
@@ -175,7 +175,7 @@ export default ({ t, open, openMenu, shot, box, find, json, phone, team }) => {
         await row(page, t("select.move")).click();
       }
       const dialog = page.locator(".move-window");
-      await dialog.getByRole("row", { name: "Архив", exact: true }).click();
+      await dialog.getByRole("row").first().click();
       await shot(page, "141-record-folder-several", { dialog: await box(dialog) });
     },
 
@@ -458,6 +458,8 @@ export default ({ t, open, openMenu, shot, box, find, json, phone, team }) => {
       const list = page.locator(".kindpop");
       await list.locator(".kindopt").first().waitFor();
       await shot(page, "146-kind-picker", { list: await box(list) });
+      if (!(await list.evaluate((el) => el.checkVisibility({ opacityProperty: true }))))
+        throw new Error("the list of kinds is not to be seen");
     },
 
     // 147. an object that is not there yet, made from the field of a record: its name and its kind
