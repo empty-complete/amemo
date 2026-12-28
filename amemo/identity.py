@@ -83,9 +83,13 @@ def on_server(agent: str, member: str) -> str:
     return agent if agent.endswith(tail) else (agent + tail)[:AGENT_MAX]
 
 
-def at_home(agent: str) -> str:
+def at_home(agent: str, member: str | None = None) -> str:
     """Имя программы без участника (на экране — web/src/ui/format.ts, programOf): model:claude-code.anna →
-    model:claude-code; номер версии в имени (model:gpt-5.2) остаётся, имя человека — как есть."""
+    model:claude-code; номер версии в имени (model:gpt-5.2) остаётся, имя человека — как есть. member — имя этого
+    человека на сервере (sync.known_member): снимается только оно, и точка в адресе сайта (model:cloud-claude.ai-00dd,
+    oauth.agent_for) остаётся; без него участник — всё после первой точки с буквой."""
+    if member is not None and agent.startswith("model:"):
+        return agent.removesuffix("." + member.removeprefix(PERSON_PREFIX))
     found = _AT_SERVER.fullmatch(agent)
     return found[1] if found else agent
 

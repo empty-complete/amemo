@@ -30,6 +30,17 @@ def test_at_home_a_program_has_its_own_name(agent, home):
     assert identity.at_home(agent) == home
 
 
+@pytest.mark.parametrize("agent, member, home", [
+    ("model:cloud-claude.ai-00dd.anna", "person:anna", "model:cloud-claude.ai-00dd"),
+    ("model:cloud-claude.ai-00dd", "person:anna", "model:cloud-claude.ai-00dd"),
+    ("model:cloud-chatgpt.com-1a2b.anna-k.2", "person:anna-k.2", "model:cloud-chatgpt.com-1a2b"),
+    ("model:claude-code.anna", "person:anna", CLAUDE), ("model:gpt-5.2.anna", "person:anna", "model:gpt-5.2"),
+    ("person:k.anna", "person:anna", "person:k.anna")])
+def test_only_the_known_member_is_taken_off(agent, member, home):
+    """The address in the name of a site has a dot of its own (oauth.agent_for)."""
+    assert identity.at_home(agent, member) == home
+
+
 def test_the_catalyst_of_a_member_is_catalyst():
     assert authorship.classify("model:keeper.anna", "person:anna") == "keeper"
     assert authorship.classify("model:keepers", "person:anna") == "agent"

@@ -770,7 +770,8 @@ def _from_server(call: Call, r: Connected, item) -> Row | None:
     who = part("who")
     if who is not None and isinstance(who.get("agent"), str):
         # a program of this person: this computer knows its name, without the member the server puts at its end
-        who = _program(call, identity.at_home(who["agent"]))
+        member = call.once(f"member {r.crystal}", lambda: sync.known_member(call.conn, r.crystal))
+        who = _program(call, identity.at_home(who["agent"], member))
     return Row(kind, id_, _at(item.get("at")), who, {"id": str(r.crystal), "name": r.title},
                [{"ref": f["ref"], "title": f.get("title")} for f in parts("refs")
                 if isinstance(f, dict) and isinstance(f.get("ref"), str)], part("values") or {}, part("place"),

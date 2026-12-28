@@ -10,6 +10,7 @@ from psycopg.types.json import Jsonb
 
 import contract
 from amemo import about, api, asks, authorship, away, bundle, db, identity, merges, needs, records, review, sync
+from amemo.agents import seen
 from amemo.catalyst import done
 from amemo.ids import uuid7
 from amemo.maintenance import runs
@@ -89,6 +90,20 @@ def test_the_key_is_asked_about_from_the_second_day(key, asked):
     assert bool(needs._key(call)) is asked
     call.memo["connected"] = []                              # without a cloud crystal nothing rests on it
     assert needs._key(call) == []
+
+
+def test_a_row_of_a_server_names_the_site_that_made_the_change(monkeypatch, tmp_path):
+    """Two accesses of one address stay apart, and each is found in the log of the programs."""
+    crystal = uuid7()
+    monkeypatch.setattr(sync, "known_member", lambda _conn, asked: {crystal: "person:anna"}.get(asked))
+    call = needs.Call(None, uuid7(), PERSON, state=tmp_path)
+    server = needs.Connected(uuid7(), "team", crystal, "Команда", True, None, {}, {})
+    for site, client, name in (("model:cloud-claude.ai-00dd", "claude-ai", "Claude"),
+                               ("model:cloud-claude.ai-11ee", "Claude Web", "Claude Web")):
+        assert seen.record(tmp_path, site, client=client)
+        sent = {"uid": None, "name": None, "agent": identity.on_server(site, "person:anna"), "client": None}
+        row = needs._from_server(call, server, {"key": f"edit:{uuid7()}", "kind": "edit", "who": sent})
+        assert row.who == {"uid": None, "name": None, "agent": site, "client": name}
 
 
 # --- the own amemo ---
