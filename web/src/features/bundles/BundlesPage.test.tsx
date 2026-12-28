@@ -52,7 +52,7 @@ test("отказ экспорта — словами, как везде; без 
   expect(await screen.findByRole("alert")).toHaveTextContent(/Добавьте их в настройках кристалла\.$/);
   server.use(http.post("/api/v1/bundles/export", () => HttpResponse.error()));
   await user.click(screen.getByRole("button", { name: "Собрать подборку" }));
-  await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/Проверьте, запущена ли она\.$/));
+  await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("amemo не отвечает"));
 });
 
 test("по умолчанию — подборка amemo без файлов («Приложить файлы» выключено); «Для Obsidian» — заметки .md, без отчёта", async () => {
