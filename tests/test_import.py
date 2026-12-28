@@ -92,7 +92,7 @@ def test_a_file_from_outside_is_data_size_time_macros_paths():
 
 
 def test_the_preview_counts_named_files_by_a_look_at_the_name_only(tmp_path, monkeypatch):
-    """«Файлы: 1 из 2» без чтения: ни один файл списка не открывается до «Привязать файлы»."""
+    """Предпросмотр считает найденные файлы по именам, не открывая их до «Добавить»."""
     here = tmp_path / "a.pdf"
     here.write_bytes(b"%PDF-1.4 secret")
 
@@ -114,7 +114,7 @@ def test_the_preview_counts_named_files_by_a_look_at_the_name_only(tmp_path, mon
 
 def test_read9_files_import_1_a_network_path_of_a_list_is_not_looked_at_before_a_press(monkeypatch):
     """amemo on Windows: a share named by a list (three spellings) or a drive mapped to one is neither stat-ed nor
-    resolved, by the preview or by «Привязать файлы»: no connection to a host the author of the list chose."""
+    resolved, by the preview or by «Добавить»: no connection to a host the author of the list chose."""
     import uuid
     from amemo import places
     monkeypatch.setattr(places, "this_side", lambda: "win")
