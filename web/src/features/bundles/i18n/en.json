@@ -63,6 +63,7 @@
     "other_items": "Links, files and kinds",
     "add_other": "Add",
     "done": "Done",
-    "cannot_add": "Some checks failed"
+    "cannot_add": "Some checks failed",
+    "why_version": "Another version of the same record"
   }
 }

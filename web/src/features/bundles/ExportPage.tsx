@@ -130,7 +130,9 @@ function useExport() {
         ...(summary.missing_names ?? []).map((label) => ({ ref: label, label, why: "file" })),
       ];
       const missing = summary.missing_files ?? summary.missing_names?.length ?? 0;
-      const total = (summary.left?.length ?? 0) + missing;
+      const versions = summary.counts?.left_out ?? 0;
+      if (versions) left.push({ ref: "versions", label: String(versions), why: "version" });
+      const total = (summary.left?.length ?? 0) + missing + versions;
       setResult({ name, left, total });
     } catch (e) {
       if (signal.aborted) return;

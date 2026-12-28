@@ -29,6 +29,7 @@ test("export counts records, includes private ones by choice and names omissions
         id: "b1",
         download: "/api/v1/bundles/b1/download",
         summary: {
+          counts: { left_out: 2 },
           missing_names: ["lab.pdf"],
           left: [{ ref: "atm:1", label: "Пример", why: "rejected" }],
         },
@@ -43,6 +44,8 @@ test("export counts records, includes private ones by choice and names omissions
   await waitFor(() => expect(saved).toHaveBeenCalledOnce());
   expect(body).toMatchObject({ selection: { include_private: true }, with_files: false, leave_out: true });
   await user.click(await screen.findByRole("button", { name: "Показать" }));
+  expect(screen.getByRole("dialog", { name: "Не вошли: 4" })).toBeVisible();
+  expect(screen.getByText("Другая версия той же записи")).toBeVisible();
   expect(screen.getByText("lab.pdf")).toBeInTheDocument();
   expect(screen.getByText("Пример")).toBeInTheDocument();
   expect(screen.getByText("Ссылается на отклонённую запись")).toBeInTheDocument();
