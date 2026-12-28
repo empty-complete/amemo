@@ -196,11 +196,15 @@ test("the text is saved when its field is left; what the page does not show goes
   const rest = { label, target, family, description, form, body, widgets, stamp: expect.any(String) };
   expect(sent[0]).toEqual({ code, body: { ...rest, start: { ru: "Ветер и облака", en: "Weather:" } } });
   await waitFor(() => expect(draft(code)).toBeNull());
-  // an emptied text is empty in both languages: the other one does not come into the field
+  // an emptied field takes out its own text; the one in the other language stays and is shown
+  await write("");
+  leave();
+  await waitFor(async () => expect(await text()).toBe("Weather:"));
+  expect(stored(code).start).toEqual({ en: "Weather:" });
   await write("");
   leave();
   await waitFor(() => expect(stored(code).start).toBeUndefined());
-  expect(sent[1]?.body.start).toEqual({});
+  expect(sent.map((x) => x.body.start).slice(1)).toEqual([{ en: "Weather:" }, {}]);
 });
 
 test("a rename changes the word alone, «Вернуть» gives a line back with its type and unit", async () => {
@@ -439,6 +443,9 @@ test("records hold their kind: a line counts them, and its number leads to exact
 
 // the rest is the store alone, without a drawing
 const client = () => new QueryClient({ defaultOptions: { queries: { retry: false } } });
+/** The kind as the list has it, with its stamp. */
+const read = async (code: string) =>
+  (await client().fetchQuery(q.templates("atom", undefined, "library"))).find((x) => x.code === code);
 
 test("a mark <private> and a text over 20 000 characters are said and not sent", async () => {
   const code = ownKind();
@@ -488,6 +495,28 @@ test("an old value put back while its save is on the way is saved after it", asy
   expect(draft(code)).toBeNull();
 });
 
+test("a field emptied twice, as an answer was lost, does not take out the other language", async () => {
+  const code = ownKind();
+  server.use(
+    http.put(
+      OWN,
+      async ({ request }) => {
+        stored(code).start = ((await request.clone().json()) as Kind).start;
+        return HttpResponse.error();
+      },
+      { once: true },
+    ),
+  );
+  const page = openKind(code, client(), await read(code));
+  page.write("");
+  await page.save();
+  expect(page.read()).toMatchObject({ text: "", said: { at: TEXT } });
+  await page.save();
+  expect(page.read()).toMatchObject({ text: "Weather:", said: undefined });
+  await page.save();
+  expect(stored(code).start).toEqual({ en: "Weather:" });
+});
+
 test("a new kind whose answer was lost is not made twice", async () => {
   server.use(
     http.put(
@@ -513,10 +542,7 @@ test("a new kind whose answer was lost is not made twice", async () => {
 
 test("a page that is left saves over a kind changed meanwhile: nobody is there to do it", async () => {
   const code = ownKind();
-  const qc = client();
-  const kinds = await qc.fetchQuery(q.templates("atom", undefined, "library"));
-  const view = kinds.find((x) => x.code === code);
-  const page = openKind(code, qc, view);
+  const page = openKind(code, client(), await read(code));
   page.call("Осмотр");
   stored(code).start = { ru: "Из другого окна" };
   await page.save({ leave: true });

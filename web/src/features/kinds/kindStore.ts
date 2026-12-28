@@ -8,7 +8,7 @@ import { issueText } from "../../api/issues";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { i18n } from "../../app/i18n";
-import { LANGS, type Lang, type LangString, langOf, langString, pickText } from "../../ui/lang";
+import { LANGS, type Lang, type LangString, langOf, langString, pickText, slotOf } from "../../ui/lang";
 import type { FormField, Template } from "../write/proposal";
 import { sentence } from "./shown";
 import { slug } from "./slug";
@@ -25,6 +25,8 @@ interface Typed {
   stamp?: string;
   name?: string;
   text?: string;
+  /** the language of the text the field took from the kind or sent to it: an emptied field takes out that one alone */
+  from?: Lang;
   names: Record<string, string>;
   gone: string[];
   added: Added[];
@@ -136,18 +138,28 @@ export function linesOf({ view, typed, ids }: Sheet): Line[] {
 /** What of the typed is not in the stored kind. asked — a save whose answer has not come: the service may have it
  * already, so an old value put back over it is something typed as well. */
 function rest(typed: Typed, view: Template | undefined, asked?: Typed): Typed {
-  const { lang, name, text } = typed;
+  const { lang, name, text, from } = typed;
   const stored = new Map(storedOf(view, lang).map((x) => [x.path, x.name]));
   const names = Object.entries(typed.names).filter(
     ([path, x]) => asked?.names[path] !== undefined || stored.get(path) !== x,
   );
-  const there = text === undefined || kept(text) === startOf(view, lang);
+  // an emptied field is done when the text it had is not in the kind any more
+  const there = text && kept(text) ? kept(text) === startOf(view, lang) : !(from && view?.start?.[from]);
   return {
     ...typed,
     name: asked?.name === undefined && name === nameOf(view, lang) ? undefined : name,
     text: asked?.text === undefined && there ? undefined : text,
     names: Object.fromEntries(names),
   };
+}
+
+/** The field of the text holds what is typed, else the stored text. White space at the ends alone is not worth another
+ * text under the cursor. */
+function filled(typed: Typed, text: string, view: Template | undefined): Pick<Sheet, "typed" | "text"> {
+  if (typed.text !== undefined) return { typed, text: typed.text };
+  const start = startOf(view, typed.lang);
+  const from = slotOf(view?.start, typed.lang) ?? undefined;
+  return { typed: { ...typed, from }, text: kept(text) === start ? text : start };
 }
 
 /** A code for a name: two to sixty-four signs, a number at its end when it is taken. */
@@ -230,7 +242,7 @@ function makePage(first: string, qc: QueryClient): OpenKind {
   const change = (at: string, patch: Partial<Typed>) => {
     last = at;
     const typed = rest({ ...sheet.typed, ...patch }, sheet.view, asked);
-    set({ typed, said: sheet.said?.at === at ? undefined : sheet.said });
+    set({ ...filled(typed, sheet.text, sheet.view), said: sheet.said?.at === at ? undefined : sheet.said });
     keep();
   };
 
@@ -262,9 +274,8 @@ function makePage(first: string, qc: QueryClient): OpenKind {
       else names[path] = line.name.trim();
     }
     const left = rest({ ...typed, name: typed.name?.trim(), names, gone, added }, view);
-    const start = startOf(view, lang);
     asked = undefined;
-    set({ view, ids, typed: left, text: left.text ?? (kept(text) === start ? text : start) });
+    set({ view, ids, ...filled(left, text, view) });
     keep();
   };
   const meet = (view: Template) => {
@@ -345,9 +356,13 @@ function makePage(first: string, qc: QueryClient): OpenKind {
     const { lang } = what.typed;
     const { gone, names } = what;
     const text = what.text === undefined ? undefined : kept(what.text);
-    // an empty text is empty in both languages: else the other one would come into the field
-    const filled: LangString = text ? { ...view?.start, ...langString(text, lang) } : {};
-    const start = text === undefined ? {} : { start: filled };
+    const texts: LangString = { ...view?.start };
+    // an emptied field takes out its own text: the one in the other language stays and comes into the field
+    if (text) {
+      texts[lang] = text;
+      note({ from: lang });
+    } else if (what.typed.from) delete texts[what.typed.from];
+    const start = text === undefined ? {} : { start: texts };
     if (view && !view.editable) {
       const added = (view.added ?? [])
         .filter((x) => !gone.includes(pathOf(x.property)))
@@ -413,7 +428,7 @@ function makePage(first: string, qc: QueryClient): OpenKind {
 
   /** The answer of the service comes under what was typed after the request had gone. */
   const settle = (what: Plan, answer: Template) => {
-    const { typed, view } = sheet;
+    const { typed, text, view } = sheet;
     const sent = what.typed;
     const ids = { ...sheet.ids };
     const names: Record<string, string> = {};
@@ -442,7 +457,7 @@ function makePage(first: string, qc: QueryClient): OpenKind {
       code: undefined,
     };
     asked = undefined;
-    set({ view: answer, ids, typed: rest(left, answer), said: undefined });
+    set({ view: answer, ids, ...filled(rest(left, answer), text, answer), said: undefined });
     keep();
   };
   /** The lists on the screen know it at once, and every other list of kinds is read anew. */
