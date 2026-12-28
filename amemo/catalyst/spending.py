@@ -29,7 +29,8 @@ KEEP_NOTICE = timedelta(days=365)        # answered notices; a «Да» stays, i
 PROVIDERS = {"claude-code": "claude", "claude-api": "claude", "codex": "openai", "codex-api": "openai"}
 SIGNIN = ("claude-code", "codex")
 NEVER_RAN = ("executor_missing", "spawn_failed")
-UNUSED = ("auth_required", "usage_limit", "provider_refused")     # stopped before the model: no tokens to expect
+# Refused before the model started, so no tokens are missing from the totals.
+UNUSED = ("auth_required", "usage_limit", "provider_refused", "own_key_refused", "own_no_model")
 _current: ContextVar[Journal | None] = ContextVar("amemo_model_journal", default=None)
 
 

@@ -133,6 +133,21 @@ def test_thoughts_never_reach_the_answer_and_a_familiar_name_has_no_known_price(
     assert report["tokens"] == 49 and report["money"]["partial"]
 
 
+def test_refused_or_unreachable_checks_leave_weekly_totals_complete(site, pg):
+    db.prepare(pg)
+    s, checks = site(), own_model.Checks()
+    body = {"address": s.url, "key": KEY, "name": NAME}
+    for status, result in ((401, "key_refused"), (404, "no_model")):
+        s.status = status
+        assert checks.test(pg, body)["result"] == result
+    with socket.socket() as closed:
+        closed.bind(("127.0.0.1", 0))  # keep the port reserved without listening
+        url = f"http://127.0.0.1:{closed.getsockname()[1]}/v1"
+        assert checks.test(pg, {**body, "address": url})["result"] == "silent"
+    report = spending_report.report(pg)
+    assert report["runs"] == 0 and report["partial"] is False and report["money"] is None
+
+
 def test_broken_empty_oversized_and_redirected_answers_never_repeat_the_key(site, monkeypatch, caplog):
     s, other = site(), site()
     model = own_model.Model(s.url, KEY, NAME)

@@ -88,7 +88,7 @@ def _request(model, end, *, prompt=None, cancel=None):
         headers["Content-Type"] = "application/json"
         body = json.dumps({"model": model.name, "stream": False,
                            "messages": [{"role": "user", "content": prompt}]}).encode()
-    status = 0
+    status = None
     try:
         with remote.checked(model.address, model.host, port, end, loopback=True, cancel=cancel) as (conn, expired):
             conn.set_debuglevel(0)
@@ -96,8 +96,9 @@ def _request(model, end, *, prompt=None, cancel=None):
             # A local model can spend minutes loading before it sends its first byte.
             conn.sock.settimeout(max(end - time.monotonic(), 0.001))
             if expired or (cancel and cancel.is_set()):
-                return 0, {}
+                return None, {}
             conn.request(method, path, body=body, headers=headers)
+            status = 0  # sent, no headers yet: stopping an answer here can still cost tokens
             with conn.getresponse() as response:
                 status = response.status
                 if status != 200 and status not in (400, 422):
@@ -168,8 +169,9 @@ def _ask(model, prompt, end, cancel=None):
         reason = "own_no_model"
     else:
         reason = None if text else "own_silent"
-    result = executors.Result("failed" if reason else "done", reason, usage=_usage(data))
-    spending.note("own", model.name, started, result, key=model.key)
+    if status or (status == 0 and reason == "cancelled"):
+        result = executors.Result("failed" if reason else "done", reason, usage=_usage(data))
+        spending.note("own", model.name, started, result, key=model.key)
     if reason:
         raise chat.ChatError(503, reason, "the model did not answer")
     return text
