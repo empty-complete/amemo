@@ -21,30 +21,32 @@ ROOT = Path(__file__).resolve().parents[1]
 TAG = "v0.1.0a18"
 
 
-@pytest.fixture(scope="module")
-def a18(tmp_path_factory) -> Path:
-    """The package amemo of the tag, unpacked once for this file: never imported into this process."""
-    tmp_path = tmp_path_factory.mktemp("tag")
+def unpacked(tag: str, out: Path) -> Path:
+    """The package amemo of a tag: for another process, never imported into this one."""
     try:
-        made = subprocess.run(["git", "-C", str(ROOT), "archive", "--format=tar", TAG, "amemo"], check=True,
+        made = subprocess.run(["git", "-C", str(ROOT), "archive", "--format=tar", tag, "amemo"], check=True,
                               capture_output=True)
     except (OSError, subprocess.CalledProcessError) as e:
-        pytest.fail(f"the code of {TAG} is not here (a checkout with tags is needed: fetch-depth 0): {e}")
-    out = tmp_path / "a18"
+        pytest.fail(f"the code of {tag} is not here (a checkout with tags is needed: fetch-depth 0): {e}")
     with tarfile.open(fileobj=BytesIO(made.stdout)) as tar:
         tar.extractall(out, filter="data")
     return out
 
 
-def _signed_bundle(folder: Path, fmt: str = bundle.FORMAT) -> None:
+@pytest.fixture(scope="module")
+def a18(tmp_path_factory) -> Path:
+    return unpacked(TAG, tmp_path_factory.mktemp("tag") / "a18")
+
+
+def _signed_bundle(folder: Path, fmt: str = bundle.FORMAT, *, kind: str = "document") -> None:
     """A bundle as export writes it for one signed record: the shown revision with signatures, keys.jsonl."""
     person, computer = keys.derive(bytes(range(16)), "identity"), keys.derive(bytes(range(1, 33)), "computer")
     uid, record = str(uuid.uuid4()), str(uuid.uuid4())
-    payload = {"kind": "document", "label": {"ru": "Подписанная запись"}}
+    payload = {"kind": kind, "label": {"ru": "Подписанная запись"}}
     text = keys.sign_claim(computer, {"what": "text", "at": "2026-12-26T10:00:00Z", "as": "author", "uid": uid,
                                       "id": person.id(), "key": computer.id(), "record": record, "base": None,
                                       "text": "vk1-test"})
-    row = {"id": record, "key": None, "kind": "document", "status": "draft", "author": None,
+    row = {"id": record, "key": None, "kind": kind, "status": "draft", "author": None,
            "author_person": {"uid": uid, "name": "Анна"},
            "revision": {"id": str(uuid.uuid4()), "n": 1, "schema_version": 1, "payload": payload,
                         "content_hash": canon.content_hash(payload), "agent": "person:anna",

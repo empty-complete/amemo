@@ -8,11 +8,12 @@ import psycopg
 import pytest
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
-from amemo import check, db, embed, model_v1, objects, records, review
+from amemo import check, db, embed, forms, mine, model_v1, objects, records, review
 from amemo.check import Proposal, level4
 from amemo.ocfl_store import StoreError
 from check_support import CHECK_PACK, PDF, atom, entity, legacy_entity, pack, source_pdf, value
 from conftest import FakeProvider
+from test_mine import inspection, sent_back
 
 AGENT = "model:tester"
 PERSON = "person:reviewer"
@@ -309,6 +310,28 @@ def test_status_race_rejects_with_retired_record(kb, store, docs, monkeypatch):
     assert ("retired_record", "violation", "@a") in codes(result)
     assert kb.execute("SELECT count(*) FROM atom_revision WHERE atom_id = %s", (rec["record_id"],)).fetchone()[0] == 1
     assert status(kb, "atom", rec["record_id"]) == "deprecated"
+
+
+def test_a_kind_saved_while_a_packet_is_checked_stops_it_only_with_a_new_rule(kb, store, docs, monkeypatch):
+    mine.put(kb, "walk", inspection(), agent=PERSON)
+    original, change = level4.check, {}
+
+    def racing(conn, batch, report, **kw):
+        [view] = forms.views(conn, code="walk", library=True)
+        form = [{**f, "required": change["about"]} if f["key"] == "about" else f for f in view["form"]]
+        mine.put(conn, "walk", sent_back(view, form=form, label=lab(change["label"])), agent=PERSON)
+        return original(conn, batch, report, **kw)
+
+    monkeypatch.setattr(level4, "check", racing)
+    walk = {"kind": "walk", "label": lab("Обход мачты"), "summary_plain": lab("Обход мачты и растяжек."),
+            "basis": "author"}
+    change.update(label="Обход, осмотр", about=False)
+    written = send(kb, store, docs, walk, agent=PERSON)
+    assert written.state == "approved", written.report["issues"]
+    change.update(label="Обход", about=True)
+    refused = send(kb, store, docs, {**walk, "label": lab("Обход склада")}, agent=PERSON)
+    assert refused.state == "rejected" and ("schema", "violation", "crystal") in codes(refused)
+    assert kb.execute("SELECT count(*) FROM atom").fetchone()[0] == 1
 
 
 def test_source_on_old_object_version_is_queued(kb, store, docs):

@@ -1766,11 +1766,17 @@ def _schema_crystal(conn, value):
     return _crystal(conn, value)
 
 
-def vocab_entries(conn: psycopg.Connection, scheme, *, crystal=None) -> list[dict]:
-    """VocabEntry[] схемы словаря (kind, entity_class, property, rel, …); неизвестная схема — пустой список."""
+def vocab_entries(conn: psycopg.Connection, scheme, *, crystal=None, templates=False) -> list[dict]:
+    """VocabEntry[] схемы словаря (kind, entity_class, property, rel, …); неизвестная схема — пустой список.
+    templates — for an agent: each kind also has `start` and `properties` (forms.templates_of)."""
     if not _str(scheme, "scheme"):
         raise BadRequest("scheme: the name of a vocabulary scheme is required")
-    return vocab.entries(conn, scheme, crystal=_schema_crystal(conn, crystal))
+    crystal = _schema_crystal(conn, crystal)
+    entries = vocab.entries(conn, scheme, crystal=crystal)
+    if templates and scheme == "kind":
+        filled = forms.templates_of(conn, crystal=crystal)
+        entries = [{**entry, **filled.get(entry["code"], {})} for entry in entries]
+    return entries
 
 
 TAGS_LIMIT = 50
@@ -1912,6 +1918,15 @@ def template_put(conn: psycopg.Connection, code, draft, *, agent: str) -> dict:
     if not isinstance(draft, dict):
         raise BadRequest("body: a TemplateDraft object is expected")
     return mine.put(conn, code, draft, agent=agent)
+
+
+def template_page(conn: psycopg.Connection, code, body, *, agent: str) -> dict:
+    """TemplateView of a kind out of the box after the person changed its starting text or their own properties of it
+    (amemo/kind_pages.py). An own kind — MineError exists (409), a stale stamp — changed (409)."""
+    from . import kind_pages
+
+    _person_only(agent, "changes kinds")
+    return kind_pages.put(conn, _str(code, "code"), body, agent=agent)
 
 
 def template_delete(conn: psycopg.Connection, code, *, agent: str) -> None:

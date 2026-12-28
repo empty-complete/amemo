@@ -63,6 +63,36 @@ BUILTIN_WORDS = {
     },
 }
 
+# Two kinds every base has out of the box. They stand in the schema of a crystal as its own definitions, as the kinds
+# above do, so a core without them (0.1.0a19) reads such a schema. A later core may not take these two codes:
+# verify() would refuse every crystal that defines them.
+BOX_KINDS = (
+    {
+        "scheme": "kind",
+        "code": "object",
+        "family": "object",
+        "label": {"ru": "объект", "en": "object"},
+        "definition": {
+            "ru": "Вещь или понятие, для которых нет другого вида.",
+            "en": "A thing or a notion that has no other kind.",
+        },
+    },
+    {
+        "scheme": "kind",
+        "code": "formula",
+        "family": "work",
+        "label": {"ru": "формула", "en": "formula"},
+        "definition": {"ru": "Формула и то, что значат её буквы.", "en": "A formula and what its letters mean."},
+    },
+)
+
+
+def shipped_kind(concept):
+    """The definition came with amemo beside the core: «Объект», «Формула» or a kind of a built-in schema."""
+    code = concept["code"]
+    ours = {"scheme": "kind", "code": code, "family": "work", **BUILTIN_WORDS.get(code, {})}
+    return concept in BOX_KINDS or (code in BUILTIN_WORDS and concept == ours)
+
 
 def builtin(name):
     if name not in ("core", "research", "project"):

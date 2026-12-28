@@ -18,6 +18,7 @@ from amemo import authorship, db, derived, enrichment, link_review, mine, record
 from amemo.catalyst import credits
 from amemo.ontology import registry
 from amemo.records import Item
+from amemo.service import mcp_explorer
 
 OWNER = "person:owner"
 TEXT = "Проверить крепление. После испытания сравнить два покрытия."
@@ -137,6 +138,15 @@ def test_owner_sets_and_pins_kind_keeping_id_text_author_links_and_history(kb):
     state = enrichment.kind_state(kb, q)
     assert [e["action"] for e in state["history"]] == ["set", "pin"]
     assert state["history"][0]["before"] == "note" and state["history"][0]["after"] == "question"
+
+
+def test_a_record_becomes_a_formula(kb):
+    """«Формула» is in the schema of the crystal and in no pack."""
+    q = note(kb, "q", "R = 1,2 / k: сопротивление по коэффициенту.")
+    out = enrichment.kind_set(kb, q, "formula", agent=OWNER, revision=1)
+    assert out["kind"] == "formula" and head(kb, q)[2] == "formula"
+    opened = mcp_explorer.browse(kb, ref=q, revision=None, query=None, provider=None, agent=OWNER)
+    assert opened["note"]["kind_label"] == {"ru": "формула", "en": "formula"}
 
 
 def test_owner_kind_change_refuses_stale_revision_and_non_person(kb):
@@ -542,8 +552,6 @@ def test_owner_can_roll_back_a_historical_definition_change(kb):
     back = enrichment.define_rollback(kb, renamed["id"], agent=OWNER)
     assert back["result"]["rollback"]["version"] == "1.0.2"
     assert kb.execute("SELECT data->'label'->>'ru' FROM concept WHERE code='visit'").fetchone() == ("Визит",)
-    assert registry.concept(kb, None, "kind", "visit")[0]["label"]["ru"] == "Выезд"
-    activate_library(kb)
     assert registry.concept(kb, None, "kind", "visit")[0]["label"]["ru"] == "Визит"
     assert head(kb, ref) == original and original[2] == "visit"
     with pytest.raises(enrichment.Conflict):

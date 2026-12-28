@@ -576,6 +576,12 @@ async def put_my_template(request: Request) -> JSONResponse:
         conn, request.path_params["code"], body, agent=request.state.agent)))
 
 
+async def put_template_page(request: Request) -> JSONResponse:
+    body = await _body(request)
+    return JSONResponse(await _call(request, lambda conn: api.template_page(
+        conn, request.path_params["code"], body, agent=request.state.agent)))
+
+
 def delete_my_template(request: Request) -> Response:
     with connection(request) as conn:
         api.template_delete(conn, request.path_params["code"], agent=request.state.agent)
@@ -1847,6 +1853,7 @@ ROUTES = [
     Route(f"{API}/tags/rename", rename_tag, methods=["POST"]),
     Route(f"{API}/suggest", get_suggest, methods=["GET"]),
     Route(f"{API}/templates", get_templates, methods=["GET"]),
+    Route(f"{API}/templates/{{code}}/page", put_template_page, methods=["PUT"]),
     Route(f"{API}/packs/mine/templates/{{code}}", put_my_template, methods=["PUT"]),
     Route(f"{API}/packs/mine/templates/{{code}}", delete_my_template, methods=["DELETE"]),
     Route(f"{API}/base", get_base, methods=["GET"]),

@@ -4395,6 +4395,7 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
             raise SyncError(f"the records refer to {len(chain)} personal records: publish the chain (with_links) or "
                             f"remove the references: {', '.join(f'atm:{c}' for c in sorted(chain))}",
                             code="chain_required", status=409)
+        crystals.refuse_kinds(conn, chosen, remote.crystal)
         # one work from two computers (lit-32): an own card whose work the cloud crystal holds already gets no copy;
         # it becomes a pair with that card, and the records cite it by that card's id (sync_ids.held)
         documents -= card_sync.meet_all(conn, remote.crystal, documents)
@@ -4839,6 +4840,8 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str], files:
             if t not in chain:
                 chain.add(t)
                 frontier.append(t)
+    from . import crystals
+    crystals.refuse_kinds(conn, chain, remote.crystal)
     kinds = dict(conn.execute("SELECT id, kind FROM atom WHERE id = ANY(%s)", (list(chain),)).fetchall())
     labels = _labels(conn, list(chain))
 

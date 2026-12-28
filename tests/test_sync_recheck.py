@@ -185,6 +185,7 @@ def test_a_published_object_takes_no_versions_from_the_server(two):
     remote = sync.get(a.conn, "team")
     batch = {"format": "amem.sync/1", "base": str(remote.base), "crystal": str(remote.crystal),
              "after": remote.cursor, "next": remote.cursor, "mark": str(remote.cursor_mark), "more": False,
+             "ontology": _schema(a.transport.request),
              "documents": [{"type": "object", "id": str(version.object_id), "kind": "file", "original_name": "x",
                             "created_at": "2026-12-14T00:00:00+00:00",
                             "versions": [{"n": 1, "digest": version.digest, "size": 1,
@@ -198,6 +199,11 @@ def test_a_published_object_takes_no_versions_from_the_server(two):
 
 
 # --- N3: отложенные — без повторов, с пределом, не переписываются целиком ---
+
+def _schema(request) -> dict:
+    """The package with the schema of the server: it goes with every page."""
+    return request("GET", f"{V1}/sync/state").json()["ontology"]
+
 
 def _page(member) -> dict:
     remote = sync.get(member.conn, "team")
@@ -270,7 +276,7 @@ def _record_batch(member, record: dict) -> dict:
     remote = sync.get(member.conn, "team")
     return {"format": "amem.sync/1", "base": str(remote.base), "crystal": str(remote.crystal),
             "after": remote.cursor, "next": remote.cursor + 1, "mark": str(remote.cursor_mark), "more": False,
-            "documents": [record]}
+            "ontology": _schema(member.transport.request), "documents": [record]}
 
 
 def test_an_older_record_document_does_not_restore_an_older_status(two):
@@ -830,7 +836,8 @@ def test_resend_lost_skips_a_record_without_a_confirmed_revision_and_goes_on(two
             return sync.Answer(200, json.dumps({"format": "amem.sync/1", "base": str(remote.base),
                                                 "crystal": str(remote.crystal), "after": remote.cursor,
                                                 "next": remote.cursor, "mark": str(remote.cursor_mark),
-                                                "more": False, "documents": []}).encode())
+                                                "more": False, "documents": [],
+                                                "ontology": _schema(real)}).encode())
         return real(method, path, **kw)
 
     transport.request = no_pull

@@ -1021,7 +1021,6 @@ def _own_kind_record(conn, store, docs) -> str:
     from amemo import mine
 
     mine.put(conn, "weighing", _kind(), agent=PERSON)
-    activate_library(conn)
     r = check.submit(conn, store, docs, [Proposal("atom", atom("@w", kind="weighing", tags=["shared"], basis="author",
                                                                 sources=None,
                                                                 content={"values": [value("mass", 2, "kg")]}))],
@@ -1037,15 +1036,17 @@ def _mine_kinds(conn) -> list[str]:
 def test_own_kind_travels_with_packs(pg, pg2, monkeypatch, store, store2, docs, tmp_path):
     _prepare(pg, monkeypatch); _prepare(pg2, monkeypatch)
     rid = _own_kind_record(pg, store, docs)
-    activate_library(pg2, source=pg)
+    schema = registry.state(pg2, crystals.main_id(pg2))
     _export(pg, store, tmp_path / "b", with_packs=True)
     plan = bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER, dry_run=True)
     assert plan.kinds == ["weighing"] and plan.counts["kinds"] == 1 and plan.complete, plan.report
     assert _mine_kinds(pg2) == [] and _count(pg2, "atom") == 0                       # dry_run ничего не пишет
     assert pg2.execute("SELECT count(*) FROM pack WHERE name = 'mine'").fetchone()[0] == 0
+    assert registry.state(pg2, crystals.main_id(pg2)) == schema
     got = bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER)
     assert got.kinds == ["weighing"] and got.counts["created"] == 1 and got.complete
     assert _mine_kinds(pg2) == ["weighing"]
+    assert registry.concept(pg2, None, "kind", "weighing")                          # вид работает в кристалле сразу
     assert lookup.get(pg2, "atom", rid)["kind"] == "weighing"
     # повтор: вид уже есть с тем же содержимым — добавлять нечего
     again = bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER, dry_run=True)
@@ -1108,6 +1109,19 @@ def test_own_kind_failing_the_pack_check_is_a_dry_run_collision(pg, pg2, monkeyp
         bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER)
     assert e.value.code == "bundle_pack_conflict"
     assert _mine_kinds(pg2) == [] and _count(pg2, "atom") == 0
+
+
+def test_a_crystal_being_written_is_not_a_conflict_of_own_kinds(monkeypatch):
+    """Вид подборки не дождался записи в кристалл: импорт, пробный тоже, просит повторить, а не искать разницу видов."""
+    from amemo import mine
+
+    def busy(*args, **kwargs):
+        raise mine.MineError("records are being written in a crystal of yours: try again", code="ontology_changed")
+    monkeypatch.setattr(mine, "adopt", busy)
+    for dry_run in (True, False):
+        with pytest.raises(mine.MineError) as e:
+            bundle._adopt_kinds(None, [], agent=PERSON, crystal=None, dry_run=dry_run)
+        assert e.value.code == "ontology_changed"
 
 
 def test_owner_withdrawn_link_is_not_resurrected_by_import(pg, pg2, monkeypatch, store, store2, docs, tmp_path):

@@ -9,8 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from amemo import api, sync
+from amemo import api, crystals, mine, sync
 from sync_support import doc, outgoing, publish
+from test_mine import inspection
 from test_sync_service import PERSON, V1
 
 pytest_plugins = ["test_team_service", "sync_support", "test_sync_service"]   # the fixture member_app
@@ -163,6 +164,23 @@ def test_the_folder_of_the_personal_crystal_does_not_leave_with_a_published_reco
                           (record, a.crystal)).fetchall() == [({"folder": DIARY},)]
     a.exchange()
     assert moves(a) == [] and DIARY not in outgoing(a)
+
+
+def test_a_kind_the_cloud_crystal_lacks_is_named_before_the_click(two):
+    """An own kind works in the own crystals at once; the kinds of a cloud crystal are its server's."""
+    a = two["a"]
+    mine.put(a.conn, "walk", inspection(), agent=a.agent)
+    record = rid(a.write({"kind": "walk", "label": {"ru": "Обход мачты"}, "summary_plain": {"ru": "Обход мачты"},
+                          "basis": "author"}, crystal=None))
+    for send in (lambda: sync.publish_preview(a.conn, a.name, [f"atm:{record}"]),
+                 lambda: sync.publish(a.conn, a.name, [f"atm:{record}"], with_links=False, agent=a.agent,
+                                      digest="0" * 64)):
+        with pytest.raises(crystals.CrystalError) as e:
+            send()
+        assert e.value.code == "kind_missing" and e.value.extra == {
+            "crystal": crystals.get(a.conn, a.crystal)["name"], "kind": "walk", "kind_label": inspection()["label"]}
+    [home] = crystals.of_records(a.conn, [f"atm:{record}"]).values()
+    assert home["id"] == a.personal
 
 
 def test_a_published_record_taken_back_by_hand_lies_in_its_own_folder_again(member_app, two):

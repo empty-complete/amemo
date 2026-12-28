@@ -3,8 +3,10 @@
 Семья вида (Concept.family) делит виды атомов надвое: source — знание из документа (факт, параметр, термин,
 требование; в доменных пакетах — норма, формула), work — знание из работы (решение, урок, методика, вопрос,
 заметка), object — именованный предмет (проект, документ, редакция, …: бывшие классы сущностей, спецификация
-objects-as-atoms). По ней интерфейс группирует виды и раскрашивает граф; ни одна проверка по ней не ветвится. Вид без
-family — work: вид пакета, не разметившего свои виды, не выдаётся за источник.
+objects-as-atoms). По ней интерфейс раскрашивает граф. Семья object ещё решает: как вид называет вещь, если naming
+не задан (ниже), какой шаблон берёт вид без своего (object, check/templates.py), какие виды облачный кристалл
+принимает всегда и какие записи отклонение не выводит из оборота (team_kinds.py). Вид без family — work: вид пакета,
+не разметившего свои виды, не выдаётся за источник.
 
 Как вид называет вещь (Concept.naming, спецификация 2026-12-15-amemo-duplicates-design): thing — одно название —
 одна вещь, person — ещё и фамилия с совместимыми инициалами, none — записи вида с одним названием могут говорить разное
@@ -32,6 +34,16 @@ def _kind(conn, kind, crystal):
     if registry.available(conn):
         return registry.concept(conn, crystal, "kind", kind)
     return conn.execute("SELECT data FROM concept WHERE scheme='kind' AND code=%s", (kind,)).fetchone()
+
+
+def known_kind(conn: psycopg.Connection, kind: str) -> bool:
+    """A kind of the library or of the schema of a crystal: «Объект» and «Формула» are only in the second."""
+    from .ontology import registry
+    if conn.execute("SELECT 1 FROM concept WHERE scheme='kind' AND code=%s", (kind,)).fetchone():
+        return True
+    return registry.available(conn) and conn.execute(
+        "SELECT 1 FROM crystal_ontology o JOIN ontology_code c ON c.snapshot=o.snapshot "
+        "WHERE c.scheme='kind' AND c.code=%s LIMIT 1", (kind,)).fetchone() is not None
 
 
 def family(conn: psycopg.Connection, kind: str, *, crystal=None) -> str:

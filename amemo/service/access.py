@@ -51,6 +51,8 @@ TAGS = ("renaming a tag rewrites every record that carries it; on a team server 
 TIDY = "a text of a cloud crystal is changed with its author's signature, in the editor of a member's own amemo"
 AWAY = ("putting records away and bringing them back is done with the records of a person's own crystals: a record of "
         "a cloud crystal is every member's")
+PAGES = ("a kind out of the box is the same for every member of a team server: its text and its fields change with "
+         "amemo itself")
 CLOUD = ("access of apps by a sign-in or a key is a feature of the person's local amemo: a team server is never a "
          "direct entry for them")
 
@@ -167,6 +169,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/crystals/{{id}}/kinds"): A, ("PUT", f"{V}/crystals/{{id}}/kinds"): A,
     ("DELETE", f"{V}/folders/{{path:path}}"): A, ("PATCH", f"{V}/folders/{{path:path}}"): A,
     ("PUT", f"{V}/packs/mine/templates/{{code}}"): A, ("DELETE", f"{V}/packs/mine/templates/{{code}}"): A,
+    ("PUT", f"{V}/templates/{{code}}/page"): _r(OFF, why=PAGES),
     ("POST", f"{V}/bundles/inspect"): A, ("POST", f"{V}/bundles/import"): A, ("POST", f"{V}/migrations/inspect"): A,
     ("POST", f"{V}/migrations"): A, ("GET", f"{V}/migrations/{{id}}"): A, ("POST", f"{V}/migrations/{{id}}/stop"): A,
     ("GET", f"{V}/updates"): A, ("PUT", f"{V}/updates"): A, ("POST", f"{V}/updates/check"): A,

@@ -7,6 +7,8 @@ import pytest
 from amemo import api, crystals, db, records
 from amemo.records import Item
 from check_support import atom as note_body
+from ontology_support import schema, uploaded
+from test_crystal_ontology import install
 
 PERSON = "person:ann"
 MODEL = "model:test"
@@ -145,6 +147,26 @@ def test_refusals(kb):
     assert code(lambda: crystals.rename(kb, "not-a-uuid", "X", agent=PERSON)) == "invalid"
     assert code(lambda: crystals.get(kb, uuid.uuid4())) == "not_found"
     assert crystal_of(kb, a) == main
+
+
+def test_a_crystal_without_the_kind_of_a_record_takes_neither_it_nor_its_neighbours(kb):
+    """The refusal names the crystal and the kind, by the words of the crystal the record leaves."""
+    work = uuid.UUID(crystals.create(kb, "Работа", agent=PERSON)["id"])
+    doc = schema(kb, work)
+    doc["concepts"].append({"scheme": "kind", "code": "round", "family": "work", "label": {"ru": "обход"}})
+    install(kb, work, uploaded(doc))
+    walk = records.commit(kb, [Item("atom", {"kind": "round", "label": {"ru": "Обход мачты"}})], agent=MODEL,
+                          crystal=work)
+    refs = [f"atm:{walk.revisions[0].record_id}", atom(kb, "Анкер М10", crystal=work)]
+    before = snapshot(kb)
+    for move in (lambda: crystals.move(kb, crystals.main_id(kb), refs, agent=PERSON),
+                 lambda: crystals.merge(kb, work, crystals.main_id(kb), agent=PERSON)):
+        with pytest.raises(crystals.CrystalError) as e:
+            move()
+        assert e.value.code == "kind_missing"
+        assert e.value.extra == {"crystal": "Основной", "kind": "round", "kind_label": {"ru": "обход"}, "own": True}
+    assert snapshot(kb) == before
+    assert crystals.move(kb, crystals.main_id(kb), refs[1:], agent=PERSON)[0]["moved"] is True
 
 
 # --- новая запись в кристалле ---

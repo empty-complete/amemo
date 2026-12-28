@@ -1019,7 +1019,8 @@ def build(runtime: Runtime) -> MCPServer:
 
     @server.tool(annotations=READ, description=(
         "Коды словаря с подписями: kind, property, rel, … (entity_class устарело: виды семьи object). "
-        "/ Vocabulary codes with labels."))
+        "/ Vocabulary codes with labels. kind: with `start`, the text a new record begins with, and `properties`, "
+        "its fields."))
     async def amemo_vocab(scheme: Annotated[str, Field(description="схема: kind, property, rel, …")],
                          ctx: Context, crystal: Annotated[str | None, Field(
                              description="Crystal UUID. Defaults to the only granted crystal or the main crystal."
@@ -1032,7 +1033,7 @@ def build(runtime: Runtime) -> MCPServer:
                 # Legacy stdio clients omit the UUID. The API still checks this
                 # default against the grant before opening the pinned schema.
                 selected = crystals.main_id(conn)
-            entries = api.vocab_entries(conn, scheme, crystal=selected)
+            entries = api.vocab_entries(conn, scheme, crystal=selected, templates=True)
             if caller.scope is not None:            # облачный чат: без понятий, которые знает только чужой кристалл
                 from .. import cloud_scope
                 entries = cloud_scope.vocab(conn, caller.scope, scheme, entries)
