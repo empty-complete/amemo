@@ -347,6 +347,9 @@ html:not([data-w="wide"]) .news-back {
 .news-pager {
   justify-content: flex-end;
 }
+.news-paper[data-single] .pdf__leaf {
+  display: none;
+}
 .news-paper {
   flex: 1;
   min-height: 0;

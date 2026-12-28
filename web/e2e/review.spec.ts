@@ -44,6 +44,24 @@ test("a failed answer keeps the facts and height of a row and its open group", a
   }
 });
 
+test("each citation opens its own document and Escape returns to its name", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("./news?needs=documents");
+  for (const [name, words] of [
+    ["Приказ", "до 12 м/с"],
+    ["Памятка", "остановка при 15 м/с"],
+  ] as const) {
+    const cite = page.getByRole("button", { name: new RegExp("^" + name) });
+    await cite.click();
+    const document = page.locator(".news-document");
+    await expect(document).toHaveAccessibleName(name);
+    await expect(document).toContainText(words);
+    await page.keyboard.press("Escape");
+    await expect(document).toBeHidden();
+    await expect(cite).toBeFocused();
+  }
+});
+
 test("pressing a choice twice still answers just one question", async ({ page, isMobile }) => {
   test.skip(isMobile, "keyboard on the desktop");
   await page.goto("./news?needs=crowded");

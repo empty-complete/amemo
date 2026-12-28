@@ -79,6 +79,7 @@ export class Visit {
   more = new Set<string>();
   stack: string[] = [];
   focus = "";
+  reading = "";
   private version = 0;
   private listeners = new Set<() => void>();
   subscribe = (fn: () => void) => {

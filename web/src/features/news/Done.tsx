@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { Unfold } from "../../ui/Fold";
@@ -74,7 +74,11 @@ function Thing({
         {first.title || first.ref}
       </Link>
       <span className="news-why">
-        {error && <span className="need-error" role="alert">{t(error)} · </span>}
+        {error && (
+          <span className="need-error" role="alert">
+            {t(error)} ·{" "}
+          </span>
+        )}
         <span data-tip="">{why}</span>
       </span>
       <div className="need-actions">
@@ -166,14 +170,17 @@ export function Done({ visit, fresh }: { visit: Visit; fresh: number }) {
     i18n.language,
     { today: t("changes.today"), yesterday: t("changes.yesterday") },
   );
-  const toggle = () => {
-    visit.toggle("done");
-    if (!open && fresh)
-      void api.POST("/catalyst/done/seen").then(
-        () => client.invalidateQueries({ queryKey: needs.queryKey }),
-        () => undefined,
-      );
-  };
+  const marked = useRef(false);
+  useEffect(() => {
+    if (!open) marked.current = false;
+    if (!open || !query.isSuccess || !fresh || marked.current) return;
+    marked.current = true;
+    void api.POST("/catalyst/done/seen").then(
+      () => client.invalidateQueries({ queryKey: needs.queryKey }),
+      () => undefined,
+    );
+  }, [open, query.isSuccess, fresh, client]);
+  const toggle = () => visit.toggle("done");
   return (
     <>
       <button className="news-line" type="button" aria-expanded={open} onClick={toggle}>

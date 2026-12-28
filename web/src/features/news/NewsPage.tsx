@@ -100,8 +100,19 @@ export function NewsPage({ item }: { item?: string }) {
   const [announcement, say] = useState("");
   const first = useRef(true);
   const title = useRef<HTMLHeadingElement>(null);
-  const recent = useRef(visit.stack.at(-1));
-  const rows = list.data ? reconcile(visit.rows, list.data.items, visit.answers, visit.holding) : visit.rows;
+  const recent = useRef<unknown>(visit.answers[visit.focus]);
+  const resolved = list.isSuccess
+    ? visit.rows.find(
+        (row) =>
+          row.kind === "refused" &&
+          !visit.answers[row.key] &&
+          !list.data.items.some((r) => r.key === row.key) &&
+          list.data.crystals.some((c) => c.id === row.crystal?.id && !c.offline),
+      )
+    : undefined;
+  const rows = list.data
+    ? reconcile(visit.rows, list.data.items, visit.answers, new Set([...visit.holding, resolved?.key ?? ""]))
+    : visit.rows;
   const count = list.data?.count ?? 0;
   useKeys(visit);
   useLayoutEffect(() => {
@@ -116,9 +127,10 @@ export function NewsPage({ item }: { item?: string }) {
       if (added) say(t("news.new", { q: describe(added, t, i18n.language).question }));
     }
     visit.rows = rows;
-    const key = visit.stack.at(-1);
-    if (key !== recent.current) {
-      recent.current = key;
+    if (resolved) visit.answer(resolved, { action: "right" });
+    const latest = visit.answers[visit.focus];
+    if (latest !== recent.current) {
+      recent.current = latest;
       const all = flat(rows);
       const current = all.find((r) => r.key === visit.focus);
       const answer = visit.answers[visit.focus];
@@ -131,7 +143,7 @@ export function NewsPage({ item }: { item?: string }) {
         say(`${word}. ${n ? t("news.left", { n }) : t("news.none")}`);
       } else say(`${t("news.undone")}. ${t("news.wait", { n })}`);
     }
-  }, [rows, visit, list.data, i18n.language, item, t]);
+  }, [rows, visit, list.data, i18n.language, item, t, resolved]);
   useEffect(() => {
     if (previous.current && !settings) void client.invalidateQueries({ queryKey: needs.queryKey });
     previous.current = settings;

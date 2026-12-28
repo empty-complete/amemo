@@ -119,6 +119,15 @@ test("granting access needs a second press and the code is only in the question"
   expect(await screen.findByText("Отказано")).toBeVisible();
 });
 
+test.each(["Прибрать", "Не надо"])("the offer about old walls leaves after %s", async (label) => {
+  needsMock.show("tidy");
+  const user = userEvent.setup();
+  await renderWithApp(<NewsPage />);
+  await user.click(await screen.findByRole("button", { name: new RegExp("^" + label + ",") }));
+  await waitFor(() => expect(needsMock.gone.size).toBe(1));
+  expect(screen.queryByRole("button", { name: "Отменить" })).toBeNull();
+});
+
 test("a failed backup goes to its own route and gives the new reason", async () => {
   needsMock.show("backup");
   autobackupMock.ends = "full";

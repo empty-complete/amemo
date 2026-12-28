@@ -6,7 +6,16 @@ type Need = S["Need"];
 type Value = S["NeedValue"];
 export type NeedKind = keyof S["NeedValues"];
 export const SCENES = [
-  "usual", "crowded", "offline", "crystal", "failed", "three", "long", "many", "known",
+  "usual",
+  "crowded",
+  "offline",
+  "crystal",
+  "failed",
+  "three",
+  "long",
+  "many",
+  "known",
+  "documents",
 ] as const;
 export type NeedsState = NeedKind | (typeof SCENES)[number];
 
@@ -293,6 +302,19 @@ export function samples(state: NeedsState): Need[] {
           },
         },
       ];
+    case "documents": {
+      const row = need("two_values");
+      const data = row.values as NonNullable<S["NeedValues"]["two_values"]>;
+      const sides = data.sides.map((s, i) => ({
+        ...s,
+        place: {
+          ...place(i + 1, i ? "остановка при 15 м/с" : "до 12 м/с"),
+          title: i ? "Памятка" : "Приказ",
+          object: "obj:" + id(700 + i),
+        },
+      }));
+      return [{ ...row, values: { ...data, sides } }];
+    }
     case "many":
       return [pair("Ветер для остановки", [12, 15, 18], "m/s", 0)];
     case "offline":

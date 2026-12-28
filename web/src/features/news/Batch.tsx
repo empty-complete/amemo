@@ -60,7 +60,11 @@ export function Batch({
     show ? <strong>{question}</strong> : heading,
     (open || result) && (
       <div className="need-actions" role="status">
-        {error && <span className="need-error" role="alert">{t(error)}</span>}
+        {error && (
+          <span className="need-error" role="alert">
+            {t(error)}
+          </span>
+        )}
         {result ? (
           <>
             <span>{t(remove ? "news.removedN" : "news.restoredN", { n: amount })}</span>

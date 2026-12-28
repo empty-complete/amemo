@@ -225,6 +225,16 @@ const changed = (things: { key: string; refs: { ref: string }[] }[]): S["NeedUnd
     .map(({ key, refs }) => ({ key, ref: refs[0]?.ref ?? null, code: "changed_since" }));
 
 export const handlersNeeds = [
+  ...[700, 701].flatMap((n) => [
+    http.get("*/api/v1/objects/:id", ({ params }) => {
+      if (params.id !== "obj:" + id(n)) return;
+      return HttpResponse.json({ pages: 36, media_type: "text/plain", versions: [{ n: 1 }] });
+    }),
+    http.get("*/api/v1/objects/:id/versions/:n/text", ({ params }) => {
+      if (params.id !== "obj:" + id(n)) return;
+      return HttpResponse.json({ pages: [n === 700 ? "до 12 м/с" : "остановка при 15 м/с"] });
+    }),
+  ]),
   http.get("*/api/v1/needs", () => down() ?? HttpResponse.json(view())),
   http.post("*/api/v1/needs/answers/:id/undo", async ({ params, request }) => {
     const { key } = JSON.parse((await request.text()) || "{}") as { key?: string };

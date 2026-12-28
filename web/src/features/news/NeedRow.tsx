@@ -13,7 +13,7 @@ import { PROVIDERS_KEY } from "../keeper/api";
 import { recordPath } from "../records/RecordLinks";
 import { IDENTITY } from "../settings/identity/api";
 import { SaveKey } from "../settings/identity/KeyWindows";
-import { settingsWindow, teamOf } from "../settings/store";
+import { refusedOf, settingsWindow, teamOf } from "../settings/store";
 import { Access } from "./Access";
 import { backup, decide, refresh } from "./actions";
 import { Citation, Document } from "./Document";
@@ -112,7 +112,7 @@ export function openSettings(row: Need) {
   const crystal = row.crystal?.id;
   const place =
     row.kind === "backup" ? "storage" : crystal && row.key.startsWith("cloud.") ? teamOf(crystal) : "team";
-  settingsWindow.open(row.kind === "refused" ? "storage" : place);
+  settingsWindow.open(row.kind === "refused" && crystal ? refusedOf(crystal) : place);
   const mark = row.kind === "backup" ? "autobackup" : needId(row);
   const until = Date.now() + 2_000;
   const focus = () => {
@@ -313,7 +313,11 @@ export function NeedRow({ row, visit, id, inside, atRecord }: RowProps) {
       facts={facts}
       error={error}
       brief={kind === "refuted" && !values(row, "refuted").says}
-      open={(value, by) => setPlace({ value, by })}
+      open={(value, by) => {
+        visit.reading = key;
+        visit.changed();
+        setPlace({ value, by });
+      }}
     />
   );
   let buttons: Button[] = v.buttons;
@@ -456,9 +460,9 @@ export function NeedRow({ row, visit, id, inside, atRecord }: RowProps) {
           }}
         />
       )}
-      {place && (
+      {place && visit.reading === key && (
         <Document
-          key={place.value.object}
+          key={[place.value.object, place.value.version, place.value.page].join(":")}
           place={place.value}
           close={() => {
             setPlace(undefined);

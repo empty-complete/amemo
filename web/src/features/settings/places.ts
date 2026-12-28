@@ -4,7 +4,7 @@
 // means, so every link of an older version keeps working.
 import type { components } from "../../api/schema";
 import type { IconName } from "../../ui/icons";
-import { CLOUD_CHATS, MENU, MY_KINDS, ONTOLOGY_LIBRARY, teamOf } from "./store";
+import { CLOUD_CHATS, MENU, MY_KINDS, ONTOLOGY_LIBRARY, refusedOf, teamOf } from "./store";
 
 export type SectionId =
   | "profile"
@@ -139,7 +139,7 @@ export function resolve(raw: string): Spot {
       if (raw === `${place.id}/${page.id}` || page.aliases?.includes(raw))
         return { section: place.id, page: page.id };
   }
-  return raw.startsWith(teamOf("")) ? { section: "storage" } : HOME;
+  return raw.startsWith(teamOf("")) || raw.startsWith(refusedOf("")) ? { section: "storage" } : HOME;
 }
 
 const BY_ID = Object.fromEntries(PLACES.map((x) => [x.id, x])) as Record<SectionId, Place>;

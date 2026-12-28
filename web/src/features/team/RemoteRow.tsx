@@ -3,16 +3,17 @@
 // synchronisation on or off, connect again, disconnect. Under the row: what to do in an abnormal state, and the
 // «Команда» section when opened.
 import { Button, Dropdown, Label } from "@heroui/react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Suspense, useRef, useState } from "react";
 import { Link } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../api/errors";
-import { refreshTeam, remoteApi } from "../../api/queries/team";
+import { refreshTeam, remoteApi, teamQ } from "../../api/queries/team";
 import { desktop, openLink } from "../../ui/desktop";
 import { IconButton, Tip } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
+import { recordPath } from "../records/RecordLinks";
 import { Agents } from "../rights/AgentsButton";
 import { useSetsRights } from "../rights/rights";
 import { KindsButton } from "../team-work/KindsButton";
@@ -22,7 +23,7 @@ import { RawDetails } from "./RawDetails";
 import { type Crystal, linkState, STOPPED } from "./state";
 import { nextStep, roleName, teamError } from "./words";
 import "./team.css";
-import { settingsWindow, teamOf, useSettingsWindow } from "../settings/store";
+import { refusedOf, settingsWindow, teamOf, useSettingsWindow } from "../settings/store";
 import { CrystalSummary } from "../versions/lazy";
 
 /** The team server's own interface: the service serves it under /ui/ next to the API. */
@@ -57,7 +58,10 @@ export function RemoteRow({
   const navigate = useNavigate();
   const remote = crystal.remote;
   // «Тот же id» on the page of a person leads straight to «Команда» of this crystal
-  const asked = useSettingsWindow() === teamOf(crystal.id);
+  const place = useSettingsWindow();
+  const asked = place === teamOf(crystal.id);
+  const refused = place === refusedOf(crystal.id);
+  const records = useQuery({ ...teamQ.records(crystal.id), enabled: refused });
   const [open, setOpen] = useState(asked);
   const setsRights = useSetsRights();
   const [agents, setAgents] = useState(false);
@@ -298,6 +302,28 @@ export function RemoteRow({
               {t("team.go")}
             </Button>
           )}
+        </div>
+      )}
+      {refused && (
+        <div className="teamsec__part" data-need={crystal.id} tabIndex={-1}>
+          {records.isError && <p role="alert">{t("region.offline")}</p>}
+          {records.data?.records
+            .filter((r) => r.state === "rejected")
+            .map((r) => (
+              <div key={r.ref} className="teamrow">
+                <button
+                  type="button"
+                  className="linkbtn"
+                  onClick={() => {
+                    settingsWindow.close();
+                    void navigate(recordPath(r.ref));
+                  }}
+                >
+                  {r.label || r.ref}
+                </button>
+                <span className="teamrow__meta">{r.reason}</span>
+              </div>
+            ))}
         </div>
       )}
       {/* «pending»: the row already says «N записей не отправлены» */}

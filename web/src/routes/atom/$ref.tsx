@@ -40,7 +40,7 @@ export const Route = createFileRoute("/atom/$ref")({
       <RecordPage recordRef={ref} view={view} revision={revision} at={at} step={step} base={base} />
     );
     return fromNews && question ? (
-      <Question from={fromNews} name={question}>
+      <Question from={fromNews} name={question} record={ref}>
         {page}
       </Question>
     ) : (

@@ -9,16 +9,20 @@ import { flat, needs, useVisit } from "./state";
 export function Question({
   from,
   name,
+  record,
   children,
 }: {
   from: string;
   name: string;
+  record?: string;
   children: ReactNode;
 }) {
   const { visit, id } = useVisit(from);
   const list = useQuery(needs);
   const rows = visit.rows.length ? visit.rows : (list.data?.items ?? []);
-  const row = flat(rows).find((r) => r.key === name);
+  const row = flat(rows).find(
+    (r) => r.key === name && (record ? r.refs[0]?.ref === record : r.kind === "file"),
+  );
   const box = useRef<HTMLUListElement>(null);
   useEffect(() => {
     if (!row) return;
@@ -27,11 +31,12 @@ export function Question({
     if (row.kind !== "file") return;
     const el = box.current?.firstElementChild as HTMLElement | null;
     el?.focus();
+    el?.scrollIntoView?.({ block: "nearest" });
     el?.classList.add("news-lit");
     const timer = setTimeout(() => el?.classList.remove("news-lit"), 900);
     return () => clearTimeout(timer);
   }, [visit, row, rows]);
-  const show = row && ["edit", "import", "deviation", "versions", "declined", "file"].includes(row.kind);
+  const show = row && ["edit", "import", "deviation", "versions", "file"].includes(row.kind);
   return (
     <>
       <Back from={from} />

@@ -45,7 +45,11 @@ function Column({
         )}
       </div>
       <span className="news-why">
-        {error && <span className="need-error" role="alert">{error} · </span>}
+        {error && (
+          <span className="need-error" role="alert">
+            {error} ·{" "}
+          </span>
+        )}
         {[author, dayText(side.at, lang)].filter(Boolean).join(" · ")}
       </span>
       {button}
@@ -76,7 +80,7 @@ export function Values({ item, from }: { item: string; from?: string }) {
       setLast(action === "undo" ? said?.action ?? "" : action);
       if (!visit.rows.length) visit.rows = [row];
       await decide(client, visit, row, action, signal);
-      set(undefined);
+      if (!signal.aborted) set(undefined);
     });
   const button = (key: string) => {
     const chosen = said?.action === key;
@@ -86,7 +90,7 @@ export function Values({ item, from }: { item: string; from?: string }) {
         {chosen ? (
           <>
             {key === "both" ? all : t("news.chosenOne")}
-            {said.who}
+            {said.who && " · " + said.who}
             {said.undo && (
               <Word
                 label={t("news.undo")}
@@ -112,8 +116,14 @@ export function Values({ item, from }: { item: string; from?: string }) {
       <Back from={from} />
       <div className="news-pair">
         <h1 tabIndex={-1}>{property.label || property.code}</h1>
-        {guard.error && last === "both" && <span role="alert" className="need-error">{t(guard.error)}</span>}
-        {said && !said.action ? [t("news.answered"), said.who].join(" · ") : button("both")}
+        {guard.error && last === "both" && (
+          <span role="alert" className="need-error">
+            {t(guard.error)}
+          </span>
+        )}
+        {said && !said.action
+          ? [t("news.answered"), said.who].filter(Boolean).join(" · ")
+          : button("both")}
       </div>
       <div className="news-values" data-two={sides.length === 2 || undefined}>
         {sides.map((side) => (
@@ -129,10 +139,14 @@ export function Values({ item, from }: { item: string; from?: string }) {
         ))}
       </div>
       {doc && (
-        <Document place={doc.place} close={() => {
-          set(undefined);
-          doc.by.focus();
-        }}>
+        <Document
+          key={doc.ref}
+          place={doc.place}
+          close={() => {
+            set(undefined);
+            doc.by.focus();
+          }}
+        >
           <strong>{property.label}</strong>
           {button(doc.ref)}
         </Document>

@@ -1,7 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { lazy, type ReactNode, Suspense, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { contentUrl, q } from "../../api/queries";
+import { AuthedImg } from "../../ui/FileLink";
 import { Icon } from "../../ui/icons";
 import { TextFragment } from "../source/TextFragment";
 import type { Place } from "./kinds";
@@ -56,9 +58,13 @@ export function Document({
   const [page, set] = useState(place.page ?? 1);
   const n = place.version ?? file.data?.versions.at(-1)?.n ?? 1;
   const total = file.data?.pages ?? 0;
+  const pdf = file.data?.media_type === "application/pdf";
+  const navigate = useNavigate();
   const x = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     x.current?.focus();
+  }, []);
+  useEffect(() => {
     const esc = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !e.defaultPrevented) close();
     };
@@ -74,7 +80,7 @@ export function Document({
           <Icon name="close" />
         </button>
       </header>
-      {total > 1 && (
+      {!pdf && total > 1 && (
         <div className="news-pager">
           {t("news.pages", { n: page, total })}
           <button
@@ -95,11 +101,20 @@ export function Document({
           </button>
         </div>
       )}
-      <div className="news-paper">
-        {file.data?.media_type === "application/pdf" ? (
+      <div className="news-paper" data-single={total === 1 || undefined}>
+        {file.isPending ? null : file.isError ? (
+          <blockquote>{place.quote}</blockquote>
+        ) : pdf ? (
           <Suspense fallback={null}>
-            <PdfPage url={contentUrl(place.object, n)} page={page} quotes={quotes} />
+            <PdfPage
+              url={contentUrl(place.object, n)}
+              page={page}
+              quotes={quotes}
+              onOpen={() => void navigate({ to: "/object/$id", params: { id: place.object } })}
+            />
           </Suspense>
+        ) : file.data.media_type?.startsWith("image/") ? (
+          <AuthedImg className="objimg" src={contentUrl(place.object, n)} alt={place.title ?? ""} />
         ) : (
           <TextFragment id={place.object} version={n} page={page} quotes={quotes} />
         )}
