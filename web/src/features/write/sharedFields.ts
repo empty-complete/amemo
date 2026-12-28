@@ -6,7 +6,7 @@
 import { type RefObject, useCallback, useEffect, useRef } from "react";
 import { isDay } from "../../ui/day";
 import type { LangString } from "../../ui/lang";
-import { ownDescription } from "../../ui/textOf";
+import { ownDescription, wholeText } from "../../ui/textOf";
 import type { RoomPerson, SharedText } from "../live/collab";
 import { fieldPlan, inRoom, same, withoutSlot } from "../live/fields";
 import {
@@ -61,9 +61,15 @@ export function ownFields(
 /** The fields without the words of «Решили» that a change of the kind moved into the texts (Draft.joined). The live
  * text took its own already, the text in the other language goes with the fields. */
 function decisionMoved(from: Payload, texts: LangString, slot: string): Payload {
-  if (!ownDescription(from)) return from;
-  const { description: _moved, ...rest } = from;
-  return withoutSlot({ ...rest, body: { ...(rest.body as LangString | undefined), ...texts } }, slot);
+  const { description, ...rest } = from;
+  if (ownDescription(from))
+    return withoutSlot({ ...rest, body: { ...(rest.body as LangString | undefined), ...texts } }, slot);
+  // only this form had it as a deviation: words that stand in no text of it are of another, or of 0.1.0a19, and stay
+  const moved = (words: string) =>
+    Object.values(texts).some((text) => wholeText({ body: text, description: words }) === text);
+  const all = Object.entries((description ?? {}) as Record<string, string>);
+  const left = all.filter(([, words]) => !moved(words));
+  return left.length ? { ...rest, description: Object.fromEntries(left) } : rest;
 }
 
 /** What goes to the others by itself: all but a day typed halfway, or one there is not. The save of another would be

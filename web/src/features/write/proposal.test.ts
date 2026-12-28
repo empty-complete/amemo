@@ -454,6 +454,10 @@ test("leaving a deviation joins the edited decision once and keeps the other lan
     expect(out).not.toHaveProperty("description");
   }
   expect(saved({ ...note, body: "Течь" }, base).body).toMatchObject({ ru: "Течь" });
+  // there and back: the words stand once, in the texts
+  const back = saved(withKind(note, "deviation", base), base, "deviation");
+  expect(back.body).toEqual({ ru: note.body, en: "Leak\n\nClosed" });
+  expect(back).not.toHaveProperty("description");
   const old = { ...d, kind: "note", decided: undefined };
   expect(upgraded(old, base).body).toBe("Течь\n\nЗакрыли");
   const mixed = { ...base, body: { ru: "Течь" } };

@@ -612,9 +612,8 @@ export function useTogether(i: TogetherInput): Together {
     const stored = input.current.base?.payload;
     const own = { ...payload };
     if (!stored) return own;
-    // On leaving a deviation the form moved the other language's decision into its text too.
-    const joined = ownDescription(stored) && !ownDescription(payload);
-    const fields = joined ? payload : asRoom(stored, inst.fields);
+    // With a change of the kind, there and back too, the form moved «Решили» into the text of the other language.
+    const fields = ownDescription(stored) ? payload : asRoom(stored, inst.fields);
     const body = { ...((fields.body as Record<string, unknown> | undefined) ?? {}) };
     // its language is the one it was opened in, whatever the screen speaks now
     const was = onScreen?.text === inst ? onScreen : null;

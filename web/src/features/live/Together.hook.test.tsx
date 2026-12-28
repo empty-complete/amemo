@@ -444,7 +444,8 @@ it("an ended text keeps its copy until the whole of it lies in the ordinary draf
   expect(sent.filter((b) => b.type === "room.leave")).toHaveLength(1);
 });
 
-it("saving a changed kind keeps the decision moved into the other language's text", async () => {
+// deviation: the kind was changed there and back
+it.each(["note", "deviation"])("a decision moved into the other language is saved: %s", async (kind) => {
   const bodies = submits();
   const payload = {
     kind: "deviation",
@@ -454,12 +455,12 @@ it("saving a changed kind keeps the decision moved into the other language's tex
   const { result, agree, open } = mount({ base: { id: "rev5", n: 5, payload }, draft: () => payload });
   await agree();
   open("Течь", { fields: { ...payload, body: { en: "Leak" } } });
-  const note = { kind: "note", body: { en: "Leak\n\nClosed" } };
+  const own = { kind, body: { en: "Leak\n\nClosed" } };
   await act(async () => {
     result.current.shared?.text.insert(4, "\n\nЗаменили");
-    await expect(result.current.save(note)).resolves.toBe("saved");
+    await expect(result.current.save(own)).resolves.toBe("saved");
   });
-  expect(bodies[0]?.payload).toEqual({ kind: "note", body: { ...note.body, ru: "Течь\n\nЗаменили" } });
+  expect(bodies[0]?.payload).toEqual({ kind, body: { ...own.body, ru: "Течь\n\nЗаменили" } });
 });
 
 it("a screen in another language writes the room's slot and keeps the own one (read-8 live-witness-0)", async () => {
