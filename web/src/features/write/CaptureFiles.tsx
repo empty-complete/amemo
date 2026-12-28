@@ -2,6 +2,7 @@ import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
+import { MovingRows } from "../../ui/motion/RowsMove";
 import { Select } from "../../ui/Select";
 import type { CaptureFile } from "./captureFileStore";
 import { pdfSource } from "./captureSubmission";
@@ -61,7 +62,7 @@ export function CaptureFiles({
   const { t } = useTranslation();
   if (!files.length) return null;
   return (
-    <ul className="capture-files">
+    <MovingRows className="capture-files" order={files.map((file) => file.id).join(" ")}>
       {files.map((file) => (
         <li key={file.id}>
           <div className="capture-file-row">
@@ -119,6 +120,6 @@ export function CaptureFiles({
           )}
         </li>
       ))}
-    </ul>
+    </MovingRows>
   );
 }

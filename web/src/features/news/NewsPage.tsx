@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { covered } from "../../app/covered";
 import { Icon } from "../../ui/icons";
-import { RowsMove } from "../../ui/motion/RowsMove";
+import { MovingRows } from "../../ui/motion/RowsMove";
 import { keeperOf, useConnections } from "../chat/api";
 import { RightsNotice } from "../rights/RightsNotice";
 import { useRightsNotice } from "../rights/rights";
@@ -104,7 +104,6 @@ export function NewsPage({ item }: { item?: string }) {
   const [announcement, say] = useState("");
   const first = useRef(true);
   const title = useRef<HTMLHeadingElement>(null);
-  const asked = useRef<HTMLUListElement>(null);
   const recent = useRef(visit.change);
   const resolved = list.isSuccess
     ? visit.rows.find(
@@ -169,12 +168,15 @@ export function NewsPage({ item }: { item?: string }) {
       ) : !rows.length && !notice ? (
         <p className="news-empty">{t("news.empty")}</p>
       ) : (
-        <ul ref={asked} className="needs" aria-label={t("nav.wait", { n: count })}>
-          <RowsMove list={asked} order={rows.map((row) => row.key).join(" ")} />
+        <MovingRows
+          className="needs"
+          aria-label={t("nav.wait", { n: count })}
+          order={rows.map((row) => row.key).join(" ")}
+        >
           {rows.map((row) => (
             <NeedRow key={row.key} row={row} id={id} visit={visit} />
           ))}
-        </ul>
+        </MovingRows>
       )}
       <div role="status" className="sr-only">
         {announcement}

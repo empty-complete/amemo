@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FileLink } from "../../ui/FileLink";
 import { Icon } from "../../ui/icons";
-import { RowsMove } from "../../ui/motion/RowsMove";
+import { MovingRows } from "../../ui/motion/RowsMove";
 import type { Chip } from "../chat/files";
 
 function Picture({ file, name, className }: { file: File; name: string; className: string }) {
@@ -32,11 +32,9 @@ const useName = () => {
 export function FieldFiles({ files, remove }: { files: readonly Chip[]; remove: (id: string) => void }) {
   const { t } = useTranslation();
   const nameOf = useName();
-  const list = useRef<HTMLUListElement>(null);
   if (!files.length) return null;
   return (
-    <ul ref={list} className="tfiles">
-      <RowsMove list={list} order={files.map((file) => file.id).join(" ")} />
+    <MovingRows className="tfiles" order={files.map((file) => file.id).join(" ")}>
       {files.map((file) => {
         const name = nameOf(file);
         const image = file.kind === "image";
@@ -63,7 +61,7 @@ export function FieldFiles({ files, remove }: { files: readonly Chip[]; remove: 
           </li>
         );
       })}
-    </ul>
+    </MovingRows>
   );
 }
 

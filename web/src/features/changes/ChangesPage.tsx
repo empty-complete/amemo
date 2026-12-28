@@ -1,13 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { q } from "../../api/queries";
 import { Unfold } from "../../ui/Fold";
 import { agentName, formatTime, formatValue, isCatalyst, type ValueLike } from "../../ui/format";
 import { Icon } from "../../ui/icons";
+import { MovingRows, RowsMove } from "../../ui/motion/RowsMove";
+import { Swap } from "../../ui/motion/Swap";
 import { type MenuRow, StepMenu } from "../../ui/StepMenu";
 import { Batch, Skipped } from "../news/Batch";
 import { Back, Failed, Loading, More, Word } from "../news/parts";
@@ -23,6 +25,7 @@ type Piece = { at: string; top: ChangeEvent; items: ChangeEvent[]; batch?: strin
 
 const actor = (e: ChangeEvent) => eventAuthor(e).agent ?? "";
 const model = (e: ChangeEvent) => actor(e).startsWith("model:");
+const keyOf = (row: Piece) => `${row.top.type}:${row.top.id}`;
 const batch = (e: ChangeEvent) => (model(e) && e.type === "revision" && !e.merge ? e.changeset : undefined);
 
 export function pieces(events: ChangeEvent[], filtered: ChangeEvent[]): Piece[] {
@@ -158,6 +161,7 @@ export function ChangesPage({ who, since, crystal, from }: Filters) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
   const { visit } = useVisit(from);
+  const chips = useRef<HTMLDivElement>(null);
   const after = useMemo(() => {
     if (since === "ever") return;
     return new Date(Date.now() - Number(since) * 86_400_000).toISOString().slice(0, 13).concat(":00:00Z");
@@ -232,7 +236,8 @@ export function ChangesPage({ who, since, crystal, from }: Filters) {
           <Icon name="funnel" /> {t("news.filters")}
         </StepMenu>
       </div>
-      <div className="change-chips">
+      <div ref={chips} className="change-chips">
+        <RowsMove list={chips} order={[who, crystal, since].join(" ")} />
         {chip(t("news.by"), authors.get(who), { who: "all" })}
         {crystal && chip(t("news.place"), crystals.get(crystal), { crystal: undefined })}
         {since !== "7" && chip(t("news.when"), times.get(since), { since: "7" })}
@@ -260,22 +265,22 @@ export function ChangesPage({ who, since, crystal, from }: Filters) {
         <>
           <div className="change-count">
             {since === "7" && `${times.get(since)} · `}
-            {t("news.records", { count })}
+            <Swap>{t("news.records", { count })}</Swap>
           </div>
           {days.map((day) => (
             <section key={day.key} aria-label={day.title}>
               <h2 className="news-day">{day.title}</h2>
-              <ul>
+              <MovingRows order={day.events.map(keyOf).join(" ")}>
                 {day.events.map((row) => (
                   <Line
-                    key={`${row.top.type}:${row.top.id}`}
+                    key={keyOf(row)}
                     visit={visit}
                     row={row}
                     name={name(row.top)}
                     live={!!me?.agent.startsWith("person:") && me.can_write !== false && !list.isError}
                   />
                 ))}
-              </ul>
+              </MovingRows>
             </section>
           ))}
         </>

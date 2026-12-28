@@ -241,6 +241,8 @@
 .memory-map__bar > :is(button:not(.memory-map__btn), [role="status"]),
 .molecule-badge,
 .home__chosen,
+.catline,
+.catask,
 .car__img {
   animation: shows var(--dur-micro) ease-out;
 }
@@ -276,7 +278,7 @@
 }
 
 /* ---- ticks (ui/Check.tsx, ui/Radios.tsx, ui/RowGrid.tsx): the box goes in under the press, the tick opens in it.
-   Only by a person's hand: what the page opens with, and a hundred rows chosen at once, are just there. ---- */
+   Only by a person's hand: what the page opens with, or a hundred rows chosen at once, is just there. ---- */
 .uicheck__box {
   transition:
     background-color var(--dur-micro) var(--ease),

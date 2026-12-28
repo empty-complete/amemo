@@ -16,6 +16,7 @@ import { formatDate, formatValue } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { Leaving } from "../../ui/Leaving";
 import { pickText, useText } from "../../ui/lang";
+import { MovingRows } from "../../ui/motion/RowsMove";
 import { type MenuRow, StepMenu } from "../../ui/StepMenu";
 import { useKindVocab } from "../crystals/kindVocab";
 import { useGoneLinks } from "../linkreview/unlink";
@@ -262,7 +263,11 @@ export default function Details({
       {gone.items.length > 0 && (
         <>
           <h3 className="beside__h3">{t("page.links_gone")}</h3>
-          <ul className="near" aria-label={t("page.links_gone")}>
+          <MovingRows
+            className="near"
+            aria-label={t("page.links_gone")}
+            order={gone.items.map((v) => v.veto_id).join(" ")}
+          >
             {gone.items.map((v) => (
               <li key={v.veto_id}>
                 <Name of={v.src === view.ref ? v.dst : v.src} />
@@ -271,7 +276,7 @@ export default function Details({
                 </button>
               </li>
             ))}
-          </ul>
+          </MovingRows>
         </>
       )}
       <button type="button" className="golink details__source" onClick={onSource}>

@@ -10,6 +10,7 @@ import { q } from "../../api/queries";
 import { refreshAfterMerge, withdrawDistinct } from "../../api/queries/duplicates";
 import type { components } from "../../api/schema";
 import { IconButton } from "../../ui/IconButton";
+import { MovingRows } from "../../ui/motion/RowsMove";
 import { recordPath } from "../records/RecordLinks";
 import { failed } from "../write/submitQueue";
 import { Failed } from "./Failed";
@@ -59,7 +60,7 @@ export function NearRows({
   if (near.failed) return <Failed retry={() => void near.retry()} />;
   if (!near.rows.length) return near.pending ? null : <p className="muted">{t("page.similar_none")}</p>;
   return (
-    <ul className="near" aria-label={t("page.similar")}>
+    <MovingRows className="near" aria-label={t("page.similar")} order={near.rows.map((r) => r.ref).join(" ")}>
       {near.rows.map((r) => (
         <li key={r.ref}>
           <Link {...recordPath(r.ref)}>
@@ -78,7 +79,7 @@ export function NearRows({
           )}
         </li>
       ))}
-    </ul>
+    </MovingRows>
   );
 }
 
@@ -103,7 +104,11 @@ export function Near({ view, canTie, onEmpty }: { view: View; canTie: boolean; o
       {marks.length > 0 && (
         <>
           <h3 className="beside__h3">{t("page.not_same")}</h3>
-          <ul className="near" aria-label={t("page.not_same")}>
+          <MovingRows
+            className="near"
+            aria-label={t("page.not_same")}
+            order={marks.map((m) => m.id).join(" ")}
+          >
             {marks.map((m) => (
               <li key={m.id}>
                 <Link {...recordPath(m.other.ref)}>
@@ -115,7 +120,7 @@ export function Near({ view, canTie, onEmpty }: { view: View; canTie: boolean; o
                 )}
               </li>
             ))}
-          </ul>
+          </MovingRows>
         </>
       )}
     </>

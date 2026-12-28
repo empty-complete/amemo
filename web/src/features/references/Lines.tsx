@@ -1,10 +1,12 @@
 // The lines of a list: each line as the style printed it, its marks beside it in a quiet tag. The marks are of the
 // window only: the copied and saved text is the lines without them. «Нет года» leads to the field of the year.
 import { Link } from "@tanstack/react-router";
+import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { ReferenceList } from "../../api/references";
 import { namesText } from "../../ui/format";
 import { Icon } from "../../ui/icons";
+import { RowsMove } from "../../ui/motion/RowsMove";
 import { recordPath } from "../record/ref";
 
 const MARK: Record<string, string> = {
@@ -27,6 +29,7 @@ export function Lines({
   onLeave: () => void;
 }) {
   const { t } = useTranslation();
+  const list = useRef<HTMLOListElement>(null);
   const absent = (
     <>
       {missing.length > 0 && (
@@ -55,7 +58,8 @@ export function Lines({
   return (
     <>
       {absent}
-      <ol className="refs__lines">
+      <ol ref={list} className="refs__lines">
+        <RowsMove list={list} order={lines.map((line) => line.id).join(" ")} />
         {lines.map((line) => (
           <li key={line.id} className="refs__line">
             {/* the service escapes the HTML of a line: only <i>, <b> and <a> come from the style */}

@@ -1,9 +1,10 @@
 // Rows of a list, or chips in a line, come, go and change place. The one that goes is gone at once; what stood after it
 // slides from where it was seen, and a new one rises where it stands. Put it into the list, with what tells the order:
 //   <ul ref={list}><RowsMove list={list} order={rows.map((r) => r.id).join(" ")} />…</ul>
+// or take the list that has it: <MovingRows order={…}>…</MovingRows>.
 // Other rows altogether, or an order of another kind, come as one list. At most ten rows move: the places are read
 // once before the change and once after it. Not for a list that follows every typed letter.
-import { Component, type RefObject } from "react";
+import { Component, type ComponentProps, type RefObject, useRef } from "react";
 import { motion, play } from "./chips";
 import { fadeIn, riseIn, travels } from "./slide";
 
@@ -65,4 +66,14 @@ export class RowsMove extends Component<Props> {
   render() {
     return null;
   }
+}
+
+export function MovingRows({ order, children, ...list }: ComponentProps<"ul"> & { order: string }) {
+  const own = useRef<HTMLUListElement>(null);
+  return (
+    <ul {...list} ref={own}>
+      <RowsMove list={own} order={order} />
+      {children}
+    </ul>
+  );
 }
