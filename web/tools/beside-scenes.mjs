@@ -322,8 +322,9 @@ export default ({ base, t, shot, box, json, phone, open, versionRows, versions, 
     },
 
     // 193. the versions of a record in three places: my text of today with its own change, four steps down by the
-    // arrows, the text of the crystal and the proposal by the words that name them, another base by choice, an address
-    // of no version, and the rows beside the text one writes. On a phone the rows stand in the card over the title
+    // arrows, another base by choice, the panel in a narrow page, the text of the crystal and the proposal by the words
+    // that name them, an address of no version, and the rows beside the text one writes. On a phone the rows stand in
+    // the card over the title
     async "193-versions-places"(page) {
       const { now } = await serveEvac(page);
       await sizes(page, async (word) => {
@@ -354,6 +355,15 @@ export default ({ base, t, shot, box, json, phone, open, versionRows, versions, 
           await row.getByRole("img", { name: t("versions.compared") }).waitFor();
           await settled(page);
           await shot(page, `193-versions-compared${word}`);
+        }
+        if (word) {
+          // the left column brought back: the page is narrow, and the panel stays beside its text
+          await page.keyboard.press("v");
+          await chosen(page, id(5)).waitFor();
+          await page.locator(".bar__fold").click();
+          await page.locator('.rec[data-room="narrow"] > .beside').waitFor();
+          await settled(page);
+          await shot(page, "193-versions-side");
         }
         await fresh(page, evac);
         await page
