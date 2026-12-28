@@ -196,7 +196,7 @@ test("Esc out of a field closes the window and keeps what was typed", async () =
 
 test("nobody answers: one line says so, the page is read and not changed, «‹» and × are alive", async () => {
   const user = userEvent.setup();
-  const { client } = await renderWithApp(<SettingsView initial="keys" close={() => {}} />);
+  const { client } = await renderWithApp(<SettingsView initial="general/keys" close={() => {}} />);
   await waitFor(() => expect(client.isFetching()).toBe(0));
   expect(screen.queryByText("Нет связи с amemo")).toBeNull();
   server.use(http.get("*/api/v1/session", () => HttpResponse.error()));
