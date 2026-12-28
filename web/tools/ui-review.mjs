@@ -47,6 +47,7 @@ for (const feature of [
   "crystals/about",
   "crystals/far",
   "settings",
+  "record",
   "review",
   "documents",
   "versions",
@@ -568,6 +569,30 @@ async function deed(page, name) {
   await page.getByRole("menuitem", { name, exact: true }).click();
 }
 
+/** «⋯» of a record, opened: its row of this name. */
+async function recordRow(page, name) {
+  await page.getByRole("button", { name: t("page.more"), exact: true }).click();
+  const row = page.getByRole("menuitem", { name, exact: true });
+  await row.waitFor();
+  return row;
+}
+
+/** «Сведения» of a record, in the place beside it. */
+async function details(page) {
+  await (await recordRow(page, t("page.details"))).click();
+  const beside = page.getByRole("complementary", { name: t("page.details") });
+  await beside.locator(".details__row").first().waitFor();
+  return beside;
+}
+
+/** The rows of the versions: they stand beside the record, on the phone in the card over its title. */
+async function versionRows(page) {
+  if (phone) await page.locator(".vcard__head > button").first().click();
+  const rows = page.locator(".vs [data-version]");
+  await rows.first().waitFor();
+  return rows;
+}
+
 /** The pointer rests on the element: only a mouse can. On the phone what opens so is opened by a press. */
 const rest = (locator) => (phone ? null : locator.hover());
 
@@ -711,7 +736,6 @@ async function ensureCrystals(page) {
 /** Открыть переключатель кристалла (первый на странице). */
 // --- командный кристалл в снимках: ответы подключённого кристалла по контракту ---
 const TEAM_URL = "https://team.example.org";
-const DIVERGE_ITEM = "0193b7c2-0000-7000-8000-00000000f001";
 const ME_UID = "0193b7c2-0000-7000-8000-00000000a001";
 const STATES = [
   { state: "in_sync" },
@@ -978,7 +1002,7 @@ async function sharedRoom(page, { left = [], revoked = false } = {}) {
 
 async function fakeTeam(
   page,
-  { states, records = [], teamRefs = [], publish = false, diverge = null, passOn = false, chain = false },
+  { states, records = [], teamRefs = [], publish = false, passOn = false, chain = false },
 ) {
   const teams = states.map((s, i) => ({
     id: teamId(i),
@@ -1053,7 +1077,7 @@ async function fakeTeam(
           label: "",
           state: r.state,
           reason: r.state === "rejected" ? "the kind field: «Обход» is not a kind of the team crystal" : null,
-          item: r.item ?? (r.state === "diverged" ? DIVERGE_ITEM : null),
+          item: r.item ?? null,
         })),
       }),
   );
@@ -1206,42 +1230,6 @@ async function fakeTeam(
           teamRefs.includes(r.ref) ? { ...r, crystal: { id: teams[0].id, name: teams[0].name } } : r,
         );
         return route.fulfill({ response, json: { ...body, items } });
-      },
-    );
-  if (diverge)
-    await page.route(
-      (u) => u.pathname === `/api/v1/review/items/${DIVERGE_ITEM}`,
-      async (route) => {
-        const rec = await (
-          await page.request.get(`${base}/api/v1/records/${encodeURIComponent(diverge)}`)
-        ).json();
-        const body = (text) => ({ ...rec.payload, body: { ru: text } });
-        return json(route, {
-          item: {
-            id: DIVERGE_ITEM,
-            ref: diverge,
-            reason: "divergence",
-            state: "queued",
-            created_at: "2026-12-14T08:06:00Z",
-            details: { base_revision: 1, current_revision: 2 },
-          },
-          record: rec,
-          current: {
-            revision: 2,
-            payload: body("Мачту проверили после ветра 18 м/с. Крепление в норме, один хомут подтянут."),
-            recorded_at: "2026-12-14T08:00:00Z",
-            review_state: "none",
-            agent: "person:boris",
-          },
-          proposed: {
-            revision: 3,
-            payload: body("Мачту проверили после ветра 20 м/с. Крепление в норме, два хомута заменены."),
-            recorded_at: "2026-12-14T08:05:00Z",
-            review_state: "pending",
-            agent: "person:sample",
-          },
-          versions: null,
-        });
       },
     );
   // «Команда» подключённого кристалла
@@ -1772,7 +1760,7 @@ const vline = (id, kind, crystal, head, over = {}) => ({
   ...(kind === "own" ? {} : { exposes: { chats: [], catalyst: false } }),
   ...over,
 });
-/** The pictures of the screen «Версии»: one line, a fork, a merge, three branches, a folded run, two servers. */
+/** The versions of a record: one line, a fork, a merge, three branches, a folded run, two servers. */
 function versionGraph(kind, ref) {
   const S = VREV(1);
   const own = (head) => vline("mine", "own", null, head, { ref });
@@ -1837,7 +1825,7 @@ function versionGraph(kind, ref) {
     folded: () => ({
       versions: [own(VREV(9))],
       nodes: [
-        // the browser folds the run 8…4 into «ещё 4»
+        // the browser folds the run 7…1 into «Ещё 7»
         vnode(VREV(9), "mine", 9, [VREV(8)], 1, { current: true }),
         ...[8, 7, 6, 5, 4].map((n) =>
           vnode(VREV(n), "mine", n, [VREV(n - 1)], 10 + (9 - n) * 3, { can: ["take"] }),
@@ -1901,6 +1889,14 @@ const V_CHANGES = [
     removed: [{ label: "буря" }],
   },
 ];
+/** The words of the versions beside the present text of the sample: my earlier ones, those of a crystal, a proposal. */
+const V_TEXT = {
+  mine: "Растяжки и хомуты. Записать, что нашли.",
+  lab: "Растяжки, хомуты и основание. Что нашли, записать в журнал.",
+  petr: "Растяжки, хомуты, основание и анкеры. Что нашли, записать в журнал.",
+};
+/** The records of the other lines (vline). */
+const V_LINE = /\/records\/atm:0193b7c2-5e1a-7d40-9f2e-0000000(lab|petr|olga|field)0*$/;
 /** Answers every versions route for `ref`; `st` is changed by the scene between shots. */
 async function fakeVersions(page, ref, st) {
   const isRec = (u) => decodeURIComponent(u.pathname).endsWith(`/records/${ref}`);
@@ -1922,9 +1918,22 @@ async function fakeVersions(page, ref, st) {
     return json(route, {
       ...view,
       ...(st.crystal ? { crystal: st.crystal } : {}),
-      ...(st.record ? { versions: st.record() } : {}),
+      ...(st.record ? { versions: st.record(), version_count: 3 } : {}),
     });
   });
+  // the text of a version: the sample keeps none of them
+  await page.route(
+    (u) => u.searchParams.has("revision") && (isRec(u) || V_LINE.test(decodeURIComponent(u.pathname))),
+    async (route) => {
+      if (st.textFails) return json(route, { code: "internal", title: "internal", status: 500 }, 500);
+      const at = decodeURIComponent(new URL(route.request().url()).pathname);
+      const line = V_LINE.exec(at)?.[1] ?? "mine";
+      const real = await route.fetch({ url: `${base}/api/v1/records/${encodeURIComponent(ref)}` });
+      const view = await real.json();
+      const body = { ru: V_TEXT[line] ?? V_TEXT.lab };
+      return json(route, { ...view, payload: { ...view.payload, body } });
+    },
+  );
   await page.route(
     (u) => under(u, ""),
     (route) => {
@@ -1932,15 +1941,6 @@ async function fakeVersions(page, ref, st) {
       // st.who: Анна's dots written by someone else (her agent, scene 66)
       if (st.who) g.nodes = g.nodes.map((n) => (n.who?.name === "Анна" ? { ...n, who: st.who } : n));
       return json(route, g);
-    },
-  );
-  await page.route(
-    (u) => under(u, "/compare"),
-    (route) => {
-      if (st.compareFails) return json(route, { code: "internal", title: "internal", status: 500 }, 500);
-      const q = new URL(route.request().url()).searchParams;
-      const same = q.get("from") === q.get("to") || st.same;
-      return json(route, { from: {}, to: {}, same, changes: same ? [] : V_CHANGES });
     },
   );
   const preview = (chosen = 0) => ({
@@ -2037,8 +2037,8 @@ async function fakeVersions(page, ref, st) {
     (route) => json(route, { undone: 1, skipped: 0 }),
   );
 }
-/** RecordView.versions of the strip scenes. */
-const stripVersions =
+/** RecordView.versions: the same record has another text somewhere. */
+const anotherText =
   (state, over = {}) =>
   () => ({
     total: 2,
@@ -2626,10 +2626,6 @@ const scenes = {
     await open(page, `/ui/atom/${ref}`, 2500);
     await page.locator("main h1").first().waitFor();
     await shot(page, "09-record-note");
-    // what an agent gets of the same record
-    await open(page, `/ui/atom/${ref}?view=agent`);
-    await page.locator(".agentview pre").waitFor();
-    await shot(page, "09-record-agent");
   },
   // 10. левая колонка с длинным деревом папок, пролистанная
   async "10-nav-tree"(page) {
@@ -3503,12 +3499,12 @@ const scenes = {
     await page.locator(".memory-map").waitFor();
     await shot(page, "32-crystal-map-all");
   },
-  // 33. страница записи: свойство «Кристалл»
+  // 33. страница записи: её кристалл в «Сведениях»
   async "33-crystal-record"(page) {
     await ensureCrystals(page);
     const ref = await find("Проверить крепление мачты");
     await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
-    await page.locator(".props .crylabel").waitFor();
+    await details(page);
     await shot(page, "33-crystal-record");
   },
   // 34. настройки «Кристаллы»: список, подсказка у «Влить», создание в строке, имя занято, подтверждение вливания
@@ -3549,22 +3545,9 @@ const scenes = {
     await shot(page, "34-crystals-merge-dialog", { dialog: await box(page.locator(".crymerge")) });
     await page.getByRole("button", { name: t("crystals.cancel") }).click();
   },
-  // 35. перенос в кристалл: меню «Ещё» записи и окно выбора; полоса выбранных в списке и окно для трёх записей
+  // 35. перенос в кристалл: полоса выбранных в списке и окно для трёх записей
   async "35-crystal-move"(page) {
     await ensureCrystals(page);
-    const ref = await find("Проверить крепление мачты");
-    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
-    await page.getByRole("button", { name: t("record.more") }).click();
-    const item = page.getByRole("menuitem", { name: t("crystals.move_menu") });
-    await item.waitFor();
-    await rest(item);
-    await shot(page, "35-move-menu");
-    await item.click();
-    await page.locator(".modal").waitFor();
-    await page.locator(".uiradio").filter({ hasText: "Obsidian" }).click();
-    await page.waitForTimeout(300);
-    await shot(page, "35-move-dialog-one", { dialog: await box(page.locator(".modal")) });
-    await page.keyboard.press("Escape");
     await open(page, "/ui/records");
     const boxes = page.locator(".row__chk");
     await boxes.first().waitFor();
@@ -3692,7 +3675,7 @@ const scenes = {
       visible: await write.isVisible(),
     });
   },
-  // 38. Подпись текущей версии в свойствах и внизу записи, включая фактическую модель и усилие.
+  // 38. Кто писал нынешний текст: одно имя в серой строке, без модели и усилия
   async "38-author-mark"(page) {
     const ref = await find("Проверить крепление мачты");
     const credit = { writer: "model:keeper", role: "catalyst", observed_model: "Astra 6.3", effort: "xhigh" };
@@ -3707,18 +3690,11 @@ const scenes = {
       },
     );
     await open(page, `/ui/atom/${encodeURIComponent(ref)}`, 2500);
-    const signature = "Каталист · Astra 6.3 XHigh";
-    const mark = page.locator(".props").getByText(signature, { exact: true });
-    const foot = page.locator(".foot").getByText(signature);
+    const line = page.locator(".rec__meta");
+    const mark = line.getByText("Каталист", { exact: true });
     await mark.waitFor();
-    await foot.waitFor();
-    if (await page.locator(".props .provmark--inline, .foot .provmark--inline").count()) {
-      throw new Error("Подпись версии раскрывает провайдера");
-    }
-    await shot(page, "38-author-mark", {
-      mark: await box(mark),
-      foot: await box(foot),
-    });
+    if (await line.getByText(/astra|xhigh/i).count()) throw new Error("Серая строка раскрывает модель");
+    await shot(page, "38-author-mark", { mark: await box(mark) });
   },
   // 41. очередь проверки владельца в сотни пунктов (tools/seed_review_queue.py): группы по причине, совет Каталиста,
   // «Принять уверенные» со списком и отменой, настройки Каталиста со служебной памятью и заметкой не по правилам
@@ -3976,22 +3952,17 @@ const scenes = {
   async "43-team-records"(page) {
     const ref = await find("Проверить крепление мачты");
     const other = await find("Погрешность влажности В-2");
-    for (const [state, extra] of [
-      ["rejected", {}],
-      ["unsent", {}],
-      ["diverged", {}],
-      ["lost", {}],
-      ["offline", { link: "offline" }],
-    ]) {
+    // what the server refused or lost has its lines under the title, a lost connection its words in the grey line
+    for (const state of ["rejected", "lost", "offline"]) {
+      const offline = state === "offline";
       await page.unrouteAll({ behavior: "ignoreErrors" });
-      const rec = state === "offline" ? [] : [{ ref, state }];
       await fakeTeam(page, {
-        states: [{ state: extra.link ?? "in_sync" }],
-        records: rec,
+        states: [{ state: offline ? state : "in_sync" }],
+        records: offline ? [] : [{ ref, state }],
         teamRefs: [ref, other],
       });
       await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
-      await page.locator(".recsync").waitFor();
+      await page.locator(offline ? ".meta__need" : ".recsync").waitFor();
       await shot(page, `43-team-record-${state}`);
     }
     await page.unrouteAll({ behavior: "ignoreErrors" });
@@ -4006,37 +3977,13 @@ const scenes = {
     await open(page, "/ui/records");
     await page.locator(".recmark").first().waitFor();
     await shot(page, "43-team-records-list", { marks: await page.locator(".recmark").count() });
-    // a value filled in on a record of a cloud crystal that takes no values: the line says who sees it. Nothing goes
-    // to the service
-    const sensor = await find("Датчик влажности В-2");
-    await page.unrouteAll({ behavior: "ignoreErrors" });
-    await fakeTeam(page, { states: [{ state: "in_sync", role: "member" }], teamRefs: [sensor] });
-    await kindsMock(page, teamId(0), ["decision", "deviation", "question", "note"]);
-    await page.route(
-      (url) => url.pathname.endsWith("/api/v1/submit"),
-      (route) => route.abort(),
-    );
-    await open(page, `/ui/atom/${encodeURIComponent(sensor)}?view=human`);
-    await page
-      .locator(".props-view")
-      .getByRole("button", { name: t("card.need"), exact: true })
-      .first()
-      .click();
-    const value = page.locator(".fillform input");
-    await value.fill("-40");
-    await value.press("Enter");
-    const line = page.locator(".undo");
-    await line.getByText(t("session.saved_own"), { exact: true }).waitFor();
-    await shot(page, "43-team-record-value", { line: await box(line) });
-    await line.getByRole("button", { name: t("write.undo") }).click();
-    await line.waitFor({ state: "hidden" });
   },
   async "44-team-publish"(page) {
     const ref = await find("Погрешность влажности В-2");
     await fakeTeam(page, { states: [{ state: "in_sync" }], publish: true });
     await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
-    await page.getByRole("button", { name: t("record.more") }).click();
-    await page.getByRole("menuitem", { name: t("team.publish.menu") }).click();
+    await (await recordRow(page, t("page.send"))).click();
+    await page.getByRole("menuitem", { name: NAMES[0], exact: true }).click();
     const dialog = page.getByRole("dialog", { name: t("team.publish.title") });
     const linked = dialog.getByRole("radio", { name: t("team.publish.with_few", { count: 2 }) });
     await linked.waitFor();
@@ -4061,8 +4008,8 @@ const scenes = {
     await dialog.locator(".teamdlg__confirm").waitFor();
     await shot(page, "44-team-publish-confirm");
   },
-  // 52. «Вести свою версию» записи облачного кристалла (replaces «Сделать личную копию»): пункт меню «Ещё», затем
-  // открытая своя версия; ответ подменён ссылкой на настоящую запись образца
+  // 52. «Скопировать в «Основной»» записи облачного кристалла: пункт меню «Ещё», затем своя запись с открытой правкой;
+  // ответ подменён ссылкой на настоящую запись образца
   async "52-versions-own"(page) {
     const ref = await find("Проверить крепление мачты");
     const copy = await find("Погрешность влажности В-2");
@@ -4090,8 +4037,8 @@ const scenes = {
         }),
     );
     await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
-    await page.getByRole("button", { name: t("record.more") }).click();
-    const item = page.getByRole("menuitem", { name: t("version.menu_own") });
+    await page.getByRole("button", { name: t("page.more"), exact: true }).click();
+    const item = page.getByRole("menuitem", { name: /^Скопировать в/ });
     await item.waitFor();
     await rest(item);
     await shot(page, "52-versions-own-menu");
@@ -4205,7 +4152,7 @@ const scenes = {
       ["versions", "versions", { state: "held" }],
     ]) {
       if (view === "versions")
-        await fakeVersions(page, ref, { record: stripVersions("apart_same"), graph: "one" });
+        await fakeVersions(page, ref, { record: anotherText("apart_same"), graph: "one" });
       await page.evaluate(
         ([key, was, over]) => {
           const d = JSON.parse(was);
@@ -4219,7 +4166,7 @@ const scenes = {
     }
   },
   // 53. audit «cloud»: «не принято: N» on the row, «Переименовать» in its menu with the inline field, the status bar
-  // before the first exchange, and a refused move: «Не перенесено: нет связи · Повторить»
+  // before the first exchange, and a folder of a record that was not changed, with the reason
   async "53-cloud-actions"(page) {
     const ref = await find("Проверить крепление мачты");
     await fakeTeam(page, { states: [{ state: "in_sync", rejected: 2 }, { state: "waiting" }] });
@@ -4250,119 +4197,75 @@ const scenes = {
         ),
     );
     await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
-    await page.getByRole("button", { name: t("record.more") }).click();
-    await page.getByRole("menuitem", { name: t("folders.move_to") }).click();
-    await page.locator(".uiradio").first().click();
-    await page
-      .locator(".modal")
-      .getByRole("button", { name: t("folders.move_to") })
-      .click();
+    const folder = (await details(page)).locator(".details__row").filter({ hasText: t("page.folder") });
+    await folder.getByRole("button").click();
+    await page.getByRole("menuitem", { name: t("page.folder_none"), exact: true }).click();
     await page.locator(".undo-failed").waitFor();
     await shot(page, "53-cloud-move-refused", { text: await page.locator(".undo-failed").textContent() });
   },
-  // 45. a diverged record of the exchange: «Сравнить» opens the screen «Версии» (the old history path while the
-  // service answers 501 for versions)
-  async "45-team-divergence"(page) {
+  // 60. what the grey line says of another text: it is there, somebody proposes one, it was put away in its crystal
+  async "60-versions-words"(page) {
     const ref = await find("Проверить крепление мачты");
-    await fakeTeam(page, {
-      states: [{ state: "in_sync" }],
-      records: [{ ref, state: "diverged", item: DIVERGE_ITEM }],
-      teamRefs: [ref],
-      diverge: ref,
-    });
-    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
-    await page.getByRole("button", { name: t("team.record.compare") }).click();
-    await page.locator(".versions").waitFor();
-    await page.waitForTimeout(600);
-    await shot(page, "45-team-divergence-versions");
-  },
-  // 60. the strip of a record in every state that asks something, then the line after «Оставить мою»
-  async "60-versions-strip"(page) {
-    const ref = await find("Проверить крепление мачты");
-    const st = { record: stripVersions("newer") };
+    const st = {};
     await fakeVersions(page, ref, st);
-    const states = [
-      ["newer", {}],
-      ["apart_clean", {}],
-      ["apart_same", {}],
-      ["mine_newer", {}],
-      ["suggested_other", {}],
-      ["suggested_mine", { who: { name: null, others: false } }],
-      ["retired", { status: "superseded", into: { ref, label: "Проверить крепление мачты" } }],
-      ["unknown", {}],
-      ["mine_newer", { connection: "offline" }],
-    ];
-    for (const [state, over] of states) {
-      st.record = stripVersions(state, over);
+    for (const [state, words] of [
+      ["apart_same", t("page.other_text")],
+      ["suggested_other", t("page.proposes", { name: ANNA_V.name })],
+      ["retired", t("page.other_away", { crystal: V_LAB.name })],
+    ]) {
+      st.record = anotherText(state);
       await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`, 600);
-      await page.locator(".vstrip").waitFor();
-      await shot(page, `60-versions-strip-${state}${over.connection ? "-offline" : ""}`);
+      const word = page.locator(".rec__meta").getByText(words, { exact: true });
+      await word.waitFor();
+      await shot(page, `60-versions-words-${state}`, { word: await box(word) });
     }
-    st.record = stripVersions("newer");
-    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`, 600);
-    await page
-      .locator(".vstrip")
-      .getByRole("button", { name: t("versions.strip.keep") })
-      .click();
-    await page.locator(".vstrip__done").waitFor();
-    await shot(page, "60-versions-strip-kept");
-    st.fail = "needs_connection";
-    st.record = stripVersions("newer");
-    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`, 600);
-    await page
-      .locator(".vstrip")
-      .getByRole("button", { name: t("versions.strip.update") })
-      .click();
-    await page.locator(".vstrip [role=alert]").waitFor();
-    await shot(page, "60-versions-strip-error");
   },
-  // 61. the screen «Версии»: one line, a fork, a merge, three branches, a folded run, two servers
-  async "61-versions-graph"(page) {
+  // 61. the versions beside a record: one line, a fork, a merge, three branches, a folded run, two servers
+  async "61-versions-list"(page) {
     const ref = await find("Проверить крепление мачты");
-    const st = { record: stripVersions("apart_same"), graph: "one" };
+    const st = { record: anotherText("apart_same"), graph: "one" };
     await fakeVersions(page, ref, st);
     for (const kind of ["one", "fork", "merge", "three", "folded", "servers"]) {
       st.graph = kind;
       await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=versions`, 600);
-      await page.locator(".vlist .vrow").first().waitFor();
-      await shot(page, `61-versions-graph-${kind}`);
+      await versionRows(page);
+      await shot(page, `61-versions-list-${kind}`);
     }
-    // «ещё N» opens the folded run in place
+    // «Ещё N» opens the folded run in place
     st.graph = "folded";
     await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=versions`, 600);
-    await page.locator(".vrow--fold").first().click();
+    await versionRows(page);
+    await page.locator(".vs__fold[data-row]").first().click();
     await page.waitForTimeout(300);
-    await shot(page, "61-versions-graph-folded-open");
+    await shot(page, "61-versions-list-unfolded");
   },
-  // 62. the difference of a dot (on a phone the second step), the same text, a failed comparison
-  async "62-versions-compare"(page) {
+  // 62. a version in the column with what changed in it marked, a version of a proposal, a text that did not come
+  async "62-versions-text"(page) {
     const ref = await find("Проверить крепление мачты");
-    const st = { record: stripVersions("apart_same"), graph: "fork" };
+    const st = { record: anotherText("apart_same"), graph: "fork" };
     await fakeVersions(page, ref, st);
     const at = (id) => `/ui/atom/${encodeURIComponent(ref)}?view=versions&at=${id}`;
+    const marks = page.locator(".rec__col :is(ins, del)");
     await open(page, at(VREV(13)), 600);
-    await page.locator(".vpane .diff").waitFor();
-    await shot(page, "62-versions-compare");
+    await marks.first().waitFor();
+    await shot(page, "62-versions-text", { marks: await marks.count() });
+    st.graph = "three";
+    await open(page, at(VREV(21)), 600);
     await page
-      .locator(".diff__fold")
+      .getByRole("button", { name: t("versions.act.accept"), exact: true })
       .first()
-      .click()
-      .catch(() => {});
-    await shot(page, "62-versions-compare-unfolded");
-    st.same = true;
-    await open(page, at(VREV(2)), 600);
-    await page.locator(".vpane__h").waitFor();
-    await shot(page, "62-versions-compare-same");
-    st.same = false;
-    st.compareFails = true;
+      .waitFor();
+    await shot(page, "62-versions-proposal");
+    st.graph = "fork";
+    st.textFails = true;
     await open(page, at(VREV(12)), 600);
-    await page.locator(".vpane .region-state, .vpane [role=alert]").first().waitFor();
-    await shot(page, "62-versions-compare-error");
+    await page.locator(".page__failed").waitFor();
+    await shot(page, "62-versions-text-failed");
   },
-  // 63. the merge step in the same pane: places to choose, then all chosen
+  // 63. the joining in place of the text: places to choose, then all chosen
   async "63-versions-merge"(page) {
     const ref = await find("Проверить крепление мачты");
-    await fakeVersions(page, ref, { record: stripVersions("apart_same"), graph: "fork" });
+    await fakeVersions(page, ref, { record: anotherText("apart_same"), graph: "fork" });
     await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=versions&at=${VREV(13)}&step=merge`, 600);
     const step = page.locator(".vmerge");
     await step.waitFor();
@@ -4372,13 +4275,13 @@ const scenes = {
     await groups.nth(1).getByRole("radio").nth(0).click({ force: true });
     await page.waitForTimeout(300);
     await shot(page, "63-versions-merge-chosen");
-    // no common text proven: the comparison of the cloud head offers «Взять», «Объединить» and «Это разные»,
-    // and the merge asks in every place
-    const unproven = { record: stripVersions("unknown"), graph: "unproven", noBase: true };
+    // no common text proven: the cloud version offers «Взять этот текст» and «Объединить…», and the joining asks in
+    // every place
+    const unproven = { record: anotherText("unknown"), graph: "unproven", noBase: true };
     await fakeVersions(page, ref, unproven);
     await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=versions&at=${VREV(13)}`, 600);
-    await page.locator(".vpane__acts").first().waitFor();
-    await shot(page, "63-versions-unproven-compare");
+    await page.locator(".vline__deeds .smallbtn").first().waitFor();
+    await shot(page, "63-versions-unproven");
     await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=versions&at=${VREV(13)}&step=merge`, 600);
     await page.locator(".vmerge").waitFor();
     await shot(page, "63-versions-unproven-merge");
@@ -4386,31 +4289,26 @@ const scenes = {
   // 64. sending my version: what goes, new tags, files, a mention of a personal record; then a reader's refusal
   async "64-versions-send"(page) {
     const ref = await find("Проверить крепление мачты");
-    const st = { record: stripVersions("mine_newer"), graph: "fork" };
+    const st = { record: anotherText("mine_newer"), graph: "fork" };
     await fakeVersions(page, ref, st);
+    const send = async () => {
+      await (await recordRow(page, t("page.send"))).click();
+      await page.getByRole("menuitem", { name: V_LAB.name, exact: true }).click();
+    };
     await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`, 600);
-    await page
-      .locator(".vstrip")
-      .getByRole("button", { name: t("versions.strip.send") })
-      .click();
+    await send();
     const dialog = page.getByRole("dialog", { name: t("versions.send.title") });
     await dialog.locator(".diff").waitFor();
     await shot(page, "64-versions-send");
     await page.keyboard.press("Escape");
     st.blocked = "reader";
-    await page
-      .locator(".vstrip")
-      .getByRole("button", { name: t("versions.strip.send") })
-      .click();
+    await send();
     await dialog.getByText(t("versions.send.blocked.reader")).waitFor();
     await shot(page, "64-versions-send-reader");
     // places both changed: «Сначала объедините.» with «Объединить»
     await page.keyboard.press("Escape");
     st.blocked = "places_open";
-    await page
-      .locator(".vstrip")
-      .getByRole("button", { name: t("versions.strip.send") })
-      .click();
+    await send();
     await dialog.getByText(t("versions.send.blocked.places_open")).waitFor();
     await shot(page, "64-versions-send-places");
   },
@@ -4526,7 +4424,7 @@ const scenes = {
       },
     });
     await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=versions`, 600);
-    await page.locator(".vrow").first().waitFor();
+    await versionRows(page);
     await shot(page, "66-authors-versions");
   },
   async "46-team-section"(page) {
@@ -5123,39 +5021,38 @@ const scenes = {
     await shot(page, "45-merge-dialog-from-review", { dialog: await box(page.locator(".modal")) });
     await page.keyboard.press("Escape");
   },
-  // 46. «Объединить с…» в меню «Ещё» записи: пункт меню, выбор записи того же вида, объединённый текст
+  // 46. «Объединить с записью» в меню «Ещё» записи: пункт меню, выбор записи того же вида, объединённый текст
   async "46-record-merge"(page) {
     const ref = await find("Пальчиковский");
     await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
-    await page.getByRole("button", { name: t("record.more") }).click();
-    const item = page.getByRole("menuitem", { name: t("merge.menu") });
-    await item.waitFor();
+    const item = await recordRow(page, t("page.merge"));
     await rest(item);
     await shot(page, "46-merge-menu");
     await item.click();
-    const field = page.getByRole("searchbox", { name: t("merge.find") });
+    const field = page.getByRole("searchbox", { name: t("page.find_record") });
     await field.waitFor();
     await field.fill("Пальчиковский");
-    await page.locator(".merge__hit").first().waitFor();
-    await shot(page, "46-merge-picker", { dialog: await box(page.locator(".modal")) });
-    await page.locator(".merge__hit").first().click();
+    const hit = page.locator(".stepmenu__in").getByRole("menuitem").first();
+    await hit.waitFor();
+    await shot(page, "46-merge-picker", { menu: await box(page.locator(".stepmenu")) });
+    await hit.click();
     await page.locator(".uiradios").waitFor();
     await page.waitForTimeout(400);
     await shot(page, "46-merge-dialog", { dialog: await box(page.locator(".modal")) });
     await page.keyboard.press("Escape");
   },
-  // 47. полоса объединения: у остающейся записи («Объединено» и «Отменить») и у заменённой
+  // 47. объединённые записи: у остающейся — «Объединена с» в «Сведениях», у другой — серая строка и «Разъединить»
   async "47-merged-bar"(page) {
     const ref = await find("Ветров А.С.");
     await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
-    const bar = page.locator(".mergebar").first();
-    await bar.waitFor();
-    await rest(bar.getByRole("button", { name: t("merge.undo") }));
-    await shot(page, "47-merged-bar-survivor", { bar: await box(bar) });
-    await bar.getByRole("link").click();
-    await page.locator(".mergebar").first().waitFor();
-    await page.waitForTimeout(600);
-    await shot(page, "47-merged-bar-retired", { bar: await box(page.locator(".mergebar").first()) });
+    const row = (await details(page)).locator(".details__row").filter({ hasText: t("page.merged_in") });
+    await row.waitFor();
+    await shot(page, "47-merged-survivor", { row: await box(row) });
+    await row.getByRole("link").first().click();
+    const word = page.locator(".meta__need").filter({ hasText: t("page.joined") });
+    await word.waitFor();
+    await recordRow(page, t("page.separate"));
+    await shot(page, "47-merged-retired", { word: await box(word) });
   },
   // 49. явные пары одной группой над очередью: список и действие «Объединить N пар»
   async "49-clear-pairs"(page) {
@@ -6090,47 +5987,38 @@ const scenes = {
     await open(page, "/ui/");
     const made = await teamWorkRecords(page);
     await open(page, `/ui/atom/${encodeURIComponent(made.original)}`);
-    await page.locator(".tw-band--warn").waitFor();
-    await page.locator(".tw-chain").waitFor();
-    await shot(page, "67-superseded");
-    await page.locator(".tw-chain").scrollIntoViewIfNeeded();
-    await shot(page, "67-superseded-chain");
+    const next = page.locator(".facts__row--links").filter({ hasText: t("page.rel_in.supersedes") });
+    await next.waitFor();
+    await shot(page, "67-superseded", { next: await box(next) });
   },
   async "68-question-closed"(page) {
     await open(page, "/ui/");
     const made = await teamWorkRecords(page);
     await open(page, `/ui/atom/${encodeURIComponent(made.question)}`);
-    await page.locator(".tw-state").waitFor();
-    await shot(page, "68-question-closed");
+    const answer = page.locator(".facts__row--links").filter({ hasText: t("page.rel_in.answers") });
+    await answer.waitFor();
+    await shot(page, "68-question-closed", { answer: await box(answer) });
   },
-  // the decision page: a text as every other one, its date among the properties
+  // the decision page: a text as every other one, its date among the lines under it
   async "68-decision-page"(page) {
     await open(page, "/ui/");
     const made = await teamWorkRecords(page);
     await open(page, `/ui/atom/${encodeURIComponent(made.answer)}`);
     await page.locator(".prose p").first().waitFor();
     await shot(page, "68-decision-page", {
-      props: await page.locator(".props .k").allTextContents(),
+      facts: await page.locator(".facts dt").allTextContents(),
     });
   },
-  // an open question: «Ответить» with its two ways, and the picker of a decision
+  // an open question: «Ответить» in its grey line
   async "68-question-open"(page) {
     await open(page, "/ui/");
     const question = await openQuestion(page);
     await open(page, `/ui/atom/${encodeURIComponent(question)}`);
-    await page.locator(".tw-state[data-state=open]").waitFor();
-    await shot(page, "68-question-open");
-    await page.getByRole("button", { name: t("teamwork.answer.menu") }).click();
-    await page.getByRole("menuitem", { name: t("teamwork.answer.new") }).waitFor();
-    await shot(page, "68-question-answer-menu");
-    await page.getByRole("menuitem", { name: t("teamwork.answer.pick") }).click();
-    const dialog = page.getByRole("dialog", { name: t("teamwork.answer.which") });
-    await dialog.waitFor();
-    await dialog.getByRole("combobox").fill("Мачту");
-    await dialog.getByRole("option").first().waitFor();
-    await shot(page, "68-question-answer-pick");
+    const answer = page.locator(".meta__need").getByRole("button", { name: t("page.answer"), exact: true });
+    await answer.waitFor();
+    await shot(page, "68-question-open", { answer: await box(answer) });
   },
-  // «Новое решение»: the form of a decision with the link «отвечает на» already set
+  // where «Ответить» leads: the form of a decision with the link «отвечает на» already set
   async "68-decision-for-question"(page) {
     await open(page, "/ui/");
     const question = await openQuestion(page);
@@ -6180,9 +6068,7 @@ const scenes = {
     );
     await open(page, `/ui/atom/${encodeURIComponent(ref)}`);
     await page.locator(".prose p").first().waitFor();
-    await page.getByRole("button", { name: t("record.more") }).click();
-    const item = page.getByRole("menuitem", { name: t("record.tidy") });
-    await item.waitFor();
+    const item = await recordRow(page, t("page.tidy"));
     await item.hover();
     await shot(page, "68-text-tidy-menu");
     await item.click();
@@ -6268,11 +6154,11 @@ const scenes = {
     await field.press("Enter");
     await page.locator(".setwin .setvalue").getByText("Анна Белова").waitFor();
     await shot(page, "70-profile-name");
-    // a record of the person: «Записал» and the line under it show the new name
+    // a record of the person: the grey line under its title shows the new name
     const { items } = await (await page.request.get(`${base}/api/v1/records?author=mine&limit=1`)).json();
     if (items?.[0]) {
       await open(page, `/ui/atom/${encodeURIComponent(items[0].ref)}`, 2000);
-      const line = page.locator(".props").getByText("Анна Белова").first();
+      const line = page.locator(".rec__meta").getByText("Анна Белова").first();
       await line.waitFor();
       await shot(page, "70-profile-name-record", { line: await box(line) });
       await openPlace(page, "profile");

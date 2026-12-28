@@ -20,11 +20,22 @@ export default ({ t, open, openMenu, shot, box, find, json, phone, team }) => {
     await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
     await page.locator("#rec-title").waitFor();
   };
-  /** «Ещё» of a record page → its entry. */
+  /** A row of the menu that is open now. */
+  const row = (page, name) => page.getByRole("menuitem", { name, exact: true });
+  /** «⋯» of a record → its row. */
   const fromMenu = async (page, name) => {
-    await page.getByRole("button", { name: t("record.more"), exact: true }).click();
-    await page.getByRole("menuitem", { name, exact: true }).click();
+    await page.getByRole("button", { name: t("page.more"), exact: true }).click();
+    await row(page, name).click();
   };
+  /** «Сведения» of a record, in the place beside it. */
+  const details = async (page) => {
+    await fromMenu(page, t("page.details"));
+    return page.getByRole("complementary", { name: t("page.details") });
+  };
+  /** The links of a record that has few: the line of one relation. */
+  const line = (page, rel) => page.locator(".facts__row--links").filter({ hasText: t(`page.${rel}`) });
+  /** «⋯» of such a line, or of one of its rows. */
+  const menuOf = (at) => at.getByRole("button", { name: t("page.menu"), exact: true }).first().click();
   /** The address of a record: the page asks /records/atm%3A<id>, the colon comes encoded. */
   const at = (url, ref, tail = "") => decodeURIComponent(url.pathname) === `/api/v1/records/${ref}${tail}`;
   /** The answer of the service to a GET, changed by `edit`. */
@@ -34,6 +45,25 @@ export default ({ t, open, openMenu, shot, box, find, json, phone, team }) => {
       const response = await route.fetch();
       return route.fulfill({ response, json: edit(await response.json()) });
     });
+
+  /** The record is made of two others: «Состоит из» stands on its page, and its «⋯» splits and groups. */
+  const ofParts = (page, ref, parts) =>
+    page.route(
+      (u) => at(u, ref, "/links"),
+      (route) =>
+        json(
+          route,
+          parts.map(([other, label, kind], i) => ({
+            id: made(20 + i),
+            rel: "part_of",
+            direction: "in",
+            other: { ref: other, label, kind },
+            agent: "person:owner",
+            created_at: AT,
+            review_class: "manual",
+          })),
+        ),
+    );
 
   return {
     // 140. a folder of the library: «Перенести…» of its menu, a name that is taken there, the name in its row
@@ -69,7 +99,7 @@ export default ({ t, open, openMenu, shot, box, find, json, phone, team }) => {
       await shot(page, "140-folder-rename", { field: await box(field) });
     },
 
-    // 141. «Перенести в папку» of a record, then the usual line with «Отменить»
+    // 141. another folder in «Сведения» of a record, then the usual line with «Отменить»
     async "141-record-folder"(page) {
       const ref = await find("Проверить крепление мачты");
       await page.route(
@@ -77,22 +107,22 @@ export default ({ t, open, openMenu, shot, box, find, json, phone, team }) => {
         (route) => json(route, { ref, folder: null }),
       );
       await recordPage(page, ref);
-      await fromMenu(page, t("folders.move_to"));
-      const dialog = page.getByRole("dialog", { name: t("folders.move_title") });
-      await dialog.locator(".uiradio").nth(1).waitFor();
-      await shot(page, "141-record-folder", { dialog: await box(dialog) });
-      await dialog.locator(".uiradio:not([data-selected])").first().click();
-      await dialog.getByRole("button", { name: t("folders.move_to"), exact: true }).click();
+      const folder = (await details(page)).locator(".details__row").filter({ hasText: t("page.folder") });
+      await folder.getByRole("button").click();
+      const none = row(page, t("page.folder_none"));
+      await none.waitFor();
+      await shot(page, "141-record-folder", { menu: await box(page.locator(".stepmenu")) });
+      await none.click();
       const toast = page.locator(".undo").filter({ hasText: t("write.undo") });
       await toast.waitFor();
       await shot(page, "141-undo-toast", { toast: await box(toast) });
     },
 
-    // 142. «Почему?» of a link: who proposed it, who checked it; «Убрать связь» with a reason; one taken away
+    // 142. «⋯» of a link; why the two are linked: who proposed it, who checked it; the links taken away, in «Сведения»
     async "142-link-why"(page) {
       const ref = await find("Иней на корпусе");
       const other = await find("Диапазон влажности В-2");
-      const gone = await find("Нужен ли обогрев В-2");
+      const away = await find("Нужен ли обогрев В-2");
       const quotes = [
         "При инее В-2 показывает 99–100 %, а психрометр — около 88 %.",
         "В-2 измеряет относительную влажность во всём диапазоне.",
@@ -151,7 +181,7 @@ export default ({ t, open, openMenu, shot, box, find, json, phone, team }) => {
                 veto_id: made(2),
                 rel: "see_also",
                 src: ref,
-                dst: gone,
+                dst: away,
                 owner: "person:owner",
                 reason: "вопрос уже закрыт",
                 created_at: AT,
@@ -163,25 +193,29 @@ export default ({ t, open, openMenu, shot, box, find, json, phone, team }) => {
           }),
       );
       await recordPage(page, ref);
-      const row = page.locator(".rel").filter({ hasText: "Диапазон влажности В-2" }).first();
-      await row.locator(".lev__toggle").click();
+      const link = line(page, "rel.contradicts").locator("dd");
+      await menuOf(link);
+      await row(page, t("page.unlink")).waitFor();
+      await shot(page, "142-link-menu", { menu: await box(page.locator(".stepmenu")) });
+      await row(page, t("page.why")).click();
       const story = page.locator(".lev").first();
       await story.locator(".lev__quote").nth(1).waitFor();
-      await row.scrollIntoViewIfNeeded();
       await shot(page, "142-link-why", { story: await box(story) });
-      await story.getByRole("button", { name: t("linkhistory.withdraw"), exact: true }).click();
-      const why = story.getByRole("textbox", { name: t("linkhistory.withdraw_reason") });
-      await why.fill("Это один случай, а не спор.");
-      await why.scrollIntoViewIfNeeded();
-      await shot(page, "142-link-withdraw", { why: await box(why) });
-      const withdrawn = page.locator(".lev__withdrawn");
-      await withdrawn.scrollIntoViewIfNeeded();
-      await shot(page, "142-link-withdrawn", { withdrawn: await box(withdrawn) });
+      await page.keyboard.press("Escape");
+      await story.waitFor({ state: "detached" });
+      const gone = (await details(page)).getByRole("list", { name: t("page.links_gone") });
+      await gone.getByRole("link", { name: "Нужен ли обогрев В-2 зимой?" }).waitFor();
+      await gone.scrollIntoViewIfNeeded();
+      await shot(page, "142-links-gone", { gone: await box(gone) });
     },
 
     // 143. «Разделить на части…»: the parts, their check, what came out
     async "143-split"(page) {
       const ref = await find("Иней на корпусе");
+      await ofParts(page, ref, [
+        [await find("Нужен ли обогрев В-2 зимой?"), "Нужен ли обогрев В-2 зимой?", "question"],
+        [await find("Ставим мачту на 2 м"), "Ставим мачту на 2 м", "decision"],
+      ]);
       const cut = (one) => Array.from(TEXT).slice(one.start, one.end).join("");
       await page.route(
         (u) => at(u, ref, "/derived"),
@@ -243,7 +277,8 @@ export default ({ t, open, openMenu, shot, box, find, json, phone, team }) => {
         },
       );
       await recordPage(page, ref);
-      await fromMenu(page, t("derived.menu_split"));
+      await menuOf(line(page, "rel_in.part_of").locator("dt"));
+      await row(page, t("page.split")).click();
       const dialog = page.getByRole("dialog", { name: t("derived.split_title") });
       const second = dialog.locator(".derived__edit textarea").nth(1);
       await second.waitFor();
@@ -259,7 +294,7 @@ export default ({ t, open, openMenu, shot, box, find, json, phone, team }) => {
       await shot(page, "143-split-done", { dialog: await box(dialog) });
     },
 
-    // 144. «Собрать группу…» out of linked records, and the card of a group there is
+    // 144. «Собрать группу…» out of the parts of a record, and the card of a group there is
     async "144-group"(page) {
       const ref = await find("Иней на корпусе");
       const names = ["Нужен ли обогрев В-2 зимой?", "Ставим мачту на 2 м"];
@@ -269,22 +304,10 @@ export default ({ t, open, openMenu, shot, box, find, json, phone, team }) => {
         { ref: heating, label: names[0], kind: "question" },
       ].map((one) => ({ ...one, status: "verified", revision: 1 }));
       const group = { id: made(5), name: "В-2 зимой", version: 1, members };
-      await page.route(
-        (u) => at(u, ref, "/links"),
-        (route) =>
-          json(
-            route,
-            [heating, mast].map((other, i) => ({
-              id: made(20 + i),
-              rel: i ? "see_also" : "answers",
-              direction: "in",
-              other: { ref: other, label: names[i], kind: i ? "decision" : "question" },
-              agent: "person:owner",
-              created_at: AT,
-              review_class: "manual",
-            })),
-          ),
-      );
+      await ofParts(page, ref, [
+        [heating, names[0], "question"],
+        [mast, names[1], "decision"],
+      ]);
       await page.route(
         (u) => at(u, ref, "/derived"),
         (route) =>
@@ -324,7 +347,9 @@ export default ({ t, open, openMenu, shot, box, find, json, phone, team }) => {
           }),
       );
       await recordPage(page, ref);
-      await fromMenu(page, t("derived.menu_group"));
+      const parts = line(page, "rel_in.part_of").locator("dt");
+      await menuOf(parts);
+      await row(page, t("page.group")).click();
       const making = page.getByRole("dialog", { name: t("derived.group_title") });
       await making.getByRole("textbox", { name: t("derived.name"), exact: true }).fill("Датчики зимой");
       await making.getByRole("textbox", { name: t("derived.rationale") }).fill("Всё о морозе и инее.");
@@ -332,7 +357,8 @@ export default ({ t, open, openMenu, shot, box, find, json, phone, team }) => {
       await shot(page, "144-group", { dialog: await box(making) });
       await making.getByRole("button", { name: t("edit.cancel"), exact: true }).click();
       await making.waitFor({ state: "detached" });
-      await page.locator(".derived__group").first().click();
+      await menuOf(parts);
+      await row(page, group.name).click();
       const card = page.getByRole("dialog", { name: group.name });
       await card.locator(".derived__links li").first().waitFor();
       await shot(page, "144-group-card", { dialog: await box(card) });
@@ -384,43 +410,6 @@ export default ({ t, open, openMenu, shot, box, find, json, phone, team }) => {
       await dialog.locator(".kindbtn").click();
       await dialog.locator(".kindopt").first().waitFor();
       await shot(page, "147-new-object-kinds", { dialog: await box(dialog) });
-    },
-
-    // 148. a better title from Catalyst under the title of a record
-    async "148-title-proposal"(page) {
-      const ref = await find("Проверить крепление мачты");
-      await change(
-        page,
-        (u) => at(u, ref, "/kind"),
-        (kind) => ({ ...kind, can_change: true }),
-      );
-      await page.route(
-        (u) => u.pathname === "/api/v1/enrichment/proposals",
-        (route) =>
-          json(route, {
-            items: [
-              {
-                id: made(7),
-                op: "clarify",
-                state: "pending",
-                inputs: [],
-                body: {
-                  field: "label",
-                  lang: "ru",
-                  before: "Проверить крепление мачты после ветра",
-                  variants: ["Осмотреть растяжки мачты после ветра", "Мачта: растяжки и основание"],
-                  reason: "В тексте названы растяжки и основание.",
-                },
-                created_at: AT,
-                reviews: [],
-              },
-            ],
-          }),
-      );
-      await recordPage(page, ref);
-      const card = page.locator(".title-proposal");
-      await card.waitFor();
-      await shot(page, "148-title-proposal", { card: await box(card) });
     },
 
     // 149. a group Catalyst proposes in the talk, and the question before it is made; the talk is made here
@@ -496,7 +485,7 @@ export default ({ t, open, openMenu, shot, box, find, json, phone, team }) => {
       await shot(page, "149-grouping-confirm", { card: await box(card) });
     },
 
-    // 150. two records somebody said are different: the line over the title
+    // 150. two records somebody said are different: under «Похожие», with the way to take the word back
     async "150-distinct"(page) {
       const ref = await find("Проверить крепление мачты");
       const other = await find("Ставим мачту на 2 м");
@@ -513,9 +502,10 @@ export default ({ t, open, openMenu, shot, box, find, json, phone, team }) => {
         (view) => ({ ...view, distinct: [mark] }),
       );
       await recordPage(page, ref);
-      const bar = page.locator(".mergebar").first();
-      await bar.waitFor();
-      await shot(page, "150-distinct", { bar: await box(bar) });
+      await fromMenu(page, t("page.similar"));
+      const marks = page.getByRole("list", { name: t("page.not_same") });
+      await marks.waitFor();
+      await shot(page, "150-distinct", { marks: await box(marks) });
     },
 
     // 151. a crystal moved: its owner signs the new address on «О кристалле» and gets the statement

@@ -131,8 +131,9 @@ export default ({
       (route) => preview(route, route.request().postDataJSON().refs),
     );
     await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
-    await page.getByRole("button", { name: t("record.more") }).click();
-    await page.getByRole("menuitem", { name: t("team.publish.menu") }).click();
+    await page.getByRole("button", { name: t("page.more"), exact: true }).click();
+    await page.getByRole("menuitem", { name: t("page.send") }).click();
+    await page.getByRole("menuitem", { name: "Метеостанция", exact: true }).click();
     return page.getByRole("dialog", { name: t("team.publish.title") });
   };
   const leaving = (record, label, over = {}) => ({
