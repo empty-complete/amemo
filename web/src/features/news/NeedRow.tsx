@@ -14,6 +14,7 @@ import { PROVIDERS_KEY } from "../keeper/api";
 import { recordPath } from "../records/RecordLinks";
 import { IDENTITY } from "../settings/identity/api";
 import { SaveKey } from "../settings/identity/KeyWindows";
+import { backupFault } from "../settings/backup/words";
 import { refusedOf, settingsWindow, teamOf } from "../settings/store";
 import { Access } from "./Access";
 import { backup, decide, refresh } from "./actions";
@@ -113,7 +114,11 @@ export type RowProps = {
 export function openSettings(row: Need) {
   const crystal = row.crystal?.id;
   const place =
-    row.kind === "backup" ? "storage" : crystal && row.key.startsWith("cloud.") ? teamOf(crystal) : "team";
+    row.kind === "backup"
+      ? "autobackup"
+      : crystal && row.key.startsWith("cloud.")
+        ? teamOf(crystal)
+        : "team";
   settingsWindow.open(row.kind === "refused" && crystal ? refusedOf(crystal) : place);
   const mark = row.kind === "backup" ? "autobackup" : needId(row);
   const until = Date.now() + 2_000;
@@ -242,7 +247,7 @@ export function NeedRow({ row, visit, id, inside, atRecord }: RowProps) {
       search: { ...search, view: version ? ("versions" as const) : undefined, at: version },
     };
   };
-  const settings = v.target === "team" || v.target === "storage";
+  const settings = v.target === "team" || v.target === "autobackup";
   const go = () => {
     visit.focus = first.key;
     if (settings) openSettings(first);
@@ -278,7 +283,7 @@ export function NeedRow({ row, visit, id, inside, atRecord }: RowProps) {
           try {
             const result = await backup(qc);
             if (result.state === "failed" && result.reason) {
-              setAgain(t(`news.${result.reason}`, { name: result.name }));
+              setAgain(backupFault(t, result.reason, result.name));
             } else if (result.last) visit.answer(row, { action, when: result.last });
           } catch (e) {
             if (e instanceof ApiError && e.code === "folder_needed") return openSettings(row);

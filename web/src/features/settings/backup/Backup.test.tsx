@@ -1,0 +1,97 @@
+import { act, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { i18n } from "../../../app/i18n";
+import { autobackupMock } from "../../../mocks/autobackup";
+import { db } from "../../../mocks/db";
+import { needsMock } from "../../../mocks/needs";
+import { renderWithApp } from "../../../test/render";
+import { choose } from "../../../test/select";
+import type { Need } from "../../news/kinds";
+import { openSettings } from "../../news/NeedRow";
+import { SettingsView } from "../SettingsView";
+import SettingsWindow from "../SettingsWindow";
+import { settingsWindow } from "../store";
+import { backupFault } from "./words";
+
+test("every folder refusal and every failed copy has its own words in both languages", () => {
+  for (const lang of ["ru", "en"]) {
+    const t = i18n.getFixedT(lang);
+    const reasons = [
+      "path",
+      "no_folder",
+      "no_right",
+      "folder_taken",
+      "away",
+      "folder_needed",
+      "full",
+      "check",
+      "full_here",
+      "store",
+      "database",
+      "no_tool",
+      "not_written",
+    ];
+    const words = reasons.map((code) => backupFault(t, code, "sample.pdf"));
+    expect(new Set(words).size).toBe(reasons.length);
+    expect(words).not.toContain(t("autoBackup.failed"));
+    expect(words.join(" ")).toContain("sample.pdf");
+    for (const text of words) expect(/[а-яё]/i.test(text)).toBe(lang === "ru");
+  }
+});
+
+test("cancel stays off, Enter tries the folder, manual copies work with the switch off", async () => {
+  db.session.local = true;
+  const user = userEvent.setup();
+  await renderWithApp(<SettingsView initial="general" />);
+  const button = await screen.findByRole("switch", { name: "Автобэкап" });
+  expect(button).not.toBeChecked();
+  const group = within(screen.getByRole("group", { name: "Бэкап" }));
+  expect(group.queryByText("Папка")).toBeNull();
+  await user.click(button);
+  await user.keyboard("{Escape}");
+  expect(group.queryByRole("textbox")).toBeNull();
+  expect(button).not.toBeChecked();
+  await user.click(button);
+  autobackupMock.refuse = "path";
+  const path = group.getByRole("textbox");
+  await user.type(path, "архив{Enter}");
+  expect(await group.findByRole("alert")).toHaveTextContent("Нужен полный путь");
+  expect(button).not.toBeChecked();
+  autobackupMock.refuse = null;
+  await user.clear(path);
+  await user.type(path, "/архив{Enter}");
+  expect(await group.findByText("Делаем…")).toBeVisible();
+  expect(button).toBeChecked();
+  await choose(user, "Как часто", "Раз в месяц");
+  await waitFor(() => expect(autobackupMock.view.every).toBe("month"));
+  await choose(user, "Хранить бэкапов", "5");
+  await waitFor(() => expect(autobackupMock.view.keep).toBe(5));
+  await user.click(button);
+  await waitFor(() => expect(button).not.toBeChecked());
+  await user.click(group.getByRole("button", { name: "Сделать сейчас" }));
+  expect(await group.findByText("Только что", {}, { timeout: 4000 })).toBeVisible();
+  expect(button).not.toBeChecked();
+});
+
+test("News opens General at the failure and a change of folder keeps the last good time", async () => {
+  db.session.local = true;
+  needsMock.show("backup");
+  autobackupMock.show("away");
+  const last = autobackupMock.view.last;
+  const user = userEvent.setup();
+  await renderWithApp(<SettingsWindow />);
+  try {
+    act(() => openSettings(needsMock.rows[0] as Need));
+    expect(await screen.findByText("Папка недоступна")).toBeVisible();
+    await waitFor(() => expect(document.querySelector('[data-need="autobackup"]')).toHaveFocus());
+    await user.click(screen.getByRole("button", { name: "Выбрать" }));
+    const path = screen.getByRole("textbox", { name: "Путь к папке" });
+    await user.clear(path);
+    await user.type(path, "/another{Enter}");
+    await screen.findByText("Делаем…");
+    expect(autobackupMock.view.last).toBe(last);
+    expect(screen.queryByText("Папка недоступна")).toBeNull();
+  } finally {
+    act(() => settingsWindow.close());
+  }
+});

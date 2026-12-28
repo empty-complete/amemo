@@ -18,6 +18,7 @@ import { Select } from "../../../ui/Select";
 import { hasSpeech, speechSettings } from "../../speech/api";
 import { SpeechSection } from "../../speech/SpeechSection";
 import { UpdatesSection, VersionRow } from "../../updates/UpdatesSection";
+import { Backup } from "../backup/Backup";
 import { useNeeds } from "../needs";
 import type { PageProps } from "../places";
 import { Group, PageRow, Row, Switch } from "../Row";
@@ -56,6 +57,7 @@ function Rows({ anchor, go }: Pick<PageProps, "anchor" | "go">) {
         {met.has("documents") && <SearchRows shown={anchor === "search"} />}
         {met.has("speech") && <DictationRow go={go} />}
       </Group>
+      {met.has("own") && <Backup shown={anchor === "autobackup"} />}
       <Group title={t("settings.g_program")}>
         <PageRow label={t("settings.s_keys")} to="general/keys" onOpen={() => go("keys")} />
         {met.has("updates") ? <UpdatesSection shown={shown} /> : <VersionRow shown={shown} />}

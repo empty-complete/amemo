@@ -117,6 +117,7 @@ const ANCHORS: Record<string, Spot> = {
   "keeper/accounts": { section: "keeper", anchor: "accounts" },
   "keeper/background": { section: "keeper", anchor: "background" },
   updates: { section: "general", anchor: "version" },
+  autobackup: { section: "general", anchor: "autobackup" },
   semantic: { section: "general", anchor: "search" },
 };
 
@@ -352,6 +353,15 @@ export const SETTINGS: readonly Setting[] = [
     words:
       "голос речь микрофон язык речи модель модели распознавания речи hugging face " +
       "voice speech microphone spoken language transcription models whisper",
+  },
+  {
+    id: "autobackup",
+    at: "autobackup",
+    label: "autoBackup.on",
+    words:
+      "бэкап бекап архив резервная копия копии папка как часто хранить последний бэкап сделать сейчас " +
+      "backup back up archive folder how often keep last backup back up now",
+    needs: ["own"],
   },
   { id: "keys", at: "general/keys", words: "горячие клавиши hotkeys shortcuts" },
   {

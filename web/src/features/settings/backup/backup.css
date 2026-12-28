@@ -1,0 +1,17 @@
+.backup-path {
+  display: flex;
+  justify-content: flex-end;
+}
+.backup-path > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.backup-path > span:last-child {
+  flex-shrink: 0;
+  max-width: 70%;
+}
+@container settings (max-width: 30rem) {
+  .backup-path {
+    justify-content: flex-start;
+  }
+}
