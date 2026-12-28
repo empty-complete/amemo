@@ -1,7 +1,6 @@
 // lit-31: a file of a cloud crystal in the block «Файл». A real cloud crystal needs a team server, so the object view
 // is the service's own with the part cloud added by a route, and the addresses of the cloud are routes too: the
-// sender sees «Забрать файл» only after the line «У участников могли остаться копии.»; a member who keeps a copy sees
-// «Автор забрал файл: 1» with «Убрать» and «Оставить»; «Открыть» of a file that is not here brings it first.
+// sender confirms removal, and a member who keeps a copy can keep or delete it here.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
@@ -60,10 +59,10 @@ test("the sender takes a file back after the line about copies", async ({ page }
     taken += 1;
     await route.fulfill({ json: { digest: "x", taken: true } });
   });
-  await block.getByRole("button", { name: "Забрать файл" }).click();
-  await expect(block.getByText("У участников могли остаться копии.")).toBeVisible();
+  await block.getByRole("button", { name: "Убрать из облака" }).click();
+  await expect(block.getByText("Файл исчезнет у всех. Скачанные копии останутся.")).toBeVisible();
   expect(taken).toBe(0);
-  await block.getByRole("button", { name: "Забрать файл" }).click();
+  await block.getByRole("button", { name: "Убрать из облака" }).click();
   await expect.poll(() => taken).toBe(1);
 });
 
@@ -75,10 +74,10 @@ test("a member sees who sent the file and decides about a copy the author took b
     await route.fulfill({ json: { removed: 0 } });
   });
   await expect(block.getByText("От: Анна")).toBeVisible();
-  await expect(block.getByText("Автор забрал файл: 1")).toBeVisible();
+  await expect(block.getByText("Файл убран из облака")).toBeVisible();
   await block.getByRole("button", { name: "Оставить" }).click();
   await expect.poll(() => asked.length).toBe(1);
-  await block.getByRole("button", { name: "Убрать" }).click();
+  await block.getByRole("button", { name: "Удалить у себя" }).click();
   await expect.poll(() => asked).toEqual([{ remove: false }, { remove: true }]);
 });
 

@@ -1,6 +1,6 @@
 """lit-31, П10.2, П10.3, П10.14, П10.32: A publishes a record with the tick «Отправить» on; B gets the record and
 no bytes by itself, opens the file (the bytes come into the view cache) and keeps a copy; then A takes the file back.
-The server lets the bytes go, B's copy stays and B sees «Автор забрал файл: 1»."""
+The server lets the bytes go, B's copy stays and B sees «Файл убран из облака»."""
 import hashlib
 
 from live import check, step, unique

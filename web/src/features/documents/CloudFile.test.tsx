@@ -1,5 +1,4 @@
-// A file of a cloud crystal (lit-31, П10.14): who sent it; «Забрать файл» only after the line about copies; «Автор
-// забрал файл: N» with «Убрать» and «Оставить» for a member who keeps a copy.
+// Cloud file actions and the member's copy (lit-31, П10.14).
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
@@ -67,7 +66,10 @@ test("a member who keeps a copy decides: «Оставить» keeps it", async (
     }),
   );
   await renderWithApp(<CloudFile o={view({ stored: false, taken: 1 }, "copy")} owner />);
-  expect(screen.getByText("Автор забрал файл: 1")).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: ru.docs_cloud.do.keep }));
+  expect(screen.getByText("Файл убран из облака")).toBeInTheDocument();
+  const keep = screen.getByRole("button", { name: ru.docs_cloud.do.keep });
+  const remove = screen.getByRole("button", { name: "Удалить у себя" });
+  expect(keep.compareDocumentPosition(remove)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  await userEvent.click(keep);
   await vi.waitFor(() => expect(asked).toEqual([{ remove: false }]));
 });

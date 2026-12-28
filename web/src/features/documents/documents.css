@@ -337,7 +337,7 @@ fieldset.docs-filters__set {
   color: var(--muted);
 }
 
-/* lit-31: a file of a cloud crystal — who sent it, the line before «Забрать файл», «Автор забрал файл: N» */
+/* lit-31: a file of a cloud crystal — who sent it, cloud removal and the member's copy */
 .cloud-file__from,
 .cloud-file__ask,
 .cloud-file__taken {

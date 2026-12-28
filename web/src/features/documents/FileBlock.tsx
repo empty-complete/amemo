@@ -5,7 +5,7 @@
 // (lit-35) has «В Zotero» (zotero://select opens its item in Zotero) and, while the item lies in Zotero's trash, the
 // line «В корзине Zotero.». Under «Ещё» also «Хранить копию» and «Убрать копию» (lit-10a): a copy only by a press; it
 // goes only when the same file lies in a place that counts.
-// A file of a cloud crystal (lit-31) has the part CloudFile: who sent it, «Открыть» from the cloud, «Забрать файл».
+// A file of a cloud crystal (lit-31) has the part CloudFile: who sent it, «Открыть» from the cloud, «Убрать из облака».
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
