@@ -9,7 +9,7 @@ import { crystalApi, refreshCrystals } from "../../api/queries/crystals";
 import { Icon } from "../../ui/icons";
 import { Select } from "../../ui/Select";
 import { Window, WindowFoot } from "../../ui/Window";
-import type { Crystal } from "../crystals/choice";
+import { type Crystal, rememberTarget, useTarget } from "../crystals/choice";
 import "../write/write.css";
 
 export function MergeDialog({
@@ -27,6 +27,7 @@ export function MergeDialog({
 }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
+  const destination = useTarget();
   // a cloud crystal takes records only by publishing: it is no merge target
   const others = crystals.filter((c) => c.id !== from.id && !c.remote);
   const [into, setInto] = useState(others.find((c) => c.main)?.id ?? others[0]?.id ?? "");
@@ -41,8 +42,13 @@ export function MergeDialog({
     setFailure("");
     try {
       const done = await crystalApi.merge(from.id, target.id);
+      if (destination.id === from.id) rememberTarget(target.id);
       refreshCrystals(qc);
-      onMerged(t("crystals.merged", { from: from.name, into: done.into.name, count: done.atoms }));
+      onMerged(
+        destination.id === from.id
+          ? t("storage.moved", { name: done.into.name })
+          : t("crystals.merged", { from: from.name, into: done.into.name, count: done.atoms }),
+      );
     } catch (e) {
       setFailure(errorText(e, t("region.offline")));
       setBusy(false);

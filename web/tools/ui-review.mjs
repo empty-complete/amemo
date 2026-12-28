@@ -54,6 +54,7 @@ for (const feature of [
   "chat",
   "talk",
   "crystals",
+  "bundles",
   "crystals/about",
   "crystals/far",
   "settings",
@@ -761,19 +762,20 @@ async function storageShift(page) {
         sectionWidth: section?.getBoundingClientRect().width ?? null,
       };
     });
-  // «О кристалле» leads to the crystal's details, packs and backups (the page /base): without the line the step fails
-  const about = body.getByRole("link", { name: t("nav.base"), exact: true });
-  if (!(await about.count())) throw new Error("Настройки → Кристаллы: нет строки «О кристалле»");
-  const summary = body.locator("details > summary, .uifold__trigger").first();
+  // «Служебные сведения» leads to the page of the base. The first crystal opens another settings page.
+  const about = body.getByRole("link", { name: t("settings.storage_about"), exact: true });
+  if (!(await about.count())) throw new Error("Настройки → Кристаллы: нет строки «Служебные сведения»");
+  const summary = body.locator('[data-to^="storage/c-"]').first();
   if (!(await summary.count())) throw new Error("Настройки → Кристаллы: нет раскрываемого раздела");
   const before = await measure();
+  const label = (await summary.textContent())?.trim();
   await summary.click();
   await idle(page);
   await page.waitForTimeout(1000);
   const after = await measure();
   layoutShift.push({
     control: "settings-storage-details",
-    label: ((await summary.textContent()) ?? "").trim(),
+    label,
     before,
     after,
     sectionLeftShift: (after.sectionLeft ?? 0) - (before.sectionLeft ?? 0),
@@ -783,7 +785,7 @@ async function storageShift(page) {
   sameWidth("settings-storage-details", "bodyClientWidth", before.bodyClientWidth, after.bodyClientWidth);
   sameWidth("settings-storage-details", "sectionWidth", before.sectionWidth, after.sectionWidth);
   await shot(page, "12-settings-storage-details");
-  await summary.click();
+  await page.locator(".setpage__back").click();
   await page.waitForTimeout(300);
 }
 
@@ -1599,8 +1601,21 @@ async function fakeTeam(
 
 async function openStorage(page) {
   await openPlace(page, "storage");
-  await page.locator(".crylist").first().waitFor(); // the projects below have a list of the same look
+  await page.locator('.setwin [data-to^="storage/c-"]').first().waitFor();
   await page.waitForTimeout(400);
+}
+
+async function addCrystal(page, key) {
+  await page.locator(".setpage__acts").getByRole("button", { name: t("storage.add") }).click();
+  await page.getByRole("menuitem", { name: t(key), exact: true }).click();
+}
+
+async function openCloud(page) {
+  await openStorage(page);
+  await page.locator(`[data-to="storage/c-${teamId(0)}"]`).click();
+  const row = page.locator("[data-team-crystal]");
+  await row.waitFor();
+  return row;
 }
 
 /** The crystal switcher of the page: by its accessible name inside `main` (the first `.crysel__btn` is the author filter
@@ -3456,35 +3471,27 @@ const scenes = {
   async "34-crystal-settings"(page) {
     await ensureCrystals(page);
     await openStorage(page);
-    const list = page.locator(".crylist").first();
-    await list.waitFor();
-    await page.waitForTimeout(400);
     await shot(page, "34-crystals-list");
-    const obsidian = page.locator(".cryrow__item").filter({ hasText: "Obsidian" });
-    if (!phone) {
-      await obsidian.getByRole("button", { name: t("crystals.merge") }).hover();
-      await page.locator(".icontip").waitFor();
-      await shot(page, "34-crystals-merge-tip", { tip: await box(page.locator(".icontip")) });
-      await page.mouse.move(0, 0);
-    }
-    await page.getByRole("button", { name: t("crystals.create") }).click();
-    // the pointer leaves the row: an open tooltip would take the first Escape for itself
-    await page.mouse.move(0, 0);
+    await addCrystal(page, "storage.new");
     const field = page.locator(".cryrow__field");
     await field.fill("Чтение");
     await shot(page, "34-crystals-create");
     await field.fill("obsidian");
-    await page.locator(".cryrow__error").waitFor();
-    await shot(page, "34-crystals-taken", { error: await box(page.locator(".cryrow__error")) });
+    const fault = page.locator(".setfault").first();
+    await fault.waitFor();
+    await shot(page, "34-crystals-taken", { error: await box(fault) });
     await field.press("Escape");
-    await field.waitFor({ state: "detached" });
-    await obsidian.getByRole("button", { name: t("crystals.rename") }).click();
-    await page.mouse.move(0, 0);
-    await page.locator(".cryrow__field").fill("Obsidian · заметки");
+    const discard = page.getByRole("dialog", { name: t("storage.discard") });
+    await discard.waitFor();
+    await shot(page, "34-crystals-discard");
+    await discard.getByRole("button", { name: t("storage.close"), exact: true }).last().click();
+    await page.locator(".setwin").getByRole("button", { name: "Obsidian", exact: true }).click();
+    await field.waitFor();
+    await shot(page, "34-crystals-own");
+    await field.fill("Obsidian · заметки");
     await shot(page, "34-crystals-rename");
-    await page.locator(".cryrow__field").press("Escape");
-    await page.locator(".cryrow__field").waitFor({ state: "detached" });
-    await obsidian.getByRole("button", { name: t("crystals.merge") }).click();
+    await field.press("Escape");
+    await page.getByRole("button", { name: t("storage.choose"), exact: true }).click();
     await page.locator(".crymerge").waitFor();
     await page.waitForTimeout(300);
     await shot(page, "34-crystals-merge-dialog", { dialog: await box(page.locator(".crymerge")) });
@@ -3532,7 +3539,7 @@ const scenes = {
   async "36-crystal-migration-sources"(page) {
     await ensureCrystals(page);
     await openStorage(page);
-    await page.getByRole("button", { name: t("migrate.entry") }).click();
+    await addCrystal(page, "migrate.entry");
     const apps = page.getByRole("radiogroup", { name: t("migrate.app_label") });
     await apps.waitFor();
     await apps.locator(".uiradio", { hasText: "Notion" }).click();
@@ -3562,7 +3569,7 @@ const scenes = {
   async "36-crystal-migration"(page) {
     await ensureCrystals(page);
     await openStorage(page);
-    await page.getByRole("button", { name: t("migrate.entry") }).click();
+    await addCrystal(page, "migrate.entry");
     await page.locator(".migr").waitFor();
     await page.waitForTimeout(300);
     await shot(page, "36-migration-source");
@@ -3686,7 +3693,7 @@ const scenes = {
     await fakeTeam(page, { states: [] });
     await openStorage(page);
     await shot(page, "40-team-entry");
-    await page.getByRole("button", { name: t("team.connect"), exact: true }).click();
+    await addCrystal(page, "storage.connect");
     const dialog = page.getByRole("dialog", { name: t("team.connect_title") });
     await dialog.waitFor();
     await shot(page, "40-team-connect-empty");
@@ -3760,7 +3767,7 @@ const scenes = {
     const dialog = page.getByRole("dialog", { name: t("team.connect_title") });
     const press = (key) => dialog.getByRole("button", { name: t(key), exact: true });
     const follow = async (link) => {
-      await page.getByRole("button", { name: t("team.connect"), exact: true }).click();
+      await addCrystal(page, "storage.connect");
       await dialog.getByLabel(t("team.link")).fill(link);
     };
     const leave = async () => {
@@ -3818,23 +3825,16 @@ const scenes = {
   async "41-team-states"(page) {
     await fakeTeam(page, { states: STATES });
     await openStorage(page);
-    await page.locator("[data-team-crystal]").first().waitFor();
-    await shot(page, "41-team-list", {
-      rows: await page.locator("[data-team-crystal]").count(),
-      states: await page
-        .locator(".teamstate")
-        .evaluateAll((els) => els.map((e) => e.getAttribute("data-state"))),
-    });
+    await shot(page, "41-team-list");
+    await page.locator(`[data-to="storage/c-${teamId(0)}"]`).click();
+    await page.locator("[data-team-crystal]").waitFor();
+    await shot(page, "41-team-crystal");
     if (!phone) {
-      await page.locator("[data-team-crystal] .teamstate").nth(2).hover();
+      await page.locator("[data-team-crystal] .teamstate").first().hover();
       await page.locator(".icontip").waitFor();
       await shot(page, "41-team-list-tip", { tip: await page.locator(".icontip").textContent() });
     }
-    await page
-      .locator("[data-team-crystal]")
-      .first()
-      .getByRole("button", { name: /Действия с кристаллом/ })
-      .click();
+    await page.getByRole("button", { name: /Действия с кристаллом/ }).click();
     await page.getByRole("menuitem").first().waitFor();
     await shot(page, "41-team-menu");
     await page.keyboard.press("Escape");
@@ -3859,11 +3859,9 @@ const scenes = {
       (u) => /\/api\/v1\/crystals\/[^/]+\/sync$/.test(u.pathname),
       (route) => json(route, { name: "team", state: "pending" }),
     );
-    await openStorage(page);
-    const row = page.locator("[data-team-crystal]").first();
+    const row = await openCloud(page);
     await row.waitFor();
-    await row.getByRole("button", { name: /Действия с кристаллом/ }).click();
-    await page.getByRole("menuitem", { name: t("team.sync_off") }).click();
+    await row.getByRole("switch", { name: t("team.local_copy") }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByText(t("team.off_removed")).waitFor();
     await shot(page, "42-team-off-confirm");
@@ -3872,9 +3870,8 @@ const scenes = {
     await dialog.getByRole("alert").waitFor();
     await shot(page, "42-team-off-not-sent");
     await dialog.getByRole("button", { name: t("team.cancel") }).click();
-    await row.getByRole("button", { name: /Действия с кристаллом/ }).click();
     // own records go home first: a question of its own, then the one of disconnecting
-    await page.getByRole("menuitem", { name: t("team.disconnect"), exact: true }).click();
+    await row.getByRole("button", { name: t("team.disconnect"), exact: true }).click();
     await dialog.getByText(t("team.off_removed")).waitFor();
     await shot(page, "42-team-home-first");
     await dialog.getByRole("button", { name: t("team.home_stay") }).click();
@@ -4240,16 +4237,12 @@ const scenes = {
   async "53-cloud-actions"(page) {
     const ref = await find("Проверить крепление мачты");
     await fakeTeam(page, { states: [{ state: "in_sync", rejected: 2 }, { state: "waiting" }] });
-    await openStorage(page);
+    await openCloud(page);
     await page.locator(".teamrow__rejected").first().waitFor();
     await shot(page, "53-cloud-rejected", {
       rejected: await page.locator(".teamrow__rejected").first().textContent(),
     });
-    await page
-      .locator("[data-team-crystal]")
-      .first()
-      .getByRole("button", { name: /Действия с кристаллом/ })
-      .click();
+    await page.getByRole("button", { name: /Действия с кристаллом/ }).click();
     const rename = page.getByRole("menuitem", { name: t("crystals.rename") });
     await rename.waitFor();
     await shot(page, "53-cloud-menu");
@@ -4442,8 +4435,7 @@ const scenes = {
         });
       },
     );
-    await openStorage(page);
-    const row = page.locator("[data-team-crystal]").first();
+    const row = await openCloud(page);
     await row.locator(".vsum").waitFor();
     await shot(page, "65-versions-summary-line");
     await row.getByRole("button", { name: t("versions.summary.open") }).click();
@@ -4503,10 +4495,8 @@ const scenes = {
   },
   async "46-team-section"(page) {
     await fakeTeam(page, { states: [{ state: "in_sync", role: "admin" }] });
-    await openStorage(page);
-    const row = page.locator("[data-team-crystal]").first();
-    await row.waitFor();
-    await row.getByRole("button", { name: t("team.team_open") }).click();
+    const row = await openCloud(page);
+    await row.getByRole("button", { name: t("storage.members") }).click();
     await page.locator(".teamsec").getByText(t("team.section.log")).waitFor();
     await page.waitForTimeout(500);
     await shot(page, "46-team-section");
@@ -4532,10 +4522,8 @@ const scenes = {
   },
   async "47-team-member"(page) {
     await fakeTeam(page, { states: [{ state: "in_sync", role: "member" }] });
-    await openStorage(page);
-    const row = page.locator("[data-team-crystal]").first();
-    await row.waitFor();
-    await row.getByRole("button", { name: t("team.team_open") }).click();
+    const row = await openCloud(page);
+    await row.getByRole("button", { name: t("storage.members") }).click();
     await page
       .locator(".teamsec")
       .getByRole("button", { name: t("team.section.computers_there") })
@@ -4607,10 +4595,8 @@ const scenes = {
             )
           : route.fallback(),
     );
-    await openStorage(page);
-    const row = page.locator("[data-team-crystal]").first();
-    await row.waitFor();
-    await row.getByRole("button", { name: t("team.team_open") }).click();
+    const row = await openCloud(page);
+    await row.getByRole("button", { name: t("storage.members") }).click();
     await page
       .locator(".teamsec")
       .getByRole("switch", { name: t("team.section.who_invites") })
@@ -4630,10 +4616,8 @@ const scenes = {
   // 91. «Исключить Бориса?» с галочкой «Вошли за 7 дней: 2» и именами под ней
   async "91-team-remove"(page) {
     await fakeTeam(page, { states: [{ state: "in_sync", role: "admin" }], passOn: true, chain: true });
-    await openStorage(page);
-    const row = page.locator("[data-team-crystal]").first();
-    await row.waitFor();
-    await row.getByRole("button", { name: t("team.team_open") }).click();
+    const row = await openCloud(page);
+    await row.getByRole("button", { name: t("storage.members") }).click();
     await page
       .locator(".teamsec")
       .getByRole("switch", { name: t("team.section.who_invites") })
@@ -5677,11 +5661,8 @@ const scenes = {
   },
   async "78-ontology-wizard"(page) {
     await openStorage(page);
-    await page
-      .locator(".cryrow__item")
-      .first()
-      .getByRole("button", { name: t("ontology.add") })
-      .click();
+    await page.locator('[data-to^="storage/c-"]').first().click();
+    await page.getByRole("button", { name: t("storage.scheme") }).click();
     const wizard = page.getByRole("region", { name: t("ontology.title") });
     await wizard.getByRole("radio", { name: t("ontology.library") }).waitFor();
     await shot(page, "78-ontology-wizard");
@@ -6267,7 +6248,8 @@ const scenes = {
     await openKinds(page, NAMES[0]);
     await shot(page, "69-kinds-admin");
     // вид с записями: подтверждение; «Отмена» — список не меняется
-    await page.getByRole("switch", { name: /^Решение:/ }).click({ force: true });
+    await page.getByRole("combobox", { name: t("storage.kinds") }).fill("Решение");
+    await page.getByRole("option", { name: /Решение/ }).first().click();
     await page.getByRole("alertdialog").waitFor();
     await shot(page, "69-kinds-confirm");
     await page
@@ -6349,7 +6331,7 @@ const scenes = {
       },
     );
     await openStorage(page);
-    await page.getByRole("button", { name: t("migrate.entry") }).click();
+    await addCrystal(page, "migrate.entry");
     const path = page.getByLabel(t("migrate.folder"), { exact: true });
     await path.fill(vault);
     await path.press("Enter");
@@ -6371,32 +6353,27 @@ const scenes = {
   async "73-projects-bind"(page) {
     const folder = mkdtempSync(join(tmpdir(), "amemo-project-"));
     mkdirSync(join(folder, ".git"));
-    const made = await ensureCrystals(page);
-    await openStorage(page);
+    const [first, second] = Object.values(await ensureCrystals(page));
+    const folders = (id) => openPlace(page, `storage/c-${id}/folders`);
     const block = page.locator(".crystals-set__projects");
-    await block.waitFor();
-    await block.getByRole("button", { name: t("crystals.project_bind") }).click();
-    const form = block.getByRole("form", { name: t("crystals.project_bind") });
-    await form.waitFor();
-    await form.scrollIntoViewIfNeeded();
+    const form = page.getByRole("form", { name: t("storage.folder_window") });
+    const add = async (id) => {
+      await folders(id);
+      await page.locator(".setwin").getByRole("button", { name: /^Добавить/ }).click();
+      await form.getByRole("textbox", { name: t("storage.folder_label") }).fill(folder);
+    };
+    await add(first.id);
     await shot(page, "73-projects-bind-form", { form: await box(form) });
-    await form.getByRole("textbox", { name: t("crystals.project_folder") }).fill(folder);
-    const [first, second] = Object.values(made);
-    await form.getByRole("button", { name: new RegExp(`${t("crystals.project_crystal")}$`) }).click();
-    await page.locator(`.crymenu [role="option"]:has([data-value="${first.id}"])`).click();
     await form.getByRole("button", { name: t("crystals.project_bind_do") }).click();
-    const row = block.locator(".cryrow__item", { hasText: folder });
+    const row = block.locator(".setitem", { hasText: folder });
     await row.waitFor();
-    await page.waitForTimeout(300);
     await shot(page, "73-projects-bound", { block: await box(block) });
-    await block.getByRole("button", { name: t("crystals.project_bind") }).click();
-    await form.getByRole("textbox", { name: t("crystals.project_folder") }).fill(folder);
-    await form.getByRole("button", { name: new RegExp(`${t("crystals.project_crystal")}$`) }).click();
-    await page.locator(`.crymenu [role="option"]:has([data-value="${second.id}"])`).click();
+    await add(second.id);
     await form.getByRole("button", { name: t("crystals.project_bind_do") }).click();
-    await form.locator(".projbind__confirm").waitFor();
+    await form.locator(".setfault").waitFor();
     await shot(page, "73-projects-bind-replace", { form: await box(form) });
     await form.getByRole("button", { name: t("crystals.project_cancel") }).click();
+    await folders(first.id);
     await row.getByRole("button", { name: t("crystals.project_unbind") }).click();
     await row.getByText(t("crystals.project_unbind_confirm")).waitFor();
     await shot(page, "73-projects-unbind-confirm", { row: await box(row) });
@@ -6418,7 +6395,7 @@ const scenes = {
     }, vault);
     await ensureCrystals(page);
     await openStorage(page);
-    await page.getByRole("button", { name: t("migrate.entry") }).click();
+    await addCrystal(page, "migrate.entry");
     const browse = page.getByRole("button", { name: t("migrate.folder_pick") });
     await browse.waitFor();
     await page.waitForTimeout(300);
@@ -6461,7 +6438,7 @@ const scenes = {
       }),
     );
     await openStorage(page);
-    await page.getByRole("button", { name: t("team.connect"), exact: true }).click();
+    await addCrystal(page, "storage.connect");
     const dialog = page.getByRole("dialog", { name: t("team.connect_title") });
     await dialog
       .getByLabel(t("team.link"))
@@ -6554,10 +6531,8 @@ const scenes = {
         return json(route, { brought, count: 1240 });
       },
     );
-    await openStorage(page);
-    const row = page.locator("[data-team-crystal]").first();
-    await row.waitFor();
-    await row.getByRole("button", { name: t("team.team_open") }).click();
+    const row = await openCloud(page);
+    await row.getByRole("button", { name: t("storage.members") }).click();
     const sw = page.locator(".teamsec").getByRole("switch", { name: /^Чужие Pass Card: / });
     await sw.waitFor();
     await sw.scrollIntoViewIfNeeded();
@@ -6622,10 +6597,8 @@ const scenes = {
         });
       },
     );
-    await openStorage(page);
-    const row = page.locator("[data-team-crystal]").first();
-    await row.waitFor();
-    await row.getByRole("button", { name: t("team.team_open") }).click();
+    const row = await openCloud(page);
+    await row.getByRole("button", { name: t("storage.members") }).click();
     const appoint = page.locator(".teamsec").getByRole("button", { name: t("about.make_owner") });
     const dialog = page.getByRole("alertdialog", { name: t("about.make_owner") });
     for (const [scene, answer] of [
@@ -6697,9 +6670,9 @@ const scenes = {
     await rights.getByRole("button", { name: t("rights.done"), exact: true }).click();
     await rights.waitFor({ state: "detached" });
     await openStorage(page);
-    const row = page.locator(".cryrow__item").first();
-    await row.getByRole("button", { name: t("rights.agents"), exact: true }).click();
-    const agents = page.getByRole("dialog", { name: new RegExp(`^${t("rights.agents")} · `) });
+    await page.locator('[data-to^="storage/c-"]').first().click();
+    await page.getByRole("button", { name: t("storage.agents"), exact: true }).click();
+    const agents = page.getByRole("region", { name: t("storage.agents"), exact: true });
     await agents.getByText(t("rights.others")).first().waitFor();
     await page.waitForTimeout(300);
     await shot(page, "119-rights-agents", { dialog: await box(agents) });
@@ -6879,8 +6852,8 @@ const scenes = {
     await open(page, "/ui/");
     await labCrystal(page);
     await openStorage(page);
-    const row = page.locator(".cryrow__item").filter({ hasText: LAB });
-    await row.getByRole("button", { name: t("ontology.add") }).click();
+    await page.locator(".setwin").getByRole("button", { name: LAB, exact: true }).click();
+    await page.getByRole("button", { name: t("storage.scheme") }).click();
     const wizard = page.getByRole("region", { name: t("ontology.title") });
     await wizard.waitFor();
     await wizard.getByText(t("ontology.project"), { exact: true }).click();
@@ -7677,10 +7650,14 @@ async function labCrystal(page) {
 /** Open the kinds of the named crystal, or the first one when no name is given. */
 async function openKinds(page, name) {
   await openStorage(page);
-  const row = name
-    ? page.locator(".cryrow__item").filter({ hasText: name })
-    : page.locator(".cryrow__item").first();
-  await row.getByRole("button", { name: t("teamwork.kinds.title") }).click();
+  const rows = page.locator('.setwin [data-to^="storage/c-"]');
+  await (name ? rows.filter({ hasText: name }) : rows.first()).click();
+  if (name === NAMES[0]) {
+    await page.getByText(t("storage.kinds"), { exact: true }).waitFor();
+    return;
+  }
+  await page.getByRole("button", { name: t("storage.scheme") }).click();
+  await page.getByRole("button", { name: t("teamwork.kinds.title") }).click();
   await page.locator(".tw-kinds").waitFor();
   await page.waitForTimeout(400);
 }

@@ -137,8 +137,8 @@ amemo remote add https://team.example.org          # asks for the code without e
 Passing the code as an argument also works (`amemo remote add <address> <code>`), but then it lands in the shell
 history and, while the command runs, in the process list that other local users can read.
 
-In the amemo app the same is **Settings → Crystals → Connect a crystal** (Настройки → Кристаллы → Подключить
-кристалл): paste the invitation link, or type the server address (`https://` may be left out) and the code. The
+In the amemo app the same is **Settings → Crystals → Add → Connect a cloud crystal** (Настройки → Кристаллы → Добавить →
+Подключить облачный): paste the invitation link, or type the server address (`https://` may be left out) and the code. The
 window shows the crystal, your access and the record count before the code is spent. Older servers omit the count.
 «Подключить» connects.
 The first exchange starts at once and its progress is shown. The app shows the state of the exchange on the
@@ -159,7 +159,7 @@ admits only that id, and only from its own amemo.
 
 ## Invitations
 
-Administrators invite people in the app (Settings → Crystals → the team icon of the crystal, or Settings → Team when
+Administrators invite people in the app (Settings → Crystals → the cloud crystal → Members, or Settings → Team when
 the app is opened on the server itself; Настройки → Кристаллы, Настройки → Команда), through the API (`POST /api/v1/team/invitations` with `{"role": "member"}`; the
 answer carries the code and the link once) or on the server:
 
@@ -455,8 +455,8 @@ makes them a member again under the same id (`POST /api/v1/join` with a proof an
 
 The restore prints the members with their roles as of the copy. Check them as said above, then make a device
 invitation for each member (`amemo team invite --member <uid>` in the `exec amemo` form) and send it: each member
-connects the crystal again in the app with that link (Settings → Crystals → Connect a crystal; Настройки → Кристаллы →
-Подключить кристалл); their copy and
+connects the crystal again in the app with that link (Settings → Crystals → Add → Connect a cloud crystal; Настройки → Кристаллы →
+Добавить → Подключить облачный); their copy and
 their unsent records stay on their device.
 
 ## Updating

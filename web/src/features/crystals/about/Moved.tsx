@@ -138,7 +138,11 @@ export function MovedSign({ crystal, owner }: { crystal: string; owner: string |
               <span aria-live="polite" className="muted">
                 {message}
               </span>
-              <Button size="sm" variant="outline" onPress={() => void copy(made.statement, t("record.copied"))}>
+              <Button
+                size="sm"
+                variant="outline"
+                onPress={() => void copy(made.statement, t("record.copied"))}
+              >
                 {t("about.copy")}
               </Button>
             </div>

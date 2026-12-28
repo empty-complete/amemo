@@ -1,12 +1,9 @@
 // «Агенты» of one crystal: the same rights from the other side. «The diary is seen by nobody» is one page here, not a
 // window for every agent; and a new crystal is opened to a site here.
-import { Button } from "@heroui/react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
-import { InfoTip } from "../../ui/InfoTip";
 import { RegionState } from "../../ui/RegionState";
 import { Select } from "../../ui/Select";
-import { Window, WindowFoot } from "../../ui/Window";
 import { Group, Row } from "../settings/Row";
 import { rightOptions } from "./options";
 import { type Mode, type RightsAgent, useCrystalRights, useNoticeSeen } from "./rights";
@@ -65,36 +62,5 @@ export function CrystalAgents({ crystal }: { crystal: string }) {
         ))}
       </Group>
     </>
-  );
-}
-
-export default function AgentsWindow({
-  id,
-  name,
-  onClose,
-}: {
-  id: string;
-  name: string;
-  onClose: () => void;
-}) {
-  const { t } = useTranslation();
-  const title = t("rights.agents_title", { name });
-  return (
-    <Window
-      title={
-        <>
-          {title} <InfoTip>{t("rights.agents_info")}</InfoTip>
-        </>
-      }
-      label={title}
-      onOpenChange={(open) => !open && onClose()}
-    >
-      <div className="rights-window">
-        <CrystalAgents crystal={id} />
-      </div>
-      <WindowFoot>
-        <Button onPress={onClose}>{t("rights.done")}</Button>
-      </WindowFoot>
-    </Window>
   );
 }

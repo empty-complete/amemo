@@ -10,22 +10,14 @@ import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { type ProjectDecision, projectApi } from "../../api/queries/crystals";
-import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { useFolderPicker } from "../../ui/pickFolder";
-import { type Crystal, sortCrystals, useCrystal } from "../crystals/choice";
-// strings of the identity and project rows: a small bundle of the lazy settings chunk
+import { Window, WindowFoot } from "../../ui/Window";
+import { PageHead } from "./PageHead";
+import { Fault, Group, Item, None, Row } from "./Row";
 import "./i18n/load";
-import { Select } from "../../ui/Select";
 
 type Project = { root: string; crystal: string };
-
-/** Crystals the person writes to: a connected cloud crystal read-only or cut off, and Catalyst's memory, are not
- * offered. */
-const writable = (c: Crystal) =>
-  c.purpose !== "catalyst" &&
-  (!c.remote ||
-    (c.remote.role !== "reader" && c.remote.state !== "revoked" && c.remote.state !== "detached"));
 
 /** What became of .amemo.toml after «Отвязать»: the status line names it. */
 const UNBOUND = {
@@ -45,74 +37,81 @@ function bindError(e: unknown, t: (k: string, o?: Record<string, unknown>) => st
   return errorText(e, offline);
 }
 
-export function ProjectsBlock() {
-  const { t, i18n } = useTranslation();
+export function ProjectsBlock({ of, readOnly }: { of?: string; readOnly?: boolean }) {
+  const { t } = useTranslation();
   const qc = useQueryClient();
-  const when = (iso: string) =>
-    new Date(iso).toLocaleString(i18n.language, { dateStyle: "medium", timeStyle: "short" });
-  const session = useQuery(q.session());
-  const local = !!session.data?.local;
+  const local = useQuery(q.session()).data?.local;
   const list = useQuery(q.projects());
   const refresh = () => qc.invalidateQueries({ queryKey: ["projects"] });
   const decide = useMutation({ mutationFn: projectApi.decide, onSettled: refresh });
   const unbind = useMutation({ mutationFn: projectApi.unbind, onSettled: refresh });
+  const restore = useMutation({ mutationFn: projectApi.bind, onSettled: refresh });
   const [binding, setBinding] = useState(false);
   const [leaving, setLeaving] = useState<Project | null>(null);
-  const [status, setStatus] = useState("");
+  const [trusted, setTrusted] = useState<Project | null>(null);
+  const [removed, setRemoved] = useState<Project | null>(null);
+  const [status, say] = useState("");
   const opener = useRef<HTMLButtonElement>(null);
-  const projects = list.data?.projects ?? [];
-  if (!projects.length && !local) return null;
-  // one action at a time: a new one clears the error of the other
+  const projects = (list.data?.projects ?? []).filter((p) =>
+    of ? p.crystal === of && p.state === "trusted" : p.state === "pending",
+  );
   const clear = () => {
     decide.reset();
     unbind.reset();
-    setStatus("");
+    restore.reset();
+    setRemoved(null);
+    setTrusted(null);
+    say("");
   };
-  const act = (p: (typeof projects)[number], decision: ProjectDecision) => {
+  const act = (p: Project & { crystal_name?: string | null }, decision: ProjectDecision) => {
     clear();
-    decide.mutate({ root: p.root, crystal: p.crystal, decision });
+    decide.mutate(
+      { root: p.root, crystal: p.crystal, decision },
+      {
+        onSuccess: () => {
+          if (decision !== "trust") return;
+          setTrusted(p);
+          const folder = p.root.split(/[\\/]/).pop();
+          say(t("storage.trusted", { folder, name: p.crystal_name ?? p.crystal }));
+        },
+      },
+    );
   };
-  const failure = decide.error ?? unbind.error;
+  const failure = decide.error ?? unbind.error ?? restore.error ?? list.error;
   const closeForm = (text?: string) => {
     setBinding(false);
-    if (text) setStatus(text);
+    if (text) say(text);
     requestAnimationFrame(() => opener.current?.focus());
   };
+  if (!of && !projects.length && !failure && !trusted) return null;
+  const add = local && of && !readOnly && (
+    <Button
+      ref={opener}
+      size="sm"
+      variant="outline"
+      onPress={() => {
+        clear();
+        setBinding(true);
+      }}
+    >
+      {t(projects.length ? "storage.add" : "storage.bind")}
+    </Button>
+  );
   return (
-    <section className="crystals-set__projects" aria-labelledby="projects-title">
-      <h3 id="projects-title" className="crystals-set__subhead">
-        {t("crystals.projects_title")}
-      </h3>
-      {projects.length > 0 && (
-        <ul className="crylist" aria-label={t("crystals.projects_title")}>
-          {projects.map((p) => (
-            <li key={`${p.root} ${p.crystal}`} className="cryrow__item">
-              <div className="cryrow">
-                <span className="cryrow__main projrow">
-                  <Icon name={p.state === "pending" ? "shield" : "check"} />
-                  {/* путь целиком, с переносами: папку-двойника отличают по началу пути, а не по концу */}
-                  <span className="projrow__text">
-                    <span className="projrow__path">{p.root}</span>
-                    <span className="projrow__meta">
-                      {p.crystal_name ?? p.crystal}
-                      {" · "}
-                      {p.state === "pending"
-                        ? t("crystals.project_asked", { when: when(p.requested_at) })
-                        : t("crystals.project_trusted", { when: when(p.decided_at ?? p.requested_at) })}
-                    </span>
-                  </span>
-                </span>
-                <span className="cryrow__acts">
-                  {p.state === "pending" ? (
+    <section className="crystals-set__projects" aria-label={t("crystals.projects_title")}>
+      {projects.length > 0 ? (
+        <Group title={of ? undefined : t("storage.waiting")} short>
+          <PageHead>{add}</PageHead>
+          <ul className="setlist" aria-label={t("crystals.projects_title")}>
+            {projects.map((p) => (
+              <Item
+                key={`${p.root} ${p.crystal}`}
+                mark={<Icon name="folder" />}
+                name={of ? p.root.split(/[\\/]/).pop() || p.root : p.root}
+                state={of ? p.root : t("storage.folder_ask", { name: p.crystal_name ?? p.crystal })}
+                action={
+                  !of ? (
                     <>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        isDisabled={decide.isPending}
-                        onPress={() => act(p, "trust")}
-                      >
-                        {t("crystals.project_trust")}
-                      </Button>
                       <Button
                         size="sm"
                         variant="ghost"
@@ -121,228 +120,190 @@ export function ProjectsBlock() {
                       >
                         {t("crystals.project_decline")}
                       </Button>
+                      <Button size="sm" isDisabled={decide.isPending} onPress={() => act(p, "trust")}>
+                        {t("storage.allow")}
+                      </Button>
                     </>
-                  ) : (
+                  ) : local ? (
                     <Button
                       size="sm"
-                      variant="ghost"
-                      isDisabled={decide.isPending}
-                      onPress={() => act(p, "withdraw")}
-                    >
-                      {t("crystals.project_withdraw")}
-                    </Button>
-                  )}
-                  {local && (
-                    <IconButton
-                      icon="unlink"
-                      label={t("crystals.project_unbind")}
+                      variant="outline"
                       isDisabled={unbind.isPending}
                       onPress={() => {
                         clear();
                         setLeaving({ root: p.root, crystal: p.crystal });
                       }}
-                    />
-                  )}
-                </span>
-              </div>
-              {leaving?.root === p.root && leaving.crystal === p.crystal && (
-                <div className="projbind__confirm" role="alert">
-                  <p>{t("crystals.project_unbind_confirm")}</p>
-                  <span className="settings__buttons">
-                    <Button
-                      size="sm"
-                      variant="danger"
-                      isPending={unbind.isPending}
-                      onPress={() =>
-                        unbind.mutate(leaving, {
-                          onSuccess: (r) => {
-                            setLeaving(null);
-                            setStatus(t(UNBOUND[r.file] ?? "crystals.project_unbound"));
-                          },
-                        })
-                      }
                     >
                       {t("crystals.project_unbind")}
                     </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onPress={() => {
-                        setLeaving(null);
-                        unbind.reset();
-                      }}
-                    >
-                      {t("crystals.project_cancel")}
+                  ) : (
+                    <Button size="sm" variant="ghost" onPress={() => act(p, "withdraw")}>
+                      {t("crystals.project_withdraw")}
                     </Button>
-                  </span>
-                </div>
-              )}
-            </li>
-          ))}
-        </ul>
+                  )
+                }
+              >
+                {leaving?.root === p.root && leaving.crystal === p.crystal && (
+                  <div className="projbind__confirm" role="alert">
+                    <p>{t("crystals.project_unbind_confirm")}</p>
+                    <span className="settings__buttons">
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        isPending={unbind.isPending}
+                        onPress={() =>
+                          unbind.mutate(leaving, {
+                            onSuccess: (r) => {
+                              setLeaving(null);
+                              if (r.file === "removed") setRemoved(leaving);
+                              say(t(UNBOUND[r.file] ?? "crystals.project_unbound"));
+                            },
+                          })
+                        }
+                      >
+                        {t("crystals.project_unbind")}
+                      </Button>
+                      <Button size="sm" variant="ghost" onPress={() => setLeaving(null)}>
+                        {t("crystals.project_cancel")}
+                      </Button>
+                    </span>
+                  </div>
+                )}
+              </Item>
+            ))}
+          </ul>
+        </Group>
+      ) : of && !list.isPending && !failure ? (
+        <>
+          <None>{t("storage.empty_folders")}</None>
+          {add}
+        </>
+      ) : null}
+      {failure && <Fault role="alert">{errorText(failure, t("region.offline"))}</Fault>}
+      {status && <None>{status}</None>}
+      {trusted && (
+        <Button size="sm" variant="ghost" onPress={() => act(trusted, "withdraw")}>
+          {t("storage.undo")}
+        </Button>
       )}
-      {failure && (
-        <p className="cryrow__error" role="alert">
-          {errorText(failure, t("region.offline"))}
-        </p>
+      {removed && (
+        <Button
+          size="sm"
+          variant="ghost"
+          isPending={restore.isPending}
+          onPress={() =>
+            restore.mutate({ path: removed.root, crystal: removed.crystal }, { onSuccess: clear })
+          }
+        >
+          {t("storage.undo")}
+        </Button>
       )}
-      <p role="status" className="crystals-set__intro projbind__status">
-        {status}
-      </p>
-      {local &&
-        (binding ? (
-          <BindForm
-            onDone={(text) => {
-              clear();
-              closeForm(text);
-              void refresh();
-            }}
-            onCancel={() => closeForm()}
-          />
-        ) : (
-          <div className="crystals-set__actions">
-            <Button
-              ref={opener}
-              size="sm"
-              variant="ghost"
-              onPress={() => {
-                clear();
-                setBinding(true);
-              }}
-            >
-              <Icon name="link" />
-              {t("crystals.project_bind")}
-            </Button>
-          </div>
-        ))}
+      {of && binding && (
+        <BindForm
+          crystal={of}
+          onDone={(text) => {
+            clear();
+            closeForm(text);
+            void refresh();
+          }}
+          onCancel={() => closeForm()}
+        />
+      )}
     </section>
   );
 }
 
-/** A folder of this computer and the crystal its agents write to; a folder bound to another crystal, or with a file
- * that cannot be read, is replaced only after the person says so. Esc cancels the form, not the settings window. */
-function BindForm({ onDone, onCancel }: { onDone: (status: string) => void; onCancel: () => void }) {
-  const { t, i18n } = useTranslation();
-  const { crystals, crystal, main } = useCrystal();
-  const offered = sortCrystals(crystals.filter(writable), i18n.language);
+function BindForm({
+  crystal,
+  onDone,
+  onCancel,
+}: {
+  crystal: string;
+  onDone: (status: string) => void;
+  onCancel: () => void;
+}) {
+  const { t } = useTranslation();
+  const crystals = useQuery(q.crystals()).data?.crystals;
   const [path, setPath] = useState("");
-  const [target, setTarget] = useState(() =>
-    crystal && writable(crystal) ? crystal.id : main && writable(main) ? main.id : "",
-  );
-  const [replace, setReplace] = useState<string | null>(null);
   const picker = useFolderPicker();
   const bind = useMutation({
     mutationFn: projectApi.bind,
     onSuccess: (r) => onDone(t("crystals.project_bound", { name: r.crystal_name })),
-    onError: (e) => {
-      if (!(e instanceof ApiError)) return setReplace(null);
-      if (e.code === "binding_invalid") return setReplace(t("crystals.project_invalid"));
-      if (e.code === "binding_exists")
-        return setReplace(
-          t("crystals.project_exists", {
-            name: String(e.extra.bound_to ?? "?"),
-            target: offered.find((c) => c.id === chosen)?.name ?? "",
-          }),
-        );
-      setReplace(null);
-    },
   });
-  const chosen = target || offered[0]?.id || "";
-  const send = (force: boolean) => bind.mutate({ path: path.trim(), crystal: chosen, force });
-  const edited = () => {
-    setReplace(null);
+  const e = bind.error;
+  const replace = e instanceof ApiError && ["binding_invalid", "binding_exists"].includes(e.code ?? "");
+  const why = e instanceof ApiError && e.code === "binding_invalid"
+    ? t("crystals.project_invalid")
+    : replace && e instanceof ApiError
+      ? t("crystals.project_exists", {
+          name: String(e.extra.bound_to ?? "?"),
+          target: crystals?.find((c) => c.id === crystal)?.name ?? "",
+        })
+      : e && bindError(e, t, t("region.offline"));
+  const edited = (value: string) => {
+    setPath(value);
     bind.reset();
   };
+  const typed = !picker.available || picker.failed;
+  const valid = /^(?:\/|[a-z]:[\\/]|\\\\)/i.test(path.trim());
   return (
-    <form
-      className="projbind"
-      aria-label={t("crystals.project_bind")}
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (path.trim() && chosen) send(false);
-      }}
-      onKeyDown={(e) => {
-        if (e.key !== "Escape") return;
-        // the settings window stays open: Esc cancels the form only
-        e.preventDefault();
-        e.stopPropagation();
-        onCancel();
-      }}
+    <Window
+      title={t("storage.folder_window")}
+      busy={bind.isPending}
+      onOpenChange={(open) => !open && onCancel()}
     >
-      <label className="projbind__field">
-        <span>{t("crystals.project_folder")}</span>
-        <span className="projbind__path">
-          <input
-            className="fld"
-            value={path}
-            spellCheck={false}
-            autoComplete="off"
-            // biome-ignore lint/a11y/noAutofocus: the form opens on the person's press; the folder comes first
-            autoFocus
-            placeholder={t("crystals.project_folder_placeholder")}
-            onChange={(e) => {
-              setPath(e.target.value);
-              edited();
-            }}
-          />
-          {picker.available && (
-            <IconButton
-              icon="folder"
-              label={t("crystals.project_folder_browse")}
-              isDisabled={picker.open}
-              onPress={async () => {
-                const picked = await picker.pick(path);
-                if (!picked) return;
-                setPath(picked);
-                edited();
-              }}
-            />
-          )}
-        </span>
-      </label>
-      {picker.failed && <p className="crystals-set__intro">{t("crystals.project_folder_typed")}</p>}
-      <div className="projbind__field">
-        <span aria-hidden="true">{t("crystals.project_crystal")}</span>
-        <Select
-          label={t("crystals.project_crystal")}
-          value={chosen}
-          onChange={(v) => {
-            setTarget(v);
-            edited();
-          }}
-        >
-          {offered.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </Select>
-      </div>
-      {bind.error &&
-        (replace ? (
-          <p className="projbind__confirm" role="alert">
-            {replace}
-          </p>
-        ) : (
-          <p className="cryrow__error" role="alert">
-            {bindError(bind.error, t, t("region.offline"))}
-          </p>
-        ))}
-      {!replace && <p className="crystals-set__intro">{t("crystals.project_bind_hint")}</p>}
-      <span className="settings__buttons">
-        {replace ? (
-          <Button size="sm" isPending={bind.isPending} onPress={() => send(true)}>
-            {t("crystals.project_replace")}
+      <form
+        aria-label={t("storage.folder_window")}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (valid && !bind.isPending) bind.mutate({ path: path.trim(), crystal, force: replace });
+        }}
+      >
+        <Group>
+          <Row
+            label={t("storage.folder_label")}
+            info={t("storage.folder_info")}
+            value={!typed && path ? path : undefined}
+            fault={why || (path && !valid && t("storage.full_path"))}
+            hint={picker.failed && t("crystals.project_folder_typed")}
+          >
+            {typed ? (
+              <input
+                className="fld"
+                aria-label={t("storage.folder_label")}
+                value={path}
+                spellCheck={false}
+                autoComplete="off"
+                disabled={bind.isPending}
+                // biome-ignore lint/a11y/noAutofocus: opened on the person's press
+                autoFocus
+                placeholder={t("crystals.project_folder_placeholder")}
+                onChange={(event) => edited(event.target.value)}
+              />
+            ) : (
+              <Button
+                size="sm"
+                variant="outline"
+                isDisabled={picker.open || bind.isPending}
+                onPress={async () => {
+                  const picked = await picker.pick(path);
+                  if (picked) edited(picked);
+                }}
+              >
+                {t("storage.choose")}
+              </Button>
+            )}
+          </Row>
+        </Group>
+        <WindowFoot>
+          <Button size="sm" variant="ghost" isDisabled={bind.isPending} onPress={onCancel}>
+            {t("crystals.project_cancel")}
           </Button>
-        ) : (
-          <Button type="submit" size="sm" isDisabled={!path.trim() || !chosen} isPending={bind.isPending}>
-            {t("crystals.project_bind_do")}
+          <Button type="submit" size="sm" isDisabled={!valid} isPending={bind.isPending}>
+            {t(replace ? "crystals.project_replace" : "crystals.project_bind_do")}
           </Button>
-        )}
-        <Button size="sm" variant="ghost" onPress={onCancel}>
-          {t("crystals.project_cancel")}
-        </Button>
-      </span>
-    </form>
+        </WindowFoot>
+      </form>
+    </Window>
   );
 }

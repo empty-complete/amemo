@@ -318,7 +318,7 @@ test("a phone: an address of a place opens the place, not the list", async () =>
   expect(screen.getByRole("region", { name: "Клавиши" })).toBeInTheDocument();
 });
 
-test("«Виды записей»: every kind opens by name, with the count underneath, in alphabetical order", async () => {
+test("«Виды записей»: the kinds open by name, with counts, in alphabetical order", async () => {
   await renderWithApp(<SettingsView initial="kinds" />);
   const page = within(screen.getByRole("region", { name: "Виды записей" }));
   const list = within(await page.findByRole("list", { name: "Виды записей" }));
@@ -360,8 +360,8 @@ test("Settings can open straight on «Команда» of a cloud crystal, as «
   connectTeam({ role: "admin" });
   act(() => settingsWindow.open(teamOf(TEAM)));
   await renderWithApp(<SettingsView initial={teamOf(TEAM)} />);
-  expect(await screen.findByRole("region", { name: "Участники" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Команда" })).toHaveAttribute("aria-expanded", "true");
+  expect(await screen.findByRole("heading", { name: "Участники", level: 3 })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Участники", level: 2 })).toBeInTheDocument();
 });
 
 test("key chords split into keys, without a doubled plus", () => {

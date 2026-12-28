@@ -12,7 +12,8 @@ import { settingsWindow } from "../store";
 const Export = lazy(() => import("../../bundles/ExportPage"));
 const Import = lazy(() => import("../../bundles/ImportPage"));
 
-export function CrystalsPage({ page, go }: PageProps) {
+export function CrystalsPage(props: PageProps) {
+  const { page, go } = props;
   const { t } = useTranslation();
   const migrating = useMigrationOpen();
   const { met } = useNeeds();
@@ -21,8 +22,8 @@ export function CrystalsPage({ page, go }: PageProps) {
   }
   return (
     <>
-      <CrystalsSection />
-      {!migrating && (
+      <CrystalsSection {...props} />
+      {!page && !migrating && (
         <Group title={t("settings.storage_files")}>
           <PageRow label={t("settings.to_file")} to="storage/export" onOpen={() => go("export")} />
           {met.has("import") && (

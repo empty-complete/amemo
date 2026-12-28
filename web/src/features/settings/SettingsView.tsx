@@ -1,8 +1,10 @@
 // Настройки: слева поиск и места, справа открытое место. Одна разметка — и в окне (кнопка внизу панели папок,
 // Ctrl+,), и на странице /settings. Здесь только оболочка: какие места есть, говорит places.ts, что в них — pages/.
 import { Button } from "@heroui/react";
+import { useQuery } from "@tanstack/react-query";
 import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { q } from "../../api/queries";
 import { SelectionPill } from "../../ui/amorph/SelectionPill";
 import { CatalystCrystal } from "../../ui/crystal/CatalystCrystal";
 import { useCrystalDot } from "../../ui/crystal/signals";
@@ -19,6 +21,7 @@ import {
   addressOf,
   allows,
   answers,
+  crystalOf,
   found,
   HOME,
   kindOf,
@@ -149,14 +152,18 @@ export function SettingsView({
     back();
   };
 
-  const parent = page ? t(pageOf(above(spot))?.title ?? place.title) : t("settings.title");
+  const crystal = crystalOf(spot.page);
+  const list = useQuery({ ...q.crystals(), enabled: !!crystal });
+  const name = list.data?.crystals.find((c) => c.id === crystal)?.name ?? t("storage.crystal");
+  const up = page ? t(pageOf(above(spot))?.title ?? place.title) : t("settings.title");
+  const parent = crystal && page?.title ? name : up;
   const words = finding ? t("settings.found") : kind ? null : t(page?.title ?? place.title);
   const heading = (
     // the page of a kind draws its name itself, as a title one writes in
     <h2 id={title} tabIndex={-1} className={kind && !finding ? "sr-only" : undefined}>
       {/* he stands before his name, alive */}
       {!finding && !page && place.icon === "catalyst" && <CatalystCrystal size={32} decorative />}
-      {words ?? <KindName code={kind ?? ""} />}
+      {!finding && crystal && !page?.title ? name : (words ?? <KindName code={kind ?? ""} />)}
     </h2>
   );
   // the title stands in the line of ×, unless «‹» stands there

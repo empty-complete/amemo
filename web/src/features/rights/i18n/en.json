@@ -36,8 +36,6 @@
     "nothing": "sees nothing",
     "reads_only": "reads only",
     "agents": "Agents",
-    "agents_title": "Agents · {{name}}",
-    "agents_info": "Agents do not see private records.",
     "others": "Other apps",
     "kind_program": "On this computer",
     "kind_other": "On this computer, later ones too",

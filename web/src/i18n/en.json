@@ -1880,10 +1880,7 @@
     "info": "Hint"
   },
   "crystals": {
-    "project_asked": "asked {{when}}, waits for you",
-    "project_trusted": "trusted {{when}}",
     "projects_title": "Projects",
-    "project_trust": "Trust",
     "project_decline": "Decline",
     "project_withdraw": "Withdraw",
     "switcher": "Crystal",
@@ -1906,14 +1903,8 @@
     "atoms_many": "{{count}} records",
     "atoms_other": "{{count}} records",
     "rename": "Rename",
-    "merge": "Merge into another crystal",
-    "merge_main": "The main crystal cannot be merged into another",
-    "create": "Create crystal",
-    "new_name": "Name of the new crystal",
-    "rename_name": "New name of the crystal",
     "save": "Save",
     "cancel": "Cancel",
-    "taken": "“{{name}}” already exists (case is ignored).",
     "merge_title": "Merge “{{name}}” into another crystal",
     "merge_text_one": "{{count}} record moves with its links. “{{name}}” goes away.",
     "merge_text_few": "All {{count}} records move with their links. “{{name}}” goes away.",
@@ -1946,8 +1937,7 @@
     "moved_many_one": "{{count}} record moved to “{{to}}”",
     "moved_many_few": "{{count}} records moved to “{{to}}”",
     "moved_many_many": "{{count}} records moved to “{{to}}”",
-    "moved_many_other": "{{count}} records moved to “{{to}}”",
-    "merge_purpose": "First choose another crystal for new records"
+    "moved_many_other": "{{count}} records moved to “{{to}}”"
   },
   "migrate": {
     "entry": "Move notes"
@@ -2198,7 +2188,6 @@
   },
   "team": {
     "details": "Details",
-    "connect": "Connect a crystal",
     "error": {
       "needs_connection": "No connection to the server. Try again later.",
       "access_revoked": "The server does not accept this device: access is revoked.",
@@ -2258,10 +2247,8 @@
     "menu": "Actions for the crystal “{{name}}”",
     "now": "Exchange now",
     "sync_on": "Keep in full",
-    "sync_off": "Keep in brief",
     "reconnect": "Connect again",
     "disconnect": "Disconnect",
-    "team_open": "Team",
     "open_server": "Open on the server",
     "open_server_failed": "The browser did not open. The page address: {{url}}",
     "synced": "The exchange is done.",

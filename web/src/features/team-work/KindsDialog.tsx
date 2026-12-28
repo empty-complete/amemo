@@ -9,6 +9,7 @@ import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { setKinds, toggledKinds, tw } from "../../api/queries/teamWork";
+import { ChipField } from "../../ui/ChipField";
 import { InfoTip } from "../../ui/InfoTip";
 import { pickText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
@@ -16,10 +17,14 @@ import { Window, WindowFoot } from "../../ui/Window";
 import type { Crystal } from "../crystals/choice";
 import { plainMeaning } from "../kinds/shown";
 import { kindLabel } from "../records/RecordLinks";
-import { Switch } from "../settings/Row";
+import { Row, Switch } from "../settings/Row";
 import "../team/i18n/load";
 import "./parts.css";
 import "./team-work.css";
+
+export function KindsRow(props: { crystal: Crystal; editable: boolean }) {
+  return <KindsDialog {...props} />;
+}
 
 export function KindsDialog({
   crystal,
@@ -28,7 +33,7 @@ export function KindsDialog({
 }: {
   crystal: Crystal;
   editable: boolean;
-  onClose: () => void;
+  onClose?: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
@@ -93,62 +98,105 @@ export function KindsDialog({
     else void save(code, on);
   };
 
+  const options = rows.filter((r) => !r.always).map((r) => ({ id: r.code, text: r.label }));
+  const excluded = options.filter((o) => !allowed.has(o.id));
+  const title = t("storage.kinds");
+  const fault = failure || ((kinds.isError || vocab.isError) && t("region.offline"));
+  if (!onClose && !editable && !excluded.length && !fault) return null;
   return (
     <>
-      <Window
-        title={t("teamwork.kinds.title")}
-        label={`${t("teamwork.kinds.title")}: ${crystal.name}`}
-        onOpenChange={(open) => !open && onClose()}
-      >
-        <p className="tw-kinds__crystal" data-tip="">
-          {crystal.name}
-          {crystal.remote && <InfoTip>{t("team.always_allowed")}</InfoTip>}
-        </p>
-        {!editable && <p>{t("teamwork.kinds.admin_only")}</p>}
-        {failure && (
-          <p className="tw-form__error" role="alert">
-            {failure}
+      {!onClose ? (
+        <Row
+          label={title}
+          info={crystal.remote ? t("team.always_allowed") : undefined}
+          value={editable ? undefined : excluded.map((o) => o.text).join(", ")}
+          fault={fault}
+        >
+          {editable && (
+            <ChipField
+              label={title}
+              groups={[{ id: "kind", options }]}
+              allLabel={t("storage.any_kind")}
+              value={excluded.map((o) => o.id)}
+              loading={kinds.isPending || vocab.isPending}
+              disabled={busy || !kinds.data || !vocab.data}
+              onChange={(next) => {
+                const added = next.find((id) => allowed.has(id));
+                const removed = excluded.find((o) => !next.includes(o.id));
+                if (added) toggle(added, false);
+                else if (removed) toggle(removed.id, true);
+              }}
+            />
+          )}
+          {(kinds.isError || vocab.isError) && (
+            <Button
+              size="sm"
+              variant="outline"
+              onPress={() => {
+                void kinds.refetch();
+                void vocab.refetch();
+              }}
+            >
+              {t("region.retry")}
+            </Button>
+          )}
+        </Row>
+      ) : (
+        <Window
+          title={t("teamwork.kinds.title")}
+          label={`${t("teamwork.kinds.title")}: ${crystal.name}`}
+          onOpenChange={(open) => !open && onClose()}
+        >
+          <p className="tw-kinds__crystal" data-tip="">
+            {crystal.name}
+            {crystal.remote && <InfoTip>{t("team.always_allowed")}</InfoTip>}
           </p>
-        )}
-        {kinds.isPending || vocab.isPending ? (
-          <RegionState state="loading" />
-        ) : kinds.isError ? (
-          <RegionState
-            state="error"
-            message={errorText(kinds.error, t("region.offline"))}
-            retry={() => void kinds.refetch()}
-          />
-        ) : (
-          <ul className="tw-kinds" aria-label={t("teamwork.kinds.title")}>
-            {rows.map((r) => {
-              const on = r.always || allowed.has(r.code);
-              return (
-                <li key={r.code} data-kind={r.code}>
-                  <span>
-                    <span className="tw-kinds__name">{r.label}</span>
-                    <span className="tw-kinds__meta">
-                      {t("teamwork.kinds.count", { count: counts[r.code] ?? 0 })}
-                      {r.meaning && ` · ${r.meaning}`}
+          {!editable && <p>{t("teamwork.kinds.admin_only")}</p>}
+          {failure && (
+            <p className="tw-form__error" role="alert">
+              {failure}
+            </p>
+          )}
+          {kinds.isPending || vocab.isPending ? (
+            <RegionState state="loading" />
+          ) : kinds.isError ? (
+            <RegionState
+              state="error"
+              message={errorText(kinds.error, t("region.offline"))}
+              retry={() => void kinds.refetch()}
+            />
+          ) : (
+            <ul className="tw-kinds" aria-label={t("teamwork.kinds.title")}>
+              {rows.map((r) => {
+                const on = r.always || allowed.has(r.code);
+                return (
+                  <li key={r.code} data-kind={r.code}>
+                    <span>
+                      <span className="tw-kinds__name">{r.label}</span>
+                      <span className="tw-kinds__meta">
+                        {t("teamwork.kinds.count", { count: counts[r.code] ?? 0 })}
+                        {r.meaning && ` · ${r.meaning}`}
+                      </span>
                     </span>
-                  </span>
-                  {editable && !r.always ? (
-                    <Switch
-                      label={`${r.label}: ${t("teamwork.kinds.allowed")}`}
-                      checked={on}
-                      disabled={busy}
-                      onChange={(v) => toggle(r.code, v)}
-                    />
-                  ) : (
-                    <span className="tw-kinds__state">
-                      {on ? t("teamwork.kinds.on") : t("teamwork.kinds.off")}
-                    </span>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </Window>
+                    {editable && !r.always ? (
+                      <Switch
+                        label={`${r.label}: ${t("teamwork.kinds.allowed")}`}
+                        checked={on}
+                        disabled={busy}
+                        onChange={(v) => toggle(r.code, v)}
+                      />
+                    ) : (
+                      <span className="tw-kinds__state">
+                        {on ? t("teamwork.kinds.on") : t("teamwork.kinds.off")}
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Window>
+      )}
       {asking && (
         <Window
           title={t("teamwork.kinds.confirm_title", {

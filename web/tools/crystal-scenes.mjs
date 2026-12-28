@@ -532,8 +532,8 @@ export default ({
           }),
       );
       await openStorage(page);
-      const row = page.locator("[data-team-crystal]").first();
-      await row.getByRole("button", { name: t("team.team_open") }).click();
+      await page.locator(`[data-to="storage/c-${teamId(0)}"]`).click();
+      await page.getByRole("button", { name: t("storage.members") }).click();
       const asks = page.getByRole("region", { name: t("team.asks.title", { count: 4 }), exact: true });
       await asks.waitFor();
       await asks.scrollIntoViewIfNeeded();

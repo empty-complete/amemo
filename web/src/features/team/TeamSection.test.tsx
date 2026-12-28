@@ -49,7 +49,7 @@ const page = (owner: string, name: string) => ({
   kept: true,
 });
 
-test("member portraits, a search over twenty people and confirmation before giving up my rights", async () => {
+test("member portraits, search over twenty people and confirmation before self-demotion", async () => {
   const user = userEvent.setup();
   connectTeam({ role: "admin" });
   Object.assign(team.members[1] ?? {}, { role: "admin", id: SAMPLE_IDS.made });

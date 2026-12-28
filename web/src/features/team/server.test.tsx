@@ -7,7 +7,6 @@ import ru from "../../i18n/ru.json";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
-import { CrystalsSection } from "../settings/CrystalsSection";
 import { SettingsView } from "../settings/SettingsView";
 
 const MEMBER_OFF = [
@@ -80,11 +79,11 @@ test("Settings on a team server: no dictation, no Catalyst, no updates for a mem
 
 test("Кристаллы on a team server: no connect, no create or migration for a member", async () => {
   onTeamServer("member", MEMBER_OFF);
-  await renderWithApp(<CrystalsSection />);
+  await renderWithApp(<SettingsView initial="storage" />);
   expect(await screen.findByRole("list", { name: "Кристаллы" })).toBeInTheDocument();
   await vi.waitFor(() =>
-    expect(screen.queryByRole("button", { name: "Подключить кристалл" })).not.toBeInTheDocument(),
+    expect(screen.queryByRole("button", { name: "Добавить" })).not.toBeInTheDocument(),
   );
-  expect(screen.queryByRole("button", { name: "Создать кристалл" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Новый кристалл" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Перенести заметки" })).not.toBeInTheDocument();
 });

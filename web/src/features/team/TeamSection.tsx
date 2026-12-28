@@ -301,7 +301,9 @@ function Members({
             <Button
               size="sm"
               variant="ghost"
-              onPress={() => void setRole({ ...changed.member, role: changed.now }, changed.member.role, true)}
+              onPress={() =>
+                void setRole({ ...changed.member, role: changed.now }, changed.member.role, true)
+              }
             >
               {t("team.section.undo")}
             </Button>
@@ -796,7 +798,12 @@ function Invitations({ api, place, role: mine }: { api: TeamApi; place: TeamPlac
                   </Row>
                 )}
                 <Row label={t("team.section.invite_days")}>
-                  <Select label={t("team.section.invite_days")} value={days} onChange={setDays} disabled={busy}>
+                  <Select
+                    label={t("team.section.invite_days")}
+                    value={days}
+                    onChange={setDays}
+                    disabled={busy}
+                  >
                     {DAYS.map((d) => (
                       <option key={d} value={String(d)}>
                         {t("team.section.days", { count: d })}

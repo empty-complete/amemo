@@ -141,6 +141,11 @@ export const kindPage = (code: string) => `${KIND}${code}`;
 /** The code in the address of a page of a kind; undefined — another page. */
 export const kindOf = (page?: string) => (page?.startsWith(KIND) ? page.slice(KIND.length) : undefined);
 
+/** Кристалл и его страницы. Старые ссылки из «Новое» ведут сразу к нужному списку. */
+const CRYSTAL = /^c-([0-9a-f-]+)(?:\/(agents|folders|members|scheme))?$/i;
+export const crystalOf = (page?: string) => CRYSTAL.exec(page ?? "")?.[1];
+export const crystalPage = (id: string) => `c-${id}`;
+
 /** What a place gets from the shell: its open page, the row to show, and the ways it may go. */
 export interface PageProps {
   page?: string;
@@ -164,13 +169,24 @@ export function resolve(raw: string): Spot {
         return { section: place.id, page: page.id };
   }
   if (/^atoms\/kinds\/[a-z0-9_]+$/.test(raw)) return { section: "atoms", page: raw.slice("atoms/".length) };
-  return raw.startsWith(teamOf("")) || raw.startsWith(refusedOf("")) ? { section: "storage" } : HOME;
+  const page = raw.slice("storage/".length);
+  if (raw.startsWith("storage/") && crystalOf(page)) return { section: "storage", page };
+  for (const prefix of [teamOf(""), refusedOf("")]) {
+    if (!raw.startsWith(prefix)) continue;
+    const id = raw.slice(prefix.length);
+    return { section: "storage", page: crystalPage(id) + (prefix === teamOf("") ? "/members" : "") };
+  }
+  return HOME;
 }
 
 const BY_ID = Object.fromEntries(PLACES.map((x) => [x.id, x])) as Record<SectionId, Place>;
 export const placeOf = (section: SectionId): Place => BY_ID[section];
 /** The page of a spot. That of a kind stands in no table: it has no title, its name is the name of the kind. */
 export function pageOf(spot: Spot): (Omit<Page, "title"> & { title?: string }) | undefined {
+  if (spot.page && crystalOf(spot.page)) {
+    const part = spot.page.split("/")[1];
+    return { id: spot.page, title: part ? `storage.${part}` : undefined };
+  }
   const code = kindOf(spot.page);
   if (spot.page && code) return { id: spot.page, needs: code === KIND_NEW ? ["kinds"] : [] };
   return placeOf(spot.section).pages.find((x) => x.id === spot.page);
@@ -251,21 +267,29 @@ export const SETTINGS: readonly Setting[] = [
     id: "crystals",
     at: "storage",
     words:
-      "хранилище storage создать переименовать влить в другой кристалл удалить облачный " +
-      "create rename merge into another crystal delete cloud " +
+      "хранилище storage создать переименовать влить в другой кристалл удалить облачный подключить " +
+      "create rename merge into another crystal delete cloud connect a crystal " +
       "доступ права агентов access rights of agents",
   },
+  {
+    id: "new-records",
+    at: "storage",
+    label: "storage.new_records",
+    words: "куда писать по умолчанию default destination",
+    needs: ["writes"],
+  },
+  { id: "agent-records", at: "storage", label: "storage.agent_records", needs: ["owner"] },
   {
     id: "projects",
     at: "storage",
     label: "crystals.projects_title",
-    words: "папки проектов привязать project folders bind .amemo.toml git",
+    words: "папки проектов привязать доверять project folders bind trust .amemo.toml git",
   },
   {
     id: "base",
     at: "storage",
-    label: "nav.base",
-    words: "служебные сведения копии technical details backup",
+    label: "settings.storage_about",
+    words: "о кристалле копии about this crystal backup",
   },
   {
     id: "bundles",
