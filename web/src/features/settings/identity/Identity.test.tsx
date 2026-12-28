@@ -147,7 +147,9 @@ test("«Сохранить»: short and different passwords are refused here, th
   expect(password).toHaveAccessibleName("Пароль");
   expect(dialog.querySelector("label button")).toBeNull();
   await user.type(password, "липа-Кедр");
-  expect(within(dialog).getByRole("alert")).toHaveTextContent("Ещё 3 знака");
+  const error = within(dialog).getByRole("alert");
+  expect(error).toHaveTextContent("Ещё 3 знака");
+  expect(password.closest(".keydlg__field")).toContainElement(error);
   await user.type(password, "-47-ольха");
   await user.type(again, "другой-пароль-1");
   expect(within(dialog).getByRole("alert")).toHaveTextContent("Пароли разные");

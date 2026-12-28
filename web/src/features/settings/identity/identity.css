@@ -24,7 +24,8 @@
   display: grid;
   gap: 10px;
 }
-.keydlg__body label {
+.keydlg__body label,
+.keydlg__field {
   display: flex;
   flex-direction: column;
   gap: 4px;

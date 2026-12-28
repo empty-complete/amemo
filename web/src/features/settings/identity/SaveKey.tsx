@@ -94,7 +94,7 @@ export function SaveKey({
             <label htmlFor={field}>{t("identity.password")}</label>
             <InfoTip>{t("identity.forgotten")}</InfoTip>
           </div>
-          <div>
+          <div className="keydlg__field">
             <input
               id={field}
               className="fld"
