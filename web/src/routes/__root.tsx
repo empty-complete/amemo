@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { createRootRoute, Outlet, useRouter, useRouterState } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../api/queries";
+import { corner, useCorner } from "../app/shell/corner";
 import { menuStore, useMenuOpen } from "../app/shell/menu";
 import { panelOut } from "../app/shell/panelOut";
 import { Sidebar } from "../app/shell/Sidebar";
@@ -125,6 +126,18 @@ function Shell() {
   const column = useMenuOpen() && narrow;
   // the page of the open tab; in a narrow window a button stands for the strip, and there is no tab to name
   const panel = inApp && !narrow && { role: "tabpanel", id: "page", "aria-labelledby": `tab-${tab}` };
+  // on a phone each of the two panels is a page of its own; elsewhere they have one place at the right
+  const beside = width !== "slim";
+  const { stands, last, offer } = useCorner();
+  useLayoutEffect(() => {
+    if (!chatOpen || !beside) return;
+    corner.stand("talk");
+    return () => corner.leave("talk");
+  }, [chatOpen, beside]);
+  useLayoutEffect(() => {
+    if (stands === "page" && beside) setChatOpen(false);
+  }, [stands, beside]);
+  const talks = !off.has("catalyst");
   const chatEntry = useRef<string>(undefined);
   useEffect(
     () =>
@@ -235,9 +248,11 @@ function Shell() {
               </Suspense>
             </aside>
           )}
-          {/* folded, the button of the panel stays in its corner; on a phone a panel is a page */}
-          {!chatOpen && width !== "slim" && !off.has("catalyst") && (
-            <OpenPanel name={t("chat.title")} onPress={openChat} />
+          {/* folded, the button of the panel stays in its corner: it brings back the one that stood last */}
+          {!chatOpen && beside && offer && (last === "page" || !talks) ? (
+            <OpenPanel name={offer.name} onPress={offer.open} />
+          ) : (
+            !chatOpen && beside && talks && <OpenPanel name={t("chat.title")} onPress={openChat} />
           )}
         </div>
       </div>
