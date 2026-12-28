@@ -75,7 +75,6 @@ export function BackgroundRows({ shown }: { shown?: boolean } = {}) {
   }
   const last = s.last_run;
   const at = last?.finished_at ?? last?.started_at;
-  const waiting = Object.values(s.pending).reduce((a, n) => a + n, 0);
   return (
     <>
       <section className="kcard" aria-labelledby="keeper-memory">
@@ -90,7 +89,7 @@ export function BackgroundRows({ shown }: { shown?: boolean } = {}) {
             onChange={(v) => act.change.mutate({ keeper_writes: v })}
           />
         </Row>
-        <Row label={t("keeper.verifies")} info={t("keeper.verifies_info")}>
+        <Row label={t("keeper.verifies")}>
           <Switch
             label={t("keeper.verifies")}
             checked={s.catalyst_verifies ?? false}
@@ -98,16 +97,6 @@ export function BackgroundRows({ shown }: { shown?: boolean } = {}) {
             onChange={(v) => act.change.mutate({ catalyst_verifies: v })}
           />
         </Row>
-        {s.verification && s.verification.open_semantic > 0 && (
-          <Row label={t("keeper.queue")}>
-            <span>
-              {t("keeper.queue_state", {
-                n: s.verification.open_semantic,
-                budget: s.verification.budget,
-              })}
-            </span>
-          </Row>
-        )}
         {owner && <CatalystMemory />}
       </section>
       <section className="kcard" aria-labelledby="keeper-background">
@@ -218,11 +207,6 @@ export function BackgroundRows({ shown }: { shown?: boolean } = {}) {
               disabled={!owner || busy}
               onChange={(v) => act.change.mutate({ tidies: v })}
             />
-          </Row>
-        )}
-        {waiting > 0 && (
-          <Row label={t("keeper.waiting")}>
-            <span>{waiting}</span>
           </Row>
         )}
         {act.run.isSuccess && !s.paused && !failed && (

@@ -209,14 +209,12 @@ function Keys() {
       ],
     ],
     [
-      t("settings.keys_review"),
+      t("nav.news"),
       [
-        ["J", t("settings.key_review_next")],
-        ["K", t("settings.key_review_previous")],
-        ["Y", t("settings.key_review_accept")],
-        ["N", t("settings.key_review_refuse")],
-        ["A", t("settings.key_review_advice")],
-        ["S", t("settings.key_review_skip")],
+        ["J K", t("settings.key_news_rows")],
+        ["Enter", t("settings.key_news_open")],
+        ["1 2", t("settings.key_news_pair")],
+        [`${MOD}Z`, t("settings.key_news_undo")],
       ],
     ],
   ];

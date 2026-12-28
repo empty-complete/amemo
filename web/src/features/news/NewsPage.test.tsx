@@ -59,7 +59,7 @@ test("the keyboard answers only the focused child, returns focus and guards the 
   needsMock.show("import");
   const user = userEvent.setup();
   const { container } = await renderWithApp(<NewsPage />, "/news");
-  await user.click(await screen.findByRole("button", { name: /campus.*меняет/ }));
+  await user.click(await screen.findByRole("button", { name: /^«campus.*меняет/ }));
   const first = await screen.findByRole("link", { name: "Высота опоры" });
   const row = first.closest("li") as HTMLElement;
   row.focus();
@@ -72,7 +72,7 @@ test("the keyboard answers only the focused child, returns focus and guards the 
   await user.dblClick(back);
   expect(needsMock.gone.size).toBe(1);
   expect(container.querySelector(".needs [title]")).toBeNull();
-  expect(screen.getByRole("button", { name: /campus.*меняет.*2/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: /^«campus.*меняет.*2/ })).toBeVisible();
 });
 
 test("a refusal stays beside the facts and an answer elsewhere names the person", async () => {

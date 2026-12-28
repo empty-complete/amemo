@@ -124,7 +124,6 @@
     "schedule_missing": "Not installed",
     "schedule_error": "Could not remove the old schedule. The system said:",
     "schedule_retry": "Try again",
-    "waiting": "Waiting for a check",
     "log": "Run log",
     "read_only": "Only the owner changes the Catalyst settings.",
     "status": "Status",
@@ -137,12 +136,9 @@
     "role": {
       "linker": "Linking",
       "reviewer": "Checking",
-      "verifier": "Review queue"
+      "verifier": "Comparing with sources"
     },
-    "verifies": "Catalyst verifies records",
-    "verifies_info": "Compares records with sources. Asks if they disagree.",
-    "queue": "Review queue",
-    "queue_state": "Left to compare: {{n}} · Per pass: up to {{budget}}",
+    "verifies": "Compare with documents",
     "seen": "answered: {{n}}",
     "run_empty": "no new records",
     "flagged": "Notes against the rules: {{n}}",

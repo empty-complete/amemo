@@ -4,9 +4,8 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiFetch } from "../../api/auth";
 import { api } from "../../api/client";
-import { errorText } from "../../api/errors";
-import { q } from "../../api/queries";
-import type { components } from "../../api/schema";
+import { ApiError, errorText } from "../../api/errors";
+import { LIVE, q } from "../../api/queries";
 import { FileLink } from "../../ui/FileLink";
 import { Icon } from "../../ui/icons";
 import { type LangString, pickText } from "../../ui/lang";
@@ -24,8 +23,6 @@ import "../documents/i18n/load";
 import "./i18n/load";
 import { bundleWarnings } from "./warnings";
 
-type Status = components["schemas"]["Status"];
-const STATUSES: Status[] = ["verified", "auto_verified", "needs_review", "draft", "deprecated", "superseded"];
 type Result = {
   id: string;
   summary: { format?: string; counts?: Record<string, number>; warnings?: string[]; missing_files?: number };
@@ -113,9 +110,6 @@ export function ExportForm({
   const [tags, setTags] = useState("");
   const [project, setProject] = useState("");
   const [kindSel, setKindSel] = useState<string[]>([]);
-  const [statuses, setStatuses] = useState<Status[]>(
-    STATUSES.filter((s) => s !== "superseded" && s !== "deprecated"),
-  );
   const [since, setSince] = useState("");
   // «Поделиться» — подборка, которую другой человек импортирует целиком: с исходными файлами
   // «Приложить файлы» (lit-31, literature 10.1): the bytes of files only with this tick, off
@@ -133,7 +127,7 @@ export function ExportForm({
       const r = await api.POST("/bundles/export", {
         body: {
           selection: refs
-            ? { refs, statuses: [...STATUSES, "rejected"] }
+            ? { refs, statuses: LIVE }
             : {
                 tags: tags
                   .split(/[,\s]+/)
@@ -141,7 +135,7 @@ export function ExportForm({
                   .filter(Boolean),
                 project: project || null,
                 kinds: kindSel,
-                statuses: anthology ? ["verified"] : statuses,
+                statuses: anthology ? ["verified", "auto_verified"] : LIVE,
                 // the person means the day here, not in UTC
                 since: since ? new Date(`${since}T00:00:00`).toISOString() : null,
               },
@@ -160,7 +154,11 @@ export function ExportForm({
         onBuilt?.();
       }
     } catch (e) {
-      setErr(errorText(e, t("region.offline")));
+      setErr(
+        anthology && e instanceof ApiError && e.code === "bundle_empty"
+          ? t("bundles.anthology_hint")
+          : errorText(e, t("region.offline")),
+      );
     } finally {
       setBusy(false);
     }
@@ -263,25 +261,6 @@ export function ExportForm({
                 {lab(k.label)}
               </Check>
             ))}
-          </fieldset>
-          <fieldset className="fl fl--row" disabled={anthology}>
-            <legend>{t("bundles.statuses")}</legend>
-            {STATUSES.map((s) => (
-              <Check
-                key={s}
-                className="chk"
-                checked={anthology ? s === "verified" : statuses.includes(s)}
-                onChange={() => setStatuses(toggle(statuses, s))}
-              >
-                {t(`status.${s}`)}
-              </Check>
-            ))}
-            {/* no status ticked is no filter for the service: say what goes in */}
-            {!anthology && !statuses.length && (
-              <span className="muted" role="status">
-                {t("bundles.any_status")}
-              </span>
-            )}
           </fieldset>
           <label className="fl">
             {t("bundles.since")}

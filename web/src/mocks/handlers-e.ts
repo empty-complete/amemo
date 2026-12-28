@@ -1,12 +1,12 @@
 import { HttpResponse, http } from "msw";
 import type { components } from "../api/schema";
-import { facets, filterItems } from "../features/review/groups";
 import { db } from "./db";
 import backups from "./fixtures/backups.json";
 import baseFx from "./fixtures/base.json";
 import objectsFx from "./fixtures/objects-b.json";
 import session from "./fixtures/session.json";
 import { problem } from "./handlers-b";
+import { facets, filterItems } from "./reviewGroups";
 
 const open = () => db.reviewItems.filter((i) => i.state === "queued" || i.state === "claimed");
 const ago = (iso: string) => {

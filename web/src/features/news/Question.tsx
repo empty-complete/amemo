@@ -1,20 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef } from "react";
-import { q } from "../../api/queries";
-import { DiffFields } from "../review/DiffFields";
-import { fieldDiff } from "../review/diff";
+import { Proposal } from "../review/ReviewPage";
 import { NeedRow } from "./NeedRow";
 import { Back } from "./parts";
-import { flat, mark, needs, useVisit } from "./state";
-
-function Proposal({ name }: { name: string }) {
-  const id = mark(name).split(":").at(-1) ?? "";
-  const { data } = useQuery(q.reviewItem(id));
-  type Version = { payload?: Record<string, unknown> } | null;
-  const current = (data?.current as Version)?.payload;
-  const next = (data?.proposed as Version)?.payload;
-  return current && next ? <DiffFields changes={fieldDiff(current, next)} /> : null;
-}
+import { flat, needs, useVisit } from "./state";
 
 /** One decision even when it is made on the record or on the page of documents. */
 export function Question({

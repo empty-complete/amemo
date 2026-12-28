@@ -4,6 +4,7 @@ const NONE = { q: "", crystal: [], kind: [], tag: [], status: [], limit: 20 };
 
 test("the filters of an address: one value or several, an unknown one is no filter", () => {
   expect(searchParams.parse({})).toEqual(NONE);
+  expect(searchParams.parse({ status: "needs_review" })).toEqual(NONE);
   const crystal = "0193b000-0000-7000-8000-000000000001";
   expect(
     searchParams.parse({ q: "ветер", crystal: [crystal, "x"], kind: "fact", tag: "метео", period: "week" }),
