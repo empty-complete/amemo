@@ -6,6 +6,7 @@ import { useOff } from "../../features/team/off";
 import { placeStore, useWritePlace } from "../../features/write/place";
 import { type CaptureCommands, QuickWrite } from "../../features/write/QuickWrite";
 import { Icon, type IconName } from "../../ui/icons";
+import { covered } from "../covered";
 import { FirstRun } from "../first/FirstRun";
 import { useHotkeys } from "../keys";
 import { useTabs } from "../tabs/store";
@@ -39,7 +40,8 @@ export function TopBar() {
     placeStore.bindEditors({
       capture: () => {
         const home = document.querySelector<HTMLTextAreaElement>("textarea[data-home-input]");
-        if (!menuStore.get() && home && home.getClientRects().length) home.focus();
+        // under a window the field cannot be reached: the small one opens over it
+        if (!covered() && !menuStore.get() && home && home.getClientRects().length) home.focus();
         else capture.current?.open();
       },
       full: () => {

@@ -12,8 +12,11 @@ const set = (next: Asked | null) => {
 export const findWindow = {
   open: () => set({ beside: false }),
   openBeside: () => set({ beside: true }),
-  close() {
-    if (asked) set(null);
+  /** run: what comes after it, when the window has given the focus back; it runs also when no window is open. */
+  close(run?: () => void) {
+    if (!asked) return run?.();
+    set(null);
+    if (run) requestAnimationFrame(run);
   },
   subscribe(f: () => void) {
     subs.add(f);

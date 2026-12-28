@@ -172,12 +172,11 @@ test("the head of the program zoomed far in keeps all its buttons in reach", asy
       await expect(bar.getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 });
     expect(await bar.evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(width);
   }
-  // the field of a thought comes over the search and leaves it as it was
-  const search = await openSearch(page);
+  // the field of a thought takes the place of the search
+  await openSearch(page);
   await page.keyboard.press("Control+n");
   await expect(page.getByRole("dialog").getByRole("textbox")).toBeFocused();
-  await page.keyboard.press("Escape");
-  await expect(search).toBeFocused();
+  await expect(searchField(page)).toHaveCount(0);
 });
 
 test("a window without the column has the quick note in its head, on every page but «Запись»", async ({

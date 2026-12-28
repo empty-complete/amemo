@@ -1,5 +1,6 @@
 // The keys of the tabs, in the program alone: jsdom is no shell, so the mark of the program is given here.
-import { act, fireEvent, renderHook } from "@testing-library/react";
+import { act, fireEvent, renderHook, waitFor } from "@testing-library/react";
+import { placeStore } from "../features/write/place";
 import { renderWithApp } from "../test/render";
 import { useHotkeys } from "./keys";
 import { findWindow, useFindWindow } from "./shell/find";
@@ -56,6 +57,20 @@ test("Ctrl+W closes, Ctrl+Shift+T brings back, Ctrl+T asks what to open", () => 
   });
   expect(asked.result.current).toEqual({ beside: true });
   act(findWindow.close);
+});
+
+test("Ctrl+N closes the search first, then writes", async () => {
+  const write = vi.fn();
+  placeStore.bindEditors({ capture: write, full: () => {} });
+  onTestFinished(() => placeStore.bindEditors(null));
+  const asked = renderHook(useFindWindow);
+  act(findWindow.open);
+  act(() => {
+    press("KeyN");
+  });
+  expect(asked.result.current).toBeNull();
+  expect(write).not.toHaveBeenCalled();
+  await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
 });
 
 test("under a window the keys of the tabs do nothing, and the window of the program does not get them", () => {

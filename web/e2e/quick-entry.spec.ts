@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { openSearch, searchField } from "./frame";
+import { openPlace } from "./settings";
 
 for (const width of [375, 412]) {
   test(`the search and the quick note both fit and work at ${width}px`, async ({ page }) => {
@@ -84,7 +85,7 @@ test("Ctrl+N opens over the focused graph and Enter inserts a paragraph", async 
   await expect(graph).toBeFocused();
 });
 
-test("physical Cmd+N on a Russian layout preserves navigation and native search-field editing", async ({
+test("physical Cmd+N on a Russian layout closes the search; its field is edited as any other", async ({
   page,
 }) => {
   await page.goto("./changes");
@@ -104,12 +105,31 @@ test("physical Cmd+N on a Russian layout preserves navigation and native search-
     await search.dispatchEvent("keydown", { key: "т", code: "KeyN", metaKey: true, ...flags });
     await expect(page.getByRole("dialog").getByRole("textbox")).toHaveCount(0);
   }
+  await expect(search).toHaveValue("n");
   await search.dispatchEvent("keydown", { key: "т", code: "KeyN", metaKey: true });
   await expect(page.getByRole("dialog").getByRole("textbox")).toBeFocused();
+  await expect(search).toHaveCount(0);
   await page.keyboard.press("Escape");
-  await expect(search).toBeFocused();
-  await expect(search).toHaveValue("n");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page).toHaveURL(/\/changes$/);
+});
+
+test("on «Запись» Ctrl+N goes to its field, from the search too; over the settings the small one opens", async ({
+  page,
+}) => {
+  await page.goto("./");
+  const field = page.locator("textarea[data-home-input]");
+  await expect(field).toBeVisible();
+  await openSearch(page);
+  await page.keyboard.press("Control+n");
+  await expect(searchField(page)).toHaveCount(0);
+  await expect(field).toBeFocused();
+  await openPlace(page, "general");
+  await page.keyboard.press("Control+n");
+  await expect(page.locator(".quick textarea")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".quick textarea")).toHaveCount(0);
+  await expect(page.locator(".setwin")).toBeVisible();
 });
 
 test("Ctrl+N in the full editor leaves its draft and route intact", async ({ page }) => {

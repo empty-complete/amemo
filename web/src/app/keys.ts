@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { settingsWindow } from "../features/settings/store";
 import { placeStore } from "../features/write/place";
 import { covered } from "./covered";
+import { findWindow } from "./shell/find";
 import { foldColumn } from "./shell/fold";
 import { collapseAll, treePick } from "./shell/folderTree";
 import { inApp } from "./shell/WindowControls";
@@ -63,7 +64,7 @@ export function useHotkeys(h: { focusSearch: () => void }) {
       if (e.isComposing || e.keyCode === 229 || !primaryModifier(e) || e.code !== "KeyN") return;
       e.preventDefault();
       e.stopPropagation();
-      if (!e.repeat) placeStore.openCapture();
+      if (!e.repeat) findWindow.close(placeStore.openCapture);
     }
     function onKey(e: KeyboardEvent) {
       if (e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
