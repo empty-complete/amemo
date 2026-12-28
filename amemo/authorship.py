@@ -64,12 +64,13 @@ def tag_report(source: str, target: str) -> dict:
     return {"format": TAG_REPORT, "from": source, "to": target}
 
 
-FORM_REPORT = "amem.form/1"            # changeset.check_report of a tidied layout: written only by amemo.tags.tidy
+FORM_REPORT = "amem.form/1"            # changeset.check_report of a tidied layout: written only by amemo.tags
 
 
 def form_report() -> dict:
-    """check_report of a changeset that only tidied the layout of a text at a person's press (amemo/textform.py): the
-    words are the same, so the text and its author are of the revision under it, as with tag_report."""
+    """check_report of a changeset that only tidied the layout of a text, at a person's press (amemo/textform.py) or in
+    Catalyst's pass (amemo/maintenance/tidy.py): the words are the same, so the text and its author are of the revision
+    under it, as with tag_report."""
     return {"format": FORM_REPORT}
 
 

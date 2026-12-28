@@ -1153,6 +1153,14 @@ def decide(conn: psycopg.Connection, target: Target, revision_id: uuid.UUID, acc
         # как у писателей: проекция считается после чужой записи; решение не раньше записи, даже если часы ушли назад
         last = _lock(conn, target, record_id)
         at = max(_now(), last)
+        # принятое новое оформление (tags.lay_out) — те же слова, что и у текста, с которого его сняли (details.tidied):
+        # пока этот текст действует, всё, что на нём держалось, переходит к новому
+        laid = conn.execute(
+            "SELECT o.id, o.n, o.payload FROM atom_revision w "
+            "JOIN review_item i ON i.record_id = w.atom_id AND i.atom_revision_id = w.id "
+            f"JOIN {present_sql('w.atom_id')} c ON c.n < w.n "
+            "JOIN atom_revision o ON o.id = c.id AND o.content_hash = i.details->>'tidied' "
+            "WHERE w.id = %s LIMIT 1", (revision_id,)).fetchone() if accept and target == "atom" else None
         try:
             conn.execute(f"UPDATE {target}_revision SET review_state = %s, reviewed_by = %s, reviewed_at = %s "
                          "WHERE id = %s", ("accepted" if accept else "declined", agent, at, revision_id))
@@ -1165,6 +1173,9 @@ def decide(conn: psycopg.Connection, target: Target, revision_id: uuid.UUID, acc
             search.refresh_record(conn, target, record_id)
         except RecordError as e:
             raise RecordError(f"{PREFIX[target]}:{record_id}: {e}") from e
+        if laid is not None:
+            from . import tags
+            tags.follow(conn, record_id, laid, revision_id, at)
         _hide_outdated_links(conn, target, record_id)
         legacy_entities.upgrade_one(conn, record_id)
 

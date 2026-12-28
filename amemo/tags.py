@@ -20,7 +20,8 @@ Each record is written in its own savepoint; a record that cannot be written is 
 revision waiting for a decision (pending) and records of a connected team crystal (team) are not changed.
 
 tidy() writes the same way (_relabel) one record whose layout a person asked to tidy (amemo/textform.py): the words
-stay, so everything that rests on them stays too. Its changeset is marked authorship.form_report."""
+stay, so everything that rests on them stays too. Its changeset is marked authorship.form_report. lay_out() is the same
+for a text that Catalyst cut into parts (maintenance.tidy)."""
 from __future__ import annotations
 
 import collections
@@ -359,6 +360,47 @@ def tidy(conn: psycopg.Connection, atom_id: uuid.UUID, n: int, *, agent: str) ->
         return new_n, True
 
 
+def lay_out(conn: psycopg.Connection, atom_id: uuid.UUID, change, *, agent: str,
+            reason: str) -> tuple[uuid.UUID, bool] | None:
+    """The same words of one record in another layout, in the caller's transaction. change — a function of the id of the
+    current revision and its exact body: (the new body, must the person be asked) or None, the record is not what it
+    was. The answer — (id of the new revision, it waits for the person); None — nothing is written, also over a version
+    that waits for a decision and in a connected cloud crystal."""
+    records._ensure_agent(conn, agent)
+    conn.execute("SELECT pg_advisory_xact_lock_shared(%s)", (objects.OBJECTS_LOCK,))            # as _batch
+    last = records._lock_many(conn, [("atom", atom_id)])
+    row = _current(conn, atom_id)
+    if row is None or row[4] or row[5]:
+        return None
+    old_id, old_n, payload, crystal, *_ = row
+    found = change(old_id, legacy_entities.as_atom_payload(verbatim.overlay(conn, "atom", old_id, payload)))
+    if found is None:
+        return None
+    body, asks = found
+    at = max(records._now(), last) if last else records._now()
+    if asks:                            # what rests on the words follows when the person agrees (records.decide)
+        made = records.commit(conn, [records.Item("atom", body, atom_id, review_state="pending")], agent=agent,
+                              reason=reason, check_report=authorship.form_report())
+        rev = made.revisions[0]
+        if not rev.created:
+            return None
+        credits.keep_text(conn, rev, old_n)
+        old = conn.execute("SELECT content_hash FROM atom_revision WHERE id = %s", (old_id,)).fetchone()[0]
+        review.insert_item(conn, "atom", atom_id, rev.revision_id, "edit", changeset_id=made.changeset_id,
+                           details={"tidied": old}, agent=agent, at=at)
+        return rev.revision_id, True
+
+    def changeset():
+        return records._new_changeset(conn, agent=agent, activity=None, reason=reason, state="approved",
+                                      check_report=authorship.form_report(), at=at)
+
+    try:
+        _relabel(conn, atom_id, old_id, old_n, payload, body, crystal, changeset, agent, reason, at)
+    except _Unchanged:
+        return None
+    return conn.execute("SELECT id FROM atom_current WHERE atom_id = %s", (atom_id,)).fetchone()[0], False
+
+
 def _relabel(conn, atom_id, old_id, old_n, payload, body, crystal, changeset, agent, reason, at) -> tuple[int, int]:
     """Write body as a new revision of a locked record whose words did not change: what rests on them stays (see the
     module text). changeset — a function that makes the changeset or gives the one made. Returns the number of the
@@ -366,12 +408,20 @@ def _relabel(conn, atom_id, old_id, old_n, payload, body, crystal, changeset, ag
     plan = records._Planned(records.Item("atom", body, atom_id), atom_id, f"atm:{atom_id}", new=False,
                             crystal=crystal)
     records._prepare_body(conn, plan, {})
-    old_texts = [link_review.revision_text(p) for p in verbatim.payloads(conn, "atom", old_id, payload)]
     rev = records._write_revision(conn, plan, changeset(), agent, reason, at, links=False)
     if not rev.created:
         raise _Unchanged
-    new_id = rev.revision_id
     credits.keep_text(conn, rev, old_n)
+    follow(conn, atom_id, (old_id, old_n, payload), rev.revision_id, at)
+    return rev.n, link_review.reconcile(conn, atoms=[atom_id])["hidden"]
+
+
+def follow(conn, atom_id, old: tuple, new_id, at) -> None:
+    """What rests on the words of a locked record goes from its text before, old — (id, number, body), to the current
+    revision new_id with the same words: source verdicts, the vector, open questions, pins, proposals and links."""
+    old_id, old_n, payload = old
+    new_n, written = conn.execute("SELECT n, payload FROM atom_revision WHERE id = %s", (new_id,)).fetchone()
+    old_texts = [link_review.revision_text(p) for p in verbatim.payloads(conn, "atom", old_id, payload)]
     conn.execute("UPDATE source n SET verdict = o.verdict, page = o.page, anchor = o.anchor, checked_at = o.checked_at "
                  "FROM source o WHERE n.atom_revision_id = %(new)s AND o.atom_revision_id = %(old)s "
                  "AND o.position = n.position AND o.verdict IS NOT NULL", {"new": new_id, "old": old_id})
@@ -393,14 +443,11 @@ def _relabel(conn, atom_id, old_id, old_n, payload, body, crystal, changeset, ag
             conn.execute("UPDATE catalyst_verdict SET state = 'void' WHERE review_item_id = %s AND state = 'staged'",
                          (item_id,))
     review.close_stale(conn, "atom", atom_id, at=at)
-    _carry_pins(conn, atom_id, old_id, old_n, new_id, rev.n)
-    enrichment.carry(conn, atom_id, old_n=old_n, new_n=rev.n, old=payload,
-                     new=conn.execute("SELECT payload FROM atom_revision WHERE id = %s", (new_id,)).fetchone()[0])
-    written = conn.execute("SELECT payload FROM atom_revision WHERE id = %s", (new_id,)).fetchone()[0]
-    link_review.carry(conn, atom_id, old_n=old_n, old_texts=old_texts, new_n=rev.n,
+    _carry_pins(conn, atom_id, old_id, old_n, new_id, new_n)
+    enrichment.carry(conn, atom_id, old_n=old_n, new_n=new_n, old=payload, new=written)
+    link_review.carry(conn, atom_id, old_n=old_n, old_texts=old_texts, new_n=new_n,
                       new_texts=[link_review.revision_text(p) for p in verbatim.payloads(conn, "atom", new_id,
                                                                                         written)])
-    return rev.n, link_review.reconcile(conn, atoms=[atom_id])["hidden"]
 
 
 def _carry_pins(conn, atom_id, old_id, old_n, new_id, new_n) -> None:
