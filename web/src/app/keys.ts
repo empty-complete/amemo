@@ -45,8 +45,7 @@ const PAGES: Record<string, "/" | "/news" | "/changes"> = {
 
 /** Клавиша вкладок и что она делает. */
 function ofTabs(e: KeyboardEvent): (() => void) | undefined {
-  if (e.code === (e.shiftKey ? k.previous.code : k.next.code))
-    return () => nextTab(e.shiftKey ? -1 : 1);
+  if (e.code === (e.shiftKey ? k.previous.code : k.next.code)) return () => nextTab(e.shiftKey ? -1 : 1);
   if (e.code === (e.shiftKey ? k.reopen.code : k.fresh.code)) return e.shiftKey ? reopenTab : newTab;
   if (e.shiftKey) return undefined;
   if (e.code === k.close.code) return () => closeTab();

@@ -265,7 +265,11 @@ export const SETTINGS: readonly Setting[] = [
     label: "settings.s_bundles",
     words: "подборки экспорт выгрузить в файл загрузить из файла bundles export import obsidian",
   },
-  { id: "team", at: "team", words: "участники приглашения компьютеры журнал members invitations devices log" },
+  {
+    id: "team",
+    at: "team",
+    words: "участники приглашения компьютеры журнал members invitations devices log",
+  },
   {
     id: "tags",
     at: "atoms/tags",
@@ -288,7 +292,12 @@ export const SETTINGS: readonly Setting[] = [
     label: "settings.mention_kind",
     words: "файлы и ссылки упоминание files and links mention",
   },
-  { id: "docs", at: "documents", label: "docset.docs", words: "документы и поиск файлы путь каталог docs folder documents and search" },
+  {
+    id: "docs",
+    at: "documents",
+    label: "docset.docs",
+    words: "документы и поиск файлы путь каталог docs folder documents and search",
+  },
   {
     id: "scans",
     at: "documents",
@@ -297,11 +306,17 @@ export const SETTINGS: readonly Setting[] = [
   },
   { id: "scan-languages", at: "documents", label: "docset.ocr_langs", words: "ocr языки распознавания" },
   { id: "page-text", at: "documents", label: "settings.s_page_text", words: "очистить clear size" },
-  { id: "copies", at: "documents", label: "settings.s_copies", words: "убрать лишние копии файлов место remove copies extra files" },
+  {
+    id: "copies",
+    at: "documents",
+    label: "settings.s_copies",
+    words: "убрать лишние копии файлов место remove copies extra files",
+  },
   {
     id: "library",
     at: "documents/library",
-    words: "zotero mendeley стиль стили styles csl гост apa ieee список литературы references коллекции collections",
+    words:
+      "zotero mendeley стиль стили styles csl гост apa ieee список литературы references коллекции collections",
   },
   {
     id: "connections",
@@ -352,7 +367,12 @@ export const SETTINGS: readonly Setting[] = [
     words: "обновляется раз в 5 минут every 5 minutes",
   },
   { id: "language", at: "general", label: "settings.language", words: "русский английский russian english" },
-  { id: "theme", at: "general", label: "settings.theme", words: "вид оформление светлая тёмная appearance dark light" },
+  {
+    id: "theme",
+    at: "general",
+    label: "settings.theme",
+    words: "вид оформление светлая тёмная appearance dark light",
+  },
   {
     id: "effects",
     at: "general",
@@ -375,7 +395,8 @@ export const SETTINGS: readonly Setting[] = [
     id: "semantic",
     at: "semantic",
     label: "docset.search",
-    words: "документы и поиск смысловой поиск модель поиска семантический эмбеддинги " +
+    words:
+      "документы и поиск смысловой поиск модель поиска семантический эмбеддинги " +
       "documents and search semantic search model embeddings",
     needs: ["documents"],
   },
@@ -395,7 +416,11 @@ export const SETTINGS: readonly Setting[] = [
       "backup back up archive folder how often keep last backup back up now",
     needs: ["own"],
   },
-  { id: "keys", at: "general/keys", words: "горячие клавиши хоткеи клавиатура hotkeys keyboard shortcuts ctrl" },
+  {
+    id: "keys",
+    at: "general/keys",
+    words: "горячие клавиши хоткеи клавиатура hotkeys keyboard shortcuts ctrl",
+  },
   {
     id: "version",
     at: "updates",

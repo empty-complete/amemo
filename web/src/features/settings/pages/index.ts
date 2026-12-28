@@ -1,6 +1,6 @@
 // Одно место настроек — один файл; что за чем стоит и кому открыто, говорит places.ts.
 import type { ComponentType } from "react";
-import { type PageProps, type SectionId, SETTINGS, type Setting } from "../places";
+import { type PageProps, SETTINGS, type SectionId, type Setting } from "../places";
 import { AppsPage } from "./AppsPage";
 import { AtomsPage, MentionKind } from "./AtomsPage";
 import { CatalystPage, UsagePolling } from "./CatalystPage";
@@ -31,7 +31,8 @@ export interface SearchRow extends Setting {
 }
 
 const files = import.meta.glob<{ find: readonly SearchRow[] }>("./*.find.ts", { eager: true });
-const byId = new Map<string, SearchRow>(SETTINGS.map((row) => [row.id, row]));
+const byId = new Map<string, SearchRow>();
+for (const row of SETTINGS) byId.set(row.id, row);
 for (const file of Object.values(files))
   for (const row of file.find) byId.set(row.id, { ...byId.get(row.id), ...row });
 export const SEARCH = [...byId.values()];

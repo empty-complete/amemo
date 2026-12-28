@@ -110,7 +110,9 @@ export function SettingsView({
     const label = at.row;
     const watch = new MutationObserver(look);
     function look() {
-      const names = page?.querySelectorAll(".settings__label, .setgroup__title, .setitem__name, .uifold__trigger");
+      const names = page?.querySelectorAll(
+        ".settings__label, .setgroup__title, .setitem__name, .uifold__trigger",
+      );
       const hit = [...(names ?? [])].find((el) => el.textContent?.trim().startsWith(label));
       if (!hit) return;
       intoView(hit.closest<HTMLElement>(".settings__row, .setitem, .setgroup__head") ?? (hit as HTMLElement));
@@ -339,7 +341,9 @@ function Found({
   const other = i18n.language.startsWith("en") ? "ru" : "en";
   const [loaded, setLoaded] = useState("");
   useEffect(() => {
-    void loadLocale(other).then(() => setLoaded(other), () => {});
+    void loadLocale(other)
+      .then(() => setLoaded(other))
+      .catch(() => setLoaded(""));
   }, [other]);
   const names = (x: Setting, lng?: string) => {
     const to = resolve(x.at);
