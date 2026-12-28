@@ -91,6 +91,15 @@ test.each<[Service["answers"], Fate, SessionState]>([
   expect(lost()).toBe(0);
 });
 
+test("the approved text lands once under the person's key with just the voice reason", async () => {
+  const seen = typedService();
+  lay();
+  expect(await landText(known(), KEY, { voice: "Текст заменён" }, true)).toBe("written");
+  await gone();
+  expect(seen.packets).toEqual([expect.objectContaining({ reason: "voice" })]);
+  expect(seen.sent[0]?.payload.label).toEqual({ ru: TYPED });
+});
+
 const LOST: Service["answers"][] = ["lost", "unlinked"];
 test.each(LOST)("no answer (%s): the very same goes again under its key, and is written once", async (no) => {
   const seen = typedService();

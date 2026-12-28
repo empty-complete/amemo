@@ -62,6 +62,16 @@ test("по истечении окна пакет уходит, ответ — �
   });
 });
 
+test("на отмену принятой правки голосом есть шесть секунд", () => {
+  vi.useFakeTimers();
+  const run = vi.fn(async () => {});
+  enqueue({ ...meta, label: "Текст", body: { ...body("Текст"), reason: "voice" }, run });
+  vi.advanceTimersByTime(5999);
+  expect(run).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(1);
+  expect(run).toHaveBeenCalledOnce();
+});
+
 test("уход со страницы — сразу и с keepalive", async () => {
   const spy = vi.spyOn(globalThis, "fetch");
   enqueue({ ...meta, label: "Три", body: body("Три") });

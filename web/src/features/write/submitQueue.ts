@@ -296,7 +296,7 @@ export function enqueue(p: Omit<Pending, "id" | "stop">, node?: Omit<MapNode, "i
     void send(item);
     return id;
   }
-  item.stop = clock(UNDO_MS, () => over(item));
+  item.stop = clock(item.body.reason === "voice" ? 6000 : UNDO_MS, () => over(item));
   items.push(item);
   early();
   if (node) {

@@ -104,6 +104,8 @@ export interface Known {
   name?: string;
   /** The text is joined with what others wrote: what the toast says, and the text as it was before. */
   joined?: { toast: string; former: Draft };
+  /** Accepted in reading, by the person. The order never goes into a save. */
+  voice?: string;
 }
 
 /** written: the service has it. silent: nobody answered, it goes again by itself. kept: it waits for the person. */
@@ -511,7 +513,8 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
       const common = {
         key: keyOf(was),
         now,
-        toast: known.joined?.toast ?? savedWords(text.label, { seen: name, here: pages.has(ref) }),
+        toast:
+          known.voice ?? known.joined?.toast ?? savedWords(text.label, { seen: name, here: pages.has(ref) }),
         taken,
       };
       /** «Отменить»: the text lies aside, and «Вернуть» sends it as before. Where others read, only the sending is
@@ -598,6 +601,7 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
           null,
           {
             proposals: [going, ...facts],
+            ...(known.voice ? { reason: "voice" } : {}),
             links: sent,
             ...pastedIn(going.payload, draft),
             ...(facts.length && home ? { crystal: home } : {}),
