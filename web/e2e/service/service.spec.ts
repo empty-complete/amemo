@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
+import { searchAll } from "../find";
 import { activateSampleLibrary, openCrystalBranch, openSampleCrystal } from "./sample-crystal";
 
 // e2e против настоящей службы на образце tools/seed_sample.py (метеостанция МС-1). Ссылки на записи — через
@@ -40,8 +41,7 @@ test("главная: карта и поиск по базе", async ({ page }) 
   await page.getByRole("link", { name: "Карта памяти", exact: true }).click();
   await expect(page.locator("canvas").first()).toBeVisible();
   await expect(page.getByRole("banner").getByRole("button", { name: "Запомнить" })).toBeVisible();
-  await page.getByRole("combobox", { name: "Найти в памяти" }).fill("погрешность влажности");
-  await page.keyboard.press("Enter");
+  await searchAll(page, "погрешность влажности");
   await expect(page.getByRole("link", { name: /Погрешность влажности В-2: ±2 %/ }).first()).toBeVisible();
   await axe(page);
   expect(problems).toEqual([]);

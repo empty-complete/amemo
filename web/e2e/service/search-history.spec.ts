@@ -1,11 +1,10 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { searchAll } from "../find";
 
-const rows = (page: Page) => page.locator(".search-results .rows a");
-const searchBox = (page: Page) => page.getByRole("search").getByRole("combobox");
+const rows = (page: Page) => page.locator(".sres__rows a");
 
 async function search(page: Page, query = "датчик") {
-  await searchBox(page).fill(query);
-  await searchBox(page).press("Enter");
+  await searchAll(page, query);
   await expect(page.getByRole("main").getByRole("heading", { name: new RegExp(query) })).toBeVisible();
   await expect(rows(page).first()).toBeVisible();
 }
@@ -68,7 +67,7 @@ for (const input of ["keyboard", "pointer"] as const) {
       }
     }
     await page.goBack();
-    await expect(searchBox(page)).toBeFocused();
+    await expect(page.locator("textarea[data-home-input]")).toBeFocused();
   });
 }
 
@@ -148,7 +147,8 @@ test("changing the query keeps the new search independent and Back restores the 
   expect((await position(row)).pane).toBeGreaterThan(0);
   await search(page, "погрешность");
   await expect(page).not.toHaveURL(url);
-  await expect(searchBox(page)).toBeFocused();
+  // the keys go on from the page the window has opened
+  await expect(page.getByRole("main")).toBeFocused();
   expect((await position(rows(page).first())).pane).toBe(0);
   await page.goBack();
   await expect(page).toHaveURL(url);

@@ -18,12 +18,15 @@ export function FilterMenu({
   options,
   chips,
   onChange,
+  onClear,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   options: Options;
   chips: readonly Chip[];
   onChange: (chips: readonly Chip[]) => void;
+  /** «Сбросить фильтры»: also what only an address can ask for. */
+  onClear: () => void;
 }) {
   const { t } = useTranslation();
   const [of, look] = useState<FilterOf | null>(null);
@@ -90,7 +93,7 @@ export function FilterMenu({
               onAction={(id) => {
                 const kind = FILTERS.find((x) => x === id);
                 if (kind) return look(kind);
-                onChange([]);
+                onClear();
                 show(false);
               }}
             >

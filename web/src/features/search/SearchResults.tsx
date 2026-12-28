@@ -232,6 +232,7 @@ function Results({ params }: { params: SearchParams }) {
           options={options}
           chips={chips}
           onChange={filter}
+          onClear={() => filter([], [])}
         />
       </div>
       <div className="sres__sub">

@@ -119,8 +119,8 @@ test("an address with an author sets the choice of the whole program and keeps i
   await waitFor(() => expect(asked.at(-1)).toBe(""));
 });
 
-test("«Фильтры» stays open while one ticks, ← goes back to the kinds of filters, Esc closes it", async () => {
-  await open("погрешность");
+test("«Фильтры» stays open while one ticks, ← goes back to the kinds of filters, its last row clears all", async () => {
+  await open("погрешность", "&status=verified");
   await screen.findAllByRole("link");
   const button = screen.getByRole("button", { name: "Фильтры" });
   await userEvent.click(button);
@@ -141,6 +141,8 @@ test("«Фильтры» stays open while one ticks, ← goes back to the kinds 
   await userEvent.click(screen.getByRole("option", { name: "Сбросить фильтры" }));
   await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
   expect(authors().current[0]).toEqual([]);
+  // the state came with the address, the menu has no row for it
+  await waitFor(() => expect(screen.queryByRole("button", { name: /^Убрать фильтр/ })).toBeNull());
 });
 
 test("nothing found: a record with these words; under a filter, also of the author alone, that one goes first", async () => {
