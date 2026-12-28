@@ -70,6 +70,16 @@ const paste = async (text: string) => {
   await userEvent.paste(text);
 };
 
+test("signing back in refuses an invitation to another crystal", async () => {
+  const sent: Record<string, unknown>[] = [];
+  serve(SEEN, [], sent);
+  await renderWithApp(<ConnectDialog login={{ id: TEAM, name: TEAM_NAME }} onClose={() => {}} />);
+  await paste(LINK);
+  expect(await screen.findByText(ru.team.wrong_crystal)).toBeVisible();
+  expect(screen.queryByLabelText(ru.team.name)).toBeNull();
+  expect(sent).toEqual([]);
+});
+
 test("the invitation says what I can do and the number of records before joining", async () => {
   const sent: Record<string, unknown>[] = [];
   serve({ ...SEEN, role: "reader", record_count: 21 }, [], sent);

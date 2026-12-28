@@ -25,6 +25,8 @@ import { type Crystal, linkState, STOPPED } from "./state";
 import { accessKey, nextStep, teamError } from "./words";
 import "./team.css";
 
+const MORE = ["conflict", "partial", "ontology_changed", "other_server", "history_changed", "format_newer"];
+
 /** The team server's own interface: the service serves it under /ui/ next to the API. */
 export const serverPage = (url: string) => new URL("ui/", url.endsWith("/") ? url : `${url}/`).href;
 
@@ -308,9 +310,7 @@ export function RemoteRow({
             ))}
         </div>
       )}
-      {["conflict", "partial", "ontology_changed", "other_server", "history_changed", "format_newer"].includes(
-        state,
-      ) && (
+      {MORE.includes(state) && (
         <div className="teamrow__do" data-state={state}>
           <p>{line}</p>
           {state === "conflict" && <RawDetails text={remote.error} />}

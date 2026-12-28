@@ -413,6 +413,7 @@ export function ConnectDialog({
     else explain(text);
   };
 
+  const submitLabel = login ? "storage.login" : "team.connect_do";
   const where = seen && [hostOf(seen.url), seen.role && roleName(t, seen.role)].filter(Boolean).join(" · ");
   const line = !seen
     ? null
@@ -696,7 +697,7 @@ export function ConnectDialog({
               </Button>
             ) : paired && !again ? null : (
               <Button size="sm" type="submit" isPending={busy}>
-                {t(again || RETRY(failure?.code) ? "team.retry" : login ? "storage.login" : "team.connect_do")}
+                {t(again || RETRY(failure?.code) ? "team.retry" : submitLabel)}
               </Button>
             )}
           </WindowFoot>
