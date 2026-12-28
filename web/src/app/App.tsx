@@ -10,17 +10,17 @@ import { Broken } from "./Broken";
 import { watchDesktopContextMenu } from "./desktopContextMenu";
 import { i18n } from "./i18n";
 import { NotFound } from "./NotFound";
-import { byItself } from "./refetch";
+import { byItself, networkModeAt } from "./refetch";
 import { parseSearch, stringifySearch } from "./search-url";
 import { openHistory, watchBack } from "./tabs/history";
 import { watchPages } from "./tabs/memory";
 import { watchLinks } from "./tabs/openBeside";
 import { watchSystemTheme } from "./theme";
 
+const networkMode = networkModeAt(location.hostname);
+const reading = { retry: 1, staleTime: 30_000, refetchOnWindowFocus: byItself, refetchOnReconnect: byItself };
 const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: { retry: 1, staleTime: 30_000, refetchOnWindowFocus: byItself, refetchOnReconnect: byItself },
-  },
+  defaultOptions: { queries: { ...reading, networkMode }, mutations: { networkMode } },
 });
 // подписи и фрагменты ответов — на языке интерфейса (Accept-Language): новый язык — ответы заново
 i18n.on("languageChanged", () => queryClient.invalidateQueries());
