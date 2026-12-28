@@ -1,4 +1,4 @@
-import { addPage, pageScale, pdfFit } from "./pdfFit";
+import { addPage, pageInView, pageScale, pdfFit } from "./pdfFit";
 
 const line = (x: number, width: number) => ({ str: "строка", width, transform: [1, 0, 0, 1, x, 40] });
 
@@ -32,4 +32,24 @@ test("широкая таблица и скан не уменьшают текс
   expect(pageScale(layout, 1, page.w, 464)).toBe(464 / 480);
   expect(pageScale(layout, 2, page.w, 464)).toBe(464 / 1050);
   expect(pageScale(layout, 3, page.w, 464)).toBe(464 / 600);
+});
+
+test("кнопка под страницей не двигает линию счётчика", () => {
+  const frame = document.createElement("div");
+  const doc = frame.appendChild(document.createElement("section"));
+  frame.getBoundingClientRect = () => new DOMRect(0, 0, 400, 640);
+  doc.getBoundingClientRect = () => new DOMRect(0, 40, 400, doc.clientHeight);
+  Object.defineProperty(doc, "scrollHeight", { value: 1600 });
+  for (const n of [1, 2]) {
+    const sheet = doc.appendChild(document.createElement("div"));
+    sheet.dataset.page = String(n);
+    Object.defineProperty(sheet, "offsetTop", { value: (n - 1) * 800 });
+  }
+  doc.scrollTop = 520;
+  Object.defineProperty(doc, "clientHeight", { configurable: true, value: 600 });
+  expect(pageInView(doc)).toBe(2);
+  Object.defineProperty(doc, "clientHeight", { value: 490 });
+  expect(pageInView(doc)).toBe(2);
+  doc.scrollTop = 480;
+  expect(pageInView(doc)).toBe(1);
 });

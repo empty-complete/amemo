@@ -35,3 +35,17 @@ export function pageScale(layout: Layout, n: number, paper: number, room: number
   const read = size && !common(size, paper) ? size.read : Math.max(layout.widest, paper * MIN_READ);
   return room / read;
 }
+
+/** Считаем от верха до постоянной линии в окне чтения. Кнопка под листом меняет высоту прокрутки. */
+export function pageInView(el: HTMLElement) {
+  const frame = el.parentElement;
+  const height =
+    frame ? frame.getBoundingClientRect().bottom - el.getBoundingClientRect().top : el.clientHeight;
+  const line = el.scrollTop + height / 2;
+  const sheets = el.querySelectorAll<HTMLElement>("[data-page]");
+  // Последняя страница может не дойти до линии даже в конце книги.
+  if (sheets.length && el.scrollTop + height >= el.scrollHeight - 2) return sheets.length;
+  let at = 1;
+  for (const sheet of sheets) if (sheet.offsetTop <= line) at = Number(sheet.dataset.page);
+  return at;
+}

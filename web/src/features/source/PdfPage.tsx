@@ -19,7 +19,7 @@ import { authHeaders } from "../../api/auth";
 import { IconButton } from "../../ui/IconButton";
 
 import { markRange, scrollWithin } from "./mark";
-import { addPage, type Layout, MIN_READ, pageScale, type PageSize, pdfFit } from "./pdfFit";
+import { addPage, type Layout, MIN_READ, pageInView, pageScale, type PageSize, pdfFit } from "./pdfFit";
 import { findQuote } from "./quote";
 import { type Picked, picked, Selection } from "./Selection";
 import "../record/i18n/load";
@@ -349,12 +349,7 @@ export default function PdfPage({
     const el = view.current;
     if (!el || el.scrollHeight <= el.clientHeight) return;
     if (position.current) position.current.scroll = el.scrollTop;
-    const mid = el.scrollTop + el.clientHeight / 2;
-    const sheets = el.querySelectorAll<HTMLElement>("[data-page]");
-    let at = 1;
-    for (const s of sheets) if (s.offsetTop <= mid) at = Number(s.dataset.page);
-    // долистали до конца — последняя страница, даже если она не дошла до линии
-    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 2) at = sheets.length || at;
+    const at = pageInView(el);
     setCurrent(at);
     onPage?.(at);
   };
