@@ -86,6 +86,10 @@
 .vs__row > .vs__what[data-warn] {
   color: var(--warn);
 }
+.vs__why {
+  grid-column: 1 / -1;
+  color: var(--muted);
+}
 .vs__row > .vs__code {
   display: flex;
   align-items: center;

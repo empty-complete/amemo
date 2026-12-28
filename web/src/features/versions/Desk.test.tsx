@@ -161,13 +161,30 @@ test("the version of Catalyst says what he did at the words of the note", async 
   expect(await row(R.mine2)).toHaveTextContent(/^Каталист19 дек\..*Связь, теги/);
 });
 
+test("a bad signature explains what changed under the mark of that version", async () => {
+  Object.assign(versionsMock, { state: "newer", badSign: true });
+  await open();
+  const bad = await row(R.mine2);
+  expect(bad).toHaveTextContent(P.signature);
+  expect(bad).toHaveTextContent(V.after_sign);
+  expect(await row(R.lab3)).not.toHaveTextContent(V.after_sign);
+});
+
 test("a text written together names the others after its author", async () => {
   const node = { who: { agent: "person:boris", name: "Борис" }, together: { with: ["Анна"], more: true } };
   await renderWithApp(
     <p>
       <Who node={node as never} />
+      <span>
+        <Who node={{ who: { others: true } } as never} />
+      </span>
+      <span>
+        <Who node={{ who: {} } as never} />
+      </span>
     </p>,
   );
+  expect(screen.getByText("Вы")).toBeInTheDocument();
+  expect(screen.getByText("Другие участники")).toBeInTheDocument();
   expect(screen.getByText(/вместе/)).toHaveTextContent("Борис, вместе: Анна, другие участники");
 });
 

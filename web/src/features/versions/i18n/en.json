@@ -1,5 +1,6 @@
 {
   "versions": {
+    "after_sign": "The text or the author’s name was changed after signing.",
     "now": "Current",
     "proposes": "Proposes a change",
     "device": "other device",
@@ -106,7 +107,8 @@
       "all_chosen": "Everything is chosen.",
       "what": "What to keep",
       "mine": "Mine",
-      "now": "Now",
+      "after_sign": "The text or the author’s name was changed after signing.",
+    "now": "Now",
       "text": "Own text",
       "none": "No such paragraph",
       "empty": "empty",
