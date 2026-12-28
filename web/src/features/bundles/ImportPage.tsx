@@ -193,8 +193,8 @@ function Preview({
               </Link>
             </Row>
           </div>
-          {!!done.result.queued?.length && (
-            <Row label={t("transfer.pending")} value={done.result.queued.length} />
+          {!!counts(done.result).pending && (
+            <Row label={t("transfer.pending")} value={counts(done.result).pending} />
           )}
           <Row label={t("transfer.another")}>
             <Pick choose={choose} />

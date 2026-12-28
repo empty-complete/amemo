@@ -126,16 +126,16 @@ test("choosing a file and changing its destination run trials only, Add writes t
     http.post("*/api/v1/bundles/import", async ({ request }) => {
       const body = (await request.json()) as { crystal: string; dry_run: boolean };
       sent.push([body.crystal, body.dry_run]);
-      const counts = { created: body.crystal === work ? 4 : 2, unchanged: 3, pending: 0 };
+      const counts = { created: body.crystal === work ? 4 : 2, unchanged: 3, pending: 1 };
       return HttpResponse.json({ counts, complete: true });
     }),
   );
   const { client } = await renderWithApp(<ImportPage />);
   const file = new File(["zip"], "a.zip", { type: "application/zip" });
   await user.upload(screen.getByLabelText("Выбрать файл", { selector: "input" }), file);
-  await screen.findByRole("button", { name: "Добавить 2" });
+  await screen.findByRole("button", { name: "Добавить 3" });
   await choose(user, "В кристалл", "Работа");
-  const add = await screen.findByRole("button", { name: "Добавить 4" });
+  const add = await screen.findByRole("button", { name: "Добавить 5" });
   expect(sent).toEqual([
     [MAIN_CRYSTAL, true],
     [work, true],
@@ -151,7 +151,8 @@ test("choosing a file and changing its destination run trials only, Add writes t
   await act(() => {
     client.setQueryData(q.crystals().queryKey, all);
   });
-  await user.click(await screen.findByRole("button", { name: "Добавить 4" }));
+  await user.click(await screen.findByRole("button", { name: "Добавить 5" }));
   expect(await screen.findByText("Новых записей в «Работа»: 4")).toBeInTheDocument();
+  expect(screen.getByText("Предложены как правки")).toBeVisible();
   expect(sent.at(-1)).toEqual([work, false]);
 });
