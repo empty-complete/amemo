@@ -142,12 +142,13 @@ def claude_argv(claude: str, *, model: str, prompt: str, mcp_config: Path, effor
 
 
 def claude_turn_argv(claude: str, *, model: str, mcp_config: Path, effort: str | None = None,
-                     pictures: bool = False) -> list[str]:
+                     pictures: bool = False, partial: bool = False) -> list[str]:
     """Один ход Claude Code без окна, запрос — в stdin: без инструментов, серверов MCP, настроек пользователя и
     slash-команд, ничего не сохраняется (чат Каталиста и проверка выбранной модели). Ни одного пустого аргумента:
-    cmd.exe их теряет или дробит."""
-    formats = (["--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
-               if pictures else ["--output-format", "json"])
+    cmd.exe их теряет или дробит. partial — ответ приходит событиями по мере письма (agents.chat_grow)."""
+    formats = (["--input-format", "stream-json"] if pictures else []) + (
+        ["--output-format", "stream-json", "--verbose"] if pictures or partial else ["--output-format", "json"]) + (
+        ["--include-partial-messages"] if partial else [])
     return [claude, "-p", "--model", model, *_effort("--effort", effort), *formats,
             "--no-session-persistence", "--disable-slash-commands", "--setting-sources=", "--strict-mcp-config",
             "--mcp-config", str(mcp_config), "--tools="]
@@ -580,8 +581,9 @@ def _reap_group(proc) -> None:
 
 
 def spawn(argv: list[str], *, env: dict, timeout: float, cwd: Path | None = None,
-          cancel: threading.Event | None = None, input_text: str | None = None) -> Result:
-    """Run a client in its own process group, with optional text on stdin followed by EOF.
+          cancel: threading.Event | None = None, input_text: str | None = None, heard=None) -> Result:
+    """Run a client in its own process group, with optional text on stdin followed by EOF. heard — called with every
+    block of its output as it comes.
 
     state/reason: done/None; skipped/executor_missing; failed/ timeout | cancelled | killed | spawn_failed |
     output_undecodable | auth_required | usage_limit | model_unavailable | client_error | exit_<code>.
@@ -602,7 +604,7 @@ def spawn(argv: list[str], *, env: dict, timeout: float, cwd: Path | None = None
     # Read both pipes in threads and wait on the client itself: a leftover child that inherited stdout must not
     # keep the run open until the timeout.
     chunks = {"out": [], "err": []}
-    readers = [threading.Thread(target=_drain, args=(pipe, chunks[key]), daemon=True)
+    readers = [threading.Thread(target=_drain, args=(pipe, chunks[key], heard if key == "out" else None), daemon=True)
                for key, pipe in (("out", proc.stdout), ("err", proc.stderr))]
     for reader in readers:
         reader.start()
@@ -648,10 +650,12 @@ def spawn(argv: list[str], *, env: dict, timeout: float, cwd: Path | None = None
     return Result("done", None, stdout, exit_code=code, usage=used)
 
 
-def _drain(pipe, sink: list) -> None:
+def _drain(pipe, sink: list, heard=None) -> None:
     try:
-        for block in iter(lambda: pipe.read(65536), b""):
+        for block in iter(lambda: pipe.read1(65536), b""):
             sink.append(block)
+            if heard is not None:
+                heard(block)
     except (OSError, ValueError):
         pass
 

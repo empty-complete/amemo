@@ -14,7 +14,7 @@ from starlette.routing import Route
 
 from .. import api, derived
 from ..catalyst import limits, scope, spending
-from ..agents import accounts, chat, chat_files, chat_followups, providers, usage
+from ..agents import accounts, chat, chat_files, chat_followups, chat_note, providers, usage
 from ..agents.install import amemo_command
 from ..maintenance import activation, runs
 from . import problems, session
@@ -22,11 +22,23 @@ from .app import API, connection, provider
 from .http_v1 import FILE_HEADERS, _Upload, _body, _boundary, _call, _receive
 
 
+PLACE = ("crystal", "folder")               # where a note out of a talk goes
+
+
 def _owner(request):
     if (getattr(request.state, "run_principal", None) is not None
             or not api.is_owner(request.state.agent, request.state.can_write, request.app.state.settings.agent)):
         raise problems.Problem(403, "forbidden", "only the signed-in crystal owner may use their agent accounts")
     return request.state.agent
+
+
+def _by_hand(request):
+    """A request of the page itself: only what the person sent there is written as their own words at once."""
+    try:
+        session.person_only(request, "notes of a talk")
+    except problems.Problem:
+        return False
+    return True
 
 
 def _login(request):
@@ -154,17 +166,34 @@ async def conversation(request: Request) -> JSONResponse:
         required = {"profile", "client_key", "message"}
         if "files" in body:
             session.person_only(request, "chat attachments")
-        if (not required <= body.keys() or body.keys() - required - {"task", "thread", "files", "repeat_pictures"}
+        if (not required <= body.keys()
+                or body.keys() - required - {"task", "thread", "files", "repeat_pictures", "seen", "write", *PLACE}
                 or not isinstance(body.get("files", []), list)):
             await run_in_threadpool(chat_files.forget_pictures, root, login, body.get("files"))
             raise problems.Problem(400, "bad_request", "expected profile, client_key and message")
-        activity = _activity(request)
-        return await _scoped(request, lambda c: chat.respond(
-            c, login=login, owner=owner, slot=slot, profile=body["profile"], key=body["client_key"],
-            question=body["message"], task=body.get("task", "ask"), activity=activity, env=os.environ,
-            search_provider=lambda: provider(request), store=request.app.state.store,
-            docs=request.app.state.settings.docs, thread=body.get("thread"), files=body.get("files"), root=root,
-            repeat_pictures=body.get("repeat_pictures", False)))
+        activity, state = _activity(request), request.app.state
+
+        def answer(conn):
+            with scope.operation(conn, owner):
+                turn = chat.respond(
+                    conn, login=login, owner=owner, slot=slot, profile=body["profile"], key=body["client_key"],
+                    question=body["message"], task=body.get("task", "ask"), activity=activity, env=os.environ,
+                    search_provider=lambda: provider(request), store=state.store, docs=state.settings.docs,
+                    thread=body.get("thread"), files=body.get("files"), root=root,
+                    repeat_pictures=body.get("repeat_pictures", False), seen=body.get("seen"),
+                    write=body.get("write", False))
+            offer = turn["offer"] or {}
+            if (offer.get("how"), offer.get("state")) != ("said", "offered") or not _by_hand(request):
+                return turn
+            # the words are the person's own and so is the place: outside of the rights of Catalyst
+            turn = chat_note.at_once(conn, state.store, state.settings.docs, turn, login=login, owner=owner,
+                                     slot=slot, place={k: body[k] for k in PLACE if k in body},
+                                     provider=provider(request))
+            if turn["offer"]["state"] == "written":
+                state.capture_work.wake.set()               # «свяжи с …» in it is a request like in any note
+                activity.tell(login, turn["thread"])
+            return turn
+        return await _operate(request, answer)
     thread, activity = request.query_params.get("thread") or None, _activity(request)
     return await _scoped(request, lambda c: chat.history(c, login, slot, request.query_params.get("profile"),
                                                           os.environ, thread=thread, owner=owner,
@@ -181,6 +210,37 @@ async def stop(request: Request) -> JSONResponse:
         return JSONResponse(await run_in_threadpool(chat.stop, activity, login, slot, body["client_key"]))
     except chat.ChatError as e:
         raise problems.Problem(e.status, e.code, str(e)) from None
+
+
+async def growing(request: Request) -> JSONResponse:
+    """GET — the question in work: its stage and the whole pieces of its answer so far. 404 — it is not in work."""
+    _owner(request)
+    slot, login, activity = _slot(request), _login(request), _activity(request)
+    try:
+        return JSONResponse(await run_in_threadpool(chat.growing, activity, login, slot,
+                                                    request.path_params["turn_id"]))
+    except chat.ChatError as e:
+        raise problems.Problem(e.status, e.code, str(e)) from None
+
+
+async def note(request: Request) -> JSONResponse:
+    """The card under an exchange. POST {text, title?, links?, crystal?, folder?} — «Записать»: the record of the
+    person; also for an answer nobody made a card of. PATCH {left} — × on it, and «Вернуть»."""
+    session.person_only(request, "notes of a talk")
+    owner, slot, login, body = _owner(request), _slot(request), _login(request), await _body(request)
+    state, activity, turn = request.app.state, _activity(request), request.path_params["turn_id"]
+    if body.keys() - ({"text", "title", "links", *PLACE} if request.method == "POST" else {"left"}):
+        raise problems.Problem(400, "bad_request", "expected the text of the note, its title, links and place")
+
+    def change(conn):
+        if request.method == "POST":
+            now = chat_note.write(conn, state.store, state.settings.docs, login=login, owner=owner, slot=slot,
+                                  turn=turn, body=body, provider=provider(request))
+        else:
+            now = chat_note.leave(conn, login=login, owner=owner, slot=slot, turn=turn, left=body.get("left"))
+        activity.tell(login, now["thread"])                 # every window of the person shows the same card
+        return now
+    return await _operate(request, change)
 
 
 def _slot(request):
@@ -362,4 +422,6 @@ ROUTES = [Route(API + "/chat/files", upload, methods=["POST"]),
           Route(API + "/chat/threads/{slot}/{thread_id}", thread_item, methods=["PATCH", "DELETE"]),
           Route(API + "/chat/threads/{slot}/{thread_id}/followups", thread_followups, methods=["POST"]),
           Route(API + "/chat/starters", starters, methods=["GET"]),
+          Route(API + "/chat/conversations/{slot}/turns/{turn_id:uuid}/events", growing, methods=["GET"]),
+          Route(API + "/chat/conversations/{slot}/turns/{turn_id:uuid}/note", note, methods=["POST", "PATCH"]),
           Route(API + "/chat/conversations/{slot}/turns/{turn_id:uuid}/apply", apply_grouping, methods=["POST"])]

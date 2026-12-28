@@ -1,0 +1,232 @@
+"""Out of a talk (0098, amemo/agents/chat_note.py): «Запиши: …» is written at once, a folded thought waits for the
+press; the record on the screen goes with a question; the answer names records by links and grows by whole pieces."""
+import json
+import os
+import uuid
+
+import pytest
+
+from amemo import api, records
+from amemo.agents import chat, chat_grow, chat_note
+from amemo.maintenance import executors
+from amemo.records import Item
+from test_agent_chat import PROFILE, SLOT, V1, client  # noqa: F401 — client: with the local fake client
+from test_chat_talk import OWNER, opened, talk
+from test_chat_threads import THREADS, _http_login, connected  # noqa: F401 — connected: with Catalyst chosen
+
+ROPE = {"ref": "atm:01a2b3ae-c789-72ac-b78b-21c7559b990e", "label": "Канатная дорога"}
+FOLDED = {"how": "folded", "title": "Трос менять весной",
+          "text": "Запас сейчас 20 процентов, к весне он кончится. Менять до начала сезона.", "links": [1, 7]}
+TALK = "Запас троса 20 процентов, к весне кончится"
+
+
+def put(conn, label, body=None):
+    text = {"ru": body or label}
+    [made] = records.commit(conn, [Item("atom", {"kind": "note", "label": {"ru": label}, "body": text,
+                                                 "summary_plain": {"ru": label}, "basis": "author"})],
+                            agent=OWNER).revisions
+    return f"atm:{made.record_id}"
+
+
+# ---------- the words and the checks, without a base ----------
+
+@pytest.mark.parametrize("question,text", [
+    ("Запиши: трос менять весной", "трос менять весной"), ("запишите — два насоса.", "два насоса."),
+    ("Write down: grease the rope", "grease the rope"), ("Запиши:\nпервое\n\nвторое", "первое\n\nвторое"),
+    ("Запиши это", None), ("Что я записал: трос?", None), ("Запиши:  ", None), ("Записка: трос", None),
+])
+def test_the_words_after_the_order_are_the_note(question, text):
+    assert chat_note.said(question) == text
+
+
+@pytest.mark.parametrize("change,good", [
+    ({}, True), ({"text": "Коротко."}, False), ({"text": FOLDED["text"] + "\n\nИ ещё."}, False),
+    ({"text": "# Трос\n" + FOLDED["text"]}, False), ({"text": "- трос менять весной\n- смазать до мая"}, False),
+    ({"text": FOLDED["text"].replace("20", "30")}, False), ({"title": ""}, False), ({"title": "Трос 2030"}, False),
+    ({"text": 7}, False), ({"text": "ы" * 1201}, False),
+])
+def test_a_folded_thought_is_one_thought_and_holds_no_number_nobody_said(change, good):
+    offer = chat_note.checked({**FOLDED, **change}, "Зафиксируй", talk=TALK, records=[ROPE])
+    assert (offer is not None) is good
+    if good:
+        assert offer["how"] == "folded" and offer["links"] == [ROPE]        # a number of no record is left out
+
+
+def test_words_the_model_calls_said_must_stand_in_the_question():
+    note = {"how": "said", "text": "трос менять весной"}
+    offer = chat_note.checked(note, "Запиши, что трос менять весной", talk="", records=[])
+    assert (offer["how"], offer["text"]) == ("said", "трос менять весной")
+    assert chat_note.checked({**note, "text": "трос менять осенью"}, "Запиши про трос", talk="", records=[]) is None
+
+
+def test_a_record_is_named_by_a_link_on_words():
+    sources = [{"ref": "atm:a"}, {"ref": "atm:b"}]
+    assert chat.linked("Менять [**весной**](2), см. [тут](9).", sources) == "Менять [[atm:b|весной]], см. тут."
+    assert chat.linked("| [трос](1) | 5 |", sources) == "| [[atm:a\\|трос]] | 5 |"
+    assert chat.linked("Код `f[a](1)` и [сайт](https://a.b) [2]", sources) == "Код `f[a](1)` и [сайт](https://a.b) [2]"
+
+
+def test_an_answer_grows_by_whole_pieces():
+    grown = [chat_grow.pieces(text, [{"ref": "atm:a"}]) for text in (
+        "Два насо", "Два насоса [в цехе](1). Перв", "Вот:\n\n1. ", "1. Один\n2. Дв", "Вот:\n\n| a | b |\n",
+        "Да.\n<theme>Насосы</theme>\n<followups>\nА ещё?\n", '{"search":"насос. Да"}\n')]
+    assert grown == ["", "Два насоса [[atm:a|в цехе]].", "Вот:", "1. Один", "Вот:", "Да.", ""]
+
+
+def test_the_words_of_claude_are_heard_as_they_come(monkeypatch):
+    told, argv = [], []
+    lines = [{"type": "system"}, *({"type": "stream_event", "event": {
+        "type": "content_block_delta", "delta": {"type": kind, key: text}}} for kind, key, text in (
+            ("thinking_delta", "thinking", "hm"), ("text_delta", "text", "Два "), ("text_delta", "text", "насоса.")))]
+    lines.append({"type": "result", "is_error": False, "result": "Два насоса."})
+    raw = b"no json\n" + b"".join(json.dumps(line, ensure_ascii=False).encode() + b"\n" for line in lines)
+
+    def spawn(cmd, *, heard, **_kw):
+        argv.extend(cmd)
+        for at in range(0, len(raw), 7):                                # a block ends inside of a letter
+            heard(raw[at:at + 7])
+        return executors.Result("done", None, raw.decode())
+    monkeypatch.setattr(executors, "spawn", spawn)
+    assert chat.completion("claude-code", "claude-opus-5-5", "?", {}, grow=told.append) == "Два насоса."
+    assert told == ["Два ", "Два насоса."] and "--include-partial-messages" in argv
+
+
+# ---------- with the base ----------
+
+def body(message, **more):
+    return {"profile": PROFILE, "client_key": str(uuid.uuid4()), "message": message, **more}
+
+
+def test_own_words_are_written_at_once_and_letter_for_letter(connected, pg):  # noqa: F811
+    asked = body("Запиши: запасной трос смазать до мая")
+    turn = connected.post(SLOT, json=asked).json()
+    offer = turn["offer"]
+    assert (offer["how"], offer["state"], offer["text"]) == ("said", "written", "запасной трос смазать до мая")
+    record = api.record(pg, offer["record"], agent=OWNER)
+    assert (record["payload"]["body"], record["agent"]) == ({"ru": "запасной трос смазать до мая"}, OWNER)
+    assert "helped" not in record
+    assert pg.execute("SELECT how, helped FROM written_here").fetchall() == [("author", False)]
+    # the same question again is the same record; put away, the card says so
+    assert connected.post(SLOT, json=asked).json() == turn
+    connected.post(V1 + "/records/away", json={"refs": [offer["record"]]}).raise_for_status()
+    [shown] = connected.get(SLOT, params={"profile": PROFILE, "thread": turn["thread"]}).json()["turns"]
+    assert shown["offer"]["state"] == "gone"
+    # the page sends the first words of an empty crystal with the same meaning; a program never writes at once
+    assert connected.post(SLOT, json=body("Насосов два", write=True)).json()["offer"]["state"] == "written"
+    told = connected.post(SLOT, json=body("Запиши: тайно"), headers={"X-Amemo-Agent": OWNER}).json()
+    assert told.get("offer", {}).get("state") != "written"
+
+
+def test_a_folded_thought_waits_for_the_press(connected, pg):  # noqa: F811
+    login, rope = _http_login(connected), put(pg, "Канатная дорога")
+    first = talk(pg, [json.dumps({"search": "канатная"}), "Она [канатная](1). Запас 20 процентов."], "Что с тросом?",
+                 login=login)
+    assert first["answer"] == f"Она [[{rope}|канатная]]. Запас 20 процентов."
+    seen = []
+    turn = talk(pg, json.dumps({"note": FOLDED, "answer": "Вот."}), "зафиксируй", login=login, seen=seen,
+                thread=first["thread"])
+    asked, payload = seen[0]
+    assert '{"note":' in asked and payload["talk_records"] == [{"number": 1, "title": "Канатная дорога"}]
+    assert payload["history"][0]["assistant"] == "Она канатная. Запас 20 процентов."
+    offer = turn["offer"]
+    assert (offer["state"], offer["record"], offer["title"]) == ("offered", None, FOLDED["title"])
+    assert [link["ref"] for link in offer["links"]] == [rope] and turn["followups"] == []
+    count = "SELECT count(*) FROM atom"
+    before = pg.execute(count).fetchone()
+
+    note = f"{SLOT}/turns/{turn['id']}/note"
+    left = connected.patch(note, json={"left": True}).json()["offer"]
+    assert left["state"] == "left" and pg.execute(count).fetchone() == before
+    assert connected.patch(note, json={"left": False}).json()["offer"] == offer
+    text = f"Менять [[{rope}|на канатной]] до мая."
+    done = connected.post(note, json={"title": "Трос", "text": text, "links": [rope]})
+    assert done.status_code == 200, done.text
+    written = done.json()["offer"]
+    assert (written["state"], written["title"], written["text"]) == ("written", "Трос", text)
+    record = api.record(pg, written["record"], agent=OWNER)
+    assert record["helped"] is True and record["agent"] == OWNER
+    ends = [written["record"][4:], rope[4:]]                            # the chip and the word name one record
+    assert pg.execute("SELECT rel FROM link WHERE src_atom::text=ANY(%s) AND dst_atom::text=ANY(%s)",
+                      (ends, ends)).fetchall() == [("see_also",)]
+    assert connected.post(note, json={"text": "Другое"}).json()["offer"] == written       # written once
+    # any answer can be written down, the page made its card
+    other = connected.post(f"{SLOT}/turns/{first['id']}/note", json={"text": first["answer"], "links": []}).json()
+    assert (other["offer"]["how"], other["offer"]["state"]) == ("answer", "written")
+    assert connected.post(note, json={"text": " "}).status_code == 200                    # it is written already
+    assert connected.post(f"{SLOT}/turns/{uuid.uuid4()}/note", json={"text": "x"}).status_code == 404
+
+
+def test_what_is_no_thought_is_said_and_a_newer_card_puts_the_old_one_aside(connected, pg):  # noqa: F811
+    first = talk(pg, json.dumps({"note": {**FOLDED, "text": FOLDED["text"].replace("20 ", "")}}), "Зафиксируй мысль")
+    assert first["offer"]["state"] == "offered"
+    lost = talk(pg, json.dumps({"note": {**FOLDED, "text": "Мало"}}), "Зафиксируй", thread=first["thread"])
+    assert lost["offer"] is None and lost["answer"] in chat_note.UNCLEAR.values()
+    talk(pg, json.dumps({"action": "research", "topic": "Срок службы троса"}), "Поищи", thread=first["thread"])
+    old, _, deed = opened(pg, first["thread"])["turns"]
+    assert old["offer"]["state"] == "left"
+    assert (deed["offer"]["how"], deed["offer"]["text"]) == ("research", "Срок службы троса")
+    # a word of the order is needed: without it the form is not offered and not taken
+    seen = []
+    plain = talk(pg, json.dumps({"note": FOLDED, "answer": "Хорошо."}), "Что с тросом?", seen=seen)
+    assert '{"note":' not in seen[0][0] and (plain["answer"], plain["offer"]) == ("Хорошо.", None)
+
+
+def test_the_record_on_the_screen_goes_with_the_question(connected, pg):  # noqa: F811
+    ref, seen = put(pg, "Трос", "Трос менять в мае."), []
+    turn = talk(pg, "Менять [в мае](1).", "Когда?", seen=seen)
+    assert "open_record" not in seen[0][1] and turn["sources"] == []
+    named = respond(pg, "Менять [в мае](1).", "Когда?", ref, seen)
+    assert seen[1][1]["open_record"] == {"number": 1, "title": "Трос", "text": "Трос менять в мае."}
+    assert named["answer"] == f"Менять [[{ref}|в мае]]." and [s["ref"] for s in named["sources"]] == [ref]
+    only_read = respond(pg, "Не знаю.", "Кто менял?", ref, seen)
+    assert only_read["sources"] == []
+    with pytest.raises(chat.ChatError):
+        respond(pg, "Да.", "Да?", "atm:x", seen)
+    # it was read with both: a new text of it takes neither away from the page, and none goes to a model again
+    records.commit(pg, [Item("atom", {"kind": "note", "label": {"ru": "Трос"}, "body": {"ru": "Трос менять в июне."},
+                                      "summary_plain": {"ru": "Трос"}, "basis": "author"},
+                             record_id=uuid.UUID(ref[4:]))], agent=OWNER)
+    assert [t["answer"] for t in opened(pg, named["thread"])["turns"]] == [named["answer"]]
+    talk(pg, "Да.", "Точно?", thread=named["thread"], seen=seen)
+    assert seen[-1][1]["history"] == []
+
+
+def respond(conn, reply, question, ref, seen):
+    def complete(_client, _model, prompt, _env, **_more):
+        seen.append((prompt.split("\n", 1)[0], json.loads(prompt.split("\n", 1)[1])))
+        return reply
+    return chat.respond(conn, login="ann", owner=OWNER, slot="linker", profile=PROFILE, key=uuid.uuid4(),
+                        question=question, env=os.environ, complete=complete, seen=[ref])
+
+
+def test_a_talk_takes_the_name_of_its_first_theme(connected, pg):  # noqa: F811
+    turn = talk(pg, "Два.\n<theme>Насосы</theme>", "Сколько насосов?")
+    talk(pg, "Пять.\n<theme>Вентили</theme>", "А вентилей?", thread=turn["thread"])
+    [named] = chat.threads(pg, "ann", "linker")["threads"]
+    assert named["title"] == "Насосы"
+    chat.rename_thread(pg, "ann", "linker", turn["thread"], "Моё")
+    talk(pg, "Три.\n<theme>Краны</theme>", "А кранов?", thread=turn["thread"])
+    assert chat.threads(pg, "ann", "linker")["threads"][0]["title"] == "Моё"
+
+
+def test_the_page_reads_an_answer_as_it_grows(connected, pg):  # noqa: F811
+    activity, key, during = chat.Activity(), str(uuid.uuid4()), []
+
+    def works():
+        activity.now("ann", "linker").text = "Два насоса. Перв"
+        during.append(chat.growing(activity, "ann", "linker", key))
+        return "Два насоса. Первый в цехе."
+    talk(pg, works, "Сколько?", key=key, activity=activity)
+    assert during == [{"stage": "working", "text": "Два насоса."}]
+    with pytest.raises(chat.ChatError) as gone:
+        chat.growing(activity, "ann", "linker", key)
+    assert gone.value.status == 404
+
+    def stopped():
+        activity.now("ann", "linker").text = "Два насоса. Перв"
+        activity.now("ann", "linker").cancel.set()
+        raise chat.ChatError(503, "cancelled", "killed")
+    turn = talk(pg, stopped, "А ещё?", activity=activity)                # «Стоп» in the middle: what came stays
+    assert (turn["answer"], turn["cut"], turn["followups"]) == ("Два насоса.", True, [])
+    assert opened(pg, turn["thread"], activity=activity)["unanswered"] == []
+    assert connected.get(f"{SLOT}/turns/{key}/events").status_code == 404 and connected.get(THREADS).status_code == 200

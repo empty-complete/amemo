@@ -10,6 +10,7 @@ import os
 
 from psycopg.types.json import Jsonb
 
+from .. import textform
 from ..catalyst import dialogue, jobs, scope, spending
 from ..catalyst.dispatch import Refused
 from ..maintenance import runs
@@ -100,7 +101,7 @@ def _write(conn, slot, config, question, text, env, complete):
     levels = providers.efforts(agent["client"], agent["model"]) or []
     lowest = next((level for level in LEVELS if level in levels), None)
     language = chat.LANGUAGE["ru" if chat.spoken(config) == "ru" else "en"]
-    data = json.dumps({"question": question[:1800], "answer": text[:TEXT]}, ensure_ascii=False)
+    data = json.dumps({"question": question[:1800], "answer": textform.link_words(text)[:TEXT]}, ensure_ascii=False)
     try:
         reply = (complete or functools.partial(chat.completion, timeout=TIMEOUT))(
             agent["client"], agent["model"], f"{language} {ASK}\n{data}", env, **({"effort": lowest} if lowest else {}))

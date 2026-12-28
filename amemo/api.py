@@ -841,7 +841,16 @@ def record(conn: psycopg.Connection, ref, *, revision=None, agent: str | None = 
         # отметки «это разные» (утверждение модели или решение человека); человек может снять любую (H3 рецензии)
         "distinct": duplicates.marks_of(conn, record_id),
     } | _away_at(conn, record_id) | _versions_of(conn, record_id, agent) \
-        | (_notes_of(conn, record_id, payload) if n is None and (agent or "").startswith("person:") else {})
+        | (_notes_of(conn, record_id, payload) if n is None and (agent or "").startswith("person:") else {}) \
+        | (_helped(conn, record_id) if (agent or "").startswith("person:") else {})
+
+
+def _helped(conn: psycopg.Connection, record_id: uuid.UUID) -> dict:
+    """{"helped": true}: Catalyst put the first text of this record together in a talk, and the person pressed
+    «Записать» (amemo/agents/chat_note.py). For the person alone, on the computer where it was written."""
+    row = conn.execute("SELECT 1 FROM atom_revision r JOIN written_here w ON w.changeset = r.changeset_id "
+                       "WHERE r.atom_id = %s AND r.n = 1 AND w.helped", (record_id,)).fetchone()
+    return {"helped": True} if row else {}
 
 
 def _away_at(conn: psycopg.Connection, record_id: uuid.UUID) -> dict:

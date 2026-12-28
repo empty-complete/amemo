@@ -291,7 +291,15 @@ def written(conn, changeset, how: str, pasted=None) -> None:
     места вставленных кусков текста [[от, до], …]: слова в них человек не набирал. Просьбами Каталисту они не
     бывают (amemo/catalyst/requests.py), а картинка по адресу оттуда ждёт «Показать» (amemo/pictures.py)."""
     conn.execute("INSERT INTO written_here (changeset, how, pasted) VALUES (%s, %s, %s) "
-                 "ON CONFLICT (changeset) DO NOTHING", (changeset, how, Jsonb(pasted) if pasted else None))
+                 "ON CONFLICT (changeset) DO UPDATE SET how = coalesce(written_here.how, excluded.how)",
+                 (changeset, how, Jsonb(pasted) if pasted else None))
+
+
+def helped(conn, changeset) -> None:
+    """The person pressed «Записать» under words that Catalyst put together in a talk (amemo/agents/chat_note.py): the
+    record is theirs, and its page says for good that he helped. The mark never leaves this computer."""
+    conn.execute("INSERT INTO written_here (changeset, helped) VALUES (%s, true) "
+                 "ON CONFLICT (changeset) DO UPDATE SET helped = true", (changeset,))
 
 
 # --- сервер и копия: хранение ---

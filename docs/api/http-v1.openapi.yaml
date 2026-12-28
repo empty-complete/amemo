@@ -5176,6 +5176,10 @@ paths:
                 repeat_pictures: { type: boolean, description: "Pictures carried over from this chat, excluded from routing. Only fresh attachments can supply search terms." }
                 files: { type: array, maxItems: 5, uniqueItems: true, items: { type: string, format: uuid }, description: "Own uploads for an ordinary question. Retry with the same client key, file order and document ids. Each attempt consumes its pictures, so upload them again in the same positions." }
                 thread: { type: string, format: uuid, description: "The open chat; omitted — start a new chat" }
+                seen: { type: array, maxItems: 1, items: { type: string }, description: "The record on the owner's screen now. The model may read its first 6000 characters and is told that it is the one" }
+                write: { type: boolean, description: "The whole message is a note of the owner: it is written down as it is, no model reads it (an empty crystal). «Запиши: …» needs no such mark" }
+                crystal: { type: string, format: uuid, description: "Where a note goes that is written at once; omitted — where the owner's new notes go" }
+                folder: { type: string }
       responses:
         "200": { description: Exchange, content: { application/json: { schema: { $ref: "#/components/schemas/ChatTurn" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -5287,6 +5291,61 @@ paths:
                 confirm: { type: boolean, enum: [true] }
       responses:
         "200": { description: Exchange with the resulting molecule ID, content: { application/json: { schema: { $ref: "#/components/schemas/ChatTurn" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /chat/conversations/{slot}/turns/{turn_id}/events:
+    parameters:
+      - { name: slot, in: path, required: true, schema: { $ref: "#/components/schemas/ChatSlot" } }
+      - { name: turn_id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: getGrowingAnswer
+      summary: What is written so far of an answer in work, by whole pieces (a sentence, a point, a row).
+      description: "Polled by the page while the question is in work. text is empty until the model has a whole piece, and stays empty with a client that gives its answer at once. 404 no_turn — the question is not in work: its answer, or why there is none, is in the conversation."
+      responses:
+        "200": { description: The answer so far, content: { application/json: { schema: { $ref: "#/components/schemas/ChatGrowing" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /chat/conversations/{slot}/turns/{turn_id}/note:
+    parameters:
+      - { name: slot, in: path, required: true, schema: { $ref: "#/components/schemas/ChatSlot" } }
+      - { name: turn_id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: writeTalkNote
+      summary: Write the note of this exchange down as a record of the owner.
+      description: "The card as it was changed, or a card the page made of any answer. A second press writes nothing. The record stands under the person; helped in RecordView says that Catalyst put its words together. It is taken back with POST /records/away. 404 no_turn — the exchange is no longer shown; 422 — the check refused the note."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [text]
+              properties:
+                title: { type: string, maxLength: 80, description: "Empty — the first sentence of the text" }
+                text: { type: string, minLength: 1 }
+                links: { type: array, maxItems: 20, items: { type: string }, description: "Records it is linked with, besides those its text links" }
+                crystal: { type: string, format: uuid }
+                folder: { type: string }
+      responses:
+        "200": { description: Exchange with its card, content: { application/json: { schema: { $ref: "#/components/schemas/ChatTurn" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    patch:
+      operationId: leaveTalkNote
+      summary: Put the card aside (left true), or bring it back.
+      description: "Nothing is written or deleted. A card that is written stays as it is."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [left]
+              properties:
+                left: { type: boolean }
+      responses:
+        "200": { description: Exchange with its card, content: { application/json: { schema: { $ref: "#/components/schemas/ChatTurn" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
   /maintenance:
@@ -12018,6 +12077,7 @@ components:
         version_count: { type: integer, minimum: 0, description: "How many versions «Версии» lists for this login, over all lines, without the technical ones (a service from 0.1.0a20). Here and not only in versions: a record without another version has no versions block" }
         catalyst: { $ref: "#/components/schemas/NoteLine" }
         marks: { type: array, description: "The open questions in the order of the text, then «Перепроверить» (from 0.1.0a20); only for the person of the own service", items: { $ref: "#/components/schemas/NoteMark" } }
+        helped: { type: boolean, description: "Catalyst put the first text of this record together in a talk, and the person wrote it down (from 0.1.0a20); only for the person, on the computer where it was written" }
 
     LinkEnd:
       type: object
@@ -13120,6 +13180,32 @@ components:
         revision: { type: integer, minimum: 1 }
         label: { type: string }
         kind: { type: string }
+    ChatGrowing:
+      type: object
+      required: [stage, text]
+      properties:
+        stage: { type: string, enum: [working, searching, organizing, statistics, answering] }
+        text: { type: string }
+    ChatOffer:
+      type: object
+      required: [id, how, title, text, links, crystal, folder, record, state]
+      properties:
+        id: { type: string, format: uuid }
+        how: { type: string, enum: [said, folded, answer, check, research, literature], description: "said — the owner's own words, written at once; folded — Catalyst put the thought together, it waits for the owner; answer — an answer the owner wrote down; check, research, literature — no note but a deed that waits for the press, text is its subject" }
+        title: { type: string }
+        text: { type: string }
+        links:
+          type: array
+          items:
+            type: object
+            required: [ref, label]
+            properties:
+              ref: { type: string }
+              label: { type: string }
+        crystal: { type: [string, "null"], format: uuid }
+        folder: { type: [string, "null"] }
+        record: { type: [string, "null"], description: "The record it became" }
+        state: { type: string, enum: [offered, written, gone, left], description: "offered — waits for the owner; written; gone — written, and the record is deleted since; left — not written: the owner put it aside, or a newer card came" }
     ChatTurn:
       type: object
       required: [id, created_at, question, answer, sources, task, thread, followups]
@@ -13155,8 +13241,10 @@ components:
         theme: { type: [string, "null"], maxLength: 40, description: "Theme of the exchange, from the same model turn; exchanges in a row with one theme are one section of the talk. Null when the model gave none and in older exchanges" }
         created_at: { type: string, format: date-time }
         answered_at: { type: [string, "null"], format: date-time, description: "When the answer was ready; null in older exchanges" }
+        cut: { type: boolean, description: "The owner stopped this answer after its first words: what had come is kept" }
         question: { type: string }
-        answer: { type: string }
+        answer: { type: string, description: "Markdown; a record is named by a link on words, [[atm:…|words]]" }
+        offer: { oneOf: [{ $ref: "#/components/schemas/ChatOffer" }, { type: "null" }], description: "What a note keeps out of this talk: the card under the answer; null when there is none" }
         grouping:
           type: [object, "null"]
           required: [id, name, rationale, members, molecule_id]
@@ -13222,7 +13310,7 @@ components:
       required: [id, title, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
-        title: { type: string, description: "The first question shortened to 60 characters, or the owner's name for the chat" }
+        title: { type: string, description: "The owner's name for the chat, else its first theme, else the first question shortened to 60 characters" }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time, description: "Time of the last exchange" }
     ChatThreads:
