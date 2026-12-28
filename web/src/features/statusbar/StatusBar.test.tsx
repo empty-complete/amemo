@@ -508,6 +508,7 @@ test("one limits button, one fullest window and model, pale figures after a fail
   await user.click(refresh);
   try {
     expect(refresh).toHaveAttribute("data-busy");
+    expect(win.getByText(/^Loading/, { selector: '[role="status"]' })).toBeInTheDocument();
     expect(win.getAllByText(/resets in/)).not.toHaveLength(0);
   } finally {
     release();
@@ -732,6 +733,7 @@ test("the browser waits for the install result before saying Done", async () => 
   await waitFor(() => expect(client.getQueryData(["updates"])).toMatchObject({ state: "installing" }));
   expect(button).toHaveAttribute("data-busy");
   expect(button).toHaveTextContent("Update");
+  expect(win.getByText("Working", { selector: '[role="status"]' })).toBeInTheDocument();
   await win.findByRole("button", { name: "Done" }, { timeout: 4_000 });
   expect(button).not.toHaveAttribute("data-busy");
   expect(button).toHaveFocus();
