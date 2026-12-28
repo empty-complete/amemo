@@ -21,6 +21,8 @@ import { rightsMock } from "./rights";
 import { tagCounts } from "./tags";
 import { inVersionsRow, otherVersion } from "./versions";
 
+const live = (r: { status: string }) => !["deprecated", "superseded", "rejected"].includes(r.status);
+
 const problem = (status: number, title: string, detail?: string) =>
   HttpResponse.json(
     { type: "about:blank", title, status, detail },
@@ -308,6 +310,7 @@ export const handlers = [
     const kind = url.searchParams.get("kind");
     const limit = Number(url.searchParams.get("limit") ?? 8);
     const rows = db.records
+      .filter(live)
       .filter((r) => target !== "entity" || isObjectKind(r.kind_or_class))
       .filter((r) => !kind || r.kind_or_class === kind)
       .filter((r) => !text || r.label.toLowerCase().includes(text))
@@ -331,6 +334,7 @@ export const handlers = [
     if (url.searchParams.get("target") === "entity") {
       const w = q === "*" ? "" : q.toLowerCase();
       const hits = db.records
+        .filter(live)
         .filter((r) => isObjectKind(r.kind_or_class) && r.label.toLowerCase().includes(w))
         .slice(0, Number(url.searchParams.get("limit") ?? 10))
         .map((r, i) => ({
@@ -358,7 +362,7 @@ export const handlers = [
           return {
             ...i,
             author: mockAuthor(own?.agent ?? "person:sample"),
-            ...(own ? { recorded_at: own.recorded_at } : {}),
+            ...(own ? { recorded_at: own.recorded_at, status: own.status, merged: own.merged } : {}),
             ...(own?.value ? { value: own.value } : {}),
             ...(place ? { place } : {}),
             ...(other ? { other_version: other } : {}),
@@ -374,7 +378,7 @@ export const handlers = [
       items = items.filter((i) => kept.some((r) => r.ref === i.ref));
     }
     const statuses = url.searchParams.getAll("status");
-    if (statuses.length) items = items.filter((i) => statuses.includes(i.status));
+    items = statuses.length ? items.filter((i) => statuses.includes(i.status)) : items.filter(live);
     const limit = Number(url.searchParams.get("limit") ?? 10);
     return HttpResponse.json({ ...result, items: items.slice(0, limit), candidate_count: items.length });
   }),

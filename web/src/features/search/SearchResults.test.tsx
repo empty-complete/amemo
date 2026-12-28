@@ -3,12 +3,16 @@ import { act, renderHook, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { useMemo } from "react";
+import { db } from "../../mocks/db";
 import search from "../../mocks/fixtures/search.json";
+import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { useAuthors } from "../find/authors";
+import { recent } from "../find/recent";
 import { findWindow, useFindWindow } from "../find/store";
 import { dropDraft, loadDraft, ownDraftKey } from "../write/drafts";
+import { resetQueue } from "../write/submitQueue";
 import { searchParams } from "./params";
 import { SearchResults } from "./SearchResults";
 
@@ -35,6 +39,8 @@ const answer = (items: object[], count = items.length) =>
 const authors = () => renderHook(() => useAuthors()).result;
 
 afterEach(() => {
+  resetQueue();
+  recent.forget();
   const chosen = authors();
   act(() => {
     chosen.current[1]([]);
@@ -67,6 +73,22 @@ test("rows highlight the title or the text and show a value or a kind", async ()
   await userEvent.keyboard("{Shift>}{F10}{/Shift}");
   expect(await screen.findByRole("menuitem", { name: "Открыть в новой вкладке" })).toBeVisible();
   expect(screen.getByRole("menuitem", { name: "Скопировать ссылку" })).toBeVisible();
+});
+
+test("putting a hit away removes it from this person's recent things and the results", async () => {
+  db.session.local = true;
+  const owner = JSON.stringify([session.base, session.agent]);
+  const seen = { of: "record", id: search.items[0]?.ref ?? "", name: "Погрешность" } as const;
+  recent.add(owner, seen);
+  recent.add("other", seen);
+  await open("погрешность");
+  const link = await screen.findByRole("link", { name: /^Погрешность влажности/ });
+  act(() => link.focus());
+  await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Убрать запись" }));
+  await waitFor(() => expect(link).not.toBeInTheDocument());
+  expect(recent.of(owner)).toEqual([]);
+  expect(recent.of("other")).toEqual([seen]);
 });
 
 test("a state is said only of a record that is put away, and only an older address asks for one", async () => {

@@ -2,6 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
+import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { failed, remark, say } from "../write/submitQueue";
 import type { Summary } from "./listRows";
@@ -23,6 +24,8 @@ async function refresh(qc: QueryClient) {
     "changes",
     "tags",
     "search",
+    "find",
+    "pick",
     "crystals",
     "review-items",
   ];
@@ -30,7 +33,8 @@ async function refresh(qc: QueryClient) {
 }
 
 // A later batch can fail. The first ones still have their count and their Undo.
-async function change(refs: string[], back: boolean, t: TFunction) {
+async function change(refs: string[], back: boolean, { qc, t }: Pick<Action, "qc" | "t">) {
+  const session = qc.getQueryData(q.session().queryKey);
   const result: Away = { done: [], skipped: [] };
   for (let i = 0; i < refs.length; i += 2000) {
     try {
@@ -43,11 +47,18 @@ async function change(refs: string[], back: boolean, t: TFunction) {
       break;
     }
   }
+  if (result.done.length) {
+    for (const key of ["search", "find", "pick"]) qc.removeQueries({ queryKey: [key], type: "inactive" });
+    if (!back && session) {
+      const storage = await import("../find/recent").catch(() => undefined);
+      storage?.recent.dropRecords(JSON.stringify([session.base, session.agent]), result.done);
+    }
+  }
   return result;
 }
 
 export async function putAway(refs: string[], back: boolean, { qc, t, finish, restore }: Action) {
-  const { done, skipped } = await change(refs, back, t);
+  const { done, skipped } = await change(refs, back, { qc, t });
   const count = done.length;
   const left = (count: number) => t("recordList.skipped", { count });
   if (!count) {
@@ -62,7 +73,7 @@ export async function putAway(refs: string[], back: boolean, { qc, t, finish, re
       : t(back ? "recordList.backCount" : "recordList.putCount", { records });
   const toast = skipped.length ? `${result} · ${left(skipped.length)}` : result;
   say("", toast, t("write.undo"), async () => {
-    const undone = await change(done, !back, t);
+    const undone = await change(done, !back, { qc, t });
     if (undone.skipped.length) remark(left(undone.skipped.length));
     await refresh(qc);
     if (undone.done.length) restore();

@@ -4,15 +4,12 @@ import { useRouterState } from "@tanstack/react-router";
 import { useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/errors";
-import { q } from "../../api/queries";
+import { AWAY, q } from "../../api/queries";
 import { type LangString, pickText } from "../../ui/lang";
 import { nameOf, people } from "../people/api";
 import { usePersonPage } from "../people/store";
 import { useAuthors } from "./authors";
 import { placeOf, recent, type Seen, seenKey } from "./recent";
-
-/** Put away, refuted or joined with another: the search does not find such a record either. */
-const AWAY = ["rejected", "deprecated", "superseded"];
 
 /** Whose list it is: a base and a person, as with the tabs. */
 export function useOwner(): string | undefined {
@@ -56,7 +53,7 @@ export function useOpenThing(): { key: string | undefined; seen: Seen | null; go
     seen,
     gone:
       (failed instanceof ApiError && [404, 410].includes(failed.status)) ||
-      (of === "record" && AWAY.includes(record.data?.status ?? "")),
+      (of === "record" && !!record.data && AWAY.includes(record.data.status)),
   };
 }
 

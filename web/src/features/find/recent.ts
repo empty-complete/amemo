@@ -90,6 +90,12 @@ export const recent = {
         items.filter((x) => seenKey(x) !== key),
       );
   },
+  dropRecords(owner: string, refs: string[]) {
+    const gone = new Set(refs);
+    const before = recent.of(owner);
+    const kept = before.filter((x) => x.of !== "record" || !gone.has(x.id));
+    if (kept.length !== before.length) write(owner, kept);
+  },
   /** «Выйти»: nothing of the pages stays in this browser. */
   forget() {
     people = [];
