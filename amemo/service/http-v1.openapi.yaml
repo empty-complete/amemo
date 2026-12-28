@@ -3406,6 +3406,76 @@ paths:
         "409": {"$ref": "#/components/responses/Problem"}
         default: {"$ref": "#/components/responses/Problem"}
 
+  /records/{ref}/marks:
+    post:
+      tags: ["write"]
+      operationId: markAgain
+      summary: "«Перепроверить» (from 0.1.0a20): the next pass of Catalyst looks at this record once more. The same mark twice is one. 409 mark_refused — a record he may not write; the person of the own service only"
+      parameters: [{ $ref: "#/components/parameters/Ref" }]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [kind], properties: { kind: { type: string, enum: [again] } } } } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { type: object, additionalProperties: false, required: [id], properties: { id: { type: string, format: uuid } } } } } }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /records/{ref}/marks/{id}:
+    delete:
+      tags: ["write"]
+      operationId: dropMark
+      summary: "«Не нужно» at «Перепроверить» (from 0.1.0a20)"
+      parameters:
+        - { $ref: "#/components/parameters/Ref" }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: Done }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /records/{ref}/person:
+    post:
+      tags: ["write"]
+      operationId: correctPerson
+      summary: "Catalyst named the wrong person at this record (from 0.1.0a20): to — another one, name — a new one, neither — the word means nobody in this crystal. Taken back with POST /changesets/{id}/revert. 409 mark_closed — the record has changed"
+      parameters: [{ $ref: "#/components/parameters/Ref" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [person]
+              properties:
+                person: { type: string, description: "Whom Catalyst named: atm: reference" }
+                to: { type: string, description: "atm: reference of a person" }
+                name: { type: string }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/NoteAnswered" } } } }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /marks/{id}/answer:
+    post:
+      tags: ["write"]
+      operationId: answerMark
+      summary: "The answer to a question of Catalyst at a record (from 0.1.0a20). One answer holds for every record of the crystal that asks the same, up to 50, and is one package of the person: POST /changesets/{id}/revert takes it back and asks again. 409 mark_closed — answered in another window, or the text has changed"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [answer]
+              properties:
+                answer: { type: string, enum: [bound, new, not_person, nothing], description: "who and which — bound, new, not_person; link — bound, nothing" }
+                to: { type: string, description: "The chosen record of bound: atm: reference" }
+                name: { type: string, description: "Of the new person, when it is not the name of the question" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/NoteAnswered" } } } }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /catalyst/done:
     get:
       tags: ["maintenance"]
@@ -11571,6 +11641,7 @@ components:
         author: { $ref: "#/components/schemas/AuthorClass" }
         crystal: { $ref: "#/components/schemas/CrystalRef" }
         other_version: { $ref: "#/components/schemas/OtherVersion" }
+        asks: { type: boolean, description: "Catalyst asks something at this record (from 0.1.0a20); absent — no" }
 
     RecordList:
       type: object
@@ -11668,6 +11739,65 @@ components:
         mark: { type: string, enum: [unconfirmed, new_id] }
         why: { type: string, enum: [bad, other_id, revoked, not_yours, waiting] }
         date: { type: [string, "null"], format: date }
+
+    NoteAct:
+      type: object
+      required: [do, label]
+      description: "One thing Catalyst did at the words of a note"
+      properties:
+        do: { type: string, enum: [link, tag, person, kind, folder, crystal, title, date] }
+        ref: { type: string, description: "link and person: the other record" }
+        label: { type: string, description: "The name of the record, tag, kind, folder or crystal; the title; the day as YYYY-MM-DD" }
+        sure: { type: boolean, description: "person: false — he will look again" }
+
+    NoteLine:
+      type: object
+      required: [changeset, at, acts, left]
+      description: "What Catalyst did here, for seven days and while his version is the current one, and the requests that stay in the text"
+      properties:
+        changeset: { type: [string, "null"], format: uuid, description: "His package, for POST /changesets/{id}/revert; null — he did nothing" }
+        at: { type: string, format: date-time }
+        acts: { type: array, items: { $ref: "#/components/schemas/NoteAct" } }
+        left:
+          type: array
+          items:
+            type: object
+            required: [say, why]
+            properties:
+              say: { type: string, description: "The words of the request" }
+              why: { type: string, enum: [unknown, missing, rights], description: "unknown — not understood or not his to do; missing — no such folder, kind or crystal; rights — he does not write in this crystal" }
+
+    NoteMark:
+      type: object
+      required: [id, kind, state]
+      description: "A question of Catalyst at a record, or the wish to look at it again"
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [who, which, link, again] }
+        state: { type: string, enum: [open, same], description: "same — again: he has looked and changed nothing" }
+        word: { type: string, description: "As it stands in the text" }
+        name: { type: string }
+        options:
+          type: array
+          maxItems: 3
+          items: { $ref: "#/components/schemas/NoteOption" }
+
+    NoteOption:
+      type: object
+      required: [ref, label]
+      properties:
+        ref: { type: string }
+        label: { type: string }
+        kind: { type: string }
+        hint: { type: string, description: "Tells records with one name apart" }
+
+    NoteAnswered:
+      type: object
+      required: [changeset, records]
+      properties:
+        changeset: { type: string, format: uuid }
+        records: { type: integer, description: "Records the answer reached" }
+
     RecordView:
       type: object
       required: [ref, target, revision, payload, status, review_state, recorded_at, agent, sources, open_items]
@@ -11709,6 +11839,8 @@ components:
         redirected_from: { type: string, description: "Only for an agent (amemo_get): the merged record that was asked for; the view is of the record it was merged into" }
         versions: { $ref: "#/components/schemas/RecordVersions" }
         version_count: { type: integer, minimum: 0, description: "How many versions «Версии» lists for this login, over all lines, without the technical ones (a service from 0.1.0a20). Here and not only in versions: a record without another version has no versions block" }
+        catalyst: { $ref: "#/components/schemas/NoteLine" }
+        marks: { type: array, description: "The open questions in the order of the text, then «Перепроверить» (from 0.1.0a20); only for the person of the own service", items: { $ref: "#/components/schemas/NoteMark" } }
 
     LinkEnd:
       type: object
