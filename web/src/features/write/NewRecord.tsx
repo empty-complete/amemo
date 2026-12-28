@@ -178,7 +178,8 @@ function GenericNew({
   if ((about && aboutRec.isPending) || (stored && begun.isPending) || templates.isPending)
     return <RegionState state="loading" />;
   const saved = loadDraft(key);
-  const initial = saved ?? emptyDraft(kind ?? "note");
+  // a text of its own is found again by its place (draftsBeside)
+  const initial = saved ?? { ...emptyDraft(kind ?? "note"), ...(own && { beside: plain }) };
   if (kind) initial.kind = kind;
   const tpl = templates.data?.find((x) => x.code === initial.kind);
   const aboutKey = tpl?.form.find((f) => f.path === "about")?.key;
