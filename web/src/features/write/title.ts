@@ -1,6 +1,9 @@
 /** The service notes titles longer than this (amemo/check/level1.py LABEL_MAX). */
 export const TITLE_MAX = 80;
 
+/** Such a title is smaller on a phone, in reading and in writing. */
+export const longTitle = (title: string) => title.length > 90 || undefined;
+
 // Mechanical title of a captured thought (spec 2026-12-08-amemo-ux-overhaul-design, part 1 «Запись», title rules).
 // No AI: the keeper may later propose a better title, applied only after the owner accepts it.
 

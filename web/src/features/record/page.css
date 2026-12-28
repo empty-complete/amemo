@@ -123,10 +123,11 @@
   margin-right: var(--s-xs);
 }
 
-/* the title gives the first of its lines to the tools */
+/* the title leaves the place of the tools free, in reading and in writing: its lines break at the same words */
 .rec__title {
   margin: 0;
   padding-block: 0.4375rem;
+  padding-right: 6.5rem;
   font-size: var(--t-title);
   font-weight: 600;
   line-height: 2.125rem;
@@ -136,12 +137,6 @@
 }
 .rec__title:focus {
   outline: none;
-}
-.rec__title::before {
-  content: "";
-  float: right;
-  width: 6.5rem;
-  height: 2.125rem;
 }
 .rec .title--edit {
   padding-block: 0.4375rem;
@@ -750,11 +745,10 @@ dd:is(:hover, :focus-within) > .facts__menu,
   width: 2.5rem;
   height: 2.5rem;
 }
-.rec[data-room="phone"] .rec__title::before {
-  width: 7.125rem;
-  height: 2rem;
+.rec[data-room="phone"] :is(.rec__title, .title--edit) {
+  padding-right: 7.125rem;
 }
-.rec[data-room="phone"] .rec__title[data-long] {
+.rec[data-room="phone"] :is(.rec__title, .title--edit)[data-long] {
   font-size: 1.25rem;
   line-height: 1.625rem;
 }

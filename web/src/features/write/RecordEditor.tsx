@@ -52,6 +52,7 @@ import { overlay, useSharedFields, withField } from "./sharedFields";
 import { sourceOf, withSource } from "./source";
 import { landsTogether } from "./submitQueue";
 import { poolSpelling, typedFirst } from "./tagPool";
+import { longTitle } from "./title";
 import { bodyTags } from "./tokens";
 import { useSubmit, WRITTEN } from "./useSubmit";
 import "./write.css";
@@ -884,6 +885,7 @@ export function RecordEditor(p: RecordEditorProps) {
         {/* заголовок переносится, как при чтении; Enter — к тексту, а не новая строка */}
         <textarea
           className="title title--edit"
+          data-long={longTitle(d.label)}
           data-field={cardTitled(p.base) ? undefined : "label"}
           rows={1}
           // the title of a card follows its bibliography: it is changed in the card form below (cards-zotero-5)

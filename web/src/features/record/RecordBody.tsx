@@ -7,6 +7,7 @@ import type { components } from "../../api/schema";
 import { formatValue } from "../../ui/format";
 import { type LangString, pickText } from "../../ui/lang";
 import { leadOf, textOf } from "../../ui/textOf";
+import { longTitle } from "../write/title";
 import { type Content, RecordContent } from "./Content";
 import { Change, conditionOf, Facts, mainValue, type useValues } from "./Facts";
 import { RecordText } from "./RecordText";
@@ -15,9 +16,6 @@ import "./record.css";
 
 type View = components["schemas"]["RecordView"];
 
-/** A longer title is smaller on a phone. */
-const LONG = 90;
-
 export const titleOf = (view: View, lang: string) =>
   pickText((view.payload as { label?: LangString }).label, lang);
 
@@ -25,7 +23,7 @@ export function RecordTitle({ view, base, id }: { view: View; base?: View; id: s
   const { i18n } = useTranslation();
   const title = titleOf(view, i18n.language);
   return (
-    <h1 id={id} className="rec__title" tabIndex={-1} data-long={title.length > LONG || undefined}>
+    <h1 id={id} className="rec__title" tabIndex={-1} data-long={longTitle(title)}>
       <Change was={base && titleOf(base, i18n.language)} now={title} />
     </h1>
   );
