@@ -3,14 +3,15 @@ join leaves the words of a person alone, and the way back."""
 import pytest
 from psycopg.types.json import Jsonb
 
-from amemo import api, authorship, db, duplicates, merges, objects, records, review, tags
-from amemo.catalyst import scope
+from amemo import api, authorship, db, duplicates, identity, merges, needs, objects, records, review, tags
+from amemo.catalyst import done, scope
 from amemo.link_review import PUBLISHER
-from amemo.maintenance import runs, verify
+from amemo.maintenance import doubles, runs, verify
 from check_support import MD, PDF
 from maintenance_support import cloud
 from merge_support import MODEL, OWNER, PERSON, active_links, edit, link, put, retired_at, status
-from test_maintenance_verify import verifier
+from test_maintenance_verify import finish, verifier
+from test_maintenance_verify_pass import Agent, go
 from versions_support import cloud_crystal, head, twin
 
 WHY = "Both sign the same reports of one site."
@@ -349,3 +350,101 @@ def test_a_persons_link_wins_over_a_machine_link(kb):
     # the other way round the machine's own double goes, as before
     merges.merge(kb, b, a, agent=PERSON)
     assert writers(b) == [PERSON] and active_links(kb, a) == [("merged_into", a, b)] and status(kb, a) == "superseded"
+
+
+# --- his run ---
+
+def reads(kb, said) -> tuple[list, runs.RunPrincipal]:
+    """A run of his over the marked pairs: what it is shown and the run. said — the name on the cards → his answer."""
+    run = verifier(kb, 12, flags=[doubles.FLAG])
+    given = verify.queue(kb, principal=run)["items"]
+    for pair in given:
+        outcome, sure = said[pair["records"][1]["record"]["label"]["ru"]]
+        verify.record(kb, principal=run, item=pair["item"], outcome=outcome, confidence=sure, reason=WHY)
+    return given, run
+
+
+def test_two_cards_of_one_person_are_joined_and_come_back(kb):
+    """One person on two cards, twice: nothing in common but the name, and one project. «Вернуть» is the last word."""
+    bridge = {"about": [f"atm:{named(kb, 'Мост', 'project')}"]}
+    cards = [[named(kb, name, summary_plain={"ru": words}, **body)
+              for words in ("Главный инженер.", "Подписал акт на 5 опор.")]
+             for name, body in (("Лебедев К.Н.", {}), ("Пальчиковский В.В.", bridge))]
+    link(kb, "used_in", cards[1][1], named(kb, "Акт", "project"))
+    before = [head(kb, card)[2:] for pair in cards for card in pair]
+    assert found(kb) == {f"atm:{older}" for older, _ in cards}
+    given, run = reads(kb, {"Лебедев К.Н.": ("confirmed", 0.9), "Пальчиковский В.В.": ("confirmed", 0.9)})
+    shown = {pair["records"][0]["ref"]: pair for pair in given}
+    assert set(shown) == {f"atm:{older}" for older, _ in cards}
+    second = shown[f"atm:{cards[1][0]}"]["records"][1]
+    assert (second["ref"], second["about"], second["text_by"]) == (f"atm:{cards[1][1]}", ["Мост"], "a program")
+    assert second["near"] == [{"link": "used_in", "from": "this record", "text": "Акт"}]
+    assert finish(kb, run) == {"joined": 2, "different": 0, "left": 0, "void": 0}
+    assert [status(kb, card) for pair in cards for card in pair] == ["draft", "superseded"] * 2
+    [group] = done.view(kb)["days"][0]["groups"]
+    assert (group["group"], group["n"]) == ("merged", 2)
+    call = needs.Call(kb, identity.ensure(kb, PERSON), PERSON)
+    assert [done.take_back(call, key=row["key"])["undone"] for row in group["rows"]] == [1, 1]
+    assert [head(kb, card)[2:] for pair in cards for card in pair] == before
+    assert done.view(kb) == {"days": []} and found(kb) == set()
+
+
+def test_only_a_sure_answer_about_what_he_read_joins(kb):
+    said = {"Абрамов К.Н.": ("refuted", 0.9), "Белов К.Н.": ("doubt", 0.9), "Волков К.Н.": ("confirmed", 0.7),
+            "Глебов К.Н.": ("confirmed", 0.9), "Демин К.Н.": ("confirmed", 0.9)}
+    cards = {name: [named(kb, name) for _ in range(2)] for name in said}
+    assert len(found(kb)) == 5
+    _, run = reads(kb, said)
+    link(kb, "see_also", *cards["Глебов К.Н."])                          # a bar has come meanwhile
+    edit(kb, cards["Демин К.Н."][0], {**OWNER, "label": {"ru": "Демин К.Н."}, "body": {"ru": "Проверил расчёт."}})
+    assert finish(kb, run) == {"joined": 0, "different": 1, "left": 3, "void": 1}
+    assert {status(kb, card) for pair in cards.values() for card in pair} == {"draft"}
+    states = dict(kb.execute("SELECT r.payload->'label'->>'ru', ri.state FROM review_item ri JOIN atom_revision r "
+                             "ON r.id = ri.atom_revision_id WHERE ri.reason = 'duplicate'").fetchall())
+    assert states == {**dict.fromkeys(said, "done"), "Демин К.Н.": "queued"}         # he reads the new text first
+    mark = duplicates.distinct_mark(kb, *cards["Абрамов К.Н."])
+    assert (mark["agent"], mark["reason"]) == (duplicates.CATALYST, WHY)
+
+
+def test_the_trouble_of_one_pair_is_its_own(kb, monkeypatch):
+    broken, fine = ([named(kb, name) for _ in range(2)] for name in ("Абрамов К.Н.", "Белов К.Н."))
+    found(kb)
+    _, run = reads(kb, {"Абрамов К.Н.": ("confirmed", 0.9), "Белов К.Н.": ("confirmed", 0.9)})
+    merge = merges.merge
+
+    def fails(conn, older, *args, **kwargs):
+        if older == broken[0]:
+            raise RuntimeError("no such luck")
+        return merge(conn, older, *args, **kwargs)
+
+    monkeypatch.setattr(merges, "merge", fails)
+    with pytest.raises(RuntimeError):
+        finish(kb, run)
+    out = verify.seal(kb, run.run_id)                                    # the next pass goes on with the same answers
+    assert (out["left"], [status(kb, x) for x in (*broken, *fine)]) == (1, ["draft"] * 3 + ["superseded"])
+    assert found(kb) == set()
+
+
+def test_five_namesakes_in_one_pass(kb):
+    """A join ends only the rows of the card that leaves: the others are read in the same run."""
+    words = ("Главный инженер.", "Подписал акт.", "Вёл надзор.", "Проверил расчёт.", "Принимал опоры.")
+    cards = [named(kb, "Лебедев К.Н.", summary_plain={"ru": text}) for text in words]
+    agent = Agent(kb)
+    out = go(kb, agent)
+    assert [s["role"] for s in agent.seen] == ["verifier", "linker", "reviewer"]
+    assert (out["doubles"]["handled"], [status(kb, x) for x in cards]) == (4, ["draft"] + ["superseded"] * 4)
+    assert head(kb, cards[0])[2]["summary_plain"] == {"ru": "\n\n".join(words)} and found(kb) == set()
+
+
+def test_no_pair_no_run(kb):
+    """Names alone start no model, and neither does a marked pair while the switch is off."""
+    named(kb, "Жуков Пётр Сергеевич")
+    named(kb, "Жуков П.С.")
+    agent = Agent(kb)
+    nothing = {"state": "skipped", "reason": "nothing_to_verify", "runs": [], "handled": 0}
+    assert go(kb, agent)["doubles"] == nothing
+    for _ in range(2):
+        named(kb, "Лебедев К.Н.")
+    runs.set_flags(kb, auto_merge=False)
+    assert go(kb, agent)["doubles"] == {**nothing, "reason": "merging_off"}
+    assert verify.open_count(kb, doubles=True) == 1 and "verifier" not in {s["role"] for s in agent.seen}

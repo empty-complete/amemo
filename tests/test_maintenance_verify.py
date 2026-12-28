@@ -52,8 +52,8 @@ def person_item(conn, result, reason="warning", **details) -> str:
     return str(item["id"])
 
 
-def verifier(conn, items=5, stage=None, item=None):
-    flags = [f"items:{items}"] + ([f"stage:{stage}"] if stage is not None else []) + (
+def verifier(conn, items=5, stage=None, item=None, flags=()):
+    flags = [*flags, f"items:{items}"] + ([f"stage:{stage}"] if stage is not None else []) + (
         [f"item:{item}"] if item is not None else [])
     run = runs.start(conn, role="verifier", client="claude-code", requested="claude-opus-5-5", interval_end=None,
                      flags=flags)

@@ -106,8 +106,10 @@ def look(conn) -> None:
 def _facts(conn, st: dict, now: datetime) -> Facts:
     told = spending_report.report(conn)
     kept, dropped = next(((r["accepted"], r["rejected"]) for r in told["results"] if r["work"] == "links"), (0, 0))
-    checks = conn.execute("SELECT count(*) FILTER (WHERE outcome = 'confirmed'), count(*) FROM catalyst_verdict "
-                          "WHERE kind = 'verdict' AND state = 'applied' AND created_at > now() - %s",
+    # records compared with their sources; what he said of a pair (maintenance.doubles) is another work
+    checks = conn.execute("SELECT count(*) FILTER (WHERE v.outcome = 'confirmed'), count(*) FROM catalyst_verdict v "
+                          "JOIN review_item ri ON ri.id = v.review_item_id AND ri.reason <> 'duplicate' "
+                          "WHERE v.kind = 'verdict' AND v.state = 'applied' AND v.created_at > now() - %s",
                           (EVERY,)).fetchone()
     return Facts(tokens={p["purpose"]: p["tokens"] for p in told["purposes"]}, links=(kept, kept + dropped),
                  checks=checks, weeks=_weeks(conn, st, now),

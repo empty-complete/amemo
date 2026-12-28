@@ -5216,7 +5216,7 @@ const scenes = {
     await page.locator(".samename").waitFor();
     await shot(page, "48-capture-same-name", { hint: await box(page.locator(".samename")) });
   },
-  // 50. «Найти дубликаты» в строке заголовка очереди: значок, затем итог обхода (пара Лебедева из образца)
+  // 50. «Найти дубликаты» в строке заголовка очереди: значок, затем итог обхода (новых пар в образце нет)
   async "50-duplicate-scan"(page) {
     await open(page, "/ui/review");
     const button = page.getByRole("button", { name: t("dup.scan") });
@@ -5234,7 +5234,7 @@ const scenes = {
   },
 
   // 51. Каталист в чате на «найди дубликаты» (G19): ответ и пары карточками с «Объединить» и «Разные»;
-  // модели в CI нет — ответ подменён, записи пар настоящие (Пальчиковский и Лебедев из образца)
+  // модели в CI нет — ответ подменён, записи пар настоящие (Пальчиковский, Лебедев и Лебедева из образца)
   async "51-catalyst-duplicates"(page) {
     const json = (body) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
     const agent = (slot, source) => ({
@@ -5254,22 +5254,22 @@ const scenes = {
       independent_review: false,
       agents: [agent("linker", "settings"), agent("reviewer", "keeper")],
     };
-    const refs = async (q) => {
-      const r = await api.request.get(`${base}/api/v1/search?q=${encodeURIComponent(q)}`);
-      const hits = (await r.json()).items.filter((x) => (x.label ?? "").startsWith(q));
-      const unique = hits
-        .filter((h, i, all) => all.findIndex((x) => x.ref === h.ref) === i)
-        .map((h) => h.ref);
-      if (unique.length < 2) throw new Error(`образец: нет двух записей «${q}»`);
-      return unique.slice(0, 2).sort();
+    const refs = async (name, n = 1) => {
+      const surname = encodeURIComponent(name.split(" ")[0]);
+      const r = await api.request.get(`${base}/api/v1/search?q=${surname}`);
+      const hits = (await r.json()).items.filter((x) => x.label === name);
+      const unique = [...new Set(hits.map((h) => h.ref))];
+      if (unique.length < n) throw new Error(`образец: записей «${name}» меньше ${n}`);
+      return unique.slice(0, n).sort();
     };
     const side = (ref, label) => ({ ref, revision: 1, label, kind: "person" });
-    const [p1, p2] = await refs("Пальчиковский");
+    const [p1, p2] = await refs("Пальчиковский В.В.", 2);
     const queue = await (
       await api.request.get(`${base}/api/v1/review/items?reason=duplicate&state=queued`)
     ).json();
     const queued = queue.find((i) => (i.label ?? "").startsWith("Пальчиковский"));
-    const [l1, l2] = await refs("Лебедев");
+    const [l1] = await refs("Лебедев К.Н.");
+    const [l2] = await refs("Лебедева К.Н.");
     const thread = "0193b7c2-5e1a-7d40-9f2e-000000000051";
     const turn = {
       id: "0193b7c2-5e1a-7d40-9f2e-000000000151",
@@ -5294,7 +5294,7 @@ const scenes = {
         },
         {
           a: side(l1, "Лебедев К.Н."),
-          b: side(l2, "Лебедев К.Н."),
+          b: side(l2, "Лебедева К.Н."),
           rule: "same_name",
           item: null,
           clear: false,

@@ -1177,9 +1177,9 @@ def build(runtime: Runtime) -> MCPServer:
     # runner after the run finishes; amemo_review_resolve stays closed to run credentials (can_write is false) ---
 
     @server.tool(annotations=WRITE, description=(
-        "Your batch of the review queue (verifier runs only): the oldest records to compare with their sources, "
-        "claimed for this run, each with its source fragments and the text around them. Call it once; a repeat call "
-        "returns the items not answered yet."))
+        "Your batch of the review queue (verifier runs only): the oldest records to compare with their sources, or "
+        "pairs of records that may be one thing, claimed for this run, each with its source fragments and the text "
+        "around them. Call it once; a repeat call returns the items not answered yet."))
     async def amemo_verify_queue(ctx: Context) -> CallToolResult:
         return await call(ctx, lambda conn, caller: api.verify_queue(conn, principal=caller.run_principal))
 
@@ -1191,8 +1191,8 @@ def build(runtime: Runtime) -> MCPServer:
             verdicts: Annotated[list[dict[str, Any]], Field(description=(
                 "[{item, outcome, confidence, reason, place}]: item — id from amemo_verify_queue; outcome — confirmed, "
                 "refuted, doubt or no_source; confidence — 0-1, honestly; reason — one plain sentence in the owner's "
-                "language; place — for confirmed and refuted: {source: position, quote: a short exact quote of the "
-                "text you compared with}"))],
+                "language; place — for confirmed and refuted, not for a pair: {source: position, quote: a short exact "
+                "quote of the text you compared with}"))],
             ctx: Context) -> CallToolResult:
         return await call(ctx, lambda conn, caller: api.verify_portion(
             conn, principal=caller.run_principal, verdicts=verdicts))

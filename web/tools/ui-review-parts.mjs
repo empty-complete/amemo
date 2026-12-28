@@ -49,14 +49,13 @@ const TOGETHER = [
  * key of the sample's person, the wizard), the crystals of the sample (ensureCrystals moves records into them;
  * 45-crystal and others only read them), the Obsidian vault moved into «Заметки Obsidian» (74-migration-again moves
  * the same vault into it again), the group accept and its undo in the review queue (the items come back as the
- * newest), the duplicate scan (it queues the Лебедев pair). A part, or the scenes run alone, that begin after one of
- * these first run it on their base into a folder whose pictures are thrown away; its failures are kept. */
+ * newest). A part, or the scenes run alone, that begin after one of these first run it on their base into a folder
+ * whose pictures are thrown away; its failures are kept. */
 const PRELUDE = [
   "00-connection-wizard-quiet",
   "30-crystal-search",
   "36-crystal-migration",
   "41-review-queue",
-  "50-duplicate-scan",
 ];
 /** Seconds of a scene on CI (light, desktop); a scene not listed counts as DEFAULT. Only the sizes of the parts
  * depend on them. */

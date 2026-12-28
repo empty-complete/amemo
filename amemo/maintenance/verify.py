@@ -12,6 +12,9 @@ review.resolve от model:keeper с моделью, запуском и мест
 и человек отменяет её, как групповое решение (review_batch.undo). Запуск не done (тайм-аут, обрыв): всё void,
 захваченные пункты возвращаются в очередь.
 
+Запуск с флагом doubles читает не записи с источниками, а пары, которые могут быть одной вещью: чем он отличается и что
+делают его ответы — maintenance.doubles.
+
 Список выданных запуску пунктов лежит в maintenance_run.scan_cursor (JSON), число разобранных — scan_seen: это и есть
 ход стадии, его показывает статус обхода.
 """
@@ -29,7 +32,7 @@ from psycopg.types.json import Jsonb
 from .. import api, authorship, page_text, private, records, review, sources, visibility
 from ..ids import uuid7
 from ..legacy_entities import QUOTE_JOIN
-from . import access, runs
+from . import access, doubles, runs
 
 log = logging.getLogger("amemo.maintenance")
 
@@ -72,9 +75,9 @@ def open_count(conn, doubles: bool = False) -> int:
         f"AND {review.lane_sql()} = 'catalyst'", (review.DOUBLE, doubles)).fetchone()[0]
 
 
-def prompt(items: int) -> str:
+def prompt(items: int, pairs: bool = False) -> str:
     """Задача запуска: инструкция стадии и размер порции."""
-    return f"{STAGE} This batch: up to {items} items."
+    return f"{doubles.STAGE if pairs else STAGE} This batch: up to {items} items."
 
 
 def limit(flags) -> int:
@@ -199,21 +202,26 @@ def _views(conn, items: list[dict]) -> list[dict]:
     return [_view(conn, item, body, part) for item, body in bodies]
 
 
-def _view(conn, item: dict, body: dict, part: float) -> dict:
+def shown_sources(conn, body: dict, part: float, *, changed: bool = False) -> list[dict]:
+    """Источники текста с тем, что стоит в документе вокруг цитаты; changed — с местом в новой версии файла. part —
+    какая часть каждого окна помещается в порцию."""
     texts = {}
     for s in body["sources"]:
-        if item["reason"] == "source_changed" and (now := _now(conn, s, max(1, int(NEW_TEXT * part)))):
+        if changed and (now := _now(conn, s, max(1, int(NEW_TEXT * part)))):
             texts[s["position"]] = {"now": now}
         elif s["quote"] and (near := _around(conn, s["object"].removeprefix("obj:"), s["object_version"], s["page"],
                                               s["quote"], s["anchor"], max(1, int(TEXT_AROUND * part)))):
             texts[s["position"]] = {"around": near}
+    return [_public({"position": s["position"], "object": s["object"], "page": s["page"], "quote": s["quote"],
+                     "verdict": s["verdict"]}) | texts.get(s["position"], {}) for s in body["sources"]]
+
+
+def _view(conn, item: dict, body: dict, part: float) -> dict:
     return {"item": str(item["id"]), "reason": item["reason"], "ref": item["ref"], "revision": body["n"],
             "record": _public({k: body["payload"].get(k) for k in ("kind", "label", "summary_plain", "body",
                                                                     "description", "value", "unit")
                                if body["payload"].get(k) is not None}),
-            "sources": [_public({"position": s["position"], "object": s["object"], "page": s["page"],
-                                 "quote": s["quote"], "verdict": s["verdict"]}) | texts.get(s["position"], {})
-                        for s in body["sources"]],
+            "sources": shown_sources(conn, body, part, changed=item["reason"] == "source_changed"),
             "details": _public(item.get("details") or {})}
 
 
@@ -234,10 +242,13 @@ def queue(conn, *, principal) -> dict:
     """amemo_verify_queue: порция этого запуска. Первый вызов выдаёт и запоминает её; повторный — те же пункты,
     ещё не разобранные."""
     run = _run(conn, principal)
+    pairs = doubles.flagged(run["flags"])
     if run["issued"] is None:
         n = limit(run["flags"])
-        items = review.claim(conn, agent=KEEPER, limit=n, lease=LEASE, run_id=run["id"],
-                             item=only(run["flags"])) if n else []
+        items = review.claim(conn, agent=KEEPER, reasons=[review.DOUBLE] if pairs else None, limit=n, lease=LEASE,
+                             run_id=run["id"], item=only(run["flags"])) if n else []
+        if pairs:
+            items = doubles.fit(conn, items)
         conn.execute("UPDATE maintenance_run SET scan_cursor = %s WHERE id = %s",
                      (json.dumps({str(i["id"]): i["claimed_until"].isoformat() for i in items}), run["id"]))
     else:
@@ -247,7 +258,8 @@ def queue(conn, *, principal) -> dict:
         items = [review._row(r) for r in rows]
     done = {str(r[0]) for r in conn.execute("SELECT review_item_id FROM catalyst_verdict WHERE run_id = %s",
                                             (run["id"],))}
-    views = _views(conn, [i for i in items if str(i["id"]) not in done])
+    left = [i for i in items if str(i["id"]) not in done]
+    views = doubles.views(conn, left) if pairs else _views(conn, left)
     return {"items": views, "remaining": len(views), "issued": len(items)}
 
 
@@ -392,7 +404,8 @@ def numbers(text: str) -> list[str]:
 
 
 def _stage(conn, run: dict, *, item=None, outcome=None, confidence=None, reason=None, place=None) -> str:
-    """Записать один вердикт порции (staged) или отказать с кодом, ничего не записав; id пункта."""
+    """Записать один вердикт порции (staged) или отказать с кодом, ничего не записав; id пункта. У пары повторов
+    места нет: её доказывает не цитата, а факт, который видит служба (duplicates.judge_blocker)."""
     it = _issued_item(conn, run, item)
     if outcome not in OUTCOMES:
         raise Refused(f"outcome: one of {', '.join(OUTCOMES)}", code="outcome_invalid")
@@ -401,7 +414,8 @@ def _stage(conn, run: dict, *, item=None, outcome=None, confidence=None, reason=
     text = _reason(reason)
     if not access.permits_value(conn, text):
         raise Refused("a verdict input is unavailable", code="reason_invalid")
-    where = _place(conn, it, place) if outcome in ("confirmed", "refuted") or place is not None else None
+    proved = outcome in ("confirmed", "refuted") or place is not None
+    where = _place(conn, it, place) if proved and it["reason"] != review.DOUBLE else None
     if not access.permits_value(conn, where):
         raise Refused("the source place is unavailable", code="place_invalid")
     vid = uuid7()
@@ -464,6 +478,9 @@ def _author_client(conn, item_id) -> str | None:
 def seal(conn, run_id) -> dict:
     """Применить или аннулировать то, что поставил запуск run_id. Зовёт бегун после runs.finish и record_evidence.
     Сбой самого применения падает; второй сбой того же запуска аннулирует его вердикты (runs.failed_before)."""
+    run = runs.get(conn, run_id)
+    if run is not None and doubles.flagged(run["flags"]):
+        return doubles.settle(conn, run_id)
     try:
         with runs.run_operation(conn, run_id):
             return _seal(conn, run_id)
@@ -548,24 +565,20 @@ def _seal(conn, run_id, *, drop: bool = False):
     counts["void"] += conn.execute("UPDATE catalyst_verdict SET state = 'void', decided_at = now() "
                                    "WHERE id=ANY(%s::uuid[]) AND state = 'staged'",
                                    ([row[0] for row in staged],)).rowcount
-    # пункты порции, оставшиеся захваченными, — снова в очередь
-    for item_id, until in leases.items():
-        if until:
-            conn.execute("UPDATE review_item ri SET state='queued', claimed_by=NULL, claimed_until=NULL "
-                         f"WHERE ri.id=%s AND {review.visible_item()} AND state='claimed' "
-                         "AND claimed_by=%s AND claimed_until=%s", (item_id, KEEPER, until))
+    doubles.release(conn, leases)             # пункты порции, оставшиеся захваченными, — снова в очередь
     return counts
 
 
 def progress(conn) -> dict:
-    """Ход стадии для статуса обхода: сколько осталось сравнить и сколько разобрал последний обход. open_other — ноль:
-    советов по пунктам человека больше нет, поле живёт один выпуск."""
+    """Ход стадии для статуса обхода: сколько осталось сравнить и сколько разобрал последний обход — без пар повторов,
+    они не о сравнении. open_other — ноль: советов по пунктам человека больше нет, поле живёт один выпуск."""
     st = conn.execute("SELECT catalyst_verifies, verify_budget FROM maintenance_state WHERE id = 1").fetchone()
     count = ("r.scan_seen" if visibility.current() is None else
              f"(SELECT count(*) FROM catalyst_verdict v JOIN review_item ri ON ri.id=v.review_item_id "
              f"WHERE v.run_id=r.id AND {review.visible_item()} AND "
              f"{runs.delegated_sql('r.id', 'ARRAY[ri.record_id]')})")
     last = conn.execute(f"SELECT coalesce(sum({count}), 0)::bigint, count(*) FROM maintenance_run r "
-                        "WHERE r.id = ANY(%s::uuid[]) AND r.role = 'verifier'", (runs.pass_runs(conn),)).fetchone()
+                        "WHERE r.id = ANY(%s::uuid[]) AND r.role = 'verifier' AND NOT %s = ANY(r.flags)",
+                        (runs.pass_runs(conn), doubles.FLAG)).fetchone()
     return {"enabled": bool(st[0]), "budget": st[1], "open_semantic": open_count(conn), "open_other": 0,
             "last_handled": last[0], "last_runs": last[1]}

@@ -111,9 +111,9 @@ jobs:
               b = put("Ветров А.С.", "Проверял мачту после шторма.")
               merges.merge(conn, a, b, agent=s.agent)
               print(duplicates.scan(conn, auto=False))
-              # ещё одна пара после обхода: её находит кнопка «Найти дубликаты» (сцена 50)
+              # two people whose names are nearly alike: no search takes them for one (scene 51)
               put("Лебедев К.Н.", "Отвечает за метеомачту.")
-              put("Лебедев К.Н.", "Принимал датчики влажности.")
+              put("Лебедева К.Н.", "Принимала датчики влажности.")
           PY
       # the scenes run in four parts at the same time (tools/ui-review-parts.mjs), each on its own copy of the seeded
       # base: part 1 on the base itself (8770, which the steps after the screens ask), parts 2–4 on copies made
