@@ -29,12 +29,7 @@ MINE = ("coalesce((SELECT l.dst_atom FROM link l JOIN atom j ON j.id = l.src_ato
         "ORDER BY l.created_at DESC LIMIT 1), vp.mine)")
 
 
-def current_sql(atom: str) -> str:
-    """SQL: the id of the current revision of the record {atom}, by the index (atom_id, n): the choice of the view
-    atom_current, which a join reads whole."""
-    return (f"(SELECT cu.id FROM atom_revision cu WHERE cu.atom_id = {atom} AND cu.review_state <> 'declined' "
-            "ORDER BY (cu.review_state = 'pending'), cu.n DESC LIMIT 1)")
-
+current_sql = visibility.current_sql      # the current revision of a record, by the index
 
 # SQL: a current record of the kind document or edition holds the file o as its own source, without a quote
 HOLDER = ("SELECT 1 FROM source hs JOIN atom_revision hr ON hr.id = hs.atom_revision_id JOIN atom ha "
