@@ -2,45 +2,30 @@
   display: grid;
   /* no wider than the page: a long line of code scrolls in its own box */
   grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
-  max-width: 760px;
-  padding: 16px;
 }
 .far__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.far__crystal {
-  color: var(--muted, inherit);
-  font-size: 0.9rem;
+  overflow-wrap: anywhere;
 }
 .far__strip {
   color: var(--muted, inherit);
   font-size: 0.9rem;
 }
-.far__text {
+.far .far__strip {
+  font-size: inherit;
+}
+.far .rec__lead {
   white-space: pre-wrap;
 }
 .far__tags {
-  color: var(--muted, inherit);
-  font-size: 0.85rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
 }
-.far__sources > li {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 8px;
-  align-items: baseline;
+.far .rec__from > span.golink {
+  cursor: default;
 }
-.far__place {
-  color: var(--muted, inherit);
-  font-size: 0.85rem;
-}
-.far__sources q {
-  flex-basis: 100%;
-  quotes: "«" "»";
+.far__tags,
+.far > .far__actions {
+  margin-block-start: var(--s-md);
 }
 .far__actions {
   display: flex;

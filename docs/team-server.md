@@ -838,12 +838,13 @@ under «⋯» beside it; on the server's own page «Скопировать» sta
 
 A published record takes along the cards of the documents it cites, as copies; the own card stays at home whole. Some
 fields never leave: the abstract, the note, the keywords, the date of access, the cite label, the address and the call
-number («Остаются дома: …», Stay at home, in the window «Что уйдёт»). One of them written on the server's own page stays
-there when a member edits the card from their own amemo, and goes only when that member takes it out: only its name
-travels. One typed in a new card of a copy stays in that copy only, also under the later texts of the server; while the
-server has the same field itself, its text is shown there. A document file goes only with its «Отправить»
-tick (Send), off by default; pictures of notes go as before. The text of pages and the places of files
-never leave. The sender or an administrator takes a file back with `DELETE /api/v1/sync/objects/{digest}` (others get
+number. A field written on the server's own page stays there when a member edits the card from their own amemo.
+Removing that field sends only its name. A field typed in a new card of a copy stays in that copy even after later
+edits on the server. If the server has the same field, its own text appears there.
+
+The publish window lists each card and the files that will go with it. Where the server allows a choice, each
+«Отправить» tick (Send) starts off, including for pictures. Page text and file locations never leave.
+The sender or an administrator takes a file back with `DELETE /api/v1/sync/objects/{digest}` (others get
 `403 not_yours`; the person's own amemo asks it with `DELETE /api/v1/crystals/{id}/files/{digest}`): the records stay,
 and the members learn it from the journal. When two members hold one work, their cards become a pair and are compared
 by fields: the summary of the crystal counts «Документы: N изменено», «Документы: N новее» and «Нужно посмотреть: N».

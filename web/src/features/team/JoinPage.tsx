@@ -5,6 +5,7 @@ import { auth } from "../../api/auth";
 import type { components } from "../../api/schema";
 import { Check } from "../../ui/Check";
 import { Field, type Wrong } from "../../ui/Field";
+import { More } from "../../ui/More";
 import { useCopy } from "../../ui/useCopy";
 import { LinkRefused, type LinkTrouble, LinkWait, OWN_SERVICE } from "./LinkCard";
 
@@ -126,7 +127,7 @@ export function JoinPage() {
   const forMember = seen?.device === true;
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if ((!forMember && !name.trim()) || busy) return;
+    if (!here || (!forMember && !name.trim()) || busy) return;
     setBusy(true);
     setFailure(null);
     setWrong(null);
@@ -187,7 +188,9 @@ export function JoinPage() {
         <h1 className="title">{t("join.crystal", { crystal: seen.crystal.name ?? "" })}</h1>
         <p className="muted">{t("join.role", { role: t(`join.roles.${seen.role}`) })}</p>
         {forMember && seen.member?.name && (
-          <p className="muted">{t("join.you", { name: seen.member.name })}</p>
+          <p className="muted">
+            {t("settings.namePlaceholder")} · <bdi>{seen.member.name}</bdi>
+          </p>
         )}
         {!again && <p className="muted">{t("join.signed_in")}</p>}
         {again && here && (
@@ -235,14 +238,16 @@ export function JoinPage() {
             </Button>
           ) : (
             <>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                onPress={() => void copy(link, t("signin.copied"))}
-              >
-                {message || t("join.copy_link")}
-              </Button>
+              {message && <span role="status">{message}</span>}
+              <More
+                deeds={[
+                  {
+                    id: "copy",
+                    label: t("join.copy_link"),
+                    run: () => void copy(link, t("signin.copied")),
+                  },
+                ]}
+              />
               <Button type="button" size="sm" variant="ghost" onPress={() => setHere(true)}>
                 {t("join.here")}
               </Button>

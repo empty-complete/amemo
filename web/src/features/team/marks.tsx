@@ -4,9 +4,11 @@ import { Focusable } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import type { SyncRecord } from "../../api/queries/team";
 import { Tip } from "../../ui/IconButton";
+import { Sign } from "../../ui/InfoTip";
 import { Icon, type IconName } from "../../ui/icons";
 import { type LinkState, LOOK, useSyncMarks } from "./state";
 import { stateText } from "./words";
+import "./record-i18n/load";
 import "./team.css";
 
 /** The state of the exchange: one focusable icon; its sentence is the accessible name and the tooltip. */
@@ -49,10 +51,10 @@ export function TeamMark({ url }: { url: string }) {
   );
 }
 
-const RECORD: Record<SyncRecord["state"], [IconName, "wait" | "bad" | "quiet"]> = {
+const RECORD: Record<SyncRecord["state"], [IconName | "fault", "wait" | "bad"]> = {
   unsent: ["upload", "wait"],
   sent: ["clock", "wait"],
-  rejected: ["cross", "bad"],
+  rejected: ["fault", "bad"],
   diverged: ["merge", "bad"],
   lost: ["warn", "bad"],
   file_left: ["file", "wait"],
@@ -62,12 +64,13 @@ const RECORD: Record<SyncRecord["state"], [IconName, "wait" | "bad" | "quiet"]> 
 export function recordTip(t: (k: string, o?: Record<string, unknown>) => string, rec: SyncRecord): string {
   if (rec.state === "rejected")
     return t("team.record.rejected_tip", { reason: rec.reason || t("team.record.rejected_no_reason") });
+  if (rec.state === "lost") return t("team.record.server_missing");
   if (rec.state === "file_left") return t("team.record.file_left_tip", { files: rec.reason ?? "" });
   return t(`team.record.${rec.state}_tip`);
 }
 
-/** A record of a team crystal that is not ordinary: icon and word (compact — icon only, the word in the tooltip). */
-export function RecordMark({ rec, compact = false }: { rec: SyncRecord; compact?: boolean }) {
+/** The mark beside the sentence of the record's state. */
+export function RecordMark({ rec }: { rec: SyncRecord }) {
   const { t } = useTranslation();
   const [icon, tone] = RECORD[rec.state];
   const word = t(`team.record.${rec.state}`);
@@ -84,8 +87,7 @@ export function RecordMark({ rec, compact = false }: { rec: SyncRecord; compact?
           data-tone={tone}
           data-state={rec.state}
         >
-          <Icon name={icon} size={14} />
-          {!compact && <span className="recmark__word">{word}</span>}
+          {icon === "fault" ? <Sign /> : <Icon name={icon} size={14} />}
         </span>
       </Focusable>
     </Tip>
@@ -106,7 +108,7 @@ export function RowSyncMark({ recordRef }: { recordRef: string }) {
       data-state={rec.state}
       data-tip={recordTip(t, rec)}
     >
-      <Icon name={icon} size={14} />
+      {icon === "fault" ? <Sign /> : <Icon name={icon} size={14} />}
       <span className="recmark__word">{t(`team.record.${rec.state}`)}</span>
     </span>
   );

@@ -46,7 +46,7 @@ export function AboutLinkPage() {
   if (!page) return <LinkWait />;
 
   const link = `${window.location.origin}/about#${code}`;
-  /** quiet — another button of the box is the main one now. */
+  /** Quiet while the request waits or another button is primary. */
   const openApp = (quiet = false) => (
     <a
       className={quiet ? buttonVariants({ size: "sm", variant: "ghost" }) : "pillbtn"}
@@ -65,13 +65,15 @@ export function AboutLinkPage() {
         {page.topics.length > 0 && (
           <ul className="about__topics" aria-label={t("about.topics")}>
             {page.topics.map((topic) => (
-              <li key={topic}>{topic}</li>
+              <li key={topic}>
+                <span>{topic}</span>
+              </li>
             ))}
           </ul>
         )}
         <p className="muted">{t("about.records", { count: page.records })}</p>
         {(page.features ?? []).includes("ask") ? (
-          <AskHere link={code} crystal={page.crystal.name} openApp={openApp} />
+          <AskHere link={code} openApp={openApp} />
         ) : (
           <div className="signin__foot">{openApp()}</div>
         )}
@@ -127,22 +129,14 @@ async function post(path: string, body: unknown): Promise<Response> {
 
 type State = "waiting" | "yes" | "no" | "closed";
 const WORDS: Record<State, string> = {
-  waiting: "team.ask.waiting",
-  yes: "team.ask.accepted",
-  no: "team.ask.declined",
-  closed: "team.ask.closed",
+  waiting: "team.ask.page.waiting",
+  yes: "team.ask.page.accepted",
+  no: "team.ask.page.declined",
+  closed: "team.ask.page.closed",
 };
 
 /** The foot of the box: «Открыть в amemo» and beside it the request, its form or its answer. */
-function AskHere({
-  link,
-  crystal,
-  openApp,
-}: {
-  link: string;
-  crystal: string;
-  openApp: (quiet?: boolean) => ReactNode;
-}) {
+function AskHere({ link, openApp }: { link: string; openApp: (quiet?: boolean) => ReactNode }) {
   const { t } = useTranslation();
   const [key, setKey] = useState("");
   const [code, setCode] = useState<string | null>(null);
@@ -185,7 +179,7 @@ function AskHere({
   if (code && state)
     return (
       <>
-        <p role="status">{t(WORDS[state], { crystal })}</p>
+        <p role="status">{t(WORDS[state])}</p>
         <div className="signin__foot">
           {(state === "no" || state === "closed") && (
             <Button
@@ -200,7 +194,7 @@ function AskHere({
               {t("team.ask.drop")}
             </Button>
           )}
-          {openApp(state === "yes")}
+          {openApp(state === "waiting" || state === "yes")}
           {state === "yes" && (
             <a className="pillbtn" href={`/join#${encodeURIComponent(code)}`}>
               {t("join.enter")}

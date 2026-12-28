@@ -66,9 +66,11 @@
   gap: var(--s-xs);
   color: var(--foreground) !important;
 }
-.teamdlg__confirm {
+.teamdlg__confirm,
+.teamdlg__docs {
   display: grid;
-  gap: var(--s-sm);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-md);
 }
 /* why the button beside it does not work */
 .teamdlg__why {
@@ -76,7 +78,7 @@
   min-width: 0;
 }
 
-/* publish: the chain with a check per record when chosen by hand */
+/* Links whose other end stays at home. */
 .teampub__chain {
   display: grid;
   gap: 2px;
@@ -92,22 +94,7 @@
   line-height: 20px;
 }
 .teampub__chain li {
-  display: flex;
-  align-items: center;
-  gap: var(--s-xs);
-  min-width: 0;
-}
-.teampub__pick {
-  display: flex;
-  align-items: center;
-  gap: var(--s-xs);
-  min-width: 0;
-  cursor: pointer;
-  outline: none;
-}
-.teampub__pick[data-disabled] {
-  cursor: default;
-  opacity: 0.6;
+  overflow-wrap: anywhere;
 }
 /* «Команда»: the groups set their own spacing and edges. */
 .teamsec,
@@ -207,13 +194,15 @@
 /* What leaves for the server, record by record (the publish window) */
 .teamout {
   display: grid;
-  gap: var(--s-sm);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-md);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 .teamout__item {
   display: grid;
+  overflow-wrap: anywhere;
   gap: var(--s-2xs);
   padding: var(--s-xs) var(--s-sm);
   border-radius: var(--radius);

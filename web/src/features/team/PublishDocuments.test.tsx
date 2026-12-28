@@ -2,58 +2,40 @@ import { screen } from "@testing-library/react";
 import { renderWithApp } from "../../test/render";
 import { PublishDocuments } from "./PublishDocuments";
 
-type Stays = Parameters<typeof PublishDocuments>[0]["documents"][number]["stays"];
-
-const doc = (ref: string, stays: Stays) => ({ ref, label: "СП 20.13330.2016", stays, chain: false });
+type Props = Parameters<typeof PublishDocuments>[0];
+const documents: Props["documents"] = [
+  { ref: "atm:1", label: "СП 20.13330.2016", stays: ["keyword", "accessed"], chain: true },
+];
+const item = {
+  record: "atm:1",
+  body: {},
+  refused: [],
+  files: [
+    { object: "obj:9", name: "sp20.pdf", kind: "file", send: true },
+    { object: "obj:8", name: "local.pdf", kind: "file", send: false },
+  ],
+  document: true,
+} as unknown as Props["items"][number];
 
 describe("PublishDocuments", () => {
-  it("counts the cards and names only the fields that stay at home, in their order", async () => {
-    await renderWithApp(
-      <PublishDocuments
-        documents={[doc("atm:1", ["keyword", "accessed"]), doc("atm:2", ["URL", "keyword"])]}
-        server={true}
-      />,
-    );
-    expect(screen.getByText("Документы: 2")).toBeInTheDocument();
-    expect(screen.getByText("Остаются дома: ключевые слова, дата доступа, адрес.")).toBeInTheDocument();
-    expect(screen.getByText("Участникам нужен amemo 0.1.0a19.")).toBeInTheDocument();
+  it("names the card and the file that goes, without counters or an update notice", async () => {
+    await renderWithApp(<PublishDocuments documents={documents} items={[item]} server />);
+    const list = screen.getByTestId("publish-documents");
+    expect(list.children).toHaveLength(1);
+    expect(screen.getByText("СП 20.13330.2016")).toBeVisible();
+    expect(screen.getByText("sp20.pdf")).toBeVisible();
+    expect(screen.queryByText("local.pdf")).toBeNull();
   });
 
-  it("asks to update the server that does not take cards", async () => {
-    await renderWithApp(<PublishDocuments documents={[doc("atm:1", [])]} server={false} />);
-    expect(screen.getByText("Обновите сервер.")).toBeInTheDocument();
-    expect(screen.queryByText(/Остаются дома/)).toBeNull();
+  it("names the reason for a refusal and warns when the server does not take cards", async () => {
+    const refused = { ...item, refused: ["private_mark" as const] };
+    await renderWithApp(<PublishDocuments documents={documents} items={[refused]} server={false} />);
+    expect(screen.getByText("Запись помечена как личная.")).toBeVisible();
+    expect(screen.getByText(/Участникам нужен amemo 0.1.0a19.*Обновите сервер/)).toBeVisible();
   });
 
-  it("names each card and the file that leaves with it", async () => {
-    const item = {
-      record: "atm:1",
-      revision: null,
-      body: {},
-      removed: [],
-      refused: [],
-      new_tags: [],
-      files: [{ object: "obj:9", name: "sp20.pdf", kind: "source" }],
-      links: [],
-      mentions: [],
-      mentions_total: 0,
-      references: [],
-      digest: "d",
-      document: true,
-    } as unknown as NonNullable<Parameters<typeof PublishDocuments>[0]["items"]>[number];
-    await renderWithApp(<PublishDocuments documents={[doc("atm:1", [])]} server={true} items={[item]} />);
-    expect(screen.getByText("СП 20.13330.2016")).toBeInTheDocument();
-    expect(screen.getByText("sp20.pdf")).toBeInTheDocument();
-  });
-
-  it("says how many cards are already in the cloud crystal and do not leave (lit-32)", async () => {
-    await renderWithApp(<PublishDocuments documents={[]} already={1} server={true} />);
-    expect(screen.getByText("Уже есть в облаке: 1")).toBeInTheDocument();
-    expect(screen.queryByText(/Документы:/)).toBeNull();
-  });
-
-  it("shows nothing without cards", async () => {
-    await renderWithApp(<PublishDocuments documents={[]} />);
+  it("shows nothing when no cards leave", async () => {
+    await renderWithApp(<PublishDocuments documents={[]} items={[]} />);
     expect(screen.queryByTestId("publish-documents")).toBeNull();
   });
 });

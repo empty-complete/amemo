@@ -136,7 +136,7 @@ export default ({
     await page.getByRole("button", { name: t("page.more"), exact: true }).click();
     await page.getByRole("menuitem", { name: t("page.send") }).click();
     await page.getByRole("menuitem", { name: "Метеостанция", exact: true }).click();
-    return page.getByRole("dialog", { name: t("team.publish.title") });
+    return page.getByRole("dialog", { name: t("team.publish.title", { crystal: "Метеостанция" }) });
   };
   const leaving = (record, label, over = {}) => ({
     record,
@@ -377,7 +377,7 @@ export default ({
         await page.goto(`${base}/join#${LINK}`);
         if (name === "device") {
           await page.getByRole("button", { name: t("join.here") }).click();
-          await page.getByText(t("join.you", { name: "Анна Смирнова" })).waitFor();
+          await page.getByText("Анна Смирнова", { exact: true }).waitFor();
         } else await page.getByRole("alert").waitFor();
         await shot(page, `join-${name}`);
       }
@@ -404,11 +404,11 @@ export default ({
       await box.getByLabel(t("team.ask.note")).fill("Веду журнал замеров на соседней площадке.");
       await shot(page, "about-ask-form");
       await box.getByRole("button", { name: t("team.ask.do"), exact: true }).click();
-      await page.getByText(t("team.ask.waiting", { crystal: crystal.name })).waitFor();
+      await page.getByText(t("team.ask.page.waiting")).waitFor();
       await shot(page, "about-ask-waiting");
       await page.goto("about:blank");
       await page.goto(`${base}/about#${LINK}`);
-      await page.getByText(t("team.ask.accepted", { crystal: crystal.name })).waitFor();
+      await page.getByText(t("team.ask.page.accepted")).waitFor();
       await shot(page, "about-ask-accepted");
     },
     // the crystals of the settings: a connection that was not finished and the own requests in each of their states
@@ -601,7 +601,6 @@ export default ({
           digest_with_links: digest("e"),
         }),
       );
-      await dialog.getByRole("button", { name: `${t("team.publish.do")}…` }).click();
       await dialog.getByTestId("publish-documents").waitFor();
       await dialog.getByTestId("publish-documents").scrollIntoViewIfNeeded();
       await shot(page, "publish-documents");

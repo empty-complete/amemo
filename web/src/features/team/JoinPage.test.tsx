@@ -104,8 +104,10 @@ test("страница сама спрашивает предпросмотр: �
   expect(open).toHaveAttribute("target", "_blank");
   // user-event puts a clipboard into jsdom
   const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: "Скопировать ссылку" }));
-  expect(await screen.findByRole("button", { name: "Скопировано" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: ru.join.copy_link })).toBeNull();
+  await user.click(screen.getByRole("button", { name: ru.record.more }));
+  await user.click(await screen.findByRole("menuitem", { name: ru.join.copy_link }));
+  expect(await screen.findByRole("status")).toHaveTextContent(ru.signin.copied);
   expect(await navigator.clipboard.readText()).toBe(link);
   expect(screen.getByRole("button", { name: ru.join.here })).toBeInTheDocument();
   expect(seen).toHaveLength(1);
@@ -148,7 +150,7 @@ test("«Войти здесь» → имя → вход: токен сохран
   expect(screen.getByRole("link", { name: ru.join.open })).toHaveAttribute("href", "/ui/");
 });
 
-test("приглашение устройства: «Вы там: Анна», имя не спрашивается", async () => {
+test("приглашение устройства: имя показано и не спрашивается", async () => {
   let body: Record<string, unknown> = {};
   server.use(
     preview(true),
@@ -159,7 +161,7 @@ test("приглашение устройства: «Вы там: Анна», и
   );
   window.history.replaceState(null, "", `/ui/join#${CODE}`);
   render(<JoinPage />);
-  expect(await screen.findByText(ru.join.you.replace("{{name}}", "Анна"))).toBeInTheDocument();
+  expect((await screen.findByText("Анна")).closest("p")).toHaveTextContent("Ваше имя · Анна");
   await userEvent.click(screen.getByRole("button", { name: ru.join.here }));
   expect(screen.queryByLabelText(ru.join.name)).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: ru.join.enter }));

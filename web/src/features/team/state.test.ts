@@ -1,6 +1,12 @@
 import { expect, test } from "vitest";
 import { remote } from "../../mocks/team";
-import { publishTargets } from "./state";
+import { LOOK, publishTargets } from "./state";
+
+test("the crystal and the status bar use a shield for read-only access and a warning for a stop", () => {
+  for (const state of ["revoked", "detached"] as const) expect(LOOK[state]).toEqual(["shield", "wait"]);
+  const stops = ["other_server", "history_changed", "format_newer", "conflict", "ontology_changed"] as const;
+  for (const state of stops) expect(LOOK[state]).toEqual(["warn", "wait"]);
+});
 
 // net-2: «Опубликовать» offers only crystals that take new records from this person and hold no version of the record
 test("publish offers only a writable crystal that does not hold the record yet", () => {
