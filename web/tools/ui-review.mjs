@@ -6293,6 +6293,14 @@ const scenes = {
     await field.fill("Анна Белова");
     await shot(page, "70-profile-name");
   },
+  async "75-bundle-export"(page) {
+    await page.route("**/api/v1/bundles/count", (route) =>
+      json(route, { records: 155, private: 2, outdated: 14 }),
+    );
+    await openPlace(page, "storage/export");
+    await page.getByRole("button", { name: t("transfer.include") }).waitFor();
+    await shot(page, "75-bundle-export");
+  },
   // 75. импорт в выбранный кристалл (POST /bundles/import с crystal): заметка Markdown, выбор кристалла, пробный
   // импорт и итог с именем кристалла
   async "75-bundle-import-crystal"(page) {
@@ -6301,20 +6309,17 @@ const scenes = {
     const note = join(mkdtempSync(join(tmpdir(), "amemo-import-")), "Обход мачты.md");
     writeFileSync(note, "# Обход мачты\n\nРастяжки подтянуты после ветра, крепления целы.\n");
     await openStorage(page);
-    // «Импорт и экспорт» opens under one line of the crystals section
-    await page.getByRole("button", { name: t("settings.s_bundles") }).click();
-    await page.getByRole("tab", { name: t("bundles.tab_import") }).click();
-    const flow = page.locator(".bimport");
+    await page.getByRole("button", { name: t("settings.from_file") }).click();
+    const flow = page.locator(".transfer, .transfer__drop");
     await flow.locator("input[type=file]").setInputFiles(note);
     // the app's select: a button named «<value> <label>», its entries in the .crymenu list
-    const select = flow.getByRole("button", { name: new RegExp(`${t("bundles.crystal")}$`) });
+    const select = flow.getByRole("button", { name: new RegExp(`${t("transfer.into")}$`) });
     await select.waitFor();
     await select.click();
     await page.locator(".crymenu").getByRole("option", { name: target, exact: true }).click();
     await select.scrollIntoViewIfNeeded();
     await shot(page, "75-bundle-import-crystal", { flow: await box(flow) });
-    await flow.getByRole("button", { name: t("bundles.dry") }).click();
-    await flow.getByRole("button", { name: t("bundles.import") }).click();
+    await flow.getByRole("button", { name: t("transfer.add").replace("{{n}}", "1") }).click();
     const done = flow.locator(".bdone");
     await done.waitFor();
     await done.scrollIntoViewIfNeeded();

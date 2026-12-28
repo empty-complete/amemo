@@ -157,7 +157,7 @@ other records.
   opens the search window: records, documents, people, pages and actions in one list; <kbd>/</kbd> there opens
   the filters.
 - **History.** **New → Changes** shows what people and agents wrote. For a group of edits by an agent,
-  choose **Undo all**. For a group of new records, choose **Remove all**. Bundles of records are exported and imported in Settings → Crystals → **Import and export**.
+  choose **Undo all**. For a group of new records, choose **Remove all**. Bundles of records are exported and imported in Settings → Crystals → **Export to file** or **Import from file**.
 - **Tabs.** In the app, <kbd>Ctrl</kbd> and a click open a record, a folder or a section in a new tab. The tabs come
   back after a restart. In a browser its own tabs do this.
 

@@ -27,6 +27,7 @@ export type Need =
   | "home"
   | "connect"
   | "writes"
+  | "import"
   | "kinds"
   | "documents"
   | "speech"
@@ -61,7 +62,16 @@ export const PLACES: readonly Place[] = [
     aliases: [MENU, "person-key"],
     pages: [{ id: "people", title: "settings.s_people", needs: ["own"], aliases: ["people"] }],
   },
-  { id: "storage", icon: "crystal", title: "settings.s_storage", aliases: [ONTOLOGY_LIBRARY], pages: [] },
+  {
+    id: "storage",
+    icon: "crystal",
+    title: "settings.s_storage",
+    aliases: [ONTOLOGY_LIBRARY],
+    pages: [
+      { id: "export", title: "settings.to_file" },
+      { id: "import", title: "settings.from_file", needs: ["import"] },
+    ],
+  },
   { id: "team", icon: "team", title: "team.section.title", needs: ["server"], pages: [] },
   {
     id: "atoms",
@@ -185,6 +195,7 @@ export function metNeeds(session: Session | undefined, connect: boolean): Readon
   if (person && session?.local && !session.role) met.add("own");
   if (session?.owner) met.add("owner");
   if (person && session?.can_write) met.add("writes");
+  if (met.has("writes") && !off.has("bundles_import")) met.add("import");
   if (met.has("writes") && !off.has("kinds_edit")) met.add("kinds");
   if (connect) met.add("connect");
   for (const feature of ["documents", "speech", "updates", "catalyst"] as const)
@@ -258,9 +269,13 @@ export const SETTINGS: readonly Setting[] = [
   },
   {
     id: "bundles",
-    at: "storage",
-    label: "settings.s_bundles",
-    words: "подборки экспорт bundles export obsidian",
+    at: "storage/export",
+    words: "подборки импорт и экспорт bundles import and export obsidian",
+  },
+  {
+    id: "import",
+    at: "storage/import",
+    words: "подборки импорт импортировать import bundles obsidian notion evernote",
   },
   { id: "team", at: "team", words: "участники members" },
   {

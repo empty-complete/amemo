@@ -1,0 +1,79 @@
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
+import * as auth from "../../api/auth";
+import { db, MAIN_CRYSTAL } from "../../mocks/db";
+import { server } from "../../mocks/node";
+import { renderWithApp } from "../../test/render";
+import { choose } from "../../test/select";
+import ExportPage from "./ExportPage";
+import ImportPage from "./ImportPage";
+
+test("the button counts its selection, private only by choice, and reports what could not travel", async () => {
+  const user = userEvent.setup();
+  const saved = vi.spyOn(auth, "saveFile").mockResolvedValue(true);
+  let body: unknown;
+  server.use(
+    http.post("/api/v1/bundles/count", async ({ request }) => {
+      const { selection } = (await request.json()) as { selection: { include_private: boolean } };
+      return HttpResponse.json(
+        selection.include_private
+          ? { records: 5, private: 0, outdated: 0 }
+          : { records: 3, private: 1, outdated: 1 },
+      );
+    }),
+    http.post("/api/v1/bundles/export", async ({ request }) => {
+      body = await request.json();
+      return HttpResponse.json({
+        id: "b1",
+        download: "/api/v1/bundles/b1/download",
+        summary: {
+          missing_names: ["lab.pdf"],
+          left: [{ ref: "atm:1", label: "Пример", why: "rejected" }],
+        },
+      });
+    }),
+  );
+  await renderWithApp(<ExportPage />);
+  expect(await screen.findByRole("button", { name: "Выгрузить 3" })).toBeEnabled();
+  expect(body).toBeUndefined();
+  await user.click(screen.getByRole("button", { name: "Взять и их" }));
+  await user.click(await screen.findByRole("button", { name: "Выгрузить 5" }));
+  await waitFor(() => expect(saved).toHaveBeenCalledOnce());
+  expect(body).toMatchObject({ selection: { include_private: true }, with_files: false, leave_out: true });
+  await user.click(await screen.findByRole("button", { name: "Показать" }));
+  expect(screen.getByText("lab.pdf")).toBeInTheDocument();
+  expect(screen.getByText("Пример")).toBeInTheDocument();
+  expect(screen.getByText("Ссылается на отклонённую запись")).toBeInTheDocument();
+  saved.mockRestore();
+});
+
+test("choosing a file and changing its destination run trials only, Add writes to the last one", async () => {
+  const user = userEvent.setup();
+  const sent: unknown[] = [];
+  const work = "0193b7c2-0000-7000-8000-00000000c0b1";
+  db.crystals.push({ id: work, name: "Работа", main: false, created_at: "2026-12-01T10:00:00Z" });
+  server.use(
+    http.post("*/api/v1/bundles/inspect", () =>
+      HttpResponse.json({ upload_id: "one", report: { ok: true, format: "amem.bundle/2" } }),
+    ),
+    http.post("*/api/v1/bundles/import", async ({ request }) => {
+      const body = (await request.json()) as { crystal: string; dry_run: boolean };
+      sent.push([body.crystal, body.dry_run]);
+      return HttpResponse.json({ counts: { new: body.crystal === work ? 4 : 2, same: 3 }, complete: true });
+    }),
+  );
+  await renderWithApp(<ImportPage />);
+  const file = new File(["zip"], "a.zip", { type: "application/zip" });
+  await user.upload(screen.getByLabelText("Выбрать файл", { selector: "input" }), file);
+  await screen.findByRole("button", { name: "Добавить 2" });
+  await choose(user, "В кристалл", "Работа");
+  const add = await screen.findByRole("button", { name: "Добавить 4" });
+  expect(sent).toEqual([
+    [MAIN_CRYSTAL, true],
+    [work, true],
+  ]);
+  await user.click(add);
+  expect(await screen.findByText("Новых записей в «Работа»: 4")).toBeInTheDocument();
+  expect(sent.at(-1)).toEqual([work, false]);
+});

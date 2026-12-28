@@ -173,6 +173,7 @@ const SECONDS = {
   "69-kinds-personal": 5,
   "70-profile-name": 9,
   "75-bundle-import-crystal": 6,
+  "75-bundle-export": 6,
   "74-migration-again": 8,
   "73-projects-bind": 8,
   "72-migration-folder-dialog": 7,

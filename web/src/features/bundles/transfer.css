@@ -1,0 +1,48 @@
+/* The action stays in sight below long selections. */
+.transfer__fields {
+  min-width: 0;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.transfer__foot {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--s-sm);
+  padding-block: var(--s-md);
+  background: var(--background);
+}
+.setwin .transfer__foot {
+  background: var(--overlay);
+}
+.transfer__foot > .button {
+  min-height: var(--set-h);
+}
+.transfer__foot > span:first-child {
+  margin-right: auto;
+  font-size: var(--t-label);
+}
+.transfer__drop {
+  display: grid;
+  justify-items: center;
+  gap: var(--s-md);
+  border: 1px dashed var(--separator);
+  border-radius: var(--r-panel);
+  padding: var(--s-lg);
+}
+.transfer__drop small {
+  color: var(--muted);
+}
+@container settings (max-width: 29.99rem) {
+  .transfer__drop {
+    border: 0;
+    padding-inline: 0;
+  }
+  .transfer__drop > span:first-child {
+    display: none;
+  }
+}

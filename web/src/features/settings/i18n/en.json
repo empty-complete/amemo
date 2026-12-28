@@ -71,7 +71,11 @@
     "name_everywhere": "The name changes everywhere.",
     "atoms_lead": "How to label and organize records",
     "mention_tip": "Type @ and a name to make a link. Choose where it leads.",
-    "kind_empty": "No records yet"
+    "kind_empty": "No records yet",
+    "to_file": "Export to file",
+    "from_file": "Import from file",
+    "storage_files": "Files",
+    "storage_about": "Technical details"
   },
   "crystals": {
     "project_bind": "Bind a folder",

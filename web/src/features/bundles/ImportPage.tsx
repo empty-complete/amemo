@@ -1,0 +1,277 @@
+// The file and the destination together identify a preview. An answer for the previous pair cannot enable Add.
+import { Button } from "@heroui/react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { lazy, Suspense, useId, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { apiFetch } from "../../api/auth";
+import { api, data, langHeaders } from "../../api/client";
+import { ApiError, errorText, problemFromResponse } from "../../api/errors";
+import { type MigrationKind, migrationApi } from "../../api/queries/migrations";
+import type { components } from "../../api/schema";
+import { FileButton } from "../../ui/FileButton";
+import { Select } from "../../ui/Select";
+import { sortCrystals, useCrystal } from "../crystals/choice";
+import { Fault, Group, None, Row, Waiting } from "../settings/Row";
+import { settingsWindow } from "../settings/store";
+import { bundleWarnings } from "./warnings";
+import "./i18n/load";
+import "./transfer.css";
+
+const Migration = lazy(() => import("../crystals/MigrationFlow").then((m) => ({ default: m.MigrationFlow })));
+
+type Upload = {
+  upload_id: string;
+  report: { ok: boolean; format: string; counts?: { notes?: number }; damaged?: string[] };
+};
+type Imported = components["schemas"]["Imported"];
+const counts = (report?: Imported) => (report?.counts ?? {}) as Record<string, number>;
+
+async function inspect(file: File, signal: AbortSignal): Promise<Upload> {
+  const body = new FormData();
+  body.append("file", file);
+  const response = await apiFetch(location.origin + "/api/v1/bundles/inspect", {
+    method: "POST",
+    headers: langHeaders(),
+    body,
+    signal,
+  });
+  if (!response.ok) throw await problemFromResponse(response);
+  return response.json();
+}
+
+export default function ImportPage() {
+  const { t } = useTranslation();
+  const [picked, setPicked] = useState<{ file: File; key: number } | null>(null);
+  const choose = (file?: File) => {
+    if (file) setPicked((old) => ({ file, key: (old?.key ?? 0) + 1 }));
+  };
+  if (picked)
+    return <Preview key={picked.key} file={picked.file} choose={choose} reset={() => setPicked(null)} />;
+  return (
+    <div
+      className="transfer__drop"
+      onDragOver={(event) => event.preventDefault()}
+      onDrop={(event) => {
+        event.preventDefault();
+        choose(event.dataTransfer.files[0]);
+      }}
+    >
+      <span>{t("transfer.drop")}</span>
+      <small>amemo, Obsidian, Notion, Evernote</small>
+      <Pick choose={choose} />
+    </div>
+  );
+}
+
+function Pick({ choose, other }: { choose: (file?: File) => void; other?: boolean }) {
+  const { t } = useTranslation();
+  return (
+    <FileButton accept={[".zip", ".md", ".enex"]} onFiles={([file]) => choose(file)}>
+      {t(other ? "transfer.other" : "transfer.pick")}
+    </FileButton>
+  );
+}
+
+function Preview({
+  file,
+  choose,
+  reset,
+}: {
+  file: File;
+  choose: (file?: File) => void;
+  reset: () => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const qc = useQueryClient();
+  const switcher = useCrystal();
+  const crystals = sortCrystals(
+    switcher.crystals.filter((c) => !c.remote && c.purpose !== "catalyst"),
+    i18n.language,
+  );
+  const [target, setTarget] = useState<string>();
+  const crystal = crystals.find((c) => c.id === (target ?? switcher.id)) ?? switcher.main;
+  const [moving, setMoving] = useState(false);
+  const id = useId();
+  const check = useQuery({
+    queryKey: ["import", id],
+    queryFn: ({ signal }) => inspect(file, signal),
+    retry: false,
+    staleTime: Infinity,
+    gcTime: 0,
+  });
+  const upload = check.data;
+  const report = upload?.report;
+  const format = report?.format;
+  const source: MigrationKind | undefined =
+    format === "enex"
+      ? "evernote"
+      : format === "parts"
+        ? "notion"
+        : format === "markdown" && /\.zip$/i.test(file.name)
+          ? "obsidian"
+          : undefined;
+  const bad = report && (!report.ok || format === "ontology");
+  const body = { crystal: crystal?.id, trust: "keep" as const, upload_id: upload?.upload_id ?? "" };
+  const trial = useQuery({
+    queryKey: ["import-preview", body],
+    enabled: !!upload && !!crystal && !source && !bad,
+    queryFn: async ({ signal }) =>
+      data(await api.POST("/bundles/import", { body: { ...body, dry_run: true }, signal })),
+    retry: false,
+    staleTime: Infinity,
+    gcTime: 0,
+  });
+  const migration = useQuery({
+    queryKey: ["import-migration", upload?.upload_id, source],
+    enabled: !!upload && !!source && !bad,
+    queryFn: () => migrationApi.inspect(source ?? "obsidian", { upload_id: body.upload_id }),
+    retry: false,
+    staleTime: Infinity,
+  });
+  const put = useMutation({
+    mutationFn: async () => {
+      if (!trial.data || !crystal) throw new Error();
+      const result = data(await api.POST("/bundles/import", { body: { ...body, dry_run: false } }));
+      return { result, crystal };
+    },
+    onSuccess: () => {
+      for (const k of ["records", "folders", "needs", "base", "changes", "graph", "crystals", "tags", "bundles"])
+        void qc.invalidateQueries({ queryKey: [k] });
+    },
+  });
+  if (moving && source && migration.data)
+    return (
+      <Suspense fallback={<Waiting>{t("transfer.checking")}</Waiting>}>
+        <Migration
+          initial={{
+            picked: { kind: source, label: file.name, source: { upload_id: body.upload_id }, zip: true },
+            preview: migration.data,
+          }}
+          onExit={reset}
+        />
+      </Suspense>
+    );
+  const error = check.error ?? trial.error ?? migration.error ?? put.error;
+  const retry = () => {
+    if (check.error) void check.refetch();
+    else if (migration.error) void migration.refetch();
+    else if (trial.error) void trial.refetch();
+    else put.mutate();
+  };
+  const waiting = check.isFetching || trial.isFetching || migration.isFetching;
+  const plan = counts(trial.data);
+  const added = plan.new ?? 0;
+  const changes = plan.changed ?? 0;
+  const same = plan.same ?? 0;
+  const done = put.data;
+  const notes = bundleWarnings(t, (done?.result ?? trial.data)?.warnings ?? []);
+  return (
+    <div className="transfer bimport">
+      {done ? (
+        <Group>
+          <div className="bdone">
+            <Row
+              long
+              label={t("transfer.added", { n: counts(done.result).new ?? 0, name: done.crystal.name })}
+            >
+              <Link
+                to="/records"
+                search={{ crystal: done.crystal.id } as never}
+                onClick={() => settingsWindow.close()}
+              >
+                {t("transfer.open")}
+              </Link>
+            </Row>
+          </div>
+          <Row label={t("transfer.another")}>
+            <Pick choose={choose} />
+          </Row>
+        </Group>
+      ) : (
+        <Group>
+          <Row
+            label={t("transfer.file")}
+            value={file.name}
+            fault={
+              bad
+                ? t(format === "ontology" ? "transfer.unsupported" : "transfer.damaged")
+                : check.error instanceof ApiError && check.error.status === 422
+                  ? t("transfer.unsupported")
+                  : undefined
+            }
+          >
+            {!waiting && !put.isPending && <Pick choose={choose} other />}
+          </Row>
+          {waiting ? (
+            <Waiting>{t("transfer.checking")}</Waiting>
+          ) : source && migration.data ? (
+            <Row
+              label={{ obsidian: "Obsidian", evernote: "Evernote", notion: "Notion" }[source]}
+              value={migration.data.counts.notes}
+            >
+              <Button size="sm" onPress={() => setMoving(true)}>
+                {t("transfer.move")}
+              </Button>
+            </Row>
+          ) : trial.data ? (
+            <>
+              <Row label={t("transfer.new")} value={added} />
+              <Row label={t("transfer.same")} value={same} />
+              {!!changes && <Row label={t("transfer.changed")} value={changes} />}
+              {!!plan.skipped && <Row label={t("transfer.skipped")} value={plan.skipped} />}
+              {!!trial.data.collisions?.length && (
+                <Row label={t("bundles.collisions")} value={trial.data.collisions.length} />
+              )}
+            </>
+          ) : null}
+          {upload && !source && !bad && crystal && (
+            <Row label={t("transfer.into")}>
+              <Select
+                label={t("transfer.into")}
+                value={crystal.id}
+                disabled={put.isPending}
+                onChange={(v) => {
+                  put.reset();
+                  setTarget(v);
+                }}
+              >
+                {crystals.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </Select>
+            </Row>
+          )}
+        </Group>
+      )}
+      {notes.map((line) => (
+        <None key={line}>{line}</None>
+      ))}
+      {!done && (
+        <div className="transfer__foot">
+          <Button size="sm" variant="ghost" onPress={reset} isDisabled={put.isPending}>
+            {t("transfer.cancel")}
+          </Button>
+          {error && !(check.error instanceof ApiError && check.error.status === 422) ? (
+            <>
+              <Fault role="alert">{errorText(error, t("region.offline"))}</Fault>
+              <Button size="sm" variant="outline" onPress={retry}>
+                {t("region.retry")}
+              </Button>
+            </>
+          ) : trial.data && !waiting ? (
+            added || changes ? (
+              <Button size="sm" isPending={put.isPending} onPress={() => put.mutate()}>
+                {t("transfer.add", { n: added + changes })}
+              </Button>
+            ) : (
+              <None>{t("transfer.known", { count: same })}</None>
+            )
+          ) : null}
+        </div>
+      )}
+    </div>
+  );
+}
