@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { Unfold } from "../../ui/Fold";
@@ -8,43 +8,44 @@ import { Icon } from "../../ui/icons";
 import { groupByDay } from "../changes/group";
 import { recordPath } from "../records/RecordLinks";
 import { refresh, undoAnswer } from "./actions";
-import { Batch, type Restored, Skipped } from "./Batch";
+import { Batch, Skipped } from "./Batch";
 import { useGuard } from "./guard";
 import type { S } from "./kinds";
 import { Failed, Loading, More, Word } from "./parts";
-import { needs, type Visit } from "./state";
+import { type DoneGroup as Group, needs, type Restored, type Visit } from "./state";
 
-type Group = S["CatalystDone"]["days"][number]["groups"][number];
 const order = ["linked", "merged", "typos", "tidied"];
 
-function useRestore() {
+const take = async (body: { key: string } | { group: Group["group"]; day: string }, signal: AbortSignal) =>
+  data(await api.POST("/catalyst/done/undo", { body, signal }));
+
+function useUndo() {
   const client = useQueryClient();
-  return {
-    take: async (body: { key: string } | { group: Group["group"]; day: string }, signal: AbortSignal) => {
-      const result = data(await api.POST("/catalyst/done/undo", { body, signal }));
-      refresh(client);
-      return result;
-    },
-    undo: async (id: string, signal: AbortSignal) => {
-      const result = await undoAnswer(id, undefined, signal);
-      refresh(client);
-      return result;
-    },
+  return async (id: string, signal: AbortSignal) => {
+    const result = await undoAnswer(id, undefined, signal);
+    // Keep the receipt on screen until its group has returned to the list.
+    await client.invalidateQueries({ queryKey: ["done"] });
+    return result;
   };
 }
 
 function Thing({
+  visit,
+  day,
   row,
   group,
   all,
 }: {
+  visit: Visit;
+  day: string;
   row: S["CatalystDoneRow"];
   group: Group["group"];
   all?: Restored;
 }) {
   const { t } = useTranslation();
-  const { take, undo } = useRestore();
-  const [own, set] = useState<Restored>();
+  const undo = useUndo();
+  const client = useQueryClient();
+  const own = visit.receipts.get(row.key)?.result;
   const result = own ?? all;
   const { run, wheel, error } = useGuard();
   const [first, other] = row.refs;
@@ -62,11 +63,12 @@ function Thing({
     void run("one", async (signal) => {
       if (own?.undo) {
         await undo(own.undo, signal);
-        if (!signal.aborted) set(undefined);
+        if (!signal.aborted) visit.receipt(row.key);
       } else {
         const out = await take({ key: row.key }, signal);
-        if (!signal.aborted) set(out);
+        if (!signal.aborted) visit.receipt(row.key, out, { day, group, rows: [row] });
       }
+      refresh(client);
     });
   return (
     <li className="news-thing">
@@ -99,27 +101,41 @@ function Thing({
 
 function Section({ day, entry, visit }: { day: string; entry: Group; visit: Visit }) {
   const { t } = useTranslation();
-  const { group, n } = entry;
+  const { group } = entry;
   const id = `${day}/${group}`;
   const open = visit.open.has(id);
-  const { take, undo } = useRestore();
+  const undo = useUndo();
   const query = useQuery({
     queryKey: ["done", day, group],
     queryFn: async ({ signal }) =>
       data(await api.GET("/catalyst/done", { params: { query: { day, group } }, signal })),
     enabled: open,
-    staleTime: Infinity,
+    staleTime: 0,
   });
-  const rows = query.data?.days.find((d) => d.day === day)?.groups.find((g) => g.group === group)?.rows ?? [];
+  const current = query.data?.days.find((d) => d.day === day)?.groups.find((g) => g.group === group);
+  const active = current?.rows ?? [];
+  const n = current?.n ?? (query.isSuccess ? 0 : entry.n);
+  const kept = visit.receipts.get(id)?.taken;
+  const rows = new Map(active.map((row) => [row.key, row]));
+  for (const { taken } of visit.receipts.values()) {
+    if (taken?.day === day && taken.group === group) {
+      for (const row of taken.rows) rows.set(row.key, row);
+    }
+  }
+  const shown = [...rows.values()];
+  const covered = new Set(kept?.rows.map((row) => row.key));
   const heading = (
     <button className="news-line" type="button" aria-expanded={open} onClick={() => visit.toggle(id)}>
-      {t(`news.${group}`)} <span>{n}</span> <Icon name="down" size={14} />
+      {t(`news.${group}`)} <span>{Math.max(n, shown.length)}</span> <Icon name="down" size={14} />
     </button>
   );
   return (
     <Batch
+      visit={visit}
+      receipt={id}
+      taken={{ day, group, rows: active }}
       heading={heading}
-      open={open && !!rows.length}
+      open={open && !!active.length}
       remove={group === "linked" ? "links" : undefined}
       n={n}
       take={(signal) => take({ day, group }, signal)}
@@ -133,19 +149,26 @@ function Section({ day, entry, visit }: { day: string; entry: Group; visit: Visi
           </div>
           <Unfold open={open}>
             <div className="news-indent">
-              {query.isPending ? (
+              {query.isPending && !shown.length ? (
                 <Loading />
-              ) : query.isError ? (
+              ) : query.isError && !shown.length ? (
                 <Failed retry={() => void query.refetch()} />
               ) : (
                 <ul>
-                  {rows.slice(0, visit.more.has(id) ? undefined : 8).map((row) => (
-                    <Thing key={row.key} row={row} group={group} all={result} />
+                  {shown.slice(0, visit.more.has(id) ? undefined : 8).map((row) => (
+                    <Thing
+                      key={row.key}
+                      visit={visit}
+                      day={day}
+                      row={row}
+                      group={group}
+                      all={covered.has(row.key) ? result : undefined}
+                    />
                   ))}
                 </ul>
               )}
-              {rows.length > 8 && !visit.more.has(id) && (
-                <More n={rows.length - 8} onClick={() => visit.all(id)} />
+              {shown.length > 8 && !visit.more.has(id) && (
+                <More n={shown.length - 8} onClick={() => visit.all(id)} />
               )}
             </div>
           </Unfold>
@@ -158,14 +181,26 @@ function Section({ day, entry, visit }: { day: string; entry: Group; visit: Visi
 export function Done({ visit, fresh }: { visit: Visit; fresh: number }) {
   const { t, i18n } = useTranslation();
   const client = useQueryClient();
+  useSyncExternalStore(visit.subscribe, visit.snapshot);
   const open = visit.open.has("done");
   const query = useQuery({
     queryKey: ["done"],
     queryFn: async ({ signal }) => data(await api.GET("/catalyst/done", { signal })),
     enabled: open,
   });
+  const entries = (query.data?.days ?? []).map((d) => ({ ...d, groups: [...d.groups] }));
+  for (const { taken } of visit.receipts.values()) {
+    if (!taken) continue;
+    const { day, group } = taken;
+    let entry = entries.find((d) => d.day === day);
+    if (!entry) {
+      entry = { day, groups: [] };
+      entries.push(entry);
+    }
+    if (!entry.groups.some((g) => g.group === group)) entry.groups.push({ group, n: 0, rows: null });
+  }
   const days = groupByDay(
-    (query.data?.days ?? []).map((d) => ({ ...d, at: `${d.day}T12:00:00` })),
+    entries.map((d) => ({ ...d, at: `${d.day}T12:00:00` })),
     new Date(),
     i18n.language,
     { today: t("changes.today"), yesterday: t("changes.yesterday") },
@@ -193,7 +228,7 @@ export function Done({ visit, fresh }: { visit: Visit; fresh: number }) {
           {days.map(({ key, title, events }) => {
             const day = events[0];
             if (!day) return null;
-            const groups = order.flatMap((name) => day.groups.filter((g) => g.group === name && g.n));
+            const groups = order.flatMap((name) => day.groups.filter((g) => g.group === name));
             return groups.length ? (
               <div key={key}>
                 <h2 className="news-day">{title}</h2>

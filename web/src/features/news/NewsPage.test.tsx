@@ -273,3 +273,22 @@ test("a settled question has a way back when its address is reopened", async () 
   expect(screen.getByRole("link", { name: "Новое" })).toHaveAttribute("href", "/news");
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+test("a link taken back keeps its undo on return even when the day has disappeared", async () => {
+  needsMock.show("usual");
+  needsMock.done = needsMock.done.filter((item) => item.group === "linked").slice(0, 1);
+  const visit = new Visit();
+  visit.open.add("done");
+  visit.open.add(needsMock.done[0]?.day + "/linked");
+  const user = userEvent.setup();
+  const first = await renderWithApp(<Done visit={visit} fresh={0} />);
+  await user.click(await screen.findByRole("button", { name: "Убрать" }));
+  await screen.findByRole("button", { name: "Отменить" });
+  first.unmount();
+  await renderWithApp(<Done visit={visit} fresh={0} />);
+  const back = await screen.findByRole("button", { name: "Отменить" });
+  expect(screen.queryByRole("button", { name: "Убрать" })).toBeNull();
+  await user.click(back);
+  expect(await screen.findByRole("button", { name: "Убрать" })).toBeVisible();
+  expect(needsMock.gone.size).toBe(0);
+});

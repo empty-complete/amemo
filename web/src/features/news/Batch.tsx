@@ -1,10 +1,10 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { refresh } from "./actions";
 import { useGuard } from "./guard";
-import type { S } from "./kinds";
 import { Word } from "./parts";
-
-export type Restored = S["NeedUndone"];
+import type { Restored, Taken, Visit } from "./state";
 
 export function Skipped({ code }: { code?: string }) {
   const { t } = useTranslation();
@@ -13,6 +13,9 @@ export function Skipped({ code }: { code?: string }) {
 
 /** Keep the question, both presses and the receipt in the two original cells. */
 export function Batch({
+  visit,
+  receipt,
+  taken,
   heading,
   n,
   remove,
@@ -21,6 +24,9 @@ export function Batch({
   undo,
   children,
 }: {
+  visit: Visit;
+  receipt: string;
+  taken?: Taken;
   heading: ReactNode;
   n: number;
   remove?: "links" | "records";
@@ -31,7 +37,9 @@ export function Batch({
 }) {
   const { t } = useTranslation();
   const [ask, setAsk] = useState(false);
-  const [result, setResult] = useState<Restored>();
+  const client = useQueryClient();
+  const saved = visit.receipts.get(receipt);
+  const result = saved?.result;
   const { run, wheel, error } = useGuard();
   const question =
     remove === "links"
@@ -45,12 +53,15 @@ export function Batch({
       const out = await take(signal);
       if (signal.aborted) return;
       setAsk(false);
-      setResult(out);
+      visit.receipt(receipt, out, taken);
+      refresh(client);
     });
   const back = (id: string) =>
     void run("undo", async (signal) => {
       const out = await undo(id, signal);
-      if (!signal.aborted) setResult(out.skipped.length ? { ...out, undone: out.skipped.length } : undefined);
+      if (signal.aborted) return;
+      visit.receipt(receipt, out.skipped.length ? { ...out, undone: out.skipped.length } : undefined, saved?.taken);
+      refresh(client);
     });
   const total = result ? result.undone + result.skipped.length : 0;
   const amount = result?.skipped.length ? t("news.of", { n: result.undone, total }) : result?.undone;

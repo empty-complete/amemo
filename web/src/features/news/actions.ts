@@ -18,8 +18,8 @@ export const undoAnswer = async (id: string, key?: string, signal?: AbortSignal)
   );
 
 export const refresh = (qc: QueryClient) => {
-  for (const key of ["needs", "record", "history", "records", "crystals", "versions", "documents", "team"])
-    void qc.invalidateQueries({ queryKey: [key] });
+  const keys = ["needs", "record", "history", "records", "crystals", "versions", "documents", "team"];
+  for (const key of [...keys, "done", "changes"]) void qc.invalidateQueries({ queryKey: [key] });
 };
 
 const seen = (key: string, signal: AbortSignal) =>

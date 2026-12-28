@@ -152,7 +152,8 @@ export function NewsPage({ item }: { item?: string }) {
     previous.current = settings;
   }, [client, settings]);
   const done = list.data?.done;
-  const showDone = !!keeperOf(query.data) && (done?.any || visit.open.has("done"));
+  const kept = [...visit.receipts.values()].some((r) => r.taken);
+  const showDone = !!keeperOf(query.data) && (done?.any || visit.open.has("done") || kept);
   return (
     <section className="news-page" aria-labelledby="news-head">
       <h1 id="news-head" tabIndex={-1} ref={title}>

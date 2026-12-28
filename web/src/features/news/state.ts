@@ -14,6 +14,10 @@ export const needs = queryOptions({
   refetchInterval: (q) => (q.state.data?.items.some((r) => r.kind === "signin") ? 3_000 : 30_000),
 });
 
+export type DoneGroup = S["CatalystDone"]["days"][number]["groups"][number];
+export type Taken = { day: string; group: DoneGroup["group"]; rows: S["CatalystDoneRow"][] };
+export type Restored = S["NeedUndone"];
+
 export type Answer = {
   action: string | null;
   undo?: string | null;
@@ -78,6 +82,7 @@ export class Visit {
   rows: Need[] = [];
   answers: Record<string, Answer> = {};
   holding = new Set<string>();
+  receipts = new Map<string, { result: Restored; taken?: Taken }>();
   open = new Set<string>();
   more = new Set<string>();
   stack: string[] = [];
@@ -94,6 +99,12 @@ export class Visit {
   changed() {
     this.version++;
     for (const fn of this.listeners) fn();
+  }
+
+  receipt(id: string, result?: Restored, taken?: Taken) {
+    if (result) this.receipts.set(id, { result, taken });
+    else this.receipts.delete(id);
+    this.changed();
   }
 
   toggle(key: string) {

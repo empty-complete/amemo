@@ -1,7 +1,7 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { q } from "../../api/queries";
@@ -9,9 +9,9 @@ import { Unfold } from "../../ui/Fold";
 import { agentName, formatTime, formatValue, isCatalyst, type ValueLike } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { type MenuRow, StepMenu } from "../../ui/StepMenu";
-import { refresh } from "../news/actions";
-import { Batch, type Restored, Skipped } from "../news/Batch";
+import { Batch, Skipped } from "../news/Batch";
 import { Back, Failed, Loading, More, Word } from "../news/parts";
+import { type Restored, useVisit, type Visit } from "../news/state";
 import { recordPath } from "../records/RecordLinks";
 import { type ChangeEvent, eventAuthor, isMerge, visibleEvent } from "./event";
 import { groupByDay } from "./group";
@@ -85,16 +85,16 @@ function RecordLink({ event, skip }: { event: ChangeEvent; skip?: string }) {
   );
 }
 
-function Line({ row, name, live }: { row: Piece; name: string; live: boolean }) {
+function Line({ row, name, live, visit }: { row: Piece; name: string; live: boolean; visit: Visit }) {
   const { t, i18n } = useTranslation();
-  const client = useQueryClient();
-  const [open, set] = useState(false);
-  const [all, show] = useState(false);
   const { top, items, batch } = row;
+  const id = `change/${batch ?? top.id}`;
+  const open = visit.open.has(id);
+  const all = visit.more.has(id);
   const many = items.length > 1;
   const newly = items.every((e) => e.revision === 1);
   const heading = many ? (
-    <button className="news-line" type="button" aria-expanded={open} onClick={() => set(!open)}>
+    <button className="news-line" type="button" aria-expanded={open} onClick={() => visit.toggle(id)}>
       {t(newly ? "news.created" : "news.edits")} <span>{items.length}</span> <Icon name="down" size={14} />
     </button>
   ) : (
@@ -103,7 +103,6 @@ function Line({ row, name, live }: { row: Piece; name: string; live: boolean }) 
   const params = { path: { id: batch ?? "" } };
   const take = async (signal: AbortSignal): Promise<Restored> => {
     const res = data(await api.POST("/changesets/{id}/revert", { params, body: {}, signal }));
-    refresh(client);
     return {
       undone: res.retired.length + res.restored.length + res.declined.length,
       skipped: res.skipped.map(({ ref }) => ({ ref, key: ref, code: "changed_since" })),
@@ -112,11 +111,12 @@ function Line({ row, name, live }: { row: Piece; name: string; live: boolean }) 
   };
   const undo = async (_id: string, signal: AbortSignal): Promise<Restored> => {
     const res = data(await api.POST("/changesets/{id}/revert/undo", { params, signal }));
-    refresh(client);
     return { undone: res.undone, skipped: res.skipped.map((s) => ({ ...s, key: s.ref })) };
   };
   return (
     <Batch
+      visit={visit}
+      receipt={id}
       heading={heading}
       open={live && row.canTake}
       n={items.length}
@@ -139,7 +139,7 @@ function Line({ row, name, live }: { row: Piece; name: string; live: boolean }) 
                 </li>
               ))}
             </ul>
-            {!all && items.length > 8 && <More n={items.length - 8} onClick={() => show(true)} />}
+            {!all && items.length > 8 && <More n={items.length - 8} onClick={() => visit.all(id)} />}
           </Unfold>
         </li>
       )}
@@ -150,6 +150,7 @@ function Line({ row, name, live }: { row: Piece; name: string; live: boolean }) 
 export function ChangesPage({ who, since, crystal, from }: Filters) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
+  const { visit } = useVisit(from);
   const after = useMemo(() => {
     if (since === "ever") return;
     return new Date(Date.now() - Number(since) * 86_400_000).toISOString().slice(0, 13).concat(":00:00Z");
@@ -261,6 +262,7 @@ export function ChangesPage({ who, since, crystal, from }: Filters) {
                 {day.events.map((row) => (
                   <Line
                     key={`${row.top.type}:${row.top.id}`}
+                    visit={visit}
                     row={row}
                     name={name(row.top)}
                     live={!!me?.agent.startsWith("person:") && me.can_write !== false && !list.isError}
