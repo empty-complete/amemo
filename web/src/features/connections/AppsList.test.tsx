@@ -1,9 +1,11 @@
 // «Приложения»: families of places, one word and one button in a row, «…», the small windows, the address.
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
 import { cloudMock } from "../../mocks/access";
 import { resetConnections, SAMPLES } from "../../mocks/connections";
 import { db } from "../../mocks/db";
+import { server } from "../../mocks/node";
 import { rightsMock } from "../../mocks/rights";
 import {
   accessKey,
@@ -247,6 +249,24 @@ test("«Свой адрес»: who came by the earlier one says so, and the chan
   await press(user, "Вернуть");
   await says(`key:${zed.id}`, "Подключено");
   expect(screen.getByText("https://amemo.tail0.ts.net/mcp")).toBeInTheDocument();
+});
+
+test("Tailscale gave no address: the own one is open again after [Вернуть]", async () => {
+  const user = userEvent.setup();
+  const own = { address: "https://amemo.example.org", connector_url: "https://amemo.example.org/mcp" };
+  cloudMock.open();
+  cloudMock.set({ ...own, own_address: true });
+  const down = { type: "about:blank", title: "internal", status: 500, code: "internal" };
+  server.use(
+    http.post("/api/v1/cloud-access/start", () => HttpResponse.json(down, { status: 500 }), { once: true }),
+  );
+  await appsPage();
+  await menu(user, "Адрес MCP", "Адрес Tailscale");
+  expect(await screen.findByText("Адрес сменился")).toBeInTheDocument();
+  expect(screen.queryByText(own.connector_url)).toBeNull();
+  await press(user, "Вернуть");
+  expect(await screen.findByText(own.connector_url)).toBeInTheDocument();
+  expect(cloudMock.now()).toMatchObject({ enabled: true, ...own });
 });
 
 test("an address nobody answers at is not kept: the earlier one is back when the window closes", async () => {

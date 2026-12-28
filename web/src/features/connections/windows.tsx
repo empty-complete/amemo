@@ -227,6 +227,7 @@ export function AddressWindow({ back, onClose }: { back?: Shown; onClose: () => 
   const save = useMutation({
     mutationFn: async (address: string) => {
       const next = put(await setCloudAddress(address));
+      tried.current = true;
       return next.enabled ? next : put(await startCloud());
     },
     onSuccess: (next) => {
@@ -257,7 +258,7 @@ export function AddressWindow({ back, onClose }: { back?: Shown; onClose: () => 
   const guard = useLoss(changed, leave);
   const cancel = () => {
     // the steps with Tailscale are there still
-    if (!changed && back?.what === "site" && cloud?.one_button) show(back);
+    if (!changed && !tried.current && back?.what === "site" && cloud?.one_button) show(back);
     else guard.close();
   };
   return (

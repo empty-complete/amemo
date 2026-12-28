@@ -254,7 +254,8 @@ export function useDeeds(state: AppsState) {
         const was = live.current.cloud;
         if (!was) return;
         put(await setCloudAddress(null));
-        put(await startCloud());
+        // the earlier address is closed by now: whatever comes of the new one, it can be taken back
+        await open();
         moved(was);
       });
 
