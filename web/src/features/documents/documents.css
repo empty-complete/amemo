@@ -266,6 +266,23 @@
   }
 }
 
+/* «Указать» and «Найти» in a browser */
+.docs-add__path {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--s-xs);
+}
+.docs-add__path label {
+  display: grid;
+  gap: var(--s-2xs);
+  min-width: 0;
+  flex: 1 1 18rem;
+}
+.docs-add__path .fld {
+  width: 100%;
+}
+
 /* the block «Файл» on the page of a document */
 .file-block__info,
 .file-block__do {

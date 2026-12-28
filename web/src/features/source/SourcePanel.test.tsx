@@ -163,6 +163,7 @@ test("6.5: a lost file reads «Файл не найден» with «Указат�
   expect(screen.getAllByText("В-2 завышает влажность при обмерзании")).toHaveLength(1);
   expect(screen.queryByText("Превью нет")).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Найти" }));
+  expect(screen.getByLabelText("Путь")).toHaveClass("fld");
   await userEvent.type(screen.getByLabelText("Путь"), "/home/me/far");
   await userEvent.click(screen.getAllByRole("button", { name: "Найти" }).at(-1) as HTMLElement);
   expect(await screen.findByText("Найдено 1 из 3")).toBeInTheDocument();
