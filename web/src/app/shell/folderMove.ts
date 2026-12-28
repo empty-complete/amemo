@@ -17,6 +17,16 @@ type Folder = components["schemas"]["Folder"];
 export const wordsOf = (e: unknown) =>
   (e instanceof ApiError ? problemText(e) : String(e)).replace(/\.$/, "");
 
+/** A menu opened or a field begun while the tree was on its way: the focus stays with the person, the row only
+ * lights up. */
+const busyElsewhere = () => {
+  const at = document.activeElement;
+  if (at?.closest('[role="menu"]')) return true;
+  // a window that closes after its deed still holds the focus: it goes to the row
+  const typing = !!at?.matches('input:not(.fname), textarea, [contenteditable="true"]');
+  return typing && !at?.closest('[role="dialog"]');
+};
+
 /** What is done to a folder: a new one, another name, another place. After it the tree goes to the folder. */
 export function useFolderMove(folders: Folder[] | undefined) {
   const { t } = useTranslation();
@@ -33,8 +43,10 @@ export function useFolderMove(folders: Folder[] | undefined) {
     const rows = document.querySelectorAll<HTMLElement>(`[data-folder-path="${CSS.escape(sought.path)}"]`);
     const row = [...rows].find((el) => el.dataset.crystal === (sought.crystal ?? ""));
     if (!row) return;
-    row.scrollIntoView?.({ block: "nearest" });
-    row.focus({ preventScroll: true });
+    if (!busyElsewhere()) {
+      row.scrollIntoView?.({ block: "nearest" });
+      row.focus({ preventScroll: true });
+    }
     lightUp(row);
     seek(null);
   }, [sought, paths, loading]);

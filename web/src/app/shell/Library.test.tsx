@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { http } from "msw";
 import { onTestFinished } from "vitest";
 import { auth } from "../../api/auth";
 import { folderApi } from "../../api/folders";
@@ -8,6 +9,7 @@ import { resetQueue } from "../../features/write/submitQueue";
 import { UndoToasts } from "../../features/write/UndoToast";
 import { db, newId } from "../../mocks/db";
 import { writeLog } from "../../mocks/handlers-d";
+import { server } from "../../mocks/node";
 import { holdLeaving } from "../../test/leaving";
 import { renderWithApp } from "../../test/render";
 import { collapseAll, newNoteFolder, setNewNoteFolder } from "./folderTree";
@@ -211,6 +213,35 @@ test("переименование переносит записи; удалит
   await user.click(await screen.findByRole("menuitem", { name: "Удалить" }));
   await waitFor(() => expect(within(nav()).queryByRole("link", { name: "Пустая" })).toBeNull());
   expect(db.folders).toContain("Старое");
+});
+
+test("a menu opened while the tree is on its way stays when the renamed folder arrives", async () => {
+  const user = userEvent.setup();
+  db.folders.push("Пустая");
+  await renderLibrary();
+  fireEvent.contextMenu(await within(nav()).findByRole("link", { name: "Архив 1" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Переименовать" }));
+  const input = screen.getByRole("textbox", { name: "Переименовать" });
+  let answer = () => {};
+  const held = new Promise<void>((done) => {
+    answer = done;
+  });
+  // the answer waits, then the ordinary handler gives it
+  server.use(
+    http.get("*/api/v1/folders", async () => {
+      await held;
+    }),
+  );
+  await user.clear(input);
+  await user.type(input, "Старое{Enter}");
+  fireEvent.contextMenu(within(nav()).getByRole("link", { name: "Пустая" }));
+  const row = await screen.findByRole("menuitem", { name: "Удалить" });
+  answer();
+  await waitFor(() =>
+    expect(document.querySelector('[data-folder-path="Старое"]')).toHaveAttribute("data-lit"),
+  );
+  expect(row).toBeInTheDocument();
+  expect(screen.getByRole("menu")).toContainElement(document.activeElement as HTMLElement);
 });
 
 test.each([
