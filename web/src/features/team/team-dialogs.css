@@ -109,29 +109,12 @@
   cursor: default;
   opacity: 0.6;
 }
-/* «Команда»: compact rows like Orca settings; devices indented under their member */
-.teamsec {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--s-md);
-  padding: var(--s-sm) 0 var(--s-sm) calc(16px + var(--s-xs));
-  border-bottom: 1px solid var(--separator);
-}
+/* «Команда»: the groups set their own spacing and edges. */
+.teamsec,
 .teamsec__part {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--s-2xs);
   min-width: 0;
-}
-.teamsec__head {
-  display: flex;
-  align-items: center;
-  gap: var(--s-2xs);
-  margin: 0;
-  color: var(--foreground);
-  font-size: var(--t-label);
-  font-weight: 600;
-  line-height: 20px;
 }
 .teamsec__sub {
   margin: var(--s-xs) 0 0;
@@ -145,16 +128,12 @@
   font-size: var(--t-meta);
   line-height: 18px;
 }
-.teamsec__list,
-.teamsec__devices {
+.teamsec__list {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   margin: 0;
   padding: 0;
   list-style: none;
-}
-.teamsec__devices {
-  padding-left: calc(16px + var(--s-xs));
 }
 .teamrow {
   display: flex;
@@ -164,10 +143,6 @@
   min-width: 0;
   min-height: 40px;
   border-bottom: 1px solid var(--separator);
-}
-.teamrow--sub {
-  min-height: 34px;
-  border-bottom-style: dashed;
 }
 .teamrow__main {
   display: flex;
@@ -180,32 +155,6 @@
   font-size: var(--t-label);
   line-height: 20px;
 }
-/* the icon, the name and «вы» stay together on one line; only the date and the last use go to the next */
-.teamrow__who {
-  display: inline-flex;
-  flex: 0 1 auto;
-  align-items: center;
-  gap: var(--s-xs);
-  min-width: 0;
-  max-width: 100%;
-}
-.teamrow__who > svg {
-  flex-shrink: 0;
-  color: var(--muted);
-}
-/* a long name wraps inside its group: shown whole, never cut */
-.teamrow__who .teamrow__name {
-  overflow: visible;
-  text-overflow: clip;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.teamrow__name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .teamrow__meta {
   color: var(--muted);
   font-size: var(--t-meta);
@@ -215,36 +164,6 @@
   flex-basis: 100%;
   white-space: normal;
 }
-.teamsec__invite {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-xs);
-}
-.teamsec__add {
-  padding: var(--s-2xs) 0 var(--s-2xs) calc(16px + var(--s-xs));
-}
-/* «Токен для AI» and «Журнал» belong to the section, not to a member: on the edge of its headings */
-.teamsec > .teamsec__add {
-  padding-inline-start: 0;
-}
-.teammade {
-  display: grid;
-  gap: var(--s-2xs);
-  padding: var(--s-xs) var(--s-sm);
-  border-radius: var(--radius);
-  background: var(--surface-secondary);
-}
-.teammade__label {
-  color: var(--muted);
-  font-size: var(--t-meta);
-}
-.teammade__row {
-  display: flex;
-  align-items: center;
-  gap: var(--s-xs);
-  min-width: 0;
-}
 .teammade__value {
   flex: 1;
   min-width: 0;
@@ -253,41 +172,7 @@
   font-size: var(--t-meta);
   line-height: 18px;
 }
-.teamlog {
-  display: grid;
-  max-height: 280px;
-  margin: 0;
-  padding: 0;
-  overflow-y: auto;
-  list-style: none;
-}
-.teamlog__row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 var(--s-sm);
-  padding: var(--s-2xs) 0;
-  border-bottom: 1px solid var(--separator);
-  font-size: var(--t-meta);
-  line-height: 18px;
-}
-.teamlog__at {
-  color: var(--muted);
-  white-space: nowrap;
-}
-.teamlog__what {
-  /* a base width of its own: on a phone the address wraps to the next line instead of covering the words */
-  flex: 1 1 8rem;
-  min-width: 0;
-  color: var(--foreground);
-}
-.teamlog__addr {
-  color: var(--muted);
-  font-family: var(--font-mono, monospace);
-}
 @media (max-width: 40rem) {
-  .teamsec {
-    padding-left: 0;
-  }
   .teamrow {
     flex-wrap: wrap;
     padding: var(--s-2xs) 0;

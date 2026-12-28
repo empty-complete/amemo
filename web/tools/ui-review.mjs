@@ -4527,11 +4527,8 @@ const scenes = {
     await invite.getByRole("button", { name: t("team.section.finish") }).click();
     await shot(page, "46-team-invite-close");
     await invite.getByRole("button", { name: t("window.close") }).last().click();
-    await page
-      .locator(".teamsec")
-      .getByRole("button", { name: t("team.section.remove") })
-      .first()
-      .click();
+    await page.getByRole("button", { name: t("team.section.member_menu", { name: "Борис Ким" }) }).click();
+    await page.getByRole("menuitem", { name: t("team.section.remove"), exact: true }).click();
     await page.getByRole("alertdialog").waitFor();
     await shot(page, "46-team-remove-confirm");
   },
@@ -4591,7 +4588,7 @@ const scenes = {
       sections: await page.locator(".setview__sec").allTextContents(),
     });
   },
-  // 90. «Кто приглашает»: «Приглашают: все», «приглашение: Борис» у каждого, «Токен для агента» показан один раз
+  // 90. «Кто приглашает»: «Приглашают: все», «приглашение: Борис» у каждого, ключ агента виден один раз
   async "90-team-invites"(page) {
     await fakeTeam(page, { states: [{ state: "in_sync", role: "admin" }], passOn: true, chain: true });
     await page.route(
@@ -4618,13 +4615,12 @@ const scenes = {
       .waitFor();
     await page.waitForTimeout(500);
     await shot(page, "90-team-invites");
-    await page
-      .locator(".teamsec")
-      .getByRole("button", { name: new RegExp(t("team.section.ai_token")) })
-      .click();
-    await page.getByRole("option", { name: "Claude" }).click();
-    await page.locator(".teammade").first().waitFor();
-    await page.locator(".teammade").first().scrollIntoViewIfNeeded();
+    const agents = page.getByRole("group", { name: t("team.section.agents") });
+    await agents.getByRole("button", { name: t("team.section.create") }).click();
+    const access = page.getByRole("dialog", { name: t("team.section.agent_access") });
+    await access.getByRole("textbox", { name: t("team.section.agent_name") }).fill("Claude");
+    await access.getByRole("button", { name: t("team.section.create_key") }).click();
+    await access.locator(".teammade__value").waitFor();
     await page.waitForTimeout(300);
     await shot(page, "90-team-ai-token");
   },
@@ -4637,11 +4633,8 @@ const scenes = {
       .locator(".teamsec")
       .getByRole("switch", { name: t("team.section.who_invites") })
       .waitFor();
-    await page
-      .locator(".teamsec")
-      .getByRole("button", { name: t("team.section.remove"), exact: true })
-      .first()
-      .click();
+    await page.getByRole("button", { name: t("team.section.member_menu", { name: "Борис Ким" }) }).click();
+    await page.getByRole("menuitem", { name: t("team.section.remove"), exact: true }).click();
     const dialog = page.getByRole("alertdialog");
     await dialog.waitFor();
     await dialog.getByText(t("team.section.chain").replace("{{count}}", "2")).waitFor();
@@ -6609,13 +6602,14 @@ const scenes = {
     );
     const row = await openCloud(page);
     await row.getByRole("button", { name: t("storage.members") }).click();
-    const appoint = page.locator(".teamsec").getByRole("button", { name: t("about.make_owner") });
+    const appoint = page.getByRole("menuitem", { name: t("about.make_owner") });
     const dialog = page.getByRole("alertdialog", { name: t("about.make_owner") });
     for (const [scene, answer] of [
       ["118-owner-hand-over", to],
       ["118-owner-new-id", { to: null, new: id }],
     ]) {
       to = answer;
+      await page.getByRole("button", { name: t("team.section.member_menu", { name: boris.name }) }).click();
       await appoint.click();
       await dialog.waitFor();
       await page.waitForTimeout(300);

@@ -7,6 +7,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TeamApi, TeamIds, TeamPlace } from "../../api/queries/teamSection";
 import { told } from "../news/state";
+import { Group, Item } from "../settings/Row";
 import { Confirm } from "./Confirm";
 import "./i18n/load";
 
@@ -33,36 +34,35 @@ export function NewIds({ api, place }: { api: TeamApi; place: TeamPlace }) {
   };
   return (
     <section className="teamsec__part" aria-label={t("team.ids.title")}>
-      <h4 className="teamsec__head">{t("team.ids.title")}</h4>
-      <ul className="teamsec__devices">
-        {rows.map((row) => (
-          <li
-            key={`${row.uid}:${row.id}`}
-            data-need={`${row.uid}:${row.id}`}
-            tabIndex={-1}
-            className="teamrow teamrow--sub"
-          >
-            <span className="teamrow__main">
-              <span className="teamrow__name">
-                {row.first
-                  ? t("team.ids.first", { name: row.name ?? "", id: row.shown, count: row.days ?? 0 })
-                  : [row.name ?? "", row.shown, row.computer].filter(Boolean).join(" · ")}
-              </span>
-              {row.stolen && <span className="teamrow__meta">{t("team.ids.stolen")}</span>}
-            </span>
-            <span className="cryrow__acts">
-              <Button size="sm" isPending={busy === row.id} onPress={() => void decide(row, true)}>
-                {t("team.ids.accept")}
-              </Button>
-              {!row.first && (
-                <Button size="sm" variant="ghost" onPress={() => setDeclining(row)}>
-                  {t("team.ids.decline")}
-                </Button>
-              )}
-            </span>
-          </li>
-        ))}
-      </ul>
+      <Group title={t("team.ids.title")}>
+        {rows.map((row) => {
+          const key = `${row.uid}:${row.id}`;
+          return (
+            <ul key={key} className="setlist" data-need={key} tabIndex={-1}>
+              <Item
+                name={
+                  row.first
+                    ? t("team.ids.first", { name: row.name ?? "", id: row.shown, count: row.days ?? 0 })
+                    : [row.name ?? "", row.shown, row.computer].filter(Boolean).join(" · ")
+                }
+                state={row.stolen && t("team.ids.stolen")}
+                action={
+                  <>
+                    {!row.first && (
+                      <Button size="sm" variant="ghost" onPress={() => setDeclining(row)}>
+                        {t("team.ids.decline")}
+                      </Button>
+                    )}
+                    <Button size="sm" isPending={busy === row.id} onPress={() => void decide(row, true)}>
+                      {t("team.ids.accept")}
+                    </Button>
+                  </>
+                }
+              />
+            </ul>
+          );
+        })}
+      </Group>
       {declining && (
         <Confirm
           title={t("team.ids.decline")}

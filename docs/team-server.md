@@ -261,11 +261,12 @@ including by moving a record into a path that does not exist yet.
 
 ### Token for an agent
 
-«Токен для агента» ("Token for an agent") in «Команда» gives an agent a token of its own (`POST /api/v1/team/tokens
+In «Команда» (Team) or «Участники» (Members), open «Доступ для агентов» (Access for agents) and press
+«Создать» (Create). Enter the name of the agent, press «Создать ключ» (Create key) and copy the MCP address
+and the access key (`POST /api/v1/team/tokens
 {"agent": true, "name": "Claude"}`, shown once, at most 10 live ones per person). Every request with it is a model
 request, with or without `X-Amemo-Agent`: it writes drafts and gets `403` on everything only a person does (team
-management, invitations, tokens, the name, the settings). It shows in the device list as «Agent · Claude» and is revoked
-on its own, like a device.
+management, invitations, tokens, the name, the settings). The key appears under its name in Access for agents. Revoke it there, like a device.
 
 Each token remembers the token it came from (`via` in `GET /api/v1/team/tokens`: the token that made the invitation
 it joined by; a token for an agent comes from the token that asked for it). `POST /api/v1/team/tokens/revoke {"tokens":
@@ -382,7 +383,7 @@ accepted by itself and proves nothing about who the person is.
 
 - A device token belongs to the person. An agent that holds it can leave out `X-Amemo-Agent` on HTTP and act as
   the person: its writes are then not drafts, and with an administrator's token it reaches administrator routes.
-  Give an agent its own «Токен для агента» instead.
+  Give an agent its own key under «Доступ для агентов» (Access for agents).
 - An administrator can create a device invitation for any member and join as that member. This is the recovery path
   for a member who lost every device; it is written to the access log and shows in the member's own device list,
   but the member is not notified.
@@ -667,8 +668,8 @@ key: the window shows the id of the new owner, and the key signs the change (see
 A person from outside asks only through a crystal link: they paste it into «Подключить кристалл» (Connect a crystal),
 see the crystal's page and press «Попросить» (Ask) with a name and an optional message. Their amemo makes the
 invitation code itself and sends only its hash (`POST /api/v1/asks` without a sign-in). An administrator sees
-«Заявки: N» (Requests) in «Команда» (`GET /api/v1/team/asks`) with the name, the message and the label of the link,
-and answers «Принять» with a role (reader by default) or «Отклонить» (`POST /api/v1/team/asks/{id}`). Accepting turns
+«Ждёт вас» (Waiting for you) in «Команда» (`GET /api/v1/team/asks`) with the name, the message and the label of the link,
+and answers «Впустить» with a role (reader by default) or «Отклонить» (`POST /api/v1/team/asks/{id}`). Accepting turns
 the hash into an ordinary invitation for 30 days; the asker's amemo learns the answer by itself (`POST
 /api/v1/asks/look`, every five minutes the first day, then hourly) and joins with the code it kept. «Отозвать»
 withdraws a request (`POST /api/v1/asks/withdraw`). Closing a link closes its waiting requests. An answer given
@@ -676,7 +677,7 @@ through `/api/v1/needs` can be taken back, an accepted one until the person has 
 
 The asker's amemo signs the request with the person's own key, for this server, this crystal and this link, valid for
 five minutes. When the id of the key is accepted here for a person the server knows, the row says so without «Называет
-себя» (Calls themselves): «Анна · автор 128 записей» with «Принять», or «Анна · доступ закрыт 3 декабря» with
+себя» (Calls themselves): «Анна · автор 128 записей» with «Впустить», or «Анна · доступ закрыт 3 декабря» with
 «Вернуть». An active member hears «Вы уже здесь» (You are here already). The code of such a request then lets in only
 the same id. A request signed by an id that is not accepted here names only an author: «Называет себя автором 128
 записей» with «Это автор». Any other request is «Называет себя: Анна».

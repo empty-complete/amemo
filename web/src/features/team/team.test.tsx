@@ -804,14 +804,18 @@ test("an administrator: members with role, devices, an invitation shown once, th
   expect(await within(members).findByText("Анна")).toBeInTheDocument();
   expect(within(members).getByText("Борис")).toBeInTheDocument();
   expect(within(members).getByText("вы")).toBeInTheDocument();
-  expect(await within(members).findByText("ноутбук")).toBeInTheDocument();
+  expect(within(members).queryByText("ноутбук")).toBeNull();
+  expect(within(members).queryByRole("heading", { name: "Участники" })).toBeNull();
+  const devices = await screen.findByRole("region", { name: "Устройства" });
+  expect(await within(devices).findByText("ноутбук")).toBeInTheDocument();
   // the last administrator cannot be removed
-  expect(within(members).getByRole("button", { name: ru.team.section.last_admin })).toBeDisabled();
+  expect(within(members).queryByRole("button", { name: "Действия: Анна" })).toBeNull();
   const invitations = screen.getByRole("region", { name: "Приглашения" });
   await user.click(within(invitations).getByRole("button", { name: "Пригласить" }));
-  const invite = await screen.findByRole("dialog", { name: "Пригласить" });
-  await user.click(within(invite).getByRole("button", { name: ru.team.section.create_link }));
-  expect(await within(invite).findByText(/https:\/\/team\.example\.org\/join#/)).toBeInTheDocument();
+  const form = await screen.findByRole("dialog", { name: "Пригласить" });
+  await user.click(within(form).getByRole("button", { name: ru.team.section.create_link }));
+  const link = await screen.findByText(/https:\/\/team\.example\.org\/join#/);
+  const invite = link.closest('[role="dialog"]') as HTMLElement;
   await user.click(within(invite).getByRole("button", { name: ru.team.section.finish }));
   expect(within(invite).getByText(ru.team.section.lost_link)).toBeInTheDocument();
   await user.click(within(invite).getAllByRole("button", { name: "Закрыть" }).at(-1) as HTMLElement);
@@ -830,10 +834,10 @@ test("removing a member asks once and says what happens", async () => {
     />,
   );
   const members = await screen.findByRole("region", { name: "Участники" });
-  const buttons = await within(members).findAllByRole("button", { name: "Исключить" });
-  await user.click(buttons[0] as HTMLElement);
+  await user.click(await within(members).findByRole("button", { name: "Действия: Борис" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Исключить" }));
   const dialog = await screen.findByRole("alertdialog", { name: "Исключить участника?" });
-  expect(dialog).toHaveTextContent(/сразу потеряет доступ на всех устройствах/);
+  expect(dialog).toHaveTextContent(/сразу потеряет доступ. Записи останутся/);
   await user.click(within(dialog).getByRole("button", { name: "Исключить" }));
   await waitFor(() => expect(team.members[1]?.removed_at).toBeTruthy());
 });
@@ -848,16 +852,17 @@ test("a member who is not an administrator sees only their own devices and can a
       me={team.members[0]?.uid as string}
     />,
   );
-  expect(await screen.findByText(ru.team.section.members_admin_only)).toBeInTheDocument();
+  expect(screen.queryByText(ru.team.section.members_admin_only)).toBeNull();
   expect(screen.queryByRole("region", { name: "Участники" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Журнал" })).not.toBeInTheDocument();
   const mine = await screen.findByRole("region", { name: "Мои устройства" });
   expect(await within(mine).findByText("ноутбук")).toBeInTheDocument();
   expect(within(mine).queryByText("рабочий")).not.toBeInTheDocument();
   await user.click(within(mine).getByRole("button", { name: "Добавить устройство" }));
-  expect(
-    await within(mine).findByText("На втором устройстве введите файл ключа, затем код."),
-  ).toBeInTheDocument();
+  const link = await screen.findByRole("dialog", { name: "Добавить устройство" });
+  expect(within(link).queryByText(ru.team.section.add_device_note)).toBeNull();
+  await user.keyboard("{Escape}");
+  expect(await within(link).findByText(ru.team.section.lost_link)).toBeVisible();
 });
 
 test("on the team server itself the section talks to /team/*", async () => {

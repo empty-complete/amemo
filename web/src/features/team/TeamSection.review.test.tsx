@@ -45,7 +45,7 @@ function fromPhone(marked: boolean) {
 }
 
 async function revokePhone(user: ReturnType<typeof userEvent.setup>) {
-  const own = await screen.findByRole("region", { name: W.members });
+  const own = await screen.findByRole("region", { name: W.devices });
   await user.click(await within(own).findByRole("button", { name: `${W.revoke}: телефон` }));
   return screen.findByRole("alertdialog");
 }
@@ -102,8 +102,11 @@ test("a token for an agent has its own icon in the list", async () => {
   fromPhone(true);
   connectTeam({ role: "admin" });
   await admin();
-  const own = await screen.findByRole("region", { name: W.members });
-  const row = (await within(own).findByText("Агент · Codex")).closest("li") as HTMLElement;
+  const own = await screen.findByRole("region", { name: W.devices });
+  const agents = await screen.findByRole("group", { name: W.agents });
+  const row = (await within(agents).findByText("Codex")).closest("li") as HTMLElement;
+  expect(within(own).queryByText("Codex")).toBeNull();
+  expect(within(own).getByText(W.here)).toBeVisible();
   expect(row.querySelector("[data-icon]")?.getAttribute("data-icon")).toBe("agent");
   const laptop = within(own).getByText("ноутбук").closest("li") as HTMLElement;
   expect(laptop.querySelector("[data-icon]")?.getAttribute("data-icon")).toBe("device");
@@ -146,16 +149,21 @@ test("«Закрыть прежние» waits for the tokens: a failed list says
   await admin();
   const members = await screen.findByRole("region", { name: W.members });
   const boris = (await within(members).findByText("Борис")).closest("li") as HTMLElement;
-  await user.click(within(boris).getByRole("button", { name: new RegExp(W.add_device) }));
-  const add = within(boris).getByRole("button", { name: new RegExp(W.add_device) });
+  await user.click(within(boris).getByRole("button", { name: "Действия: Борис" }));
+  await user.click(await screen.findByRole("menuitem", { name: W.add_device }));
+  const dialog = within(await screen.findByRole("dialog", { name: W.add_device }));
+  const add = dialog.getByRole("button", { name: W.add_device });
   expect(add).toBeDisabled();
   fail = false;
-  await user.click(await within(boris).findByRole("button", { name: dialogs.team.retry }));
+  await user.click(await dialog.findByRole("button", { name: dialogs.team.retry }));
   // the late answer brings «рабочий»: it is closed although its box was never seen before
-  expect(await within(boris).findByRole("checkbox", { name: "рабочий" })).toBeChecked();
+  expect(await dialog.findByRole("checkbox", { name: "рабочий" })).toBeChecked();
   await waitFor(() => expect(add).toBeEnabled());
   await user.click(add);
   await waitFor(() => expect(close).toEqual([["0193b7c2-0000-7000-8000-00000000d003"]]));
+  await screen.findByText("c0de");
+  await user.keyboard("{Escape}");
+  expect(await screen.findByText(W.lost_code)).toBeVisible();
 });
 
 test("«Вошли за 7 дней» counts the members fetched when the window opens", async () => {
@@ -163,7 +171,7 @@ test("«Вошли за 7 дней» counts the members fetched when the window 
   connectTeam({ role: "admin" });
   await admin();
   const members = await screen.findByRole("region", { name: W.members });
-  const remove = await within(members).findAllByRole("button", { name: W.remove });
+  const menu = await within(members).findByRole("button", { name: "Действия: Борис" });
   // Глеб joins through Борис after the list was shown
   team.members.push({
     uid: "0193b7c2-0000-7000-8000-00000000a003",
@@ -176,12 +184,21 @@ test("«Вошли за 7 дней» counts the members fetched when the window 
     removed_by: null,
     tokens: 1,
   });
-  await user.click(remove[0] as HTMLElement);
+  await user.click(menu);
+  await user.click(await screen.findByRole("menuitem", { name: W.remove }));
   const dialog = await screen.findByRole("alertdialog", { name: "Исключить участника?" });
   expect(
     await within(dialog).findByRole("checkbox", { name: "Исключить и вошедших по приглашению за 7 дней: 1" }),
   ).toBeChecked();
 });
+
+async function agentButton(user: ReturnType<typeof userEvent.setup>) {
+  const create = await screen.findByRole("button", { name: W.create });
+  await waitFor(() => expect(create).toBeEnabled());
+  await user.click(create);
+  await user.type(await screen.findByRole("textbox", { name: W.agent_name }), "Claude");
+  return screen.getByRole("button", { name: W.create_key });
+}
 
 test("limits speak of the action: an invitation and a token for an agent", async () => {
   const user = userEvent.setup();
@@ -197,8 +214,7 @@ test("limits speak of the action: an invitation and a token for an agent", async
   await user.click(within(dialog).getByRole("button", { name: W.create_link }));
   expect(await within(dialog).findByRole("alert")).toHaveTextContent(W.invite_too_many);
   await user.click(within(dialog).getByRole("button", { name: dialogs.team.cancel }));
-  await user.click(screen.getByRole("button", { name: new RegExp(W.ai_token) }));
-  await user.click(await screen.findByRole("option", { name: "Claude" }));
+  await user.click(await agentButton(user));
   expect(await screen.findByText(W.ai_too_many)).toBeInTheDocument();
 });
 
@@ -229,13 +245,9 @@ test("one choice — one token for an agent: a second choice while the first run
   );
   connectTeam({ role: "admin" });
   await admin();
-  const menu = await screen.findByRole("button", { name: new RegExp(W.ai_token) });
-  await user.click(menu);
-  await user.click(await screen.findByRole("option", { name: "Claude" }));
-  await user.click(menu);
-  const again = screen.queryByRole("option", { name: "Codex" });
-  if (again) await user.click(again);
+  const issue = await agentButton(user);
+  await user.dblClick(issue);
   const token = await screen.findByText("amt_mock-token-for-ai");
-  expect(token.closest('[role="status"]')).toHaveTextContent("Агент · Claude");
+  expect(token.closest('[role="dialog"]')).toHaveTextContent(W.access_key);
   expect(made).toBe(1);
 });
