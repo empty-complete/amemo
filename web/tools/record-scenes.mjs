@@ -164,7 +164,7 @@ export default ({ base, t, open, shot, box, find, json, phone, versionRows, vers
         status: "auto_verified",
         review_state: "none",
         recorded_at: at(10),
-        folder: "Объекты",
+        folder: "Канатная дорога",
         sources: [],
         attachments: [],
         open_items: [],

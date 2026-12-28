@@ -92,7 +92,7 @@ function Facts({
         return (
           <span key={`${text}-${place?.object ?? i}`} className="need-fact" data-tip={path ? "" : undefined}>
             <span data-name="">{together(last >= 0 ? text.slice(0, last) : text)}</span>
-            {last >= 0 && <span>{text.slice(last)}</span>}
+            {last >= 0 && <span data-tail="">{text.slice(last)}</span>}
             {rest && <span>{rest}</span>}
             {place && <Citation place={place} onOpen={open} brief={brief} />}
           </span>
