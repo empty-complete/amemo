@@ -1,0 +1,81 @@
+import { type ReactNode, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { useGuard } from "./guard";
+import type { S } from "./kinds";
+import { Word } from "./parts";
+
+export type Restored = S["NeedUndone"];
+
+export function Skipped({ code }: { code?: string }) {
+  const { t } = useTranslation();
+  return code ? <span>{t(code === "refused" ? "news.refusedBack" : `news.${code}`)}</span> : null;
+}
+
+/** Keep the question, both presses and the receipt in the two original cells. */
+export function Batch({
+  heading,
+  n,
+  remove,
+  open,
+  take,
+  undo,
+  children,
+}: {
+  heading: ReactNode;
+  n: number;
+  remove?: "links" | "records";
+  open: boolean;
+  take: (signal: AbortSignal) => Promise<Restored>;
+  undo: (id: string, signal: AbortSignal) => Promise<Restored>;
+  children: (title: ReactNode, actions: ReactNode, result?: Restored) => ReactNode;
+}) {
+  const { t } = useTranslation();
+  const [ask, setAsk] = useState(false);
+  const [result, setResult] = useState<Restored>();
+  const { run, wheel, error } = useGuard();
+  const question =
+    remove === "links"
+      ? t("news.links", { count: n })
+      : remove
+        ? t("news.removeAsk", { records: t("news.records", { count: n }) })
+        : t("news.backAsk", { n });
+  const start = (yes: boolean) => void run("ask", async () => setAsk(yes));
+  const perform = () =>
+    void run("take", async (signal) => {
+      const out = await take(signal);
+      if (signal.aborted) return;
+      setAsk(false);
+      setResult(out);
+    });
+  const back = (id: string) =>
+    void run("undo", async (signal) => {
+      const out = await undo(id, signal);
+      if (!signal.aborted) setResult(out.skipped.length ? { ...out, undone: out.skipped.length } : undefined);
+    });
+  const total = result ? result.undone + result.skipped.length : 0;
+  const amount = result?.skipped.length ? t("news.of", { n: result.undone, total }) : result?.undone;
+  const id = result?.undo;
+  const show = ask && open;
+  return children(
+    show ? <strong>{question}</strong> : heading,
+    (open || result) && (
+      <div className="need-actions" role="status">
+        {error && <span className="need-error" role="alert">{t(error)}</span>}
+        {result ? (
+          <>
+            <span>{t(remove ? "news.removedN" : "news.restoredN", { n: amount })}</span>
+            {id && <Word label={t("news.undo")} busy={wheel === "undo"} onClick={() => back(id)} />}
+          </>
+        ) : show ? (
+          <>
+            <Word label={t("news.no")} onClick={() => start(false)} />
+            <Word label={t(remove ? "news.remove" : "news.back")} busy={wheel === "take"} onClick={perform} />
+          </>
+        ) : (
+          <Word label={t(remove ? "news.removeAll" : "news.backAll")} onClick={() => start(true)} />
+        )}
+      </div>
+    ),
+    result,
+  );
+}

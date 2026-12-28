@@ -7,15 +7,17 @@ const WAIT_MS = 400;
 /** How far the hint stands from its thing and from the edge of the window. */
 const GAP = 8;
 
-type Tip = { text: string; box: DOMRect; right: number | null };
+type Tip = { text: string; box: DOMRect; right: number | null; whole: boolean; above: boolean };
 
 const cut = (el: HTMLElement) => el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight + 1;
 
 function textOf(host: HTMLElement) {
   if (host.dataset.tip) return host.dataset.tip;
   const name = host.querySelector<HTMLElement>("[data-name]") ?? host;
+  if (host.dataset.whole && name !== host && getComputedStyle(name).display === "none")
+    return host.dataset.whole;
   if (!cut(name) && ![...name.querySelectorAll<HTMLElement>("[data-part]")].some(cut)) return "";
-  return name instanceof HTMLInputElement ? name.value : (name.textContent ?? "");
+  return host.dataset.whole || (name instanceof HTMLInputElement ? name.value : (name.textContent ?? ""));
 }
 
 export function Hints() {
@@ -50,8 +52,15 @@ export function Hints() {
         const text = textOf(anchor);
         // in the column the names go down one under another: the hint stands beside it, not over the next name
         const right = host.closest("#sidebar")?.getBoundingClientRect().right ?? null;
-        if (text) setTip({ text, box: anchor.getBoundingClientRect(), right });
-      }, WAIT_MS);
+        if (text)
+          setTip({
+            text,
+            box: anchor.getBoundingClientRect(),
+            right,
+            whole: !!host.closest(".news-page, .news-record"),
+            above: host.classList.contains("need-title"),
+          });
+      }, host.closest(".news-page, .news-record") ? (keyboard ? 0 : 500) : WAIT_MS);
     };
     const over = (e: PointerEvent) => rest(e.pointerType === "touch" ? null : e.target);
     const focus = (e: FocusEvent) => !hand && rest(e.target, true);
@@ -93,13 +102,17 @@ export function Hints() {
     const { width, height } = el.getBoundingClientRect();
     const { box, right } = tip;
     const left = right === null ? box.left + (box.width - width) / 2 : right + GAP;
-    const top = right === null ? box.bottom + GAP - 2 : box.top + (box.height - height) / 2;
+    const top = tip.above && box.top > height + GAP
+      ? box.top - height - GAP
+      : right === null
+        ? box.bottom + GAP - 2
+        : box.top + (box.height - height) / 2;
     el.style.left = `${Math.max(GAP, Math.min(left, window.innerWidth - width - GAP))}px`;
     el.style.top = `${Math.max(GAP, Math.min(top, window.innerHeight - height - GAP))}px`;
   }, [tip]);
   if (!tip) return null;
   return (
-    <div ref={plate} className="icontip frametip" aria-hidden="true">
+    <div ref={plate} className="icontip frametip" data-whole={tip.whole || undefined} aria-hidden="true">
       {tip.text}
     </div>
   );

@@ -138,13 +138,6 @@ export const corePlugin: Plugin = {
       run: ({ navigate }) => navigate("/records"),
     },
     {
-      id: "amemo.review",
-      title: { ru: "Открыть проверку", en: "Open review" },
-      icon: "check",
-      keys: "G R",
-      run: ({ navigate }) => navigate("/review"),
-    },
-    {
       id: "amemo.changes",
       title: { ru: "Изменения", en: "Changes" },
       icon: "history",

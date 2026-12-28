@@ -1,0 +1,123 @@
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { i18n } from "../../app/i18n";
+import { autobackupMock } from "../../mocks/autobackup";
+import { NEED_KINDS, needsMock } from "../../mocks/needs";
+import { rightsMock } from "../../mocks/rights";
+import { renderWithApp } from "../../test/render";
+import { HOLD } from "./guard";
+import { choice, describe, type Need } from "./kinds";
+import { NewsPage } from "./NewsPage";
+import { openItems, reconcile, Visit } from "./state";
+
+const leads = ["ask", "new_id", "file", "backup", "refuted", "two_values", "edit", "deviation", "rule"];
+
+test.each(NEED_KINDS)("%s has a question and only the intended links", (kind) => {
+  needsMock.show(kind);
+  const row = needsMock.rows[0] as Need;
+  const view = describe(row, i18n.t, "ru");
+  expect(view.question).toBeTruthy();
+  expect(view.question).not.toContain("news.");
+  expect(view.link).toBe(leads.includes(kind));
+  expect(view.buttons.length).toBeGreaterThan(0);
+  if (kind === "rule") expect(choice(row, "left")).toBe("right");
+  if (kind === "tidy") expect(view.question).toBe("12 записей сплошным текстом");
+});
+
+test("questions answered together can be undone separately, an earlier choice stands", () => {
+  needsMock.show("import");
+  const visit = new Visit();
+  visit.rows = needsMock.rows;
+  const row = visit.rows[0] as Need;
+  const one = row.items[0] as Need;
+  const two = row.items[1] as Need;
+  visit.answer(one, { action: "left", undo: "earlier" });
+  for (const item of openItems(row, visit.answers))
+    visit.answer(item, { action: "right", together: row.key, undo: "common" });
+  visit.answer(row, { action: "right", undo: "common" });
+  visit.forget(two);
+  expect(openItems(row, visit.answers)).toEqual([two]);
+  expect(visit.answers[row.key]).toBeUndefined();
+  visit.answer(row, { action: "right", undo: "common" });
+  visit.forget(row);
+  expect(openItems(row, visit.answers)).toEqual(row.items.slice(1));
+  expect(visit.answers[one.key]?.undo).toBe("earlier");
+});
+
+test("after a group splits it stays in place, late questions come at the end", () => {
+  needsMock.show("crowded");
+  const group = needsMock.rows.find((r) => r.kind === "edit") as Need;
+  const one = group.items[0] as Need;
+  const next = needsMock.rows.find((r) => r.kind === "two_values") as Need;
+  const rows = reconcile([group], [one, { ...next, late: true }], {});
+  expect(rows).toHaveLength(1);
+  expect(rows[0]?.items).toEqual([one]);
+  expect(reconcile(rows, [next, one], {}).map((r) => r.key)).toEqual([group.key, next.key]);
+});
+
+test("the keyboard answers only the focused child, returns focus and guards the new word", async () => {
+  needsMock.show("import");
+  const user = userEvent.setup();
+  const { container } = await renderWithApp(<NewsPage />, "/news");
+  await user.click(await screen.findByRole("button", { name: /campus.*меняет/ }));
+  const first = await screen.findByRole("link", { name: "Высота опоры" });
+  const row = first.closest("li") as HTMLElement;
+  row.focus();
+  fireEvent.keyDown(row, { code: "Digit2" });
+  expect(needsMock.gone.size).toBe(0);
+  await new Promise((resolve) => setTimeout(resolve, HOLD + 10));
+  fireEvent.keyDown(row, { code: "Digit2" });
+  const back = await within(row).findByRole("button", { name: "Отменить" });
+  await waitFor(() => expect(back).toHaveFocus());
+  await user.dblClick(back);
+  expect(needsMock.gone.size).toBe(1);
+  expect(container.querySelector(".needs [title]")).toBeNull();
+  expect(screen.getByRole("button", { name: /campus.*меняет.*2/ })).toBeVisible();
+});
+
+test("a refusal stays beside the facts and an answer elsewhere names the person", async () => {
+  needsMock.show("edit");
+  needsMock.refuse = "changed";
+  const user = userEvent.setup();
+  await renderWithApp(<NewsPage />);
+  const button = await screen.findByRole("button", { name: /^Принять,/ });
+  await user.click(button);
+  const alert = await screen.findByRole("alert");
+  expect(alert.parentElement).toHaveTextContent(/Не получилось.*186/);
+  needsMock.refuse = "already";
+  await new Promise((resolve) => setTimeout(resolve, HOLD + 10));
+  await user.click(button);
+  expect(await screen.findByText("Принято · Ирина Волкова")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Отменить" })).toBeNull();
+});
+
+test("a failed backup goes to its own route and gives the new reason", async () => {
+  needsMock.show("backup");
+  autobackupMock.ends = "full";
+  const user = userEvent.setup();
+  await renderWithApp(<NewsPage />);
+  await user.click(await screen.findByRole("button", { name: /^Повторить,/ }));
+  const alert = await screen.findByRole("alert", {}, { timeout: 4000 });
+  expect(alert).toHaveTextContent("На диске нет места");
+  expect(screen.queryByText("Позже")).toBeNull();
+});
+
+test("агенты теперь только читают облачные кристаллы: сказано один раз, «Вернуть» возвращает", async () => {
+  const user = userEvent.setup();
+  const told = "Агенты теперь только читают облачные кристаллы.";
+  rightsMock.state.due = true;
+  const first = await renderWithApp(<NewsPage />, "/");
+  expect(await screen.findByText(told)).toBeInTheDocument();
+  expect(screen.queryByText("Вопросов к вам нет")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Вернуть" }));
+  expect(await screen.findByText("Как было")).toBeInTheDocument();
+  expect(screen.queryByText(told)).toBeNull();
+  first.unmount();
+
+  rightsMock.state.due = true;
+  await renderWithApp(<NewsPage />, "/");
+  await user.click(await screen.findByRole("button", { name: "Хорошо" }));
+  expect(await screen.findByText("Вопросов к вам нет")).toBeInTheDocument();
+  expect(screen.queryByText(told)).toBeNull();
+  expect(rightsMock.state.answers).toEqual(["undo", "ok"]);
+});

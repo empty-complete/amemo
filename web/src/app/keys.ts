@@ -25,7 +25,7 @@ const ofWebView = (e: KeyboardEvent) =>
   (e.code === "F10" && bare(e)) || (e.code === "KeyP" && primaryModifier(e));
 
 /** G, затем буква — на страницу. */
-const PAGES = { KeyH: "/", KeyN: "/news", KeyR: "/review", KeyC: "/changes" } as const;
+const PAGES = { KeyH: "/", KeyN: "/news", KeyR: "/news", KeyC: "/changes" } as const;
 
 /** Клавиша вкладок и что она делает. */
 function ofTabs(e: KeyboardEvent): (() => void) | undefined {

@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 import { q } from "../../api/queries";
 import { recordMark, usePageName } from "../../app/tabs/names";
+import { Question } from "../../features/news/Question";
 import { RecordPage } from "../../features/record/RecordPage";
 import { type LangString, useText } from "../../ui/lang";
 import { useFamily } from "../../ui/useFamily";
@@ -19,6 +20,8 @@ function useRecordName(ref: string) {
 export const Route = createFileRoute("/atom/$ref")({
   // an address of 0.1.0a19 with view=source or view=agent opens the page itself
   validateSearch: z.object({
+    fromNews: z.string().optional().catch(undefined),
+    question: z.string().optional().catch(undefined),
     view: z.literal("versions").optional().catch(undefined),
     revision: z.coerce.number().int().positive().optional().catch(undefined),
     /** the chosen version (its id or its short code), and the joining opened with it; or the rows of other crystals */
@@ -31,8 +34,17 @@ export const Route = createFileRoute("/atom/$ref")({
   }),
   component: function AtomRoute() {
     const { ref } = Route.useParams();
-    const { view, revision, at, step, base } = Route.useSearch();
+    const { view, revision, at, step, base, fromNews, question } = Route.useSearch();
     useRecordName(ref);
-    return <RecordPage recordRef={ref} view={view} revision={revision} at={at} step={step} base={base} />;
+    const page = (
+      <RecordPage recordRef={ref} view={view} revision={revision} at={at} step={step} base={base} />
+    );
+    return fromNews && question ? (
+      <Question from={fromNews} name={question}>
+        {page}
+      </Question>
+    ) : (
+      page
+    );
   },
 });

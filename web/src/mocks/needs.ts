@@ -4,6 +4,7 @@
 // failed — the base does not answer. A new question is one entry of CASES: the type asks for it.
 import { HttpResponse, http } from "msw";
 import type { components } from "../api/schema";
+import { autobackupMock } from "./autobackup";
 import { problem } from "./documents";
 import { teamWorkMock } from "./teamWork";
 
@@ -68,7 +69,7 @@ const CASES: { [K in NeedKind]: Sample<K> } = {
       reason: "usage_limit",
       text: "Сравнение опор",
       clients: ["anthropic"],
-      cost: 0.4,
+      cost: 40,
     },
   },
   backup: { values: { reason: "away", name: null, last: ago(45) } },
@@ -371,6 +372,7 @@ export const needsMock = {
   show(state: NeedsState) {
     needsMock.reset();
     needsMock.state = state;
+    if (state === "backup") autobackupMock.show("away");
     if (state === "crowded") needsMock.rows = crowd();
     else if (state === "offline") needsMock.rows = [need("versions")];
     else if (state === "import") needsMock.rows = [imported()];
@@ -399,7 +401,9 @@ const ABOUT = [...APART, "edit", "deviation", "versions", "import", "rule"];
 function shown(): Need[] {
   let apart = 0;
   let cloud = 0;
-  const left = (row: Need) => !needsMock.gone.has(row.key);
+  const left = (row: Need) =>
+    !needsMock.gone.has(row.key) &&
+    (row.kind !== "backup" || (autobackupMock.view.on && autobackupMock.view.state !== "idle"));
   return needsMock.rows
     .filter(left)
     .flatMap((row) => {
