@@ -95,9 +95,11 @@ class Wire:
 
     def __init__(self, answers: dict):
         self.answers, self.requests, self.timeout = answers, [], 60.0
+        self.agents: dict = {}                    # path → the program that asked last
 
     def request(self, method, path, *, params=None, json_body=None, data=None, headers=None):
         self.requests.append((method, path, dict(params or {})))
+        self.agents[path] = (headers or {}).get("X-Amemo-Agent")
         for prefix, (status, body) in self.answers.items():
             if path.startswith(prefix):
                 return Answer(status, json.dumps(body).encode())
@@ -334,6 +336,17 @@ def test_the_search_in_others_asks_only_the_named_crystals_and_survives_a_broken
     assert {g["crystal"]["id"]: g["state"] for g in found["groups"]} == {str(lab): "fresh",
                                                                          str(parked): "no_connection"}
     assert ways["store"].requests == []           # made brief after the hint was shown: not named, not asked
+
+
+def test_a_program_asks_every_server_under_the_name_it_has_there(kb, monkeypatch):
+    lab, wire = brief(kb, monkeypatch, {"/api/v1/session": (200, {"agent": "person:anna"}),
+                                        "/api/v1/": (200, {"items": []})})
+    far.search(kb, "ножи", agent="model:claude-code")
+    far.records(kb, lab, agent="model:claude-code", tag="ножи")
+    assert wire.agents["/api/v1/search"] == wire.agents["/api/v1/records"] == "model:claude-code.anna"
+    assert [r[1] for r in wire.requests].count("/api/v1/session") == 1
+    far.search(kb, "ножи", agent=PERSON)                      # the person has no name of a program
+    assert wire.agents["/api/v1/search"] is None
 
 
 def test_a_model_or_an_agent_gets_403_on_every_far_route(start):

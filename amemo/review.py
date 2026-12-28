@@ -341,10 +341,11 @@ def lane_sql(ri: str = "ri", *, copies: bool = False) -> str:
                   f"AND s.quote IS NOT NULL AND (coalesce(s.verdict, was.verdict) IN {MATCHED!r} "
                   f"OR (coalesce(s.verdict, was.verdict) = 'no_file' AND {seen})) "
                   f"AND ({ri}.reason <> 'source_changed' OR {newest}))")
-    keeper = f"'{authorship.KEEPER_AGENT}'"
-    own_text = (f"EXISTS (SELECT 1 FROM changeset lc WHERE lc.id = {ri}.changeset_id AND lc.agent = {keeper}) "
-                f"OR {authorship.origin_sql('atom', 'la.id')} IS NOT DISTINCT FROM {keeper} "
-                f"OR {credits.writer_sql('rv.id', revision=True)} IS NOT DISTINCT FROM {keeper}")
+    # Каталист участника на сервере команды — тоже Каталист: своего текста он не сравнивает и там
+    own_text = (f"EXISTS (SELECT 1 FROM changeset lc WHERE lc.id = {ri}.changeset_id "
+                f"AND {authorship.keeper_sql('lc.agent')}) "
+                f"OR {authorship.keeper_sql(authorship.origin_sql('atom', 'la.id'))} "
+                f"OR {authorship.keeper_sql(credits.writer_sql('rv.id', revision=True))}")
     # выборка аудита после вердикта (_apply) помнит его; спрошенная заново («Вернуть»), она записана человеком
     by_hand = (f"{ri}.reason IN {MANUAL_REASONS!r} AND {ri}.changeset_id IS NULL "
                f"AND starts_with({ri}.created_by, 'person:') AND NOT {ri}.details ?| array['verification', '{MADE}'] "

@@ -3628,7 +3628,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Вернуть» one thing (key) or a group of a day (day and group). What was changed since stays as it is now. 409 already_undone; needs_connection — the thing is in a cloud crystal and its server does not answer */
+        /** «Вернуть» one thing (key) or a group of a day (day and group). What was changed since stays as it is now. A thing of a cloud crystal whose server does not answer stays: in a group it is named in skipped (needs_connection) and the others go back, one thing alone is 409 needs_connection. 409 already_undone */
         post: operations["undoCatalystDone"];
         delete?: never;
         options?: never;
@@ -11281,7 +11281,7 @@ export interface components {
             home?: number;
             /** @description disable: records going home whose home crystal holds an imported copy of them; both texts stay there as two records */
             twins?: number;
-            /** @description disable: records known to a server with a text no server confirmed now (a server made again from a bundle lacks it); turning off keeps them here */
+            /** @description disable: records known to a server with a text no server confirmed now (a server made again from a bundle lacks it), and cards with a field only this copy has (an abstract typed here); turning off keeps them here */
             only_here?: number;
             /** @description disable: records of the copy that leave this computer. Those that personal records refer to stay: only the removal itself finds them */
             removed?: number;
@@ -11695,13 +11695,16 @@ export interface components {
         NeedUndone: {
             /** @description Questions asked again, of an import its records; things taken back */
             undone: number;
-            /** @description Changed since: left as they are now */
+            /** @description Left as they are now */
             skipped: {
                 key: string;
-                /** @description The record that was changed */
+                /** @description The record that stays */
                 ref: string | null;
-                /** @enum {string} */
-                code: "changed_since";
+                /**
+                 * @description needs_connection — in a cloud crystal whose server does not answer; refused — its server did not take it back; both only in a group of a day of CatalystDone
+                 * @enum {string}
+                 */
+                code: "changed_since" | "needs_connection" | "refused";
             }[];
         };
         CatalystDone: {

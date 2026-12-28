@@ -90,8 +90,10 @@ def test_a_sample_of_the_program_asks_nobody(kb, store, docs):
 def test_a_record_with_nothing_to_compare_waits_quietly(kb, store, docs):
     bare = send(kb, store, docs, atom("@bare"))                                # источник без цитаты
     own = send(kb, store, docs, distinct(2), agent=authorship.KEEPER_AGENT)
+    # на сервере команды: Каталист участника, model:keeper.anna
+    member = send(kb, store, docs, distinct(4), agent=f"{authorship.KEEPER_THERE}anna")
     private = send(kb, store, docs, distinct(3, scope={"visibility": "private"}), agent=PERSON)
-    for rec in (bare, own, private):
+    for rec in (bare, own, member, private):
         assert review.lane(kb, ask(kb, rec, "warning")) == "quiet"
         assert review.lane(kb, ask(kb, rec, "edit")) == "person"               # вопрос человеку от этого не зависит
 

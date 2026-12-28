@@ -269,6 +269,41 @@ def test_an_edit_of_a_program_is_tidied_before_it_is_signed(signing):
     assert payload["body"] == {"ru": "Срок\u00a0 14 дней.\n\nНужно:\n\n- штабель\n- навес"}
 
 
+def test_words_of_a_program_the_server_lost_go_first_and_not_under_the_hand_of_the_person(signing):
+    """Сервер восстановили из старой копии, а человек правит текст, который программа написала после неё."""
+    from sync_support import doc
+    from test_sync_recheck import _lost_revision
+    two = signing
+    a, b, server = two["a"], two["b"], two["server"]
+
+    def edited(record, label) -> None:
+        api.submit(a.conn, a.store, a.docs, agent=a.agent, typed=True, proposals=[
+            {"target": "atom", "record_id": record, "base_revision": 2, "payload": doc(label)}])
+
+    def texts(record) -> list:
+        return server.execute(
+            "SELECT r.payload->'label'->>'ru', c.agent, s.role FROM atom_revision r JOIN changeset c "
+            "ON c.id = r.changeset_id LEFT JOIN revision_signature s ON s.revision = r.id WHERE r.atom_id = %s "
+            "ORDER BY r.n", (record,)).fetchall()
+
+    record = _published(a, doc("Сушка дуба"))["records"][0]["record_id"]
+    lost = _lost_revision(a, uuid.UUID(str(record)), "Сушка дуба, по нормам", agent="model:claude")
+    edited(record, "Сушка дуба, по нормам и опыту")
+    assert texts(record) == [("Сушка дуба", a.agent, "author"),
+                             ("Сушка дуба, по нормам", "model:claude.alex", "agent"),
+                             ("Сушка дуба, по нормам и опыту", a.agent, "author")]
+    assert server.execute("SELECT 1 FROM atom_revision WHERE id = %s", (lost,)).fetchone()
+    # сервер успел уйти вперёд: слова программы уходят с правкой, но человек их автором не назван
+    record = _published(a, doc("Сушка липы"))["records"][0]["record_id"]
+    b.exchange()
+    _lost_revision(a, uuid.UUID(str(record)), "Сушка липы, по нормам", agent="model:claude")
+    b.write(records=[(record, 1, doc("Сушка липы у коллеги"))])
+    a.exchange()
+    edited(record, "Сушка липы, по нормам и опыту")
+    assert texts(record)[1:] == [("Сушка липы у коллеги", b.agent, None),
+                                 ("Сушка липы, по нормам и опыту", a.agent, "sender")]
+
+
 # --- подборка: подписи и keys.jsonl (часть 8) ---
 
 def test_a_bundle_carries_signatures_and_keys_and_the_import_keeps_only_a_fitting_one(signing, tmp_path):

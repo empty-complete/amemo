@@ -420,15 +420,20 @@ def search(conn: psycopg.Connection, q, *, agent: str, crystals=None) -> dict:
     remotes = [sync.get(conn, n) for (n, cid) in conn.execute(
         f"SELECT r.name, r.crystal FROM remote r JOIN crystal cr ON cr.id = r.crystal WHERE {BRIEF} "
         "ORDER BY r.name").fetchall() if named is None or str(cid) in named]
-    ways = [(r, _way(conn, r, limits.FAR_SEARCH_WAIT)) for r in remotes]
+    ways, headers = [(r, _way(conn, r, limits.FAR_SEARCH_WAIT)) for r in remotes], {}
     for r, transport in ways:                   # no request when no closing waits there; the key goes with a page
         person_keys.retry_closing(conn, r, transport)
-    headers = {} if agent.startswith("person:") else {"X-Amemo-Agent": agent}
+        try:
+            headers[r.id] = sync.program_header(conn, r, transport, agent)
+        except sync.SyncError:                  # the name of the member is not known yet, and the server is silent
+            continue
 
     def one(way):
         remote, transport = way
+        if remote.id not in headers:
+            return remote, "no_connection", None, None
         try:
-            answer = transport.request("GET", "/api/v1/search", headers=headers,
+            answer = transport.request("GET", "/api/v1/search", headers=headers[remote.id],
                                        params={"q": query, "quiet": "1", "limit": limits.FAR_FOUND})
             if answer.status in (401, 403):
                 return remote, "closed", None, None
