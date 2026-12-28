@@ -395,6 +395,15 @@ async def get_progress(request: Request) -> JSONResponse:
     return JSONResponse(await run_in_threadpool(_progress, request.app))
 
 
+async def list_passes(request: Request) -> JSONResponse:
+    """«Журнал»: the passes of the last 30 days and what came out of each (maintenance.passes); the owner only."""
+    _owner(request, "reads the log of the background work")
+    from ..maintenance import passes
+
+    fake = _synthetic(request.app) is not None
+    return JSONResponse({"items": [] if fake else await run_in_threadpool(_with_conn, request.app, passes.passes)})
+
+
 ROUTES = [
     Route(f"{API}/maintenance", get_maintenance, methods=["GET"]),
     Route(f"{API}/maintenance", put_maintenance, methods=["PUT"]),
@@ -407,4 +416,5 @@ ROUTES = [
     Route(f"{API}/maintenance/notes/{{ref}}/move", decide_flagged_note, methods=["POST"]),
     Route(f"{API}/maintenance/notes/{{ref}}/keep", decide_flagged_note, methods=["POST"]),
     Route(f"{API}/maintenance/progress", get_progress, methods=["GET"]),
+    Route(f"{API}/maintenance/passes", list_passes, methods=["GET"]),
 ]

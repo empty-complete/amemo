@@ -5728,6 +5728,16 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /maintenance/passes:
+    get:
+      tags: [maintenance]
+      operationId: listMaintenancePasses
+      summary: "The log of the background work: the passes of the last 30 days, the newest first, and what came out of each; the crystal owner only"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/MaintenancePass" } } } } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /bundles/export:
     post:
       tags: [bundles]
@@ -13579,6 +13589,26 @@ components:
           maxItems: 6
           items: { type: string, enum: [start, kinds, import, can, news, unlinked, group, recent, stats] }
 
+    MaintenancePass:
+      type: object
+      required: [id, started_at, finished_at, result, reason, groups, tokens, partial]
+      properties:
+        id: { type: [string, "null"], format: uuid, description: null — it ended before its first run }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
+        result: { type: string, enum: [done, stopped, failed], description: stopped — the person ended it }
+        reason: { type: [string, "null"], description: Why it failed; a code of the runs and of last_run }
+        groups:
+          type: array
+          description: What it did that still stands, the largest first; the groups of CatalystDone
+          items:
+            type: object
+            required: [group, n]
+            properties:
+              group: { type: string, enum: [compared, no_proof, linked, merged, typos, tidied] }
+              n: { type: integer }
+        tokens: { type: [integer, "null"], description: null — no model was started or none said a number }
+        partial: { type: boolean, description: Some of its models did not say how many tokens they took }
     MaintenanceProgress:
       type: object
       required: [running, run, phase, total, seen, recent, events, proposed, last]

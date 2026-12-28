@@ -2,6 +2,7 @@
 // (amemo.maintenance.status.synthetic), /link-proposals и /link-vetoes — пустая история. Тесты подставляют свои ответы.
 import { HttpResponse, http } from "msw";
 import type { MaintenanceProgress } from "../api/queries";
+import type { components } from "../api/schema";
 import type { MaintenanceChange } from "../features/maintenance/api";
 import synthetic from "../features/maintenance/synthetic.json";
 import { db } from "./db";
@@ -116,6 +117,35 @@ function progress(): MaintenanceProgress {
   };
 }
 
+type Pass = components["schemas"]["MaintenancePass"];
+
+/** «Журнал»: a pass that found something, an empty one, one that the person ended and one that could not begin. */
+export function samplePasses(): Pass[] {
+  const pass = (n: number, daysAgo: number, minutes: number, row: Partial<Pass>): Pass => {
+    const begin = new Date();
+    begin.setDate(begin.getDate() - daysAgo);
+    begin.setHours(9, 12, 0, 0);
+    return {
+      id: `0193b7c2-5e1a-7d40-9f2e-0000000000e${n}`,
+      started_at: begin.toISOString(),
+      finished_at: new Date(begin.getTime() + minutes * 60_000).toISOString(),
+      result: "done",
+      reason: null,
+      groups: [],
+      tokens: null,
+      partial: false,
+      ...row,
+    };
+  };
+  return [
+    pass(1, 1, 3, { groups: [{ group: "linked", n: 4 }], tokens: 84_000 }),
+    pass(2, 2, 2, { groups: [{ group: "typos", n: 5 }], tokens: 41_000 }),
+    pass(3, 3, 0, {}),
+    pass(4, 4, 1, { result: "stopped", tokens: 12_000 }),
+    pass(5, 5, 0, { result: "failed", reason: "auth_required" }),
+  ];
+}
+
 export const handlersLinking = [
   http.get("/api/v1/catalyst/consent", () => HttpResponse.json({ profile: false, epoch: 1 })),
   http.get("/api/v1/catalyst/memory", () =>
@@ -194,6 +224,7 @@ export const handlersLinking = [
     return HttpResponse.json(state);
   }),
   http.get("/api/v1/maintenance/progress", () => HttpResponse.json(progress())),
+  http.get("/api/v1/maintenance/passes", () => HttpResponse.json({ items: samplePasses() })),
   // у записи образца «история» связь ln-1 прошла независимую проверку — для вида «Почему?» в режиме моков
   http.get("/api/v1/link-proposals", ({ request }) => {
     const atom = new URL(request.url).searchParams.get("atom");

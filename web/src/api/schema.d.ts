@@ -5479,6 +5479,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/maintenance/passes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The log of the background work: the passes of the last 30 days, the newest first, and what came out of each; the crystal owner only */
+        get: operations["listMaintenancePasses"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/bundles/export": {
         parameters: {
             query?: never;
@@ -13962,6 +13979,34 @@ export interface components {
         };
         ChatStarters: {
             starters: ("start" | "kinds" | "import" | "can" | "news" | "unlinked" | "group" | "recent" | "stats")[];
+        };
+        MaintenancePass: {
+            /**
+             * Format: uuid
+             * @description null — it ended before its first run
+             */
+            id: string | null;
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            finished_at: string;
+            /**
+             * @description stopped — the person ended it
+             * @enum {string}
+             */
+            result: "done" | "stopped" | "failed";
+            /** @description Why it failed; a code of the runs and of last_run */
+            reason: string | null;
+            /** @description What it did that still stands, the largest first; the groups of CatalystDone */
+            groups: {
+                /** @enum {string} */
+                group: "compared" | "no_proof" | "linked" | "merged" | "typos" | "tidied";
+                n: number;
+            }[];
+            /** @description null — no model was started or none said a number */
+            tokens: number | null;
+            /** @description Some of its models did not say how many tokens they took */
+            partial: boolean;
         };
         MaintenanceProgress: {
             running: boolean;
@@ -26033,6 +26078,30 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MaintenanceProgress"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listMaintenancePasses: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["MaintenancePass"][];
+                    };
                 };
             };
             403: components["responses"]["Problem"];
