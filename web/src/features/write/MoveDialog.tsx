@@ -76,10 +76,10 @@ function Destinations({ of, onClose, onMove }: Actions & { of: Moving }) {
         : t("folders.move_many", { count: of.records.length });
   const buttons = (submit?: () => void) => (
     <WindowFoot>
-      <Button variant="outline" onPress={onClose}>
+      <Button size="sm" variant="outline" onPress={onClose}>
         {t("folders.cancel")}
       </Button>
-      <Button isDisabled={!submit} onPress={submit}>
+      <Button size="sm" isDisabled={!submit} onPress={submit}>
         {t(choosing ? "folders.choose" : "tree.move")}
       </Button>
     </WindowFoot>
@@ -202,7 +202,7 @@ function Picker({
     if (key === "Escape" && words) {
       type("");
       field.current?.focus();
-    } else if (key === "Enter") {
+    } else if (key === "Enter" && (inField || row)) {
       if (chosen && (inField || chosen === row)) take(chosen);
       else if (inField && search) go(hit);
     } else if (inField && key === "ArrowDown") go(search ? (hit ?? rows[0]) : (chosen ?? current));
@@ -245,7 +245,9 @@ function Picker({
         textValue={row.name}
         aria-label={label}
         isDisabled={!!why}
-        render={(props) => <div {...props} aria-disabled={!!why || undefined} />}
+        render={(props, { isSelected }) => (
+          <div {...props} aria-selected={isSelected} aria-disabled={!!why || undefined} />
+        )}
       >
         <TreeItemContent>
           {({ isExpanded, isSelected }) => (

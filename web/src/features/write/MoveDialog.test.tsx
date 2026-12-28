@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { useState } from "react";
@@ -108,7 +108,7 @@ test("↓ and ↑ join the field and the tree, letters find a single word, Esc c
   expect(found.querySelector("b")).toHaveTextContent("обх");
   await user.keyboard("х");
   expect(submit()).toBeDisabled();
-  expect(screen.getByText("Ничего не нашлось")).toBeVisible();
+  expect(within(screen.getByRole("treegrid")).getByText("Ничего не нашлось")).toBeVisible();
   await user.keyboard("{Escape}");
   expect(field).toHaveValue("");
   await user.keyboard("{Escape}");
@@ -118,6 +118,49 @@ test("↓ and ↑ join the field and the tree, letters find a single word, Esc c
   await screen.findByRole("searchbox");
   await user.keyboard("обх{Enter}");
   expect(move).toHaveBeenCalledWith("Летние обходы");
+});
+
+test("records in two crystals offer only their common places, with no initial tick", async () => {
+  connectTeam({ role: "admin" });
+  const other = db.records[0];
+  if (!other) throw new Error("no sample record");
+  db.placement[other.ref] = TEAM;
+  other.folder = "Проекты";
+  const { user, move } = await start({
+    records: [
+      { ref: "a", folder: "Архив", crystal },
+      { ref: other.ref, folder: other.folder, crystal: { id: TEAM, name: TEAM_NAME } },
+    ],
+  });
+  const dialog = within(await screen.findByRole("dialog", { name: "Перенести 2 записи" }));
+  const top = await dialog.findByRole("row", { name: "Без папки" });
+  expect(top).toHaveFocus();
+  expect(top).toHaveAttribute("aria-selected", "false");
+  expect(submit()).toBeDisabled();
+  expect(dialog.getByRole("row", { name: "Проекты" })).toBeVisible();
+  expect(dialog.getAllByRole("row")).toHaveLength(2);
+  await user.keyboard(" {Enter}");
+  expect(move).toHaveBeenCalledWith(null);
+});
+
+test("on a phone the tree takes focus without bringing up the keyboard", async () => {
+  many();
+  const resize = (width: number) =>
+    act(() => {
+      window.innerWidth = width;
+      window.dispatchEvent(new Event("resize"));
+    });
+  const before = window.innerWidth;
+  resize(390);
+  try {
+    const { user } = await start();
+    expect(await row("Основной, здесь")).toHaveFocus();
+    expect(screen.getByRole("searchbox")).not.toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Отмена" })).toHaveFocus();
+  } finally {
+    resize(before);
+  }
 });
 
 test("a new record starts in its place and can choose another crystal without moving a record", async () => {
@@ -134,8 +177,24 @@ test("a new record starts in its place and can choose another crystal without mo
 
 test("a failed read gives focus to Retry, then the empty tree names the crystal", async () => {
   db.folders = [];
-  server.use(http.get("/api/v1/folders", () => HttpResponse.error(), { once: true }));
+  let fail = () => {};
+  const wait = new Promise<void>((done) => {
+    fail = done;
+  });
+  server.use(
+    http.get(
+      "/api/v1/folders",
+      async () => {
+        await wait;
+        return HttpResponse.error();
+      },
+      { once: true },
+    ),
+  );
   const { user } = await start();
+  expect(await screen.findByRole("status", { name: "Загрузка" })).toBeInTheDocument();
+  expect(screen.getByText("Перенести «Смета»")).toHaveFocus();
+  fail();
   const retry = await screen.findByRole("button", { name: "Повторить" });
   expect(retry).toHaveFocus();
   expect(submit()).toBeDisabled();

@@ -1,4 +1,7 @@
 /* Only the rows scroll. The heading and the two buttons keep their places in a short window. */
+.modal-overlay:has(> .move-window) {
+  grid-template-columns: minmax(0, 1fr);
+}
 .move-window {
   overflow: hidden;
 }
@@ -102,7 +105,8 @@
   user-select: none;
   -webkit-touch-callout: none;
 }
-.mv__tree:not(:has([data-has-child-items])) .mv__row {
+/* Filtering keeps the names still, even when only a top-level row is left. */
+.mv:not([data-many]) .mv__tree:not(:has([data-has-child-items])) .mv__row {
   --in: var(--s-sm);
 }
 .mv__row svg {
@@ -131,7 +135,7 @@
 .mv__row[data-expanded] .mv__twist svg {
   rotate: 90deg;
 }
-.mv__row[data-hovered] {
+.mv__row[data-hovered]:not([aria-disabled], [data-selected]) {
   background: var(--quiet);
 }
 .mv__row[data-selected] {
@@ -154,6 +158,9 @@
 .mv__row[aria-disabled] {
   color: var(--muted);
   cursor: default;
+}
+.mv__row[aria-disabled]:is([data-hovered], [data-selected]) {
+  color: var(--ink-2);
 }
 .mv__why {
   display: flex;

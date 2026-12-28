@@ -133,6 +133,9 @@
   color: var(--foreground);
 }
 @media (pointer: coarse) {
+  .fmenu:has([data-row="move"]) .fmenu__row {
+    min-height: 2.75rem;
+  }
   .fmenu__with .fmenu__x {
     opacity: 1;
   }
