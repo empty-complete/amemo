@@ -10,6 +10,7 @@ import {
   draft,
   draftKey,
   type Launch,
+  type Mention,
   pendingLaunch,
   recordsOf,
   subscribe,
@@ -35,7 +36,13 @@ export const LONGEST = 4000;
 /** Why a question cannot go now, and the deed that belongs to it: the end of what he does or waits for, or the way to
  * the talk he answers in. */
 export type Held = { why: "answers" | "limit" | "other"; until?: string; press?: () => void };
-export type Question = { text: string; files?: readonly Chip[]; seen: string[]; write: boolean };
+export type Question = {
+  text: string;
+  files?: readonly Chip[];
+  seen: string[];
+  write: boolean;
+  named: readonly Mention[];
+};
 export type FieldHandle = { focus: () => void };
 
 /** Files of the library another page has given to the question. */
@@ -116,7 +123,7 @@ export function TalkField({
     const seen = recordsOf(person, { text, named }, SEEN);
     updateDraft(key, { text: "", named: [] });
     const write = first && !text.includes("?");
-    send({ text: text.trim(), files: files.length ? files : undefined, seen, write });
+    send({ text: text.trim(), files: files.length ? files : undefined, seen, write, named });
     focus();
   };
   const edit = (next: string) => updateDraft(key, { text: next });

@@ -237,6 +237,28 @@ test("a picture goes with the next question too: it is drawn once, and asked aga
   expect(panel.getAllByRole("img", { name: "image.png" })).toHaveLength(1);
 });
 
+test("a question that goes back into the field is about the same record when it is sent again", async () => {
+  const id = crypto.randomUUID();
+  const items = [{ id, label: "Мачта" }];
+  const found = http.get("/api/v1/catalyst/dialogue/mentions", () =>
+    HttpResponse.json({ items, next: null }),
+  );
+  const about: unknown[] = [];
+  const post = http.post(TALK, async ({ request }) => {
+    about.push(((await request.json()) as { seen?: string[] }).seen);
+    return about.length === 1 ? problem(409, "chat_busy") : undefined;
+  });
+  const { panel, user } = await start(usual(), found, post);
+  const field = await fieldOf(panel);
+  // user-event reads «[[» as one «[»
+  await user.type(field, "Что про [[[[Мач");
+  await user.click(await panel.findByRole("option", { name: "Мачта" }));
+  await user.type(field, "{Enter}");
+  await waitFor(() => expect(field).toHaveValue("Что про [[Мачта]]"));
+  await user.type(field, "{Enter}");
+  await waitFor(() => expect(about).toEqual([[`atm:${id}`], [`atm:${id}`]]));
+});
+
 test("a thought put together waits on its card: nothing is written before the arrow, and it can be taken back", async () => {
   const written: { title?: string }[] = [];
   const note = http.post(`${TALK}/turns/:id/note`, async ({ request }) => {

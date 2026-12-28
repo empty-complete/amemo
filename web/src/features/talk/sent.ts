@@ -7,7 +7,7 @@ import { api, data } from "../../api/client";
 import { ApiError } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { newNoteFolder } from "../../app/shell/folderTree";
-import { bindNewThread, draft, draftKey, updateDraft } from "../chat/context";
+import { bindNewThread, draft, draftKey, type Mention, updateDraft } from "../chat/context";
 import { type Chip, checked, discard, FILE_ERRORS, prepare, type Receipt, upload } from "../chat/files";
 import { readyAnswer, rememberRetry } from "../chat/results";
 import { WRITTEN } from "../write/useSubmit";
@@ -34,6 +34,8 @@ export type Sent = {
   /** The records it is about, and whether its words are a note as they stand. */
   seen?: readonly string[];
   write?: boolean;
+  /** The records named in its words, for the field it may go back to. */
+  named?: readonly Mention[];
   state: "sending" | "failed" | "stopped";
   /** Its request is out: from here on the service knows it. */
   posted?: boolean;
@@ -269,6 +271,7 @@ export type Ask = {
   files?: readonly Chip[];
   seen?: readonly string[];
   write?: boolean;
+  named?: readonly Mention[];
 };
 
 /** Whose files these are: the ones that may go leave the field, a refused one stays there. */
@@ -309,6 +312,7 @@ export function ask(qc: QueryClient, to: To, item: Ask) {
     repeated,
     seen,
     write: item.write,
+    named: item.named,
     fresh: !item.id,
     state: "sending",
   };
@@ -445,7 +449,7 @@ function failed(qc: QueryClient, to: To, id: string, error: unknown) {
 }
 
 /** The talk has no room for one more: the question goes on in a new one by itself, and nothing is said about it. */
-function onward(qc: QueryClient, to: To, { id, thread, text, files, seen, write }: Sent) {
+function onward(qc: QueryClient, to: To, { id, thread, text, files, seen, write, named }: Sent) {
   forget(id);
   const open = talks.get(to.owner)?.thread === thread;
   if (open) openTalk(to.owner, null);
@@ -457,6 +461,7 @@ function onward(qc: QueryClient, to: To, { id, thread, text, files, seen, write 
     files: files.length ? files.map((chip) => ({ ...chip, repeated: undefined })) : undefined,
     seen,
     write,
+    named,
   });
 }
 
@@ -474,7 +479,7 @@ function takeBack(id: string, code: string, file: unknown): boolean {
   const files = q.files.map((chip) =>
     chip === bad && FILE_ERRORS.has(code) ? { ...chip, uploaded: undefined, problem: code } : chip,
   );
-  updateDraft(key, { text: q.text });
+  updateDraft(key, { text: q.text, named: q.named ?? [] });
   if (code === "chat_busy") refused.add(key);
   waiting.set(key, [...(q.repeated ? none : files), ...(waiting.get(key) ?? none)]);
   forget(id);
