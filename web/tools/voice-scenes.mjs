@@ -39,7 +39,7 @@ export default ({ t, open, shot, find, json, fxSpeech, fxCatalyst }) => {
       const order = state === "lost" ? "Убери не перед поднимать" : "Замени двенадцать на четырнадцать";
       await page.route(
         (url) => url.pathname.endsWith("/speech/transcribe"),
-        (route) => json(route, { text: order, language: "ru" }),
+        (route) => json(route, { text: state === "no-model" ? "" : order, language: "ru" }),
       );
       await page.route(
         (url) => decodeURIComponent(url.pathname) === path + "/spoken",
