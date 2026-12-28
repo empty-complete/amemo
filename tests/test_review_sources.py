@@ -97,7 +97,7 @@ def test_correcting_a_quote_requires_a_fresh_comparison(kb, store, docs, author)
 
 
 def test_moved_quote_and_unquoted_source_need_no_question(kb, store, docs, monkeypatch):
-    from amemo import api, care, document_list, sources
+    from amemo import api, care, document_list, sources, visibility
 
     v1 = new_version(kb, store, docs, V1)
     bare = send(kb, store, docs, atom("@a", sources=[source_md(NOTE)])).records[0]
@@ -111,11 +111,12 @@ def test_moved_quote_and_unquoted_source_need_no_question(kb, store, docs, monke
     monkeypatch.setattr(review, "_version_text", lambda *args: sources.DocText.of(["Предисловие", V1]))
     assert review.settle_changed(kb, v1.object_id, 2) == 1
     assert changed(kb, rec.revision_id)[0][0] == "obsolete"
-    assert not any(line["code"] == "changed" for line in care.lines(kb))
-    assert not any(row.get("changed") for row in document_list.rows(kb, store)["items"])
-    [moved] = api._sources(kb, "atom", rec.revision_id, current=True)
-    assert (moved["object_version"], moved["page"], moved["selectors"][0]["value"]) == (2, 2, "2")
-    assert api._sources(kb, "atom", rec.revision_id)[0]["object_version"] == 1
+    with visibility.using([r[0] for r in kb.execute("SELECT id FROM crystal")]):
+        assert not any(line["code"] == "changed" for line in care.lines(kb))
+        assert not any(row.get("changed") for row in document_list.rows(kb, store)["items"])
+        [moved] = api._sources(kb, "atom", rec.revision_id, current=True)
+        assert (moved["object_version"], moved["page"], moved["selectors"][0]["value"]) == (2, 2, "2")
+        assert api._sources(kb, "atom", rec.revision_id)[0]["object_version"] == 1
 
 
 def test_a_repeated_quote_on_another_cited_page_cannot_cover_a_change(kb, store, docs, monkeypatch):
