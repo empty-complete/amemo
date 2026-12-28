@@ -1,7 +1,7 @@
 // Анимации для README (docs/assets/readme/<язык>/demo-<сцена>.gif): сцены работы с настоящей службой на образце.
 // Видео Playwright → GIF через ffmpeg (палитра palettegen/paletteuse). Курсор и нажатые клавиши рисуются поверх
-// страницы: в видео Playwright их не видно. Сцены меняют базу (запись, решение проверки, значение карточки), поэтому
-// запускать после снимков readme-shots.mjs.
+// страницы: в видео Playwright их не видно. Сцены меняют базу (запись, решение проверки), поэтому запускать после снимков
+// readme-shots.mjs.
 // Запуск из web/: node tools/readme-gifs.mjs <адрес службы> <en|ru> [сцена,сцена]; нужен ffmpeg в PATH.
 // Только образцы: ни реальных баз, ни путей, ни имён людей и компаний.
 import { execFileSync } from "node:child_process";
@@ -26,21 +26,19 @@ const t = (key, vars = {}) => {
   return s.replace(/\{\{(\w+)\}\}/g, (_, k) => String(vars[k] ?? ""));
 };
 
-// что делать на каждом образце: текст быстрой записи, запрос, записи по подписи, значение для карточки
+// что делать на каждом образце: текст быстрой записи, запрос, записи по подписи
 const SAMPLES = {
   en: {
     write: "WS-2 battery after the frost night 11.8 V",
     query: "humidity accuracy",
     result: "TH-20 humidity accuracy",
     card: "WS-100 automatic weather station",
-    value: "2.4",
   },
   ru: {
     write: "Влажность В-2 утром 87 %",
     query: "погрешность влажности",
     result: "Погрешность влажности В-2",
     card: "Датчик влажности В-2",
-    value: "-30",
   },
 };
 const sample = SAMPLES[lang];
@@ -188,7 +186,7 @@ const scenes = {
     await pause(page, 3200);
     return start;
   },
-  // от вопроса к источнику: поиск, запись, цитата на странице PDF; тёмная тема перекрашивает страницу
+  // от вопроса к источнику: поиск, запись, рядом с ней цитата на странице PDF; тёмная тема перекрашивает страницу
   async source(page) {
     await page.goto(`${base}/ui/`);
     await page.waitForLoadState("networkidle");
@@ -203,6 +201,10 @@ const scenes = {
     await hit.waitFor();
     await pause(page, 1300);
     await click(page, hit);
+    const source = page.locator(".rec__from .golink").first();
+    await source.waitFor();
+    await pause(page, 1300);
+    await click(page, source);
     await page.locator(".textLayer mark, mark.q").first().waitFor({ timeout: 20_000 });
     await pause(page, 2600);
     await click(page, page.getByRole("button", { name: t("nav.theme") }));
@@ -230,19 +232,19 @@ const scenes = {
     await pause(page, 2800);
     return start;
   },
-  // карточка: «Нужно» у обязательного поля, ввод значения, полоса полноты растёт
+  // объект: его значения строками, нажатие на значение открывает запись, из которой оно взято
   async card(page) {
     await page.goto(`${base}/ui/atom/${card}`);
+    const value = page.locator(".facts__go").first();
+    await value.waitFor();
     await page.waitForLoadState("networkidle");
-    await pause(page, 2000);
+    await pause(page, 1000);
     const start = mark(page);
-    await click(page, page.getByRole("button", { name: t("card.need"), exact: true }).first());
-    await pause(page, 600);
-    await page.keyboard.type(sample.value, { delay: 160 });
-    await pause(page, 500);
-    await key(page, "Enter", "Enter ↵");
-    // значение уходит в базу после окна отмены (6 с) — тогда растёт полоса полноты и пропадает «Нужно»
-    await pause(page, 8000);
+    await pause(page, 1800);
+    await click(page, value);
+    await page.waitForURL((url) => !decodeURIComponent(url.pathname).includes(card));
+    await page.waitForLoadState("networkidle");
+    await pause(page, 3200);
     return start;
   },
   // карта: укладка графа, стрелки выбирают атом, Enter открывает его запись

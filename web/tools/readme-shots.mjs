@@ -101,7 +101,8 @@ const aboutRoute = (page) =>
 
 const screens = [
   ["map", sample.map(card), 4500],
-  ["record", `/ui/atom/${fact}`, 3000],
+  // рядом с записью — страница её источника с подсвеченной цитатой
+  ["record", `/ui/atom/${fact}`, 3000, (page) => page.locator(".rec__from .golink").first().click()],
   ["review", `/ui/review/${item.id}${reviewTab}`, 3000],
   ["card", `/ui/atom/${card}`, 3000],
   // кристаллы в настройках: список, «Подключить кристалл», переезд из других приложений, проекты
