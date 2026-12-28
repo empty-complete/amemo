@@ -120,7 +120,7 @@ def test_refusals_precede_the_model_and_never_repeat_the_draft(page, pg, serve, 
 
 
 def test_the_person_must_be_a_writer_in_the_cloud_but_catalyst_may_only_read(page, pg, monkeypatch):
-    crystal = server_crystal(pg, "Lab")
+    crystal = server_crystal(pg, "lab")
     with sync.applying(pg, crystal):
         record = write(pg, note(), crystal=crystal)
     assert crystal not in rights.of(pg, "person:ann").writable
