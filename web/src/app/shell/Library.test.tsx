@@ -93,7 +93,7 @@ test("a folder moves by its menu alone, from the keyboard: a taken name stays, t
     tree.getByRole("link", { name: "Астралит 1" }).focus();
     await user.keyboard("{Shift>}{F10}{/Shift}");
     // opened by a key, the menu has its first row lit; a letter goes to the next row that begins with it
-    expect(await screen.findByRole("menuitem", { name: "Новая запись" })).toHaveFocus();
+    expect(await screen.findByRole("menuitem", { name: "Открыть в новой вкладке" })).toHaveFocus();
     await user.keyboard("пп");
     expect(screen.getByRole("menuitem", { name: "Перенести" })).toHaveFocus();
     await user.keyboard("{Enter}");
