@@ -278,7 +278,7 @@ another member can close that member's earlier computers at once («Закрыт
 
 ### Who invites
 
-«Приглашать могут все» ("Everyone can invite") is off by default. Only administrators invite new people. With
+«Приглашать могут все» ("Everyone may invite") is off by default. Only administrators invite new people. With
 the switch on (`PUT /api/v1/team/settings {"pass_on": true}`, an administrator) any active member invites new people with a
 role not above their own. Author invitations, «Вернуть» and devices of other members stay with administrators.
 
@@ -439,9 +439,9 @@ or one of the `snapshot …` lines of `backup list`; write it down before the da
 restores the same way without the two middle lines about the volume: `amemo backup restore
 /var/lib/amemo/backups/<name>.json`; the files already in the volume stay.
 
-**After a restore every token is revoked and the login by key is held: members' apps show "The server was restored
-and waits for the administrator." («Сервер восстановлен, ждёт администратора.»). The administrator signs in with a
-device invitation from the command line, checks the members (Team shows "Copy of …: check the members." — «Копия от
+**A restore revokes every token and puts login by key on hold. Members can open the warning on the crystal page
+to read "The server was restored and waits for the administrator." («Сервер восстановлен, ждёт администратора.»).
+The administrator signs in with a device invitation from the command line, checks the members (Team shows "Copy of …: check the members." — «Копия от
 …: проверьте участников.»), removes or demotes anyone removed or demoted since the copy, and presses "Let in"
 («Впустить») or runs `amemo team admit`. Then every member whose computer holds their key comes back by itself, under
 the same id, with their copy and unsent records. A member without a key on that computer needs a device invitation
@@ -451,8 +451,8 @@ The login by key needs `AMEMO_PUBLIC_URL`: the proof of a member is signed for t
 
 A restored server holds the login by key until an administrator checks the members: the crystal page shows
 «Копия от …: проверьте участников.» (Copy of …: check the members) with «Впустить» (Let in), or run `amemo team admit`
-in the `exec amemo` form (`POST /api/v1/team/admit`). Until then a member's press of «Подключить» waits; afterwards it
-makes them a member again under the same id (`POST /api/v1/join` with a proof and no code).
+in the `exec amemo` form (`POST /api/v1/team/admit`). Until then members who press «Войти» (Sign in) must wait.
+After that, they can sign in again under the same id (`POST /api/v1/join` with a proof and no code).
 
 The restore prints the members with their roles as of the copy. Check them as said above, then make a device
 invitation for each member (`amemo team invite --member <uid>` in the `exec amemo` form) and send it: each member
