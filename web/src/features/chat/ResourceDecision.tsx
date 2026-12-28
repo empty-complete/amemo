@@ -61,7 +61,7 @@ export function ResourceDecision({
   const decide = useMutation({
     mutationFn: async ({ action }: { action: Action; version: number }) => {
       const offer = job.proposal;
-      if (!offer && action !== "cancel") return;
+      if (!offer && action !== "cancel" && action !== "resume") return;
       const key = [job.id, job.version, offer?.id, action].join("/");
       const actionKey = keys.get(key) ?? crypto.randomUUID();
       keys.set(key, actionKey);
@@ -130,6 +130,9 @@ export function ResourceDecision({
   const p = job.proposal;
   const waiting = p?.waiting && job.state === "waiting_budget" ? p.waiting : null;
   const held = p ? null : (job.held ?? null);
+  const records = ["selection_changed", "graph_changed", "finding_unavailable", "input_changed", "replan_limit"];
+  const canResume =
+    held && held !== "connection_required" && (job.state === "paused" || job.state === "waiting_budget");
   const interrupted = p ? [] : job.steps.filter((step) => step.reason === "unconfirmed_dispatch");
   const refused = job.steps.filter((step) => step.reason && step.reason === p?.switch).at(-1);
   const program = PROGRAMS[refused?.connection.client ?? ""] ?? t("dialogue.resource.programs");
@@ -173,7 +176,15 @@ export function ResourceDecision({
       ) : held === "file_input_limit" ? (
         <p>{t("chat.file.file_input_limit")}</p>
       ) : held ? (
-        <p>{t(noModel ? "dialogue.resource.blocked" : "dialogue.resource.held")}</p>
+        <p>
+          {t(
+            noModel
+              ? "dialogue.resource.blocked"
+              : records.includes(held)
+                ? "dialogue.resource.records"
+                : "dialogue.resource.switch_key_changed",
+          )}
+        </p>
       ) : job.state === "queued" ? (
         <p>{t("dialogue.no_session")}</p>
       ) : interrupted.length ? (
@@ -228,6 +239,11 @@ export function ResourceDecision({
         <Button size="sm" variant="ghost" aria-disabled={busy} onPress={() => send("cancel")}>
           {t("dialogue.resource.cancel")}
         </Button>
+        {canResume && (
+          <Button size="sm" variant="outline" aria-disabled={busy} onPress={() => send("resume")}>
+            {t("dialogue.resource.resume")}
+          </Button>
+        )}
       </Acts>
       {/* an answer refused for an older version of the job says nothing once the job has moved on */}
       {decide.error && decide.variables?.version === job.version && (

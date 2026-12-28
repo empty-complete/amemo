@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { useState } from "react";
 import type { components } from "../../api/schema";
+import { problem } from "../../mocks/documents";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { settingsWindow } from "../settings/store";
@@ -308,12 +309,23 @@ test("подключения изменились после ответа: во�
   expect(screen.queryByRole("button", { name: "Подождать" })).toBeNull();
 });
 
-test("задачу держит сервис: причина и только остановка", async () => {
-  await renderWithApp(
-    <ResourceDecision job={job(null, "paused", { held: "input_changed" })} refresh={() => {}} />,
+test.each([
+  ["selection_changed", "Записи изменились"],
+  ["settings_changed", "Подключения изменились"],
+])("задачу держит сервис: продолжить без предложения, отказ остаётся на карточке (%s)", async (held, why) => {
+  const sent: unknown[] = [];
+  server.use(
+    http.post("*/api/v1/catalyst/jobs/:id/actions", async ({ request }) => {
+      sent.push(await request.json());
+      return problem(409, "selection_changed");
+    }),
   );
-  expect(await screen.findByText("Задача ждёт: изменились подключения или источники")).toBeInTheDocument();
-  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Остановить"]);
+  await renderWithApp(<ResourceDecision job={job(null, "paused", { held })} refresh={() => {}} />);
+  expect(await screen.findByText(why)).toBeVisible();
+  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Остановить", "Продолжить"]);
+  await userEvent.click(screen.getByRole("button", { name: "Продолжить" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(/Выделенный текст изменился/);
+  expect(sent).toEqual([{ action: "resume", action_key: expect.any(String), expected_version: 4 }]);
 });
 
 test("первые страницы перестали помещаться: видны причина и остановка", async () => {
