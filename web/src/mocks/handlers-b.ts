@@ -1,5 +1,6 @@
 import { delay, HttpResponse, http } from "msw";
 import type { components } from "../api/schema";
+import { programOf } from "../ui/format";
 import { type LangString, pickText } from "../ui/lang";
 import { byCrystal, crystalOf, unknownCrystal } from "./crystals";
 import { db } from "./db";
@@ -10,7 +11,7 @@ import links from "./fixtures/links-a3.json";
 import sheet from "./fixtures/sheet-v2.json";
 import similar from "./fixtures/similar-a3.json";
 import textManual from "./fixtures/text-manual.json";
-import { filterSummaries, mockAuthor, ofAuthors, ofProjects, writtenSince } from "./handlers";
+import { filterSummaries, matchesWriter, mockAuthor, ofAuthors, ofProjects, writtenSince } from "./handlers";
 import { inVersionsRow, otherVersion, recordVersions, versionCount } from "./versions";
 
 export const problem = (status: number, title: string, detail?: string, code?: string) =>
@@ -140,8 +141,9 @@ function rowsOf(url: URL) {
     if (topics.length && !mentions.has(r.ref)) return false;
     if (!since(r) || (until && Date.parse(r.recorded_at) >= Date.parse(until))) return false;
     if (words && !r.label.toLocaleLowerCase().includes(words)) return false;
-    if (writers.length && !writers.includes(writer(r))) return false;
-    return holds(writer(r)) && inVersionsRow(r.ref, versions);
+    const id = writer(r);
+    if (writers.length && !matchesWriter(writers, id)) return false;
+    return holds(id) && inVersionsRow(r.ref, versions);
   });
   return byCrystal(found, versions ? [] : q.getAll("crystal"));
 }
@@ -169,7 +171,10 @@ function valuesOf(url: URL, field: keyof Counts) {
     if (field === "crystal") add(r.crystal.id, r.crystal.name);
     if (field === "status") add(r.status);
     if (field === "kind") add(r.kind_or_class);
-    if (field === "author") add(writer(r), r.credit?.person?.name ?? undefined);
+    if (field === "author") {
+      const id = programOf(writer(r));
+      add(id, id.startsWith("person:") ? (r.credit?.person?.name ?? undefined) : undefined);
+    }
     if (field === "tag") {
       for (const tag of new Set(r.tags)) add(tag);
     }

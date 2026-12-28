@@ -308,6 +308,10 @@ def test_a_program_of_several_members_is_one_writer(kb):
     write(kb, "Другая программа о покрытии", f"{MODEL}-2")
     for who, expected in ((MODEL, {anna, bella}), (f"{MODEL}.anna", {anna})):
         assert set(refs(api.record_list(kb, author=who, owner=OWNER))) == expected
+        assert set(refs(api.record_list(kb, writer=who, owner=OWNER))) == expected
+    counts = api.record_counts(kb, by="author", owner=OWNER)
+    assert counts["author"]["items"] == [{"id": MODEL, "n": 2}, {"id": f"{MODEL}-2", "n": 1}]
+    assert refs(api.record_list(kb, author=f"{MODEL}.anna", writer=MODEL, owner=OWNER)) == [anna]
 
 
 def test_exact_original_phrase_is_found_without_a_model(kb):

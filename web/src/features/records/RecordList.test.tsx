@@ -561,6 +561,29 @@ test("a click on a waiting row keeps the ticks and never opens a record while ch
   await waitFor(() => expect(screen.getByRole("button", { name: "В папку" })).toBeEnabled());
 });
 
+test("one program choice finds the records of both members", async () => {
+  const user = userEvent.setup();
+  const [a, b, c] = active();
+  if (!a || !b || !c) throw new Error("нет образцов");
+  db.records = [
+    { ...a, credit: { writer: "model:codex.anna" } },
+    { ...b, credit: { writer: "model:codex.lev" } },
+    { ...c, credit: { writer: "model:codex-2" } },
+  ];
+  await renderWithApp(<FilterHarness />);
+  await screen.findByText("3 записи");
+  await user.click(screen.getByRole("button", { name: "Фильтры" }));
+  await user.click(await screen.findByRole("option", { name: "Автор" }));
+  const program = await screen.findByRole("option", { name: "Codex" });
+  expect(program).toHaveTextContent("2");
+  await user.click(program);
+  await user.keyboard("{Escape}");
+  await screen.findByText("2 записи");
+  expect(screen.getByText(a.label, { selector: ".rowgrid__title" })).toBeVisible();
+  expect(screen.getByText(b.label, { selector: ".rowgrid__title" })).toBeVisible();
+  expect(screen.queryByText(c.label, { selector: ".rowgrid__title" })).toBeNull();
+});
+
 test("an unknown writer and the person who imported the record are separate choices", async () => {
   const user = userEvent.setup();
   const [a, b] = db.records;

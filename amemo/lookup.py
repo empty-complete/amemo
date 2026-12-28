@@ -325,7 +325,8 @@ def _list_conditions(conn, params: dict, *, nested: bool, objects_only: bool, au
         authorship.scope_condition(conn, "atom", f"{alias}.id", author, owner, conditions, params)
         if params["writers"]:
             writer = credits.writer_sql(f"{alias}.id")
-            conditions.append(f"coalesce({writer}, 'unknown') = ANY(%(writers)s::text[])")
+            conditions.append(f"(SELECT {authorship.named_writer_sql('writers')} "
+                              f"FROM (SELECT coalesce({writer}, 'unknown') AS writer OFFSET 0) w)")
         if params["ids"] is not None:
             conditions.append(f"{alias}.id = ANY(%(ids)s::uuid[])")
         return conditions
@@ -414,7 +415,7 @@ def _count_field(conn, field: str, params: dict, scope: dict) -> dict:
     if field == "author":
         writers = credits.shown_writers_sql(
             f"SELECT {record} AS record, r.id, r.atom_id, r.n, r.changeset_id, r.review_state {source}")
-        values = ("SELECT w.record, coalesce(w.writer, 'unknown') AS id, "
+        values = (f"SELECT w.record, coalesce({authorship.PROGRAM_SQL}, w.writer, 'unknown') AS id, "
                   f"CASE WHEN left(w.writer, 7) = 'person:' THEN w.name END AS name FROM ({writers}) w")
     elif field == "tag":
         values = (f"SELECT {record} AS record, jsonb_array_elements_text(r.payload->'tags') AS id, "

@@ -20467,7 +20467,7 @@ export interface operations {
                 about?: string;
                 /** @description Direct mentions of any named record (atm:… or ent:…), in addition to the about filter */
                 subject?: string[];
-                /** @description Any of these text writers (person:…, model:… or unknown) within the author scope */
+                /** @description Any of these text writers (person:…, model:… or unknown) within the author scope. A program id matches all members unless it includes a member suffix */
                 writer?: string[];
                 /** @description Shown revision recorded at or after this instant */
                 since?: string;
@@ -20528,7 +20528,7 @@ export interface operations {
                 about?: string;
                 /** @description Direct mentions of any named record (atm:… or ent:…), in addition to the about filter */
                 subject?: string[];
-                /** @description Any of these text writers (person:…, model:… or unknown) within the author scope */
+                /** @description Any of these text writers (person:…, model:… or unknown) within the author scope. A program id matches all members unless it includes a member suffix */
                 writer?: string[];
                 /** @description Shown revision recorded at or after this instant */
                 since?: string;
