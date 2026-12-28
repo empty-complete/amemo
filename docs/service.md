@@ -20,6 +20,9 @@ amemo serve      # http://127.0.0.1:8767; --host and --port change the address; 
 Then open <http://127.0.0.1:8767/ui/>. `/ui` needs the web package `amemo[web]`. Without it `/ui` answers 404 with a
 hint, and the API works as usual.
 
+`GET /api/v1/records/counts?by=author,tag` counts visible records for each value under the other filters.
+Tag counts also require every selected tag. Use `q` to find values by part of their name, ignoring case.
+
 ## PostgreSQL
 
 amemo needs PostgreSQL 18 with pgvector. There are three ways to get it.

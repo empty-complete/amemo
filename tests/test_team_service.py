@@ -61,7 +61,7 @@ def test_rule_totals(tmp_path):
     """Итоги таблицы — те, что записаны в плане; новая строка, открытая на сервере команды, меняет их осознанно.
     Закрытые там строки (off) не считаются: их прибавляет каждая работа своей службы."""
     roles = [access.NAMES[access.HTTP[op].role] for op in _ops(_app(tmp_path))]
-    assert {r: roles.count(r) for r in set(roles) - {"off"}} == {"none": 13, "reader": 77, "member": 27, "admin": 49}
+    assert {r: roles.count(r) for r in set(roles) - {"off"}} == {"none": 13, "reader": 78, "member": 27, "admin": 49}
     tools = [access.NAMES[rule.role] for rule in access.TOOLS.values()]
     assert {r: tools.count(r) for r in set(tools) - {"off"}} == {"reader": 14, "member": 11}
 
@@ -168,7 +168,8 @@ def _revert_cases(kb, client, world):
 
 
 ROW_READ = [("GET", f"{V1}/search?q=anchor", None), ("GET", f"{V1}/graph?limit=all", None),
-            ("GET", f"{V1}/changes", None), ("GET", f"{V1}/records", None), ("GET", f"{V1}/review/queue", None)]
+            ("GET", f"{V1}/changes", None), ("GET", f"{V1}/records", None),
+            ("GET", f"{V1}/records/counts?by=tag", None), ("GET", f"{V1}/review/queue", None)]
 ROW_WRITE = [("POST", f"{V1}/submit", {}), ("POST", f"{V1}/records/move", {"refs": [], "folder": None}),
              ("PATCH", f"{V1}/records/atm:{uuid.UUID(int=7)}/folder", {"folder": None}),
              ("POST", f"{V1}/tasks", {"kind": "parse"})]

@@ -239,6 +239,7 @@ def test_a_circle_of_four_family_rows_keeps_one_row_shown(kb):
     family._fold(kb, {x, h})
     assert kb.execute("SELECT count(*) FROM atom_family WHERE folded_at IS NULL").fetchone()[0] == 1
     assert len(set(listed(kb)) & {f"atm:{r}" for r in (x, y, z, h)}) == 1
+    assert api.record_counts(kb, by="kind")["kind"]["items"] == [{"id": "note", "n": 1}]
 
 
 def test_a_mark_with_another_text_does_not_lend_its_links_to_the_named_record(kb):

@@ -1,10 +1,12 @@
 import { delay, HttpResponse, http } from "msw";
 import type { components } from "../api/schema";
+import { isKeeper, programOf } from "../ui/format";
 import { accessHandlers } from "./access";
 import { byCrystal, crystalIdOf, crystalOf, unknownCrystal } from "./crystals";
 import { db, folderTree, MAIN_CRYSTAL } from "./db";
 import { problem as refusal } from "./documents";
 import base from "./fixtures/base.json";
+import graph from "./fixtures/graph-base.json";
 import search from "./fixtures/search.json";
 import searchSemanticOff from "./fixtures/search-semantic-off.json";
 import session from "./fixtures/session.json";
@@ -18,7 +20,7 @@ import { isObjectKind } from "./objects";
 import { peopleHandlers } from "./people";
 import { rightsMock } from "./rights";
 import { tagCounts } from "./tags";
-import { inVersionsRow, otherVersion } from "./versions";
+import { otherVersion } from "./versions";
 
 const problem = (status: number, title: string, detail?: string) =>
   HttpResponse.json(
@@ -27,13 +29,21 @@ const problem = (status: number, title: string, detail?: string) =>
   );
 
 /** Whether a sample record is of one of the projects (atm:…), as the service has it: the project itself, a
- * record about it or with it in the scope. */
+ * part of it, a mention of either, or a record with the project in its scope. */
 export function ofProjects(projects: readonly string[]): (r: { ref: string }) => boolean {
   if (!projects.length) return () => true;
+  const tree = new Set(projects);
+  const links = [...graph.edges, ...db.graph.edges].filter((l) => l.rel === "part_of");
+  let size = 0;
+  while (size !== tree.size) {
+    size = tree.size;
+    for (const l of links) if (tree.has(l.dst)) tree.add(l.src);
+  }
   return ({ ref }) => {
     const payload = db.views[ref]?.payload as { about?: string[]; scope?: { project?: string } } | undefined;
-    const names = [ref, payload?.scope?.project, ...(payload?.about ?? [])];
-    return projects.some((project) => names.includes(project));
+    const about = db.records.find((r) => r.ref === ref)?.about?.map((a) => a.ref) ?? payload?.about ?? [];
+    const scoped = projects.includes(payload?.scope?.project ?? "");
+    return tree.has(ref) || scoped || about.some((a) => tree.has(a));
   };
 }
 
@@ -87,10 +97,13 @@ const SAME: Record<string, string[]> = { ai: ["agents", "keeper"], memory: ["kee
 
 /** Original-author class of a sample record, as the service gives it. */
 export function mockAuthor(agent: string | undefined): Author {
-  if (agent === "model:keeper") return "keeper";
+  if (isKeeper(agent)) return "keeper";
   if (agent === OTHER_PERSON) return "person";
   return agent?.startsWith("person:") ? "owner" : agent?.startsWith("model:") ? "agent" : "unknown";
 }
+
+export const matchesWriter = (who: string[], agent: string) =>
+  who.includes(agent) || who.includes(programOf(agent));
 
 /** Whether a record is of the chosen authors, as the service has it: authors and writer ids add up, library
  * beside them leaves out Catalyst's own notes. */
@@ -101,7 +114,7 @@ export function ofAuthors(chosen: readonly string[]): (agent: string | undefined
   return (agent) => {
     const author = mockAuthor(agent);
     if (library && author === "keeper") return false;
-    return !who.length || who.includes(AUTHOR_OF[author]) || (!!agent && who.includes(agent));
+    return !who.length || who.includes(AUTHOR_OF[author]) || (!!agent && matchesWriter(who, agent));
   };
 }
 
@@ -257,45 +270,6 @@ export const handlers = [
       return HttpResponse.json(result);
     }),
   ),
-  http.get("/api/v1/records", async ({ request }) => {
-    await delay(120);
-    const url = new URL(request.url);
-    const unknown = unknownCrystal(url);
-    if (unknown) return unknown;
-    // as the service: a row of the versions summary needs its cloud crystal
-    if (url.searchParams.get("versions") && !url.searchParams.get("crystal"))
-      return HttpResponse.json(
-        {
-          type: "about:blank",
-          title: "bad_request",
-          status: 400,
-          code: "bad_request",
-          detail: "versions: give the cloud crystal (crystal=…)",
-        },
-        { status: 400, headers: { "content-type": "application/problem+json" } },
-      );
-    const items = byCrystal(
-      byScope(
-        filterSummaries(db.records, url)
-          .filter((r) => inVersionsRow(r.ref, url.searchParams.get("versions")))
-          .map((r) => {
-            const other = otherVersion(r.ref);
-            return { ...r, author: mockAuthor(r.agent), ...(other ? { other_version: other } : {}) };
-          }),
-        url,
-      ),
-      url.searchParams.get("crystal"),
-    );
-    // страницы, как у службы: limit (по умолчанию 50, до 200) и cursor — здесь смещение
-    const limit = Math.min(Number(url.searchParams.get("limit") ?? 50), 200);
-    const from = Number(url.searchParams.get("cursor") ?? 0);
-    const next = from + limit < items.length ? String(from + limit) : null;
-    return HttpResponse.json({
-      items: items.slice(from, from + limit),
-      total: items.length,
-      next_cursor: next,
-    });
-  }),
   // подсказки при наборе: часть названия без учёта регистра; пустой запрос — первые записи
   http.get("/api/v1/suggest", ({ request }) => {
     const url = new URL(request.url);
@@ -338,6 +312,7 @@ export const handlers = [
           label: r.label,
           snippet: "",
           status: r.status,
+          merged: r.merged,
           review_state: "none",
           kind: r.kind_or_class,
           score: 1 - i / 100,
@@ -352,7 +327,8 @@ export const handlers = [
       byScope(
         (q ? result.items : []).map((i) => {
           const other = otherVersion(i.ref);
-          return { ...i, author: author(i.ref), ...(other ? { other_version: other } : {}) };
+          const merged = db.records.find((r) => r.ref === i.ref)?.merged;
+          return { ...i, author: author(i.ref), merged, ...(other ? { other_version: other } : {}) };
         }),
         url,
       ),

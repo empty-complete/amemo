@@ -64,6 +64,54 @@ test("папка фильтрует список вместе с вложенн�
   expect(screen.queryByText("Ставим мачту на 2 м")).not.toBeInTheDocument();
 });
 
+function ChangePlace({ crystal }: { crystal: boolean }) {
+  const [next, setNext] = useState(false);
+  const folder = !crystal && next ? "Архив" : null;
+  const filter = crystal && next ? { crystal: TEAM } : {};
+  return (
+    <>
+      <button type="button" onClick={() => setNext(true)}>
+        Перейти
+      </button>
+      <RecordList folder={folder} filter={filter} title={next ? "Другие" : "Все записи"} />
+    </>
+  );
+}
+
+test.each([false, true])("a new place never shows the last rows or total (crystal %s)", async (crystal) => {
+  const user = userEvent.setup();
+  const [a, b] = db.records;
+  if (!a || !b) throw new Error("нет образцов");
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const started = vi.fn();
+  server.use(
+    http.get("/api/v1/records", async ({ request }) => {
+      const q = new URL(request.url).searchParams;
+      if (q.get("folder") !== "Архив" && q.get("crystal") !== TEAM) {
+        return HttpResponse.json({ items: [a], total: 1 });
+      }
+      started();
+      await gate;
+      return HttpResponse.json({ items: [b], total: 1 });
+    }),
+  );
+  await renderWithApp(<ChangePlace crystal={crystal} />);
+  await screen.findByText("1 запись");
+  try {
+    await user.click(screen.getByRole("button", { name: "Перейти" }));
+    await waitFor(() => expect(started).toHaveBeenCalled());
+    expect(screen.getByRole("heading", { name: "Другие" })).toBeVisible();
+    expect(screen.queryByText(a.label, { selector: ".rowgrid__title" })).toBeNull();
+    expect(screen.queryByText("1 запись")).toBeNull();
+  } finally {
+    release();
+  }
+  expect(await screen.findByText(b.label, { selector: ".rowgrid__title" })).toBeVisible();
+});
+
 test("40 rows, then 50 per press, focus follows through the page boundary", async () => {
   const user = userEvent.setup();
   const first = db.records[0];
@@ -302,19 +350,247 @@ test("filters count matches, stay open, keep only visible choices and undo a chi
   expect(await screen.findByText("1 запись")).toBeInTheDocument();
 });
 
+test.each([false, true])("a choice on a later page survives widening the filter (undo %s)", async (undo) => {
+  const user = userEvent.setup();
+  const [a, b, c] = db.records;
+  if (!a || !b || !c) throw new Error("нет образцов");
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const cursors: string[] = [];
+  const cancelled = vi.fn();
+  const first = [a, ...Array.from({ length: 199 }, () => ({ ...c, ref: newId("atm") }))];
+  server.use(
+    http.get("/api/v1/records", async ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      if (params.has("tag")) return HttpResponse.json({ items: [a, b], total: 2 });
+      const cursor = params.get("cursor");
+      if (!cursor) return HttpResponse.json({ items: first, total: 202, next_cursor: "second" });
+      cursors.push(cursor);
+      request.signal.addEventListener("abort", cancelled);
+      await gate;
+      const items = undo || cursor !== "second" ? [] : [b];
+      return HttpResponse.json({ items, total: 202, next_cursor: items.length ? "last" : null });
+    }),
+  );
+  await renderWithApp(<FilterHarness initial={{ tag: ["выбор"] }} />);
+  await screen.findByText("2 записи");
+  for (const tick of screen.getAllByRole("checkbox")) await user.click(tick);
+  await user.click(screen.getByRole("button", { name: /Убрать фильтр «#выбор/ }));
+  try {
+    await waitFor(() => expect(cursors).toEqual(["second"]));
+    expect(screen.getByText("Выбрано 2")).toBeVisible();
+    expect(screen.getByRole("button", { name: "В папку" })).toBeDisabled();
+    if (undo) {
+      await user.click(screen.getByRole("button", { name: "Отменить" }));
+      await waitFor(() => expect(cancelled).toHaveBeenCalled());
+    }
+  } finally {
+    release();
+  }
+  await waitFor(() => expect(screen.getByRole("button", { name: "В папку" })).toBeEnabled());
+  expect(screen.getByText("Выбрано 2")).toBeVisible();
+  expect(screen.getAllByRole("checkbox", { checked: true })).toHaveLength(undo ? 2 : 1);
+  expect(cursors).toEqual(["second"]);
+});
+
+test("while the service applies a filter the previous list and menu stay in place", async () => {
+  const user = userEvent.setup();
+  const [a, b] = db.records;
+  if (!a || !b) throw new Error("нет образцов");
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const calls: string[] = [];
+  server.use(
+    http.get("/api/v1/records", async ({ request }) => {
+      const q = new URL(request.url).searchParams;
+      if (!q.has("tag")) return HttpResponse.json({ items: [a, b], total: 2 });
+      calls.push("list");
+      await gate;
+      return HttpResponse.json({ items: [a], total: 1 });
+    }),
+    http.get("/api/v1/records/counts", async ({ request }) => {
+      const q = new URL(request.url).searchParams;
+      if (q.get("by") === "status") return HttpResponse.json({ status: { items: [], more: false } });
+      if (q.has("tag")) {
+        calls.push("counts");
+        await gate;
+      }
+      return HttpResponse.json({ tag: { items: [{ id: "эхо", n: 1 }], more: false } });
+    }),
+  );
+  await renderWithApp(<FilterHarness />);
+  await screen.findByText("2 записи");
+  await user.click(screen.getByRole("button", { name: "Фильтры" }));
+  await user.click(await screen.findByRole("option", { name: "Тег" }));
+  try {
+    await user.click(await screen.findByRole("option", { name: "эхо" }));
+    await waitFor(() => expect(calls).toEqual(expect.arrayContaining(["list", "counts"])));
+    expect(screen.getByRole("option", { name: "эхо ✓" })).toHaveTextContent("1");
+    expect(screen.getByText(b.label, { selector: ".rowgrid__title" })).toBeVisible();
+  } finally {
+    release();
+  }
+  await user.keyboard("{Escape}");
+  await screen.findByText("1 запись");
+  expect(screen.queryByText(b.label, { selector: ".rowgrid__title" })).toBeNull();
+});
+
+test("Find keeps the focused subject and its matches while the new counts load", async () => {
+  const user = userEvent.setup();
+  const id = newId("atm");
+  const other = newId("atm");
+  const started = vi.fn();
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  server.use(
+    http.get("/api/v1/records/counts", async ({ request }) => {
+      const q = new URL(request.url).searchParams;
+      if (q.get("by") === "status") return HttpResponse.json({ status: { items: [], more: false } });
+      const chosen = q.get("subject") === id;
+      if (chosen) {
+        started();
+        await gate;
+      }
+      if (!q.has("q")) {
+        const items = [{ id: newId("atm"), name: "Река", n: 4 }];
+        return HttpResponse.json({ subject: { items, more: true } });
+      }
+      const items = [
+        { id, name: "Озеро", n: chosen ? 2 : 3 },
+        { id: other, name: "Озеро в лесу", n: 1 },
+      ];
+      return HttpResponse.json({ subject: { items, more: false } });
+    }),
+    http.get("/api/v1/records/:ref", async () => {
+      await gate;
+      return HttpResponse.json({ payload: { label: { ru: "Озеро" } } });
+    }),
+  );
+  await renderWithApp(<FilterHarness />);
+  await screen.findByText("30 записей");
+  await user.click(screen.getByRole("button", { name: "Фильтры" }));
+  await user.click(await screen.findByRole("option", { name: "О чём" }));
+  await user.type(await screen.findByRole("textbox", { name: "Найти" }), "озер");
+  const pressed = await screen.findByRole("option", { name: "Озеро" });
+  try {
+    pressed.focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(started).toHaveBeenCalled());
+    expect(screen.getByRole("option", { name: "Озеро ✓" })).toHaveFocus();
+    expect(pressed).toHaveTextContent("3");
+    expect(screen.getByRole("option", { name: "Озеро в лесу" })).toBeVisible();
+  } finally {
+    release();
+  }
+  await waitFor(() => expect(pressed).toHaveTextContent("2"));
+  expect(pressed).toHaveFocus();
+});
+
+test("a tick on the first page works while More is fetching the next page", async () => {
+  const user = userEvent.setup();
+  const [a, b] = db.records;
+  if (!a || !b) throw new Error("нет образцов");
+  const items = Array.from({ length: 40 }, (_, i) => ({ ...a, ref: newId("atm"), label: `Строка ${i}` }));
+  const started = vi.fn();
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  server.use(
+    http.get("/api/v1/records", async ({ request }) => {
+      if (!new URL(request.url).searchParams.has("cursor")) {
+        return HttpResponse.json({ items, total: 41, next_cursor: "more" });
+      }
+      started();
+      await gate;
+      return HttpResponse.json({ items: [b], total: 41, next_cursor: null });
+    }),
+  );
+  await renderWithApp(<FilterHarness />);
+  const tick = () => screen.getByRole("checkbox", { name: "Выбрать «Строка 0»" });
+  try {
+    await user.click(await screen.findByRole("button", { name: "Ещё 1" }));
+    await waitFor(() => expect(started).toHaveBeenCalled());
+    await user.click(tick());
+    expect(tick()).toBeChecked();
+    expect(screen.getByText("Выбрано 1")).toBeVisible();
+  } finally {
+    release();
+  }
+  await screen.findByText(b.label, { selector: ".rowgrid__title" });
+  expect(tick()).toBeChecked();
+});
+
+test("a click on a waiting row keeps the ticks and never opens a record while choosing", async () => {
+  const user = userEvent.setup();
+  const [a, b] = db.records;
+  if (!a || !b) throw new Error("нет образцов");
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const started = vi.fn();
+  server.use(
+    http.get("/api/v1/records", async ({ request }) => {
+      if (!new URL(request.url).searchParams.has("tag")) {
+        started();
+        await gate;
+      }
+      return HttpResponse.json({ items: [a, b], total: 2 });
+    }),
+  );
+  const { router } = await renderWithApp(<FilterHarness initial={{ tag: ["выбор"] }} />, "/records");
+  await user.click(await screen.findByRole("checkbox", { name: `Выбрать «${a.label}»` }));
+  try {
+    await user.click(screen.getByRole("button", { name: /Убрать фильтр «#выбор/ }));
+    await waitFor(() => expect(started).toHaveBeenCalled());
+    expect(screen.getAllByRole("checkbox")).toHaveLength(2);
+    await user.click(screen.getByText(b.label, { selector: ".rowgrid__title" }));
+    expect(router.state.location.pathname).toBe("/records");
+    expect(screen.getByRole("checkbox", { name: `Выбрать «${a.label}»` })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: `Выбрать «${b.label}»` })).not.toBeChecked();
+  } finally {
+    release();
+  }
+  await waitFor(() => expect(screen.getByRole("button", { name: "В папку" })).toBeEnabled());
+});
+
+test("one program choice finds the records of both members", async () => {
+  const user = userEvent.setup();
+  const [a, b, c] = active();
+  if (!a || !b || !c) throw new Error("нет образцов");
+  db.records = [
+    { ...a, credit: { writer: "model:codex.anna" } },
+    { ...b, credit: { writer: "model:codex.lev" } },
+    { ...c, credit: { writer: "model:codex-2" } },
+  ];
+  await renderWithApp(<FilterHarness />);
+  await screen.findByText("3 записи");
+  await user.click(screen.getByRole("button", { name: "Фильтры" }));
+  await user.click(await screen.findByRole("option", { name: "Автор" }));
+  const program = await screen.findByRole("option", { name: "Codex" });
+  expect(program).toHaveTextContent("2");
+  await user.click(program);
+  await user.keyboard("{Escape}");
+  await screen.findByText("2 записи");
+  expect(screen.getByText(a.label, { selector: ".rowgrid__title" })).toBeVisible();
+  expect(screen.getByText(b.label, { selector: ".rowgrid__title" })).toBeVisible();
+  expect(screen.queryByText(c.label, { selector: ".rowgrid__title" })).toBeNull();
+});
+
 test("an unknown writer and the person who imported the record are separate choices", async () => {
   const user = userEvent.setup();
   const [a, b] = db.records;
   if (!a || !b) throw new Error("нет образцов");
   const imported = { ...a, agent: "person:vera", credit: { writer: null } };
   const signed = { ...b, agent: "person:vera", credit: { writer: "person:vera" } };
-  server.use(
-    http.get("/api/v1/records", ({ request }) => {
-      const q = new URL(request.url).searchParams;
-      const items = q.has("author") ? [signed] : [imported, signed];
-      return HttpResponse.json({ items, total: items.length });
-    }),
-  );
+  db.records = [imported, signed];
   await renderWithApp(<FilterHarness />);
   await screen.findByText("2 записи");
   await user.click(screen.getByRole("button", { name: "Фильтры" }));
@@ -330,8 +606,8 @@ test("an unknown writer and the person who imported the record are separate choi
   await user.click(await screen.findByRole("option", { name: "vera" }));
   await user.click(screen.getByRole("option", { name: "Автор неизвестен ✓" }));
   await user.keyboard("{Escape}");
-  await screen.findByText("1 запись");
-  expect(screen.getByText(b.label, { selector: ".rowgrid__title" })).toBeVisible();
+  expect(await screen.findByText(b.label, { selector: ".rowgrid__title" })).toBeVisible();
+  expect(screen.getByText("1 запись")).toBeVisible();
   expect(screen.queryByText(a.label, { selector: ".rowgrid__title" })).toBeNull();
 });
 

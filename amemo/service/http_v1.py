@@ -324,16 +324,23 @@ def get_folders(request: Request) -> JSONResponse:
                                             owner=_owner(request)))
 
 
+def _list_filters(request: Request) -> dict:
+    return {**{k: _many(request, k) for k in ("kind", "status", "tag", "author", "crystal", "project", "subject",
+                                              "writer")},
+            **{k: _q(request, k) for k in ("target", "folder", "about", "limit", "cursor", "nested", "versions",
+                                           "since", "until", "words")},
+            "owner": _owner(request)}
+
+
+def record_counts(request: Request) -> JSONResponse:
+    with connection(request) as conn:
+        result = api.record_counts(conn, by=_many(request, "by"), q=_q(request, "q"), **_list_filters(request))
+        return JSONResponse(result, headers=_deprecated(request))
+
+
 def list_records(request: Request) -> JSONResponse:
     with connection(request) as conn:
-        result = api.record_list(conn, target=_q(request, "target"),
-                                 folder=_q(request, "folder"), kind=_many(request, "kind"),
-                                 status=_many(request, "status"), tag=_many(request, "tag"),
-                                 about=_q(request, "about"), limit=_q(request, "limit"),
-                                 cursor=_q(request, "cursor"), nested=_q(request, "nested"),
-                                 author=_many(request, "author"), owner=_owner(request),
-                                 crystal=_q(request, "crystal"), versions=_q(request, "versions"),
-                                 project=_many(request, "project"))
+        result = api.record_list(conn, **_list_filters(request))
         _people_names(request, conn, [(item.get("credit") or {}).get("person") for item in result.get("items") or []])
         return JSONResponse(result, headers=_deprecated(request))
 
@@ -1752,6 +1759,7 @@ ROUTES = [
     Route(f"{API}/folders/{{path:path}}", delete_folder, methods=["DELETE"]),
     Route(f"{API}/folders/{{path:path}}", rename_folder, methods=["PATCH"]),
     Route(f"{API}/records", list_records, methods=["GET"]),
+    Route(f"{API}/records/counts", record_counts, methods=["GET"]),
     Route(f"{API}/records/move", move_records, methods=["POST"]),
     Route(f"{API}/records/away", put_records_away, methods=["POST"]),
     Route(f"{API}/records/back", bring_records_back, methods=["POST"]),

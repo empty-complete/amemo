@@ -371,6 +371,111 @@ def test_records_list_filters_and_about(serve, wind):
     assert listed(project="atm:no_such")["items"] == []
 
 
+def test_a_deprecated_project_stays_a_subject_of_live_records(wind):
+    note = Item("atom", {"kind": "note", "label": {"ru": "Отчёт"}, "about": [wind.area]})
+    row = records.commit(wind.conn, [note], agent=PERSON).revisions[0]
+    records.set_status(wind.conn, "atom", records.resolve(wind.conn, wind.area)[1], "deprecated", agent=PERSON)
+    page = api.record_list(wind.conn, subject=wind.area)
+    assert [r["ref"] for r in page["items"]] == [f"atm:{row.record_id}"]
+    counts = api.record_counts(wind.conn, by="subject,project", words="Отчёт")
+    assert counts["subject"]["items"] == [{"id": wind.area, "name": "Площадка", "n": page["total"]}]
+    assert counts["project"]["items"] == []
+
+
+def test_subject_choices_apply_within_about_and_do_not_clear_it(wind):
+    rows = [Item("atom", {"kind": "note", "label": {"ru": "Осмотр"}, "about": [wind.station, wind.sensor]}),
+            Item("atom", {"kind": "note", "label": {"ru": "Станция"}, "about": [wind.station]})]
+    both = records.commit(wind.conn, rows, agent=PERSON).revisions[0]
+    query = {"about": wind.station, "subject": [wind.sensor, wind.area]}
+    page = api.record_list(wind.conn, **query)
+    assert [r["ref"] for r in page["items"]] == [f"atm:{both.record_id}"]
+    assert api.record_list(wind.conn, about="atm:missing", subject=wind.sensor)["total"] == 0
+    counts = api.record_counts(wind.conn, by="subject", **query)
+    assert {r["id"]: r["n"] for r in counts["subject"]["items"]} == {wind.station: 2, wind.sensor: 1}
+
+
+def test_list_filters_before_the_first_page_and_keeps_the_author_scope(serve, wind):
+    from amemo.catalyst import credits
+    client, conn = serve(), wind.conn
+    home = str(crystals.main_id(conn))
+    other = crystals.create(conn, "South", agent=PERSON)["id"]
+    row = records.commit(conn, [Item("atom", {"kind": "note", "label": {"ru": "Датчик давления"}})],
+                         agent="model:sender", crystal=uuid.UUID(other)).revisions[0]
+    credits.save(conn, row.revision_id, {"writer": None})
+
+    def listed(**params):
+        return contract.check(client.get(f"{V1}/records", params=params), "/records")
+
+    params = {"crystal": [home, other], "writer": [PERSON, "unknown"], "words": "ДАТЧИК"}
+    assert listed(**params, limit=1)["total"] == 2
+    assert listed(**params, author="mine")["total"] == 1
+    assert listed(writer="unknown")["items"][0]["ref"] == f"atm:{row.record_id}"
+    assert listed(writer="model:sender")["total"] == 0
+    counted = api.record_counts(conn, by="author", **params)
+    assert {r["id"]: r["n"] for r in counted["author"]["items"]} == {PERSON: 1, "unknown": 1}
+    assert listed(subject=[wind.station, "ent:sensor", "atm:missing"])["total"] == 2
+    at = listed(writer="unknown")["items"][0]["recorded_at"]
+    assert listed(since=at, writer="unknown")["total"] == 1
+    assert listed(until=at, writer="unknown")["total"] == 0
+    for bad in ({"writer": "mine"}, {"subject": "wrong"}, {"since": "2026-01-01"}, {"until": "bad"}):
+        problem(client.get(f"{V1}/records", params=bad), 400, "bad_request", "/records")
+
+
+def test_filter_counts_equal_the_lists_for_every_field_and_pair(serve, wind):
+    conn, client = wind.conn, serve()
+    other = crystals.create(conn, "South", agent=PERSON)["id"]
+    records.commit(conn, [Item("atom", {"kind": "note", "label": {"ru": "Река"}, "tags": ["вода"]})],
+                   agent="model:sender", crystal=uuid.UUID(other))
+    selected = {"author": PERSON, "tag": "ветер", "project": wind.area, "subject": wind.sensor, "kind": "fact",
+                "status": "verified", "crystal": str(crystals.main_id(conn))}
+    query = {"by": ",".join(selected), "limit": 1}
+    counts = contract.check(client.get(f"{V1}/records/counts", params=query), "/records/counts")
+    assert counts.keys() == selected.keys()
+    assert counts["project"]["items"] == [{"id": wind.area, "name": "Площадка", "n": 5}]
+    assert counts["subject"]["items"] == [{"id": wind.sensor, "name": "Датчик ветра", "n": 2}]
+    assert [r["n"] for r in counts["author"]["items"]] == [5, 1]
+    for chosen, value in selected.items():
+        key = "writer" if chosen == "author" else chosen
+        narrowed = api.record_counts(conn, **query, **{key: value})
+        if chosen != "tag":
+            assert narrowed[chosen] == counts[chosen]
+        for field, page in counts.items():
+            name = "writer" if field == "author" else field
+            expected = {}
+            for row in page["items"]:
+                filters = {key: value, name: row["id"]}
+                if chosen == field == "tag":
+                    filters["tag"] = [value, row["id"]]
+                total = api.record_list(conn, **filters, limit=1)["total"]
+                if total:
+                    expected[row["id"]] = total
+            assert {r["id"]: r["n"] for r in narrowed[field]["items"]} == expected, (chosen, field)
+            assert not narrowed[field]["more"]
+    for by in (None, "tag,other"):
+        problem(client.get(f"{V1}/records/counts", params={"by": by}), 400, "bad_request", "/records/counts")
+
+
+def test_counts_limit_values_and_only_include_requested_put_away_statuses(serve, wind):
+    conn = wind.conn
+    rows = [Item("atom", {"kind": "note", "label": {"ru": f"Пример {i}"}, "tags": [f"t{i}"]}) for i in range(200)]
+    records.commit(conn, rows, agent=PERSON)
+    page = api.record_counts(conn, by="tag")["tag"]
+    assert page["more"] and len(page["items"]) == 200
+    tags = {f"t{i}" for i in range(200)} | {"ветер"}
+    missing, = tags - {r["id"] for r in page["items"]}
+    assert {"id": missing, "n": 1} in api.record_counts(conn, by="tag", q=missing.upper())["tag"]["items"]
+    query = {"by": "tag,subject", "q": "ЕТ", "words": "давление"}
+    found = contract.check(serve().get(f"{V1}/records/counts", params=query), "/records/counts")
+    assert found["tag"] == {"items": [{"id": "ветер", "n": 1}], "more": False}
+    assert found["subject"] == {"items": [{"id": wind.sensor, "name": "Датчик ветра", "n": 1}], "more": False}
+    records.set_status(conn, "atom", records.resolve(conn, wind.w0)[1], "deprecated", agent=PERSON)
+    page = api.record_counts(conn, by="tag")["tag"]
+    assert not page["more"] and len(page["items"]) == 200
+    away = api.record_counts(conn, by="tag,status", status="deprecated")
+    assert away["tag"]["items"] == [{"id": "ветер", "n": 1}]
+    assert {"id": "deprecated", "n": 1} in away["status"]["items"]
+
+
 def test_deprecated_entity_target_lists_object_kinds(serve, wind):
     """target=entity (до 0.3.0) — атомы видов семьи object; target=atom — все записи: объект — тоже атом."""
     client = serve()

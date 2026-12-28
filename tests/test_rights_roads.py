@@ -273,6 +273,11 @@ def test_a_request_without_the_cookie_is_held_to_the_rights_of_its_program(start
         return {i["ref"] for i in asked(by, path, {"q": "рама"} if path == "/search" else None, who=who)["items"]}
 
     assert found() == found("/records") == {seen}
+    counts = asked(client, "/records/counts", {"by": "crystal,kind,author"})
+    assert [x["id"] for x in counts["crystal"]["items"]] == [str(lab)]
+    assert all([x["n"] for x in page["items"]] == [1] for page in counts.values())
+    denied = asked(client, "/records/counts", {"by": "crystal", "crystal": str(shut)}, status=404)
+    assert denied["code"] == "crystal_not_found" and str(shut) not in json.dumps(denied)
     assert found(who=None) == {seen, hidden}                     # no name — the rights of every other program
     listed = {c["id"]: c["access"] for c in asked(client, "/crystals")["crystals"]}
     assert (listed[str(home)], listed[str(lab)]) == ("read_write", "read") and str(shut) not in listed
@@ -380,6 +385,7 @@ def test_no_answer_to_a_program_names_what_is_closed_to_it(start, kb):
     text = f"Рама своя, см. {hidden}"
     mine = f"atm:{write(kb, note(text, about=[hidden]))}"
     client, home = start(), crystals.main_id(kb)
+    assert asked(client, "/records/counts", {"by": "subject"})["subject"] == {"items": [], "more": False}
     for path, route in ((f"/records/{mine}", "/records/{ref}"), (f"/records/{mine}/history", "/records/{ref}/history"),
                         ("/records", None), ("/graph", None), ("/changes", None)):
         shown = json.dumps(asked(client, path, route=route), ensure_ascii=False)

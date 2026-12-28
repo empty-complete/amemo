@@ -7,7 +7,7 @@ import uuid
 import pytest
 
 from amemo import api, cloud_scope, db, folders, lookup, merges, recipes, review, visibility
-from amemo.versions import actions, store, view
+from amemo.versions import actions, family, store, view
 from amemo.ids import uuid7
 from check_support import CHECK_PACK
 from merge_support import link
@@ -59,6 +59,9 @@ def test_a_tag_only_in_the_cloud_lists_the_cloud_row_and_counts_once(kb):
     assert listed(page) == [ref(cloud)] and page["total"] == 1
     counts = {t["tag"]: t["count"] for t in api.tag_counts(kb, all=True)}
     assert counts["срочно"] == 1 and counts["общий"] == 1          # a tag on both versions counts the record once
+    choices = api.record_counts(kb, by="tag,crystal")
+    assert {x["id"]: x["n"] for x in choices["tag"]["items"]} == {"срочно": 1, "общий": 1}
+    assert [x["n"] for x in choices["crystal"]["items"]] == [1, 1]
     page = api.record_list(kb, tag="общий")
     assert listed(page) == [ref(mine)] and page["total"] == 1
 
@@ -191,10 +194,52 @@ def test_a_cloud_record_about_a_paired_object_is_found_from_the_own_object(kb):
     linked = write(kb, note("Связанная запись коллеги"), crystal=lab, agent="model:server", status="verified")
     link(kb, "see_also", linked, cloud_thing)
     assert ref(about_it) in listed(api.record_list(kb, about=ref(thing)))
+    counts = api.record_counts(kb, by="crystal", subject=ref(thing))["crystal"]["items"]
+    assert [(item["id"], item["n"]) for item in counts] == [(str(lab), 1)]
+    page = api.record_list(kb, subject=ref(thing), crystal=lab)
+    assert page["total"] == counts[0]["n"] and listed(page) == [ref(about_it)]
     found = api.search(kb, "замечание коллеги", agent=PERSON, about=ref(thing))
     assert ref(about_it) in [h["ref"] for h in found["items"]]
     ends = [(x["src"], x["dst"]) for x in lookup.links(kb, thing)]
     assert (ref(linked), ref(thing)) in ends
+
+
+def test_published_subjects_and_projects_have_one_menu_entry_even_in_one_crystal(kb):
+    lab = cloud_crystal(kb)
+    thing = write(kb, note("Насос"), status="verified")
+    project = write(kb, {"kind": "project", "label": {"ru": "Цех"}}, status="verified")
+    topics = [ref(twin(kb, item, lab)) for item in (thing, project)]
+    write(kb, note("Осмотр", about=topics), crystal=lab, agent="model:server", status="verified")
+    for crystal in (None, lab):
+        counts = api.record_counts(kb, by="subject,project", crystal=crystal)
+        assert counts["project"]["items"] == [{"id": ref(project), "name": "Цех", "n": 2}]
+        assert {r["id"]: r["n"] for r in counts["subject"]["items"]} == {ref(thing): 1, ref(project): 1}
+
+
+def test_a_family_head_with_an_own_copy_counts_once_and_keeps_mentions_of_the_tail(kb):
+    a, b = cloud_crystal(kb, "a"), cloud_crystal(kb, "b")
+    body = {"kind": "project", "label": {"ru": "Цех"}, "tags": ["общий"]}
+    mine = write(kb, body, status="verified")
+    head = twin(kb, mine, a, agent=PERSON)
+    tail = write(kb, body, crystal=b, status="verified")
+    family.one(kb, head, tail)
+    home = main_crystal(kb, mine)
+    for places, shown in [(None, mine), ([a, b], head), ([home, a, b], mine)]:
+        page = api.record_list(kb, crystal=places)
+        assert listed(page) == [ref(shown)] and page["total"] == 1
+        counts = api.record_counts(kb, by="kind,status,tag,author,project", crystal=places)
+        for field in counts.values():
+            assert [r["n"] for r in field["items"]] == [1]
+    # Without the intervening head the two remaining rows have no path through the selected crystals.
+    assert api.record_list(kb, crystal=[home, b])["total"] == 2
+    assert api.record_counts(kb, by="tag", crystal=[home, b])["tag"]["items"] == [{"id": "общий", "n": 2}]
+    mention = write(kb, note("Осмотр", about=[ref(tail)]), crystal=b, status="verified")
+    assert api.record_counts(kb, by="subject")["subject"]["items"] == [{"id": ref(mine), "name": "Цех", "n": 1}]
+    assert listed(api.record_list(kb, subject=ref(mine))) == [ref(mention)]
+    assert view.versions_of(kb, [tail]) == {head: tail, mine: tail}
+    with visibility.using([home, b]):
+        assert view.versions_of(kb, [tail]) == {}
+        assert api.record_list(kb, subject=ref(mine))["total"] == 0
 
 
 # --- view-1, view-10: a disconnected crystal ---
@@ -355,6 +400,17 @@ def two_clouds(kb, body):
     mine = write(kb, body, status="verified")
     clouds = sorted([twin(kb, mine, lab), twin(kb, mine, team)])
     return mine, clouds[0], clouds[1]
+
+
+def test_lists_and_counts_fold_only_among_the_requested_crystals(kb):
+    mine, first, second = two_clouds(kb, note("Насос", tags=["общий"]))
+    home, lab, team = [main_crystal(kb, row) for row in (mine, first, second)]
+    for places, shown in [([home, team], mine), ([lab, team], first), ([team], second)]:
+        page = api.record_list(kb, crystal=places)
+        assert listed(page) == [ref(shown)] and page["total"] == 1
+        counts = api.record_counts(kb, crystal=places, by="kind,status,tag,author")
+        for field in counts.values():
+            assert field["items"] and all(item["n"] == 1 for item in field["items"])
 
 
 def test_two_cloud_versions_fold_into_one_in_the_python_folds(kb):

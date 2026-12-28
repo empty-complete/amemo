@@ -80,6 +80,7 @@ export function ChipField({
   error,
   onRetry,
   onOpenChange,
+  onSearch,
   disabled,
   required,
 }: {
@@ -97,6 +98,7 @@ export function ChipField({
   onRetry?: () => void;
   /** The list opens or closes: a field with many options loads them only then. */
   onOpenChange?: (open: boolean) => void;
+  onSearch?: (text: string) => void;
   disabled?: boolean;
   /** The last choice cannot be taken away. */
   required?: boolean;
@@ -118,6 +120,9 @@ export function ChipField({
 
   // the options of the list: not the chosen ones; the closest to the typed text first
   const typed = text.trim().replace(/^#/, "");
+  useEffect(() => {
+    onSearch?.(typed);
+  }, [typed, onSearch]);
   const rank = (o: ChipOption) =>
     bare(o.text) === bare(typed) ? 0 : bare(o.text).startsWith(bare(typed)) ? 1 : 2;
   const sections = groups

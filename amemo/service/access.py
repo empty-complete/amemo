@@ -85,6 +85,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     # читать, искать, карта и история
     ("GET", f"{V}/session"): R, ("GET", f"{V}/search"): R, ("POST", f"{V}/thought-suggestions"): R,
     ("GET", f"{V}/find"): R,
+    ("GET", f"{V}/records/counts"): R,
     ("GET", f"{V}/similar"): R, ("GET", f"{V}/crystals"): R, ("GET", f"{V}/folders"): R, ("GET", f"{V}/records"): R,
     ("GET", f"{V}/records/{{ref}}"): R, ("GET", f"{V}/records/{{ref}}/history"): R,
     ("GET", f"{V}/records/{{ref}}/links"): R, ("GET", f"{V}/records/{{ref}}/properties"): R,
@@ -551,7 +552,7 @@ CLOUD_NEVER_VISIBLE = frozenset({
 PROGRAM_HTTP: frozenset[tuple[str, str]] = frozenset({
     *(("GET", f"{V}/{path}") for path in (
         "session", "updates", "base", "crystals", "crystals/{id}/news", "folders", "find", "search", "similar",
-        "suggest", "records", "records/{ref}", "records/{ref}/history", "records/{ref}/links",
+        "suggest", "records", "records/counts", "records/{ref}", "records/{ref}/history", "records/{ref}/links",
         "records/{ref}/properties", "records/{ref}/replacements", "entities/{ref}/card", "graph", "graph/roles",
         "graph/roles/bridge", "changes", "tags", "vocab/{scheme}", "templates", "objects", "objects/{id}",
         "objects/{id}/versions/{n}/content", "objects/{id}/versions/{n}/text", "objects/{id}/versions/{n}/sheet",

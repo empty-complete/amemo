@@ -1,16 +1,18 @@
 // The options of the one picker of the lists (FilterField): crystals, kinds, tags, projects, authors,
 // statuses and the period, with the numbers of records where the service counts them. They load when the list
 // opens, or for a chosen chip that needs its name.
-import { queryOptions, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, data } from "../../api/client";
 import { LIVE, q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import type { ChipGroup, ChipOption } from "../../ui/ChipField";
-import { langOf } from "../../ui/lang";
+import { type LangString, langOf, pickText } from "../../ui/lang";
 import { sortCrystals } from "../crystals/choice";
 import { useKindVocab } from "../crystals/kindVocab";
+import { useDebounced } from "../write/Suggest";
 import { type KindGroup, kindGroupOf, kindGroups, packName } from "./kindGroups";
+import { periodStart } from "./period";
 import "./i18n/load";
 
 export type Status = components["schemas"]["Status"];
@@ -47,78 +49,67 @@ export type FilterValue = {
   period?: string[];
 };
 
-/** The moment a period starts, from the local midnight; null — not a period. */
-export function periodStart(period: string, now = new Date()): Date | null {
-  const [y, m, d] = [now.getFullYear(), now.getMonth(), now.getDate()];
-  // a month before the 31st is the last day of that month, not a day of the next one
-  const same = (year: number, month: number) =>
-    new Date(year, month, Math.min(d, new Date(year, month + 1, 0).getDate()));
-  if (period === "today") return new Date(y, m, d);
-  if (period === "week") return new Date(y, m, d - 7);
-  if (period === "month") return same(y, m - 1);
-  if (period === "year") return same(y - 1, m);
-  const day = /^(\d{4})-(\d\d)-(\d\d)$/.exec(period);
-  return day ? new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3])) : null;
-}
+export { listStart, periodStart } from "./period";
 
-/** The list offers this calendar year. The shared picker keeps its rolling year. */
-export function listStart(period: string, now = new Date()) {
-  return period === "year" ? new Date(now.getFullYear(), 0, 1) : periodStart(period, now);
-}
+const SOURCES = new Set(["vocab", "record", "records", "crystals"]);
 
-/** Every tag with its number of records; without a crystal the same answer as q.tagsAll(). */
-export const tagsOf = (crystal: string | null) => {
-  const query = { all: true, ...(crystal ? { crystal } : {}) };
-  return queryOptions({
-    queryKey: ["tags", query],
-    queryFn: async () => data(await api.GET("/tags", { params: { query } })),
-    staleTime: 30_000,
+/** Keep the initial choices for instant local filtering. Ask only the groups the service cut short. */
+export function useRecordCounts(query: Parameters<typeof q.recordCounts>[0], text: string) {
+  const counts = useQuery({
+    ...q.recordCounts(query),
+    enabled: !!query.by,
+    placeholderData: keepPreviousData,
   });
-};
-
-/** Every project, page by page: not only those among the newest records. */
-const projectsOf = (crystal: string | null) =>
-  queryOptions({
-    queryKey: ["records", "of-kind", "project", "all", crystal],
-    queryFn: async () => {
-      const found: { ref: string; label: string }[] = [];
-      let cursor: string | null = null;
-      do {
-        const page: components["schemas"]["RecordList"] = data(
-          await api.GET("/records", {
-            params: {
-              query: {
-                kind: ["project"],
-                status: LIVE,
-                limit: 200,
-                ...(crystal ? { crystal } : {}),
-                ...(cursor ? { cursor } : {}),
-              },
-            },
-          }),
-        );
-        for (const r of page.items) found.push({ ref: r.ref, label: r.label });
-        cursor = page.next_cursor ?? null;
-      } while (cursor);
-      return found;
-    },
-    staleTime: 30_000,
+  const cut = Object.entries(counts.data ?? {})
+    .filter(([, page]) => page.more)
+    .map(([name]) => name)
+    .join(",");
+  const typed = text.trim();
+  const debounced = useDebounced(typed);
+  const [asked, ask] = useState("");
+  // The previous counts still describe the open menu while a choice refreshes both requests.
+  const search = !!(query.by && cut && typed);
+  const active = search && !!asked;
+  const matches = useQuery({
+    ...q.recordCounts({ ...query, by: active ? cut : "", q: active ? asked : undefined }),
+    enabled: active,
+    placeholderData: keepPreviousData,
   });
-
-const SOURCES = new Set(["vocab", "templates", "tags", "records", "crystals"]);
+  // A complete answer also covers any longer spelling that contains the same letters.
+  const covered =
+    active &&
+    typed.includes(asked) &&
+    !!matches.data &&
+    !matches.isPlaceholderData &&
+    Object.values(matches.data).every((page) => !page.more);
+  useEffect(() => {
+    if (!search) ask("");
+    else if (!covered && typed === debounced) ask(typed);
+  }, [search, typed, debounced, covered]);
+  const items = (field: keyof components["schemas"]["RecordCounts"]) => {
+    const base = counts.data?.[field]?.items ?? [];
+    const found = active && matches.data?.[field];
+    if (!found) return base;
+    return [...new Map([...base, ...found.items].map((r) => [r.id, r] as const)).values()];
+  };
+  const requests = active ? [counts, matches] : [counts];
+  return { counts, items, requests, waiting: search && !covered && typed !== asked };
+}
 
 export function useFilterOptions({
   fields,
   value,
   opened,
+  text,
   onDay,
   crystal,
   authors,
 }: {
   fields: readonly FilterName[];
   value: FilterValue;
-  /** The list has been opened: everything it offers is needed. */
+  /** The list is open: everything it offers is needed. */
   opened: boolean;
+  text: string;
   /** «С даты…» was picked: ask for the day. */
   onDay: () => void;
   /** The crystal of the screen: its kinds, tags and projects; none — of all crystals. */
@@ -133,35 +124,35 @@ export function useFilterOptions({
   /** The group is offered, and either the list is open or a chip waits for its name. */
   const needs = (name: FilterName) => has(name) && (opened || !!value[name]?.length);
 
-  const list = useQuery({ ...q.crystals(), enabled: needs("crystal") || needs("kind") });
-  const crystals = list.data?.crystals ?? [];
-  const picked = value.crystal?.length === 1 ? crystals.find((c) => c.id === value.crystal?.[0])?.id : null;
-  const one = crystal ?? picked ?? null;
-  const vocab = useKindVocab(one, needs("kind"));
   const places = value.crystal ?? [];
-  const inside = crystals.filter(
-    (c) =>
-      !places.length ||
-      places.includes("all") ||
-      places.includes(c.id) ||
-      (places.includes("mine") && !c.remote),
+  const mine = places.includes("mine");
+  const list = useQuery({ ...q.crystals(), enabled: needs("crystal") || needs("kind") || mine });
+  const crystals = list.data?.crystals ?? [];
+  const selected = places.includes("all") || !places.length ? undefined : places;
+  const inside = mine ? crystals.flatMap((c) => (c.remote ? [] : [c.id])) : selected;
+  const one = crystal ?? (inside?.length === 1 ? inside[0] : null);
+  const vocab = useKindVocab(one ?? null, needs("kind"));
+  const by = (["kind", "tag", "project"] as const).filter(has).join(",");
+  const period = value.period?.[0];
+  const { counts, items, requests, waiting } = useRecordCounts(
+    {
+      by: opened && (!mine || inside?.length) ? by : "",
+      crystal: crystal ?? inside,
+      kind: value.kind,
+      tag: value.tag,
+      author: value.author,
+      status: value.status?.length ? value.status : LIVE,
+      project: value.project,
+      since: period ? periodStart(period)?.toISOString() : undefined,
+    },
+    text,
   );
-  const counts = useQueries({
-    queries: (one ? [one] : inside.map((c) => c.id)).map((id) => ({
-      ...q.templates(undefined, id),
-      enabled: has("kind") && opened,
-    })),
-  });
-  const tags = useQuery({ ...tagsOf(one), enabled: has("tag") && opened });
-  const projects = useQuery({ ...projectsOf(one), enabled: needs("project") });
-
+  const projects = items("project");
+  const missing = (value.project ?? []).filter((id) => !projects.some((p) => p.id === id));
+  const names = useQueries({ queries: missing.map((id) => ({ ...q.record(id), enabled: has("project") })) });
   const kinds = kindGroups(vocab.data, lang);
-  // a kind is «without records» only when every crystal has answered
-  const counted = counts.length > 0 && counts.every((c) => c.data);
-  const records = new Map<string, number>();
-  for (const answer of counts)
-    for (const form of answer.data ?? [])
-      records.set(form.code, (records.get(form.code) ?? 0) + (form.records ?? 0));
+  const counted = !!counts.data?.kind;
+  const records = new Map(items("kind").map((r) => [r.id, r.n]));
 
   // a chosen value without an option (yet) keeps its chip: «…» while the answer is on its way, then the value
   const named = (name: FilterName, options: ChipOption[], waits: boolean, chip: (text: string) => string) => {
@@ -211,23 +202,23 @@ export function useFilterOptions({
     tag: () =>
       named(
         "tag",
-        [...(tags.data ?? [])]
-          .sort((a, b) => b.count - a.count)
-          .map((x) => ({ id: `tag:${x.tag}`, text: `#${x.tag}`, count: x.count })),
+        items("tag").map((x) => ({ id: `tag:${x.id}`, text: `#${x.id}`, count: x.n })),
         false,
         (tag) => `#${tag}`,
       ),
-    project: () =>
-      named(
-        "project",
-        (projects.data ?? []).map((p) => ({
-          id: `project:${p.ref}`,
-          text: p.label,
-          chip: t("picker.project", { name: p.label }),
-        })),
-        projects.isLoading,
-        (name) => t("picker.project", { name }),
-      ),
+    project: () => [
+      ...projects.map((p) => ({
+        id: `project:${p.id}`,
+        text: p.name ?? p.id,
+        chip: t("picker.project", { name: p.name ?? p.id }),
+        count: p.n,
+      })),
+      ...missing.map((id, i) => {
+        const payload = names[i]?.data?.payload as { label?: LangString } | undefined;
+        const name = pickText(payload?.label, lang) || (names[i]?.isLoading ? "…" : id);
+        return { id: `project:${id}`, text: name, chip: t("picker.project", { name }), rare: true };
+      }),
+    ],
     author: () =>
       AUTHORS.map((author) => ({
         id: `author:${author}`,
@@ -245,7 +236,7 @@ export function useFilterOptions({
       return named("period", [...words, pick, ...since], false, (text) => text);
     },
   };
-  const waits = [list, tags, projects, ...counts].some((x) => x.isLoading);
+  const waits = waiting || [list, ...requests, ...names].some((x) => x.isFetching);
   return {
     groups: FILTERS.filter(has).map((name) => ({
       id: name,
@@ -254,7 +245,7 @@ export function useFilterOptions({
     })),
     kinds,
     loading: waits || (needs("kind") && !vocab.data && !vocab.isError),
-    error: [list, tags, projects, vocab, ...counts].some((x) => x.isError),
+    error: [list, ...requests, vocab, ...names].some((x) => x.isError),
     retry: () =>
       void qc.refetchQueries({
         type: "active",

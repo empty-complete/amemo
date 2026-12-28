@@ -276,9 +276,15 @@ _AUTHOR_SQL = ("CASE WHEN w.writer = %(author_owner)s::text THEN 'mine' WHEN lef
                "ELSE 'others' END")
 # the program of the text w without the member its name carries on a server (identity.at_home): one choice in a filter
 # a site has a dot of its own, in its address (oauth.agent_for)
-_PROGRAM_SQL = ("CASE WHEN starts_with(w.writer, 'model:cloud-') "
-                "THEN substring(w.writer from '^(model:cloud-.*?-[0-9a-f]{4})[.][a-z]') "
-                "ELSE substring(w.writer from '^(model:.*?)[.][a-z]') END")
+PROGRAM_SQL = ("CASE WHEN starts_with(w.writer, 'model:cloud-') "
+               "THEN substring(w.writer from '^(model:cloud-.*?-[0-9a-f]{4})[.][a-z]') "
+               "WHEN starts_with(w.writer, 'model:') THEN substring(w.writer from '^(model:.*?)[.][a-z]') END")
+
+
+def named_writer_sql(param: str) -> str:
+    """Match the exact writer or the program across all members."""
+    names = f"ANY(%({param})s::text[])"
+    return f"w.writer = {names} OR {PROGRAM_SQL} = {names}"
 
 
 def scope_condition(conn, table: str, record: str, scope, owner: str | None,
@@ -302,7 +308,7 @@ def scope_condition(conn, table: str, record: str, scope, owner: str | None,
         chosen.append(f"{_AUTHOR_SQL} = ANY(%(author_who)s::text[])")
     if names:
         params["author_names"] = names
-        chosen.append(f"w.writer = ANY(%(author_names)s::text[]) OR {_PROGRAM_SQL} = ANY(%(author_names)s::text[])")
+        chosen.append(named_writer_sql("author_names"))
     if chosen:
         from .catalyst import credits
         conditions.append(credits.text_sql(record, " OR ".join(chosen)))
