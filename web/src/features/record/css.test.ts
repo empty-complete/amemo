@@ -65,3 +65,9 @@ test("панель на телефоне занимает окно до нижн
 test("у места записи уступает ширина, у вопроса о совместном письме нет", () => {
   expect(src("record/page.css")).toMatch(/\.meta__need \{\s*flex-shrink: 0;/);
 });
+
+test("короткое сообщение без кнопки и название одноимённой записи", () => {
+  const css = src("write/write.css");
+  expect(css).toContain(".undo:not(:has(button)) {\n  padding: var(--s-sm) var(--s-md);");
+  expect(css).toMatch(/\.samename a \{[^}]*padding-block: var\(--s-md\);[^}]*color: var\(--foreground\)/);
+});

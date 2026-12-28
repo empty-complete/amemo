@@ -42,6 +42,9 @@ body:has(.talk) .undo-stack__talk {
   box-shadow: var(--overlay-shadow);
   pointer-events: auto;
 }
+.undo:not(:has(button)) {
+  padding: var(--s-sm) var(--s-md);
+}
 .undo.undo-failed {
   max-width: min(640px, calc(100% - 2 * var(--s-md)));
   white-space: normal;
@@ -983,9 +986,9 @@ body:has(.talk) .undo-stack__talk {
   align-items: center;
   gap: var(--s-xs);
   min-height: 44px;
-  padding-block: var(--s-3xs);
+  padding-block: var(--s-md);
   border-bottom: 1px solid var(--separator);
-  color: inherit;
+  color: var(--foreground);
   text-decoration: none;
 }
 .samename a:hover {
