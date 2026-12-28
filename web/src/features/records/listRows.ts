@@ -1,4 +1,4 @@
-import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { AWAY, q, type RecordFilter } from "../../api/queries";
 import type { components } from "../../api/schema";
@@ -41,7 +41,10 @@ export function useListRows(
   const list = useInfiniteQuery({
     ...q.recordPages(folder, f, true, take === 0 ? "total" : "pages"),
     enabled,
-    placeholderData: take === 0 ? undefined : keepPreviousData,
+    placeholderData: (previous, query) => {
+      const before = query?.queryKey[3] as RecordFilter | undefined;
+      return take && query?.queryKey[1] === folder && before?.crystal === f.crystal ? previous : undefined;
+    },
   });
   const items = list.data?.pages.flatMap((p) => p.items) ?? [];
   const { hasNextPage, fetchNextPage, isFetching, isError, isPlaceholderData } = list;

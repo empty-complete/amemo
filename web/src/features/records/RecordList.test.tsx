@@ -64,6 +64,54 @@ test("папка фильтрует список вместе с вложенн�
   expect(screen.queryByText("Ставим мачту на 2 м")).not.toBeInTheDocument();
 });
 
+function ChangePlace({ crystal }: { crystal: boolean }) {
+  const [next, setNext] = useState(false);
+  const folder = !crystal && next ? "Архив" : null;
+  const filter = crystal && next ? { crystal: TEAM } : {};
+  return (
+    <>
+      <button type="button" onClick={() => setNext(true)}>
+        Перейти
+      </button>
+      <RecordList folder={folder} filter={filter} title={next ? "Другие" : "Все записи"} />
+    </>
+  );
+}
+
+test.each([false, true])("a new place never shows the last rows or total (crystal %s)", async (crystal) => {
+  const user = userEvent.setup();
+  const [a, b] = db.records;
+  if (!a || !b) throw new Error("нет образцов");
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const started = vi.fn();
+  server.use(
+    http.get("/api/v1/records", async ({ request }) => {
+      const q = new URL(request.url).searchParams;
+      if (q.get("folder") !== "Архив" && q.get("crystal") !== TEAM) {
+        return HttpResponse.json({ items: [a], total: 1 });
+      }
+      started();
+      await gate;
+      return HttpResponse.json({ items: [b], total: 1 });
+    }),
+  );
+  await renderWithApp(<ChangePlace crystal={crystal} />);
+  await screen.findByText("1 запись");
+  try {
+    await user.click(screen.getByRole("button", { name: "Перейти" }));
+    await waitFor(() => expect(started).toHaveBeenCalled());
+    expect(screen.getByRole("heading", { name: "Другие" })).toBeVisible();
+    expect(screen.queryByText(a.label, { selector: ".rowgrid__title" })).toBeNull();
+    expect(screen.queryByText("1 запись")).toBeNull();
+  } finally {
+    release();
+  }
+  expect(await screen.findByText(b.label, { selector: ".rowgrid__title" })).toBeVisible();
+});
+
 test("40 rows, then 50 per press, focus follows through the page boundary", async () => {
   const user = userEvent.setup();
   const first = db.records[0];
