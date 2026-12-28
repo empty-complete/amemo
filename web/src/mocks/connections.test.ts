@@ -14,9 +14,7 @@ async function post(
   return response.json();
 }
 
-afterEach(() => {
-  resetConnections();
-});
+afterEach(() => resetConnections());
 
 test("a family looks in WSL, all uses known places, disconnect keeps the place", async () => {
   resetConnections({ programs: [] });
@@ -41,6 +39,8 @@ test("a conflict waits for confirmation and a failed command can be copied", asy
   expect(first.results).toMatchObject([{ left: "command", code: "refused" }, { left: "decide" }]);
   expect(first.families[0]?.places[0]?.step?.text).toContain("claude mcp add");
   expect(first.families[1]?.places[0]?.state).toBe("choose");
+  const stale = await post({ program, replace: true, shown: "sha256:stale" });
+  expect(stale.results).toMatchObject([{ changed: false, code: "changed", left: "decide" }]);
   const done = await post({ program, replace: true, shown: "sha256:shown" });
   expect(done.results).toMatchObject([{ changed: true, left: "restart" }]);
 });
