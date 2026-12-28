@@ -226,7 +226,7 @@ test("the drafts list holds this vault's file drafts and earlier plain sheet dra
     files: [{ id: "old", name: "elsewhere.txt", type: "text/plain", size: 5, role: "attachment" }],
   });
   const commands = createRef<CaptureCommands>();
-  const first = await renderWithApp(<QuickWrite ref={commands} about={null} focusSearch={() => {}} />);
+  const first = await renderWithApp(<QuickWrite ref={commands} about={null} />);
   act(() => commands.current?.open());
   await pick(new File(["one"], "Sheet.txt"));
   const fileDraft = readQuickDrafts().find((d) => d.files?.[0]?.name === "Sheet.txt");

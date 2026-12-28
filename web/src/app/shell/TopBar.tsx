@@ -130,7 +130,7 @@ export function TopBar({ onMenu }: { onMenu?: () => void } = {}) {
         <UpdateBadge />
         <WindowControls />
       </div>
-      <QuickWrite ref={capture} about={about} focusSearch={findWindow.open} />
+      <QuickWrite ref={capture} about={about} />
       <FirstRun />
     </header>
   );
