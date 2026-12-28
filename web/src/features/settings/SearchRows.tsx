@@ -2,6 +2,7 @@ import { Button } from "@heroui/react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
+import { Cure } from "../../ui/Cure";
 import { Row, Switch } from "./Row";
 import { intoView } from "./turn";
 import { useDocumentSettings } from "./useDocumentSettings";
@@ -24,20 +25,14 @@ export function SearchRows({ shown }: { shown?: boolean }) {
   const s = view.data?.search;
   const ref = shown ? intoView : undefined;
   const name = t("docset.search");
-  if (!s)
+  if (!s) {
+    const why = view.error ? errorText(view.error, t("region.offline")) : "";
     return (
-      <Row
-        ref={ref}
-        label={name}
-        hint={view.error ? bad(errorText(view.error, t("region.offline"))) : undefined}
-      >
-        {view.error && (
-          <Button size="sm" variant="outline" onPress={() => void view.refetch()}>
-            {t("region.retry")}
-          </Button>
-        )}
+      <Row ref={ref} label={name} hint={why ? bad(why) : undefined}>
+        {why && <Cure text={why} retry={() => void view.refetch()} variant="outline" />}
       </Row>
     );
+  }
   // настоящее состояние, а не «включается» навсегда (C13, C16)
   const state =
     s.state === "loading"

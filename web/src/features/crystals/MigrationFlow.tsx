@@ -21,6 +21,7 @@ import {
   migrationQuery,
 } from "../../api/queries/migrations";
 import { Check } from "../../ui/Check";
+import { Cure } from "../../ui/Cure";
 import { Field, type Wrong } from "../../ui/Field";
 import { Fold, Unfold } from "../../ui/Fold";
 import { formatSize } from "../../ui/format";
@@ -195,9 +196,7 @@ export function MigrationFlow({ onExit }: { onExit: () => void }) {
             </Button>
           ) : (
             <>
-              <Button size="sm" variant="secondary" onPress={step.retry}>
-                {t("region.retry")}
-              </Button>
+              <Cure text={step.message} retry={step.retry} variant="secondary" />
               <Button size="sm" variant="ghost" onPress={() => setStep({ kind: "source", app })}>
                 {t("migrate.change")}
               </Button>

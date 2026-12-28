@@ -585,8 +585,8 @@ test("GET /identity fails: the error line with «Повторить» brings the
       "*/api/v1/identity",
       () =>
         HttpResponse.json(
-          { type: "about:blank", title: "Forbidden", status: 403, code: "person_required" },
-          { status: 403, headers: { "content-type": "application/problem+json" } },
+          { type: "about:blank", title: "x", status: 503, code: "db_unavailable" },
+          { status: 503, headers: { "content-type": "application/problem+json" } },
         ),
       { once: true },
     ),

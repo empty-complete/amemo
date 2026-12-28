@@ -16,8 +16,10 @@ import { auth } from "../../api/auth";
 import { api } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
+import { useOutdated } from "../../api/renew";
 import { primaryModifier } from "../../app/keys";
 import { newNoteFolder } from "../../app/shell/folderTree";
+import { Cure } from "../../ui/Cure";
 import { crystalSignals } from "../../ui/crystal/signals";
 import { FirstLine, twins } from "../../ui/FirstLine";
 import { IconButton } from "../../ui/IconButton";
@@ -665,6 +667,9 @@ export function QuickWrite({
   const locked = busy || disabled || speech.active;
   const noFiles = locked || session.data?.can_write === false || !!session.data?.off?.includes("upload");
   const failure = draft && serviceError?.id === draft.id ? serviceError : null;
+  // the sheet covers the banner of the shell: a window out of date says it here too
+  const outdated = useOutdated();
+  const unsaved = t(outdated ? "error.code.session_old" : "quick.device_failed");
 
   function onKey(e: KeyboardEvent) {
     // The full editor also listens on window. Keep sheet keystrokes inside its dialog.
@@ -802,10 +807,7 @@ export function QuickWrite({
         </p>
       ) : device?.id === draft.id && device.state === "failed" && !busy ? (
         <p role="alert">
-          {t("quick.device_failed")}{" "}
-          <button type="button" onClick={() => void retryDevice(draft)}>
-            {t("quick.retry")}
-          </button>
+          {unsaved} <Cure text={unsaved} retry={() => void retryDevice(draft)} />
         </p>
       ) : !busy && (failure || draft.delivery === "unconfirmed") ? (
         <p role="alert">{failure?.message || t("quick.unconfirmed")}</p>

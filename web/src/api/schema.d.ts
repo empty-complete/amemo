@@ -10464,7 +10464,7 @@ export interface components {
             title: string;
             status: number;
             detail?: string;
-            /** @description refusals: bad_request — the request does not fit the contract; a limit a person can reach on a screen has its own code (too_long, too_many_chosen, export_full, …). detail is English, for agents and logs: a screen shows its own words for a code it knows */
+            /** @description refusals: bad_request — the request does not fit the contract; a limit a person can reach on a screen has its own code (too_long, too_many_chosen, export_full, …). session_old (403) — a write of the page of the app with the cookie of an earlier start: nothing is written, GET /session gives a new cookie. detail is English, for agents and logs: a screen shows its own words for a code it knows */
             code?: string;
             /**
              * Format: uuid

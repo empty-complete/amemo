@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import { api, data } from "../../../api/client";
 import { ApiError, errorText } from "../../../api/errors";
 import { q } from "../../../api/queries";
+import { Cure } from "../../../ui/Cure";
 import { dayText } from "../../../ui/format";
 import { InfoTip } from "../../../ui/InfoTip";
 import { Icon } from "../../../ui/icons";
@@ -104,15 +105,15 @@ export function Identity() {
     onSuccess: (next) => settle(next, ""),
     onError: () => void qc.invalidateQueries({ queryKey: IDENTITY }),
   });
-  if (me.isError)
+  if (me.isError) {
+    const why = errorText(me.error, t("region.offline"));
     return (
       <span className="fielderr" role="alert">
-        {errorText(me.error, t("region.offline"))}
-        <Button size="sm" variant="ghost" onPress={() => void me.refetch()}>
-          {t("region.retry")}
-        </Button>
+        {why}
+        <Cure text={why} retry={() => void me.refetch()} />
       </span>
     );
+  }
   if (!me.data) return null;
   const state: KeyState = me.data.key?.state ?? "none";
   const shown = me.data.shown ?? "";

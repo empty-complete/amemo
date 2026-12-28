@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { TopBar } from "../../app/shell/TopBar";
 import { db } from "../../mocks/db";
+import { problem } from "../../mocks/documents";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
 import { continueFromList, DraftsOrHome, draftRow } from "../../test/drafts";
@@ -461,4 +462,15 @@ test("a held draft of this vault is offered for recovery as a new draft and its 
   fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
   await waitFor(() => expect(removed).toEqual([token]));
   expect(puts.every((p) => p.id !== heldId)).toBe(true);
+});
+
+test("a window out of date is said under the field, with «Обновить» alone; the text stays", async () => {
+  deviceHandlers(() => problem(403, "session_old"));
+  server.use(http.get("/api/v1/session", () => HttpResponse.json({ ...session, local: true })));
+  await renderWithApp(<DraftsOrHome />);
+  fireEvent.change(await screen.findByRole("textbox"), { target: { value: "Не потерять" } });
+  const line = await screen.findByText("Окно устарело.");
+  const buttons = within(line).getAllByRole("button");
+  expect(buttons.map((b) => b.textContent)).toEqual(["Обновить"]);
+  expect(readQuickDrafts()[0]?.text).toBe("Не потерять");
 });

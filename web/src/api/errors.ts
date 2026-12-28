@@ -129,6 +129,15 @@ function plainText(err: ApiError): string {
   return `${err.title}: ${err.detail}`;
 }
 
+const NO_RIGHT = ["forbidden", "person_required", "local_only", "role_forbidden", "off_in_team"];
+/** What helps after a refusal with these words: a new load of the page, nothing (a missing right), or one more
+ * try. */
+export function cure(text: string): "reload" | "none" | "retry" {
+  const says = (code: string) => text === i18n.t(`error.code.${code}`);
+  if (says("session_old")) return "reload";
+  return NO_RIGHT.some(says) ? "none" : "retry";
+}
+
 /** Текст ошибки для человека: что случилось; для обрыва связи — подсказка, что делать. */
 /** A mistake found on the page itself (a wrong line, a wrong command): its text is shown as it is, not as «no
  *  connection». */

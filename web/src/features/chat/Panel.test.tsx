@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { delay, HttpResponse, http } from "msw";
 import { i18n } from "../../app/i18n";
+import { problem } from "../../mocks/documents";
 import session from "../../mocks/fixtures/session.json";
 import { chatHandlers } from "../../mocks/handlers-chat";
 import { server } from "../../mocks/node";
@@ -165,6 +166,92 @@ test("an error says what happened and offers to try again", async () => {
   expect(p.getByRole("textbox")).toHaveValue("Hello");
   await user.click(within(alert).getByRole("button", { name: "Try again" }));
   expect(await p.findByText("Now it works.")).toBeInTheDocument();
+});
+
+/** The service restarted while the panel was open: it knows the window again after one more GET /session. stays:
+ * the browser keeps the new cookie. */
+function restarted(stays = true) {
+  const asked: string[] = [];
+  let old = true;
+  server.use(
+    http.get("/api/v1/session", () => {
+      if (asked.length && stays) old = false;
+      return HttpResponse.json({ ...session, owner: true, local: true });
+    }),
+    http.post("/api/v1/chat/conversations/:slot", async ({ request }) => {
+      const body = (await request.json()) as { client_key: string; message: string };
+      asked.push(body.message);
+      if (old) return problem(403, "session_old");
+      return HttpResponse.json({
+        id: body.client_key,
+        question: body.message,
+        answer: "Twelve meters.",
+        created_at: new Date().toISOString(),
+        sources: [],
+        task: "ask",
+        thread: "0193b7c2-5e1a-7d40-9f2e-0000000000ad",
+        followups: [],
+      });
+    }),
+  );
+  return asked;
+}
+
+test("after a restart of the service the question goes once more by itself, with no error", async () => {
+  const user = userEvent.setup();
+  const asked = restarted();
+  const p = await panel();
+  await user.type(await p.findByRole("textbox"), "How high is the mast?{Enter}");
+  expect(await p.findByText("Twelve meters.")).toBeInTheDocument();
+  expect(asked).toEqual(["How high is the mast?", "How high is the mast?"]);
+  expect(p.queryByRole("alert")).toBeNull();
+});
+
+test("a window that stays out of date says so with one button; the question stays in the field", async () => {
+  const user = userEvent.setup();
+  restarted(false);
+  const p = await panel();
+  await user.type(await p.findByRole("textbox"), "How high is the mast?{Enter}");
+  const line = await p.findByRole("alert");
+  expect(line).toHaveTextContent("This window is out of date.");
+  const buttons = within(line).getAllByRole("button");
+  expect(buttons.map((b) => b.textContent)).toEqual(["Reload"]);
+  const field = p.getByRole("textbox");
+  expect(field).toHaveValue("How high is the mast?");
+  await user.clear(field);
+});
+
+test("a reload brings a failed question back into the field, not one that is being answered", async () => {
+  const user = userEvent.setup();
+  const text = "How deep is the well?";
+  let asked = 0;
+  let release: () => void = () => {};
+  const gate = new Promise<void>((r) => {
+    release = r;
+  });
+  server.use(
+    http.post("/api/v1/chat/conversations/:slot", async () => {
+      asked += 1;
+      await gate;
+      return problem(503, "timeout");
+    }),
+  );
+  const kept = () => {
+    window.dispatchEvent(new Event("pagehide"));
+    return sessionStorage.getItem("amemo.chat.drafts") ?? "";
+  };
+  const p = await panel();
+  const field = await p.findByRole("textbox");
+  await user.type(field, text);
+  expect(kept()).toContain(text);
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(asked).toBe(1));
+  expect(kept()).not.toContain(text);
+  release();
+  await p.findByRole("alert");
+  expect(kept()).toContain(text);
+  await user.clear(field);
+  sessionStorage.clear();
 });
 
 test("chats can be renamed and deleted; delete asks once", async () => {

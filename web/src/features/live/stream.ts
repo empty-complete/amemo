@@ -10,6 +10,7 @@
 // stream refused with 401 or 403 is asked for again only after another sign-in.
 import { useEffect, useSyncExternalStore } from "react";
 import { auth, authHeaders } from "../../api/auth";
+import { ownFetch } from "../../api/renew";
 import type { LivePerson } from "./state";
 
 export interface CrystalLive {
@@ -118,14 +119,12 @@ class LiveStream {
     this.stopBeat();
     this.beater = setInterval(() => {
       if (!this.conn) return;
-      void globalThis
-        .fetch(`${base()}/live`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", ...authHeaders() },
-          credentials: "same-origin",
-          body: JSON.stringify({ conn: this.conn, type: "beat" }),
-        })
-        .catch(() => undefined);
+      void ownFetch(`${base()}/live`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders() },
+        credentials: "same-origin",
+        body: JSON.stringify({ conn: this.conn, type: "beat" }),
+      }).catch(() => undefined);
     }, BEAT);
   }
 
@@ -155,7 +154,7 @@ class LiveStream {
     for (const c of key.split(",")) params.append("crystal", c);
     let response: Response;
     try {
-      response = await globalThis.fetch(`${base()}/live?${params}`, {
+      response = await ownFetch(`${base()}/live?${params}`, {
         headers: { Accept: "text/event-stream", ...authHeaders() },
         credentials: "same-origin",
         signal: abort.signal,
@@ -227,7 +226,7 @@ class LiveStream {
     const once = async () => {
       for (const crystal of key.split(",")) {
         try {
-          const r = await globalThis.fetch(`${base()}/live/editing?crystal=${encodeURIComponent(crystal)}`, {
+          const r = await ownFetch(`${base()}/live/editing?crystal=${encodeURIComponent(crystal)}`, {
             headers: { Accept: "application/json", ...authHeaders() },
             credentials: "same-origin",
           });
@@ -321,7 +320,7 @@ class LiveStream {
       ? { conn: this.conn, type: "editing", record, on }
       : { crystal, tab: this.tab, type: "editing", record, on };
     try {
-      await globalThis.fetch(`${base()}/live`, {
+      await ownFetch(`${base()}/live`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...authHeaders() },
         credentials: "same-origin",
@@ -354,7 +353,7 @@ class LiveStream {
         : { ok: false, status: 0, json: null, code: "offline" };
     const sent = this.conn ? { conn: this.conn, ...body } : { crystal, tab: this.tab, ...body };
     try {
-      const r = await globalThis.fetch(`${base()}/live`, {
+      const r = await ownFetch(`${base()}/live`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...authHeaders() },
         credentials: "same-origin",

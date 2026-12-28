@@ -1,7 +1,9 @@
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import { ownFetch } from "../../api/renew";
 import { changeLocale } from "../../app/i18n";
+import { problem } from "../../mocks/documents";
 import session from "../../mocks/fixtures/session.json";
 import { resetUpdates } from "../../mocks/handlers-u";
 import { server } from "../../mocks/node";
@@ -284,4 +286,16 @@ test("в приложении для Windows «Обновить» отвечае
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+test("новая cookie не помогла окну: плашка говорит, что оно устарело, и даёт «Обновить»", async () => {
+  server.use(
+    http.get("/api/v1/session", () => HttpResponse.json({ ...session, local: true })),
+    http.post("/api/v1/submit", () => problem(403, "session_old")),
+  );
+  await renderWithApp(<ReloadBanner />);
+  expect(screen.queryByRole("status")).toBeNull();
+  await act(() => ownFetch(`${location.origin}/api/v1/submit`, { method: "POST", body: "{}" }));
+  expect(await screen.findByRole("status")).toHaveTextContent("Окно устарело.");
+  expect(screen.getByRole("button", { name: "Обновить" })).toBeInTheDocument();
 });

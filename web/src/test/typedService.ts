@@ -19,8 +19,8 @@ export interface Service {
   packets: { client_key: string }[];
   sent: { base_revision?: number; payload: Record<string, unknown> }[];
   /** What it answers. lost: it writes, and the answer does not come; unlinked: the same between the own service and
-   * the server of a crystal; away: nothing gets to it. */
-  answers: "ok" | "refused" | "lost" | "unlinked" | "away" | "signin";
+   * the server of a crystal; away: nothing gets to it; old: the window is out of date. */
+  answers: "ok" | "refused" | "lost" | "unlinked" | "away" | "signin" | "old";
   /** The record is not read again before this. */
   slow: Promise<void> | null;
   /** How often it was read after a save. */
@@ -56,6 +56,7 @@ export function typedService(
       seen.sent.push(...proposals);
       if (seen.answers === "away") return problem(503, "away");
       if (seen.answers === "signin") return problem(401, "sign in");
+      if (seen.answers === "old") return problem(403, "out of date", "nothing was written", "session_old");
       if (seen.answers === "refused") {
         const issue = { code: "template", severity: "violation", message: REASON, ref: "@a", path: "" };
         return HttpResponse.json(

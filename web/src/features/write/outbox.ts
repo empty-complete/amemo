@@ -49,8 +49,11 @@ export function noteBatch(d: QuickDraft, found: Awaited<ReturnType<typeof captur
   return { payload, links };
 }
 
+/** The service did not take the thought and did not refuse it; a window out of date (api/renew.ts) wrote nothing. */
 export const lostConnection = (e: unknown) =>
-  e instanceof ApiError ? [0, 502, 503, 504].includes(e.status) : e instanceof TypeError;
+  e instanceof ApiError
+    ? [0, 502, 503, 504].includes(e.status) || e.code === "session_old"
+    : e instanceof TypeError;
 
 function waiting(scope: string) {
   try {

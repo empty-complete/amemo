@@ -3,6 +3,7 @@
 // «Запомнить на этом устройстве» — localStorage. Сам токен не попадает ни в адрес, ни в журналы.
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { problemFromResponse } from "./errors";
+import { ownFetch } from "./renew";
 
 const KEY = "amemo.token";
 let token: string | null = read();
@@ -71,7 +72,7 @@ export function authHeaders(): Record<string, string> {
 /** fetch к API с токеном (если он есть); ответ 401 — показать вход. Для запросов мимо openapi-fetch: keepalive,
  * multipart, решения очереди. */
 export async function apiFetch(input: string, init: RequestInit = {}): Promise<Response> {
-  const res = await globalThis.fetch(input, {
+  const res = await ownFetch(input, {
     ...init,
     headers: { ...(init.headers as Record<string, string> | undefined), ...authHeaders() },
     credentials: "same-origin",
@@ -184,7 +185,7 @@ export async function saveFile(
   const early = name && !answerFirst ? await choose(name) : undefined;
   if (early === "cancel") return false;
   const headers = { ...authHeaders(), ...(init?.headers as Record<string, string> | undefined) };
-  const r = await globalThis.fetch(url, { ...init, headers, credentials: "same-origin" });
+  const r = await ownFetch(url, { ...init, headers, credentials: "same-origin" });
   if (r.status === 401) {
     auth.require();
     return false;

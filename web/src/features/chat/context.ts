@@ -118,6 +118,36 @@ export const draftKey = (owner: string, thread: string | null) => JSON.stringify
 export const visible = (owner: string) => candidates.get(owner) ?? empty;
 const blank: Draft = { text: "", entries: null, scroll: 0, scoped: false };
 export const draft = (key: string) => drafts.get(key) ?? blank;
+/** Is this text of this field with the service already? The panel answers (files.ts): it is loaded later. */
+let onItsWay = (_key: string, _text: string) => false;
+export function tellOnItsWay(answer: typeof onItsWay) {
+  onItsWay = answer;
+}
+/** The page may load anew («Обновить»): what stands in the fields waits in the storage of this tab, once. A question
+ * that is being answered does not: it stands in its chat. */
+const KEPT = "amemo.chat.drafts";
+export function keepDrafts() {
+  const typed = [...drafts].filter(([key, d]) => d.text.trim() && !onItsWay(key, d.text));
+  try {
+    if (typed.length) sessionStorage.setItem(KEPT, JSON.stringify(typed));
+    else sessionStorage.removeItem(KEPT);
+  } catch {
+    // no storage, or no room in it: the text lives until the page goes
+  }
+}
+export function takeDrafts() {
+  try {
+    const kept = JSON.parse(sessionStorage.getItem(KEPT) ?? "[]") as [string, Draft][];
+    sessionStorage.removeItem(KEPT);
+    for (const [key, d] of kept) if (!drafts.has(key)) drafts.set(key, d);
+  } catch {
+    // nothing was kept
+  }
+}
+if (typeof window !== "undefined") {
+  takeDrafts();
+  window.addEventListener("pagehide", keepDrafts);
+}
 export function updateDraft(key: string, patch: Partial<Draft>) {
   drafts.set(key, { ...draft(key), ...patch });
   emit();

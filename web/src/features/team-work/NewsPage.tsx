@@ -10,6 +10,7 @@ import { errorText } from "../../api/errors";
 import { markRead, NEWS_MAX, NEWS_PAGE, tw } from "../../api/queries/teamWork";
 import { Author } from "../../ui/Author";
 import { CrystalLabel } from "../../ui/CrystalLabel";
+import { Cure } from "../../ui/Cure";
 import { formatDate, formatTime } from "../../ui/format";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
@@ -257,20 +258,21 @@ export function NewsPage({ all = false }: { all?: boolean }) {
       )}
       {!pending &&
         rows.length > 0 &&
-        answers.map((a, i) =>
-          a.isError && shown[i] ? (
-            <p key={shown[i].id} className="tw-band tw-band--warn" role="alert">
+        answers.map((a, i) => {
+          const crystal = shown[i];
+          if (!a.isError || !crystal) return null;
+          const why = errorText(a.error, t("region.offline"));
+          return (
+            <p key={crystal.id} className="tw-band tw-band--warn" role="alert">
               <Icon name="warn" />
               <span>
-                {t("teamwork.news.crystal_failed", { name: shown[i].name })}
-                <span className="tw-band__sub">{errorText(a.error, t("region.offline"))}</span>
+                {t("teamwork.news.crystal_failed", { name: crystal.name })}
+                <span className="tw-band__sub">{why}</span>
               </span>
-              <Button size="sm" variant="ghost" onPress={() => void a.refetch()}>
-                {t("teamwork.news.retry")}
-              </Button>
+              <Cure text={why} retry={() => void a.refetch()} />
             </p>
-          ) : null,
-        )}
+          );
+        })}
       {pending ? (
         <RegionState state="loading" />
       ) : failed && !rows.length ? (

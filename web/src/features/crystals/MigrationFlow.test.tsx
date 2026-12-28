@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import { problem } from "../../mocks/documents";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
@@ -154,6 +155,18 @@ test("an error says the service's message and offers «Повторить»", as
   const alert = await screen.findByRole("alert");
   expect(alert).toHaveTextContent("Не получилось");
   expect(within(alert).getByRole("button", { name: "Повторить" })).toBeInTheDocument();
+});
+
+test("a window out of date offers «Обновить» instead of «Повторить»", async () => {
+  asLocalOwner();
+  server.use(http.post("*/api/v1/migrations/inspect", () => problem(403, "session_old")));
+  const user = await openFlow();
+  await user.type(await screen.findByLabelText("Папка"), "/home/sample/vault");
+  await user.click(screen.getByRole("button", { name: "Дальше" }));
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("Окно устарело.");
+  expect(within(alert).getByRole("button", { name: "Обновить" })).toBeInTheDocument();
+  expect(within(alert).queryByRole("button", { name: "Повторить" })).toBeNull();
 });
 
 test("a vault without notes: nothing to start, other sources offered", async () => {

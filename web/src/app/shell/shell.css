@@ -18,6 +18,10 @@
 .shell > .updbanner {
   grid-area: update;
 }
+/* a region that says the same has the button itself (ui/Cure.tsx) */
+.shell:has(.leaf .reload-page) > .updbanner[data-outdated] {
+  display: none;
+}
 .shell > .keeper-status {
   grid-area: status;
   background: var(--sidebar);

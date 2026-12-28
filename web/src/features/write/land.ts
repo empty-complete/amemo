@@ -184,8 +184,10 @@ const foreign = (qc: QueryClient, s: Session) => {
 const unsure = (qc: QueryClient) =>
   (qc.getQueryState(q.session().queryKey)?.dataUpdatedAt ?? 0) < auth.since();
 
-/** Nobody took the text, and nobody refused it: the service is away, or the sign-in is lost. */
-const mute = (e: unknown) => noAnswer(e) || (e instanceof ApiError && e.status === 401);
+/** Nobody took the text, and nobody refused it: the service is away, the sign-in is lost, or the window is out of
+ * date (api/renew.ts): nothing was written then. */
+const mute = (e: unknown) =>
+  noAnswer(e) || (e instanceof ApiError && (e.status === 401 || e.code === "session_old"));
 
 /** Sends a text that has ended. Until its packet is ready the record is landing (submitQueue.lands). now: the time to
  * undo is over, or nobody pressed anything. */

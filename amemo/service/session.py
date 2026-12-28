@@ -39,6 +39,12 @@ Cookie выдаёт обработчик вызовом grant(request) — GET /
 страницы (Sec-Fetch-Site: same-origin) или с источника из AMEMO_UI_ORIGINS. Сама выдача — здесь, в заголовке ответа:
 секрет не выходит из промежуточного слоя. Записи GET-ом служба не делает, поэтому проверки записи — по методу.
 
+Cookie прошлого запуска. Секрет живёт столько, сколько процесс, а cookie не различает порт: после перезапуска (или
+после другого amemo на этом компьютере) открытое окно человека присылает старую. Запись своей страницы с такой cookie
+не проходит за модель: 403 session_old до любого обработчика, ничего не записано. Чтение отвечается как без cookie, с
+заголовком X-Amemo-Session: old. По отказу и по заголовку страница берёт новую cookie у GET /api/v1/session и
+повторяет запрос один раз. Своя страница совсем без cookie, программа и запрос с X-Amemo-Agent — как прежде.
+
 Доступ из облачных чатов (план 2026-12-15-amemo-cloud-access, amemo/oauth.py): облачный запрос — пришедший на
 облачный порт (Settings.cloud_port, слушается только на 127.0.0.1; туннель смотрит туда), что служба узнаёт по
 локальному сокету соединения (scope["server"], его ставит uvicorn по getsockname), а не по заголовку. При включённом
@@ -119,6 +125,7 @@ KEY_SECRET = "amemo.key_secret"          # то же для ключа дост�
 # ключ доступа в чужом заголовке или в адресе (длина отсекает случайное совпадение в чужих секретах)
 _KEY = re.compile(re.escape(oauth.KEY_PREFIX).encode() + rb"[A-Za-z0-9_-]{16,}")
 AGENT_HEADER = "x-amemo-agent"
+SESSION_HEADER = "x-amemo-session"       # ответ своей странице, чья cookie не этого запуска: old
 OWN_PROBE = secrets.token_urlsafe(24)    # X-Amemo-Probe самой службы: живёт столько, сколько процесс
 TEAM_PROBE = 1.0                         # с между сверками «не включили ли режим команды» у службы без него
 # заголовки посредника: при включённом доступе из облака запрос с ними на основной порт — облачный (только строже)
@@ -238,9 +245,12 @@ class Guard:
             return
 
         async def send_with_cookie(message: Message) -> None:
-            if message["type"] == "http.response.start" and state.get("grant"):
+            if message["type"] == "http.response.start":
                 headers = MutableHeaders(scope=message)
-                headers.append("set-cookie", f"{COOKIE}={self.secret}; HttpOnly; Path=/; SameSite=Strict")
+                if state.get("grant"):
+                    headers.append("set-cookie", f"{COOKIE}={self.secret}; HttpOnly; Path=/; SameSite=Strict")
+                elif state["session_old"]:
+                    headers[SESSION_HEADER] = "old"
             await send(message)
 
         await self.app(scope, receive, send_with_cookie if state["program"] is None
@@ -294,7 +304,8 @@ class Guard:
                                              "writing accepts only application/json, not "
                                              f"{media or 'a body without a type'}")
         state = scope.setdefault("state", {})
-        state.update(run_principal=None, team=None, role=None, cookie_person=False, cloud_request=False, cloud=None)
+        state.update(run_principal=None, team=None, role=None, cookie_person=False, session_old=False,
+                     cloud_request=False, cloud=None)
         scheme, _, bearer = headers.get("authorization", "").partition(" ")
         bearer = bearer.strip()
         if team:
@@ -339,12 +350,17 @@ class Guard:
         cookie = HTTPConnection(scope).cookies.get(COOKIE)
         person = cookie is not None and hmac.compare_digest(cookie.encode(), self.secret.encode())
         own_page = site == "same-origin" or _origin(origin) in self.origins
+        # окно человека, открытое до этого запуска: запись не становится записью модели (см. начало файла)
+        old = own_page and cookie is not None and not person and AGENT_HEADER not in headers
+        if old and method in WRITE_METHODS:
+            return problems.response(403, "session_old", "the page was opened before this start of the service: "
+                                     "nothing was written; GET /api/v1/session gives the page a new cookie")
         # cookie_person — запрос пришёл с cookie человека этого запуска (session.person_only): так и только так своя
         # служба узнаёт человека для действий, которые модель не делает ни с каким заголовком (привязка проекта,
         # подключение командного кристалла, управление командой)
         state.update(agent=self.settings.agent if person else self.settings.model_agent, can_write=True,
                      grant_agent=self.settings.agent if own_page else None, token=None, owner=self.settings.agent,
-                     cookie_person=person)
+                     cookie_person=person, session_old=old)
         return None
 
     def _is_cloud(self, scope: Scope, app_state) -> bool:
