@@ -366,6 +366,12 @@
   grid-column: 2;
   opacity: 0;
 }
-.rowgrid[data-links] > .rowgrid__row:is(:hover, :focus-within, :has([aria-expanded="true"])) > .rowgrid__menu {
+.rowgrid[data-links] > :is(:hover, :focus-within, :has([aria-expanded="true"])) > .rowgrid__menu {
   opacity: 1;
+}
+/* a finger has nothing to hover with */
+@media (hover: none) {
+  .rowgrid[data-links] .rowgrid__menu {
+    opacity: 1;
+  }
 }
