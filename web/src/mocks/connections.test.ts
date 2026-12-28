@@ -36,7 +36,7 @@ test("a failed removal leaves its command in the reply and clears the WSL place"
   resetConnections({ programs: [] }, { distros, fail: [program] });
   const after = await post({ program }, "disconnect");
   expect(after.results).toMatchObject([{ ok: false, left: "command", command: "codex mcp remove amemo" }]);
-  expect(after.families[0]?.places[0]).toMatchObject({ action: "connect", step: null, last_seen: null });
+  expect(after.families[1]?.places[0]).toMatchObject({ id: program, action: "connect", step: null });
 });
 
 test("a conflict waits for confirmation and a failed command can be copied", async () => {

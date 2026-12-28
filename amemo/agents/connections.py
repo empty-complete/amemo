@@ -641,10 +641,12 @@ class Result:
     code: str | None = None                      # причина отказа для экрана (FAULTS); текст — в error
     command: str | None = None                   # left = command или link: что человек копирует к себе или открывает
     conflict: dict | None = None                 # для места в WSL: выбор человека до следующего нажатия
+    previous_call: str | None = None             # последнее обращение до конфликта, только для families
 
     def to_json(self) -> dict:
         data = asdict(self)
         del data["conflict"]                     # оба текста идут только в место (families)
+        del data["previous_call"]
         return data
 
 
@@ -1038,7 +1040,12 @@ def _connect_wsl(program: str, distro: str, env: Mapping[str, str], state_dir: P
     if dry_run:
         command = wsl.connect_command(program, distro, env)
         return Result(wsl.place(program, distro), True, left="command", command=command)
+    log = seen.read(state_dir) if state_dir else {}
     result = wsl.connect(program, distro, env, state_dir, replace=replace, shown=shown)
+    if result.conflict:
+        result.previous_call = _last_seen(BY_ID[program], log, seen.WSL + distro)[0]
+        # Прежнее ожидание устарело. Новое (например, после подключения из терминала) важнее конфликта.
+        wsl._keep(distro, state_dir, program=program)
     if result.changed:
         seen.drop(state_dir, lambda k: _belongs(BY_ID[program], k, seen.WSL + distro))
     return result

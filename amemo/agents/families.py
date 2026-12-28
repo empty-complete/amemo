@@ -167,6 +167,9 @@ def _distros(state_dir: Path | None, log: dict[str, dict], busy: set[str],
             last, _ = connections._last_seen(BY_ID[program], log, seen.WSL + name)
             here = wsl.place(program, name)
             failure = failed.get(here)
+            waiting = program in known.get(name, {}).get("waiting", ())
+            if failure and failure.conflict and (waiting or (last and last > (failure.previous_call or ""))):
+                failure = None
             if last is None and program not in known.get(name, {}).get("programs", ()) and not (
                     failure and failure.conflict):
                 continue
@@ -177,7 +180,7 @@ def _distros(state_dir: Path | None, log: dict[str, dict], busy: set[str],
                 out.state, out.menu = "connecting", []
             elif failure and failure.conflict:
                 out.state, out.action, out.reason, out.conflict = "choose", "choose", failure.code, failure.conflict
-            elif last or program in known.get(name, {}).get("waiting", ()):
+            elif last or waiting:
                 out.state = "connected" if last else "waiting"
                 out.menu += ["crystals", "disconnect"]
             elif failure and failure.command:

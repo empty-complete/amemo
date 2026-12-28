@@ -403,6 +403,22 @@ def test_wsl_recognises_a_moved_launcher_and_asks_before_replacing_extra_setting
     assert file.exists() and shown(env, state)[here]["step"] is None
 
 
+def test_a_later_call_or_terminal_connection_wins_over_a_wsl_conflict(env, distribution):
+    folder, _ = distribution
+    state, here = Path(env["AMEMO_STATE"]), "claude-code@wsl:Debian"
+    file = folder / ".claude.json"
+    file.write_text('{"mcpServers":{"amemo":{"command":"other"}}}')
+    assert connections.connect(here, env, state_dir=state).conflict
+    assert shown(env, state)[here]["state"] == "choose"
+    assert seen.record(state, "model:claude-code", place="wsl:Debian")
+    assert shown(env, state)[here]["state"] == "connected"
+    assert connections.connect(here, env, state_dir=state).conflict
+    assert shown(env, state)[here]["state"] == "choose"     # this conflict is newer than the call
+    seen.drop(state, lambda _: True)
+    assert wsl.connect("claude-code", "Debian", env, state, replace=True).ok   # another process
+    assert brief(shown(env, state)[here]) == ("waiting", None, None)
+
+
 def test_wsl_replaces_only_the_entry_shown_and_reports_a_partial_change(env, distribution):
     folder, calls = distribution
     state, here = Path(env["AMEMO_STATE"]), "claude-code@wsl:Debian"

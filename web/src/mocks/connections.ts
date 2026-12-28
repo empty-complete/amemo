@@ -247,12 +247,12 @@ function inside(program: string): Place[] {
     const id = `${program}@wsl:${d.name}`;
     const own = { id, program, kind: "wsl", name, where: d.name, does: "settings" } as const;
     if (around.busy.includes(id)) return place({ ...own, state: "connecting" });
-    const conflict = d.conflicts?.[program];
-    if (conflict && refused[id])
-      return place({ ...own, state: "choose", action: "choose", conflict, reason: "other_entry" });
     const menu: Place["menu"] = ["look", "crystals", "disconnect"];
     if (last_seen || waiting)
       return place({ ...own, state: last_seen ? "connected" : "waiting", menu, last_seen });
+    const conflict = d.conflicts?.[program];
+    if (conflict && refused[id])
+      return place({ ...own, state: "choose", action: "choose", conflict, reason: "other_entry" });
     const out = place({ ...own, action: "connect", menu: ["look"] });
     const detail = refused[id];
     if (!detail) return out;
