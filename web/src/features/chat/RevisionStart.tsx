@@ -1,6 +1,5 @@
 // The question before a check of the base: which records, for how long and — only with a paid key — for how much
-// money at most. In the talk after /deep_revision, and in a finished report after «Проверить снова».
-import { Button } from "@heroui/react";
+// money at most. In the talk when the person asks for one, and in a finished report after «Проверить снова».
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -8,10 +7,9 @@ import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import { Check } from "../../ui/Check";
 import { useCrystalAttention } from "../../ui/crystal/signals";
-import { usd } from "../../ui/format";
-import { Acts, Card } from "./Card";
+import { Card, Choice } from "./Card";
+import type { RevisionOffer } from "./jobState";
 import { followJob } from "./results";
-import type { RevisionOffer } from "./revision";
 import { useCatalystSession } from "./session";
 
 export function RevisionStart({
@@ -30,7 +28,7 @@ export function RevisionStart({
   onStart: (thread: string, report: string) => void;
   onCancel: () => void;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const session = useCatalystSession();
   const [offer, setOffer] = useState(first);
   const read = useMutation({ mutationFn: again, onSuccess: setOffer });
@@ -70,7 +68,7 @@ export function RevisionStart({
   const busy = read.isPending || start.isPending;
   const error = start.error ?? read.error;
   return (
-    <Card title={title} label={title}>
+    <Card title={title} label={title} busy={busy} onNo={onCancel}>
       <p>
         {[
           t("records.count", { count: offer.atoms }),
@@ -88,16 +86,7 @@ export function RevisionStart({
         {t("dialogue.revision_again")}
       </Check>
       {error && <p role="alert">{errorText(error, t("chat.offline"))}</p>}
-      <Acts>
-        <Button size="sm" isDisabled={busy} onPress={() => start.mutate()}>
-          {offer.max_cost > 0
-            ? t("dialogue.up_to", { act: t("dialogue.begin"), cost: usd(offer.max_cost, i18n.language) })
-            : t("dialogue.begin")}
-        </Button>
-        <Button size="sm" variant="ghost" isDisabled={start.isPending} onPress={onCancel}>
-          {t("chat.cancel")}
-        </Button>
-      </Acts>
+      <Choice yes={t("dialogue.begin")} cost={offer.max_cost} busy={busy} onYes={() => start.mutate()} />
     </Card>
   );
 }

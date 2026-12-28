@@ -104,13 +104,26 @@ def test_a_reply_that_is_a_json_object_names_its_theme_inside(connected, pg):  #
 
 
 def test_a_forgotten_exchange_forgets_its_theme(connected, pg):  # noqa: F811
-    turn = talk(pg, "О болезни.\n<theme>Болезнь</theme>")
+    turn, mine, first = (talk(pg, "О болезни.\n<theme>Болезнь</theme>") for _ in range(3))
+    chat.rename_thread(pg, "ann", "linker", mine["thread"], "Моё")
+    later = talk(pg, "Да.\n<theme>same</theme>", thread=first["thread"])
+    forgotten = [turn["id"], mine["id"], later["id"]]
     rec = records.commit(pg, [Item("atom", {"kind": "note", "label": {"ru": "Болезнь"}, "body": {"ru": "Болезнь"}})],
                          agent=OWNER).revisions[0]
     memory_policy.register(pg, rec.record_id, owner=OWNER, partition="linker", purpose="agreement", sources=None)
-    pg.execute("UPDATE agent_chat_turn SET memory_context=%s WHERE client_key=%s", ([rec.revision_id], turn["id"]))
+    pg.execute("UPDATE agent_chat_turn SET memory_context=%s WHERE client_key=ANY(%s::uuid[])",
+               ([rec.revision_id], forgotten))
     memory_policy.invalidate(pg, OWNER, [rec.record_id])
-    assert pg.execute("SELECT question, answer, theme FROM agent_chat_turn").fetchall() == [("", "", None)]
+    assert pg.execute("SELECT question, answer, theme FROM agent_chat_turn WHERE client_key=ANY(%s::uuid[])",
+                      (forgotten,)).fetchall() == [("", "", None)] * 3
+
+    def names():
+        listed = {t["id"]: t["title"] for t in chat.threads(pg, "ann", "linker", owner=OWNER)["threads"]}
+        return [listed[t["thread"]] for t in (turn, mine, first)]
+    # the talk it gave its name to loses that name, until the next theme; one named by hand or by another keeps it
+    assert names() == ["…", "Моё", "Болезнь"]
+    talk(pg, "Да.\n<theme>Вентили</theme>", thread=turn["thread"])
+    assert names() == ["Вентили", "Моё", "Болезнь"]
 
 
 def test_a_long_chat_is_read_whole(connected, pg):  # noqa: F811
@@ -121,6 +134,12 @@ def test_a_long_chat_is_read_whole(connected, pg):  # noqa: F811
                "generate_series(1, 44) g")
     turns = opened(pg, turn["thread"])["turns"]
     assert len(turns) == 45 and turns[0]["id"] == turn["id"]
+
+
+def test_a_talk_is_read_while_nobody_can_answer(connected, pg):  # noqa: F811
+    turn = talk(pg, "Два.", "Сколько насосов?")
+    chat.configure(pg, "linker", None, os.environ)
+    assert [t["answer"] for t in opened(pg, turn["thread"])["turns"]] == ["Два."]
 
 
 # ---------- the questions under an answer ----------
@@ -161,7 +180,8 @@ def test_an_answer_that_is_no_longer_shown_is_not_sent_to_a_model(connected, pg)
     pg.execute("UPDATE agent_chat_turn SET memory_context=%s WHERE client_key=%s", ([rec.revision_id], turn["id"]))
     assert len(opened(pg, turn["thread"])["turns"]) == 1
     rights.choose(pg, OWNER, "catalyst", seen=rights.version(pg, OWNER), sort="own", mode="deny")
-    assert opened(pg, turn["thread"])["turns"] == []
+    [closed] = opened(pg, turn["thread"])["turns"]
+    assert (closed["answer"], closed["withheld"], closed["followups_pending"]) == ("", True, False)
     with pytest.raises(chat.ChatError) as refused:
         questions(pg, turn["thread"], calls=calls)
     assert refused.value.code == "policy_changed" and not calls
@@ -243,9 +263,10 @@ def test_a_question_is_kept_from_its_start(connected, pg):  # noqa: F811
 
 def test_a_question_without_an_answer_stays_and_is_asked_again(connected, pg):  # noqa: F811
     activity, key, seen = chat.Activity(), str(uuid.uuid4()), []
-    with pytest.raises(chat.ChatError):
+    with pytest.raises(chat.ChatError) as failed:
         talk(pg, chat.ChatError(503, "auth_required", "sign in"), "Где насосы?", key=key, activity=activity)
-    [chat_] = chat.threads(pg, "ann", "linker")["threads"]
+    [chat_] = chat.threads(pg, "ann", "linker", owner=OWNER)["threads"]
+    assert failed.value.extra["question_thread"] == chat_["id"]     # the page learns where its first question stands
     [kept] = opened(pg, chat_["id"], activity=activity)["unanswered"]
     assert (kept["id"], kept["question"]) == (key, "Где насосы?")
     assert (kept["state"], kept["reason"], kept["stage"]) == ("failed", "auth_required", None)
@@ -273,7 +294,7 @@ def test_only_an_answer_pushes_the_oldest_chat_out(connected, pg, monkeypatch): 
     activity, key = chat.Activity(), str(uuid.uuid4())
 
     def kept():
-        return [t["id"] for t in chat.threads(pg, "ann", "linker")["threads"]]
+        return [t["id"] for t in chat.threads(pg, "ann", "linker", owner=OWNER)["threads"]]
 
     def pressed():
         assert len(kept()) == 4                             # the chat of the question in work is there too
@@ -364,7 +385,7 @@ def test_stop_cancels_the_own_search_of_the_application(connected, pg, monkeypat
         talk(pg, [], "Найди дубликаты", key=key, activity=activity)
     button.join()
     assert stopped.value.code == "stopped" and done == [{"stopped": True}]
-    [chat_] = chat.threads(pg, "ann", "linker")["threads"]
+    [chat_] = chat.threads(pg, "ann", "linker", owner=OWNER)["threads"]
     [kept] = opened(pg, chat_["id"], activity=activity)["unanswered"]
     assert (kept["id"], kept["state"]) == (key, "stopped")
 

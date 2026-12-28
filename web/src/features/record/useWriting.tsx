@@ -17,7 +17,7 @@ import { readRecord } from "../write/afterOwnSaves";
 import { authorOf, draftKey, draftMark, dropDraft, holdSignIn, loadDraft, saveDraft } from "../write/drafts";
 import { type From, type Page, showPage } from "../write/land";
 import { type Draft, type FieldIssues, fromPayload, typedSlots, upgraded } from "../write/proposal";
-import { type Ending, RecordEditor } from "../write/RecordEditor";
+import { type Ending, RecordEditor, type RecordEditorProps } from "../write/RecordEditor";
 import { rest, rested, rouse, wake } from "../write/rest";
 import { asRead, setAside, takeUp, touch, typedOver } from "../write/session";
 import { failed, hush, landing, landSaves, packetOf, takeBack } from "../write/submitQueue";
@@ -371,7 +371,7 @@ export function useWriting(saved: View, rights: Rights, lang: string) {
   );
 
   /** The text in writing. under: the grey line, which keeps its place under the title. */
-  const editor = (under: ReactNode, onSelection: (value: string, from: number, to: number) => void) =>
+  const editor = (under: ReactNode, onSelection: RecordEditorProps["onBodySelection"]) =>
     conflict ? (
       <>
         {under}

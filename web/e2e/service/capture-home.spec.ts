@@ -84,13 +84,15 @@ test("the English mobile home keeps a draft while switching between the keeper a
   const panel = page.locator("#agent-chat-panel");
   await expect(panel).toBeVisible();
   await expect(column).toBeHidden();
-  // a sheet over the screen: the capture stays underneath, covered below the header
+  // the talk is a page of a phone: it has the whole screen, and the capture stays underneath
   const sheet = await panel.boundingBox();
   expect(sheet?.x).toBe(0);
+  expect(sheet?.y).toBe(0);
   expect(sheet?.width).toBe(await page.evaluate(() => document.documentElement.clientWidth));
-  expect(await panel.evaluate((el) => getComputedStyle(el).position)).toBe("fixed");
-  await menu.click();
+  await panel.getByRole("button", { name: "Back", exact: true }).click();
   await expect(panel).toHaveCount(0);
+  await expect(figure).toBeFocused();
+  await menu.click();
   await expect(column).toBeVisible();
   await menu.click();
   await expect(field).toHaveValue("A thought to finish here");

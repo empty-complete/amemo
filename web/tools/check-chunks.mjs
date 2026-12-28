@@ -8,10 +8,10 @@ const path = process.argv[2] ?? "python/amemo_web/dist/.vite/manifest.json";
 const manifest = JSON.parse(readFileSync(path, "utf8"));
 const LAZY = new RegExp(
   [
-    "AgentChat|CatalystPass|DocumentManage|ResourceDecision|ReviewPage|TeamBuilder|KeeperSettings",
+    "TalkPanel|CatalystPass|DocumentManage|ResourceDecision|ReviewPage|TeamBuilder|KeeperSettings",
     "MigrationFlow|OntologyWizard|MapCanvas|Map3D|layout-|physics-|markdownRenderer|RecordEditor",
     "PdfPage|BodyEditor|KindDrawer|codemirror|katex|force-graph|3d-force-graph|three|pdfjs",
-    "DictationSceneLive|ThinkingOrbLive|voice-ring|thinking-orbs|Versions-|yaml-",
+    "DictationSceneLive|voice-ring|Versions-|yaml-",
     "PassCard|CardStep|CardWindow|KeyWindows|FindWindow|SearchResults",
     "RecordMenu|RecordListWindow|TreeDialogs|ExportForm|MoveDialog|FileTexts",
     "(?:^|[/_])needs-",

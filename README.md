@@ -273,31 +273,35 @@ MCP tools, manual settings, the plugin and the hooks are in [docs/agents.md](htt
 
 ## Catalyst
 
-Catalyst is the assistant inside amemo. Select **Catalyst** in the left column and ask: it answers from your records
-and shows them as cards. You can narrow the question in the field itself: `[[` for a record, `#` for a tag, `&` for a
-crystal, `$` for a specialist. On the map select nodes and choose **Ask Catalyst**. Catalyst works through your Claude
+Catalyst is the assistant inside amemo. Select **Catalyst** in the left column and ask: it answers from your records,
+and the linked words of an answer open them. A question can be about the record that is open beside it, or name records:
+`[[` by the title, `@` a person. On the map select nodes and choose **Ask Catalyst**. Catalyst works through your Claude
 Code, Codex, OpenCode or an API key. In Settings → Catalyst you can choose **Own model** for panel answers and
-voice edits. That address receives your question and matching records or, for a voice edit, your transcribed
-request and full draft. Larger jobs start with `/` in the chat field:
+voice edits. That address receives your question with the records it is about and matching records or, for a voice edit,
+your transcribed request and full draft. The rest is asked for in words too:
 
-| Command | What it does |
+| Say | What happens |
 |---|---|
-| `/deep_revision` | checks selected records or a crystal for contradictions and gaps and builds a report |
-| `/research` | finds sources online and proposes new records |
-| `/literature_review` | reviews the literature on a topic, with sources |
-| `/team` | opens Settings → Catalyst → Team: roles, models, style, version history |
-| `/ontology` | shows what another schema of kinds and links (`core`, `research` or `project`) would change in one crystal; name it with `&` |
+| “Write down: …” | your words become a record at once; **Undo** on its card takes the record away |
+| “Write that down” | a thought of the talk on a card; it becomes a record when you press **Write it down** |
+| “Check my records” or “Check the crystal ‘Garden’” | looks for contradictions and gaps and builds a report |
+| “Search the internet for …” | finds sources online and proposes new records |
+| “Review the articles on …” | reviews the literature on a topic, with sources |
+| “Which kinds of records do I need for …?” | chooses kinds and links for one crystal |
 
-- **Files in a question.** Choose **+**, drop files on the panel or paste a picture. Type a question and press
-  **Send**. Until then the files stay in the page. Attach up to five files, 20 MB each, or 5 MB per picture.
-  The page shrinks pictures before sending. All pictures together can take up to 7 MB.
-  Catalyst reads UTF-8 text, PDF text, DOCX, XLSX and PPTX locally. It removes `<private>…</private>` spans
-  before sending up to 40,000 characters in whole pages to the agent. The original stays on this computer with
-  the conversation. Delete the conversation to remove its copies. The files are outside sync and backups.
-  Pictures need a model that can read them and a question without selected records. The service discards the
-  picture after the exchange. A follow-up in the same open conversation can send it again from page memory.
-  Closing the panel or starting another conversation leaves only **Picture** in the history.
-  A question you already sent continues uploading. If it fails, reopen its chat in this page to retry with the files.
+A check, a search and a choice of kinds show a card first: nothing starts before you press. Any answer becomes a record
+by **Write it down** beside Catalyst or in the menu of its message. Roles, models and the style of the team are in
+Settings → Catalyst → Team.
+
+- **Files in a question.** Choose **+**, drop files on the panel or paste a picture. Attach up to five files, 20 MB
+  each, or 5 MB per picture. Catalyst reads UTF-8 text, PDF text, DOCX, XLSX and PPTX on this computer at once; a file
+  that cannot be used says so before you send. It removes `<private>…</private>` spans and gives the agent whole pages,
+  up to 40,000 characters, and only with the question. The original stays on this computer with the conversation.
+  Delete the conversation to remove its copies. The files are outside sync and backups.
+  Not every model reads pictures. Until you send them they stay in the page, which shrinks them; together they can take
+  up to 7 MB. The service discards a picture after the exchange. A follow-up in the same conversation sends it again
+  from the memory of the open page. After a reload **The picture was not kept** stands in its place.
+  A question goes on its way with the panel closed too. If it did not leave, **Try again** stands beside it.
 - **Connections and budget.** You set the order of the connections and the limits in Settings → Catalyst → Job
   limits. For jobs the API key limits start at zero. To use a key, raise the budget, tokens and model calls per 24
   hours. When a subscription reaches its limit, Catalyst asks whether to wait or to go on with the key, and names the
@@ -371,13 +375,13 @@ A cloud crystal was tried on a real server on the internet, but not yet between 
   document file only with the **Send** tick. Publishing shows first what will leave; a record written there goes
   with the next exchange. Page text and file places never leave.
 - To the members: the id of a record after the pencil; your draft after **Together**; your Pass Card after **Show**.
-- To the model you chose for Catalyst: your question and the chat, the records and files it reads for an answer, a
-  larger job or background work; with a note where it looks for requests, the names of similar records, people, folders
-  and tags; after **Catalyst** → **Ask** on a card, the first two pages and the last page of its file. A connected
-  agent gives its model what it reads from amemo, and the records that match your prompt.
+- To the model you chose for Catalyst: your question and the chat, the record open beside the talk, the records and
+  files it reads for an answer, a larger job or background work; with a note where it looks for requests, the names of
+  similar records, people, folders and tags; after **Catalyst** → **Ask** on a card, the first two pages and the last
+  page of its file. A connected agent gives its model what it reads from amemo, and the records that match your prompt.
 - To the internet: a DOI, arXiv number, ISBN or title after **Look up**; the DOIs of your cards to Crossref, if the
   list of retracted works does not come and you press **Check** again; a **Search other people's crystals** query to
-  the crystals you keep in brief; the search words you type in `/research` and `/literature_review` to Europe PMC, and a
+  the crystals you keep in brief; the words on the card of a search to Europe PMC after **Search**, and a
   request for the page whose address you give there; the address of a picture in a text to its site, once: at once
   if you typed it, after **Show** if it came with a pasted text or an agent or another person wrote it. By itself amemo
   asks GitHub and PyPI for a new version; nothing of yours goes with it.

@@ -6,13 +6,8 @@ import { HttpResponse, http } from "msw";
 import { useEffect, useState } from "react";
 import type { components } from "../../api/schema";
 import { i18n } from "../../app/i18n";
-import { AgentChat } from "../../features/chat/AgentChat";
-import { draftKey, updateDraft } from "../../features/chat/context";
-import { DialogueComposer } from "../../features/chat/DialogueComposer";
 import { ResourceDecision } from "../../features/chat/ResourceDecision";
 import { RevisionReport } from "../../features/chat/RevisionReport";
-import { openedJob } from "../../features/chat/results";
-import { CatalystHero } from "../../features/chat/slots";
 import { StatusBar } from "../../features/statusbar/StatusBar";
 import session from "../../mocks/fixtures/session.json";
 import { chatHandlers } from "../../mocks/handlers-chat";
@@ -23,8 +18,6 @@ import { crystalSignals } from "./signals";
 import { inputFromActivity } from "./useCatalystCrystalState";
 
 type Agents = components["schemas"]["ChatAgents"];
-/** The job of a saved chat. */
-const JOB = "0193b000-0000-7000-8000-0000000000c1";
 
 beforeEach(async () => {
   await i18n.changeLanguage("en");
@@ -33,7 +26,6 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   crystalSignals.reset();
-  openedJob(JOB); // the talk follows it until it is opened
   await i18n.changeLanguage("ru");
 });
 
@@ -139,167 +131,6 @@ describe("живой кристалл", () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(crystal()).not.toHaveAttribute("data-state", "attention");
   });
-
-  test("запрос в новый диалог (команда) — «думает», пока он отправляется", async () => {
-    const owner = "crystal-wiring";
-    updateDraft(draftKey(owner, null), {
-      text: "compare these",
-      entries: [
-        { kind: "mention", type: "crystal", id: "01a292a2-77b1-7888-8989-000000000001", label: "Lab" },
-      ],
-      scoped: true,
-    });
-    let release = () => {};
-    server.use(
-      http.post("/api/v1/catalyst/dialogue", async () => {
-        await new Promise<void>((resolve) => {
-          release = resolve;
-        });
-        return HttpResponse.json({
-          id: crypto.randomUUID(),
-          thread: crypto.randomUUID(),
-          state: "queued",
-          version: 1,
-        });
-      }),
-    );
-    await renderWithApp(
-      <>
-        <CatalystCrystal size={32} />
-        <DialogueComposer
-          owner={owner}
-          thread={null}
-          onThread={() => {}}
-          legacyReady={false}
-          threadsKey={["threads", owner]}
-        />
-      </>,
-    );
-    await waitFor(() => expect(crystal()).toHaveAttribute("data-state", "idle"));
-    const user = userEvent.setup();
-    await user.click(screen.getByRole("textbox"));
-    await user.keyboard("{Enter}");
-    await waitFor(() => expect(crystal()).toHaveAttribute("data-state", "thinking"));
-    release();
-  });
-});
-
-describe("где стоит большой кристалл", () => {
-  test("пустой чат: живой кристалл в 128 px над приветствием", async () => {
-    await renderWithApp(<AgentChat />);
-    await waitFor(() => expect(document.querySelector(".chat-start .chat-hero .cr")).not.toBeNull());
-    const hero = document.querySelector<HTMLElement>(".chat-hero .cr");
-    expect(hero?.style.getPropertyValue("--cr-size")).toBe("128px");
-    expect(hero).toHaveAttribute("data-state", "idle");
-  });
-
-  // a saved chat whose legacy turns come back empty: a Catalyst request thread, or turns hidden by a policy change
-  const savedChat = (items: components["schemas"]["DialogueHistory"]["items"]) => {
-    const thread = "0193b7c2-5e1a-7d40-9f2e-000000000001";
-    const at = "2026-12-21T10:00:00Z";
-    const meta = { id: thread, title: "Catalyst", created_at: at, updated_at: at };
-    server.use(
-      http.get("/api/v1/chat/threads/:slot", () => HttpResponse.json({ threads: [meta] })),
-      http.get("/api/v1/chat/conversations/:slot", () => HttpResponse.json({ thread: meta, turns: [] })),
-      http.post("/api/v1/catalyst/dialogue/threads/:thread", () => HttpResponse.json({ items })),
-    );
-  };
-
-  test("чат, начатый запросом Каталисту, уже не пустой: большого кристалла нет", async () => {
-    savedChat([
-      {
-        message: "compare these",
-        job: {
-          id: JOB,
-          version: 1,
-          state: "running",
-          proposal: null,
-          steps: [],
-        },
-      },
-    ]);
-    await renderWithApp(<AgentChat />);
-    await screen.findByText("compare these");
-    expect(document.querySelector(".chat-hero")).toBeNull();
-    expect(document.querySelector(".chat-start")).toBeNull();
-  });
-
-  test("ходы чата скрыты сменой доступа, запросов нет: чат снова пустой, с кристаллом и приветствием", async () => {
-    savedChat([]);
-    await renderWithApp(<AgentChat />);
-    await waitFor(() => expect(document.querySelector(".chat-start .chat-hero .cr")).not.toBeNull());
-    expect(document.querySelector(".chat-greeting")).not.toBeNull();
-  });
-
-  test("идёт обход: большой кристалл уступает сцене обхода, но держит место", async () => {
-    const running: components["schemas"]["MaintenanceProgress"] = {
-      running: true,
-      run: null,
-      phase: null,
-      total: 10,
-      seen: 3,
-      recent: [],
-      events: [],
-      proposed: null,
-      last: null,
-    };
-    server.use(http.get("/api/v1/maintenance/progress", () => HttpResponse.json(running)));
-    await renderWithApp(<AgentChat />);
-    await waitFor(() => expect(document.querySelector(".chat-start .chat-hero__room")).not.toBeNull());
-    expect(document.querySelector(".chat-hero .cr")).toBeNull();
-    // один большой кристалл — у сцены обхода
-    expect(
-      document.querySelectorAll(".cr[style*='--cr-size: 128px'], .cr[style*='--cr-size: 96px']"),
-    ).toHaveLength(1);
-  });
-
-  test("не подключён и идёт обход: сцены обхода тут нет, кристалл остаётся на месте", async () => {
-    const running: components["schemas"]["MaintenanceProgress"] = {
-      running: true,
-      run: null,
-      phase: null,
-      total: 10,
-      seen: 3,
-      recent: [],
-      events: [],
-      proposed: null,
-      last: null,
-    };
-    server.use(
-      http.get("/api/v1/maintenance/progress", () => HttpResponse.json(running)),
-      http.get("/api/v1/chat/agents", () =>
-        HttpResponse.json({
-          enabled: false,
-          paused: false,
-          independent_review: false,
-          activity: { state: "disconnected", reason: null },
-          agents: [],
-        } satisfies Agents),
-      ),
-    );
-    await renderWithApp(<AgentChat />);
-    await waitFor(() => expect(document.querySelector(".chat-empty .chat-hero")).not.toBeNull());
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    expect(document.querySelector(".chat-hero__room")).toBeNull();
-    expect(document.querySelector(".chat-empty .chat-hero .cr")).not.toBeNull();
-  });
-
-  test("Каталист не подключён: кристалл спит рядом с кнопкой подключения", async () => {
-    server.use(
-      http.get("/api/v1/chat/agents", () =>
-        HttpResponse.json({
-          enabled: false,
-          paused: false,
-          independent_review: false,
-          activity: { state: "disconnected", reason: null },
-          agents: [],
-        } satisfies Agents),
-      ),
-    );
-    await renderWithApp(<AgentChat />);
-    await waitFor(() => expect(document.querySelector(".chat-empty .chat-hero .cr")).not.toBeNull());
-    expect(document.querySelector(".chat-hero .cr")).toHaveAttribute("data-state", "sleeping");
-  });
 });
 
 describe("строка состояния говорит то же, что кристалл", () => {
@@ -364,7 +195,7 @@ describe("один опрос заданий", () => {
         return HttpResponse.json({ jobs: [], active: 1 });
       }),
     );
-    // как в приложении: строка состояния сразу, шапка панели и большой кристалл позже
+    // как в приложении: строка состояния сразу, фигура разговора и другие позже
     await renderWithApp(
       <>
         <CatalystCrystal size={16} />
@@ -466,7 +297,7 @@ describe("решение по заданию", () => {
   });
 });
 
-describe("оценка повторной ревизии в библиотеке отчётов", () => {
+describe("вопрос перед повторной проверкой", () => {
   test("оценка ждёт запуска — «нужен человек»", async () => {
     const id = "0193b000-0000-7000-8000-0000000000a1";
     const report: components["schemas"]["RevisionReport"] = {
@@ -591,41 +422,6 @@ describe("пауза и продолжение ревизии", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Continue" }));
     // опрос в покое — раз в 10 с; ждём заметно меньше
     await waitFor(() => expect(crystal()).toHaveAttribute("data-state", "thinking"), { timeout: 2_000 });
-  });
-});
-
-describe("шапка панели", () => {
-  test("переключатель «чат в центре» — значок с подписью, без слов в строке", async () => {
-    await renderWithApp(<AgentChat onLayout={() => {}} />);
-    const toggle = await screen.findByRole("button", { name: "Center chat" });
-    expect(toggle.textContent?.trim()).toBe("");
-    expect(toggle.querySelector("svg")).not.toBeNull();
-  });
-});
-
-describe("большой кристалл не опрашивает ход обхода сам", () => {
-  test("большой кристалл один, без сцены обхода: ни одного запроса хода обхода", async () => {
-    let asked = 0;
-    server.use(
-      http.get("/api/v1/maintenance/progress", () => {
-        asked += 1;
-        return HttpResponse.json({
-          running: false,
-          run: null,
-          phase: null,
-          total: null,
-          seen: 0,
-          recent: [],
-          events: [],
-          proposed: null,
-          last: null,
-        } satisfies components["schemas"]["MaintenanceProgress"]);
-      }),
-    );
-    await renderWithApp(<CatalystHero withPass />);
-    await waitFor(() => expect(document.querySelector(".chat-hero .cr")).not.toBeNull());
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    expect(asked).toBe(0);
   });
 });
 

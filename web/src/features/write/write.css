@@ -9,6 +9,23 @@
   gap: var(--s-xs);
   pointer-events: none;
 }
+.undo-stack__talk {
+  display: contents;
+}
+/* The panel says how wide it is and how high its field (features/talk). */
+body:has(.talk) .undo-stack__talk {
+  position: fixed;
+  inset: auto 0 calc(var(--talk-field, 8rem) + var(--status-height, 32px) + var(--s-2xs)) auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s-xs);
+  width: var(--talk-width, 25rem);
+}
+/* on a phone the panel lies over the status bar too */
+[data-w="slim"] body:has(.talk) .undo-stack__talk {
+  bottom: calc(var(--talk-field, 8rem) + var(--s-2xs));
+}
 .undo {
   width: max-content;
   max-width: calc(100% - 2 * var(--s-md));

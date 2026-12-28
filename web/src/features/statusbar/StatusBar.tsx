@@ -1,12 +1,12 @@
+import { useQuery } from "@tanstack/react-query";
 import { useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
+import { api, data } from "../../api/client";
 import { useMenuOpen } from "../../app/shell/menu";
 import { desktop } from "../../ui/desktop";
 import { useConnections } from "../chat/api";
-import { AcceptedPoint, AsksPoint } from "./AskPoints";
 import { Keeper } from "./Keeper";
 import { useUsage } from "./limits";
-import { MadeOnPoint, MinePoint, NewId, SaveKeyPoint } from "./NewId";
 import { NewMember } from "./NewMember";
 import { type Part, toKeeper } from "./SmallWindow";
 import { Trouble } from "./Trouble";
@@ -26,11 +26,25 @@ function watchWidth(update: () => void) {
 const widthInRem = () =>
   window.innerWidth / (Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16);
 
+/** The answers to the own requests for access. Only this reading lets the service ask the far server (at most every 5
+ * minutes); the answer itself stands in «Новое». */
+function useAskAnswers(enabled: boolean) {
+  useQuery({
+    queryKey: ["asks"],
+    queryFn: async () => data(await api.GET("/asks")).asks,
+    refetchInterval: 5 * 60_000,
+    staleTime: 60_000,
+    retry: false,
+    enabled,
+  });
+}
+
 function Bar({ onChat, local, owner }: { onChat: () => void; local: boolean; owner: boolean }) {
   const width = useSyncExternalStore(watchWidth, widthInRem);
   const phone = width <= 44 && !desktop();
   const menu = useMenuOpen();
   const limits = useUsage();
+  useAskAnswers(owner);
   const [open, show] = useState<Part | null>(null);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
@@ -46,12 +60,6 @@ function Bar({ onChat, local, owner }: { onChat: () => void; local: boolean; own
   const trouble = owner && (
     <>
       <NewMember />
-      <NewId />
-      <SaveKeyPoint />
-      <MinePoint />
-      <MadeOnPoint />
-      <AcceptedPoint />
-      <AsksPoint />
       <Trouble place={place} local={local} />
     </>
   );

@@ -257,7 +257,6 @@ export function Trouble({ place, local }: { place: Place; local: boolean }) {
         const reason = replies[e.id]?.reason;
         const done = answer === "done";
         const busy = answer === "busy" || answer === "watch";
-        const aside = e.point?.aside;
         return (
           <section className="small-trouble" key={e.id}>
             <h3 data-tone={row.tone}>
@@ -288,11 +287,6 @@ export function Trouble({ place, local }: { place: Place; local: boolean }) {
                 <span className="sr-only" role="status">
                   {busy && t("statusbar.working")}
                 </span>
-                {aside && (
-                  <Button size="sm" variant="outline" onPress={aside.onPress}>
-                    {aside.label}
-                  </Button>
-                )}
               </div>
             )}
           </section>

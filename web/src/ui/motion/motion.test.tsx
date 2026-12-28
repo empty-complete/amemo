@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { EffectBoundary } from "./EffectBoundary";
@@ -21,12 +20,9 @@ const drawn = (name: string) => () => {
   return <canvas data-testid={name} />;
 };
 vi.mock("./lazy/DictationSceneLive", () => ({ default: drawn("dictation-scene") }));
-vi.mock("./lazy/ThinkingOrbLive", () => ({ default: drawn("thinking-orb") }));
 
 const { DictationEffect } = await import("./DictationEffect");
 const { drawFrame, stillLanes, laneCount } = await import("./spectrum");
-const { ThinkingMark } = await import("./ThinkingMark");
-const { CatalystAvatar } = await import("./CatalystAvatar");
 const { canWave, playSaveWave } = await import("./saveWave");
 const { waveAt } = await import("./fieldWave");
 
@@ -262,47 +258,6 @@ describe("spectrum", () => {
       pull: false,
     });
     expect(xs).toHaveLength(2);
-  });
-});
-
-describe("thinking mark", () => {
-  it("draws the orb and says the state in text", async () => {
-    render(<ThinkingMark what="searching" label="Думает…" />);
-    expect(await screen.findByTestId("thinking-orb")).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("Думает…");
-  });
-
-  it("shows the text indicator with effects off", () => {
-    setEffectsChoice("off");
-    render(<ThinkingMark what="searching" label="Думает…" />);
-    expect(screen.queryByTestId("thinking-orb")).toBeNull();
-    expect(screen.getByRole("status")).toHaveTextContent("Думает…");
-  });
-
-  it("shows still dots when the orb throws", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    lazyMode.throw = true;
-    const { container } = render(<ThinkingMark what="composing" label="Думает…" />);
-    await act(async () => {});
-    expect(container.querySelector(".fx-dots")).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("Думает…");
-  });
-});
-
-describe("Catalyst avatar", () => {
-  it("is Catalyst's crystal, decorative, with the state of the panel slot", () => {
-    // в шапке кристалл следит за Каталистом сам: ему нужен клиент запросов
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false, enabled: false } } });
-    const { container } = render(
-      <QueryClientProvider client={client}>
-        <CatalystAvatar size={32} state="working" />
-      </QueryClientProvider>,
-    );
-    const face = container.querySelector(".fx-avatar");
-    expect(face).toHaveAttribute("data-state", "working");
-    expect(face).toHaveAttribute("aria-hidden", "true");
-    expect(face?.querySelector("svg")).toBeInTheDocument();
-    expect(container.querySelector("canvas")).toBeNull();
   });
 });
 

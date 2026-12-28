@@ -1,5 +1,6 @@
-"""Two independent findings for the report-library browser test. Only model I/O is simulated."""
+"""Two checks with independent findings in one talk, for the browser test. Only model I/O is simulated."""
 
+import hashlib
 import json
 import os
 from contextlib import contextmanager
@@ -48,6 +49,12 @@ def seed(conn, connect):
     registry = dispatch.default_registry()
     registry.complete = response
     prior = resources.settings(conn, owner)
+    # the reports stand in the talk that asked for them
+    thread = str(uuid7())
+    conn.execute(
+        "INSERT INTO agent_chat_thread (id, login, slot, title) VALUES (%s, %s, 'linker', 'Две проверки')",
+        (thread, hashlib.sha256(f"agent:{principal}".encode()).hexdigest()),
+    )
     ids, labels, reports = [], [], []
     try:
         resources.configure(
@@ -72,7 +79,7 @@ def seed(conn, connect):
                 agent=principal,
                 crystal=cid,
             )
-        for mode in ("full", "incremental"):
+        for ordinal, mode in enumerate(("full", "incremental"), 1):
             offer = snapshot.preview(
                 conn,
                 registry,
@@ -93,12 +100,15 @@ def seed(conn, connect):
                 owner,
                 {
                     "client_key": rid,
-                    "thread": "browser-fixture",
+                    "thread": thread,
                     "intent": "deep_revision",
                     "context": context,
                     "limits": {},
                 },
             )["id"]
+            conn.execute(
+                "INSERT INTO catalyst_turn_job (thread, job, ordinal) VALUES (%s, %s, %s)", (thread, job, ordinal)
+            )
             for _ in range(offer["max_calls"] + 2):
                 ticket = jobs.claim(conn, registry, owner, job, lambda: True)
                 if not ticket:

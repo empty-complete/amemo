@@ -5049,7 +5049,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Read the exchanges of one chat of this login (up to 100). Without thread — an empty new chat. */
+        /** Read the exchanges of one chat of this login (up to 100), also while no agent is connected. Without thread — an empty new chat. */
         get: operations["getAgentConversation"];
         put?: never;
         /**
@@ -5157,7 +5157,7 @@ export interface paths {
         };
         /**
          * Starter questions for an empty chat, chosen by the state of the crystal without a model call.
-         * @description Ids of the starters in amemo/agents/glossary.json (start, kinds, import, can, news, unlinked, group, recent, stats); the interface shows their text in its language.
+         * @description What an empty chat may begin with (start, kinds, import, can, news, unlinked, group, recent, stats); kinds comes only while there are no records. The words are the interface’s own.
          */
         get: operations["getAgentStarters"];
         put?: never;
@@ -5186,6 +5186,56 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/chat/conversations/{slot}/turns/{turn_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slot: components["schemas"]["ChatSlot"];
+                turn_id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * What is written so far of an answer in work, by whole pieces (a sentence, a point, a row).
+         * @description Polled by the page while the question is in work. text is empty until the model has a whole piece, and stays empty with a client that gives its answer at once. 404 no_turn — the question is not in work: its answer, or why there is none, is in the conversation.
+         */
+        get: operations["getGrowingAnswer"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat/conversations/{slot}/turns/{turn_id}/note": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slot: components["schemas"]["ChatSlot"];
+                turn_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Write the note of this exchange down as a record of the owner.
+         * @description The card as it was changed, or a card the page made of any answer. A second press writes nothing; after it was taken back the same words are the same record again, other ones a new record. The record stands under the person; helped in RecordView says that Catalyst put its words together. 404 no_turn — the exchange is no longer shown; 422 — the check refused the note.
+         */
+        post: operations["writeTalkNote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Put the card aside (left true), bring it back, or take a written one back (left false).
+         * @description Of a written card left false puts its record away as POST /records/away does, and the card waits again with its words; one that is settled, or whose record is gone, stays as it is. Otherwise nothing is written or deleted. 409 busy — somebody holds the record.
+         */
+        patch: operations["leaveTalkNote"];
         trace?: never;
     };
     "/maintenance": {
@@ -10519,7 +10569,7 @@ export interface components {
             file_id?: string;
             /**
              * Format: uuid
-             * @description The chat that kept the failed question with attachments.
+             * @description The chat that keeps the question that got no answer
              */
             question_thread?: string;
             /** @description у check_rejected — все замечания отчёта */
@@ -12374,6 +12424,8 @@ export interface components {
             catalyst?: components["schemas"]["NoteLine"];
             /** @description The open questions in the order of the text, then «Перепроверить» (from 0.1.0a20); only for the person of the own service */
             marks?: components["schemas"]["NoteMark"][];
+            /** @description Catalyst put the first text of this record together in a talk, and the person wrote it down (from 0.1.0a20); only for the person, on the computer where it was written */
+            helped?: boolean;
         };
         LinkEnd: {
             /** @description atm: reference */
@@ -13667,6 +13719,40 @@ export interface components {
             label: string;
             kind: string;
         };
+        ChatGrowing: {
+            /** @enum {string} */
+            stage: "working" | "searching" | "organizing" | "statistics" | "answering";
+            text: string;
+        };
+        ChatOffer: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description said — the owner's own words, written at once; folded — Catalyst put the thought together, it waits for the owner; answer — an answer the owner wrote down; check, research, literature, kinds — no note but a deed that waits for the press, text is its subject
+             * @enum {string}
+             */
+            how: "said" | "folded" | "answer" | "check" | "research" | "literature" | "kinds";
+            title: string;
+            text: string;
+            links: {
+                ref: string;
+                label: string;
+            }[];
+            /** Format: uuid */
+            crystal: string | null;
+            folder: string | null;
+            /** @description The record it became */
+            record: string | null;
+            /**
+             * @description offered — waits for the owner, also after the owner took the written one back; written; gone — written, and the record is deleted since; left — not written: the owner put it aside, or a newer card came
+             * @enum {string}
+             */
+            state: "offered" | "written" | "gone" | "left";
+            /** @description The written record is no longer taken back here: it has changed since, or its cloud crystal has it. It is put away on its own page */
+            settled?: boolean;
+            /** @description Only in the reply to the question itself: the code of the refusal why the owner's own words were not written at once. They wait on the card */
+            refused?: string;
+        };
         ChatTurn: {
             files?: components["schemas"]["ChatAttachment"][];
             /** @description The selected model could not request a search, so this answer skipped record lookup. */
@@ -13680,7 +13766,7 @@ export interface components {
              * @description The chat of this exchange
              */
             thread: string;
-            /** @description The answer text is hidden (empty): it came with duplicate pairs, and the reader can no longer see a record of one of them. It is not sent to the model again either */
+            /** @description The answer text is hidden (empty): the reader can no longer see a record it drew on (its sources are hidden with it) or a record of one of its duplicate pairs. It is not sent to the model again either */
             withheld?: boolean;
             /** @description Duplicate pairs shown with the answer: open «duplicate» review items first (item), then pairs not yet proposed (item null), found by the same signs 1-3 as the review queue. a is the older record (it stays by default). A pair whose record the reader can no longer see is left out; the others keep their place with their current state */
             duplicates?: {
@@ -13715,8 +13801,13 @@ export interface components {
              * @description When the answer was ready; null in older exchanges
              */
             answered_at?: string | null;
+            /** @description The owner stopped this answer after its first words: what had come is kept */
+            cut?: boolean;
             question: string;
+            /** @description Markdown; a record is named by a link on words, [[atm:…|words]] */
             answer: string;
+            /** @description What a note keeps out of this talk: the card under the answer; null when there is none */
+            offer?: components["schemas"]["ChatOffer"] | null;
             grouping?: {
                 /** Format: uuid */
                 id: string;
@@ -13792,7 +13883,7 @@ export interface components {
         ChatThread: {
             /** Format: uuid */
             id: string;
-            /** @description The first question shortened to 60 characters, or the owner's name for the chat */
+            /** @description The owner's name for the chat, else its first theme, else the first question shortened to 60 characters. While the exchange that gave the theme is withheld, its question stands here instead */
             title: string;
             /** Format: date-time */
             created_at: string;
@@ -25121,6 +25212,18 @@ export interface operations {
                      * @description The open chat; omitted — start a new chat
                      */
                     thread?: string;
+                    /** @description The records the question is about: the one on the owner's screen, those named in it. The model may read the beginning of each (6000 characters in all, at least 1000 of one) */
+                    seen?: string[];
+                    /** @description The words selected in the open record, for the model as well. Words that no record of seen holds in its saved text are left out */
+                    selected?: string;
+                    /** @description The whole message is a note of the owner: it is written down as it is, no model reads it (an empty crystal). «Запиши: …» needs no such mark */
+                    write?: boolean;
+                    /**
+                     * Format: uuid
+                     * @description Where a note goes that is written at once; omitted — where the owner's new notes go
+                     */
+                    crystal?: string;
+                    folder?: string;
                 };
             };
         };
@@ -25317,6 +25420,97 @@ export interface operations {
         };
         responses: {
             /** @description Exchange with the resulting molecule ID */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatTurn"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getGrowingAnswer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slot: components["schemas"]["ChatSlot"];
+                turn_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The answer so far */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatGrowing"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    writeTalkNote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slot: components["schemas"]["ChatSlot"];
+                turn_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Empty — the first sentence of the text */
+                    title?: string;
+                    text: string;
+                    /** @description Records it is linked with, besides those its text links */
+                    links?: string[];
+                    /** Format: uuid */
+                    crystal?: string;
+                    folder?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Exchange with its card */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatTurn"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    leaveTalkNote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slot: components["schemas"]["ChatSlot"];
+                turn_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    left: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Exchange with its card */
             200: {
                 headers: {
                     [name: string]: unknown;

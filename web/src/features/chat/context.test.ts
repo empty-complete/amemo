@@ -1,40 +1,31 @@
-import { HttpResponse, http } from "msw";
 import { expect, it, vi } from "vitest";
-import { server } from "../../mocks/node";
 import { renderMarkdown } from "../record/markdown";
 import {
   bindNewThread,
   draft,
   draftKey,
   type Entry,
-  freezeContext,
+  launchContext,
   launchWords,
   ownerKey,
-  pendingWords,
+  pendingLaunch,
+  recordsOf,
   renderedRange,
-  renewed,
-  type Source,
+  returnSelected,
+  selectedOf,
   selectionRange,
   showContext,
-  takeWords,
-  writeDraft,
+  spendSelected,
+  takeLaunch,
+  tellUnsent,
+  updateDraft,
 } from "./context";
 import { mentionAt } from "./mentions";
 
-it("keeps the first version and the Unicode offsets of the second equal phrase", () => {
+it("counts the place of a phrase in letters, not in halves of an emoji", () => {
   const text = "😀 same same";
   const range = selectionRange(text, text.lastIndexOf("same"), text.length);
   expect(range).toEqual({ start: 7, end: 11, quote: "same" });
-  const source: Source = { atom: "a", crystal: "c", number: 3, field: "body", language: "en", ...range! };
-  const owner = ownerKey("vault", "owner"),
-    key = draftKey(owner, "t");
-  showContext(owner, [{ kind: "source", source }]);
-  writeDraft(owner, key, "C");
-  source.number = 4;
-  showContext(owner, []);
-  expect(draft(key).entries).toEqual([{ kind: "source", source: { ...source, number: 3 } }]);
-  expect(draft(draftKey(ownerKey("other", "owner"), "t")).entries).toBeNull();
-  expect(freezeContext([source])[0]).not.toBe(source);
 });
 
 it("resolves repeated plain text by DOM position and rejects ambiguous markdown", () => {
@@ -125,67 +116,103 @@ it("treats email and closed formulas as text", () => {
 it("moves an unsent follow-up into the assigned thread and leaves a new draft empty", () => {
   const owner = ownerKey("typing", "owner");
   const guest = draftKey(owner, null);
-  writeDraft(owner, guest, "My next question");
+  updateDraft(guest, { text: "My next question" });
   bindNewThread(owner, "assigned");
   expect(draft(guest).text).toBe("");
   expect(draft(draftKey(owner, "assigned")).text).toBe("My next question");
 });
 
-it("reads whole records again before they are sent and leaves a chosen part as it was", async () => {
-  const [whole, other, crystal] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
-  const place = { crystal, number: 1, language: "en", start: 0, end: 3, quote: "Old" } as const;
-  const chosen: Entry = { kind: "source", source: { ...place, atom: other, field: "body" } };
-  const entries: Entry[] = [
-    { kind: "source", wholeAtom: true, title: "Dew", source: { ...place, atom: whole, field: "body" } },
-    chosen,
-    { kind: "graph", edges: [] },
+const page = (atom: string, title: string, passive = false): Entry => ({
+  kind: "source",
+  wholeAtom: true,
+  passive,
+  title,
+  source: { atom, crystal: "c", number: 1, field: "body", language: "en", start: 0, end: 3, quote: "Dew" },
+});
+
+it("asks about the records named in the words first, then about what lies open", () => {
+  const owner = ownerKey("vault", "reader");
+  const hide = showContext(owner, [page("a", "Dew", true), page("a", "Dew", true), page("b", "Frost", true)]);
+  const named = [
+    { ref: "atm:c", label: "Rime" },
+    { ref: "atm:d", label: "Hail" },
   ];
-  const now = { ...place, atom: whole, number: 2, quote: "New" };
-  const edges = [{ src: `atm:${whole}`, dst: `atm:${other}`, rel: "supports" }];
-  const read = http.post("*/api/v1/catalyst/dialogue/context", async ({ request }) => {
-    expect(await request.json()).toEqual({ atoms: [whole, other], language: "en" });
-    const sources = [
-      { ...now, field: "body" },
-      { ...now, field: "description" },
-      { ...now, atom: other, field: "body" },
-    ];
-    return HttpResponse.json({ sources, edges, nodes: [] });
-  });
-  server.use(read);
-  expect(await renewed(entries, "en")).toEqual([
-    { kind: "source", wholeAtom: true, title: "Dew", source: { ...now, field: "body" } },
-    { kind: "source", wholeAtom: true, title: "Dew", source: { ...now, field: "description" } },
-    chosen,
-    { kind: "graph", edges },
-  ]);
-  // the service cannot read them now: everything stays, and it says so when they are sent
-  server.use(http.post("*/api/v1/catalyst/dialogue/context", () => HttpResponse.error()));
-  expect(await renewed(entries, "en")).toEqual(entries);
+  // «Hail» was named and then rubbed out of the words
+  expect(recordsOf(owner, { text: "How is [[Rime]] made?", named }, 12)).toEqual(["atm:c", "atm:a", "atm:b"]);
+  expect(recordsOf(owner, { text: "How is [[Rime]] made?", named }, 2)).toEqual(["atm:c", "atm:a"]);
+  hide();
+  expect(recordsOf(owner, { text: "Why?", named: [] }, 12)).toEqual([]);
+});
+
+it("names the open record whatever is selected in it, and the selected words with it", () => {
+  const owner = ownerKey("vault", "marker");
+  const open = (entry: Entry) => {
+    const hide = showContext(owner, [entry]);
+    const about = [recordsOf(owner, { text: "What is this?", named: [] }, 12), selectedOf(owner, 5)];
+    hide();
+    return about;
+  };
+  expect(open(page("a", "Dew", true))).toEqual([["atm:a"], undefined]);
+  expect(open(page("a", "Dew"))).toEqual([["atm:a"], "Dew"]);
+  // words with no one place in the saved text; a text being typed is the page itself, nothing is selected in it
+  expect(open({ kind: "draft", atom: "a", quote: "Rime" })).toEqual([["atm:a"], "Rime"]);
+  expect(open({ kind: "draft", atom: "a", quote: "Rime", passive: true })).toEqual([["atm:a"], undefined]);
+  expect(open({ kind: "draft", atom: "a", quote: "Rime, dew" })).toEqual([["atm:a"], undefined]);
+});
+
+it("gives the selected words to one question, and to the next one only when they are selected anew", () => {
+  const owner = ownerKey("vault", "asker");
+  const about = () => [recordsOf(owner, { text: "Why?", named: [] }, 12), selectedOf(owner, 5)];
+  const hide = showContext(owner, [page("a", "Dew")]);
+  expect(about()).toEqual([["atm:a"], "Dew"]);
+  spendSelected(owner);
+  expect(about()).toEqual([["atm:a"], undefined]);
+  returnSelected(owner);
+  expect(about()).toEqual([["atm:a"], "Dew"]);
+  spendSelected(owner);
+  hide();
+  const close = showContext(owner, [page("a", "Dew")]);
+  expect(about()).toEqual([["atm:a"], "Dew"]);
+  close();
 });
 
 it("puts the words of the search after what already stands in the field, and once", () => {
   const owner = ownerKey("vault", "searcher");
   const key = draftKey(owner, null);
   launchWords(owner, "ветер");
-  expect(pendingWords(owner)).toBe("ветер");
-  takeWords(owner, key);
-  expect(pendingWords(owner)).toBeUndefined();
+  expect(pendingLaunch(owner)?.words).toBe("ветер");
+  takeLaunch(owner, key);
+  expect(pendingLaunch(owner)).toBeUndefined();
   expect(draft(key).text).toBe("ветер");
   launchWords(owner, "ветер");
-  takeWords(owner, key);
+  takeLaunch(owner, key);
   expect(draft(key).text).toBe("ветер");
-  writeDraft(owner, key, "Почему?");
+  updateDraft(key, { text: "Почему?" });
   launchWords(owner, "ветер");
-  takeWords(owner, key);
+  takeLaunch(owner, key);
   expect(draft(key).text).toBe("Почему?\nветер");
 });
 
-it("a new load of the page keeps the words of the field, once", async () => {
-  const owner = ownerKey("vault", "reload");
-  writeDraft(owner, draftKey(owner, null), "Half a question");
+it("names the records chosen on the map in the words and hands a document over as a file", () => {
+  const owner = ownerKey("vault", "mapper");
+  const key = draftKey(owner, null);
+  launchContext(owner, [
+    page("a", "Dew"),
+    page("b", "The page that lies open", true),
+    { kind: "document", object: "o", version: 2, name: "plan.pdf" },
+  ]);
+  expect(takeLaunch(owner, key)).toEqual([{ object: "o", version: 2, name: "plan.pdf" }]);
+  expect(draft(key)).toEqual({ text: "[[Dew]]", named: [{ ref: "atm:a", label: "Dew" }] });
+});
+
+it("a new load of the page keeps the words of the field, once, after a question that did not leave", async () => {
+  const key = draftKey(ownerKey("vault", "reload"), null);
+  const named = [{ ref: "atm:a", label: "Dew" }];
+  updateDraft(key, { text: "Is it [[Dew]]?", named });
+  tellUnsent(() => [[key, { text: "What is wet?", named: [] }]]);
   window.dispatchEvent(new Event("pagehide"));
   vi.resetModules();
   const next = await import("./context");
-  expect(next.draft(draftKey(owner, null)).text).toBe("Half a question");
+  expect(next.draft(key)).toEqual({ text: "What is wet?\nIs it [[Dew]]?", named });
   expect(sessionStorage.getItem("amemo.chat.drafts")).toBeNull();
 });

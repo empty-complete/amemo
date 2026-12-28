@@ -67,13 +67,14 @@ def _written_in_pass(conn, run_id, owner) -> int:
 
 
 def write(conn, store, docs, text, *, title=None, run_id=None, owner=None, partition="linker",
-          purpose="profile", sources=None, owner_statement=False) -> dict:
+          purpose="profile", sources=None, beside=False, owner_statement=False) -> dict:
     """Save a memory note with the credit of its actual writer. Refused with
     api.Conflict(keeper_writes_off) when the owner turned it off. Returns {ref, revision, label}.
 
     Правила заметок (note_rules) проверяются здесь, при записи: нарушение — api.Rejected(note_rules) с английской
     причиной, заметка не создаётся. run_id — запуск прохода, из которого пишет Каталист: за обход не больше
-    note_rules.PER_PASS заметок (api.Rejected(note_limit)); в чате предела нет — там заметку просит владелец."""
+    note_rules.PER_PASS заметок (api.Rejected(note_limit)); в чате предела нет — там заметку просит владелец.
+    beside — sources только были перед ним, когда владелец попросил запомнить (memory_policy.register)."""
     if not owner_statement and not allowed(conn):
         raise api.Conflict("the owner turned off Catalyst's own notes (Settings → Catalyst)", code=OFF)
     if not isinstance(text, str) or private.marked(text):
@@ -115,8 +116,12 @@ def write(conn, store, docs, text, *, title=None, run_id=None, owner=None, parti
         if (target is None or target not in memory_policy.scope(owner)
                 or (not owner_statement and target not in (rights.writable() or ()))):
             raise api.Forbidden("memory unavailable")
-        _, visible = memory_policy.eligible(conn, owner, partition, needed=sources or ())
-        if sources is not None and not set(sources).issubset(visible):
+        basis = set(sources or ())
+        if purpose == "profile":        # it stands on the record: a text saved since the model read it closes nothing
+            now = memory_policy.newest(conn, basis)
+            basis = {now.get(revision) for revision in basis}
+        _, visible = memory_policy.eligible(conn, owner, partition, needed=basis)
+        if not basis.issubset(visible):
             raise api.Forbidden("memory basis unavailable")
         # the words of the owner are kept as theirs, whatever Catalyst himself may do in this crystal
         with rights.pressed(conn, [target]) if owner_statement else contextlib.nullcontext():
@@ -127,5 +132,5 @@ def write(conn, store, docs, text, *, title=None, run_id=None, owner=None, parti
         if run_id is not None and not owner_statement:
             credits.from_run(conn, record["revision_id"], run_id)
         memory_policy.register(conn, uuid.UUID(record["record_id"]), owner=owner, partition=partition,
-                               purpose=purpose, sources=sources)
+                               purpose=purpose, sources=sources, beside=beside)
         return {"ref": record["ref"], "revision": 1, "label": label}

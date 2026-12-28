@@ -318,10 +318,10 @@ The first background agent turns this work on. If you turned it off yourself, it
 a day, in a quiet minute while the amemo app for Windows is open; days on which the computer was off are caught up by
 one pass. In `PUT /api/v1/maintenance` the field `when` changes that: `now` (also after a new record), `day`, `week` or
 `button`. `POST /api/v1/maintenance/stop` ends the running pass: what is done stays, and the next pass goes on from
-there. Without the app run `amemo maintain now`, for example from cron. Larger jobs from the chat (`/deep_revision`,
-`/research`, `/literature_review`) are not started by this command: they need the open app for Windows. If a pass was
-interrupted or did not read every changed record, the next one reads them again. Each run gets a short-lived credential
-in its environment only; it is never written to settings, logs or backups.
+there. Without the app run `amemo maintain now`, for example from cron. Larger jobs from the talk with
+Catalyst (a check of the records, a search on the internet, a review of articles) are not started by this command: they
+need the open app for Windows. If a pass was interrupted or did not read every changed record, the next one reads them
+again. Each run gets a short-lived credential in its environment only; it is never written to settings, logs or backups.
 
 **Requests in notes.** A request typed in the note itself (“link it to the cable car”, “tag it load”, “put it into
 Loads”) is read about half a minute after the note is saved, while the service runs; `when` does not hold it. Notes
@@ -383,8 +383,9 @@ If the service sets the background agent through `AMEMO_MAINTAIN_LINKER`, you ca
 without deleting the saved model or its key.
 Enter an OpenAI-compatible address with its path, the model name and a key if needed. Use HTTPS except on
 `localhost`, `127.0.0.1` or `::1`. **Check** requests the model list and sends a sample question without your data.
-When you ask a question, that address receives it, recent messages, text from attached files and any relevant
-Catalyst notes and record excerpts. A model that fails the search check answers without looking up records.
+When you ask a question, that address receives it, recent messages, text from attached files, the records it is about
+(the one open beside the panel and those named in it) and any relevant Catalyst notes and record excerpts. A model that
+fails the search check answers without looking up records: it still receives the records the question is about.
 Pictures are unavailable. amemo records reported tokens, but cannot calculate the price or enforce a spending limit
 at that address. Like other provider keys, this key is stored unencrypted in the amemo database on this computer,
 excluded from backups and sync, and shown in settings only by its last four characters. If an answer repeats

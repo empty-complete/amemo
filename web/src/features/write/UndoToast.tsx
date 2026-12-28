@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Icon } from "../../ui/icons";
-import { dismissFailure, standWhile, undo, useFailures, usePending } from "./submitQueue";
+import { dismissFailure, type Pending, standWhile, undo, useFailures, usePending } from "./submitQueue";
 import "./write.css";
 
 /** «Записано: вопрос · Отменить» — одна строка на пакет, пока идёт окно отмены; не вышло — строка с причиной, без связи
@@ -52,6 +52,16 @@ export function UndoToasts() {
     document.addEventListener("keydown", key);
     return () => document.removeEventListener("keydown", key);
   }, [next]);
+  const line = (p: Pending) => (
+    <div key={p.id} className="undo">
+      <span>{p.toast ?? t("write.saved", { what: p.what })}</span>
+      {!p.brief && (
+        <button type="button" ref={next === p.id ? button : undefined} onClick={() => undo(p.id)}>
+          {p.button ?? t("write.undo")}
+        </button>
+      )}
+    </div>
+  );
   return (
     <div className="undo-stack" role="status" aria-live="polite" ref={stack}>
       {failures.map(({ id, text, go, calm, stays }) => (
@@ -73,16 +83,9 @@ export function UndoToasts() {
           )}
         </div>
       ))}
-      {pending.map((p) => (
-        <div key={p.id} className="undo">
-          <span>{p.toast ?? t("write.saved", { what: p.what })}</span>
-          {!p.brief && (
-            <button type="button" ref={next === p.id ? button : undefined} onClick={() => undo(p.id)}>
-              {p.button ?? t("write.undo")}
-            </button>
-          )}
-        </div>
-      ))}
+      {pending.filter((p) => !p.talk).map(line)}
+      {/* they stand over the field of the talk, and here once its panel is folded (write.css) */}
+      <div className="undo-stack__talk">{pending.filter((p) => p.talk).map(line)}</div>
     </div>
   );
 }

@@ -18,6 +18,7 @@ import frameScenes, { only as frameOnly } from "./frame-scenes.mjs";
 import { dictionaries, literatureScenes } from "./literature-scenes/index.mjs";
 import { atWidths, newsScene } from "./news-scenes.mjs";
 import noteScenes from "./note-scenes.mjs";
+import talkScenes, { only as talkOnly } from "./talk-scenes.mjs";
 import windowScenes from "./window-scenes.mjs";
 
 const base = (process.argv[2] ?? "http://127.0.0.1:8770").replace(/\/$/, "");
@@ -48,6 +49,7 @@ for (const feature of [
   "team",
   "keeper",
   "chat",
+  "talk",
   "crystals",
   "crystals/about",
   "crystals/far",
@@ -95,7 +97,7 @@ merge(
   dict,
   JSON.parse(readFileSync(join(here, "..", "src", "features", "keeper", "team-i18n", "ru.json"), "utf8")),
 );
-// the Catalyst dialogue texts (chat, refusals and command hints) load with the chat; their file has no namespace
+// the texts of Catalyst's work (his answers, checks and refusals) load with the talk; their file has no namespace
 dict.dialogue = JSON.parse(
   readFileSync(join(here, "..", "src", "features", "chat", "dialogue-i18n", "ru.json"), "utf8"),
 );
@@ -2860,12 +2862,12 @@ const scenes = {
       await shot(page, `13-base-${String(i + 1).padStart(2, "0")}-${useTabs ? "tab" : "details"}`, { label });
     }
   },
-  // 14. панель Хранителя
+  // 14. панель Каталиста; все состояния разговора — сцены 210 и дальше (talk-scenes.mjs)
   async "14-keeper-chat"(page) {
     await open(page, "/ui/");
     if (phone) await openMenu(page);
     await page.locator(".sidebar__keeper").click();
-    await page.locator("#agent-chat-panel .agent-chat").waitFor();
+    await page.locator("#agent-chat-panel .talk").waitFor();
     await idle(page);
     await page.waitForTimeout(1200);
     anchors.keeper = await page.evaluate(() => {
@@ -2883,325 +2885,6 @@ const scenes = {
       };
     });
     await shot(page, "14-keeper-chat");
-  },
-  // 14b. панель Каталиста по состояниям: пусто (первые вопросы), ответ пишется, ошибка, длинный ответ в Markdown
-  // с плашками записей, пометками слов и следующими вопросами, список чатов, «Вопросы», нет модели. В CI модели нет,
-  // поэтому /chat/* подменяются; остальное — настоящая служба.
-  async "14b-catalyst"(page) {
-    const json = (body, status = 200) => ({
-      status,
-      contentType: status === 200 ? "application/json" : "application/problem+json",
-      body: JSON.stringify(body),
-    });
-    const agent = (slot, source) => ({
-      slot,
-      client: "claude-code",
-      model: "claude-opus-5-5",
-      effort: "high",
-      connected: true,
-      available: true,
-      pictures: true,
-      source,
-      reason: null,
-    });
-    const state = {
-      activity: { state: "idle", reason: null },
-      enabled: false,
-      paused: false,
-      independent_review: false,
-      agents: [agent("linker", "settings"), agent("reviewer", "keeper")],
-    };
-    const now = Date.now();
-    const at = (h) => new Date(now - h * 3600_000).toISOString();
-    const T = (n) => `0193b7c2-5e1a-7d40-9f2e-${String(n).padStart(12, "0")}`;
-    let threads = [];
-    // настоящие записи образца: их карточки читаются у службы
-    const hits = await (
-      await api.request.get(`${base}/api/v1/search?q=${encodeURIComponent("точка росы")}`)
-    ).json();
-    const real = hits.items
-      .filter((h, i, all) => all.findIndex((x) => x.ref === h.ref) === i)
-      .slice(0, 3)
-      .map((h) => ({ ref: h.ref, revision: 1, label: h.label ?? h.ref, snippet: "" }));
-    if (real.length < 2) throw new Error("образец: мало записей о точке росы");
-    const long = {
-      id: T(101),
-      thread: T(1),
-      task: "ask",
-      created_at: at(1),
-      question: "Что у меня записано о датчиках влажности?",
-      answer: [
-        "## Что я нашёл",
-        "",
-        "В кристалле две записи о **датчиках влажности** [1], [2]. Обе описывают подвал корпуса Б.",
-        "",
-        "- Датчик ставят на высоте 30 см от пола [1].",
-        "- Проверку делают раз в месяц [2].",
-        "- Связи между записями нет: обе — семя.",
-        "",
-        "### Что можно сделать",
-        "",
-        "1. Связать записи: вторая уточняет первую.",
-        "2. Добавить источник — паспорт датчика.",
-        "",
-        "| Запись | Стадия |",
-        "|---|---|",
-        "| Монтаж датчика влажности | семя |",
-        "| Проверка датчиков | семя |",
-        "",
-        "Выгрузить записи можно так: `amemo export --kind note`.",
-      ].join("\n"),
-      sources: real.slice(0, 2),
-      statistics: null,
-      grouping: null,
-      followups: ["Как связать эти записи?", "Какие ещё записи о подвале?", "Что такое стадия роста?"],
-    };
-    const short = {
-      ...long,
-      id: T(100),
-      created_at: at(1.1),
-      question: "Привет",
-      answer: "Здравствуйте. Что найти в ваших записях?",
-      sources: [],
-      followups: [],
-    };
-    // Числа кристалла и ответ о вопросах в «Новом».
-    const stats = {
-      ...long,
-      id: T(103),
-      task: "statistics",
-      created_at: at(0.8),
-      question: "Сколько у меня записей и связей?",
-      answer: "Вас ждут 34 вопроса, больше половины — где источник говорит другое. Они в «Новом».",
-      sources: [],
-      statistics: {
-        atoms: 1155,
-        objects: 279,
-        links: 749,
-        review_open: 34,
-        pending_proposals: 7,
-        review_reasons: { semantic_doubt: 21, edit: 9 },
-        review_oldest_days: 34,
-      },
-      followups: [],
-    };
-    // ответ о нескольких записях: записи — карточками, текст — только вывод
-    const latest = {
-      ...long,
-      id: T(102),
-      created_at: at(0.5),
-      question: "Покажи последние записи о точке росы",
-      answer: `Нашёл ${real.length} записи [1], [2]${real[2] ? ", [3]" : ""}. Две считают точку росы разными способами.`,
-      sources: real,
-      followups: ["Чем отличаются эти способы?"],
-    };
-    let hold = null;
-    await page.route(
-      (url) => url.pathname.endsWith("/api/v1/chat/agents"),
-      (route) => route.fulfill(json(state)),
-    );
-    await page.route(
-      (url) => url.pathname.endsWith("/api/v1/chat/starters"),
-      (route) => route.fulfill(json({ starters: ["news", "unlinked", "group", "recent", "stats"] })),
-    );
-    await page.route(
-      (url) => url.pathname.endsWith("/api/v1/chat/threads/linker"),
-      (route) => route.fulfill(json({ threads })),
-    );
-    // the scene's chats exist only in this mock: the service would answer «no_thread» for their Catalyst requests,
-    // a line a person does not meet (their chats are in the service)
-    await page.route(
-      (url) => url.pathname.includes("/api/v1/catalyst/dialogue/threads/"),
-      (route) => route.fulfill(json({ items: [] })),
-    );
-    await page.route(
-      (url) => url.pathname.endsWith("/api/v1/chat/conversations/linker"),
-      async (route) => {
-        if (route.request().method() === "POST") {
-          await new Promise((resolve) => {
-            hold = resolve;
-          });
-          return route.fulfill(
-            json({ type: "about:blank", title: "x", status: 503, code: "timeout", detail: "timeout" }, 503),
-          );
-        }
-        return route.fulfill(json({ thread: threads[0] ?? null, turns: [short, long, stats, latest] }));
-      },
-    );
-    const panel = page.locator("#agent-chat-panel .agent-chat");
-    const openPanel = async () => {
-      await open(page, "/ui/");
-      if (phone) await openMenu(page);
-      await page.locator(".sidebar__keeper").click();
-      await panel.waitFor();
-      await idle(page);
-      await page.waitForTimeout(600);
-    };
-    await openPanel();
-    await panel.locator(".chat-chip").first().waitFor();
-    await shot(page, "14b-catalyst-empty", { panel: await box(panel) });
-    // ответ пишется: вопрос сразу в переписке, под ним — что Каталист делает
-    state.activity = { state: "searching", reason: null };
-    const field = panel.getByRole("textbox");
-    await field.fill("Что у меня записано о датчиках влажности?");
-    await field.press("Control+Enter"); // on a touch screen Enter is a new line
-    await panel.locator(".chat-waiting").waitFor();
-    await page.waitForTimeout(1800);
-    await shot(page, "14b-catalyst-working");
-    state.activity = { state: "idle", reason: null };
-    hold?.();
-    await panel.locator(".chat-error").waitFor();
-    await shot(page, "14b-catalyst-error");
-    // Только данные сцены. Два файла уйдут по нажатию, третий не помещается.
-    await openPanel();
-    await panel.locator(".chat-chip").first().waitFor();
-    let upload = 0;
-    await page.route(
-      (url) => url.pathname.endsWith("/api/v1/chat/files"),
-      (route) => {
-        const image = ++upload === 2;
-        return route.fulfill(
-          json({
-            id: T(500 + upload),
-            kind: image ? "image" : "text",
-            name: image ? "График.png" : "Замеры.txt",
-            type: image ? "image/png" : "text/plain",
-            size: 1024,
-            pages: image ? 0 : 1,
-          }),
-        );
-      },
-    );
-    await page.route("**/api/v1/chat/files/*", (route) => route.fulfill({ status: 204 }));
-    const graph = await page.evaluate(() => {
-      const canvas = document.createElement("canvas");
-      canvas.width = 160;
-      canvas.height = 96;
-      const ctx = canvas.getContext("2d");
-      const tokens = getComputedStyle(document.documentElement);
-      ctx.fillStyle = tokens.getPropertyValue("--surface-secondary");
-      ctx.fillRect(0, 0, 160, 96);
-      ctx.fillStyle = tokens.getPropertyValue("--focus");
-      for (const [i, h] of [22, 38, 28, 54, 46, 70, 61].entries()) ctx.fillRect(i * 20 + 12, 84 - h, 14, h);
-      return canvas.toDataURL().split(",")[1];
-    });
-    const png = Buffer.from(graph, "base64");
-    const large = Buffer.alloc(20 * 1024 * 1024 + 1);
-    await panel.locator(".chat-compose input[type=file]").setInputFiles([
-      { name: "Замеры.txt", mimeType: "text/plain", buffer: Buffer.from("12, 15, 11") },
-      { name: "График.png", mimeType: "image/png", buffer: png },
-      { name: "Архив.txt", mimeType: "text/plain", buffer: large },
-    ]);
-    await field.fill("Как менялась влажность?");
-    await panel.locator(".chat-file img").waitFor();
-    const refused = panel.locator('.chat-file[data-error="too_large"]');
-    await refused.waitFor();
-    await shot(page, "14b-catalyst-files", { phone, chips: await panel.locator(".chat-file").count() });
-    await refused.locator("button").click();
-    const posted = page.waitForRequest(
-      (r) => r.method() === "POST" && r.url().endsWith("/api/v1/chat/conversations/linker"),
-    );
-    await panel.locator(".field-row__send:not([aria-disabled])").click();
-    await posted;
-    await panel.locator(".chat-turn--pending .chat-file img").waitFor();
-    await shot(page, "14b-catalyst-picture", { phone });
-    hold?.();
-    await panel.locator(".chat-error").waitFor();
-    // the words of a failed question open the new chat after a reload: the scene goes on to the saved ones
-    await field.fill("");
-    // сохранённые чаты и длинный ответ
-    threads = [
-      { id: T(1), title: "Что у меня записано о датчиках влажности?", created_at: at(2), updated_at: at(1) },
-      { id: T(2), title: "Как сгруппировать мои недавние записи?", created_at: at(30), updated_at: at(26) },
-      { id: T(3), title: "Сколько у меня записей и связей?", created_at: at(200), updated_at: at(190) },
-    ];
-    await openPanel();
-    await panel.locator(".reccard__title").last().waitFor();
-    await page.waitForTimeout(800);
-    await shot(page, "14b-catalyst-cards", {
-      cards: await panel.locator(".reccards").last().locator("li").count(),
-    });
-    await panel
-      .locator(".chat-turn")
-      .nth(1)
-      .evaluate((el) => el.scrollIntoView({ block: "start" }));
-    await page.waitForTimeout(300);
-    await shot(page, "14b-catalyst-answer");
-    await panel.locator(".chat-log").evaluate((el) => {
-      el.scrollTop = el.scrollHeight;
-    });
-    await page.waitForTimeout(300);
-    await shot(page, "14b-catalyst-answer-end", {
-      followups: await panel.locator(".chat-chips .chat-chip").count(),
-      table: await box(panel.locator(".chat-table").first()),
-    });
-    const term = panel.locator(".chat-term").first();
-    await term.scrollIntoViewIfNeeded();
-    await term.click();
-    await panel.locator(".chat-termtip").waitFor();
-    await shot(page, "14b-catalyst-term", { tip: await box(panel.locator(".chat-termtip")) });
-    await page.keyboard.press("Escape");
-    if (!phone) {
-      const chip = panel.locator(".chat-prose a.chat-ref").first();
-      await chip.scrollIntoViewIfNeeded();
-      await chip.hover();
-      await panel.locator(".chat-refpreview .reccard").waitFor();
-      await page.waitForTimeout(500);
-      await shot(page, "14b-catalyst-preview", { preview: await box(panel.locator(".chat-refpreview")) });
-      await page.mouse.move(0, 0);
-    }
-    if (!phone) {
-      await panel.locator(".chat-turn").last().hover();
-      await page.waitForTimeout(300);
-      await shot(page, "14b-catalyst-actions", { actions: await box(panel.locator(".chat-actions").last()) });
-    }
-    const counts = panel.locator(".keeper-counts").first();
-    await counts.scrollIntoViewIfNeeded();
-    await page.waitForTimeout(300);
-    await shot(page, "14b-catalyst-stats", { counts: await box(counts) });
-    // запрошенный поиск связей: строка над полем, кнопка занята
-    const synthetic = JSON.parse(
-      readFileSync(join(here, "..", "src", "features", "maintenance", "synthetic.json"), "utf8"),
-    );
-    await page.route(
-      (url) => url.pathname.endsWith("/api/v1/maintenance"),
-      // проход начат три минуты назад: время в строке — как у настоящего
-      (route) =>
-        route.fulfill(
-          json({
-            ...synthetic.running,
-            runs: synthetic.running.runs.map((r) => ({
-              ...r,
-              started_at: new Date(Date.now() - 180_000).toISOString(),
-            })),
-          }),
-        ),
-    );
-    await page.reload();
-    await page.locator(".shell").waitFor();
-    if (phone) await openMenu(page);
-    await page.locator(".sidebar__keeper").click();
-    await panel.locator(".chat-passline").waitFor();
-    await page.waitForTimeout(600);
-    await shot(page, "14b-catalyst-pass", { line: await box(panel.locator(".chat-passline")) });
-    await panel.getByRole("button", { name: t("chat.threads") }).click();
-    await panel.locator(".chat-threads").waitFor();
-    await shot(page, "14b-catalyst-chats");
-    await panel.getByRole("button", { name: t("chat.help") }).click();
-    await panel.locator(".chat-faq .uifold__trigger").first().click();
-    await shot(page, "14b-catalyst-questions");
-    // нет модели: одно предложение и кнопка в настройки
-    state.agents = state.agents.map((a) => ({
-      ...a,
-      connected: false,
-      available: false,
-      client: "",
-      model: "",
-    }));
-    state.activity = { state: "disconnected", reason: null };
-    await openPanel();
-    await panel.locator(".chat-empty").waitFor();
-    await shot(page, "14b-catalyst-disconnected");
   },
   // 15. узкое окно с открытым меню (только на телефоне)
   async "15-phone-menu"(page) {
@@ -3866,9 +3549,9 @@ const scenes = {
   async "45-crystal"(page) {
     await crystalScene(page);
   },
-  // 70. кристалл Каталиста в настоящем приложении: каждое состояние от своего источника (стадия хранителя, задания
-  // Каталиста, диктовка, нет подключения), большой кристалл пустого чата и «не подключён», знак в шапке панели и
-  // в строке состояния. Неподвижный кадр (amemo.effects.still); без WebGL — упрощённый вид, стекло снимает сцена 45
+  // 70. Каталист в настоящем приложении: каждое состояние от своего источника (стадия хранителя, задания Каталиста,
+  // диктовка, нет подключения) в левой колонке и в строке состояния. Каким он бывает в разговоре — сцены 210–219.
+  // Неподвижный кадр (amemo.effects.still)
   async "70-crystal-states"(page) {
     await crystalStates(page);
   },
@@ -5430,7 +5113,7 @@ const scenes = {
       (url) => url.pathname.includes("/api/v1/catalyst/dialogue/threads/"),
       (route) => route.fulfill(json({ items: [] })),
     );
-    const panel = page.locator("#agent-chat-panel .agent-chat");
+    const panel = page.locator("#agent-chat-panel .talk");
     await open(page, "/ui/");
     if (phone) await openMenu(page);
     await page.locator(".sidebar__keeper").click();
@@ -5574,26 +5257,15 @@ const scenes = {
   "41-fx-dictation-calm": fxScenes("calm")["41-fx-dictation-calm"],
   ...fxScenes("off"),
 
-  // 70–77. Каталист (спецификация 2026-12-21-amemo-catalyst-design): подсказка команд в чате, исследование, отказ
-  // с текстом на языке интерфейса, конструктор команды, отчёт проверки, пределы задач и куда идут записи, личная
-  // память, настройки браузера, мастер онтологии. Модели в CI нет: ответы Каталиста подставлены, остальное — служба.
-  async "70-catalyst-commands"(page) {
-    const panel = await catalystChat(page);
-    const field = panel.getByRole("textbox").last();
-    await field.fill("/");
-    const hints = panel.getByRole("list", { name: t("dialogue.commands.title") });
-    await hints.waitFor();
-    await shot(page, "70-catalyst-commands", { hints: await box(hints) });
-    await field.fill("/re");
-    await page.waitForTimeout(200);
-    await shot(page, "70-catalyst-commands-prefix", { hints: await box(hints) });
-  },
+  // 71–77. Каталист (спецификация 2026-12-21-amemo-catalyst-design): исследование, отказ с текстом на языке
+  // интерфейса, конструктор команды, отчёт проверки, пределы задач и куда идут записи, личная память, настройки
+  // браузера, мастер онтологии. Модели в CI нет: ответы Каталиста подставлены, остальное — служба.
   // 71. поиск в сети: карточка со словами, которые уйдут, — «Дополнительно» с пределом в кнопке — после нажатия
   // 72. отказ стоит под полем, которое его поправит
   async "71-catalyst-research"(page) {
     const topic = "обогрев датчика осадков зимой";
     const items = [];
-    const panel = await catalystChat(page, { items });
+    const panel = await catalystChat(page, { items, turns: [wish("research", topic)] });
     const answer = (body) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
     await page.route(
       (url) => url.pathname.endsWith("/api/v1/catalyst/research/offers"),
@@ -5607,18 +5279,19 @@ const scenes = {
       (url) => url.pathname.endsWith("/api/v1/catalyst/research/decisions"),
       (route) => {
         const { job } = dialogueJob(7, "running", [dialogueStep(1, "researcher", "running", null)], null);
-        items.push({ message: topic, job });
+        const created_at = new Date().toISOString();
+        items.push({ message: topic, created_at, job: { ...job, intent: "research" } });
         return route.fulfill(answer({ id: job.id, thread: QUESTION_THREAD, state: "queued", version: 1 }));
       },
     );
-    const field = panel.getByRole("textbox").last();
-    const card = panel.getByRole("region", { name: t("dialogue.commands.research") });
-    await field.fill("/research ");
+    const card = panel.getByRole("region", { name: t("dialogue.deeds.research") });
+    const asked = card.getByLabel(t("research.topic"));
+    await asked.fill("");
     await card.getByRole("button", { name: t("research.find") }).click();
     const alert = card.getByRole("alert");
     await alert.waitFor();
     await shot(page, "72-catalyst-refusal", { alert: await box(alert) });
-    await field.fill(`/research ${topic}`);
+    await asked.fill(topic);
     await alert.waitFor({ state: "detached" });
     await shot(page, "71-catalyst-research", { card: await box(card) });
     await card.getByRole("button", { name: t("research.more") }).click();
@@ -5628,12 +5301,12 @@ const scenes = {
     await find.scrollIntoViewIfNeeded();
     await shot(page, "71-catalyst-research-more", { card: await box(card) });
     await find.click();
-    const turn = panel.locator(".chat-turn").last();
-    await turn.waitFor();
     await card.waitFor({ state: "detached" });
-    await shot(page, "71-catalyst-research-started", { turn: await box(turn) });
+    const cloud = panel.locator(".tcloud");
+    await cloud.waitFor();
+    await shot(page, "71-catalyst-research-started", { cloud: await box(cloud) });
   },
-  // 73. «/team» открывает «Каталист › Команда»: поведение, один специалист, история и сравнение двух версий
+  // 73. «Каталист › Команда»: поведение, один специалист, история и сравнение двух версий
   async "73-catalyst-team"(page) {
     const answer = (body) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
     const at = (hours) => Math.round(Date.now() / 1000) - hours * 3600;
@@ -5650,10 +5323,7 @@ const scenes = {
       (url) => url.pathname.endsWith("/api/v1/catalyst/team/compare"),
       (route) => route.fulfill(answer(TEAM_DIFF)),
     );
-    const panel = await catalystChat(page);
-    const field = panel.getByRole("textbox").last();
-    await field.fill("/team");
-    await field.press("Control+Enter"); // on a touch screen Enter is a new line
+    await openPlace(page, "keeper/team");
     const builder = page.locator(".setwin .team-builder");
     await builder.getByRole("tab").first().waitFor();
     await idle(page);
@@ -5676,8 +5346,7 @@ const scenes = {
     await shot(page, "73-catalyst-team-git", { changes: await box(changes) });
   },
   async "74-catalyst-revision"(page) {
-    const panel = await catalystChat(page, { reports: true });
-    const report = await openReport(panel, REPORT.id);
+    const report = await openReport(await catalystChat(page, { reports: REPORT_FULL }));
     await shot(page, "74-catalyst-revision", { report: await box(report) });
     // «Подробнее»: способ, счётчики и сравнение с прошлой проверкой
     await report.getByRole("button", { name: t("dialogue.revision_details") }).click();
@@ -5766,8 +5435,8 @@ const scenes = {
     await wizard.getByText(t("ontology.question")).scrollIntoViewIfNeeded();
     await shot(page, "78-ontology-wizard-more");
   },
-  // 79b. /ontology словами: предложение онтолога — превью мастера в карточке с одной кнопкой; ответ, который не похож
-  // на схему, — «Не получилось» и «Изменить описание».
+  // 79b. виды записей словами: карточка перед работой, предложение онтолога — превью мастера с одной кнопкой; ответ,
+  // который не похож на схему, — «Не получилось» и «Изменить описание».
   async "79b-ontologist-proposal"(page) {
     const crystal = "0193b7c2-0000-7000-8000-00000000c001";
     const step = (n, result) => ({
@@ -5792,6 +5461,10 @@ const scenes = {
       diff: { added: ["concept.kind.sample", "concept.rel.made_of"], removed: [], changed: [] },
       conflicts: [],
     };
+    const waits = await catalystChat(page, { turns: [wish("kinds", "Образцы для опытов с клеем")] });
+    const words = waits.getByRole("region", { name: t("dialogue.deeds.ontology") });
+    await words.waitFor();
+    await shot(page, "79b-ontologist-words", { card: await box(words) });
     const proposal = {
       message: "/ontology Образцы для опытов с клеем",
       job: { ...dialogueJob(5, "completed", [step(1, { crystal, preview })], null).job },
@@ -5846,12 +5519,10 @@ const scenes = {
     const retry = silent.getByRole("button", { name: t("chat.retry_send") });
     await retry.waitFor();
     await shot(page, "79-catalyst-no-answer", { button: await box(retry) });
-    const panel = await catalystChat(page, { reports: true, stopped: true });
-    const report = await openReport(panel, REPORT_STOPPED.id);
+    const report = await openReport(await catalystChat(page, { reports: REPORT_STOPPED }));
     await shot(page, "79-catalyst-revision-stopped", { report: await box(report) });
     // a revision that waits for the subscription says so, not «Ожидает бюджета»
-    const waits = await catalystChat(page, { reports: true, waiting: true });
-    const waitingReport = await openReport(waits, REPORT_WAITING.id);
+    const waitingReport = await openReport(await catalystChat(page, { reports: REPORT_WAITING }));
     if (((await waitingReport.textContent()) ?? "").includes(t("dialogue.states.waiting_budget")))
       throw new Error("проверка, которая ждёт подписку, говорит «Ожидает бюджета»");
     await shot(page, "79-catalyst-revision-waiting", { report: await box(waitingReport) });
@@ -5885,9 +5556,8 @@ const scenes = {
     await shot(page, "79-catalyst-settings-jobs", { card: await box(section) });
   },
 
-  // 80. Каталист отвечает тем, что предлагает: «что нового» карточками и пустой ответ одной строкой; предложение
-  // записи — имя кристалла, связи по названиям с галочками, выбор «заметка или вопрос»; ответ одной модели по файлу,
-  // прочитанному не целиком, с «Проверить и сохранить»; вопрос перед долгой проверкой.
+  // 80. Каталист отвечает тем, что предлагает: ответ одной модели по файлу, прочитанному не целиком; предложение
+  // записи — имя кристалла, связи по названиям с галочками, выбор «заметка или вопрос»; вопрос перед долгой проверкой.
   async "80-catalyst-offer"(page) {
     const hits = await (
       await api.request.get(`${base}/api/v1/search?q=${encodeURIComponent("точка росы")}`)
@@ -5897,31 +5567,6 @@ const scenes = {
       .slice(0, 2)
       .map((h) => ({ ref: h.ref, revision: 1, label: h.label ?? h.ref }));
     if (real.length < 2) throw new Error("образец: мало записей о точке росы");
-    const day = (d) => new Date(Date.now() - d * 86_400_000).toISOString();
-    const turn = (n, question, answer, sources) => ({
-      id: `0193b7c2-0000-7000-8000-00000000f4${n}0`,
-      thread: QUESTION_THREAD,
-      task: "ask",
-      created_at: day(0.01 * n),
-      question,
-      answer,
-      sources,
-      statistics: null,
-      grouping: null,
-      followups: [],
-    });
-    const turns = [
-      turn(
-        1,
-        "Что нового по теме точки росы?",
-        "Две новости о точке росы: одна новая запись и один закрытый вопрос.",
-        [
-          { ...real[0], snippet: `${t("dialogue.record_kinds.note")} · Борис Ким · ${day(1).slice(0, 10)}` },
-          { ...real[1], snippet: `Вопрос закрыт · Вера Петрова · ${day(2).slice(0, 10)}` },
-        ],
-      ),
-      turn(2, "Что нового по теме мачты?", "Нового нет.", []),
-    ];
     const atom = real[0].ref.slice(4);
     const source = {
       atom,
@@ -5988,15 +5633,27 @@ const scenes = {
         });
       },
     );
+    // a deep revision of an ordinary crystal: more runs than a day holds, said in days
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/catalyst/revision/preview"),
+      (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            crystal_names: ["Образец"],
+            report: "0193b7c2-0000-7000-8000-00000000f501",
+            scope: { crystals: ["0193b7c2-0000-7000-8000-0000000000c1"] },
+            atoms: 25,
+            mode: "incremental",
+            max_calls: 175,
+            max_cost: 0,
+            days: 6,
+          }),
+        }),
+    );
+    const turns = [wish("check", "Проверь записи на противоречия")];
     const panel = await catalystChat(page, { items: [offerItem, answerItem], turns });
-    const cards = panel.locator(".reccards").first();
-    await cards.locator(".reccard__title").first().waitFor();
-    await cards.scrollIntoViewIfNeeded();
-    await page.waitForTimeout(400);
-    await shot(page, "80-catalyst-news", { cards: await box(cards) });
-    const none = panel.locator(".chat-turn").filter({ hasText: "Нового нет." }).last();
-    await none.scrollIntoViewIfNeeded();
-    await shot(page, "80-catalyst-news-none", { turn: await box(none) });
     // the line of pages read of a file read in part
     const read = panel.getByText(
       t("dialogue.pages_read").replace("{{read}}", "12").replace("{{total}}", "80"),
@@ -6018,48 +5675,10 @@ const scenes = {
     await page.getByRole("option", { name: t("dialogue.record_kinds.question") }).click();
     await page.waitForTimeout(400);
     await shot(page, "80-catalyst-offer-question", { offer: await box(offer) });
-    // a deep revision of an ordinary crystal: more runs than a day holds, said in days
-    await page.route(
-      (url) => url.pathname.endsWith("/api/v1/catalyst/revision/preview"),
-      (route) =>
-        route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({
-            crystal_names: ["Образец"],
-            report: "0193b7c2-0000-7000-8000-00000000f501",
-            scope: { crystals: ["0193b7c2-0000-7000-8000-0000000000c1"] },
-            atoms: 25,
-            mode: "incremental",
-            max_calls: 175,
-            max_cost: 0,
-            days: 6,
-          }),
-        }),
-    );
-    const field = panel.getByRole("textbox").last();
-    await field.fill("/deep_revision");
-    await field.press("Control+Enter"); // on a touch screen Enter is a new line
     const ask = panel.getByRole("region", { name: t("dialogue.revision_ask", { name: "Образец" }) });
     await ask.waitFor();
     await ask.scrollIntoViewIfNeeded();
     await shot(page, "80-catalyst-revision-days", { card: await box(ask) });
-    await ask.getByRole("button", { name: t("chat.cancel") }).click();
-    // a record chosen by [[ is a chip with its title, never its id (the service answers the mention list)
-    await field.fill("Что пишут о [[точка");
-    const choice = panel.locator("button.chat-chip").first();
-    await choice.waitFor();
-    await choice.click();
-    const chips = panel.getByRole("region", { name: t("dialogue.context") });
-    await chips.locator("li").first().waitFor();
-    const chip = await chips.locator("li").first().textContent();
-    if (/[0-9a-f]{8}-[0-9a-f]{4}-/.test(chip ?? "")) throw new Error(`id in a chip: ${chip}`);
-    // one pick is one chip, and a chip is one line however long its title (it ends in an ellipsis)
-    const items = chips.locator("li.chat-chip");
-    if ((await items.count()) !== 1) throw new Error(`one pick, ${await items.count()} chips`);
-    const height = (await items.first().boundingBox())?.height ?? 0;
-    if (height > 48) throw new Error(`a chip of ${height}px: more than one line`);
-    await shot(page, "80-catalyst-chips", { chips: await box(chips) });
   },
 
   async "60-news-events"(page) {
@@ -7179,8 +6798,10 @@ const REPORT_FULL = {
   ],
 };
 const REPORT_BEFORE = {
-  ...REPORT,
+  ...REPORT_FULL,
   id: "0193b7c2-0000-7000-8000-00000000d007",
+  findings: [],
+  job: { ...REPORT_JOB, id: "0193b7c2-0000-7000-8000-00000000d008" },
   created: new Date(Date.now() - 50 * 3600_000).toISOString(),
   finished: new Date(Date.now() - 49 * 3600_000).toISOString(),
 };
@@ -7373,12 +6994,44 @@ const MEMORY = {
   ],
 };
 
-/** Панель Каталиста с доступным Claude Code (в CI клиента нет: /chat/* подменены). reports — «Проверки»
- * с отчётом и прошлой проверкой. Возвращает панель. */
-async function catalystChat(
-  page,
-  { reports = false, stopped = false, waiting = false, items = null, turns = [] } = {},
-) {
+/** Просьба, которую служба поняла как дело: ответ одной строкой, и дело ждёт на карточке. */
+const WISHES = {
+  check: "Проверить записи?",
+  research: "Искать в интернете?",
+  kinds: "Подобрать виды записей?",
+};
+const wish = (how, text) => {
+  const at = new Date(Date.now() - 60_000).toISOString();
+  return {
+    id: "0193b7c2-0000-7000-8000-00000000f4a0",
+    thread: QUESTION_THREAD,
+    task: "ask",
+    created_at: at,
+    answered_at: at,
+    question: text,
+    answer: WISHES[how],
+    sources: [],
+    statistics: null,
+    grouping: null,
+    followups: [],
+    theme: null,
+    offer: {
+      id: "0193b7c2-0000-7000-8000-00000000f4a1",
+      how,
+      title: "",
+      text,
+      links: [],
+      crystal: null,
+      folder: null,
+      record: null,
+      state: "offered",
+    },
+  };
+};
+
+/** Панель Каталиста с доступным Claude Code (в CI клиента нет: /chat/* подменены). reports — отчёт, который стоит в
+ * разговоре под прошлой проверкой. Возвращает разговор. */
+async function catalystChat(page, { reports = null, items = [], turns = [] } = {}) {
   const json = (body) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
   const agent = (slot, source) => ({
     slot,
@@ -7405,32 +7058,40 @@ async function catalystChat(
     (url) => url.pathname.endsWith("/api/v1/chat/starters"),
     (route) => route.fulfill(json({ starters: ["news", "recent", "stats"] })),
   );
-  // items — история Каталиста в одной беседе (задачи с вопросом, ожиданием, повторённой попыткой)
+  // items — задачи Каталиста (с вопросом, ожиданием, повторённой попыткой), turns — ответы в том же разговоре
   const now = new Date().toISOString();
-  // turns — ответы чата в той же беседе (новости карточками)
-  const own = !!items || turns.length > 0;
-  const threads = own ? [{ id: QUESTION_THREAD, title: "Каталист", created_at: now, updated_at: now }] : [];
+  const thread = { id: QUESTION_THREAD, title: "Датчик В-2", created_at: now, updated_at: now };
+  // a job without a time of its own is older than every answer, in the order it was given in
+  const minutes = (n) => new Date(Date.now() - n * 60_000).toISOString();
+  const jobs = () => items.map((item, i) => ({ created_at: minutes(items.length - i + 1), ...item }));
+  const checks = (reports ? [REPORT_BEFORE, reports] : []).map((report) => ({
+    message: "/deep_revision",
+    created_at: report.created,
+    job: { ...report.job, intent: "deep_revision", report: report.id },
+  }));
   // a later route wins over an earlier one: called again on the same page, the new history is shown
   await page.route(
     (url) => url.pathname.endsWith("/api/v1/chat/threads/linker"),
-    (route) => route.fulfill(json({ threads })),
+    (route) => route.fulfill(json({ threads: [thread] })),
   );
   await page.route(
     (url) => url.pathname.endsWith("/api/v1/chat/conversations/linker"),
-    (route) => route.fulfill(json({ thread: own ? QUESTION_THREAD : null, turns })),
+    (route) => route.fulfill(json({ thread, turns, unanswered: [] })),
   );
-  if (own) {
-    await page.route(
-      (url) => url.pathname.endsWith(`/api/v1/catalyst/dialogue/threads/${QUESTION_THREAD}`),
-      (route) => route.fulfill(json({ items: items ?? [] })),
-    );
-  }
-  if (reports) {
-    const shown = stopped ? REPORT_STOPPED : waiting ? REPORT_WAITING : REPORT_FULL;
-    await page.route(
-      (url) => url.pathname.endsWith("/api/v1/catalyst/reports"),
-      (route) => route.fulfill(json({ reports: [shown, REPORT_BEFORE] })),
-    );
+  // a card that was used or cancelled: the service only remembers it
+  await page.route(
+    (url) => /\/chat\/conversations\/linker\/turns\/[^/]+\/note$/.test(url.pathname),
+    (route) => {
+      const id = new URL(route.request().url()).pathname.split("/").at(-2);
+      const turn = turns.find((one) => one.id === id);
+      return route.fulfill(json({ ...turn, offer: { ...turn.offer, state: "left" } }));
+    },
+  );
+  await page.route(
+    (url) => url.pathname.endsWith(`/api/v1/catalyst/dialogue/threads/${QUESTION_THREAD}`),
+    (route) => route.fulfill(json({ items: [...checks, ...jobs()] })),
+  );
+  for (const shown of reports ? [REPORT_BEFORE, reports] : []) {
     // сравнение с прошлой проверкой: первая находка новая, вторая сохранилась
     const comparison = shown.findings.map((finding, i) => ({
       topic: finding.topic,
@@ -7446,19 +7107,16 @@ async function catalystChat(
   await open(page, "/ui/");
   if (phone) await openMenu(page);
   await page.locator(".sidebar__keeper").click();
-  const panel = page.locator("#agent-chat-panel .agent-chat");
-  await panel.waitFor();
+  const panel = page.locator("#agent-chat-panel .talk");
+  await panel.locator(".him").waitFor();
   await page.waitForLoadState("networkidle").catch(() => {});
   await page.waitForTimeout(600);
   return panel;
 }
 
-/** Отчёт проверки из «Чаты» → «Проверки». */
-async function openReport(panel, id) {
-  await panel.getByRole("button", { name: t("chat.threads") }).click();
-  await panel.getByRole("button", { name: t("dialogue.revision_history"), exact: true }).click();
-  await panel.locator(`[data-report="${id}"]`).click();
-  const report = panel.locator(".cat-report");
+/** Последний отчёт разговора; над ним стоит прошлый. */
+async function openReport(panel) {
+  const report = panel.locator(".cat-report").nth(1);
   await report.waitFor();
   await report.scrollIntoViewIfNeeded();
   return report;
@@ -7897,7 +7555,8 @@ async function fieldScenes(page, kind) {
   await mic.click();
   await card.locator(".fx-scene").waitFor({ state: "detached" });
   await ready.click();
-  await card.locator(".field-row__wheel").waitFor();
+  if (kind === "panel") await card.getByRole("button", { name: t("talk.stop"), exact: true }).waitFor();
+  else await card.locator(".field-row__wheel").waitFor();
   await take("sending");
 }
 
@@ -7969,20 +7628,32 @@ async function fxCatalyst(page) {
       agents: [agent, { ...agent, slot: "reviewer", connected: false, available: false }],
     }),
   );
+  const thread = "01938a4c-0000-7000-8000-0000000000f0";
+  const at = new Date().toISOString();
+  const talk = { id: thread, title: "Датчик В-2", created_at: at, updated_at: at };
   await page.route(
-    (url) => url.pathname.includes("/api/v1/chat/conversations/"),
+    (url) => url.pathname.endsWith("/api/v1/chat/threads/linker"),
+    routeJson({ threads: [talk] }),
+  );
+  await page.route(
+    (url) => url.pathname.endsWith(`/api/v1/catalyst/dialogue/threads/${thread}`),
+    routeJson({ items: [] }),
+  );
+  await page.route(
+    (url) => url.pathname.endsWith("/api/v1/chat/conversations/linker"),
     (route) =>
       route.request().method() === "POST"
         ? undefined // ответа нет: Каталист думает
         : routeJson({
-            thread: null,
+            thread: talk,
+            unanswered: [],
             turns: [
               {
                 id: "01938a4c-0000-7000-8000-0000000000f1",
                 task: "ask",
-                thread: "01938a4c-0000-7000-8000-0000000000f0",
+                thread,
                 followups: [],
-                created_at: new Date().toISOString(),
+                created_at: at,
                 question: "Что нового про датчик В-2?",
                 answer: "Иней на корпусе В-2 искажает влажность ночью; разница с психрометром до 6 %.",
                 sources: [],
@@ -7991,6 +7662,11 @@ async function fxCatalyst(page) {
               },
             ],
           })(route),
+  );
+  // of a question on its way the service knows nothing yet
+  await page.route(
+    (url) => /\/chat\/conversations\/linker\/turns\/[^/]+\/events$/.test(url.pathname),
+    (route) => route.fulfill(problemJson(404, "not_found")),
   );
 }
 
@@ -8022,7 +7698,7 @@ async function crystalStates(page) {
     message: "Сравни две позиции о высоте мачты.",
   };
   // что сейчас отвечает служба: стадия хранителя, подключён ли он, задания
-  const s = { activity: "idle", connected: true, jobs: [], running: [], model: null };
+  const s = { activity: "idle", connected: true, jobs: [], running: [] };
   await page.route(
     (url) => url.pathname.endsWith("/api/v1/chat/agents"),
     (route) =>
@@ -8032,7 +7708,7 @@ async function crystalStates(page) {
         independent_review: false,
         activity: { state: s.connected ? s.activity : "disconnected", reason: null },
         agents: s.connected
-          ? [s.model ? { ...agent, client: "opencode", model: s.model } : agent]
+          ? [agent]
           : [{ ...agent, connected: false, available: false, reason: "agent_not_connected" }],
       })(route),
   );
@@ -8052,51 +7728,9 @@ async function crystalStates(page) {
         steps: [],
       })(route),
   );
-  await page.route((url) => url.pathname.endsWith("/api/v1/chat/threads/linker"), routeJson({ threads: [] }));
-  await page.route((url) => url.pathname.endsWith("/api/v1/chat/starters"), routeJson({ starters: [] }));
-  await page.route(
-    (url) => url.pathname.includes("/api/v1/chat/conversations/"),
-    routeJson({ thread: null, turns: [] }),
-  );
-  const hero = (state) => page.locator(`#agent-chat-panel .chat-hero .cr[data-state="${state}"]`);
-  const openPanel = async () => {
-    if (phone) await openMenu(page);
-    await page.locator(".sidebar__keeper").click();
-    await page.locator("#agent-chat-panel").waitFor();
-  };
+  const figure = (state) => page.locator(`.sidebar__keeper .cr[data-state="${state}"]`);
   const take = async (state) => {
-    await hero(state).waitFor({ timeout: 20_000 });
-    // the panel title never touches the first tool (phone: «Каталист» against the pencil)
-    const gap = await page.evaluate(() => {
-      const title = document.querySelector("#agent-chat-panel .chat-header h2");
-      const tool = document.querySelector("#agent-chat-panel .chat-header__tools > *");
-      if (!title || !tool) return null;
-      const range = document.createRange();
-      range.selectNodeContents(title);
-      const text = range.getBoundingClientRect();
-      const box = tool.getBoundingClientRect();
-      // the tool on the same line as the title
-      if (box.top >= text.bottom || box.bottom <= text.top) return Number.POSITIVE_INFINITY;
-      return box.left - text.right;
-    });
-    if (gap != null && gap < 4)
-      throw new Error(`заголовок панели касается кнопки: зазор ${gap.toFixed(1)} px`);
-    // at the default panel width (400 px on the desktop) the tools stay in one row, even with a long model name
-    const rows = await page.evaluate(() => {
-      const tools = [...document.querySelectorAll("#agent-chat-panel .chat-header__tools > *")]
-        .map((e) => e.getBoundingClientRect())
-        .filter((r) => r.width > 0 && r.height > 0)
-        .sort((a, b) => a.top - b.top);
-      let n = 0;
-      let bottom = -1;
-      for (const r of tools) {
-        if (r.top >= bottom - 1) n += 1;
-        bottom = Math.max(bottom, r.bottom);
-      }
-      return n;
-    });
-    if (!phone && rows > 1)
-      throw new Error(`кнопки шапки панели в ${rows} ряда при ширине панели по умолчанию`);
+    await figure(state).waitFor({ timeout: 20_000 });
     // the status bar's mark at scale 1 (desktop): 24 px, two eyes, readable when asleep
     if (!phone)
       await clipShot(
@@ -8106,11 +7740,6 @@ async function crystalStates(page) {
       );
     await shot(page, `70-crystal-${state}`, {
       state,
-      head: await page
-        .locator("#agent-chat-panel .fx-avatar .cr")
-        .first()
-        .getAttribute("data-state")
-        .catch(() => null),
       statusbar: await page
         .locator(".sbar__catalyst .cr")
         .getAttribute("data-state", { timeout: 1000 })
@@ -8118,14 +7747,13 @@ async function crystalStates(page) {
     });
   };
   const fresh = async (patch, state) => {
-    Object.assign(s, { activity: "idle", connected: true, jobs: [], running: [], model: null }, patch);
+    Object.assign(s, { activity: "idle", connected: true, jobs: [], running: [] }, patch);
     await open(page, "/ui/", 600);
-    await openPanel();
+    if (phone) await openMenu(page);
     await take(state);
   };
   await fresh({}, "idle");
-  // a long OpenCode model name: the model line ellipsizes, the header tools keep one row
-  await fresh({ activity: "answering", model: "openrouter/anthropic/claude-sonnet-4.5" }, "answering");
+  await fresh({ activity: "answering" }, "answering");
   await fresh({ jobs: [waiting] }, "attention");
   await fresh({ activity: "error" }, "error");
   await fresh({ connected: false }, "sleeping");
@@ -8134,12 +7762,12 @@ async function crystalStates(page) {
   // «готово» only after a completed job (a failed or cancelled one ends without the flash)
   s.running = [];
   await take("done");
-  // диктовка в поле записи: кристалл слушает; панель открывается поверх, запись идёт
-  Object.assign(s, { activity: "idle", connected: true, jobs: [], running: [], model: null });
+  // диктовка в поле записи: Каталист слушает
+  Object.assign(s, { activity: "idle", connected: true, jobs: [], running: [] });
   await open(page, "/ui/", 600);
   await page.getByRole("button", { name: t("speech.idle") }).click();
   await page.getByRole("button", { name: t("speech.recording") }).waitFor();
-  await openPanel();
+  if (phone) await openMenu(page);
   await take("listening");
 }
 
@@ -8218,10 +7846,11 @@ function fxScenes(level) {
       await page.waitForTimeout(900);
       await page.locator("#agent-chat-panel .chat-compose textarea").fill("Что с мачтой после ветра?");
       await page.locator("#agent-chat-panel .field-row__send").click();
-      await page.locator("#agent-chat-panel .fx-reply--waiting").waitFor();
+      const figure = page.locator('#agent-chat-panel .him .cr[data-state="thinking"]');
+      await figure.waitFor();
       await page.waitForTimeout(1200);
       await shot(page, `43-fx-catalyst-${level}`, {
-        thinking: await page.locator(".fx-thinking").getAttribute("data-fx"),
+        figure: await box(figure),
       });
     },
   };
@@ -8349,6 +7978,9 @@ for (const name of Object.keys(windows))
 Object.assign(scenes, windows);
 // what Catalyst does at the words of a note (note-scenes.mjs)
 Object.assign(scenes, noteScenes({ t, open, shot, box, find, json, versionRows }));
+// the talk with Catalyst in every state (talk-scenes.mjs)
+Object.assign(scenes, talkScenes({ t, open, openMenu, shot, box, find, json, phone }));
+Object.assign(ONLY, talkOnly);
 
 // tools/ui-review-parts.mjs runs the scenes in parts: REVIEW_LIST=<file> writes the names of the scenes there and
 // stops; REVIEW_SCENES=a,b runs only these (in their order here) and writes to ran.json the names it ran and the

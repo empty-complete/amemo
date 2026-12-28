@@ -28,7 +28,8 @@
   position: fixed;
   z-index: 301;
 }
-.shell:has(.memory-map-window[data-full]) :is(.bar, .sidebar, .keeper-status, .agent-chat-panel) {
+.shell:has(.memory-map-window[data-full])
+  :is(.bar, .sidebar, .keeper-status, .agent-chat-panel, .leaf__panel) {
   visibility: hidden;
 }
 .shell:has(.memory-map-window[data-full]) .main {

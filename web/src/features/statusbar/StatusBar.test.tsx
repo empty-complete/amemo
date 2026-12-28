@@ -186,12 +186,19 @@ test("a session that cannot be read keeps the bar and is not asked in a circle",
   expect(asked - before).toBeLessThanOrEqual(1);
 });
 
-test("healthy exchange, empty limits and review counts leave only the figure", async () => {
+test("healthy exchange, empty limits and what «Новое» asks leave only the figure", async () => {
   usagePolling.set(false);
   let asked = false;
+  let own = false;
+  const ids = { waiting: 1, last: "2026-12-26T10:00:00Z", name: "Anna" };
   server.use(
     keeper("idle"),
-    crystals({ state: "in_sync" }),
+    crystals({ role: "admin", team: { pass_on: false, joined: null, name: null, asks: 2, ids } }),
+    // the bar shows nothing of it, but only this reading brings the answers to the own requests
+    http.get("/api/v1/asks", () => {
+      own = true;
+      return HttpResponse.json({ asks: [] });
+    }),
     http.get("/api/v1/chat/usage", () => {
       asked = true;
       return HttpResponse.json({ providers: [] });
@@ -205,6 +212,7 @@ test("healthy exchange, empty limits and review counts leave only the figure", a
   expect(within(footer).getAllByRole("button")).toEqual([figure]);
   expect(figure.querySelector(".sbar__shown")?.textContent).toBe("");
   expect(asked).toBe(false);
+  expect(own).toBe(true);
   await user.click(figure);
   const win = await screen.findByRole("dialog", { name: "Catalyst" });
   expect(onChat).not.toHaveBeenCalled();

@@ -109,7 +109,7 @@ export interface RecordEditorProps {
   initial: Draft;
   /** A stored record. Without it the editor asks «Выйти без записи?», as for a new one. */
   session?: EditorSession;
-  onBodySelection?: (text: string, from: number, to: number) => void;
+  onBodySelection?: (text: string, from: number, to: number, anew: boolean) => void;
   /** What keeps its place under the title: the grey line of the record. */
   under?: ReactNode;
   crystal?: string | null;

@@ -551,23 +551,14 @@ export default ({
       await sure.waitFor();
       await shot(page, "team-ids-decline");
     },
-    // the status bar of an administrator: a new id, then a new member
-    async "status-new-id-and-member"(page) {
-      const team = { pass_on: true, joined: null, name: null, asks: 0 };
-      for (const [name, over, label] of [
-        [
-          "status-new-id",
-          { ids: { waiting: 1, last: SEEN, name: "Анна" } },
-          t("statusbar.point.new_id", { name: "Анна" }),
-        ],
-        ["status-new-member", { joined: 7, name: "Вера" }, t("statusbar.point.new_member", { name: "Вера" })],
-      ]) {
-        await cloud(page, { team: { ...team, ...over } });
-        await open(page, "/ui/");
-        await page.locator(".sbar__trouble").click();
-        await page.locator(".small").getByRole("heading", { name: label, exact: true }).waitFor();
-        await shot(page, name);
-      }
+    // the status bar of an administrator: a new member (what «Новое» asks has no point here)
+    async "status-new-member"(page) {
+      await cloud(page, { team: { pass_on: true, joined: 7, name: "Вера", asks: 0 } });
+      await open(page, "/ui/");
+      await page.locator(".sbar__trouble").click();
+      const label = t("statusbar.point.new_member", { name: "Вера" });
+      await page.locator(".small").getByRole("heading", { name: label, exact: true }).waitFor();
+      await shot(page, "status-new-member");
     },
     // publishing a record the crystal has already, then one that takes a card of a document along
     async "publish-there"(page) {

@@ -68,26 +68,20 @@ def test_the_name_and_the_words_follow_the_interface_language():
     assert "семя — Семя — запись без подтверждённых связей." in ru and "<followups>" not in ru
     assert en.startswith("You are Catalyst.") and "Каталист" not in en
     assert "seed — A seed is a record with no accepted links." in en
-    assert "Never retell what a card shows" in en and "Never retell what a card shows" in ru
+    assert "Never write a bare number" in en and "Never write a bare number" in ru     # a record is named by a link
     assert chat.instructions(None) == en
-    assert "short and plain" in chat.instructions("en", "brief") and "one or two" in chat.instructions("en", "brief")
+    assert "short and plain" in chat.instructions("en", "brief") and "one to three" in chat.instructions("en", "brief")
     for longer in (None, "balanced", "detailed"):           # «Обычно» and «Подробно» order nothing short
         assert not re.search("short and plain|one or two sentences", chat.instructions("en", longer))
     with lang.using("ru"):
         assert chat.instructions(lang.current()) == ru
 
 
-def test_every_term_has_both_languages_and_every_starter_a_text():
+def test_every_term_has_both_languages():
     for term in chat.GLOSSARY["terms"]:
         for code in ("ru", "en"):
             entry = term[code]
-            assert entry["term"] and entry["what"] and entry["use"] and entry["forms"], term["id"]
-    assert 5 <= len(chat.GLOSSARY["questions"]) <= 8
-    for item in chat.GLOSSARY["questions"]:
-        for code in ("ru", "en"):
-            assert item[code]["q"] and item[code]["a"].count(". ") <= 2
-    for key, starter in chat.GLOSSARY["starters"].items():
-        assert starter["ru"] and starter["en"] and starter["task"] in ("ask", "statistics", "organize"), key
+            assert entry["term"] and entry["what"], term["id"]
 
 
 @pytest.mark.parametrize("atoms,unlinked,news,expected", [
@@ -101,7 +95,6 @@ def test_every_term_has_both_languages_and_every_starter_a_text():
 def test_starters_follow_the_state_of_the_crystal(atoms, unlinked, news, expected):
     picked = chat.pick_starters({"atoms": atoms}, unlinked, news)
     assert picked == expected and 4 <= len(picked) <= 6
-    assert set(picked) <= set(chat.GLOSSARY["starters"])
 
 
 def test_starters_from_the_service_without_a_model(connected, pg):
@@ -123,7 +116,7 @@ def test_a_chat_sees_only_its_own_turns_and_keeps_the_followups(connected, pg):
     other = ask(pg, "Новый вопрос", seen=seen)
     assert other["thread"] != first["thread"]
     assert seen == [[], [{"user": first["question"], "assistant": "Нашёл [1]."}], []]
-    listed = chat.threads(pg, "ann", "linker")["threads"]
+    listed = chat.threads(pg, "ann", "linker", owner="person:ann")["threads"]
     assert [t["id"] for t in listed] == [other["thread"], first["thread"]]
     title = listed[1]["title"]
     assert title.startswith("Где мои заметки о насосах") and title.endswith("…") and len(title) == chat.TITLE_LIMIT
@@ -160,13 +153,16 @@ def test_chats_are_bounded_in_number_length_and_age(connected, pg, monkeypatch):
     b = ask(pg, "Второй")
     ask(pg, "Ещё", thread=a["thread"])                 # a — самый свежий
     c = ask(pg, "Третий")                             # удаляет самый давний: b
-    assert [t["id"] for t in chat.threads(pg, "ann", "linker")["threads"]] == [c["thread"], a["thread"]]
+
+    def kept():
+        return [t["id"] for t in chat.threads(pg, "ann", "linker", owner="person:ann")["threads"]]
+    assert kept() == [c["thread"], a["thread"]]
     with pytest.raises(chat.ChatError, match="start a new chat") as full:
         ask(pg, "Слишком длинный", thread=a["thread"])
     assert full.value.code == "thread_full"
     pg.execute("UPDATE agent_chat_thread SET updated_at=%s WHERE id=%s",
                (datetime.now(timezone.utc) - timedelta(days=chat.KEEP_DAYS + 1), a["thread"]))
-    assert [t["id"] for t in chat.threads(pg, "ann", "linker")["threads"]] == [c["thread"]]
+    assert kept() == [c["thread"]]
     assert b["thread"] not in {r[0] for r in pg.execute("SELECT thread::text FROM agent_chat_turn").fetchall()}
 
 

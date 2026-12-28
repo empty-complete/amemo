@@ -44,3 +44,46 @@
   gap: var(--s-2xs);
   color: var(--muted);
 }
+
+/* what came of a job: the line of its state, the findings, the sources as links, the actions */
+.cat-result__state {
+  color: var(--muted);
+}
+.cat-finding__claim {
+  font-weight: 600;
+}
+.cat-finding__form,
+.cat-finding__offer {
+  display: grid !important;
+  gap: var(--s-xs);
+}
+.cat-finding__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-xs);
+}
+.cat-finding__buttons > p {
+  flex: 1 1 100%;
+}
+.cat-finding__sources {
+  font-size: var(--t-meta);
+}
+.cat-cites ul {
+  display: grid;
+  gap: var(--s-2xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cat-cites li {
+  display: grid;
+  gap: var(--s-3xs);
+}
+/* the report of a check: findings separated by a line */
+.cat-report > .cat-finding {
+  padding-top: var(--s-xs);
+  border-top: 1px solid var(--separator);
+}
+.cat-report .uifold {
+  flex: 1 1 100%;
+}

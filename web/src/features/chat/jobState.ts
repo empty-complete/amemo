@@ -1,5 +1,8 @@
+import type { components } from "../../api/schema";
 import { dayText } from "../../ui/format";
 
+export type DialogueJob = components["schemas"]["CatalystJob"];
+export type RevisionOffer = components["schemas"]["RevisionOffer"];
 type T = (key: string, o?: Record<string, unknown>) => string;
 
 /** The state of a Catalyst job in words. A job in waiting_budget that waits for something other than money says
@@ -15,6 +18,20 @@ export function stateText(
     return t(`dialogue.states.${waitKind(wait.switch)}`);
   }
   return t(`dialogue.states.${state}`);
+}
+
+/** Only these jobs have an answer. */
+export const ANSWERED = ["completed", "partial"];
+const TERMINAL = ["completed", "partial", "failed", "cancelled"];
+
+/** Whether the job asks or waits for something of the person: only then ResourceDecision has anything to show. */
+export function asks(job: DialogueJob) {
+  if (job.state === "waiting_user") return true;
+  // a job the service holds (its inputs or connections changed) can always be stopped
+  if (!job.proposal && job.held && !TERMINAL.includes(job.state)) return true;
+  // a queued job without the desktop app's session waits for the app: it says so, and it can be stopped
+  if (job.state === "queued" && job.session === false) return true;
+  return job.state === "waiting_budget" && !!job.proposal?.waiting;
 }
 
 /** What a wait is for, by its cause: amemo's runs, a sign-in, a client that does not answer, or the subscription's

@@ -13,7 +13,14 @@ import {
   wholePieces,
   wholeText,
 } from "../../ui/textOf";
-import { type Entry, ownerKey, type Source, selectionRange, showContext } from "../chat/context";
+import {
+  type Entry,
+  moveSelected,
+  ownerKey,
+  type Source,
+  selectionRange,
+  showContext,
+} from "../chat/context";
 
 type Payload = { [field in Source["field"]]?: LangString };
 
@@ -58,16 +65,33 @@ export function useNoteContext(
     [uuid, view.crystal, view.revision, view.revision_id],
   );
   const pick = useCallback(
-    (place: TextPlace | null, unsaved: string) => {
+    (place: TextPlace | null, unsaved: string, anew = true) => {
       const entry: Entry | null = unsaved
-        ? { kind: "draft", quote: unsaved }
+        ? { kind: "draft", atom: uuid, quote: unsaved }
         : place && source
           ? { kind: "source", source: { ...source, ...place }, title: label || undefined }
           : null;
-      setPicked(entry ? { key, entry } : null);
+      setPicked((was) => {
+        // a letter of another person selects nothing: what was dropped stays so, and what went with a question too
+        if (!entry || (!anew && !was)) return null;
+        if (!anew && was) moveSelected(was.entry, entry);
+        return { key, entry };
+      });
     },
-    [key, source, label],
+    [key, uuid, source, label],
   );
+  // once the selection is dropped, its words go with no question. A press into the field of the talk or on a question
+  // offered there drops it too, but that is how one asks about them
+  const holds = !!picked;
+  useEffect(() => {
+    if (!holds) return;
+    const drop = () => {
+      if (document.getSelection()?.isCollapsed === false) return;
+      if (!document.activeElement?.closest(".chat-compose, .asks")) setPicked(null);
+    };
+    document.addEventListener("selectionchange", drop);
+    return () => document.removeEventListener("selectionchange", drop);
+  }, [holds]);
   // field: the words stand under a name of their own; else they are the text of the record, from its body and its
   // description. What is in no single field of the saved revision goes as a quote without a place
   const onSelection = useCallback(
@@ -80,14 +104,14 @@ export function useNoteContext(
     },
     [pick, over, p, lang],
   );
-  /** Words picked in the open editor. */
-  const onTyped = (value: string, from: number, to: number) => {
+  /** Words picked in the open editor. anew: the person selected, the text did not only change around them. */
+  const onTyped = (value: string, from: number, to: number, anew: boolean) => {
     const range = selectionRange(value, from, to);
     // the text field holds the whole text; one with a description of its own, the body alone
     const stored = ownDescription(p) ? { ...p, description: null } : p;
     const same = value === wholeText(stored, lang);
     const place = range && same ? placeOf(wholePieces(stored, lang), range) : null;
-    pick(place, place ? "" : (range?.quote ?? ""));
+    pick(place, place ? "" : (range?.quote ?? ""), anew);
   };
   const entries = useMemo<Entry[]>(() => {
     if (!session?.owner || !source) return [];
@@ -95,7 +119,7 @@ export function useNoteContext(
     const start = (text: string) => Array.from(text).slice(0, WHOLE_RECORD).join("");
     if (over) {
       const quote = start(whole.map((x) => x.text).join("\n\n"));
-      return quote ? [{ kind: "draft", quote }] : [];
+      return quote ? [{ kind: "draft", atom: uuid, passive: true, quote }] : [];
     }
     return whole.flatMap(({ field, slot, text }): Entry[] => {
       const quote = start(text);
@@ -112,7 +136,7 @@ export function useNoteContext(
           ]
         : [];
     });
-  }, [session?.owner, source, picked, key, whole, over, label]);
+  }, [session?.owner, uuid, source, picked, key, whole, over, label]);
   useEffect(() => showContext(scope, entries), [scope, entries]);
   return { scope, entries, onSelection, onTyped };
 }

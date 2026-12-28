@@ -3,7 +3,7 @@
 // from a quiet button.
 import { Button } from "@heroui/react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
@@ -11,16 +11,12 @@ import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { Check } from "../../ui/Check";
 import { Fold } from "../../ui/Fold";
-import { usd } from "../../ui/format";
-import { langOf } from "../../ui/lang";
 import { useAutoGrow } from "../write/useAutoGrow";
-import { Acts, Card } from "./Card";
-import { contextPayload, type Entry, renewed } from "./context";
+import { Card, Choice } from "./Card";
 import { followJob, ownerKey } from "./results";
 import { useCatalystSession } from "./session";
 
 type S = components["schemas"];
-export type ResearchHandle = { find: () => void };
 /** What a research was, as the talk keeps it. */
 export type Researched = NonNullable<S["DialogueHistory"]["items"][number]["research"]>;
 
@@ -28,6 +24,15 @@ export type Researched = NonNullable<S["DialogueHistory"]["items"][number]["rese
 const QUESTION = { min: 5, max: 500 };
 const WORDS = 160;
 const MOST = 10_000; // cents
+/** A question on its own: no record goes along with it. */
+const alone = (message: string): S["DialogueContext"] => ({
+  message,
+  scope: { atoms: [], crystals: [] },
+  sources: [],
+  drafts: [],
+  documents: [],
+  mentions: [],
+});
 /** The words for the search made from a question: one line of them. */
 const wordsOf = (question: string) => question.trim().replace(/\s+/g, " ").slice(0, WORDS);
 
@@ -36,30 +41,22 @@ export function ResearchOffer({
   topic,
   onTopic,
   thread,
-  read = [],
   finding,
   again,
   onStart,
   onCancel,
-  ref,
 }: {
   action?: S["ResearchRequest"]["action"];
   topic: string;
   onTopic: (text: string) => void;
   thread: string | null;
-  /** What goes along with the question; a finding brings its own. */
-  read?: readonly Entry[];
   finding?: S["ResearchRequest"]["finding"];
   /** A finished research asked once more: what went along with it goes again, its words and address stand here. */
   again?: Researched & { job: string };
-  /** What was asked comes back with it: the field may hold something else by then. */
-  onStart: (thread: string, topic: string) => void;
+  onStart: (thread: string) => void;
   onCancel?: () => void;
-  /** The arrow of the message field does what the button of the card does. */
-  ref?: Ref<ResearchHandle>;
 }) {
-  const { t, i18n } = useTranslation();
-  const language = langOf(i18n.language);
+  const { t } = useTranslation();
   const person = useQuery(q.session()).data;
   const session = useCatalystSession();
   const question = topic.trim();
@@ -95,11 +92,7 @@ export function ResearchOffer({
           body: {
             topic: asked.trim(),
             thread,
-            ...(again
-              ? { again: again.job }
-              : finding
-                ? { finding }
-                : { context: contextPayload(asked, await renewed(read, language)) }),
+            ...(again ? { again: again.job } : finding ? { finding } : { context: alone(asked) }),
             words: words.trim(),
             cost,
             action,
@@ -119,7 +112,7 @@ export function ResearchOffer({
     onSuccess: (started, asked) => {
       if (started.id && started.thread)
         followJob(ownerKey(person?.base, person?.agent), { id: started.id, thread: started.thread }, asked);
-      if (started.thread) onStart(started.thread, asked);
+      if (started.thread) onStart(started.thread);
     },
   });
   // a refusal the person can prevent stands under its own field
@@ -129,22 +122,20 @@ export function ResearchOffer({
       : question.length > QUESTION.max
         ? t("dialogue.codes.too_long")
         : null;
-  const inside = !!finding || !!again || read.length > 0;
+  const inside = !!finding || !!again;
   const nowhere = !words.trim() && !url.trim() && !inside ? t("research.what") : null;
   const go = () => {
     setPressed(true);
     if (!find.isPending && !unasked && !nowhere) find.mutate(topic);
   };
-  useImperativeHandle(ref, () => ({ find: go }));
   // a refusal stands under the form, which may run below the visible part of the preview: bring it into view
   const refusal = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     if (find.error) refusal.current?.scrollIntoView?.({ block: "nearest" });
   }, [find.error]);
-  const title = t(`dialogue.commands.${action === "develop" ? "research" : "literature_review"}`);
-  const act = t("research.find");
+  const title = t(`dialogue.deeds.${action === "develop" ? "research" : "literature_review"}`);
   return (
-    <Card title={title} label={title}>
+    <Card title={title} label={title} busy={find.isPending} onNo={onCancel}>
       <form
         className="cat-form"
         noValidate
@@ -214,16 +205,7 @@ export function ResearchOffer({
             {errorText(find.error, t("chat.offline"))}
           </p>
         )}
-        <Acts>
-          <Button size="sm" type="submit" isDisabled={find.isPending}>
-            {cost > 0 ? t("dialogue.up_to", { act, cost: usd(cost, i18n.language) }) : act}
-          </Button>
-          {onCancel && (
-            <Button size="sm" variant="ghost" onPress={onCancel}>
-              {t("chat.cancel")}
-            </Button>
-          )}
-        </Acts>
+        <Choice yes={t("research.find")} cost={cost} busy={find.isPending} />
       </form>
     </Card>
   );
@@ -253,7 +235,7 @@ export function ResearchFinding({
         variant={finding ? "ghost" : "primary"}
         onPress={() => setTopic(claim.slice(0, QUESTION.max))}
       >
-        {t(finding ? "dialogue.commands.research" : "chat.retry_send")}
+        {t(finding ? "dialogue.deeds.research" : "chat.retry_send")}
       </Button>
     );
   return (

@@ -290,18 +290,48 @@ kbd {
 .body[data-chat="side"] > .leaf {
   grid-template-columns: minmax(0, 1fr) min(var(--keeper-w, 400px), 50vw);
 }
-.body[data-chat="center"] .main {
-  display: none;
-}
 .agent-chat-panel {
   position: relative;
   min-width: 0;
   min-height: 0;
   border-left: 1px solid var(--separator);
   background: var(--background);
+  /* it comes from the right, on a phone from below; how it goes: panelOut.ts */
+  animation: panel-in 300ms var(--sp-size);
 }
-.body[data-chat="center"] .agent-chat-panel {
-  border-left: 0;
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    translate: var(--panel-from, 16px 0);
+  }
+}
+/* folded, the button of the panel at the right stays in the corner of the sheet where it stood in the panel, over the
+   bar of a record that stays while its text goes; a record with a place beside it keeps its corner (record/page.css) */
+.iconbtn.leaf__panel {
+  position: absolute;
+  z-index: 5;
+  top: var(--s-xs);
+  right: var(--s-xs);
+  color: var(--ink-2);
+}
+.iconbtn.leaf__panel:hover {
+  color: var(--foreground);
+}
+.leaf:has(.beside) > .leaf__panel {
+  display: none;
+}
+/* what stands in that corner makes room for it */
+.leaf:has(> .leaf__panel) .home__stage .memory-map__tools {
+  right: calc(var(--s-xs) + 2.5rem);
+}
+.leaf:has(> .leaf__panel) .home__head {
+  padding-right: 3rem;
+}
+.leaf:has(> .leaf__panel) .rec[data-room="phone"] .rec__row {
+  padding-right: 2.5rem;
+}
+.leaf:has(> .leaf__panel) .rec[data-room="phone"] .rec__title::before {
+  width: 9.625rem;
 }
 .veil {
   display: none;
@@ -398,6 +428,24 @@ html:where(:not([data-w="wide"])) .main {
 html:where(:not([data-w="wide"])) .main__in {
   padding: var(--s-md);
 }
+/* the page scrolls here, the corner of the sheet does not */
+html:where(:not([data-w="wide"])) .iconbtn.leaf__panel {
+  position: fixed;
+  top: calc(var(--bar-h) + var(--s-xs));
+}
+html:where(:not([data-w="wide"]))
+  .leaf:has(> .leaf__panel)
+  :is(
+    .page-head:not(.record-list > *),
+    .docs-page__head,
+    .note__bar,
+    .about__head,
+    .catalogue__head,
+    .far__head,
+    .sres__head
+  ) {
+  padding-right: 2.5rem;
+}
 html:where(:not([data-w="wide"])) .veil {
   position: fixed;
   z-index: 38;
@@ -421,11 +469,14 @@ html:where(:not([data-w="wide"])) .agent-chat-panel {
   position: fixed;
   z-index: 40;
   inset: var(--bar-h) 0 var(--status-height, 0px) auto;
-  width: 20rem;
+  width: 25rem;
   overscroll-behavior: contain;
 }
-html:where(:not([data-w="wide"])) .body[data-chat="center"] .agent-chat-panel,
+/* a phone: the whole screen */
 html:where([data-w="slim"]) .agent-chat-panel {
+  --panel-from: 0 24px;
+  z-index: 42;
+  inset: 0;
   width: 100%;
   border-left: 0;
 }

@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { auth } from "../../api/auth";
 import { api, data } from "../../api/client";
 import { q } from "../../api/queries";
+import { ownerKey, useResult } from "../../features/chat/results";
 import { showsMap } from "../../features/home/entry";
 import { useProfileName } from "../../features/settings/profile";
 import { settingsWindow, useCorePlugin } from "../../features/settings/store";
@@ -69,6 +70,9 @@ export function Sidebar({ chatOpen, onChat }: { chatOpen: boolean; onChat: () =>
     retry: false,
     refetchInterval: 10000,
   });
+  // what he has answered while nobody looked: the service knows of long work, this window of the talk
+  const answer = useResult(ownerKey(session.data?.base, session.data?.agent));
+  const said = Math.max((!badge.error && badge.data?.count) || 0, answer ? 1 : 0);
   const unread = useNewsCount();
   const waits = unread > 0 && t("nav.wait", { n: unread });
   const { name } = useProfileName();
@@ -152,11 +156,11 @@ export function Sidebar({ chatOpen, onChat }: { chatOpen: boolean; onChat: () =>
                 <CatalystCrystal size={20} decorative />
                 {word(t("chat.title"))}
                 {/* a circle, not a number: his panel begins with what he said */}
-                {session.data?.owner && !badge.error && !!badge.data?.count && (
+                {session.data?.owner && said > 0 && (
                   <span
                     className="sidebar__dot"
                     role="status"
-                    aria-label={t("dialogue.badge", { count: badge.data.count })}
+                    aria-label={t("dialogue.badge", { count: said })}
                   />
                 )}
               </button>

@@ -20,7 +20,7 @@ from threading import Event, Lock
 import psycopg
 from psycopg.types.json import Jsonb
 
-from .. import api, duplicates, ids, lang, link_review, private, review, search, visibility
+from .. import api, duplicates, ids, lang, link_review, private, review, search, textform, visibility
 from ..catalyst import memory_policy, spending
 from ..catalyst import scope as catalyst_scope
 from ..maintenance import access, attest, executors, runner, runs
@@ -43,8 +43,12 @@ KEEP_DAYS = 365
 TITLE_LIMIT = 60
 FOLLOWUP_LIMIT = 3
 THEME_LIMIT = 40
+SEEN = 12                       # records a question may be about: the one on the screen, those named in it
+OPEN_LIMIT = 6000               # characters of them that go with a question, of each at least
+OPEN_EACH = 1000
 TURN_FIELDS = ("client_key, question, answer, sources, created_at, statistics, task, grouping, applied_molecule, "
-               "thread, followups, memory_context, duplicates, theme, answered_at, files, without_search")
+               "thread, followups, memory_context, duplicates, theme, answered_at, files, offer, offer_record, "
+               "cut, without_search")
 UNANSWERED = "question <> '' AND answer = ''"      # in work, cut off or stopped; a forgotten exchange has neither
 TASKS = ("ask", "statistics", "organize", "duplicates")
 THREAD_FIELDS = "id, title, created_at, updated_at"
@@ -70,9 +74,10 @@ STYLE = ("One fact per sentence, active voice, the same word for the same thing,
          "When the owner only greets you, reply in two short sentences: greet and ask what they need; do not list "
          "what you can do, the application shows suggested questions. Prefer plain words to the application's own "
          "terms. When you use one of these terms, use it only in this meaning: ")
-CARDS = ("The application shows every record you cite as [1], [2] as a card with its kind, title, first lines and "
-         "date. Never retell what a card shows: no list of titles, no copied text. Write only what the cards do not "
-         "show, with the citations in the text")
+NAMED = ("Name a record you rest on by a link on your own words: [words](2), where 2 is its place in the list of "
+         "records of this message, counted from 1. The link stands on the words of the sentence that say what it is "
+         "about and opens the record. Never write a bare number, an address or a separate list of the records you "
+         "read: the application lists the others itself. Say what the records say")
 # the length the person chose («Длина ответа», detail of the style): every sentence that orders a length is here, so
 # that none of them orders another one. None — the base instructions of Codex, the length comes with the question
 LENGTH = {
@@ -81,19 +86,19 @@ LENGTH = {
     "detailed": "Write plainly and in full: the answer first, then its grounds, details, exceptions and what stays "
                 "unclear, as long as the question deserves.",
 }
-BESIDE_CARDS = {
-    None: ".", "brief": ": one or two sentences with a summary or an observation.",
-    "balanced": ": a short paragraph or two with what the records say together.",
+WITH_RECORDS = {
+    None: ".", "brief": ": one to three sentences that answer the question.",
+    "balanced": ": a short paragraph or two, a list or a table where it reads easier.",
     "detailed": ": what the records say together, where they agree, differ or leave a gap, and what follows from it, "
                 "in as many paragraphs as that takes.",
 }
 SUMMARY = {"brief": "one or two sentences", "balanced": "two to four sentences", "detailed": "a paragraph or two"}
 FIGURES = {"brief": "Explain it concisely", "balanced": "Explain it", "detailed": "Explain it in detail"}
 # the questions under an answer: the same words in the reply that has them and in the later call that asks for them
-QUESTIONS = ("three short questions the owner may ask you next, one per line, between <followups> and </followups>. "
-             "Each follows from this very answer and names its subject, is written as the owner would ask it, in the "
-             "owner's language, has at most 60 characters and was not asked in this chat yet. After a mere greeting "
-             "or thanks leave the block empty.")
+QUESTIONS = ("at most three short questions the owner may ask you next, one per line, between <followups> and "
+             "</followups>. Only questions, never an order and never a deed. Each follows from this very answer and "
+             "names its subject, is written as the owner would ask it, in the owner's language, has at most 60 "
+             "characters and was not asked in this chat yet. After a mere greeting or thanks leave the block empty.")
 FOLLOWUPS = (f"At the very end, on new lines, add {QUESTIONS} The application removes the block from your reply and "
              "shows the questions as buttons. Never add it to a routing JSON object; in a JSON object with \"answer\" "
              "put the list of the questions into \"followups\" instead.")
@@ -123,7 +128,7 @@ def instructions(language=None, detail=None):
     language = language if language in NAMES else "en"
     terms = "; ".join(f"{t[language]['term']} — {t[language]['what']}" for t in GLOSSARY["terms"])
     return (f"You are {NAMES[language]}. {LANGUAGE[language]} {KEEPER} {LENGTH[detail]} {STYLE}{terms} "
-            f"{CARDS}{BESIDE_CARDS[detail]}")
+            f"{NAMED}{WITH_RECORDS[detail]}")
 
 
 def clean_followups(raw):
@@ -165,6 +170,27 @@ def _broken(text):
     return "\x00" in text or any(0xD800 <= ord(c) <= 0xDFFF for c in text)
 
 
+# a record named by its number, or a piece of code, which stays as it is
+_NAMED = re.compile(r"(```[\s\S]*?(?:```|\Z)|`[^`\n]*`)|\[([^\[\]\n]{1,200})\]\((\d{1,3})\)")
+_BARE = re.compile(r"\[\d{1,3}\]")
+# the marks of a link, also of one whose other end is not there: words drawn over on a page may begin inside of it
+_MARKS = re.compile(r"\[\[(?:[^\[\]|\n]*\|)?|\]\]")
+
+
+def linked(answer, sources):
+    """«[words](2)» of the model becomes a link in a text of the crystal, [[atm:…|words]]: the page opens it, and it
+    stays one when the answer is written down. Words with a number nobody has stay words."""
+    def shown(m):
+        if m[1]:
+            return m[1]
+        words, place = " ".join(m[2].replace("|", " ").split()).strip("*_"), int(m[3])
+        if not words or not 0 < place <= len(sources):
+            return words
+        row = answer[answer.rfind("\n", 0, m.start()) + 1:m.start()].lstrip().startswith("|")     # of a table
+        return f"[[{sources[place - 1]['ref']}{chr(92) if row else ''}|{words}]]"
+    return _NAMED.sub(shown, answer)
+
+
 def clean_theme(raw, current=None):
     """The name to keep: «same» or the current name again gives the current one; nothing usable gives None."""
     if not isinstance(raw, str) or private.marked(raw) or _broken(raw):
@@ -184,6 +210,7 @@ class Tail:
     followups: list[str] | None = None          # clean_followups(); None — not asked yet
     remember: str | None = None                 # a note Catalyst wants to keep: written together with the answer
     pairs: list = field(default_factory=list)   # pairs of duplicates shown as cards
+    offer: dict | None = None                   # a note or a deed that waits on a card (agents.chat_note)
 
 
 log = logging.getLogger("amemo.agents")
@@ -205,6 +232,11 @@ class Asking:
     profile: str
     created_at: str
     files: list = field(default_factory=list)
+    words: str | None = None                            # the person's own words to write down: no model is needed
+    seen: list = field(default_factory=list)            # the record on their screen and those named in the question
+    selected: str | None = None                         # words drawn over in the one on the screen
+    text: str = ""                                      # what the model has written so far (agents.chat_grow)
+    sources: list = field(default_factory=list)         # the records it names by numbers
     stage: str = "working"
     cancel: Event = field(default_factory=Event)        # «Стоп»: the client that writes the answer is killed
     search: psycopg.Connection | None = None            # the application itself searches here: its query is cancelled
@@ -474,12 +506,13 @@ def _talk(login, slot):
     return "amemo-chat/" + login + "/" + slot
 
 
-def _busy(conn, login, slot, activity):
+def _busy(conn, login, slot, activity, owner):
     """The refusal names the chat that works, so that the page can lead there."""
     asking = activity.now(login, slot) if activity else None
-    row = asking and conn.execute("SELECT title FROM agent_chat_thread WHERE id=%s", (asking.thread,)).fetchone()
-    return ChatError(409, "chat_busy", "another message is being answered",
-                     **({"thread": asking.thread, "thread_title": row[0]} if row else {}))
+    row = asking and conn.execute(f"SELECT {THREAD_FIELDS} FROM agent_chat_thread WHERE id=%s",
+                                  (asking.thread,)).fetchone()
+    where = {"thread": asking.thread, "thread_title": _named(conn, [row], owner, slot)[0]["title"]} if row else {}
+    return ChatError(409, "chat_busy", "another message is being answered", **where)
 
 
 @contextmanager
@@ -519,15 +552,29 @@ def _revision_ids(conn, sources):
         "JOIN atom_revision r ON r.atom_id=pins.atom AND r.n=pins.n", (atoms, numbers))}
 
 
-def _permitted(conn, rows, owner, partition):
+def _open_to(conn, owner, partition, revisions):
+    """Which of these revisions the person may still read, by the record as it stands now: {revision: its newest one}.
+    A new text takes nothing away, nor does a record that was put away or joined to another: only a closed one."""
+    if not revisions:
+        return {}
+    now = memory_policy.newest(conn, revisions)
+    _, visible = memory_policy.eligible(conn, owner, partition, needed=set(now.values()), shown=True)
+    return {revision: newest for revision, newest in now.items() if newest in visible}
+
+
+def _permitted(conn, rows, owner, partition, *, page=False):
+    """The exchanges that may be read again: by a model only while every record they drew on stands as it was. page —
+    on the page of the person, which hides only what is closed (_open_to)."""
     revisions = {rev for row in rows for rev in row[11] or ()}
-    _, visible = memory_policy.eligible(conn, owner, partition, needed=revisions) if revisions else ({}, set())
-    return [row for row in rows if row[11] is not None and set(row[11]).issubset(visible)]
+    if page:
+        allowed = set(_open_to(conn, owner, partition, revisions))
+    else:
+        allowed = memory_policy.eligible(conn, owner, partition, needed=revisions)[1] if revisions else set()
+    return [row for row in rows if row[11] is not None and allowed.issuperset(row[11])]
 
 
-def _thread_turns(conn, thread, limit, owner, partition, *, for_prompt=False):
-    """The exchanges of a talk. A prompt takes only those made under the same policy. The page of the person keeps the
-    talk when they change a right: what leaves it is an exchange that drew on a record closed since (_permitted)."""
+def _thread_rows(conn, thread, limit, *, for_prompt=False):
+    """The answered exchanges of a talk, the oldest first. A prompt takes only those made under the same policy."""
     step = catalyst_scope.current_step()
     if visibility.current_atoms() is not None:
         return []
@@ -537,9 +584,15 @@ def _thread_turns(conn, thread, limit, owner, partition, *, for_prompt=False):
     rows = conn.execute(f"SELECT {TURN_FIELDS} FROM agent_chat_turn WHERE thread=%s AND "
                         "(%s::bigint IS NULL OR policy_epoch=%s) AND ((policy_crystals IS NOT NULL AND "
                         "(%s::uuid[] IS NULL OR policy_crystals <@ %s::uuid[])) OR (policy_crystals IS NULL AND %s)) "
-                        "AND answer <> '' ORDER BY id DESC LIMIT %s",
+                        "AND answer <> '' AND memory_context IS NOT NULL ORDER BY id DESC LIMIT %s",
                         (thread, epoch, epoch, granted, granted, legacy, limit)).fetchall()
-    return _permitted(conn, list(reversed(rows)), owner, partition)
+    return rows[::-1]
+
+
+def _thread_turns(conn, thread, limit, owner, partition, *, for_prompt=False):
+    """Those of them that may be read again: by a model, or on the page of the person."""
+    return _permitted(conn, _thread_rows(conn, thread, limit, for_prompt=for_prompt), owner, partition,
+                      page=not for_prompt)
 
 
 def _turn(row, asks=False):
@@ -552,7 +605,8 @@ def _turn(row, asks=False):
             "statistics": row[5], "grouping": group, "task": row[6], "thread": str(row[9]),
             "followups": row[10] or [] if asks else [], "followups_pending": asks and row[10] is None,
             "duplicates": row[12], "theme": row[13], "answered_at": row[14].isoformat() if row[14] else None,
-            **({"files": row[15]} if row[15] else {}), **({"without_search": True} if row[16] else {})}
+            "offer": None, **({"files": row[15]} if row[15] else {}), **({"cut": True} if row[18] else {}),
+            **({"without_search": True} if row[19] else {})}
 
 
 def _turn_now(conn, row, owner, asks=False):
@@ -566,11 +620,37 @@ def _turn_now(conn, row, owner, asks=False):
             # и вопросы-подсказки того же ответа модели: они тоже могут назвать скрытую запись (D3)
             turn.update(answer="", followups=[], followups_pending=False, withheld=True)
         turn["duplicates"] = shown
+    if row[16] and not turn.get("withheld"):
+        from . import chat_note
+        turn["offer"] = chat_note.view(conn, row[16], row[17])
     return turn
+
+
+def _withheld(row):
+    """An exchange that drew on a record closed since: the question of the person stands, nothing of its answer does."""
+    turn = _turn(row)
+    turn.pop("cut", None)
+    turn.pop("without_search", None)
+    return {**turn, "answer": "", "sources": [], "statistics": None, "grouping": None, "duplicates": None,
+            "theme": None, "withheld": True}
 
 
 def _thread(row):
     return {"id": str(row[0]), "title": row[1], "created_at": row[2].isoformat(), "updated_at": row[3].isoformat()}
+
+
+def _named(conn, rows, owner, partition):
+    """These chats as they are told now. A chat called by the theme of an exchange that is withheld is called by the
+    question of that exchange: the theme is the model's own words about the closed record."""
+    # the first exchange of this theme gave the name; one given by hand is the theme of none
+    given = conn.execute("SELECT DISTINCT ON (t.thread) t.thread, t.question, t.memory_context FROM agent_chat_turn t "
+                         "JOIN agent_chat_thread h ON h.id=t.thread AND h.title=t.theme WHERE h.id=ANY(%s::uuid[]) "
+                         "ORDER BY t.thread, t.id", ([row[0] for row in rows],)).fetchall()
+    with catalyst_scope.operation(conn, owner):
+        allowed = _open_to(conn, owner, partition, {rev for _, _, revisions in given for rev in revisions or ()})
+    asked = {str(thread): title_of(question) for thread, question, revisions in given
+             if not set(revisions or ()).issubset(allowed)}
+    return [{**chat, "title": asked.get(chat["id"], chat["title"])} for chat in map(_thread, rows)]
 
 
 def _uuid(value, what):
@@ -591,7 +671,7 @@ def _own_thread(conn, login, slot, thread, lock=False):
 def title_of(question):
     """Заголовок чата — первый вопрос в одну строку, не длиннее TITLE_LIMIT знаков (с многоточием)."""
     text = " ".join(question.split())
-    return (text if len(text) <= TITLE_LIMIT else text[:TITLE_LIMIT - 1].rstrip() + "…") or "…"
+    return (text if len(text) <= TITLE_LIMIT else text[:TITLE_LIMIT - 1].rstrip() + "…") or memory_policy.UNNAMED
 
 
 def _drop_threads(conn, where, params):
@@ -619,7 +699,7 @@ def _prune(conn, login, slot):
     return expired | older
 
 
-def threads(conn, login, slot, *, root=None):
+def threads(conn, login, slot, *, owner, root=None):
     """Чаты человека, свежие первыми: {threads: [{id, title, created_at, updated_at}]}."""
     with conn.transaction():
         pruned = _prune(conn, login, slot)
@@ -627,7 +707,7 @@ def threads(conn, login, slot, *, root=None):
                             "ORDER BY updated_at DESC, id", (login, slot)).fetchall()
     if pruned and root:
         chat_files.sweep(conn, root, pruned)
-    return {"threads": [_thread(r) for r in rows]}
+    return {"threads": _named(conn, rows, owner, slot)}
 
 
 def rename_thread(conn, login, slot, thread, title):
@@ -642,40 +722,47 @@ def rename_thread(conn, login, slot, thread, title):
     return _thread(row)
 
 
-def delete_thread(conn, login, slot, thread, activity=None, *, root=None):
+def delete_thread(conn, login, slot, thread, activity=None, *, owner, root=None):
     with conn.transaction():
         _own_thread(conn, login, slot, thread, lock=True)
         # an answer of any chat of this person must find its question where it was asked
         if not conn.execute("SELECT pg_try_advisory_xact_lock(hashtextextended(%s, 0))",
                             (_talk(login, slot),)).fetchone()[0]:
-            raise _busy(conn, login, slot, activity)
+            raise _busy(conn, login, slot, activity, owner)
         key = _uuid(thread, "thread")
         removed = _drop_threads(conn, "id=%s", (key,))
     if activity:
         activity.forget_thread(login, slot, str(key))
-    result = threads(conn, login, slot, root=root)
+    result = threads(conn, login, slot, owner=owner, root=root)
     if root:
         chat_files.sweep(conn, root, removed)
     return result
 
 
 def history(conn, login, slot, profile, env, thread=None, *, owner, activity=None, root=None):
-    """Обмены одного чата (последние HISTORY_LIMIT) и его вопросы без ответа; без thread — пустой новый чат."""
-    _profile(conn, slot, profile, env)
+    """Обмены одного чата (последние HISTORY_LIMIT) и его вопросы без ответа; без thread — пустой новый чат. Свой
+    разговор читается и без подключения: отвечать некому, но сказанное остаётся. Обмен не исчезает: если запись, на
+    которую он опирался, с тех пор закрыта, на его месте вопрос без ответа (_withheld)."""
+    try:
+        _profile(conn, slot, profile, env)
+    except ChatError as exc:
+        if exc.code != "agent_not_connected":
+            raise
     if thread is None:
         return {"thread": None, "turns": [], "unanswered": []}
     with catalyst_scope.operation(conn, owner):
         row = _own_thread(conn, login, slot, thread)
         # the questions first: one that gets its answer in between is among the exchanges then, never in neither list
         unanswered = _unanswered(conn, login, slot, row[0], activity or Activity())
-        turns = _thread_turns(conn, row[0], HISTORY_LIMIT, owner, slot)
+        turns = _thread_rows(conn, row[0], HISTORY_LIMIT)
+        allowed = set(_open_to(conn, owner, slot, {rev for r in turns for rev in r[11]}))
         _, asks = preferences(conn, owner)
         answered = {str(r[0]) for r in turns}
-        shown = [_turn_now(conn, r, owner, asks) for r in turns]
+        shown = [_turn_now(conn, r, owner, asks) if allowed.issuperset(r[11]) else _withheld(r) for r in turns]
         if root:
             for item in shown + unanswered:
                 chat_files.available(root, login, item.get("files"))
-        return {"thread": _thread(row), "turns": shown,
+        return {"thread": _named(conn, [row], owner, slot)[0], "turns": shown,
                 "unanswered": [q for q in unanswered if q["id"] not in answered]}
 
 
@@ -698,6 +785,21 @@ def _unanswered(conn, login, slot, thread, activity):
         else:
             out.append(_question(kept, "failed", reason=reason) if reason else _question(kept, "interrupted"))
     return out
+
+
+def _grown(asking):
+    """What the model has written so far, by whole pieces. A question with files has a first reply nobody sees."""
+    from . import chat_grow
+
+    return "" if asking.files else chat_grow.pieces(asking.text, asking.sources)
+
+
+def growing(activity, login, slot, key):
+    """The question in work as its answer grows: {"stage", "text"}. No model says it: the page asks while it waits."""
+    asking = activity.now(login, slot)
+    if asking is None or asking.id != str(_uuid(key, "turn_id")):
+        raise ChatError(404, "no_turn", "this question is not in work")
+    return {"stage": asking.stage, "text": _grown(asking)}
 
 
 def stop(activity, login, slot, key):
@@ -742,12 +844,12 @@ def apply_grouping(conn, *, login, owner, slot, profile, turn_id, proposal_id, e
             raise ChatError(409, "stale_grouping", "the proposed exchange is no longer available")
         _, asks = preferences(conn, owner)
         if row[8]:
-            return _turn(row, asks)
+            return _turn_now(conn, row, owner, asks)
         molecule = grouping.create(conn, row[7], owner)
         row = conn.execute("UPDATE agent_chat_turn SET applied_molecule=%s "
                            f"WHERE login=%s AND slot=%s AND profile=%s AND client_key=%s RETURNING {TURN_FIELDS}",
                            (molecule["id"], login, slot, profile, turn_id)).fetchone()
-        return _turn(row, asks)
+        return _turn_now(conn, row, owner, asks)
 
 
 def _search(conn, query, owner, provider):
@@ -801,7 +903,9 @@ _codex_command = codex_command
 
 
 def completion(client, model, prompt, env, effort=None, *, cancel=None, timeout=TIMEOUT, pictures=(), root=None,
-               own=None):
+               own=None, grow=None):
+    """The whole reply of one run. own — the person's own model (agents.own_model), grow — called with the text so far,
+    by a client that tells it (Claude Code)."""
     if pictures and not providers.pictures(client, model):
         raise ChatError(422, "file_no_images", "this model does not read pictures")
     if client == "own":
@@ -813,6 +917,7 @@ def completion(client, model, prompt, env, effort=None, *, cancel=None, timeout=
         cwd = Path(tmp)
         out = cwd / "answer.txt"
         child_env = _client_env(env, client, model)
+        heard = None
         if client in ("codex", "codex-api"):
             cmd = _codex_command(cwd, model, out, effort, pictures=pictures)
             if client == "codex-api":
@@ -824,8 +929,11 @@ def completion(client, model, prompt, env, effort=None, *, cancel=None, timeout=
             cmd = opencode.command(model)
             child_env = opencode.environment(child_env, cwd)
         else:
+            if grow is not None:
+                from .chat_grow import Heard
+                heard = Heard(grow)
             cmd = executors.claude_turn_argv("claude", model=model, mcp_config=executors.empty_mcp_config(cwd),
-                                             effort=effort, pictures=bool(pictures))
+                                             effort=effort, pictures=bool(pictures), partial=heard is not None)
             if pictures:
                 content = [{"type": "text", "text": prompt}]
                 for media, raw in pictures:
@@ -836,7 +944,8 @@ def completion(client, model, prompt, env, effort=None, *, cancel=None, timeout=
                 if len(prompt.encode("utf-8")) > CLAUDE_STDIN:
                     raise ChatError(413, "pictures_too_large", "pictures and text exceed the client limit")
         started = spending.now()
-        result = executors.spawn(cmd, env=child_env, timeout=timeout, cwd=cwd, cancel=cancel, input_text=prompt)
+        result = executors.spawn(cmd, env=child_env, timeout=timeout, cwd=cwd, cancel=cancel, input_text=prompt,
+                                 heard=heard)
         spending.note(client, model, started, result, effort=effort, key=spending.key_of(client, child_env))
         if result.state != "done" and result.reason != "cancelled":
             # A client may echo private input, including a previous reply or a file, in its diagnostic.
@@ -849,7 +958,7 @@ def completion(client, model, prompt, env, effort=None, *, cancel=None, timeout=
                     answer = file.read(ANSWER_LIMIT + 1)
             elif client == "opencode":
                 answer = opencode.answer(result.stdout)
-            elif pictures:
+            elif pictures or heard:
                 answer = executors.claude_stream_reply(result.stdout)
             else:
                 answer = json.loads(result.stdout)["result"]
@@ -1107,7 +1216,7 @@ def _unlinked(conn):
 
 
 def pick_starters(totals, unlinked, news):
-    """Первые вопросы пустого чата по состоянию кристалла, без модели: id из glossary.json (starters), 4–6 штук.
+    """С чего начать в пустом чате, по состоянию кристалла и без модели: 4–6 id, их слова — на странице.
     Пустой кристалл — как начать; иначе сначала то, что ждёт человека или сделано без него (news), затем записи без
     связей."""
     if not totals["atoms"]:
@@ -1160,22 +1269,55 @@ def _reply_object(reply):
 
 def _remember(conn, text, store, docs, owner, partition, basis):
     """The keeper's own note from a chat reply {"remember": …, "answer": …}; a refused or invalid note is not saved
-    and the reply stays. Returns its source, or []."""
+    and the reply stays. basis — all he had read by then: what of it the note is about nobody can tell, so it only
+    stands beside the words of the person. Returns its source, or []."""
     try:
         with conn.transaction():
             note = memory.write(conn, store, docs, private.strip(text), owner=owner, partition=partition,
-                                purpose="profile", sources=basis)
+                                purpose="profile", sources=basis, beside=True)
     except (api.BadRequest, api.Conflict, api.CheckRejected, api.Forbidden):
         return []
     return [{"ref": note["ref"], "revision": note["revision"], "label": note["label"][:220],
              "snippet": private.strip(text).strip()[:600]}]
 
 
+def _letters(text):
+    """A text by its letters and digits: the page draws it without the signs of its marks."""
+    return "".join(filter(str.isalnum, _MARKS.sub("", text)))
+
+
+def _opened(conn, owner, refs, selected=None):
+    """The records the question is about, the first the model may name: [{"source", "text"}]. One that is not for an
+    agent to read is left out. selected — words drawn over on the page: they stand in the record whose saved text holds
+    them, and go nowhere when none does."""
+    refs = list(dict.fromkeys(refs))
+    pins = grouping.visible_pins(conn, refs) if refs else {}
+    hidden = _hidden(conn, owner, {ref[4:] for ref in pins}) if pins else set()
+    refs = [ref for ref in refs if ref in pins and ref[4:] not in hidden]
+    out, limit = [], max(OPEN_EACH, OPEN_LIMIT // max(1, len(refs)))
+    drawn, holds = _letters(selected or ""), None
+    for ref in refs:
+        payload, = conn.execute("SELECT payload FROM atom_current WHERE atom_id=%s", (ref[4:],)).fetchone()
+        text = (search.main_text(payload, lang.current())
+                or lang.pick(payload.get("summary_plain"), lang.current()) or "")
+        label = (lang.pick(payload.get("label"), lang.current()) or ref)[:220]
+        out.append({"source": {"ref": ref, "revision": pins[ref], "label": label, "snippet": text[:600]},
+                    "text": textform.link_words(text)[:limit]})
+        summary = lang.pick(payload.get("summary_plain"), lang.current()) or ""
+        if drawn and drawn in _letters(f"{label} {summary} {text}"):
+            holds = out[-1]                             # the one on the screen comes after those named
+    if holds:
+        holds["selected"] = _MARKS.sub("", selected).strip()
+    return out
+
+
 def _answer(conn, agent, env, payload, task, owner, search_provider, complete, stage, check_profile, tail, config, *,
-            searching, writes, asks, attached=False, picture_options=None):
+            searching, writes, asks, attached=False, picture_options=None, opened=(), order=None, reads=None):
     """(answer, sources, statistics, proposed group); the rest of what the model gave is in the tail. searching — a
     long search that «Стоп» may cancel, writes — a note of its own may be kept, asks — questions stand under the
-    answer."""
+    answer, opened — the records it is about (_opened), order — the question may tell to write something down:
+    {"talk", "records"}, what a note may come of, reads — called with the records the next reply names by numbers."""
+    from . import chat_note
     from ..catalyst.team import styles
     language, detail = spoken(config), styles.chosen(config)["detail"]
     system = instructions(language, detail) + " " + styles.prompt({**config, "language": language})
@@ -1209,10 +1351,24 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
         if isinstance(value.get("followups"), list):
             tail.followups = clean_followups(value["followups"])
 
+    said = "ru" if language == "ru" else "en"
+    reads = reads or (lambda sources: None)
+    on_screen = ""
+    if opened:
+        payload["open_records"] = [{"number": n, "title": o["source"]["label"], "text": o["text"],
+                                    **({"selected": o["selected"]} if "selected" in o else {})}
+                                   for n, o in enumerate(opened, 1)]
+        on_screen = ('open_records are the records on the owner’s screen now or named in the question: «this» and '
+                     '«here» may mean them. When they answer the question, answer from them at once and name them as '
+                     '[words](1). ')
+        if any("selected" in o for o in opened):
+            on_screen += 'selected are the words the owner has selected in a record: «this» means them first. '
+        reads([o["source"] for o in opened])
     if agent.get("own") and agent["own"].without_search:
         stage("answering")
-        reply = ask("Answer directly, without searching records. Use only the conversation and any attachments.")
-        return reply, [], None, None
+        reply = ask(f"Answer directly, without searching records. {on_screen}Use only the conversation"
+                    f"{', open_records' if opened else ''} and any attachments.")
+        return reply, [o["source"] for o in opened], None, None
     query = None
     if attached:
         # A fresh file can inform a search, never choose an action. A carried picture skips routing entirely.
@@ -1247,9 +1403,17 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
                     '{"action":"organize"}. For finding duplicate records return {"action":"duplicates"}. '
                     'For what is new since the owner last read the news, optionally on a topic, for what waits for '
                     'the owner and for what you did by yourself return '
-                    '{"action":"news","topic":"short keywords or empty"}. ' + remember +
+                    '{"action":"news","topic":"short keywords or empty"}. ' + chat_note.DEED + remember +
+                    (chat_note.ASK if order else "") + on_screen +
                     'Otherwise respond directly without inventing evidence.', with_pictures=False)
         choice = _reply_object(reply)
+        if order and isinstance(choice, dict) and choice.get("note") is not None:
+            tail_of(choice)
+            tail.offer, tail.followups = chat_note.checked(choice["note"], payload["question"], **order), []
+            return chat_note.words(tail.offer, said), [], None, None
+        if isinstance(choice, dict) and choice.get("action") in chat_note.DEEDS:
+            tail.offer, tail.followups = chat_note.deed(choice["action"], choice.get("topic"), payload["question"]), []
+            return chat_note.words(tail.offer, said), [], None, None
         if (isinstance(choice, dict) and isinstance(choice.get("remember"), str) and choice["remember"].strip()
                 and isinstance(choice.get("answer"), str) and choice["answer"].strip()):
             tail_of(choice)
@@ -1263,15 +1427,19 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
             task, news = "news", None
             topic = private.strip(choice["topic"]).strip()[:200] if isinstance(choice.get("topic"), str) else ""
         elif not picture_options:
-            return reply, [], None, None
+            if isinstance(choice, dict) and isinstance(choice.get("answer"), str) and choice["answer"].strip():
+                tail_of(choice)
+                reply = choice["answer"]
+            return reply, [o["source"] for o in opened], None, None
         spending.last_was("route")                  # this run only chose the kind; the answer is the next one
+    if task != "ask" and task != "answer":
+        payload.pop("open_records", None)           # the lists of these tasks are numbered without it
     if task == "news":
         stage("searching")
         if news is None:
             news = _news(conn, owner, topic, language)
         sources, offline = news
         own = {} if topic else _own_news(conn, owner)
-        said = "ru" if language == "ru" else "en"
         if not sources and not own:
             tail.theme = tail.followups = None         # the application answers itself: the tail was the choice's
             return (NEWS_OFFLINE if offline else NEWS_NONE)[said], [], None, None
@@ -1285,11 +1453,11 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
                      "Links, merges and corrections can be taken back on the page New. ")
         if sources:
             payload["news_events"] = sources
-            told += ("The application shows news_events next to your answer as cards: records that other people and "
-                     "their models changed in the owner's crystals since the owner last marked the news as read, "
-                     "newest first; each snippet says what happened, who did it and when. Say what most of it is "
-                     "about. Do not cite or list them: every one of them is shown as a card. "
-                     "Reading the news does not mark it as read. ")
+            told += ("news_events are the records that other people and their models changed in the owner's crystals "
+                     "since the owner last marked the news as read, newest first; each snippet says what happened, who "
+                     "did it and when. Say what most of it is about and link the few that matter; the owner opens the "
+                     "others from the last line of your answer. Reading the news does not mark it as read. ")
+            reads(sources)
         stage("answering")
         reply = ask(f"{told}Say it all in {SUMMARY[detail]} and use only these figures.")
         if offline:
@@ -1300,7 +1468,8 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
         totals = _statistics(conn)
         payload["statistics"] = totals
         stage("answering")
-        reply = ask(f"The application displays this exact snapshot next to your answer as links. {FIGURES[detail]}. "
+        reply = ask("The application puts this exact snapshot under your words as a table: do not repeat it as a list. "
+                    f"{FIGURES[detail]}. "
                     "atoms counts all records, links counts active links, objects counts stored files, "
                     "review_open counts the open questions that wait for the owner (review_reasons splits them by "
                     "reason, review_oldest_days is the age of the oldest), pending_proposals counts linking and "
@@ -1315,11 +1484,12 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
         payload["duplicate_pairs"] = [{"older": p["a"]["label"], "newer": p["b"]["label"], "kind": p["a"]["kind"],
                                        "rule": p["rule"], "clear": p["clear"]} for p in found]
         payload["search_cut"] = cut
-        reply = ask("The application shows duplicate_pairs next to your answer as cards: each pair with Merge (one "
-                    "record stays, the other becomes superseded; undoable) and Different (the pair is not proposed "
-                    f"again). Say in {SUMMARY[detail]} how many pairs there are and what most of them are; rule "
-                    "same_name is an equal name, other_name is one name equal to the other's alias, initials is one "
-                    f"surname with compatible initials. At most {DUPLICATES_SHOWN} pairs are shown at once. Use only "
+        reply = ask("The application shows duplicate_pairs under your answer: the owner opens a pair and merges it "
+                    "(one record stays, the other becomes superseded; undoable) or says that the two are different "
+                    f"(the pair is not proposed again). Say in {SUMMARY[detail]} how many pairs there are and what "
+                    "most of them are; rule same_name is an equal name, other_name is one name equal to the other's "
+                    "alias, initials is one surname with compatible initials. "
+                    f"At most {DUPLICATES_SHOWN} pairs are shown at once. Use only "
                     "these pairs and do not list them again. If search_cut is true, the search ran out of time and "
                     "only part of the records was checked: say so and never say that there are no duplicates. "
                     "If there are none and search_cut is false, say that no duplicates were found.")
@@ -1336,7 +1506,7 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
         edges = grouping.source_edges(conn, sources)
         payload["connected_pairs"] = edges
         stage("answering")
-        reply = ask('Return a JSON object with "answer" (Markdown text with citations [1], [2], etc.), "grouping" '
+        reply = ask('Return a JSON object with "answer" (Markdown text), "grouping" '
                     'and "theme". '
                     'Propose one useful named group using {"name":"…","rationale":"…","members":[1,2]} where '
                     'members are distinct one-based excerpt numbers, connected within the group by connected_pairs. '
@@ -1353,11 +1523,15 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
         return result["answer"], sources, None, grouping.proposal(result.get("grouping"), sources, edges)
     stage("searching")
     sources = _search(conn, query, owner, search_provider() if search_provider else None) if query else []
+    if opened:
+        about = [o["source"] for o in opened]
+        sources = [*about, *(s for s in sources if all(s["ref"] != o["ref"] for o in about))]
     payload["search_results"] = sources
+    reads(sources)
     # the model now writes the reply itself: the crystal shows «отвечает» until the exchange ends on any path
     stage("answering")
-    instruction = ("Answer the question using the matching crystal excerpts. Cite excerpts as [1], [2] in list "
-                   "order. If no note supports a suggestion or answer, say so.")
+    instruction = (f"Answer the question using search_results, the matching records of the crystal. {on_screen}"
+                   "If no note supports a suggestion or answer, say so.")
     if attached or picture_options:
         instruction += " Return prose only."
     reply = ask(instruction, with_pictures=True)
@@ -1366,23 +1540,27 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
 
 def respond(conn, *, login, owner, slot, profile, key, question, env=None, search_provider=None, complete=None,
             task="ask", activity=None, store=None, docs=None, thread=None, files=None, root=None,
-            repeat_pictures=False):
+            repeat_pictures=False, seen=None, selected=None, write=False):
     """Один обмен в чате thread; без thread — первый обмен нового чата (заголовок — этот вопрос). Модель видит
     только этот чат. Вопрос остаётся в чате с начала работы, что бы ни случилось с ответом. Повтор того же client_key
-    возвращает сохранённый ответ, а вопрос без ответа задаёт снова, на том же месте в чате."""
+    возвращает сохранённый ответ, а вопрос без ответа задаёт снова, на том же месте в чате. seen — записи, о которых
+    вопрос: открытая на экране и названные в нём; selected — слова, выделенные в открытой; write — весь вопрос и есть
+    слова для записи, как после «Запиши:» (их модель не читает, записывает их chat_note.at_once)."""
     try:
         with spending.journal(conn, asked=True, purpose="answer"), catalyst_scope.operation(conn, owner):
             return _respond(conn, login=login, owner=owner, slot=slot, profile=profile, key=key, question=question,
                             env=env, search_provider=search_provider, complete=complete, task=task,
                             activity=activity or Activity(), store=store, docs=docs, thread=thread, root=root,
                             files=chat_files.ids(files) if files is not None else [],
-                            repeat_pictures=repeat_pictures)
+                            repeat_pictures=repeat_pictures, seen=seen, selected=selected, write=write)
     finally:
         chat_files.forget_pictures(root, login, files)
 
 
 def _respond(conn, *, login, owner, slot, profile, key, question, env, search_provider, complete, task, activity,
-             store, docs, thread, files, root, repeat_pictures):
+             store, docs, thread, files, root, repeat_pictures, seen, selected, write):
+    from . import chat_note
+
     env = accounts.effective(conn, os.environ if env is None else env)
     if not isinstance(repeat_pictures, bool) or (repeat_pictures and (not files or not thread)):
         raise ChatError(400, "bad_request", "only pictures in an open chat can be repeated")
@@ -1396,16 +1574,22 @@ def _respond(conn, *, login, owner, slot, profile, key, question, env, search_pr
         raise ChatError(400, "bad_request", "send between 1 and 4000 characters")
     if len(question) > 4000:
         raise ChatError(400, "too_long", "send at most 4000 characters")
+    if (type(write) is not bool or not isinstance(seen, list | None) or len(seen or ()) > SEEN
+            or not all(isinstance(ref, str) and chat_note.REF.fullmatch(ref) for ref in seen or ())):
+        raise ChatError(400, "bad_request", "seen: addresses of the records it is about; write: true or false")
+    if selected is not None and (not isinstance(selected, str) or len(selected) > 4000 or _broken(selected)):
+        raise ChatError(400, "bad_request", "selected: at most 4000 characters of the open record")
     if private.marked(question):
         raise ChatError(422, "private_message", "remove private spans before sending a message to an agent")
     agent = _profile(conn, slot, profile, env)
     config, asks = preferences(conn, owner)
+    words = None if files or task != "ask" else question if write else chat_note.said(question)
     asking = None
     try:
         # the lock is held while the model works, the transactions around it are short
         with alone(conn, _talk(login, slot)) as free:
             if not free:
-                raise _busy(conn, login, slot, activity)
+                raise _busy(conn, login, slot, activity, owner)
             with conn.transaction():
                 # the same key is never answered twice, whatever model was chosen meanwhile
                 previous = conn.execute(f"SELECT {TURN_FIELDS}, policy_crystals, policy_epoch FROM agent_chat_turn "
@@ -1421,7 +1605,7 @@ def _respond(conn, *, login, owner, slot, profile, key, question, env, search_pr
                     raise ChatError(409, "key_reused", "this message key already names another question")
                 if answered:
                     return _turn_now(conn, previous, owner, asks)
-                if not agent["available"]:
+                if words is None and not agent["available"]:
                     raise ChatError(503, agent["reason"] or "executor_missing", "the selected agent is unavailable")
                 if files and (not root or task != "ask"):
                     raise ChatError(400, "bad_request", "only a question accepts files")
@@ -1434,14 +1618,15 @@ def _respond(conn, *, login, owner, slot, profile, key, question, env, search_pr
                 row, thread, created = _keep(conn, login, slot, profile, key, question, task,
                                              previous[9] if previous else thread, attached.receipts)
                 asking = Asking(str(key), str(thread), question, task, profile, created.isoformat(),
-                                files=attached.receipts)
+                                files=attached.receipts, words=words, seen=list(seen or ()), selected=selected)
                 # before the row can be read: a reader never takes a question in work for an interrupted one
                 activity.begin(login, slot, asking)
             chat_files.mark_sent(conn, root, attached.receipts)
             activity.tell(login, asking.thread)
             try:
                 options = {"own": agent["own"]} if agent.get("own") else {}
-                run = complete or functools.partial(completion, cancel=asking.cancel, **options)
+                run = complete or functools.partial(completion, cancel=asking.cancel,
+                                                    grow=lambda text: setattr(asking, "text", text), **options)
                 turn, pruned = _work(conn, row, asking, activity, login=login, owner=owner, slot=slot, agent=agent,
                                      env=env, config=config, asks=asks, search_provider=search_provider, store=store,
                                      docs=docs, complete=run, attached=attached, root=root, repeated=repeat_pictures)
@@ -1456,7 +1641,7 @@ def _respond(conn, *, login, owner, slot, profile, key, question, env, search_pr
                 raise ChatError(409, "stopped", "the person stopped this answer") from exc
     except BaseException as exc:
         if asking is not None:
-            if files and isinstance(exc, ChatError):
+            if isinstance(exc, ChatError):
                 exc.extra["question_thread"] = asking.thread
             activity.end(login, slot, asking, getattr(exc, "code", None) or "client_error")
         raise
@@ -1490,16 +1675,32 @@ def _work(conn, row, asking, activity, *, login, owner, slot, agent, env, config
           docs, complete, attached, root, repeated):
     """The answer to the question kept in this row: the model works outside of a transaction, then everything it gave is
     written at once."""
+    from . import chat_note
+
     question, thread = asking.question, asking.thread
-    history_rows = _thread_turns(conn, thread, 6, owner, slot, for_prompt=True)
+    if asking.words is not None:
+        note = chat_note.own(asking.words)
+        return _keep_answer(conn, row, asking, activity, Tail(offer=note, followups=[]), note["text"], login=login,
+                            owner=owner, slot=slot, asks=asks)
+    fresh = bool(asking.files) and not repeated
+    # an order to write something down is read with the whole talk: the thought may stand far above
+    whole = asking.task == "ask" and not fresh and chat_note.asked(question)
+    history_rows = _thread_turns(conn, thread, HISTORY_LIMIT if whole else 6, owner, slot, for_prompt=True)
     turns = [_turn_now(conn, r, owner) for r in history_rows]
     pins = grouping.visible_pins(conn, {s["ref"] for t in turns for s in t["sources"]})
     sent = [t for t in turns if not t.get("withheld")
             and all(pins.get(s["ref"]) == s["revision"] for s in t["sources"])]
     talk_theme = next((t["theme"] for t in reversed(sent) if t["theme"]), None)
     without_search = bool(agent.get("own") and agent["own"].without_search)
-    payload = {"history": [{"user": t["question"][:1800], "assistant": t["answer"][:2200]} for t in sent],
-               "talk_theme": talk_theme, "question": question,
+    told = [{"user": t["question"][:1800], "assistant": textform.link_words(t["answer"])[:2200]} for t in sent]
+    order = None
+    if whole:
+        order = {"records": chat_note.numbered(sent)}
+        told = chat_note.newest(told)
+        order["talk"] = "\n".join([question, *(text for turn in told for text in turn.values())])
+    payload = {"history": told, "talk_theme": talk_theme, "question": question,
+               **({"talk_records": [{"number": n, "title": r["label"]} for n, r in enumerate(order["records"], 1)]}
+                  if order else {}),
                # the keeper's own notes, by this question and the newest (agents.memory)
                "keeper_memory": [] if without_search else memory.recall(
                    conn, question, owner=owner, partition=slot,
@@ -1507,58 +1708,97 @@ def _work(conn, row, asking, activity, *, login, owner, slot, agent, env, config
     if attached.documents:
         payload["attached_files"] = attached.documents
     pictures = {"pictures": attached.pictures, "root": root} if attached.pictures else None
-    fresh = bool(asking.files) and not repeated
+    opened = _opened(conn, owner, asking.seen, asking.selected)
     # Include every memory head and history dependency sent to the model, even when the answer cites none.
     basis = {rev for r in history_rows for rev in r[11]}
     if memory_policy.scope(owner):
         basis.update(_revision_ids(conn, [s for t in turns for s in t["sources"]]))
     basis.update(_revision_ids(conn, payload["keeper_memory"]))
+    # what the person has open they go on writing: a new text of it, saved while the model works, costs no answer
+    read = _revision_ids(conn, [o["source"] for o in opened])
+    basis -= read
     writes = (not fresh and memory.allowed(conn) and bool(memory_policy.scope(owner))
               and memory_policy.consent(conn, owner)["profile"])
 
-    def check_profile():
+    def check_profile(found=()):
         asking.go_on()
-        catalyst_scope.recheck(conn)
-        current = _profile(conn, slot, asking.profile, env)
-        if current.get("own") != agent.get("own"):
-            raise ChatError(409, "agent_changed", "the selected connection has changed")
-        if basis:
-            _, valid = memory_policy.eligible(conn, owner, slot, needed=basis)
-            if not basis.issubset(valid):
-                raise ChatError(409, "context_changed", "the conversation context changed")
+        allowed(found)
 
-    tail = Tail()
-    answer, sources, statistics, group = _answer(
-        conn, agent, env, payload, asking.task, owner, search_provider, complete,
-        lambda name: activity.stage(asking, name), check_profile, tail, config,
-        searching=lambda: activity.searching(asking, conn), writes=writes, asks=asks,
-        attached=fresh, picture_options=pictures)
-    answer = private.strip(answer).strip()
+    def allowed(found=()):
+        catalyst_scope.recheck(conn)
+        if _profile(conn, slot, asking.profile, env).get("own") != agent.get("own"):
+            raise ChatError(409, "agent_changed", "the selected connection has changed")
+        seen = read.union(found)
+        if ((basis and not basis.issubset(memory_policy.eligible(conn, owner, slot, needed=basis)[1]))
+                or not seen.issubset(_open_to(conn, owner, slot, seen))):
+            raise ChatError(409, "context_changed", "the conversation context changed")
+
+    tail, cut = Tail(), False
+    try:
+        answer, sources, statistics, group = _answer(
+            conn, agent, env, payload, asking.task, owner, search_provider, complete,
+            lambda name: activity.stage(asking, name), check_profile, tail, config,
+            searching=lambda: activity.searching(asking, conn), writes=writes, asks=asks,
+            attached=fresh, picture_options=pictures, opened=opened, order=order,
+            reads=lambda found: setattr(asking, "sources", found))
+        answer = linked(private.strip(answer).strip(), sources)
+    except Exception:
+        # «Стоп» after the first words: they stay, as the person has read them
+        answer, cut = _grown(asking) if asking.cancel.is_set() else "", True
+        if not answer:
+            raise
+        tail, sources, statistics, group = Tail(followups=[]), asking.sources, None, None
     if not answer or _broken(answer):
         raise ChatError(503, "client_error", "the agent did not return a visible answer")
+    if opened and not _BARE.search(answer):             # numbers in the answer stay in place
+        only_seen = [o["source"]["ref"] for o in opened if o["source"]["ref"] not in answer]
+        sources = [s for s in sources if s["ref"] not in only_seen]
+    return _keep_answer(
+        conn, row, asking, activity, tail, answer, sources=sources, statistics=statistics, group=group,
+        basis=basis | read, check=allowed if cut else check_profile, cut=cut, talk_theme=talk_theme, login=login,
+        owner=owner, slot=slot, asks=asks, own=agent.get("own"),
+        remember=lambda: _remember(conn, tail.remember, store, docs, owner, slot, basis | read))
+
+
+def _keep_answer(conn, row, asking, activity, tail, answer, *, login, owner, slot, asks, sources=(), statistics=None,
+                 group=None, basis=(), check=None, cut=False, talk_theme=None, remember=None, own=None):
+    """Everything an answer gave is written at once, while its question still stands in this row. check — called with
+    the records the answer names: they may still be read. own — the person's own model that wrote it."""
+    thread, theme = asking.thread, clean_theme(tail.theme, talk_theme)
     # Never send this exchange again automatically for missing follow-up questions.
     followups = tail.followups if asks else None
-    if agent.get("own") and followups is None:
+    if own and followups is None:
         followups = []
-    activity.save(asking)
+    if not cut:
+        activity.save(asking)
     with conn.transaction():
         if tail.remember is not None:
-            sources = _remember(conn, tail.remember, store, docs, owner, slot, basis)
+            sources = remember()
         conn.execute("SELECT epoch FROM catalyst_policy_epoch WHERE owner=%s FOR SHARE", (owner,))
-        if memory_policy.scope(owner):
-            basis.update(_revision_ids(conn, sources))
-        check_profile()
+        found = _revision_ids(conn, sources) if memory_policy.scope(owner) else set()
+        if check:
+            check(found)
         conn.execute("UPDATE agent_chat_thread SET updated_at=now() WHERE id=%s", (thread,))
         written = conn.execute(
             "UPDATE agent_chat_turn SET answer=%s, sources=%s, statistics=%s, grouping=%s, followups=%s, "
-            "memory_context=%s, duplicates=%s, theme=%s, without_search=%s, answered_at=clock_timestamp() "
+            "memory_context=%s, duplicates=%s, theme=%s, offer=%s, cut=%s, without_search=%s, "
+            "answered_at=clock_timestamp() "
             f"WHERE id=%s AND {UNANSWERED} RETURNING {TURN_FIELDS}",
-            (answer, Jsonb(sources), Jsonb(statistics) if statistics is not None else None,
+            (answer, Jsonb(list(sources)), Jsonb(statistics) if statistics is not None else None,
              Jsonb(group) if group else None,
-             Jsonb(followups) if followups is not None else None, list(basis),
-             Jsonb(tail.pairs) if tail.pairs else None, clean_theme(tail.theme, talk_theme), without_search,
-             row)).fetchone()
+             Jsonb(followups) if followups is not None else None, list(found.union(basis)),
+             Jsonb(tail.pairs) if tail.pairs else None, theme, Jsonb(tail.offer) if tail.offer else None,
+             cut, bool(own and own.without_search), row)).fetchone()
         if written is None:
             raise ChatError(404, "no_thread", "this chat does not exist")
+        if tail.offer:
+            # one card waits in a talk: the one before it says that it was not written
+            conn.execute("UPDATE agent_chat_turn SET offer=offer || '{\"left\": true}' WHERE thread=%s AND id<>%s "
+                         "AND offer IS NOT NULL AND (offer_record IS NULL OR offer ? 'open')", (thread, row))
+        if theme and talk_theme is None:
+            # a talk nobody has named is called by its first theme, no longer by its first question
+            asked = conn.execute("SELECT question FROM agent_chat_turn WHERE thread=%s", (thread,)).fetchall()
+            conn.execute("UPDATE agent_chat_thread SET title=%s WHERE id=%s AND title=ANY(%s)",
+                         (theme, thread, [title_of(question) for question, in asked]))
         pruned = _prune(conn, login, slot)       # a question that fails or is stopped deletes no chat
         return _turn_now(conn, written, owner, asks), pruned
