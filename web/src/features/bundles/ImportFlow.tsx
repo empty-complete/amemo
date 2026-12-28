@@ -128,16 +128,7 @@ export function ImportFlow() {
         setTried(crystal?.id ?? null);
       } else {
         setDone(r.data ?? null);
-        for (const k of [
-          "records",
-          "folders",
-          "needs",
-          "base",
-          "changes",
-          "graph",
-          "crystals",
-          "tags",
-        ])
+        for (const k of ["records", "folders", "needs", "base", "changes", "graph", "crystals", "tags"])
           qc.invalidateQueries({ queryKey: [k] });
       }
     } catch (e) {

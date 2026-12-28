@@ -14,8 +14,7 @@ test("полоса — без токенов оболочки и не уводи
 });
 
 test("стили «Нового», формы и видов — в ленивых кусках", () => {
-  for (const f of ["DeviationForm.tsx", "KindsDialog.tsx"])
-    expect(here(f)).toContain("team-work.css");
+  for (const f of ["DeviationForm.tsx", "KindsDialog.tsx"]) expect(here(f)).toContain("team-work.css");
   const css = here("team-work.css");
   expect(css).not.toMatch(/\.tw-band\b/);
 });

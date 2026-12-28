@@ -5208,7 +5208,10 @@ const scenes = {
     await page.locator(".need-actions button").last().click();
     await page.locator(".news-access").waitFor();
     await atWidths(page, phone, (s) => shot(page, "49-news-access" + s));
-    await page.locator(".news-access").getByRole("button", { name: t("news.allow") }).click();
+    await page
+      .locator(".news-access")
+      .getByRole("button", { name: t("news.allow") })
+      .click();
     await page.locator(".need code").waitFor();
     await atWidths(page, phone, (s) => shot(page, "49-news-code" + s));
   },

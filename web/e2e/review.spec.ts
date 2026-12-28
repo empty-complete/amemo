@@ -51,10 +51,10 @@ test("a failed answer keeps the facts and height of a row and its open group", a
     }
     for (const row of [child, group]) {
       const facts = row.locator(":scope > .need-text .need-facts");
-      const height = await facts.evaluate((el) => el.offsetHeight);
+      const height = await facts.evaluate((el) => (el as HTMLElement).offsetHeight);
       await row.locator(":scope > .need-actions button").last().click();
       await expect(facts.getByRole("alert")).toBeVisible();
-      expect(await facts.evaluate((el) => el.offsetHeight)).toBe(height);
+      expect(await facts.evaluate((el) => (el as HTMLElement).offsetHeight)).toBe(height);
       await expect(child).toBeVisible();
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
