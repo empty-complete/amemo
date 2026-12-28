@@ -1,10 +1,11 @@
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { choose, selectTrigger } from "../../test/select";
 import { DocumentSettings } from "./DocumentSettings";
+import { SettingsMessage } from "./Message";
 import { SearchRows } from "./SearchRows";
 
 const view = (over: Record<string, unknown> = {}) => ({
@@ -297,15 +298,27 @@ test("a missing search model is downloaded only by «Скачать», with its 
       download: { state: "downloading", bytes: 120 * 1048576, total, error: null },
     },
   };
+  let ready = false;
+  const done = {
+    ...view(),
+    search: { ...view().search, download: { state: "done", bytes: total, total, error: null } },
+  };
   server.use(
-    http.get("*/api/v1/settings/documents", () => HttpResponse.json(posted ? fetching : missing)),
+    http.get("*/api/v1/settings/documents", () =>
+      HttpResponse.json(ready ? done : posted ? fetching : missing),
+    ),
     http.post("*/api/v1/settings/documents/model", () => {
       posted += 1;
       return HttpResponse.json(fetching, { status: 202 });
     }),
   );
   const user = userEvent.setup();
-  await renderWithApp(<SearchRows />);
+  const { client } = await renderWithApp(
+    <>
+      <SearchRows />
+      <SettingsMessage />
+    </>,
+  );
   expect(await screen.findByText("Нужна модель, 250 МБ")).toBeInTheDocument();
   expect(screen.queryByRole("switch")).toBeNull();
   expect(screen.queryByText("Модель поиска")).toBeNull();
@@ -318,4 +331,8 @@ test("a missing search model is downloaded only by «Скачать», with its 
   );
   expect(posted).toBe(1);
   expect(screen.queryByRole("button", { name: "Скачать" })).toBeNull();
+  ready = true;
+  await act(() => client.invalidateQueries({ queryKey: ["settings-documents"] }));
+  expect(await screen.findByText("Поиск по смыслу включён")).toBeVisible();
+  expect(screen.getByRole("switch", { name: "Поиск по смыслу" })).toBeChecked();
 });
