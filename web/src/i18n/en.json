@@ -1503,7 +1503,7 @@
       "not_withdrawn": "Already restored.",
       "off_for_cloud": "Not available to an app.",
       "old_server": "The server is old. It needs an update.",
-      "ontology_changed": "The crystal is busy. Try again.",
+      "ontology_changed": "The crystal is changing. Try again.",
       "ontology_not_stopped": "The exchange did not stop. Try again.",
       "other_server": "This is another server.",
       "own_retired": "Your record is retired. Bring it back first.",

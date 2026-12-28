@@ -1,6 +1,7 @@
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import { problem } from "../../mocks/documents";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { OntologyProposal } from "./OntologyProposal";
@@ -46,4 +47,20 @@ test("the proposal is the wizard's preview; only its button applies it", async (
   expect(await screen.findByText("Схема применена.")).toBeInTheDocument();
   expect(applied).toEqual([{ preview: TOKEN }]);
   expect(screen.queryByRole("button", { name: "Добавить в кристалл" })).toBeNull();
+});
+
+test("a proposal that is out of date offers its words again", async () => {
+  const user = userEvent.setup();
+  const edit = vi.fn();
+  server.use(
+    http.post(`*/api/v1/crystals/${CRYSTAL}/ontology/apply`, () => problem(409, "ontology_changed")),
+  );
+  await renderWithApp(
+    <OntologyProposal answer={{ crystal: CRYSTAL, preview: preview as never }} onEdit={edit} />,
+  );
+  expect(screen.queryByRole("button", { name: "Изменить описание" })).toBeNull();
+  await user.click(await screen.findByRole("button", { name: "Добавить в кристалл" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Кристалл сейчас меняется. Повторите.");
+  await user.click(screen.getByRole("button", { name: "Изменить описание" }));
+  expect(edit).toHaveBeenCalledTimes(1);
 });
