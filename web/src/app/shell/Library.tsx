@@ -35,6 +35,7 @@ import { Icon, type IconName } from "../../ui/icons";
 import { Leaving } from "../../ui/Leaving";
 import { MOD_KEY } from "../../ui/platform";
 import { useFamily } from "../../ui/useFamily";
+import { shortcuts } from "../shortcuts";
 import { recordMark } from "../tabs/names";
 import { linkBeside } from "../tabs/openBeside";
 import { asksMenu, atButton, FrameMenu, type MenuPlace, type MenuRows, underRow } from "./FrameMenu";
@@ -660,8 +661,8 @@ export function Library() {
   const fold = {
     id: "collapse",
     label: t("folders.collapse"),
-    keys: "Shift C",
-    shortcut: "Shift+C",
+    keys: shortcuts.folders.menu,
+    shortcut: shortcuts.folders.aria,
     run: collapseAll,
   };
   const newFolder = (path: string | null, crystal: string | null) => ({

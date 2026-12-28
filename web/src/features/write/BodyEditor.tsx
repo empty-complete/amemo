@@ -16,6 +16,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { shortcuts } from "../../app/shortcuts";
 import { pictureAddresses } from "../record/markdownRenderer";
 import { editorReady, readingRows } from "../record/turn";
 import { markdownStyle } from "../text/markdownStyle";
@@ -257,9 +258,9 @@ const BodyEditor = forwardRef<
           hint.of(ph(p.placeholder)),
           autocompletion({ override: [source], icons: false }),
           keymap.of([
-            { key: "Mod-b", run: (v) => wrap(v, "**") },
-            { key: "Mod-i", run: (v) => wrap(v, "*") },
-            { key: "Mod-k", run: (v) => wrap(v, "[[", "]]") },
+            { key: shortcuts.bold.editor, run: (v) => wrap(v, "**") },
+            { key: shortcuts.italic.editor, run: (v) => wrap(v, "*") },
+            { key: shortcuts.link.editor, run: (v) => wrap(v, "[[", "]]") },
             {
               key: "Mod-Enter",
               run: () => {

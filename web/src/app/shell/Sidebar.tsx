@@ -15,7 +15,7 @@ import { ColumnGrip } from "../../ui/ColumnGrip";
 import { CatalystCrystal } from "../../ui/crystal/CatalystCrystal";
 import { Icon } from "../../ui/icons";
 import { useDarkTheme } from "../../ui/motion/effects";
-import { MOD_KEY } from "../../ui/platform";
+import { shortcuts } from "../shortcuts";
 import { tabs } from "../tabs/store";
 import { toggleTheme } from "../theme";
 import { atButton, FrameMenu, type MenuPlace } from "./FrameMenu";
@@ -103,7 +103,7 @@ export function Sidebar({ chatOpen, onChat }: { chatOpen: boolean; onChat: () =>
       <button
         type="button"
         className="sidebar__find"
-        aria-keyshortcuts="Control+K Meta+K"
+        aria-keyshortcuts={shortcuts.find.aria}
         aria-haspopup="dialog"
         // the keys are seen beside the word: the name is the word itself, and a label only where it is not seen
         aria-label={rail ? t("nav.find") : undefined}
@@ -112,7 +112,7 @@ export function Sidebar({ chatOpen, onChat }: { chatOpen: boolean; onChat: () =>
       >
         <Icon name="search" />
         {word(t("nav.find"))}
-        <small aria-hidden="true">{MOD_KEY} K</small>
+        <small aria-hidden="true">{shortcuts.find.menu}</small>
       </button>
       <div className="sidebar__content">
         <ul className="sidebar__main">

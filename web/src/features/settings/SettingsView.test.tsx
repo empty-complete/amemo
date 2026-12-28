@@ -374,22 +374,21 @@ test("key chords split into keys, without a doubled plus", () => {
   expect(keyChords("Shift+C")).toEqual([["Shift", "C"]]);
 });
 
-test("Hotkeys: «Сохранить запись» for Ctrl+Enter, no «++»", async () => {
+test("Shortcuts use the five groups and the editor, map and Catalyst bindings", async () => {
   await renderWithApp(<SettingsView initial="hotkeys" />);
   const region = screen.getByRole("region", { name: "Сочетания клавиш" });
   expect(region.textContent).not.toContain("++");
-  const capture = within(region).getByRole("group", { name: "Быстрая запись" });
-  expect(
-    within(capture)
-      .getAllByRole("img")
-      .map((el) => el.getAttribute("aria-label")),
-  ).toEqual(["Enter", "Shift+Enter", "@", "#", "[["]);
+  expect(within(region).getAllByRole("group")).toHaveLength(5);
+  expect(within(region).getByRole("group", { name: "Карта" })).toHaveTextContent("Глубина123");
+  expect(within(region).getByRole("group", { name: "Каталист" })).toHaveTextContent("Новая строкаShiftEnter");
+  expect(within(region).getByRole("group", { name: "Вкладки" })).toHaveTextContent("Вернуть вкладку");
+  expect(within(region).getByRole("group", { name: "Запись" })).toHaveTextContent("СсылкаCtrlK");
   expect(within(region).getByRole("group", { name: "Везде" })).toHaveTextContent("Свернуть панель");
-  const save = within(region).getByText("Сохранить запись").closest("tr");
+  const save = within(region).getByText("Сохранить").closest("tr");
   expect(save?.querySelectorAll("kbd")).toHaveLength(2);
-  const voice = (await within(region).findByText("Сказать правку")).closest("tr");
+  const voice = (await within(region).findByText("Править голосом")).closest("tr");
   expect(voice?.querySelector("kbd:last-child")).toHaveTextContent("R");
   // said here and nowhere on the page of a record
-  const source = within(region).getByText("Исходник").closest("tr");
+  const source = within(region).getByText("Исходный текст").closest("tr");
   expect(source?.querySelector("[role=img]")).toHaveAttribute("aria-label", "Ctrl+\\");
 });

@@ -7,6 +7,7 @@ import { findWindow } from "./shell/find";
 import { foldColumn } from "./shell/fold";
 import { collapseAll, treePick } from "./shell/folderTree";
 import { inApp } from "./shell/WindowControls";
+import { goKey, shortcuts as k } from "./shortcuts";
 import { closeTab, newTab, nextTab, reopenTab, tabAt } from "./tabs/deeds";
 import { zoom } from "./zoom";
 
@@ -32,26 +33,32 @@ export function bindVoice(keys: Voice) {
 
 /** Что окно программы (WebView2) сделало бы само: на F10 — своё меню, на Ctrl+P — печать. */
 const ofWebView = (e: KeyboardEvent) =>
-  (e.code === "F10" && bare(e)) || (e.code === "KeyP" && primaryModifier(e));
+  (e.code === k.menu.code && bare(e)) || (e.code === "KeyP" && primaryModifier(e));
 
 /** G, затем буква — на страницу. */
-const PAGES = { KeyH: "/", KeyN: "/news", KeyR: "/news", KeyC: "/changes" } as const;
+const PAGES: Record<string, "/" | "/news" | "/changes"> = {
+  [k.home.code]: "/",
+  [k.news.code]: "/news",
+  KeyR: "/news",
+  [k.changes.code]: "/changes",
+};
 
 /** Клавиша вкладок и что она делает. */
 function ofTabs(e: KeyboardEvent): (() => void) | undefined {
-  if (e.code === "Tab") return () => nextTab(e.shiftKey ? -1 : 1);
-  if (e.code === "KeyT") return e.shiftKey ? reopenTab : newTab;
+  if (e.code === (e.shiftKey ? k.previous.code : k.next.code))
+    return () => nextTab(e.shiftKey ? -1 : 1);
+  if (e.code === (e.shiftKey ? k.reopen.code : k.fresh.code)) return e.shiftKey ? reopenTab : newTab;
   if (e.shiftKey) return undefined;
-  if (e.code === "KeyW") return () => closeTab();
+  if (e.code === k.close.code) return () => closeTab();
   if (e.code === "PageDown") return () => nextTab(1);
   if (e.code === "PageUp") return () => nextTab(-1);
-  const n = Number(/^(?:Digit|Numpad)([1-9])$/.exec(e.code)?.[1]);
-  return n ? () => tabAt(n) : undefined;
+  const n = Number(/^(?:Digit|Numpad)(\d)$/.exec(e.code)?.[1]);
+  return n >= Number(k.number.face) && n <= Number(k.last.face) ? () => tabAt(n) : undefined;
 }
 
 /** Клавиши окна программы: в браузере они его собственные. Что на клавише — или ничего, если она не наша. */
 function ofProgram(e: KeyboardEvent, find: () => void): (() => void) | undefined {
-  if (e.code === "F10" && bare(e))
+  if (e.code === k.menu.code && bare(e))
     return () => {
       if (!covered()) document.querySelector<HTMLElement>(".bar__dots")?.click();
     };
@@ -63,10 +70,10 @@ function ofProgram(e: KeyboardEvent, find: () => void): (() => void) | undefined
       if (!covered()) tab();
     };
   // «+» стоит на клавише «=» с Shift и без него
-  if (e.code === "Equal" || e.code === "NumpadAdd") return () => zoom.step(1);
+  if (e.code === k.larger.code || e.code === "NumpadAdd") return () => zoom.step(1);
   if (e.shiftKey) return undefined;
-  if (e.code === "Minus" || e.code === "NumpadSubtract") return () => zoom.step(-1);
-  if (e.code === "Digit0" || e.code === "Numpad0") return zoom.reset;
+  if (e.code === k.smaller.code || e.code === "NumpadSubtract") return () => zoom.step(-1);
+  if (e.code === k.reset.code || e.code === "Numpad0") return zoom.reset;
   return e.code === "KeyP" ? find : undefined;
 }
 
@@ -80,7 +87,7 @@ export function useHotkeys({ focusSearch }: { focusSearch: () => void }) {
       // окно над страницей может не выпускать клавиш (быстрая запись): эти держим до него, делать им нечего
       if (inApp && ofWebView(e) && covered()) return e.preventDefault();
       if (e.isComposing || e.keyCode === 229) return;
-      const say = primaryModifier(e) && e.code === "KeyR";
+      const say = primaryModifier(e) && e.code === k.voice.code;
       const act = say ? voice?.start : voice && bare(e) && voice.press(e.key);
       if (act && (say || !covered())) {
         e.preventDefault();
@@ -88,7 +95,7 @@ export function useHotkeys({ focusSearch }: { focusSearch: () => void }) {
         if (!e.repeat && (!say || !covered())) act();
         return;
       }
-      if (!primaryModifier(e) || e.code !== "KeyN") return;
+      if (!primaryModifier(e) || e.code !== k.capture.code) return;
       e.preventDefault();
       e.stopPropagation();
       if (!e.repeat) findWindow.close(placeStore.openCapture);
@@ -104,19 +111,19 @@ export function useHotkeys({ focusSearch }: { focusSearch: () => void }) {
       }
       if (e.repeat) return;
       const mod = e.metaKey || e.ctrlKey;
-      if (primaryModifier(e) && e.code === "KeyK") {
+      if (primaryModifier(e) && e.code === k.find.code) {
         e.preventDefault();
         findWindow.key();
         return;
       }
-      if (primaryModifier(e) && e.code === "Comma") {
+      if (primaryModifier(e) && e.code === k.settings.code) {
         // настройки — окном поверх рабочей области, как в Obsidian
         e.preventDefault();
         settingsWindow.open();
         return;
       }
       if (inField(document.activeElement)) return;
-      if (primaryModifier(e) && e.code === "KeyB") {
+      if (primaryModifier(e) && e.code === k.fold.code) {
         // в тексте это жирный шрифт, над страницей окно — колонки не видно
         if (covered()) return;
         e.preventDefault();
@@ -124,24 +131,24 @@ export function useHotkeys({ focusSearch }: { focusSearch: () => void }) {
         return;
       }
       if (mod || e.altKey) return;
-      const page = g && !e.shiftKey ? PAGES[e.code as keyof typeof PAGES] : undefined;
-      if (e.code !== "KeyG") g = false;
+      const page = g && !e.shiftKey ? PAGES[e.code] : undefined;
+      if (e.code !== goKey) g = false;
       if (page) {
         e.preventDefault();
         void navigate({ to: page });
       } else if (e.code === "Slash") {
         e.preventDefault();
         focusSearch();
-      } else if (e.code === "KeyN" && !e.shiftKey) {
+      } else if (e.code === k.full.code && !e.shiftKey) {
         e.preventDefault();
         placeStore.openQuick(true);
-      } else if (e.code === "KeyC" && e.shiftKey) {
+      } else if (e.code === k.folders.code && e.shiftKey) {
         // Shift+C — свернуть все папки в панели
         e.preventDefault();
         collapseAll();
       } else if (e.code === "Escape") {
         treePick.clear();
-      } else if (e.code === "KeyG") {
+      } else if (e.code === goKey) {
         g = true;
         clearTimeout(gTimer);
         gTimer = setTimeout(() => (g = false), 1200);
