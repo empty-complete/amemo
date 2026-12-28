@@ -7,6 +7,7 @@ import { authHeaders } from "../../api/auth";
 import { api, data, langHeaders } from "../../api/client";
 import { ApiError, offlineError, problemFromResponse } from "../../api/errors";
 import { q } from "../../api/queries";
+import { ownFetch } from "../../api/renew";
 import type { components } from "../../api/schema";
 import { addressPending, useAskAway } from "../cloud/api";
 
@@ -158,7 +159,7 @@ const origin = typeof location === "undefined" ? "http://localhost" : location.o
 async function cloudCall(method: "GET" | "POST", path: string): Promise<CloudAccess | null> {
   let response: Response;
   try {
-    response = await globalThis.fetch(`${origin}/api/v1${path}`, {
+    response = await ownFetch(`${origin}/api/v1${path}`, {
       method,
       credentials: "same-origin",
       headers: {

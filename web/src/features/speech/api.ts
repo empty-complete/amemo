@@ -2,6 +2,7 @@ import { queryOptions } from "@tanstack/react-query";
 import { auth, authHeaders } from "../../api/auth";
 import { api, data } from "../../api/client";
 import { ApiError, problemFromResponse } from "../../api/errors";
+import { ownFetch } from "../../api/renew";
 import type { components } from "../../api/schema";
 import { i18n } from "../../app/i18n";
 
@@ -28,7 +29,7 @@ export const warmSpeech = async () => data(await api.POST("/speech/warm"));
 
 /** `part`: the words while the person speaks; the service refuses them when the model is needed for the last ones. */
 export async function transcribe(wav: Blob, signal: AbortSignal, part = false): Promise<string> {
-  const response = await fetch(`/api/v1/speech/transcribe${part ? "?part=1" : ""}`, {
+  const response = await ownFetch(`/api/v1/speech/transcribe${part ? "?part=1" : ""}`, {
     method: "POST",
     signal,
     headers: { ...authHeaders(), "Content-Type": "audio/wav" },
@@ -41,7 +42,7 @@ export async function transcribe(wav: Blob, signal: AbortSignal, part = false): 
 }
 
 export const errorCode = (error: unknown) =>
-  error instanceof ApiError && error.code?.startsWith("speech_")
+  error instanceof ApiError && (error.code?.startsWith("speech_") || error.code === "session_old")
     ? error.code
     : error instanceof ApiError && error.status === 403
       ? "speech_forbidden"

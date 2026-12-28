@@ -3,6 +3,7 @@ import { i18n } from "../app/i18n";
 import { langOf } from "../ui/lang";
 import { auth, authHeaders } from "./auth";
 import { offlineError, problemFromResponse } from "./errors";
+import { ownFetch } from "./renew";
 import type { paths } from "./schema";
 
 /** Заголовки языка для запросов к службе: подписи и фрагменты ответа — на языке интерфейса (с заменой). */
@@ -87,10 +88,10 @@ const keyDoor: Middleware = {
 
 /** Клиент контракта v1; компоненты к нему не обращаются напрямую, только через api/queries. */
 const origin = typeof location === "undefined" ? "http://localhost" : location.origin;
-// fetch берётся при каждом запросе: моки и обёртки, поставленные позже, тоже работают
+// fetch берётся при каждом запросе (ownFetch): моки и обёртки, поставленные позже, тоже работают
 export const api = createClient<paths>({
   baseUrl: `${origin}/api/v1`,
-  fetch: (req) => globalThis.fetch(req),
+  fetch: (req) => ownFetch(req),
 });
 api.use(language, keyDoor, problems);
 

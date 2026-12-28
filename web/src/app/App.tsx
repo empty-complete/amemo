@@ -3,6 +3,8 @@ import { createRouter, RouterProvider } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { I18nProvider } from "react-aria-components";
 import { useTranslation } from "react-i18next";
+import { q } from "../api/queries";
+import { onRenewed } from "../api/renew";
 import { routeTree } from "../routeTree.gen";
 import { watchDesktopContextMenu } from "./desktopContextMenu";
 import { i18n } from "./i18n";
@@ -21,6 +23,8 @@ const queryClient = new QueryClient({
 });
 // подписи и фрагменты ответов — на языке интерфейса (Accept-Language): новый язык — ответы заново
 i18n.on("languageChanged", () => queryClient.invalidateQueries());
+// окно пережило перезапуск службы: кто вошёл и какая база, шапка и формы узнают сразу
+onRenewed((session) => queryClient.setQueryData(q.session().queryKey, session));
 export const router = createRouter({
   routeTree,
   basepath: "/ui",
