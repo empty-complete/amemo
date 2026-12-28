@@ -145,6 +145,8 @@ def test_own_model_refusals_have_a_text_in_both_languages():
     for lang in ("ru", "en"):
         assert {"own_key_invalid", "own_name_invalid", "own_key_refused", "own_no_model", "own_silent",
                 "own_not_checked"} <= set(_texts(lang))
+        assert {"own_key_refused", "own_no_model", "own_silent", "address_private"} <= set(
+            _texts(lang, "features/chat/i18n", "chat.errors"))
 
 
 def test_a_text_that_stands_alone_is_a_sentence_and_one_before_a_detail_is_not():

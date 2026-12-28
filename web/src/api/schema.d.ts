@@ -4772,6 +4772,45 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/chat/own-model": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the saved panel model without its key. Local owner only. */
+        get: operations["getOwnModel"];
+        /**
+         * Save and select the panel model checked in this service run. Local owner only.
+         * @description Only the last successful check of this exact address, key and name permits saving. Otherwise 409 own_not_checked. Background roles keep their clients.
+         */
+        put: operations["saveOwnModel"];
+        post?: never;
+        /** Remove the saved panel model and its key. Local owner only. */
+        delete: operations["removeOwnModel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat/own-model/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask for the model list and test a search request without personal data. Local owner only. */
+        post: operations["checkOwnModel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/chat/providers": {
         parameters: {
             query?: never;
@@ -13329,6 +13368,35 @@ export interface components {
             total?: number;
             missing?: boolean;
             repeated?: boolean;
+        };
+        OwnModelInput: {
+            /** @description Base URL including the path. HTTP is allowed only on localhost, 127.0.0.1 and ::1. */
+            address: string;
+            name: string;
+            /** @description Omit to reuse the saved key at the identical address only. An empty string clears it. */
+            key?: string;
+        };
+        OwnModel: {
+            address: string;
+            name: string;
+            /** @description Only the last four characters of the key, null for no key. */
+            hint: string | null;
+            /** @enum {string} */
+            result: "answers" | "no_search";
+            /** Format: date-time */
+            checked_at: string;
+            active: boolean;
+        };
+        OwnModelState: {
+            model: components["schemas"]["OwnModel"] | null;
+        };
+        OwnModelCheck: {
+            /** @enum {string} */
+            result: "answers" | "no_search" | "silent" | "key_refused" | "no_model";
+            /** @description Names offered by this address for this check only. */
+            models: string[];
+            /** Format: date-time */
+            checked_at: string;
         };
         ChatAgents: {
             activity: {
@@ -24253,6 +24321,98 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChatAgents"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getOwnModel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Saved panel model */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnModelState"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    saveOwnModel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OwnModelInput"];
+            };
+        };
+        responses: {
+            /** @description Saved panel model */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnModelState"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    removeOwnModel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Saved panel model */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnModelState"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    checkOwnModel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OwnModelInput"];
+            };
+        };
+        responses: {
+            /** @description Check result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnModelCheck"];
                 };
             };
             default: components["responses"]["Problem"];

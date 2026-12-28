@@ -4973,6 +4973,45 @@ paths:
         "200": { description: Connections, content: { application/json: { schema: { $ref: "#/components/schemas/ChatAgents" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /chat/own-model:
+    get:
+      operationId: getOwnModel
+      summary: Read the saved panel model without its key. Local owner only.
+      responses:
+        "200": { description: Saved panel model, content: { application/json: { schema: { $ref: "#/components/schemas/OwnModelState" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      operationId: saveOwnModel
+      summary: Save and select the panel model checked in this service run. Local owner only.
+      description: Only the last successful check of this exact address, key and name permits saving. Otherwise 409 own_not_checked. Background roles keep their clients.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OwnModelInput" }
+      responses:
+        "200": { description: Saved panel model, content: { application/json: { schema: { $ref: "#/components/schemas/OwnModelState" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: removeOwnModel
+      summary: Remove the saved panel model and its key. Local owner only.
+      responses:
+        "200": { description: Saved panel model, content: { application/json: { schema: { $ref: "#/components/schemas/OwnModelState" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /chat/own-model/check:
+    post:
+      operationId: checkOwnModel
+      summary: Ask for the model list and test a search request without personal data. Local owner only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OwnModelInput" }
+      responses:
+        "200": { description: Check result, content: { application/json: { schema: { $ref: "#/components/schemas/OwnModelCheck" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
   /chat/providers:
     get:
       operationId: getAgentProviders
@@ -12950,6 +12989,39 @@ components:
         total: { type: integer }
         missing: { type: boolean }
         repeated: { type: boolean }
+    OwnModelInput:
+      type: object
+      additionalProperties: false
+      required: [address, name]
+      properties:
+        address: { type: string, maxLength: 2048, description: "Base URL including the path. HTTP is allowed only on localhost, 127.0.0.1 and ::1." }
+        name: { type: string, minLength: 1, maxLength: 156 }
+        key: { type: string, writeOnly: true, maxLength: 400, description: "Omit to reuse the saved key at the identical address only. An empty string clears it." }
+    OwnModel:
+      type: object
+      additionalProperties: false
+      required: [address, name, hint, result, checked_at, active]
+      properties:
+        address: { type: string }
+        name: { type: string }
+        hint: { type: [string, "null"], description: "Only the last four characters of the key, null for no key." }
+        result: { type: string, enum: [answers, no_search] }
+        checked_at: { type: string, format: date-time }
+        active: { type: boolean }
+    OwnModelState:
+      type: object
+      additionalProperties: false
+      required: [model]
+      properties:
+        model: { oneOf: [{ $ref: "#/components/schemas/OwnModel" }, { type: "null" }] }
+    OwnModelCheck:
+      type: object
+      additionalProperties: false
+      required: [result, models, checked_at]
+      properties:
+        result: { type: string, enum: [answers, no_search, silent, key_refused, no_model] }
+        models: { type: array, items: { type: string }, description: "Names offered by this address for this check only." }
+        checked_at: { type: string, format: date-time }
     ChatAgents:
       type: object
       required: [agents, enabled, paused, independent_review, activity]

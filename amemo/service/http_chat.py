@@ -14,7 +14,7 @@ from starlette.routing import Route
 
 from .. import api, derived
 from ..catalyst import limits, scope, spending
-from ..agents import accounts, chat, chat_files, chat_followups, providers, usage
+from ..agents import accounts, chat, chat_files, chat_followups, own_model, providers, usage
 from ..agents.install import amemo_command
 from ..maintenance import activation, runs
 from . import problems, session
@@ -78,6 +78,10 @@ async def agents(request: Request) -> JSONResponse:
         raise problems.Problem(400, "bad_request", "specify a slot and its profile")
     if "process_new" in body and not isinstance(body["process_new"], bool):
         raise problems.Problem(400, "bad_request", "process_new must be boolean")
+    if isinstance(body["profile"], str) and body["profile"].startswith("own:"):
+        session.person_only(request, "choosing a model for the panel")
+        if "process_new" in body:
+            raise problems.Problem(400, "bad_request", "this choice does not configure background work")
     effort = body.get("effort")
 
     def change(conn):
@@ -92,6 +96,19 @@ async def agents(request: Request) -> JSONResponse:
                                        runner=getattr(request.app.state, "schedule_runner", None))
         return chat.connections(conn, env, login=login, activity=activity)
     return await _operate(request, change)
+
+
+async def panel_model(request: Request) -> JSONResponse:
+    session.person_only(request, "the panel model")
+    _owner(request)
+    checks = request.app.state.own_model_checks
+    if request.method == "DELETE":
+        return await _operate(request, checks.remove)
+    if request.method in ("POST", "PUT"):
+        body = await _body(request)
+        change = checks.test if request.method == "POST" else checks.save
+        return await _operate(request, lambda c: change(c, body))
+    return await _operate(request, own_model.read)
 
 
 async def upload(request: Request) -> JSONResponse:
@@ -152,6 +169,8 @@ async def conversation(request: Request) -> JSONResponse:
     if request.method == "POST":
         body = await _body(request)
         required = {"profile", "client_key", "message"}
+        if isinstance(body.get("profile"), str) and body["profile"].startswith("own:"):
+            session.person_only(request, "asking the panel model")
         if "files" in body:
             session.person_only(request, "chat attachments")
         if (not required <= body.keys() or body.keys() - required - {"task", "thread", "files", "repeat_pictures"}
@@ -350,6 +369,8 @@ async def provider_login(request: Request) -> JSONResponse:
 ROUTES = [Route(API + "/chat/files", upload, methods=["POST"]),
           Route(API + "/chat/files/{id:uuid}", file_item, methods=["GET", "DELETE"]),
           Route(API + "/chat/agents", agents, methods=["GET", "PUT"]),
+          Route(API + "/chat/own-model", panel_model, methods=["GET", "PUT", "DELETE"]),
+          Route(API + "/chat/own-model/check", panel_model, methods=["POST"]),
           Route(API + "/chat/providers", provider_list, methods=["GET"]),
           Route(API + "/chat/usage", provider_usage, methods=["GET"]),
           Route(API + "/chat/providers/{provider}/models", provider_models, methods=["GET"]),

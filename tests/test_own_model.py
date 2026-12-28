@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
+import contract
 from amemo import db
 from amemo.agents import chat, chat_followups, own_model, providers
 from amemo.catalyst import spending, spending_report
@@ -15,6 +16,8 @@ from amemo.maintenance import executors, runner, runs
 
 KEY = "provider-test-key-7263"
 NAME = "local/qwen3:8b"
+OWN = "/chat/own-model"
+V1 = "/api/v1"
 
 
 def reply(text):
@@ -32,7 +35,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.respond(self.server.list_status, self.server.models)
 
     def do_POST(self):
-        self.respond(self.server.status, self.server.reply)
+        data = self.server.reply
+        self.respond(self.server.status, data.pop(0) if isinstance(data, list) else data)
 
     def respond(self, status, data):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
@@ -232,3 +236,77 @@ def test_a_turn_without_search_stays_marked_after_the_model_changes(site, pg, mo
     chat.configure(pg, "linker", "codex:gpt-5.4", {})
     history = chat.history(pg, "ann", "linker", "codex:gpt-5.4", {}, turn["thread"], owner="person:ann")
     assert history["turns"] == [turn]
+
+
+def test_only_the_local_person_can_check_save_read_or_remove_the_exact_model(site, serve, caplog):
+    s, other, client = site(), site(), serve()
+    body = {"address": s.url, "key": KEY, "name": NAME}
+    routes = [("get", OWN), ("put", OWN), ("post", OWN + "/check"), ("delete", OWN)]
+    for headers in ({}, {"X-Amemo-Agent": "model:editor"}):
+        if headers:
+            assert client.get(V1 + "/session", headers={"Sec-Fetch-Site": "same-origin"}).json()["owner"]
+        for method, path in routes:
+            data = body if method in ("put", "post") else None
+            assert client.request(method, V1 + path, json=data, headers=headers).status_code == 403
+    assert not s.calls
+
+    def request(method="get", data=None, status=200):
+        path = OWN + ("/check" if method == "post" else "")
+        if data is not None:
+            contract.check_request(data, path, method)
+        response = client.request(method, V1 + path, json=data)
+        assert response.status_code == status and KEY not in response.text
+        return contract.check(response, path, method)
+
+    assert request() == {"model": None}
+    assert request("put", body, 409)["code"] == "own_not_checked"
+    assert not s.calls
+    check = request("post", body)
+    assert check["result"] == "answers" and check["models"] == [NAME]
+    for change in ({"address": other.url}, {"key": ""}, {"key": KEY + "x"}, {"name": NAME + "x"}):
+        assert request("put", {**body, **change}, 409)["code"] == "own_not_checked"
+    saved = request("put", body)
+    assert request() == saved == {"model": {"address": s.url, "hint": "…7263", "name": NAME, "active": True,
+                                            "result": "answers", "checked_at": check["checked_at"]}}
+    assert len(s.calls) == 2 and not other.calls
+    again = serve(page=True)
+    assert again.get(V1 + "/session").json()["owner"]
+    assert again.put(V1 + OWN, json=body).json()["code"] == "own_not_checked"
+    same = {"address": s.url, "name": NAME}
+    s.status = 401
+    assert request("post", same)["result"] == "key_refused"
+    assert all(call[1] == "Bearer " + KEY for call in s.calls)
+    assert request("put", same, 409)["code"] == "own_not_checked"
+    moved = {**same, "address": other.url}
+    other.models = {"data": []}
+    assert request("post", moved)["result"] == "answers"
+    assert [call[1] for call in other.calls] == [None, None]
+    assert request("put", moved)["model"]["hint"] is None
+    assert request("delete") == request() == {"model": None}
+    assert request("put", moved, 409)["code"] == "own_not_checked"
+    assert KEY not in caplog.text
+
+
+def test_a_panel_question_uses_the_checked_address_and_the_normal_search_prompt(site, serve, monkeypatch, caplog):
+    s, client = site(), serve(page=True)
+    assert client.get(V1 + "/session").json()["owner"]
+    body = {"address": s.url, "key": KEY, "name": NAME}
+    assert client.post(V1 + OWN + "/check", json=body).json()["result"] == "answers"
+    assert client.put(V1 + OWN, json=body).status_code == 200
+    panel = contract.check(client.get(V1 + "/chat/agents"), "/chat/agents")
+    assert panel["agents"][0]["client"] == "own" and KEY not in str(panel)
+    s.reply = [reply('{"search":"rain"}'), reply("<think>thinking</think>Nothing found.")]
+    asked = []
+    monkeypatch.setattr(chat, "_search", lambda conn, query, owner, provider: asked.append(query) or [])
+    message = {"profile": "own:" + NAME, "client_key": str(uuid.uuid4()), "message": "Where did I mention rain?"}
+    path = V1 + "/chat/conversations/linker"
+    refused = client.post(path, json=message, headers={"X-Amemo-Agent": "model:editor"})
+    assert refused.status_code == 403 and len(s.calls) == 2
+    turn = contract.check(client.post(path, json=message), "/chat/conversations/{slot}", "post")
+    assert turn["answer"] == "Nothing found." and not turn.get("without_search") and asked == ["rain"]
+    assert KEY not in str(turn) and KEY not in caplog.text
+    assert client.post(path, json=message).json() == turn and len(s.calls) == 4
+    for _, auth, sent in s.calls[2:]:
+        assert auth == "Bearer " + KEY and KEY not in str(sent)
+        assert message["message"] in sent["messages"][0]["content"] and sent["stream"] is False
+    assert '"search_results": []' in s.calls[-1][2]["messages"][0]["content"]

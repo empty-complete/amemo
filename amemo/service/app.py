@@ -75,6 +75,9 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
 
     @contextlib.asynccontextmanager
     async def lifespan(app: Starlette):
+        from ..agents import own_model
+
+        app.state.own_model_checks = own_model.Checks()
         pool = ConnectionPool(settings.dsn, kwargs={"autocommit": True}, min_size=POOL_MIN, max_size=POOL_MAX,
                               open=False, timeout=POOL_TIMEOUT, check=ConnectionPool.check_connection,
                               name="amemo", configure=db.configure, reset=rights.forget)
