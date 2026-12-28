@@ -153,6 +153,22 @@ def _published(kb, body):
     return lab, mine, cloud
 
 
+def test_the_preview_of_sending_a_version_takes_no_home_field_of_the_cloud_card_for_a_removal(kb):
+    """The cloud card has an abstract, my version leaves without one: a server with card_home keeps it, so it is
+    neither a place to decide nor a change of the main text."""
+    from amemo import sync
+    from amemo.versions import actions
+    from versions_support import cloud_edit, my_edit
+    lab, mine, cloud = _published(kb, card({**BIB, "abstract": "theirs"}))
+    cloud_edit(kb, cloud, {"bib": {**BIB, "abstract": "theirs, longer"}})
+    my_edit(kb, mine, {"bib": {**BIB, "volume": "12"}})
+    sync.remember_features(kb, lab, {"features": ["propose", "card_home"]})
+    seen = actions.send_preview(kb, f"atm:{mine}", {"crystal": str(lab)}, agent="person:ann")
+    assert (seen["blocked"], seen["places"]) == ("offline", 0)              # no server here: nothing else stops it
+    [change] = [c for c in seen["changes"] if c["field"] == "bib"]
+    assert "theirs, longer" in change["from"] and "theirs, longer" in change["to"] and '"12"' in change["to"]
+
+
 @pytest.mark.parametrize("theirs", ["13", None])
 def test_keys_cards_0_a_text_both_sides_reached_without_an_answer_is_common(kb, theirs):
     """Both cards got volume 12 separately (the same look-up, or the answer to «Отправить» was lost), then the

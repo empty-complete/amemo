@@ -1437,14 +1437,14 @@ paths:
       tags: [maintenance]
       summary: "What one agent may do in every crystal of this computer: see nothing (deny), read (read), read and write (service). The person has no such limit. Only the person of the app; off on a team server"
       parameters:
-        - { name: who, in: query, required: true, schema: { type: string }, description: "catalyst, a program of this computer (Connection.id with kind agent), or * — every program without a choice of its own" }
+        - { name: who, in: query, required: true, schema: { type: string }, description: "catalyst, a program of this computer (Connection.id with kind agent), grant:<id> — a site or a key by its access (/cloud-access/grants), or * — every program without a choice of its own" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Rights" } } } }
         default: { $ref: "#/components/responses/Problem" }
     put:
       operationId: setRight
       tags: [maintenance]
-      summary: "Choose for one crystal, or for all own or all cloud ones; mode null takes the choice away. An older version — 409 policy_changed; service for Catalyst in a cloud crystal — 422 catalyst_reads_cloud. A write an agent may not do is answered with 403 crystal_read_only"
+      summary: "Choose for one crystal, or for all own or all cloud ones; mode null takes the choice away. For a site or a key it works from its next call, without a new sign-in or key; an access that was deleted — 404. An older version — 409 policy_changed; service for Catalyst in a cloud crystal — 422 catalyst_reads_cloud. A write an agent may not do is answered with 403 crystal_read_only"
       requestBody:
         required: true
         content:
@@ -1452,6 +1452,24 @@ paths:
             schema: { $ref: "#/components/schemas/RightsChange" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Rights" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+  /rights/agents:
+    get:
+      operationId: listRightsAgents
+      tags: [maintenance]
+      summary: "One line about every agent: how many crystals it sees and in how many it writes. Catalyst, the programs amemo knows, every site and key that was let in, last — every other program"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RightsAgents" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+  /rights/crystals/{id}:
+    get:
+      operationId: getCrystalRights
+      tags: [maintenance]
+      summary: "What every agent may do in one crystal; a choice is made with PUT /rights. Of the programs only those that use amemo here or have a choice of their own"
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CrystalRights" } } } }
         default: { $ref: "#/components/responses/Problem" }
   /rights/notice:
     get:
@@ -4117,7 +4135,7 @@ paths:
     post:
       tags: [review]
       operationId: resolveReviewItem
-      summary: "review.resolve; закрытый пункт — 409 с тем, кто и когда решил; нет права или пункт держит другой — 403 review_forbidden"
+      summary: "review.resolve; закрытый пункт — 409 с тем, кто и когда решил; нет права или пункт держит другой — 403 review_forbidden; принятие версии карточки на прежнем сервере, который стёр бы её поля, — 409 card_home_old"
       parameters: [{ $ref: "#/components/parameters/ItemId" }]
       requestBody:
         required: true
@@ -4579,7 +4597,7 @@ paths:
     post:
       tags: [write]
       operationId: submit
-      summary: "check.submit от агента сессии (поле агента в теле не читается); отказ проверки — 422 check_rejected с issues; <private> вырезается до проверки (предупреждение private_removed в warnings); строка, похожая на секрет (ключ API, токен, PEM, пароль в строке подключения), записывается с предупреждением secret_like без значения; тело больше 1 МиБ — 413 too_large"
+      summary: "check.submit от агента сессии (поле агента в теле не читается); отказ проверки — 422 check_rejected с issues; <private> вырезается до проверки (предупреждение private_removed в warnings); строка, похожая на секрет (ключ API, токен, PEM, пароль в строке подключения), записывается с предупреждением secret_like без значения; тело больше 1 МиБ — 413 too_large; правка карточки облачного кристалла, у чьего сервера нет card_home, — 409 card_home_old, если у карточки есть поля, которые не уходят с компьютера: ничего не отправлено"
       requestBody:
         required: true
         content:
@@ -7566,27 +7584,19 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [requests, crystals]
+                required: [requests, rights]
                 properties:
                   requests: { type: array, items: { $ref: "#/components/schemas/CloudSignIn" } }
-                  crystals:
-                    type: array
-                    description: "The crystals a grant may name, the main one first; the app starts with all of them ticked; team — a connected team crystal, with other people's records"
-                    items:
-                      type: object
-                      required: [id, name, main, team]
-                      properties:
-                        id: { type: string }
-                        name: { type: string }
-                        main: { type: boolean }
-                        team: { type: boolean }
+                  rights:
+                    description: "What an app gets if the person changes nothing: own crystals — read and write, cloud ones — read; who is grant:new. The screen of a new key starts with the same"
+                    allOf: [{ $ref: "#/components/schemas/Rights" }]
         default: { $ref: "#/components/responses/Problem" }
 
   /cloud-access/requests/{id}:
     post:
       tags: [cloud]
       operationId: decideCloudSignIn
-      summary: "Let a cloud chat in or not. Approve answers with confirm — the code the app shows the person («never give it to anyone»); the person types it on the chat's sign-in page, and only then the access exists (5 wrong codes decline the request). Only a request younger than 2 minutes can be approved (409 too_old). write — read and write, whatever the chat asked for; otherwise read only: the token answer names the scope given. A request decided or expired — 404. Only the person"
+      summary: "Let a cloud chat in or not. Approve answers with confirm — the code the app shows the person («never give it to anyone»); the person types it on the chat's sign-in page, and only then the access exists (5 wrong codes decline the request). Only a request younger than 2 minutes can be approved (409 too_old). The person sends the right in every crystal as the screen showed it, whatever the chat asked for: this is what is granted, and the token answer names the scope that follows from it. A request decided or expired — 404. Only the person"
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
       requestBody:
@@ -7595,11 +7605,13 @@ paths:
           application/json:
             schema:
               type: object
+              additionalProperties: false
               required: [decision]
               properties:
                 decision: { type: string, enum: [approve, deny] }
-                write: { type: boolean }
-                crystals: { type: array, items: { type: string }, description: "The crystals the chat may read (and write to). Approve must name them: missing, empty, unknown or retired — 400 bad_crystals. A crystal closed to AI in the settings stays closed" }
+                own: { $ref: "#/components/schemas/CatalystPolicyMode" }
+                cloud: { $ref: "#/components/schemas/CatalystPolicyMode" }
+                crystals: { type: object, additionalProperties: { $ref: "#/components/schemas/CatalystPolicyMode" }, description: "Each crystal id with its right. Approve must name them: missing, all deny, unknown or retired — 400 bad_crystals. A crystal that is not named is closed; one that differs from own or cloud, the rights of all own and of all cloud crystals (service and read without a word), is chosen by name" }
       responses:
         "200":
           description: OK
@@ -7613,7 +7625,7 @@ paths:
                   decision: { type: string, enum: [approved, denied] }
                   confirm: { type: string, description: "On approve: the code to type on the sign-in page" }
                   scope: { type: string }
-                  crystals: { type: array, items: { type: string } }
+                  crystals: { type: array, items: { type: string }, description: "The crystals the app will see" }
         default: { $ref: "#/components/responses/Problem" }
 
   /cloud-access/grants:
@@ -7635,25 +7647,6 @@ paths:
         default: { $ref: "#/components/responses/Problem" }
 
   /cloud-access/grants/{id}:
-    patch:
-      tags: [cloud]
-      operationId: changeCloudGrant
-      summary: "Change the rights of an app without a new sign-in or key: reading or reading and writing, and its crystals. What is not named stays. Works from the app's next call, also in a session already open. Only the person"
-      parameters:
-        - { name: id, in: path, required: true, schema: { type: string } }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              minProperties: 1
-              properties:
-                write: { type: boolean, description: "true — read and write; false — read only" }
-                crystals: { type: array, items: { type: string }, description: "The whole new list, at least one. Empty, unknown or retired — 400 bad_crystals" }
-      responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CloudGrant" } } } }
-        default: { $ref: "#/components/responses/Problem" }
     delete:
       tags: [cloud]
       operationId: revokeCloudGrant
@@ -7678,10 +7671,11 @@ paths:
               additionalProperties: false
               properties:
                 name: { type: string, minLength: 1, maxLength: 60, description: "The name the person gives the app" }
-                write: { type: boolean, description: "true (default) — read and write; false — read only" }
-                crystals: { type: array, items: { type: string }, description: "The crystals the app may read (and write to), by id. A crystal made later is not added" }
+                own: { $ref: "#/components/schemas/CatalystPolicyMode" }
+                cloud: { $ref: "#/components/schemas/CatalystPolicyMode" }
+                crystals: { type: object, additionalProperties: { $ref: "#/components/schemas/CatalystPolicyMode" }, description: "Each crystal id with its right, as in POST /cloud-access/requests/{id}. A crystal made later is closed until the person opens it" }
                 outside: { type: boolean, description: "true — the key works from the internet too; false (default) — on this computer only" }
-                replaces: { type: string, description: "The id of a key from restored: what is not named is taken from it, and it leaves the list" }
+                replaces: { type: string, description: "The id of a key from restored: what is not named is taken from it — without crystals all its rights —, and it leaves the list" }
       responses:
         "201":
           description: Created
@@ -7932,7 +7926,7 @@ paths:
     post:
       tags: [versions]
       operationId: sendVersion
-      summary: "Send my version as a proposal: it always waits for a member's decision, whatever its base, and the main version does not change. Only with a connection: nothing is queued (409 needs_connection). The parent is the newest cloud revision whose content is in my text (the newest cloud text when nothing proves one). The click carries the digest of the preview (body, parent and files); another one is refused (409 digest_mismatch) and nothing leaves. 409 send_refused with reason nothing_new — accepting would change nothing; 409 send_unknown — the answer of the server was lost after the request may have arrived: the next exchange shows the proposal. 403 reader_cannot_send; 409 old_server — the server does not take proposals yet; 409 send_refused — a private record, a <private> mark or a record about a person; 409 base_lost — the server does not have the base (it lost it in a restore from an older copy): send what only you have first (sync.resend_lost), then the version. Only a person"
+      summary: "Send my version as a proposal: it always waits for a member's decision, whatever its base, and the main version does not change. Only with a connection: nothing is queued (409 needs_connection). The parent is the newest cloud revision whose content is in my text (the newest cloud text when nothing proves one). The click carries the digest of the preview (body, parent and files); another one is refused (409 digest_mismatch) and nothing leaves. 409 send_refused with reason nothing_new — accepting would change nothing; 409 send_unknown — the answer of the server was lost after the request may have arrived: the next exchange shows the proposal. 403 reader_cannot_send; 409 old_server — the server does not take proposals yet; 409 card_home_old — an older server would erase the fields of this card that never leave a computer when it accepts the version; 409 send_refused — a private record, a <private> mark or a record about a person; 409 base_lost — the server does not have the base (it lost it in a restore from an older copy): send what only you have first (sync.resend_lost), then the version. Only a person"
       parameters: [{ $ref: "#/components/parameters/Ref" }]
       requestBody:
         required: true
@@ -8090,7 +8084,7 @@ paths:
               type: object
               required: [action]
               properties:
-                action: { type: string, enum: [update, merge_sets, pair_equal, send_cards, update_cards, later, stop], description: "send_cards — «Отправить» of the line «Документы: N изменено»: the changed own cards leave as edits of the cloud cards in one request, only with a connection (409 needs_connection); update_cards — «Обновить» of «Документы: N новее»: the own cards take the fields of the cloud cards (lit-32). Neither needs stamp" }
+                action: { type: string, enum: [update, merge_sets, pair_equal, send_cards, update_cards, later, stop], description: "send_cards — «Отправить» of the line «Документы: N изменено»: the changed own cards leave as edits of the cloud cards in one request, only with a connection (409 needs_connection; 409 card_home_old — an older server would erase fields of every one of them); update_cards — «Обновить» of «Документы: N новее»: the own cards take the fields of the cloud cards (lit-32). Neither needs stamp" }
                 stamp: { type: string, description: "CrystalVersions.stamp; required except for later and stop" }
       responses:
         "200": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/CrystalVersionsRun" } } } }
@@ -9522,7 +9516,7 @@ components:
       required: [version, who, own, cloud, crystals]
       properties:
         version: { type: integer, minimum: 0, description: Settings version for optimistic updates }
-        who: { type: string, description: "catalyst, a program of this computer (Connection.id with kind agent), or * — every program without a choice of its own" }
+        who: { type: string, description: "catalyst, a program of this computer (Connection.id with kind agent), grant:<id> — a site or a key by its access (/cloud-access/grants), or * — every program without a choice of its own" }
         own:
           type: object
           required: [mode]
@@ -9561,6 +9555,54 @@ components:
           oneOf:
             - type: "null"
             - $ref: "#/components/schemas/CatalystPolicyMode"
+    RightsAgent:
+      type: object
+      required: [who, kind, name, since]
+      properties:
+        who: { type: string, description: "The name for GET and PUT /rights" }
+        kind: { type: string, enum: [catalyst, program, site, key, other] }
+        name: { type: [string, "null"], description: "A site by its address, or by its name if amemo knows the address; a key as the person called it; null for catalyst and other" }
+        since: { type: [string, "null"], format: date-time, description: "When a site or a key was let in" }
+    RightsAgents:
+      type: object
+      required: [version, total, own, agents]
+      properties:
+        version: { type: integer, minimum: 0 }
+        total: { type: integer, description: "Crystals there are to see: without those whose server lets nobody in" }
+        own: { type: integer, description: "How many of them are own" }
+        agents:
+          type: array
+          items:
+            allOf:
+              - $ref: "#/components/schemas/RightsAgent"
+              - type: object
+                required: [seen, writes]
+                properties:
+                  seen: { type: integer, description: "Crystals it reads, the limits of the servers counted in" }
+                  writes: { type: integer, description: "Crystals it writes in too" }
+    CrystalRights:
+      type: object
+      required: [version, crystal, agents]
+      properties:
+        version: { type: integer, minimum: 0, description: "For PUT /rights" }
+        crystal:
+          type: object
+          required: [id, name, sort, server]
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string }
+            sort: { type: string, enum: [own, cloud] }
+            server: { $ref: "#/components/schemas/CatalystPolicyMode" }
+        agents:
+          type: array
+          items:
+            allOf:
+              - $ref: "#/components/schemas/RightsAgent"
+              - type: object
+                required: [mode, effective]
+                properties:
+                  mode: { $ref: "#/components/schemas/CatalystPolicyMode" }
+                  effective: { $ref: "#/components/schemas/CatalystPolicyMode" }
     RightsNotice:
       type: object
       required: [due]
@@ -9606,8 +9648,8 @@ components:
         known: { type: boolean }
         name_unverified: { type: boolean }
         agent: { type: string, description: "model:cloud-<redirect host>-<grant>, for a key model:cloud-key-<name>-<grant> — the author of its records" }
-        write: { type: boolean }
-        crystals: { type: array, items: { type: string }, description: "The crystals this app may read and write" }
+        write: { type: boolean, description: "It writes in some crystal; in which — GET /rights with who grant:{id}" }
+        crystals: { type: array, items: { type: string }, description: "The crystals given to this app" }
         key_tail: { type: [string, "null"], description: "The last 4 characters of the key; null for a sign-in" }
         outside: { type: boolean, description: "false — a key that works on this computer only" }
         outdated: { type: boolean, description: "The sign-in was made for an earlier public address and no longer works: the app has to sign in again" }
@@ -9997,7 +10039,7 @@ components:
         features:
           type: array
           items: { type: string }
-          description: "What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch; agent_token — POST /team/tokens gives a token for AI; pass_on — GET and PUT /team/settings («Приглашают»); keys — GET and PUT /sync/keys, keys of the person document, key_sets and keys_mark; cards — bodies of document cards (bib, bib_en, bib_by) and checked in a push; signatures — signature of a pushed record and of a proposal in /submit, signatures of a revision document; people — GET and PUT /people/cards, DELETE /people/cards/me and the number people; reopen — answer reopen of POST /records/{ref}/versions/proposals/{id}"
+          description: "What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch; agent_token — POST /team/tokens gives a token for AI; pass_on — GET and PUT /team/settings («Приглашают»); keys — GET and PUT /sync/keys, keys of the person document, key_sets and keys_mark; cards — bodies of document cards (bib, bib_en, bib_by) and checked in a push; signatures — signature of a pushed record and of a proposal in /submit, signatures of a revision document; people — GET and PUT /people/cards, DELETE /people/cards/me and the number people; reopen — answer reopen of POST /records/{ref}/versions/proposals/{id}; card_home — a card edit from a copy keeps the fields a card never sends, except those named in home_removed (POST /submit, a pushed record with base)"
         pass_on: { type: boolean, description: "«Приглашают: все» (feature pass_on)" }
         key_sets: { type: array, items: { type: string }, description: "Signature sets a client may sign with (feature keys)" }
         people: { type: integer, description: "The last number of the list of Pass Cards (feature people): a client reads the list only when it grew" }
@@ -10063,7 +10105,7 @@ components:
             properties:
               id: { type: string, format: uuid }
               reason: { type: [string, "null"] }
-              records: { type: array, items: { type: object, required: [id, revision, n, payload], additionalProperties: false, properties: { id: { type: string, format: uuid }, revision: { type: string, format: uuid }, n: { type: integer, minimum: 1, description: "With propose a hint only: the server gives the number" }, payload: { type: object }, base: { type: integer, minimum: 1, description: "An edit of a record the server knows, from this revision number (sending again after a restore)" }, propose: { type: boolean, const: true, description: "A proposed version (features: propose): it waits for a member's decision whatever its base; only a person" }, parent: { type: string, format: uuid, description: "With propose: the server's revision this version starts from" }, signature: { $ref: "#/components/schemas/SignedEnvelope", description: "features: signatures — the claim text over this body (net-11); the text is written whatever the signature" }, checked: { type: boolean, const: true, description: "A document card its person marked as right (feature cards): the server gives it verified, without it auto_verified. Only on a body with bib and with a person's token, else 400 bad_request" } } } }
+              records: { type: array, items: { type: object, required: [id, revision, n, payload], additionalProperties: false, properties: { id: { type: string, format: uuid }, revision: { type: string, format: uuid }, n: { type: integer, minimum: 1, description: "With propose a hint only: the server gives the number" }, payload: { type: object }, base: { type: integer, minimum: 1, description: "An edit of a record the server knows, from this revision number (sending again after a restore)" }, propose: { type: boolean, const: true, description: "A proposed version (features: propose): it waits for a member's decision whatever its base; only a person" }, parent: { type: string, format: uuid, description: "With propose: the server's revision this version starts from" }, signature: { $ref: "#/components/schemas/SignedEnvelope", description: "features: signatures — the claim text over this body (net-11); the text is written whatever the signature" }, checked: { type: boolean, const: true, description: "A document card its person marked as right (feature cards): the server gives it verified, without it auto_verified. Only on a body with bib and with a person's token, else 400 bad_request" }, home_removed: { type: array, maxItems: 100, items: { type: string }, description: "features: card_home — names of the fields a document card never sends that its person took out of the text of base; the server drops exactly these and keeps the others itself. Only with base, else 400 bad_request. Without it a unit that would erase such a field is refused (report code card_home): the text goes as an edit, POST /submit" } } } }
               links: { type: array, items: { type: object, required: [id, rel, src, dst], properties: { id: { type: string, format: uuid }, rel: { type: string }, src: { type: string }, dst: { type: string } } } }
               objects: { type: array, items: { type: object, required: [id, kind], properties: { id: { type: string, format: uuid }, kind: { type: string, enum: [file, web, message] } } } }
               witnesses: { type: array, maxItems: 200, items: { type: object, description: "lit-30a: a witness of a check, {signed, sig} (claim witness) or, where there are no keys, {claim: {record, text, source, digest, quote, verdict, page, at}}" }, description: "Witnesses of checks (feature files_optional); a unit may carry them alone. More than the limit: 413 too_large" }
@@ -10157,7 +10199,7 @@ components:
           description: "waiting — written, the program has not called yet; step — one step is left to the person (step); connected — only after a real call; choose — the person described amemo there (conflict); unchecked — a WSL distribution nobody looked into, or nothing was found there (reason nothing_found); restored — a restore of a backup switched the access off"
         does: { type: [string, "null"], enum: [plugin, settings, ask, link, command, address, look, null], description: "What the press does: installs the plugin, writes the settings, makes the program ask the person, gives a link or a command, opens the internet address, looks into the distribution" }
         action: { type: [string, "null"], enum: [connect, show, retry, repair, choose, look, renew, null], description: "The button. connect, retry and repair — POST /connections/connect for local places, the internet address when does is address; choose — the same with replace; look — POST /connections/look; renew — give the access again" }
-        menu: { type: array, items: { type: string, enum: [check, look, crystals, disconnect] }, description: "look: POST /connections/look for the distribution of a WSL place (wsl:{where}); disconnect: POST /connections/disconnect for local and WSL places, DELETE /cloud-access/grants/{id} for each id of grants for the others" }
+        menu: { type: array, items: { type: string, enum: [check, look, crystals, disconnect] }, description: "crystals: the rights of the place, GET /rights with its program or with grant:{id} for each id of grants; look: POST /connections/look for the distribution of a WSL place (wsl:{where}); disconnect: POST /connections/disconnect for local and WSL places, DELETE /cloud-access/grants/{id} for each id of grants for the others" }
         reason: { type: [string, "null"], enum: [unreadable, by_hand, other_entry, changed, unclear, no_write, refused, github, busy, not_here, parts, old_plugin, twice, two_servers, no_command, looking, nothing_found, address_closed, address_wait, address_down, address_changed, null] }
         detail: { type: [string, "null"], description: "What the system said about the reason, in English" }
         last_seen: { type: [string, "null"] }
@@ -10459,6 +10501,7 @@ components:
         signature: { $ref: "#/components/schemas/SignedEnvelope", description: "An edit forwarded to a team server with features signatures: the claim text over this payload (net-11). Taken out before the client_key digest; the text is written whatever the signature" }
         restore_revision: { type: integer, minimum: 1, description: "Exact copy of this revision of the same record. Requires a person and base_revision. The service verifies the body and copies the original credit." }
         base_revision: { type: [integer, "null"], minimum: 1, description: "Правка: номер ревизии (revision из GET /records/{ref}), от которой она начата. Текущая ревизия к записи уже другая — пакет отклоняется с revision_stale; при сохранении человеком создаётся следующая ревизия даже для неизменённого текста. Повтор с тем же client_key возвращает результат первой записи. Без base_revision правка ложится поверх любой текущей" }
+        home_removed: { type: array, maxItems: 100, items: { type: string }, description: "Team server (FEATURES card_home): names of the fields a document card never sends (cards.home: abstract, note, keyword, a closed URL, …; bib_en.<field> for the English block) that were in the text of base_revision and that the person took out. The server drops exactly these and keeps the other such fields of that text; without the list it keeps them all. The own amemo writes it itself" }
         together: { type: object, required: [room, version], properties: { room: { type: string }, version: { type: integer } }, description: "Team server: a shared text written after room.freeze; the record and the base are the room's. One proposal alone in its batch, by a person (a model — 403 person_required). 409 room_moved, room_text; the body equal to the base — same: main" }
         room: { type: string, description: "A text once written together, now saved alone; it goes without a signature. The own amemo sends it on only with room_version to a server that offers together_alone" }
         room_version: { type: integer, description: "Team server (FEATURES together_alone): the room version this text saved alone was frozen at; the server writes that frozen text with the room's base and merges the revision into the room from it. 409 room_moved" }
@@ -12498,6 +12541,13 @@ components:
         form: { type: array, items: { $ref: "#/components/schemas/FormField" } }
         body: { type: string, enum: [wanted, required, none] }
         widgets: { type: array, items: { type: string, enum: [sources, links, around, values_table, similar, children] } }
+        style:
+          type: object
+          additionalProperties: false
+          properties:
+            font: { type: string, enum: [text, mono] }
+            size: { type: string, enum: [text, small] }
+            width: { type: string, enum: [text, wide] }
         editable: { type: boolean }
         records: { type: integer, description: "Сколько записей этого вида в обороте: без убранных, отклонённых и объединённых" }
         links:

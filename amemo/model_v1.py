@@ -352,6 +352,21 @@ class TemplateWidget(str, Enum):
     children = "children"
 
 
+class TemplateFont(str, Enum):
+    text = "text"
+    mono = "mono"
+
+
+class TemplateSize(str, Enum):
+    text = "text"
+    small = "small"
+
+
+class TemplateWidth(str, Enum):
+    text = "text"
+    wide = "wide"
+
+
 class FieldType(str, Enum):
     """
     Тип поля формы вида (amemo/forms.py); без явного типа выводится из пути поля.
@@ -1379,7 +1394,7 @@ class ObjectVersion(ConfiguredBaseModel):
 
     n: int = Field(default=..., ge=1, json_schema_extra = { "linkml_meta": {'domain_of': ['ObjectVersion']} })
     digest: Optional[str] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Source', 'Attachment', 'ObjectVersion']} })
-    size: Optional[int] = Field(default=None, ge=0, json_schema_extra = { "linkml_meta": {'domain_of': ['ObjectVersion']} })
+    size: Optional[int] = Field(default=None, ge=0, json_schema_extra = { "linkml_meta": {'domain_of': ['ObjectVersion', 'TemplateStyle']} })
     recorded_at: Optional[datetime ] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Atom', 'ObjectVersion']} })
 
     @field_validator('digest')
@@ -2084,6 +2099,17 @@ class TemplateUiField(ConfiguredBaseModel):
         return v
 
 
+class TemplateStyle(ConfiguredBaseModel):
+    """
+    Оформление текста записи при чтении и правке.
+    """
+    linkml_meta: ClassVar[LinkMLMeta] = LinkMLMeta({'from_schema': 'amemo'})
+
+    font: Optional[TemplateFont] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['TemplateStyle']} })
+    size: Optional[TemplateSize] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['ObjectVersion', 'TemplateStyle']} })
+    width: Optional[TemplateWidth] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['TemplateStyle']} })
+
+
 class TemplateUi(ConfiguredBaseModel):
     """
     Как показывать вид в интерфейсе (спецификация подпроекта 4, разд. 6a.2): текст записи, блоки страницы, подписи и типы полей формы. На проверку записей не влияет; ключи fields сверяет проверка пакета (packs.py).
@@ -2093,6 +2119,7 @@ class TemplateUi(ConfiguredBaseModel):
     body: Optional[TemplateBody] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['AtomPayload', 'TemplateUi']} })
     widgets: Optional[list[TemplateWidget]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['TemplateUi']} })
     fields: Optional[list[TemplateUiField]] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['Card', 'PropertyCard', 'Template', 'TemplateUi']} })
+    style: Optional[TemplateStyle] = Field(default=None, json_schema_extra = { "linkml_meta": {'domain_of': ['TemplateUi']} })
 
 
 class Agent(ConfiguredBaseModel):
@@ -2490,6 +2517,7 @@ PropertyCard.model_rebuild()
 BundleManifest.model_rebuild()
 Template.model_rebuild()
 TemplateUiField.model_rebuild()
+TemplateStyle.model_rebuild()
 TemplateUi.model_rebuild()
 Agent.model_rebuild()
 Activity.model_rebuild()

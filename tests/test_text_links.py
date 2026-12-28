@@ -212,7 +212,7 @@ def test_an_old_server_allows_a_literal_batch_link_kept_from_the_base_revision(k
 
 
 def test_an_old_unresolved_link_is_repaired_when_the_batch_has_its_target(kb):
-    old = {"kind": "note", "label": {"en": "Service"}, "body": {"en": "[[@gate|G-4]]"}}
+    old = {"kind": "note", "label": {"en": "Service"}, "body": {"en": "[[@gate|G-4]]"}, "basis": "assumed"}
     rid = write(kb, old)
     edit = Proposal("atom", {**old, "summary_plain": {"en": "Check the gate."}}, rid, base_revision=1)
     gate = Proposal("atom", {"ref": "@gate", "kind": "artifact", "label": {"en": "Gate G-4"}})

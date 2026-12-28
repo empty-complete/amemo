@@ -19,7 +19,6 @@ class Step:
     revocation: visibility.Revocation
     writable: frozenset[uuid.UUID] = frozenset()
     who: tuple[str, ...] = (rights.CATALYST,)
-    grant: frozenset[uuid.UUID] | None = None       # a site or a key: the crystals the person gave it
 
 
 _step: ContextVar[Step | None] = ContextVar("catalyst_step", default=None)
@@ -29,12 +28,12 @@ def current_step():
     return _step.get()
 
 
-def _modes(conn, owner, who, grant):
+def _modes(conn, owner, who):
     """The rights in force for this agent and the epoch of the owner."""
-    if who == (rights.CATALYST,) and grant is None:
+    if who == (rights.CATALYST,):
         return policy_for(conn, owner)
     epoch = conn.execute("SELECT epoch FROM catalyst_policy_epoch WHERE owner=%s", (owner,)).fetchone()
-    return rights.modes(conn, owner, who, grant=grant), epoch[0] if epoch else 0
+    return rights.modes(conn, owner, who), epoch[0] if epoch else 0
 
 
 def recheck(conn):
@@ -43,7 +42,7 @@ def recheck(conn):
     if step is not None:
         if step.revocation.closed:
             raise api.Conflict("the delegated policy has changed", code="policy_changed")
-        modes, epoch = _modes(conn, step.owner, step.who, step.grant)
+        modes, epoch = _modes(conn, step.owner, step.who)
         if (epoch != step.epoch or not step.granted <= effective(modes, modes, None)
                 or not step.writable <= effective(modes, modes, None, service=True)):
             raise api.Conflict("the delegated policy has changed", code="policy_changed")
@@ -102,12 +101,12 @@ class Selection:
 
 
 @contextmanager
-def operation(conn, owner, *, who=None, granted=None, grant=None, selection=Selection(), service=False, epoch=None):
+def operation(conn, owner, *, who=None, granted=None, selection=Selection(), service=False, epoch=None):
     """Re-enter at each step. A stale delegation cannot read even if access was subsequently restored.
 
     The step sees every crystal this agent reads or writes and changes only those it writes (rights.writable). who —
-    a program (rights.program_of); without it the agent of the step around, else Catalyst. grant — the crystals of a
-    site or a key. service — the step is going to write: only such a step delegates a maintenance run."""
+    a program (rights.program_of), a site or a key (rights.grant_of); without it the agent of the step around, else
+    Catalyst. service — the step is going to write: only such a step delegates a maintenance run."""
     if not isinstance(owner, str) or not owner.startswith("person:"):
         raise api.Forbidden("a trusted owner is required")
     parent = current_step()
@@ -119,12 +118,11 @@ def operation(conn, owner, *, who=None, granted=None, grant=None, selection=Sele
         recheck(conn)
         service = service or parent.service
         who = who or parent.who
-        grant = parent.grant if grant is None else grant
     who = who or (rights.CATALYST,)
     # Register first use so revocation by the team server advances this owner's epoch as well.
     conn.execute("INSERT INTO catalyst_policy_epoch(owner) SELECT %s WHERE NOT EXISTS "
                  "(SELECT 1 FROM catalyst_policy_epoch WHERE owner=%s) ON CONFLICT DO NOTHING", (owner, owner))
-    modes, current = _modes(conn, owner, who, grant)
+    modes, current = _modes(conn, owner, who)
     if epoch is not None and current != epoch:
         raise api.Conflict("the delegated policy has changed", code="policy_changed")
     given = modes.keys() if granted is None else modes.keys() & set(granted)
@@ -134,7 +132,7 @@ def operation(conn, owner, *, who=None, granted=None, grant=None, selection=Sele
     sets = rights.Rights(who, effective(modes, given, selection.crystals), writable)
     barrier = parent.revocation if parent else visibility.Revocation()
     with rights.using(conn, sets, atoms=selection.atoms, revocation=barrier) as ceiling:
-        token = _step.set(Step(owner, current, ceiling, service, barrier, rights.writable() or frozenset(), who, grant))
+        token = _step.set(Step(owner, current, ceiling, service, barrier, rights.writable() or frozenset(), who))
         try:
             yield current
             if not barrier.closed:

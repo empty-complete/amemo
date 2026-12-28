@@ -106,3 +106,40 @@ test("saving, comparing and restoring a thought keeps every version", async ({ p
     payload: { label: { ru: "Цвет нового чехла" }, body: { ru: "Заказать белый чехол." } },
   });
 });
+
+test("a typed text outlives its window, and is written once", async ({ page, context }) => {
+  test.setTimeout(60_000);
+  await page.goto("./new");
+  await page.getByRole("textbox", { name: "Заголовок" }).fill("Крышка бака");
+  await page.getByRole("textbox", { name: "Текст записи" }).fill("Проверить зимой.");
+  const made = page.waitForResponse(
+    (r) => r.request().method() === "POST" && r.url().endsWith("/api/v1/submit"),
+  );
+  await page.getByRole("main").getByRole("button", { name: "Записать" }).click();
+  const ref = (await (await made).json()).records[0].ref as string;
+  let tab = page;
+  const saved = async () => (await tab.request.get(`/api/v1/records/${ref}`)).json();
+  // the window goes over the open editor, then within the time to undo: there the packet goes with it, and again at
+  // the next start, under the same key
+  for (const [revision, ended] of [
+    [2, false],
+    [3, true],
+  ] as const) {
+    const title = `Крышка бака, осмотр ${revision}`;
+    await tab.goto(`./atom/${ref}`);
+    const pencil = tab.getByRole("button", { name: /Править,/ });
+    await pencil.click();
+    await tab.getByRole("textbox", { name: "Заголовок" }).fill(title);
+    if (ended) await pencil.click();
+    await tab.close();
+    tab = await context.newPage();
+    await tab.goto("./records");
+    const version = { revision, payload: { label: { ru: title }, body: { ru: "Проверить зимой." } } };
+    await expect.poll(saved, { timeout: 20_000 }).toMatchObject(version);
+    await tab.goto(`./atom/${ref}`);
+    await expect(tab.getByRole("heading", { level: 1, name: title })).toBeVisible();
+    const left = () => tab.evaluate(() => Object.keys(localStorage).filter((k) => /draft:edit/.test(k)));
+    await expect.poll(left).toEqual([]);
+    expect(await saved()).toMatchObject(version);
+  }
+});

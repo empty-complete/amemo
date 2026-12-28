@@ -1711,8 +1711,42 @@ export interface paths {
         };
         /** What one agent may do in every crystal of this computer: see nothing (deny), read (read), read and write (service). The person has no such limit. Only the person of the app; off on a team server */
         get: operations["getRights"];
-        /** Choose for one crystal, or for all own or all cloud ones; mode null takes the choice away. An older version — 409 policy_changed; service for Catalyst in a cloud crystal — 422 catalyst_reads_cloud. A write an agent may not do is answered with 403 crystal_read_only */
+        /** Choose for one crystal, or for all own or all cloud ones; mode null takes the choice away. For a site or a key it works from its next call, without a new sign-in or key; an access that was deleted — 404. An older version — 409 policy_changed; service for Catalyst in a cloud crystal — 422 catalyst_reads_cloud. A write an agent may not do is answered with 403 crystal_read_only */
         put: operations["setRight"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rights/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One line about every agent: how many crystals it sees and in how many it writes. Catalyst, the programs amemo knows, every site and key that was let in, last — every other program */
+        get: operations["listRightsAgents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/rights/crystals/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What every agent may do in one crystal; a choice is made with PUT /rights. Of the programs only those that use amemo here or have a choice of their own */
+        get: operations["getCrystalRights"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -4117,7 +4151,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** review.resolve; закрытый пункт — 409 с тем, кто и когда решил; нет права или пункт держит другой — 403 review_forbidden */
+        /** review.resolve; закрытый пункт — 409 с тем, кто и когда решил; нет права или пункт держит другой — 403 review_forbidden; принятие версии карточки на прежнем сервере, который стёр бы её поля, — 409 card_home_old */
         post: operations["resolveReviewItem"];
         delete?: never;
         options?: never;
@@ -4389,7 +4423,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** check.submit от агента сессии (поле агента в теле не читается); отказ проверки — 422 check_rejected с issues; <private> вырезается до проверки (предупреждение private_removed в warnings); строка, похожая на секрет (ключ API, токен, PEM, пароль в строке подключения), записывается с предупреждением secret_like без значения; тело больше 1 МиБ — 413 too_large */
+        /** check.submit от агента сессии (поле агента в теле не читается); отказ проверки — 422 check_rejected с issues; <private> вырезается до проверки (предупреждение private_removed в warnings); строка, похожая на секрет (ключ API, токен, PEM, пароль в строке подключения), записывается с предупреждением secret_like без значения; тело больше 1 МиБ — 413 too_large; правка карточки облачного кристалла, у чьего сервера нет card_home, — 409 card_home_old, если у карточки есть поля, которые не уходят с компьютера: ничего не отправлено */
         post: operations["submit"];
         delete?: never;
         options?: never;
@@ -7413,7 +7447,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Let a cloud chat in or not. Approve answers with confirm — the code the app shows the person («never give it to anyone»); the person types it on the chat's sign-in page, and only then the access exists (5 wrong codes decline the request). Only a request younger than 2 minutes can be approved (409 too_old). write — read and write, whatever the chat asked for; otherwise read only: the token answer names the scope given. A request decided or expired — 404. Only the person */
+        /** Let a cloud chat in or not. Approve answers with confirm — the code the app shows the person («never give it to anyone»); the person types it on the chat's sign-in page, and only then the access exists (5 wrong codes decline the request). Only a request younger than 2 minutes can be approved (409 too_old). The person sends the right in every crystal as the screen showed it, whatever the chat asked for: this is what is granted, and the token answer names the scope that follows from it. A request decided or expired — 404. Only the person */
         post: operations["decideCloudSignIn"];
         delete?: never;
         options?: never;
@@ -7452,8 +7486,7 @@ export interface paths {
         delete: operations["revokeCloudGrant"];
         options?: never;
         head?: never;
-        /** Change the rights of an app without a new sign-in or key: reading or reading and writing, and its crystals. What is not named stays. Works from the app's next call, also in a session already open. Only the person */
-        patch: operations["changeCloudGrant"];
+        patch?: never;
         trace?: never;
     };
     "/cloud-access/keys": {
@@ -7652,7 +7685,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Send my version as a proposal: it always waits for a member's decision, whatever its base, and the main version does not change. Only with a connection: nothing is queued (409 needs_connection). The parent is the newest cloud revision whose content is in my text (the newest cloud text when nothing proves one). The click carries the digest of the preview (body, parent and files); another one is refused (409 digest_mismatch) and nothing leaves. 409 send_refused with reason nothing_new — accepting would change nothing; 409 send_unknown — the answer of the server was lost after the request may have arrived: the next exchange shows the proposal. 403 reader_cannot_send; 409 old_server — the server does not take proposals yet; 409 send_refused — a private record, a <private> mark or a record about a person; 409 base_lost — the server does not have the base (it lost it in a restore from an older copy): send what only you have first (sync.resend_lost), then the version. Only a person */
+        /** Send my version as a proposal: it always waits for a member's decision, whatever its base, and the main version does not change. Only with a connection: nothing is queued (409 needs_connection). The parent is the newest cloud revision whose content is in my text (the newest cloud text when nothing proves one). The click carries the digest of the preview (body, parent and files); another one is refused (409 digest_mismatch) and nothing leaves. 409 send_refused with reason nothing_new — accepting would change nothing; 409 send_unknown — the answer of the server was lost after the request may have arrived: the next exchange shows the proposal. 403 reader_cannot_send; 409 old_server — the server does not take proposals yet; 409 card_home_old — an older server would erase the fields of this card that never leave a computer when it accepts the version; 409 send_refused — a private record, a <private> mark or a record about a person; 409 base_lost — the server does not have the base (it lost it in a restore from an older copy): send what only you have first (sync.resend_lost), then the version. Only a person */
         post: operations["sendVersion"];
         delete?: never;
         options?: never;
@@ -9186,7 +9219,7 @@ export interface components {
         Rights: {
             /** @description Settings version for optimistic updates */
             version: number;
-            /** @description catalyst, a program of this computer (Connection.id with kind agent), or * — every program without a choice of its own */
+            /** @description catalyst, a program of this computer (Connection.id with kind agent), grant:<id> — a site or a key by its access (/cloud-access/grants), or * — every program without a choice of its own */
             who: string;
             own: {
                 mode: components["schemas"]["CatalystPolicyMode"];
@@ -9225,6 +9258,48 @@ export interface components {
              */
             crystal?: string;
             mode: null | components["schemas"]["CatalystPolicyMode"];
+        };
+        RightsAgent: {
+            /** @description The name for GET and PUT /rights */
+            who: string;
+            /** @enum {string} */
+            kind: "catalyst" | "program" | "site" | "key" | "other";
+            /** @description A site by its address, or by its name if amemo knows the address; a key as the person called it; null for catalyst and other */
+            name: string | null;
+            /**
+             * Format: date-time
+             * @description When a site or a key was let in
+             */
+            since: string | null;
+        };
+        RightsAgents: {
+            version: number;
+            /** @description Crystals there are to see: without those whose server lets nobody in */
+            total: number;
+            /** @description How many of them are own */
+            own: number;
+            agents: (components["schemas"]["RightsAgent"] & {
+                /** @description Crystals it reads, the limits of the servers counted in */
+                seen: number;
+                /** @description Crystals it writes in too */
+                writes: number;
+            })[];
+        };
+        CrystalRights: {
+            /** @description For PUT /rights */
+            version: number;
+            crystal: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                /** @enum {string} */
+                sort: "own" | "cloud";
+                server: components["schemas"]["CatalystPolicyMode"];
+            };
+            agents: (components["schemas"]["RightsAgent"] & {
+                mode: components["schemas"]["CatalystPolicyMode"];
+                effective: components["schemas"]["CatalystPolicyMode"];
+            })[];
         };
         RightsNotice: {
             /** @description There is a cloud crystal, a program has called amemo, and the person has not answered */
@@ -9292,8 +9367,9 @@ export interface components {
             name_unverified: boolean;
             /** @description model:cloud-<redirect host>-<grant>, for a key model:cloud-key-<name>-<grant> — the author of its records */
             agent: string;
+            /** @description It writes in some crystal; in which — GET /rights with who grant:{id} */
             write: boolean;
-            /** @description The crystals this app may read and write */
+            /** @description The crystals given to this app */
             crystals: string[];
             /** @description The last 4 characters of the key; null for a sign-in */
             key_tail: string | null;
@@ -9703,7 +9779,7 @@ export interface components {
                 /** Format: date-time */
                 changed_at: string | null;
             };
-            /** @description What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch; agent_token — POST /team/tokens gives a token for AI; pass_on — GET and PUT /team/settings («Приглашают»); keys — GET and PUT /sync/keys, keys of the person document, key_sets and keys_mark; cards — bodies of document cards (bib, bib_en, bib_by) and checked in a push; signatures — signature of a pushed record and of a proposal in /submit, signatures of a revision document; people — GET and PUT /people/cards, DELETE /people/cards/me and the number people; reopen — answer reopen of POST /records/{ref}/versions/proposals/{id} */
+            /** @description What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch; agent_token — POST /team/tokens gives a token for AI; pass_on — GET and PUT /team/settings («Приглашают»); keys — GET and PUT /sync/keys, keys of the person document, key_sets and keys_mark; cards — bodies of document cards (bib, bib_en, bib_by) and checked in a push; signatures — signature of a pushed record and of a proposal in /submit, signatures of a revision document; people — GET and PUT /people/cards, DELETE /people/cards/me and the number people; reopen — answer reopen of POST /records/{ref}/versions/proposals/{id}; card_home — a card edit from a copy keeps the fields a card never sends, except those named in home_removed (POST /submit, a pushed record with base) */
             features?: string[];
             /** @description «Приглашают: все» (feature pass_on) */
             pass_on?: boolean;
@@ -9807,6 +9883,8 @@ export interface components {
                      * @constant
                      */
                     checked?: true;
+                    /** @description features: card_home — names of the fields a document card never sends that its person took out of the text of base; the server drops exactly these and keeps the others itself. Only with base, else 400 bad_request. Without it a unit that would erase such a field is refused (report code card_home): the text goes as an edit, POST /submit */
+                    home_removed?: string[];
                 }[];
                 links?: {
                     /** Format: uuid */
@@ -9946,7 +10024,7 @@ export interface components {
              * @enum {string|null}
              */
             action: "connect" | "show" | "retry" | "repair" | "choose" | "look" | "renew" | null;
-            /** @description look: POST /connections/look for the distribution of a WSL place (wsl:{where}); disconnect: POST /connections/disconnect for local and WSL places, DELETE /cloud-access/grants/{id} for each id of grants for the others */
+            /** @description crystals: the rights of the place, GET /rights with its program or with grant:{id} for each id of grants; look: POST /connections/look for the distribution of a WSL place (wsl:{where}); disconnect: POST /connections/disconnect for local and WSL places, DELETE /cloud-access/grants/{id} for each id of grants for the others */
             menu: ("check" | "look" | "crystals" | "disconnect")[];
             /** @enum {string|null} */
             reason: "unreadable" | "by_hand" | "other_entry" | "changed" | "unclear" | "no_write" | "refused" | "github" | "busy" | "not_here" | "parts" | "old_plugin" | "twice" | "two_servers" | "no_command" | "looking" | "nothing_found" | "address_closed" | "address_wait" | "address_down" | "address_changed" | null;
@@ -10297,6 +10375,8 @@ export interface components {
             restore_revision?: number;
             /** @description Правка: номер ревизии (revision из GET /records/{ref}), от которой она начата. Текущая ревизия к записи уже другая — пакет отклоняется с revision_stale; при сохранении человеком создаётся следующая ревизия даже для неизменённого текста. Повтор с тем же client_key возвращает результат первой записи. Без base_revision правка ложится поверх любой текущей */
             base_revision?: number | null;
+            /** @description Team server (FEATURES card_home): names of the fields a document card never sends (cards.home: abstract, note, keyword, a closed URL, …; bib_en.<field> for the English block) that were in the text of base_revision and that the person took out. The server drops exactly these and keeps the other such fields of that text; without the list it keeps them all. The own amemo writes it itself */
+            home_removed?: string[];
             /** @description Team server: a shared text written after room.freeze; the record and the base are the room's. One proposal alone in its batch, by a person (a model — 403 person_required). 409 room_moved, room_text; the body equal to the base — same: main */
             together?: {
                 room: string;
@@ -12779,6 +12859,14 @@ export interface components {
             /** @enum {string} */
             body: "wanted" | "required" | "none";
             widgets: ("sources" | "links" | "around" | "values_table" | "similar" | "children")[];
+            style?: {
+                /** @enum {string} */
+                font?: "text" | "mono";
+                /** @enum {string} */
+                size?: "text" | "small";
+                /** @enum {string} */
+                width?: "text" | "wide";
+            };
             editable: boolean;
             /** @description Сколько записей этого вида в обороте: без убранных, отклонённых и объединённых */
             records?: number;
@@ -17831,7 +17919,7 @@ export interface operations {
     getRights: {
         parameters: {
             query: {
-                /** @description catalyst, a program of this computer (Connection.id with kind agent), or * — every program without a choice of its own */
+                /** @description catalyst, a program of this computer (Connection.id with kind agent), grant:<id> — a site or a key by its access (/cloud-access/grants), or * — every program without a choice of its own */
                 who: string;
             };
             header?: never;
@@ -17872,6 +17960,50 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Rights"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listRightsAgents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RightsAgents"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getCrystalRights: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CrystalRights"];
                 };
             };
             default: components["responses"]["Problem"];
@@ -29136,13 +29268,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         requests: components["schemas"]["CloudSignIn"][];
-                        /** @description The crystals a grant may name, the main one first; the app starts with all of them ticked; team — a connected team crystal, with other people's records */
-                        crystals: {
-                            id: string;
-                            name: string;
-                            main: boolean;
-                            team: boolean;
-                        }[];
+                        /** @description What an app gets if the person changes nothing: own crystals — read and write, cloud ones — read; who is grant:new. The screen of a new key starts with the same */
+                        rights: components["schemas"]["Rights"];
                     };
                 };
             };
@@ -29163,9 +29290,12 @@ export interface operations {
                 "application/json": {
                     /** @enum {string} */
                     decision: "approve" | "deny";
-                    write?: boolean;
-                    /** @description The crystals the chat may read (and write to). Approve must name them: missing, empty, unknown or retired — 400 bad_crystals. A crystal closed to AI in the settings stays closed */
-                    crystals?: string[];
+                    own?: components["schemas"]["CatalystPolicyMode"];
+                    cloud?: components["schemas"]["CatalystPolicyMode"];
+                    /** @description Each crystal id with its right. Approve must name them: missing, all deny, unknown or retired — 400 bad_crystals. A crystal that is not named is closed; one that differs from own or cloud, the rights of all own and of all cloud crystals (service and read without a word), is chosen by name */
+                    crystals?: {
+                        [key: string]: components["schemas"]["CatalystPolicyMode"];
+                    };
                 };
             };
         };
@@ -29183,6 +29313,7 @@ export interface operations {
                         /** @description On approve: the code to type on the sign-in page */
                         confirm?: string;
                         scope?: string;
+                        /** @description The crystals the app will see */
                         crystals?: string[];
                     };
                 };
@@ -29235,38 +29366,6 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    changeCloudGrant: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /** @description true — read and write; false — read only */
-                    write?: boolean;
-                    /** @description The whole new list, at least one. Empty, unknown or retired — 400 bad_crystals */
-                    crystals?: string[];
-                };
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CloudGrant"];
-                };
-            };
-            default: components["responses"]["Problem"];
-        };
-    };
     createAccessKey: {
         parameters: {
             query?: never;
@@ -29279,13 +29378,15 @@ export interface operations {
                 "application/json": {
                     /** @description The name the person gives the app */
                     name?: string;
-                    /** @description true (default) — read and write; false — read only */
-                    write?: boolean;
-                    /** @description The crystals the app may read (and write to), by id. A crystal made later is not added */
-                    crystals?: string[];
+                    own?: components["schemas"]["CatalystPolicyMode"];
+                    cloud?: components["schemas"]["CatalystPolicyMode"];
+                    /** @description Each crystal id with its right, as in POST /cloud-access/requests/{id}. A crystal made later is closed until the person opens it */
+                    crystals?: {
+                        [key: string]: components["schemas"]["CatalystPolicyMode"];
+                    };
                     /** @description true — the key works from the internet too; false (default) — on this computer only */
                     outside?: boolean;
-                    /** @description The id of a key from restored: what is not named is taken from it, and it leaves the list */
+                    /** @description The id of a key from restored: what is not named is taken from it — without crystals all its rights —, and it leaves the list */
                     replaces?: string;
                 };
             };
@@ -29952,7 +30053,7 @@ export interface operations {
             content: {
                 "application/json": {
                     /**
-                     * @description send_cards — «Отправить» of the line «Документы: N изменено»: the changed own cards leave as edits of the cloud cards in one request, only with a connection (409 needs_connection); update_cards — «Обновить» of «Документы: N новее»: the own cards take the fields of the cloud cards (lit-32). Neither needs stamp
+                     * @description send_cards — «Отправить» of the line «Документы: N изменено»: the changed own cards leave as edits of the cloud cards in one request, only with a connection (409 needs_connection; 409 card_home_old — an older server would erase fields of every one of them); update_cards — «Обновить» of «Документы: N новее»: the own cards take the fields of the cloud cards (lit-32). Neither needs stamp
                      * @enum {string}
                      */
                     action: "update" | "merge_sets" | "pair_equal" | "send_cards" | "update_cards" | "later" | "stop";

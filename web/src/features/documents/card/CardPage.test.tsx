@@ -344,7 +344,7 @@ test("a bibliography another changed meanwhile is not written over: the next pre
   });
 });
 
-test("a refused save of the note stops the card: its form stays, the refused text opens after", async () => {
+test("a refused save of the note stops the card: its form stays, the refused text waits over the note", async () => {
   const { sent } = noteCard(true);
   const user = await noteThenCard();
   await user.click(save());
@@ -352,6 +352,7 @@ test("a refused save of the note stops the card: its form stays, the refused tex
   expect(sent).toHaveLength(1);
   expect(screen.getByLabelText("Название")).toHaveValue("Отчёт 17");
   await user.click(screen.getByRole("button", { name: ru.docs.card.do.cancel }));
+  await user.click(await screen.findByRole("button", { name: "Исправить" }));
   expect(await screen.findByRole("textbox", { name: "Заголовок" })).toHaveValue("Отчёт за год");
   expect(screen.getByText(REASON)).toBeVisible();
 });

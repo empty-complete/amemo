@@ -48,6 +48,8 @@ ui:
   `qualifiers[property=X]`. A path may appear once.
 - `required` in `ui.fields` is allowed only for a property. Properties from `ui.fields` replace the general
   `content.values` field of the form.
-- When several templates apply to a kind, a field is taken by its path and `body` and `widgets` from the last
-  template that sets them (`amemo/forms.py`).
+- `ui.style` sets how the text looks while reading and editing. It accepts only `font` (`text` or `mono`),
+  `size` (`text` or `small`) and `width` (`text` or `wide`). Each defaults to `text`.
+- When several templates apply to a kind, a field is taken by its path. For `body`, `widgets` and each key of
+  `style`, the last template that sets it wins (`amemo/forms.py`).
 - Only atom templates may have a `ui` block; the pack loader refuses anything else (`amemo/packs.py`, `_check_ui`).

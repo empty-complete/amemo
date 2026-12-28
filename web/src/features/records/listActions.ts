@@ -3,7 +3,7 @@ import type { TFunction } from "i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
-import { failed, notice, say } from "../write/submitQueue";
+import { failed, remark, say } from "../write/submitQueue";
 import type { Summary } from "./listRows";
 
 type Away = components["schemas"]["RecordsAway"];
@@ -51,7 +51,7 @@ export async function putAway(refs: string[], back: boolean, { qc, t, finish, re
   const count = done.length;
   const left = (count: number) => t("recordList.skipped", { count });
   if (!count) {
-    if (skipped.length) notice(left(skipped.length));
+    if (skipped.length) remark(left(skipped.length));
     return;
   }
   finish();
@@ -63,7 +63,7 @@ export async function putAway(refs: string[], back: boolean, { qc, t, finish, re
   const toast = skipped.length ? `${result} · ${left(skipped.length)}` : result;
   say("", toast, t("write.undo"), async () => {
     const undone = await change(done, !back, t);
-    if (undone.skipped.length) notice(left(undone.skipped.length));
+    if (undone.skipped.length) remark(left(undone.skipped.length));
     await refresh(qc);
     if (undone.done.length) restore();
   });
@@ -99,7 +99,7 @@ export async function addTags(rows: Summary[], tags: string[], { qc, t, finish, 
       return null;
     });
     if (!view) continue;
-    const before: string[] = view.payload.tags ?? [];
+    const before = (view.payload as { tags?: string[] }).tags ?? [];
     const next = [...new Set([...before, ...tags])];
     if (next.length === before.length) continue;
     const proposal: components["schemas"]["Proposal"] = {
@@ -130,7 +130,7 @@ export async function addTags(rows: Summary[], tags: string[], { qc, t, finish, 
   if (reason) failed(reason);
   const skipped = (n: number) => t("recordList.skipped", { count: n });
   if (!count) {
-    notice(skipped(rows.length));
+    remark(skipped(rows.length));
     return;
   }
   finish();
@@ -150,7 +150,7 @@ export async function addTags(rows: Summary[], tags: string[], { qc, t, finish, 
       }
     }
     if (refusal) failed(refusal);
-    if (left) notice(skipped(left));
+    if (left) remark(skipped(left));
     await refresh(qc);
     if (left < count) restore();
   });

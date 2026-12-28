@@ -27,6 +27,9 @@ const AgentChat = lazy(() => import("../features/chat/AgentChat").then((m) => ({
 
 const SettingsWindow = lazy(() => import("../features/settings/SettingsWindow"));
 
+/** Beside the first page, not before it: what an editor needs comes with it. */
+const Sessions = lazy(() => import("../features/write/Sessions"));
+
 /** Окно настроек грузится, только когда его открыли. */
 function SettingsLazy() {
   const open = useSettingsWindow();
@@ -185,6 +188,9 @@ function Shell() {
       <TabsOwner />
       <DefaultNames />
       <DeliverDrafts />
+      <Suspense fallback={null}>
+        <Sessions />
+      </Suspense>
       <SignIn />
     </div>
   );

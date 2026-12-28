@@ -27,7 +27,7 @@ import { useReferenceWindow } from "../references/open";
 import { linkState, writeGate } from "../team/state";
 import { MoveDialog } from "../write/MoveDialog";
 import { useMoveRecords } from "../write/move";
-import { failed, notice } from "../write/submitQueue";
+import { failed, remark } from "../write/submitQueue";
 import { addTags, putAway } from "./listActions";
 import { asRow, away, places, type Summary, subjects, useListRows, useRowNeeds } from "./listRows";
 import { hasFilter, RecordFilters, TagFilter } from "./RecordFilters";
@@ -181,14 +181,14 @@ export function RecordList({
   }, [waiting, list.isSuccess, all, scope, items, chosen, selected, pick]);
   useEffect(() => {
     if (!choosing) return;
-    const escape = (e: KeyboardEvent) => {
+    const onEscape = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented || dialog) return;
       if (document.querySelector('[role="dialog"], [role="menu"]')) return;
       leave();
       start.current?.focus();
     };
-    document.addEventListener("keydown", escape);
-    return () => document.removeEventListener("keydown", escape);
+    document.addEventListener("keydown", onEscape);
+    return () => document.removeEventListener("keydown", onEscape);
   }, [choosing, dialog, leave]);
   useLayoutEffect(() => {
     const links = root.current?.querySelectorAll<HTMLAnchorElement>(".rowgrid__open");
@@ -319,7 +319,7 @@ export function RecordList({
         label: t("recordList.open"),
         run: () => {
           openBehind(path(), r.label);
-          notice(t("grid.opened", { title: r.label }));
+          remark(t("grid.opened", { title: r.label }));
         },
       },
       {
@@ -328,7 +328,7 @@ export function RecordList({
         run: async () => {
           try {
             await navigator.clipboard.writeText(new URL(path(), location.href).href);
-            notice(t("recordList.copied"));
+            remark(t("recordList.copied"));
           } catch {
             failed(t("record.copy_failed"));
           }
