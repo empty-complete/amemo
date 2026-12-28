@@ -55,6 +55,7 @@ test("the search runs on the service and finds a word of the card; without hits 
   await user.type(field, "kitchen.ex");
   await waitFor(() => expect(screen.queryByText("Анна Петрова")).toBeNull());
   expect(screen.getByText("Борис")).toBeInTheDocument();
+  expect(screen.getByText("Повар, kitchen.example.org")).toBeInTheDocument();
   await user.clear(field);
   await user.type(field, "никого такого");
   expect(await screen.findByText("Никого не нашлось")).toBeInTheDocument();

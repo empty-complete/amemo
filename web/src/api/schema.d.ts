@@ -10964,6 +10964,7 @@ export interface components {
         PersonRow: {
             who: string;
             portrait?: string | null;
+            about?: string | null;
             name: string | null;
             num: number | null;
             label: string | null;

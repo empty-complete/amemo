@@ -8,6 +8,7 @@ import { Unfold } from "../../ui/Fold";
 import { RegionState } from "../../ui/RegionState";
 import { PageHead } from "../settings/PageHead";
 import { Fault, GrayRows, Group, Item, None } from "../settings/Row";
+import { settingsWindow } from "../settings/store";
 import { useDebounced } from "../write/Suggest";
 import {
   clearNotMet,
@@ -49,6 +50,7 @@ function Rows({ rows }: { rows: PersonRow[] }) {
             key={r.who}
             mark={<PassFace id={r.portrait} />}
             name={nameOf(r)}
+            note={r.about || undefined}
             info={r.num && r.num > 1 ? t("people.alike") : undefined}
             tone="warning"
             state={names && t("people.common", { names })}
@@ -123,7 +125,14 @@ export default function People() {
           }}
         />
       )}
-      {empty && <None>{t("people.nobody")}</None>}
+      {empty && (
+        <>
+          <None>{t("people.nobody")}</None>
+          <Button size="sm" variant="outline" onPress={() => settingsWindow.open("storage")}>
+            {t("people.crystals")}
+          </Button>
+        </>
+      )}
       {nobody && asked !== "" && !list.isPlaceholderData && (
         <None>{t("people.no_hits")}</None>
       )}

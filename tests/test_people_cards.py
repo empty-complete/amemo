@@ -21,6 +21,15 @@ def card(**kw):
     return people.sign_own(PAIR, ID, **fields)
 
 
+def test_people_row_only_shows_the_words_of_a_current_card():
+    one = {"who": "one", "name": "A", "num": None, "label": None, "removed": False}
+    for gone in (False, True):
+        signed = {"gone": gone, "id": "key", "about": "Books"}
+        row = people._row([{**one, "card": signed}], {})
+        assert row["about"] == (None if gone else "Books")
+        assert row["portrait"] == (None if gone else "key")
+
+
 def test_a_signed_card_fits_and_a_changed_field_or_another_key_does_not():
     verdict, fields = people.judge_card(card(), PAIR.public(), today=TODAY)
     assert verdict == "fits" and fields["name"] == "Анна Петрова" and fields["n"] == 35700 == N

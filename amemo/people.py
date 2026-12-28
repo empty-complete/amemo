@@ -466,8 +466,10 @@ def _row(group: list[dict], met: dict) -> dict:
             if (m["crystal"], m["host"]) not in seen:
                 seen.add((m["crystal"], m["host"]))
                 places.append(m)
+    card = main.get("card")
     return {**_shown(main), "met": places, "removed": all(p["removed"] for p in group),
-            "also": [_shown(p) for p in group[:-1]], "portrait": _portrait(main.get("card"))}
+            "also": [_shown(p) for p in group[:-1]], "portrait": _portrait(card),
+            "about": card.get("about") if card and not card["gone"] else None}
 
 
 def listing(conn: psycopg.Connection, me: str | None, *, q: str | None = None, group: str | None = None,

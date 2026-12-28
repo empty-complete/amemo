@@ -11163,6 +11163,7 @@ components:
       properties:
         who: { type: string }
         portrait: { type: [string, "null"] }
+        about: { type: [string, "null"] }
         name: { type: [string, "null"] }
         num: { type: [integer, "null"] }
         label: { type: [string, "null"] }

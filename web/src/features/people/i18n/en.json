@@ -120,6 +120,7 @@
     "common": "Shared crystals: {{names}}",
     "more": "{{first}} and {{count}} more",
     "alike": "Similar name. Check the card number.",
-    "no_hits": "Nobody found"
+    "no_hits": "Nobody found",
+    "crystals": "Go to crystals"
   }
 }
