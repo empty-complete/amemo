@@ -64,6 +64,7 @@ for (const feature of [
   "cloud",
   "rights",
   "find",
+  "write",
 ]) {
   merge(
     dict,

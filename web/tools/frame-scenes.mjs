@@ -23,7 +23,7 @@ const RECORDS = [
   "Проверить крепление мачты после ветра",
 ];
 
-const program = (page) =>
+export const program = (page) =>
   page.addInitScript(() => {
     Object.assign(window, { __TAURI__: { window: { getCurrentWindow: () => ({}) } } });
   });
