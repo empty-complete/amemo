@@ -179,6 +179,7 @@ function track(page) {
     if (r.method() === "GET" && url.pathname.startsWith("/api/v1/")) gets.add(url.pathname + url.search);
   });
   for (const end of ["requestfinished", "requestfailed"]) page.on(end, (r) => requests.delete(r));
+  page.on("pageerror", (e) => console.error(`ошибка страницы: ${String(e.stack ?? e).slice(0, 600)}`));
   // versions of a record: the sample service does not build them (501 not_ready, the contract's answer), and the
   // scenes answer them with fakes; neither is the service's timing, so they are not asked again
   page.on("response", (r) => {
@@ -4197,8 +4198,8 @@ const scenes = {
     await shot(page, "116-typed-join-left");
     await open(page, "/ui/drafts", 600);
     // beside it lies the text «Отменить» took back
-    const row = page.locator('.drafts .rowgrid__row[data-row^="typed:amemo.draft:edit:"]');
-    await row.getByText(t("drafts.state.half"), { exact: true }).waitFor();
+    const row = page.locator(".drafts .rowgrid__row").filter({ hasText: t("drafts.state.half") });
+    await row.waitFor();
     await shot(page, "116-typed-join-draft", { row: await row.textContent() });
     await row.locator(".rowgrid__open").click();
     await step.getByRole("radio", { checked: true }).first().waitFor();
@@ -4233,6 +4234,8 @@ const scenes = {
     await shot(page, "117-typed-offline-why", { why: await line.locator(".infotip__text").textContent() });
     await page.getByRole("button", { name: t("page.edit"), exact: true }).click();
     await page.locator(".rec__done").waitFor();
+    // the page turns from reading to writing, and for a moment the line stands in both
+    await line.nth(1).waitFor({ state: "detached" });
     await line.getByText(t("session.offline"), { exact: true }).waitFor();
     await page.waitForTimeout(400);
     await shot(page, "117-typed-offline-edit", { line: await box(line) });
@@ -8295,6 +8298,18 @@ for (const [name, scene] of Object.entries(scenes)) {
   } catch (e) {
     await page.screenshot({ path: join(out, `failed-${name}.png`) }).catch(() => {});
     console.error(`сцена ${name}: ${e.message}`);
+    // where the page stood: its address, the element with the focus, what lies over it
+    const at = await page
+      .evaluate(() => ({
+        url: location.pathname + location.search,
+        focus: document.activeElement?.outerHTML.slice(0, 200),
+        over: Array.from(
+          document.querySelectorAll('[role="dialog"], [role="menu"], [role="tooltip"][data-rac]'),
+          (x) => x.outerHTML.slice(0, 160),
+        ),
+      }))
+      .catch(() => null);
+    console.error(`сцена ${name}, страница: ${JSON.stringify(at)}`);
     report.failed.push({ scene: name, error: String(e.message).split("\n")[0] });
   }
   // an answer still on its way when the scene ends is nobody's; a scene may have closed its page itself

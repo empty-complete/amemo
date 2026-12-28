@@ -2,6 +2,8 @@
 // own service (.github/workflows/ui-review.yml makes the copies and starts the services), then joined into one
 // folder: the pictures and the JSON files are the ones a single run writes.
 // Run from web/: node tools/ui-review-parts.mjs <light|dark> <desktop|phone> <folder> <service 1> [service 2 …]
+// REVIEW_ONLY="193-versions 20" runs only the scenes whose names begin with one of these words, with the scenes they
+// stand together with.
 //
 // A part is a run of scenes in their order in ui-review.mjs, so a scene still sees what the scenes before it in its
 // part did to the base; the scenes that depend on an earlier scene (TOGETHER) stay in one part. The scenes that
@@ -277,20 +279,26 @@ if ((await run([bases[0], theme, viewportName, join(work, "list")], { REVIEW_LIS
   throw new Error("ui-review.mjs did not list its scenes");
 const names = JSON.parse(readFileSync(listFile, "utf8"));
 
+const words = (process.env.REVIEW_ONLY ?? "").split(/[\s,]+/).filter(Boolean);
+const asked = (name) => !words.length || words.some((word) => name.startsWith(word));
+for (const word of words)
+  if (!names.some((name) => name.startsWith(word))) throw new Error(`REVIEW_ONLY: no scene begins with ${word}`);
 const units = [];
 const inParts = names.filter((name) => !ALONE(name));
 for (let i = 0; i < inParts.length; ) {
   const group = TOGETHER.find(([first]) => first === inParts[i]);
   const end = group ? inParts.indexOf(group[1], i) : i;
   if (group && end < 0) throw new Error(`${group[0]} … ${group[1]}: the last scene is not after the first`);
-  units.push(inParts.slice(i, end + 1));
+  const unit = inParts.slice(i, end + 1);
+  if (unit.some(asked)) units.push(unit);
   i = end + 1;
 }
 for (const [first, last] of TOGETHER)
   if (!names.includes(first) || !names.includes(last)) throw new Error(`no scene ${first} or ${last}`);
 for (const name of PRELUDE) if (!names.includes(name)) throw new Error(`PRELUDE: no scene ${name}`);
 const parts = cut(units, bases.length);
-const alone = names.filter(ALONE);
+const alone = names.filter((name) => ALONE(name) && asked(name));
+const chosen = [...units.flat(), ...alone];
 for (const [i, p] of parts.entries())
   console.log(`part ${i + 1}: ${p.length} scenes, ${p[0]} … ${p.at(-1)}, ${bases[i]}`);
 console.log(`alone after the parts: ${alone.length} scenes, ${bases[0]}`);
@@ -318,7 +326,7 @@ const codes = await Promise.all(
 );
 if (alone.length) {
   folders.push({ folder: join(work, "alone"), base: bases[0] });
-  codes.push(await runPart(bases[0], alone, folders.at(-1).folder, "alone", parts[0]));
+  codes.push(await runPart(bases[0], alone, folders.at(-1).folder, "alone", parts[0] ?? []));
 }
 
 // join the parts, in their order, into the folder of the job
@@ -429,7 +437,7 @@ rmSync(work, { recursive: true, force: true });
 // every scene ran once, every picture of the report is in the folder
 const counted = new Map();
 for (const name of ran) counted.set(name, (counted.get(name) ?? 0) + 1);
-for (const name of names) if (!counted.has(name)) problems.push(`scene ${name}: ran in no part`);
+for (const name of chosen) if (!counted.has(name)) problems.push(`scene ${name}: ran in no part`);
 for (const [name, n] of counted) {
   if (n > 1) problems.push(`scene ${name}: ran ${n} times`);
   if (!names.includes(name)) problems.push(`scene ${name}: not a scene of ui-review.mjs`);
@@ -437,7 +445,7 @@ for (const [name, n] of counted) {
 for (const s of joined.scenes?.scenes ?? [])
   if (!existsSync(join(out, s.file))) problems.push(`picture ${s.file}: in scenes.json, not in the folder`);
 console.log(
-  `scenes: ${names.length} listed, ${counted.size} ran; pictures: ${pictures}, in scenes.json ${joined.scenes?.scenes.length ?? 0}`,
+  `scenes: ${names.length} listed, ${chosen.length} chosen, ${counted.size} ran; pictures: ${pictures}, in scenes.json ${joined.scenes?.scenes.length ?? 0}`,
 );
 for (const p of problems) console.error(p);
 if (problems.length || codes.some((c) => c !== 0)) process.exitCode = 1;
