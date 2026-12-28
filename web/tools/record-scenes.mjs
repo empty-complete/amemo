@@ -395,7 +395,7 @@ export default ({ base, t, open, shot, box, find, json, phone, versionRows, vers
     },
 
     // 184. a value with its condition, a quote that does not match and its place beside; then the same in writing,
-    // where the source is a field
+    // where the source is a field; then a document that says otherwise, with its words under the mark
     async "184-record-value"(page) {
       const ref = atom(5);
       const quote = "У станции скорость кабины не должна превышать 0,5 м/с на последних пятнадцати метрах.";
@@ -415,13 +415,14 @@ export default ({ base, t, open, shot, box, find, json, phone, versionRows, vers
           ],
         },
       };
+      let doubt = { anchor: near, verdict: "fuzzy" };
       await serve(page, ref, {
         // a file of the sample with another quote
         like: "Ниже −40 °C показания Т-1",
         payload,
         view: (real) => ({
           payload: { ...payload, sources: real.payload.sources?.slice(0, 1).map((s) => ({ ...s, quote })) },
-          sources: real.sources.slice(0, 1).map((s) => ({ ...s, quote, anchor: near, verdict: "fuzzy" })),
+          sources: real.sources.slice(0, 1).map((s) => ({ ...s, quote, ...doubt })),
         }),
       });
       await show(page, ref);
@@ -436,6 +437,13 @@ export default ({ base, t, open, shot, box, find, json, phone, versionRows, vers
       await page.locator(".beside").waitFor({ state: "detached" });
       await write(page);
       await shot(page, "184-record-value-edit", { done: await done(page) });
+      doubt = { verdict: "ok", refuted: near };
+      await show(page, ref);
+      const says = page.locator(".rec__says");
+      await says.locator(".infotip__btn").click();
+      const words = says.locator(".infotip__text");
+      await words.waitFor();
+      await shot(page, "184-record-value-other", { says: await box(says), words: await box(words) });
     },
 
     // 185. a decision with a table and a callout, and the day it is in force from

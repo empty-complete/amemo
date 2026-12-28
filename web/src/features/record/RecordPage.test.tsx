@@ -23,8 +23,8 @@ import { RecordPage } from "./RecordPage";
 import { OPEN_MS } from "./useWriting";
 
 vi.mock("../source/PdfPage", () => ({
-  default: ({ page, url }: { page: number; url: string }) => (
-    <div>
+  default: ({ page, url, quotes }: { page: number; url: string; quotes: string[] }) => (
+    <div data-marked={quotes.join()}>
       PDF, страница {page} {url}
     </div>
   ),
@@ -176,6 +176,26 @@ test("плохая цитата говорит о себе; «Взять эту 
   act(flushAll);
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]?.sources?.map((x) => x.quote)).toEqual([near]);
+});
+
+test("«В документе другое»: the words of the document under the mark, a press shows them on its page", async () => {
+  const user = userEvent.setup();
+  const said = "Погрешность ±3 % в диапазоне от 10 до 90 %";
+  const [source] = views[A3].sources;
+  serve(views[A3], { sources: [{ ...source, refuted: said }] });
+  await renderWithApp(<RecordPage recordRef={A3} />, `/atom/${A3}`);
+  const line = await screen.findByRole("button", { name: "В документе другое" });
+  expect(line.closest(".rec__source")).toHaveTextContent(source?.quote ?? "");
+  expect(within(line.parentElement as HTMLElement).getByRole("tooltip")).toHaveTextContent(`«${said}»`);
+  const marked = async () => {
+    const beside = await place("Руководство_МС-1.pdf, стр. 12");
+    return (await within(beside).findByText(/^PDF, страница/)).dataset.marked;
+  };
+  await user.click(screen.getByRole("button", { name: "Руководство_МС-1.pdf, стр. 12" }));
+  expect(await marked()).toBe(source?.quote);
+  // the same page is drawn anew for the other words
+  await user.click(line);
+  await waitFor(async () => expect(await marked()).toBe(said));
 });
 
 test("[[ссылка]] в теле ведёт на запись из связей", async () => {

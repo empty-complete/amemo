@@ -204,7 +204,7 @@ const SECONDS = {
   "181-record-thing-edit": 13,
   "182-record-empty": 5,
   "183-record-title": 5,
-  "184-record-value": 8,
+  "184-record-value": 11,
   "185-record-decision": 5,
   "186-record-deviation": 5,
   "187-record-method": 5,

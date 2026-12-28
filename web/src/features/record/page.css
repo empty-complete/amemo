@@ -391,6 +391,13 @@ html[data-keyboard] .shell > .keeper-status {
 .rec__bad > svg {
   color: var(--warn);
 }
+/* «В документе другое ›» and the words of the document under the mark after it: they do not part */
+.rec__says {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2xs);
+  max-width: 100%;
+}
 
 /* a text against another one: what came, what went, and the change one goes to */
 :is(.rec__col, .beside, .join) ins {
@@ -812,7 +819,8 @@ dd:is(:hover, :focus-within) > .facts__menu,
 .rec[data-room="phone"] .facts__row--links > dd > a {
   white-space: normal;
 }
-.rec[data-room="phone"] :is(.morebtn, .rec__from, .rec__from > .golink, .details__source, .near > li) {
+.rec[data-room="phone"]
+  :is(.morebtn, .rec__from, .rec__from > .golink, .rec__says > .golink, .details__source, .near > li) {
   min-height: 2.75rem;
 }
 .rec[data-room="phone"] .line__top h2 > button {

@@ -18,7 +18,7 @@ type View = components["schemas"]["RecordView"];
 
 export type Place =
   | { is: "details" | "near" | "text" }
-  /** n: which one of the record's sources it is. */
+  /** n: which one of the record's sources it is; none of them (-1): its place with other words of the document. */
   | { is: "source"; source: View["sources"][number]; n?: number }
   | { is: "file"; file: Attached };
 
@@ -66,7 +66,7 @@ export function PlaceBeside({
       const name = sourceName(source, t);
       return (
         <Beside name={name} heading={toFile(source.object, name)} onClose={onClose}>
-          <SourcePage source={source} onTake={may ? take : undefined} />
+          <SourcePage key={place.n} source={source} onTake={may ? take : undefined} />
         </Beside>
       );
     }
