@@ -3579,10 +3579,11 @@ def _resend(conn, remote: Remote, transport, atom_id, rev_id, *, agent: str,
             moved: bool = True) -> tuple[bool, dict | None]:
     """Send one text the server lost, as its own writer's: (did it go, the refusal {code, message}). A text that may
     not leave, or has no confirmed revision to stand on, stays here without a refusal. Under its own id and number
-    while the server has not moved on; else as an edit, which people there decide about. moved=False — the text goes
-    before another one: only under its own number, and never one that was not the main text (waiting or declined) or
-    would not become it there (_waits_there): the text after it would then stand beside the main one. A version that
-    waits for a decision goes only where it waits again, never as the main text."""
+    while the server has not moved on and makes it the main text, as it is here; under a new id when it waits there
+    (_waits_there); else as an edit, which people there decide about. moved=False — the text goes before another one:
+    only under its own number, and never one that was not the main text (waiting or declined) or would not become it
+    there: the text after it would then stand beside the main one. A version that waits for a decision goes only where
+    it waits again, never as the main text."""
     from . import outgoing
     payload, n, author, state, mine = conn.execute(
         "SELECT r.payload, r.n, c.agent, r.review_state, c.agent = %s OR c.person = (SELECT m.member FROM remote m "
@@ -3609,7 +3610,8 @@ def _resend(conn, remote: Remote, transport, atom_id, rev_id, *, agent: str,
         # у записи нет ни одной ревизии, которую сервер подтвердил: не от чего править — не останавливаться,
         # а сказать (текст остаётся здесь)
         return False, None
-    if not moved and program and _waits_there(conn, atom_id, base, payload):
+    waits = program and state != "pending" and _waits_there(conn, atom_id, base, payload)
+    if waits and not moved:
         return False, None
     parent, named = None, False
     if state == "pending":
@@ -3654,19 +3656,27 @@ def _resend(conn, remote: Remote, transport, atom_id, rev_id, *, agent: str,
         record_out["home_removed"] = gone
         _expect_filled(conn, remote, probe["wire_hashes"], rev_id, atom_id, base, record_out)
     # the server takes only its next number (records._write_revision). A waiting version goes under a new id: its old
-    # question here would stand in the way of the one the server asks now (review_item_open)
+    # question here would stand in the way of the one the server asks now (review_item_open). So does a text that waits
+    # there: under its own id it would stay the main text here, whatever people decide there
     if state != "pending" and server_max == base == n - 1:
         there = _state(conn, remote, transport)
         signed = _sign_lost(conn, remote, there, rev_id, atom_id, base, record_out)
         if signed is not None:
             record_out["signature"] = signed
+        if waits:
+            record_out["revision"] = str(uuid7())
+        else:
+            _keep_wire_hashes(conn, remote, probe["wire_hashes"])
         unit = {"id": str(uuid7()), "records": [record_out], "links": []}
-        _keep_wire_hashes(conn, remote, probe["wire_hashes"])
         answer = _call(transport, "POST", "/api/v1/sync/push", headers=headers,
                        json_body=push_body(conn, remote, [unit], there)).json()
         if any(u.get("state") == "accepted" for u in answer.get("units") or []):
-            conn.execute("INSERT INTO sync_known (ref, remote, kind) VALUES (%s, %s, 'revision') "
-                         "ON CONFLICT (ref) DO UPDATE SET confirmed = true", (rev_id, remote.id))
+            if waits:
+                pull(conn, remote.name, transport)
+                _drop_if_held(conn, remote, atom_id, rev_id)
+            else:
+                conn.execute("INSERT INTO sync_known (ref, remote, kind) VALUES (%s, %s, 'revision') "
+                             "ON CONFLICT (ref) DO UPDATE SET confirmed = true", (rev_id, remote.id))
             return True, None
     if not moved:
         return False, None
@@ -3763,7 +3773,9 @@ def _sent_as(conn: psycopg.Connection, remote: Remote, rev_id, again: uuid.UUID)
 
 def _waits_there(conn: psycopg.Connection, atom_id, base: int, payload: dict) -> bool:
     """Whether the server would keep an edit of a program over its revision base waiting for a person (check._decide):
-    the text there is a person's, or the record is checked. A patch of a card goes at once."""
+    the text there is a person's, or the record is checked. A patch of a card goes at once, and so does an edit of a
+    rejected record: no question stays open at it."""
+    from . import review
     status, owner, was = conn.execute(
         f"SELECT a.status, coalesce({authorship.text_agent_sql('r.atom_id', 'r.n')}, c.agent), r.payload "
         "FROM atom_revision r JOIN atom a ON a.id = r.atom_id JOIN changeset c ON c.id = r.changeset_id "
@@ -3771,7 +3783,8 @@ def _waits_there(conn: psycopg.Connection, atom_id, base: int, payload: dict) ->
         "ORDER BY r.n DESC LIMIT 1", (atom_id, base)).fetchone()
     if all(cards.is_card(body.get("kind"), body) for body in (payload, was)):
         return False
-    return status == "verified" or owner.startswith(identity.PERSON_PREFIX)
+    return status == "verified" or (owner.startswith(identity.PERSON_PREFIX)
+                                    and status not in review.CLOSING_STATUSES)
 
 
 def _lost_under(conn: psycopg.Connection, record, n: int, *, agent: str | None = None) -> list[uuid.UUID]:

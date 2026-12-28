@@ -742,6 +742,7 @@ def test_a_lost_revision_after_the_server_moved_on_ends_as_a_divergence(two):
 # --- resend-lost: от автора ревизии, после получения, без остановки на записи без подтверждённой ревизии ---
 
 def test_resend_lost_sends_a_model_text_as_the_model(two):
+    """Поверх текста человека сервер оставит его ждать решения: здесь он тоже не остаётся основным."""
     a, server = two["a"], two["server"]
     record_id = rid(a.write(doc("Человек")))
     a.exchange()
@@ -751,6 +752,9 @@ def test_resend_lost_sends_a_model_text_as_the_model(two):
                            "WHERE r.atom_id = %s AND r.payload->'label'->>'ru' = 'Текст модели'",
                            (record_id,)).fetchone()[0]
     assert agent == "model:claude.alex"
+    assert _texts(server, record_id) == [("Человек", "none"), ("Текст модели", "pending")]
+    assert _texts(a.conn, record_id) == _texts(server, record_id)
+    assert sync.summary(a.conn, a.crystal)["lost"] == 0 and sync.get(a.conn, "team").state == "in_sync"
 
 
 def _of_a_program(member, label):
@@ -966,16 +970,23 @@ def test_a_version_the_server_took_without_an_answer_is_not_sent_twice(two):
 
 
 def test_a_waiting_text_of_a_program_goes_again_only_where_it_waits(two):
-    """Поверх текста человека сервер снова оставит её ждать, поверх текста программы — сделал бы основной."""
+    """Поверх текста человека сервер снова оставит её ждать, поверх текста программы и у отвергнутой записи — сделал
+    бы основной."""
+    from amemo import records
     a, server = two["a"], two["server"]
     of_person, of_program = rid(a.write(doc("Человек"))), _of_a_program(a, "Программа")
+    refuted = rid(a.write(doc("Отвергнутая")))
     a.exchange()
-    for record_id in (of_person, of_program):
+    records.set_status(server, "atom", refuted, "rejected", agent="person:anna")
+    a.exchange()
+    for record_id in (of_person, of_program, refuted):
         _lost_waiting(a, record_id, "Правка модели", agent="model:claude", reason="edit")
     done = sync.resend_lost(a.conn, "team", agent=a.agent, transport=a.transport)
-    assert (done["resent"], done["skipped"], done["failed"]) == ([f"atm:{of_person}"], [f"atm:{of_program}"], [])
+    assert (done["resent"], done["failed"]) == ([f"atm:{of_person}"], [])
+    assert done["skipped"] == [f"atm:{of_program}", f"atm:{refuted}"]
     assert _texts(server, of_person) == [("Человек", "none"), ("Правка модели", "pending")]
     assert _texts(server, of_program) == [("Программа", "none")]
+    assert _texts(server, refuted) == [("Отвергнутая", "none")]
     assert _texts(a.conn, of_program) == [("Программа", "none"), ("Правка модели", "pending")]
 
 
