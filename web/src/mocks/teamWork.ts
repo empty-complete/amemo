@@ -18,8 +18,6 @@ const state = {
   kinds: new Map<string, { allowed: string[] | null; team?: boolean }>(),
   counts: {} as Record<string, number>,
   kindGets: [] as boolean[],
-  chains: new Map<string, { before: unknown[]; after: unknown[] }>(),
-  chainGets: 0,
   puts: [] as { crystal: string; allowed: string[]; changed_at?: string | null }[],
 };
 
@@ -32,8 +30,6 @@ export const teamWorkMock = {
     state.counts = {};
     state.puts = [];
     state.kindGets = [];
-    state.chains.clear();
-    state.chainGets = 0;
   },
 };
 
@@ -55,11 +51,6 @@ const view = (crystal: string) => {
 };
 
 export const handlersTeamWork = [
-  http.get("/api/v1/records/:ref/replacements", ({ params }) => {
-    state.chainGets++;
-    const ref = String(params.ref);
-    return HttpResponse.json({ ref, ...(state.chains.get(ref) ?? { before: [], after: [] }) });
-  }),
   http.get("/api/v1/crystals/:id/news", ({ params, request }) => {
     const id = String(params.id);
     const url = new URL(request.url);

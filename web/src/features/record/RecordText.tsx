@@ -1,5 +1,5 @@
 // Текст записи для чтения — один для всех видов, обычный Markdown без рамок (страница, «Проверка», чужой кристалл,
-// версия). У отклонения два своих поля: «Не прошло» и «Решили» стоят обычными заголовками, пустое не показано.
+// версия). У отклонения два своих поля: «Что не так» и «Решили» стоят обычными заголовками, пустое не показано.
 import { useTranslation } from "react-i18next";
 import { type LangString, pickText } from "../../ui/lang";
 import { ownDescription, type TextField, textOf } from "../../ui/textOf";
@@ -23,49 +23,59 @@ const FIELDS = [
 export function NamedText({
   name,
   text,
+  was,
   target = wikiTarget,
   onSelection,
 }: {
   name: string;
   text: string;
+  was?: string;
   target?: (to: string) => WikiTarget;
   onSelection?: OnTextSelection;
 }) {
   return (
     <>
       <h2>{name}</h2>
-      <Body text={text} target={target} onSelection={onSelection} />
+      <Body text={text} was={was} target={target} onSelection={onSelection} />
     </>
   );
 }
 
 export function RecordText({
   payload,
+  base,
   target = wikiTarget,
   onSelection,
 }: {
   payload: unknown;
+  /** Версия, с которой текст сравнен. */
+  base?: unknown;
   target?: (to: string) => WikiTarget;
   onSelection?: OnTextSelection;
 }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const whole = textOf(payload, lang);
-  if (!whole) return null;
-  if (!ownDescription(payload)) return <Body text={whole} target={target} onSelection={onSelection} />;
-  const p = payload as { [field in TextField]?: LangString };
+  const before = base === undefined ? undefined : textOf(base, lang);
+  if (!whole && !before) return null;
+  if (!ownDescription(payload) || (base !== undefined && !ownDescription(base)))
+    return <Body text={whole} was={before} target={target} onSelection={onSelection} />;
+  const field = (from: unknown, name: TextField) =>
+    pickText((from as { [field in TextField]?: LangString })[name], lang);
   return (
     <div className="prose">
-      {FIELDS.map(([field, name]) => {
-        const text = pickText(p[field], lang);
+      {FIELDS.map(([name, word]) => {
+        const text = field(payload, name);
+        const was = base === undefined ? undefined : field(base, name);
         return (
-          text.trim() && (
+          (text.trim() || was?.trim()) && (
             <NamedText
-              key={field}
-              name={t(name)}
+              key={name}
+              name={t(word)}
               text={text}
+              was={was}
               target={target}
-              onSelection={onSelection && ((range, ambiguous) => onSelection(range, ambiguous, field))}
+              onSelection={onSelection && ((range, ambiguous) => onSelection(range, ambiguous, name))}
             />
           )
         );

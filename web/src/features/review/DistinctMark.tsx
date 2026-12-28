@@ -1,5 +1,5 @@
-// Отметки «это разные» на странице записи (рецензия PR #197, H3): утверждение модели или решение человека; человек
-// снимает любую — пара снова предлагается.
+// Отметка «это разные» над парой записей в «Проверке» (рецензия PR #197, H3): утверждение модели или решение
+// человека; человек снимает любую — пара снова предлагается. На странице записи её говорит record/Near.
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -11,7 +11,7 @@ import { Author } from "../../ui/Author";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { recordPath } from "../records/RecordList";
-import "./merge.css";
+import "../record/merge.css";
 
 type Mark = NonNullable<components["schemas"]["RecordView"]["distinct"]>[number];
 
@@ -46,16 +46,5 @@ export function DistinctMark({ mark, person }: { mark: Mark; person: boolean }) 
         </span>
       )}
     </p>
-  );
-}
-
-export function DistinctMarks({ marks, person }: { marks?: Mark[]; person: boolean }) {
-  if (!marks?.length) return null;
-  return (
-    <>
-      {marks.map((m) => (
-        <DistinctMark key={m.id} mark={m} person={person} />
-      ))}
-    </>
   );
 }

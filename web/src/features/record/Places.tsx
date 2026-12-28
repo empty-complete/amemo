@@ -1,0 +1,95 @@
+// What stands beside a record (FINAL 5): a page of its source, an attached file, «Сведения», near ones, its plain text.
+import { Link } from "@tanstack/react-router";
+import { lazy, Suspense } from "react";
+import { useTranslation } from "react-i18next";
+import type { components } from "../../api/schema";
+import { launchContext } from "../chat/context";
+import { Beside } from "./Beside";
+import { Near } from "./Near";
+import { SourcePage, useTakeQuote } from "./SourcePage";
+import { CopySource, SourceText } from "./SourceText";
+import { type Attached, sourceName } from "./Sources";
+import type { useNoteContext } from "./useNoteContext";
+import "./i18n/load";
+
+const Details = lazy(() => import("./Details"));
+
+type View = components["schemas"]["RecordView"];
+
+export type Place =
+  | { is: "details" | "near" | "text" }
+  | { is: "source"; source: View["sources"][number] }
+  | { is: "file"; file: Attached };
+
+export function PlaceBeside({
+  place,
+  view,
+  saved,
+  may,
+  context,
+  owner,
+  onOpen,
+  onClose,
+}: {
+  place: Place;
+  view: View;
+  /** The stored record: a quote is taken into it. */
+  saved: View;
+  /** This person may change the record now. */
+  may: boolean;
+  context: Pick<ReturnType<typeof useNoteContext>, "scope" | "entries">;
+  /** The person of this computer: a file may go to Catalyst's talk. */
+  owner: boolean;
+  onOpen: (place: Place) => void;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const take = useTakeQuote(saved);
+  const ask = (file: Attached) => {
+    const { label: name, object_version: version } = file;
+    const object = file.object.replace(/^obj:/, "");
+    launchContext(context.scope, [...context.entries, { kind: "document", object, version, name }]);
+  };
+  switch (place.is) {
+    case "source": {
+      const { source } = place;
+      const name = sourceName(source, t);
+      const document = (
+        <Link to="/object/$id" params={{ id: source.object }}>
+          {name}
+        </Link>
+      );
+      return (
+        <Beside name={name} heading={document} onClose={onClose}>
+          <SourcePage source={source} onTake={may ? take : undefined} />
+        </Beside>
+      );
+    }
+    case "file":
+      return (
+        <Beside name={place.file.label} onClose={onClose}>
+          <SourcePage file={place.file} onAsk={owner ? ask : undefined} />
+        </Beside>
+      );
+    case "details":
+      return (
+        <Beside name={t("page.details")} onClose={onClose}>
+          <Suspense fallback={null}>
+            <Details view={view} blocked={!may} onSource={() => onOpen({ is: "text" })} />
+          </Suspense>
+        </Beside>
+      );
+    case "near":
+      return (
+        <Beside name={t("page.similar")} onClose={onClose}>
+          <Near view={view} canTie={may} />
+        </Beside>
+      );
+    case "text":
+      return (
+        <Beside name={t("page.source_text")} actions={<CopySource view={view} />} onClose={onClose}>
+          <SourceText view={view} />
+        </Beside>
+      );
+  }
+}

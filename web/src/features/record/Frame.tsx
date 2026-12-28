@@ -1,0 +1,87 @@
+// The page of a record: a column with its tools in a bar that stays, and the place beside it (FINAL 2.3, 2.4). The same
+// frame holds the record, its versions and what did not open.
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { sidebarStore } from "../../app/shell/sidebarRail";
+import { useTabs } from "../../app/tabs/store";
+import { useRoom } from "./room";
+import "./record.css";
+import "./page.css";
+
+/** Windows in which the left column gives its room to the place beside. */
+const FOLDS = { from: 1008, to: 1383 };
+
+/** stuck: the text goes under the bar; past: the title is not seen any more. */
+function useBar() {
+  const bar = useRef<HTMLDivElement>(null);
+  const column = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState({ stuck: false, past: false });
+  useEffect(() => {
+    const look = () => {
+      const top = bar.current?.getBoundingClientRect();
+      const text = column.current?.getBoundingClientRect();
+      if (!top || !text) return;
+      const title = column.current?.querySelector("h1")?.getBoundingClientRect();
+      const stuck = top.top - text.top > 10;
+      const past = stuck && !!title && title.bottom <= top.bottom;
+      setAt((was) => (was.stuck === stuck && was.past === past ? was : { stuck, past }));
+    };
+    look();
+    // the page scrolls by itself, in a narrow window the whole body does
+    window.addEventListener("scroll", look, { capture: true, passive: true });
+    return () => window.removeEventListener("scroll", look, true);
+  }, []);
+  return { bar, column, ...at };
+}
+
+export function Frame({
+  name,
+  label,
+  tools,
+  deeds,
+  beside,
+  gone,
+  children,
+}: {
+  /** The name of the record: in the bar, when the title has gone and no tab says it. */
+  name?: string;
+  /** The id of the title. */
+  label?: string;
+  tools?: ReactNode;
+  /** The named deeds of the line under the title: they stand in the bar when the title has gone. */
+  deeds?: ReactNode;
+  beside?: ReactNode;
+  /** Put away, joined into another or replaced: its text is grey. */
+  gone?: boolean;
+  children: ReactNode;
+}) {
+  const room = useRoom();
+  const { bar, column, stuck, past } = useBar();
+  const open = !!beside;
+  useLayoutEffect(() => {
+    if (!open || window.innerWidth < FOLDS.from || window.innerWidth > FOLDS.to) return;
+    sidebarStore.fold(true);
+    return () => sidebarStore.fold(false);
+  }, [open]);
+  const named = useTabs().tabs.length > 1 && room !== "phone";
+  return (
+    <div className="rec" data-room={room} data-beside={open || undefined} data-stuck={stuck || undefined}>
+      <article className="rec__page" aria-labelledby={label} data-gone={gone || undefined}>
+        <div ref={bar} className="rec__bar" data-stuck={stuck || undefined}>
+          <div className="rec__row">
+            <span className="rec__name" aria-hidden="true">
+              {past && !named && name}
+            </span>
+            <span className="rec__tools">
+              {past && deeds}
+              {tools}
+            </span>
+          </div>
+        </div>
+        <div ref={column} className="rec__col">
+          {children}
+        </div>
+      </article>
+      {beside}
+    </div>
+  );
+}

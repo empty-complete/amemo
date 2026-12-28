@@ -7,7 +7,8 @@ import "./review.css";
 /** A run of unchanged paragraphs this long or longer folds into one line that opens it. */
 const FOLD_FROM = 2;
 
-function Words({ pieces }: { pieces: Piece[] }) {
+/** Pieces of a comparison in a line: what went is struck, what came is underlined, and a reader hears which it is. */
+export function Words({ pieces }: { pieces: Piece[] }) {
   const { t } = useTranslation();
   return (
     <>

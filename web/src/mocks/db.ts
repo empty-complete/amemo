@@ -20,7 +20,7 @@ export const MAIN_CRYSTAL = "0193b000-0000-7000-8000-000000000001";
 export const MADE_ID = "jv5yl7W5ArXzS7iJxD_Ki5yBmxfvkNLuY4VYsRPR9C0";
 
 type Grant = components["schemas"]["CloudGrant"];
-type Summary = (typeof recordsFx.items)[number];
+type Summary = (typeof recordsFx.items)[number] & { merged?: boolean };
 type View = (typeof viewsFx)[keyof typeof viewsFx];
 type Card = typeof cardFx;
 type Obj = (typeof objectsFx)[keyof typeof objectsFx];
@@ -55,6 +55,8 @@ function folderPaths(): string[] {
 function fresh() {
   return {
     records: clone(recordsFx.items) as Summary[],
+    away: {} as Record<string, { before: string; at: string }>,
+    busy: [] as string[],
     views: clone(viewsFx) as Record<string, View>,
     card: clone(cardFx) as Card,
     objects: clone(objectsFx) as Record<string, Obj>,
@@ -105,7 +107,7 @@ function fresh() {
     /** Apps with access (GET /cloud-access/grants): in force, and switched off by a restore of a copy. */
     access: { grants: [], restored: [] } as { grants: Grant[]; restored: Grant[] },
     /** Fields over the session fixture (an e2e run seeds { local: true } for the person of the local app). */
-    session: {} as { local?: boolean },
+    session: {} as { local?: boolean; role?: components["schemas"]["Session"]["role"] },
   };
 }
 

@@ -1,6 +1,16 @@
 import { Button } from "@heroui/react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { lazy, type RefObject, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  type ReactNode,
+  type RefObject,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Keyboard, Menu, MenuItem, Popover, Separator, SubmenuTrigger } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
@@ -14,7 +24,6 @@ import { ownDescription, wholePieces } from "../../ui/textOf";
 import { Window, WindowFoot } from "../../ui/Window";
 import { crossRef, PublishOffer } from "../team/PublishOffer";
 import { useAllowedKinds, useKindsOf } from "../team-work/allowed";
-import { AsideText } from "../team-work/RecordParts";
 import { readRecord } from "./afterOwnSaves";
 import type { BodyEditorApi, Hit, Suggest } from "./BodyEditor";
 import { draftMark, dropDraft, holdSignIn, loadDraft, saveDraft } from "./drafts";
@@ -59,6 +68,7 @@ import type { SharedText } from "../live/collab";
 import { type OwnTextNow, partAside } from "../live/fields";
 import { HeldBy } from "../live/HeldBy";
 import { type OwnAction, QuestionBar, type Together, TogetherBar } from "../live/Together";
+import { NamedText } from "../record/RecordText";
 
 const BodyEditor = lazy(() => import("./BodyEditor"));
 
@@ -72,6 +82,15 @@ const refsOf = (value: unknown): string[] =>
         .map((v) => (typeof v === "string" ? v : (v as { ref?: unknown } | null)?.ref))
         .filter((r): r is string => typeof r === "string")
     : [];
+
+/** Слова из description под редактором текста: правка их не держит, но видно, что они у записи есть. */
+function AsideText({ name, text }: { name: string; text: string }) {
+  return (
+    <section className="prose" aria-label={name}>
+      <NamedText name={name} text={text} />
+    </section>
+  );
+}
 
 /** What a save goes out with after another may have written: the joined text and the revision it goes over. */
 export type CaughtUp = Partial<Pick<Proposal, "payload" | "base_revision">>;
@@ -104,6 +123,8 @@ export interface RecordEditorProps {
   /** A stored record. Without it the editor asks «Выйти без записи?», as for a new one. */
   session?: EditorSession;
   onBodySelection?: (text: string, from: number, to: number) => void;
+  /** What keeps its place under the title: the grey line of the record. */
+  under?: ReactNode;
   crystal?: string | null;
   /** Новая запись сменила вид: true — вид открыт своей формой (отклонение), черновик не меняется. */
   onKind?: (code: string, draft: Draft) => boolean;
@@ -989,6 +1010,7 @@ export function RecordEditor(p: RecordEditorProps) {
             {issues.label}
           </p>
         )}
+        {p.under}
         {!p.recordId && <SameNameHint kind={d.kind} label={d.label} crystal={p.writeTo ?? writeId} />}
         <div className="editor__kind">
           <span className="muted">{t("record.p_kind")}</span>
@@ -1139,38 +1161,35 @@ export function RecordEditor(p: RecordEditorProps) {
         )}
       </div>
 
-      {/* always in view, with the question of another above «Записать» */}
+      {/* always in view, with the question of another above «Записать». A stored record is written by «Готово» of its
+          page: only the question comes here */}
       <div className="editor__foot editor__foot--stick">
         {p.together && !source && tpl?.body !== "none" && <QuestionBar together={p.together} />}
-        {/* a shared text that is over here cannot be written: the bar above saves it as an own version */}
-        {!over && (
-          <Button className="pillbtn" onPress={press} isDisabled={busy || idle()}>
-            {t("edit.save")}
-          </Button>
-        )}
         {asks && (
-          <Button variant="ghost" onPress={cancel}>
-            {sharedText ? t("live.leave") : t("edit.cancel")}
-          </Button>
+          <>
+            {/* a shared text that is over here cannot be written: the bar above saves it as an own version */}
+            {!over && (
+              <Button className="pillbtn" onPress={press} isDisabled={busy || idle()}>
+                {t("edit.save")}
+              </Button>
+            )}
+            <Button variant="ghost" onPress={cancel}>
+              {sharedText ? t("live.leave") : t("edit.cancel")}
+            </Button>
+            <span className="editor__keys">
+              {!over && (
+                <>
+                  <kbd>{MOD}Enter</kbd> {t("edit.k_save")}{" "}
+                </>
+              )}
+              <kbd>
+                {MOD}
+                {"\\"}
+              </kbd>{" "}
+              {t("edit.k_source")} <kbd>Esc</kbd> {t("edit.k_leave")}
+            </span>
+          </>
         )}
-        <span className="editor__keys">
-          {!over && (
-            <>
-              <kbd>{MOD}Enter</kbd> {t("edit.k_save")}{" "}
-            </>
-          )}
-          <kbd>
-            {MOD}
-            {"\\"}
-          </kbd>{" "}
-          {t("edit.k_source")}
-          {asks && (
-            <>
-              {" "}
-              <kbd>Esc</kbd> {t("edit.k_leave")}
-            </>
-          )}
-        </span>
       </div>
 
       <Window title={t("edit.leave_title")} role="alertdialog" isOpen={asking} onOpenChange={setAsking}>

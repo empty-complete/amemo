@@ -9,6 +9,7 @@ import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { formatDate } from "../../ui/format";
 import { recordPath } from "../records/RecordList";
+import { failed, notice } from "../write/submitQueue";
 import { parts as makeParts, type Part, requestKey, segments } from "./segments";
 import "./derived.css";
 import { Check } from "../../ui/Check";
@@ -20,9 +21,8 @@ type S = components["schemas"];
 type Derived = S["RecordDerived"];
 type Rec = S["DerivedRecord"];
 type Op = S["SplitOp"];
-type Undo = S["SplitUndo"];
-type Molecule = S["Molecule"];
-export type DerivedDialog = "split" | "group" | null;
+type LinkView = S["LinkView"];
+export type DerivedDialog = "split" | "group" | { group: string } | null;
 
 const KNOWN = new Set([
   "forbidden",
@@ -71,11 +71,47 @@ export function mapLink(center: string, molecule: string) {
   return { to: "/", search: { center, molecule } as never } as const;
 }
 
-// --- section on the card -----------------------------------------------------------------------------------
+// --- on the page of the record ------------------------------------------------------------------------------
 
-/** «Parts and groups» on the record card: shown only when the record was split, is a part, or is in a group, or
- * when the owner opened one of the actions from the record menu — ordinary reading stays as it was. */
-export function DerivedWidget({
+/** What a split made of a record, as links of its page: its parts, or the record it is a part of. No link of the base
+ * says it, so none can be taken away here (the id begins with @). */
+export function splitLinks(d: Derived | undefined): LinkView[] {
+  if (!d) return [];
+  const link = (ref: string, direction: "in" | "out", at?: string): LinkView[] => {
+    const rec = d.labels[ref];
+    if (rec?.hidden) return [];
+    const other = { ref, label: rec?.label ?? ref, kind: rec?.kind };
+    return [{ id: `@split ${ref}`, rel: "part_of", direction, other, created_at: at }];
+  };
+  const child = d.as_child;
+  return [
+    ...d.as_parent
+      .filter((op) => op.state === "applied")
+      .flatMap((op) => op.children.flatMap((c) => link(c.ref, "in", op.created_at))),
+    ...(child && !child.hidden && child.state === "applied" ? link(child.parent, "out") : []),
+  ];
+}
+
+/** «Отменить разделение»: the parts leave, what was written in them stays in the history. */
+export function useUndoSplit(recordRef: string) {
+  const { t } = useTranslation();
+  const fail = useFail();
+  const refresh = useRefresh();
+  return async (op: Op, labels: Record<string, Rec>) => {
+    try {
+      const r = data(await api.POST("/splits/{id}/undo", { params: { path: { id: op.op_id } }, body: {} }));
+      refresh(recordRef, ...op.children.map((c) => c.ref));
+      const names = r.modified.map((m) => labels[m.ref]?.label ?? m.ref).join(", ");
+      const kept = names ? `. ${t("derived.kept_edits", { names })}` : "";
+      notice(t("derived.undone", { count: r.children.length }) + kept);
+    } catch (e) {
+      failed(fail(e));
+    }
+  };
+}
+
+/** The windows of «Состоит из»: cutting a record into parts, a new group, one group. */
+export function DerivedWindows({
   recordRef,
   dialog,
   onDialog,
@@ -84,136 +120,24 @@ export function DerivedWidget({
   dialog: DerivedDialog;
   onDialog: (d: DerivedDialog) => void;
 }) {
-  const { t, i18n } = useTranslation();
   const d = useQuery(q.derived(recordRef));
-  const [group, setGroup] = useState<string | null>(null);
-  const [undo, setUndo] = useState<Undo | null>(null);
-  const [error, setError] = useState("");
-  const fail = useFail();
   const refresh = useRefresh();
-  if (!d.data) return null;
-  const v = d.data;
-  const label = (r: string) => v.labels[r];
-  const empty = !v.as_parent.length && !v.as_child && !v.molecules.length;
-  const undoOp = async (op: Op) => {
-    setError("");
-    try {
-      const r = data(await api.POST("/splits/{id}/undo", { params: { path: { id: op.op_id } }, body: {} }));
-      setUndo(r);
-      refresh(recordRef, ...op.children.map((c) => c.ref));
-    } catch (e) {
-      setError(fail(e));
-    }
-  };
-  return (
-    <>
-      {!empty && (
-        <section className="widget derived" aria-labelledby="w-derived">
-          <h2 id="w-derived">{t("derived.title")}</h2>
-          {v.as_child && (
-            <p className="derived__from">
-              {v.as_child.hidden ? (
-                t("derived.part_of_hidden")
-              ) : (
-                <>
-                  {t("derived.part_of")} <RecLink rec={label(v.as_child.parent)} />{" "}
-                  <span className="muted">{t("derived.revision", { n: v.as_child.revision })}</span>
-                  {v.as_child.quote && <q className="derived__quote">{v.as_child.quote}</q>}
-                  {v.as_child.state === "undone" && (
-                    <span className="derived__note">{t("derived.child_undone")}</span>
-                  )}
-                  {v.as_child.stale && v.as_child.state === "applied" && (
-                    <span className="derived__note">{t("derived.parent_changed")}</span>
-                  )}
-                </>
-              )}
-            </p>
-          )}
-          {v.as_parent.map((op) => (
-            <div key={op.op_id} className="derived__op">
-              <p>
-                {t(op.state === "undone" ? "derived.split_undone" : "derived.split_into", {
-                  count: op.children.length,
-                  n: op.revision,
-                  date: formatDate(op.created_at, i18n.language),
-                })}
-              </p>
-              <ol className="derived__parts">
-                {op.children.map((c) => (
-                  <li key={c.ref}>
-                    <RecLink rec={label(c.ref)} />
-                    {c.quote && <q className="derived__quote">{c.quote}</q>}
-                    {(c.current_revision ?? 1) > 1 && (
-                      <span className="derived__note">{t("derived.edited_after")}</span>
-                    )}
-                  </li>
-                ))}
-              </ol>
-              {v.can_edit && op.state === "applied" && (
-                <Button size="sm" variant="ghost" onPress={() => undoOp(op)}>
-                  {t("derived.undo")}
-                </Button>
-              )}
-            </div>
-          ))}
-          {undo && <UndoReport report={undo} labels={v.labels} />}
-          {v.molecules.length > 0 && (
-            <>
-              <h3 className="derived__h3">{t("derived.groups")}</h3>
-              <ul className="derived__groups">
-                {v.molecules.map((m) => (
-                  <li key={m.id}>
-                    <button type="button" className="derived__group" onClick={() => setGroup(m.id)}>
-                      <span className="name">{m.name}</span>
-                      <span className="muted">{t("derived.members", { count: m.members.length })}</span>
-                    </button>
-                    <Link className="derived__map" {...mapLink(recordRef, m.id)}>
-                      {t("derived.on_map")}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-          <span role="status" aria-live="polite" className={error ? "derived__error" : "sr-only"}>
-            {error}
-          </span>
-        </section>
-      )}
-      {dialog === "split" && (
-        <SplitDialog view={v} onClose={() => onDialog(null)} onDone={() => refresh(recordRef)} />
-      )}
-      {dialog === "group" && (
-        <GroupDialog
-          recordRef={recordRef}
-          onClose={() => onDialog(null)}
-          onDone={(id) => {
-            refresh(recordRef);
-            onDialog(null);
-            setGroup(id);
-          }}
-        />
-      )}
-      {group && <MoleculeDialog id={group} recordRef={recordRef} onClose={() => setGroup(null)} />}
-    </>
-  );
-}
-
-function UndoReport({ report, labels }: { report: Undo; labels: Record<string, Rec> }) {
-  const { t } = useTranslation();
-  const name = (r: string) => labels[r]?.label ?? r;
-  return (
-    <div className="derived__report" role="status">
-      <p>{t("derived.undone", { count: report.children.length })}</p>
-      {report.modified.length > 0 && (
-        <p>{t("derived.kept_edits", { names: report.modified.map((m) => name(m.ref)).join(", ") })}</p>
-      )}
-      {report.external_links.length > 0 && (
-        <p>{t("derived.kept_links", { count: report.external_links.length })}</p>
-      )}
-      {report.molecules.length > 0 && <p>{t("derived.kept_groups", { count: report.molecules.length })}</p>}
-    </div>
-  );
+  const close = () => onDialog(null);
+  if (!d.data || !dialog) return null;
+  if (dialog === "split")
+    return <SplitDialog view={d.data} onClose={close} onDone={() => refresh(recordRef)} />;
+  if (dialog === "group")
+    return (
+      <GroupDialog
+        recordRef={recordRef}
+        onClose={close}
+        onDone={(id) => {
+          refresh(recordRef);
+          onDialog({ group: id });
+        }}
+      />
+    );
+  return <MoleculeDialog id={dialog.group} recordRef={recordRef} onClose={close} />;
 }
 
 // --- split -------------------------------------------------------------------------------------------------
@@ -643,5 +567,3 @@ function MoleculeDialog({ id, recordRef, onClose }: { id: string; recordRef: str
     </Window>
   );
 }
-
-export type { Molecule };

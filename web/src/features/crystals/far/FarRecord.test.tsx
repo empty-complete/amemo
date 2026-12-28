@@ -104,7 +104,7 @@ test("both texts of a deviation stand under their names", async () => {
   expect(await screen.findByText("М10 не держит.")).toBeInTheDocument();
   expect(await screen.findByText("Поставили М12.")).toBeInTheDocument();
   const text = document.querySelector(".prose");
-  expect(text?.textContent).toMatch(/^Не прошло\s*М10 не держит\.\s*Решили\s*Поставили М12\.\s*$/);
+  expect(text?.textContent).toMatch(/^Что не так\s*М10 не держит\.\s*Решили\s*Поставили М12\.\s*$/);
 });
 
 test("a file the server does not give says so beside its name", async () => {

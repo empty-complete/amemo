@@ -1,35 +1,21 @@
-/* «Видно только вам · Продолжить ✕»: a quiet line under the title row, above the text */
+/* «Видно только вам · Продолжить»: a text that is not in the record yet, in the grey line */
 .sessline {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--s-2xs) var(--s-xs);
-  margin: 0 0 var(--s-md);
-  color: var(--muted);
-  font-size: var(--t-meta);
+  gap: 0 var(--s-xs);
+  min-width: 0;
   animation: sessline-in 120ms;
+}
+.sessline[role="alert"] {
+  color: var(--warn);
 }
 .sessline > svg {
   flex-shrink: 0;
-  color: var(--warning);
-}
-.sessline .iconbtn {
-  width: 28px;
-  height: 28px;
-  color: var(--muted);
 }
 @keyframes sessline-in {
   from {
     opacity: 0;
-  }
-}
-@media (pointer: coarse) {
-  .sessline .linkbtn {
-    min-height: 44px;
-  }
-  .sessline .iconbtn {
-    width: 44px;
-    height: 44px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -44,7 +44,7 @@ export function GroupingProposal({ turn, group, slot, profile, onApplied }: Prop
           const source = turn.sources.find((s) => s.ref === member.ref);
           return (
             <li key={member.ref}>
-              <Link to="/atom/$ref" params={{ ref: member.ref }} search={{ view: "human" }}>
+              <Link to="/atom/$ref" params={{ ref: member.ref }}>
                 {source?.label ?? member.ref}
               </Link>{" "}
               <small>{t("chat.group.revision", { n: member.revision })}</small>

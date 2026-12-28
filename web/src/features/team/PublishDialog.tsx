@@ -31,6 +31,7 @@ export function PublishDialog({
   refs,
   label,
   held,
+  into,
   onClose,
   onDone,
 }: {
@@ -39,22 +40,26 @@ export function PublishDialog({
   label: string;
   /** The cloud crystals that hold a version of the record already (net-2): not offered. */
   held?: readonly string[];
+  /** The crystal chosen before the window opened; another one can be chosen in it. */
+  into?: string;
   onClose: () => void;
   onDone?: (status: string) => void;
 }) {
-  return <Publish refs={refs} label={label} held={held} onClose={onClose} onDone={onDone} />;
+  return <Publish refs={refs} label={label} held={held} first={into} onClose={onClose} onDone={onDone} />;
 }
 
 function Publish({
   refs,
   label,
   held,
+  first = "",
   onClose,
   onDone,
 }: {
   refs: string[];
   label: string;
   held?: readonly string[];
+  first?: string;
   onClose: () => void;
   onDone?: (status: string) => void;
 }) {
@@ -62,7 +67,7 @@ function Publish({
   const qc = useQueryClient();
   const ids = useId();
   const targets = publishTargets(useCrystalList(), held);
-  const [picked, setInto] = useState("");
+  const [picked, setInto] = useState(first);
   // the list of crystals may still be loading: the first team crystal until the person picks one
   const into = picked || targets[0]?.id || "";
   const [mode, setMode] = useState<Mode | null>(null);

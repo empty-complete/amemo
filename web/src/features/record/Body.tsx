@@ -1,7 +1,8 @@
 import { useRouter } from "@tanstack/react-router";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { renderedRange } from "../chat/context";
+import { markedText } from "../versions/changes";
 import { renderMarkdown } from "./markdown";
 import { reachWide } from "./wide";
 
@@ -13,10 +14,13 @@ export type WikiTarget =
 /** Тело записи. Markdown рендерится в очищенный DOM-фрагмент и вставляется через ref; [[ссылки]] ведут роутером. */
 export function Body({
   text,
+  was,
   target,
   onSelection,
 }: {
   text: string;
+  /** С чем текст сравнен: убранное и добавленное стоят в нём размеченными. */
+  was?: string;
   target: (to: string) => WikiTarget;
   onSelection?: (value: ReturnType<typeof renderedRange>, ambiguous: string) => void;
 }) {
@@ -26,11 +30,14 @@ export function Body({
   const targetRef = useRef(target);
   targetRef.current = target;
 
+  // до отрисовки: когда рендер уже загружен, текст стоит на месте в том же кадре и страница не мигает
   // biome-ignore lint/correctness/useExhaustiveDependencies: слова выносок и задач — на языке страницы
-  useEffect(() => {
+  useLayoutEffect(() => {
     let live = true;
     let end = () => {};
-    renderMarkdown(text, (to) => router.buildLocation(target(to) as never).href).then((frag) => {
+    const marks = was !== undefined && was !== text;
+    const src = marks ? markedText(was, text) : text;
+    renderMarkdown(src, (to) => router.buildLocation(target(to) as never).href, true, marks).then((frag) => {
       if (!live || !ref.current) return;
       ref.current.replaceChildren(frag);
       end = reachWide(ref.current);
@@ -39,7 +46,7 @@ export function Body({
       live = false;
       end();
     };
-  }, [text, router, target, i18n.language]);
+  }, [text, was, router, target, i18n.language]);
 
   useEffect(() => {
     if (!onSelection) return;

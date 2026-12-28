@@ -168,7 +168,7 @@ test("a deviation departs from a PDF: «Было» is one document record of the
     await page.getByRole("button", { name: "Записать отклонение" }).click();
     await expect(page).toHaveURL(/kind=deviation/);
     await expect(page.locator(".tw-form__chip").first()).toContainText(name);
-    await page.getByLabel("Не прошло", { exact: true }).fill("Чертёж не учёл слабый грунт.");
+    await page.getByLabel("Что не так", { exact: true }).fill("Чертёж не учёл слабый грунт.");
     await page.getByLabel("Решили", { exact: true }).fill(decided);
     await page.getByLabel("К чему относится", { exact: true }).fill("Мачта метео");
     await page.getByRole("option", { name: MAST }).click();

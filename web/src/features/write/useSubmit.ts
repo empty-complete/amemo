@@ -24,7 +24,6 @@ export const WRITTEN = [
   "crystals",
   "thought-suggestions",
   "tags",
-  "replacement-chain",
   "crystal-kinds",
   "versions",
   "links",

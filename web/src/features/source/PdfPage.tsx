@@ -5,9 +5,19 @@
 import { Button } from "@heroui/react";
 import { GlobalWorkerOptions, getDocument, type PDFDocumentProxy, TextLayer } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
-import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type MouseEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { authHeaders } from "../../api/auth";
+import { IconButton } from "../../ui/IconButton";
+
 import { markRange, scrollWithin } from "./mark";
 import { findQuote } from "./quote";
 import { type Picked, Selection } from "./Selection";
@@ -145,6 +155,7 @@ export default function PdfPage({
   onSelectText,
   onQuote,
   tools,
+  onOpen,
 }: {
   url: string;
   /** Страница цитаты: с неё документ открывается. */
@@ -156,6 +167,9 @@ export default function PdfPage({
   onQuote?: (p: Picked) => void;
   /** Кнопки у панели страниц: «Ещё документ» (lit-19). */
   tools?: ReactNode;
+  /** Страница рядом с записью: только «Стр. 14 из 62» и ‹ ›, нажатие на страницу открывает сам документ (behind —
+   * вкладкой позади). */
+  onOpen?: (behind: boolean) => void;
 }) {
   const { t } = useTranslation();
   const view = useRef<HTMLElement>(null);
@@ -271,6 +285,16 @@ export default function PdfPage({
     return () => window.removeEventListener("keydown", onKey);
   }, [full]);
 
+  const leaf = (n: number) => {
+    toPage(n);
+    setCurrent(n);
+  };
+  const press = (e: MouseEvent) => {
+    // выделенные слова — не нажатие
+    if (window.getSelection()?.toString()) return;
+    onOpen?.(e.ctrlKey || e.metaKey);
+  };
+
   return (
     <div
       className="pdf"
@@ -278,50 +302,69 @@ export default function PdfPage({
       data-full={full || undefined}
       data-empty={state === "error" || undefined}
     >
-      {state === "missing" && <p className="pdf__note">{t("source.quote_missing")}</p>}
+      {state === "missing" && !onOpen && <p className="pdf__note">{t("source.quote_missing")}</p>}
       {state === "error" && (
         <p className="pdf__note" role="alert">
           {t("source.no_preview")}
         </p>
       )}
-      <div className="pdf__tools">
-        {pages > 0 && (
-          <span className="pdf__pages">
-            <span aria-live="polite">{t("source.page_of", { n: current, total: pages })}</span>
-            <input
-              className="fld pdf__goto"
-              inputMode="numeric"
-              aria-label={t("source.goto_page")}
-              placeholder={t("source.goto_ph")}
-              value={goto}
-              onChange={(e) => setGoto(e.target.value.replace(/\D/g, ""))}
-              onKeyDown={onGoto}
-            />
-          </span>
-        )}
-        <span className="spacer" />
-        {tools}
-        {/* nothing to enlarge without a preview */}
-        {state !== "error" && (
-          <>
-            <Button
-              size="sm"
-              variant="ghost"
-              className="pdf__darkbtn"
-              aria-pressed={original}
-              onPress={toggleOriginal}
-            >
-              {t("source.original_colors")}
-            </Button>
-            <Button size="sm" variant="ghost" aria-pressed={zoom} onPress={() => setZoom((z) => !z)}>
-              {zoom ? t("source.zoom_fit") : t("source.zoom_in")}
-            </Button>
-            <Button size="sm" variant="ghost" aria-pressed={full} onPress={() => setFull((f) => !f)}>
-              {full ? t("source.full_exit") : t("source.full")}
-            </Button>
-          </>
-        )}
-      </div>
+      {onOpen && pages > 0 && (
+        <div className="pdf__leaf">
+          <span aria-live="polite">{t("source.page_of", { n: current, total: pages })}</span>
+          <IconButton
+            icon="back"
+            label={t("source.page_prev")}
+            isDisabled={current <= 1}
+            onPress={() => leaf(current - 1)}
+          />
+          <IconButton
+            icon="chev"
+            label={t("source.page_next")}
+            isDisabled={current >= pages}
+            onPress={() => leaf(current + 1)}
+          />
+        </div>
+      )}
+      {!onOpen && (
+        <div className="pdf__tools">
+          {pages > 0 && (
+            <span className="pdf__pages">
+              <span aria-live="polite">{t("source.page_of", { n: current, total: pages })}</span>
+              <input
+                className="fld pdf__goto"
+                inputMode="numeric"
+                aria-label={t("source.goto_page")}
+                placeholder={t("source.goto_ph")}
+                value={goto}
+                onChange={(e) => setGoto(e.target.value.replace(/\D/g, ""))}
+                onKeyDown={onGoto}
+              />
+            </span>
+          )}
+          <span className="spacer" />
+          {tools}
+          {/* nothing to enlarge without a preview */}
+          {state !== "error" && (
+            <>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="pdf__darkbtn"
+                aria-pressed={original}
+                onPress={toggleOriginal}
+              >
+                {t("source.original_colors")}
+              </Button>
+              <Button size="sm" variant="ghost" aria-pressed={zoom} onPress={() => setZoom((z) => !z)}>
+                {zoom ? t("source.zoom_fit") : t("source.zoom_in")}
+              </Button>
+              <Button size="sm" variant="ghost" aria-pressed={full} onPress={() => setFull((f) => !f)}>
+                {full ? t("source.full_exit") : t("source.full")}
+              </Button>
+            </>
+          )}
+        </div>
+      )}
       <section
         ref={view}
         className="pdf__zoom pdf__doc"
@@ -332,8 +375,10 @@ export default function PdfPage({
         onScroll={onScroll}
       >
         {/* biome-ignore lint/a11y/noStaticElementInteractions: выделение мышью в слое текста; с клавиатуры цитата вводится полем рядом */}
+        {/* biome-ignore lint/a11y/useKeyWithClickEvents: с клавиатуры документ открывает его название над страницей */}
         <div
           className="pdf__page"
+          onClick={onOpen && press}
           onMouseUp={() => {
             const sel = window.getSelection()?.toString().replace(/\s+/g, " ").trim();
             if (sel && onSelectText) onSelectText(sel);

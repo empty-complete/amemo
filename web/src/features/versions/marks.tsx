@@ -5,7 +5,6 @@ import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import type { components } from "../../api/schema";
 import { Icon } from "../../ui/icons";
-import { otherTextTip } from "../record/versionsTip";
 
 type OtherVersion = components["schemas"]["OtherVersion"];
 const TONE: Record<OtherVersion["state"], "wait" | "quiet"> = {
@@ -50,6 +49,13 @@ export function RowVersionMark({ other }: { other?: OtherVersion | null }) {
   );
 }
 
+/** Another cloud crystal holds this record with another text: as one row with it (folded) or beside it. */
+function otherText(versions: components["schemas"]["RecordVersions"] | null | undefined) {
+  const kin = (versions?.family ?? []).filter((k) => !k.apart && !k.same);
+  const one = kin.find((k) => k.folded) ?? kin[0];
+  return one && { word: one.folded ? "version.other_text" : "version.also_in", crystal: one.crystal_name ?? "" };
+}
+
 /** The line of the map card: the record has a version in a cloud crystal, or another text in a second one. */
 export function MapVersionLine({
   recordRef,
@@ -60,9 +66,10 @@ export function MapVersionLine({
 }) {
   const { t } = useTranslation();
   const other = versions?.other;
-  const line =
-    otherTextTip(versions, t) ??
-    (other?.crystal ? t("version.map_line", { crystal: other.crystal.name }) : null);
+  const text = otherText(versions);
+  const line = text
+    ? t(text.word, { crystal: text.crystal })
+    : other?.crystal && t("version.map_line", { crystal: other.crystal.name });
   if (!line) return null;
   return (
     <p className="mapcard__meta">

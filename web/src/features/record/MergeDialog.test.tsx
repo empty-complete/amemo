@@ -70,7 +70,7 @@ test("both texts of a deviation are edited under their names", async () => {
   });
   const decided = await screen.findByLabelText("Решили");
   await waitFor(() => expect(decided).toHaveValue("Поставили М12."));
-  expect(screen.getByLabelText("Не прошло")).toHaveValue("М10 не держит.");
+  expect(screen.getByLabelText("Что не так")).toHaveValue("М10 не держит.");
   await user.clear(decided);
   await user.type(decided, "Поставили М14.");
   await user.click(screen.getByRole("button", { name: "Объединить" }));

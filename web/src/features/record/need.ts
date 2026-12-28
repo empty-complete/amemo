@@ -1,0 +1,53 @@
+// The one word of the grey line that needs the person (FINAL 3.2): a page never has two signs of need. The line of a
+// typed text and the exchange that failed come first; the page draws those itself.
+import type { components } from "../../api/schema";
+
+type S = components["schemas"];
+type View = S["RecordView"];
+
+export type Need =
+  | { is: "away"; at: string; back: boolean }
+  | { is: "joined"; into: S["MergeView"] }
+  | { is: "signature" }
+  | { is: "offline"; since: string | null }
+  | { is: "proposal"; who: S["VersionPerson"]; at: string }
+  | { is: "answer" };
+
+/** A signature that waits for its server, or a new id of the author, needs nothing from the reader. */
+const WRONG = new Set<string>(["bad", "other_id", "revoked", "not_yours"]);
+
+export function needOf(
+  view: View,
+  now: {
+    /** The record cannot be changed without its server; since: the last exchange with it. */
+    offline: { since: string | null } | null;
+    /** An open question this person may answer. */
+    answers: boolean;
+    /** This person may bring back a record that is put away. */
+    brings: boolean;
+  },
+): Need | null {
+  const into = view.merge?.into;
+  // a record out of use says what became of it, before anything about its text
+  if (into) return { is: "joined", into };
+  if (view.away_at) return { is: "away", at: view.away_at, back: now.brings };
+  const { check } = view;
+  if (check?.mark === "unconfirmed" && WRONG.has(check.why)) return { is: "signature" };
+  if (now.offline) return { is: "offline", since: now.offline.since };
+  const other = view.versions?.other;
+  if (other?.state === "suggested_other")
+    return { is: "proposal", who: other.who, at: other.suggested ?? other.head };
+  return now.answers ? { is: "answer" } : null;
+}
+
+/** Another text of the record, which its own words open: a newer one, one that went apart, that of the person's own
+ * record, one put away in its crystal. Never the one the person decided to leave. */
+export function otherText(view: View): { at: string; crystal?: string } | null {
+  const other = view.versions?.other;
+  if (!other || other.kept) return null;
+  const { state, head: at } = other;
+  if (state === "retired") return { at, crystal: other.crystal.name };
+  const differs = ["newer", "apart_clean", "apart_same", "unknown"];
+  if (other.mine) differs.push("mine_newer");
+  return differs.includes(state) ? { at } : null;
+}

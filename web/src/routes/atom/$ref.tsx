@@ -3,11 +3,11 @@ import { z } from "zod";
 import { RecordPage } from "../../features/record/RecordPage";
 
 export const Route = createFileRoute("/atom/$ref")({
-  // view необязателен: ссылка на запись (recordPath) открывает её в виде для человека
+  // an address of 0.1.0a19 with view=source or view=agent opens the page itself
   validateSearch: z.object({
-    view: z.enum(["human", "source", "agent", "versions"]).optional().catch(undefined),
+    view: z.literal("versions").optional().catch(undefined),
     revision: z.coerce.number().int().positive().optional().catch(undefined),
-    /** the chosen dot of the screen «Версии» (a revision id) and the merge step opened from the strip */
+    /** the chosen version (its id or its short code), and the joining opened with it */
     at: z.string().optional().catch(undefined),
     step: z.literal("merge").optional().catch(undefined),
     /** the merge opened from the send window: compared from the text my version was taken from, as the send is */
@@ -18,15 +18,6 @@ export const Route = createFileRoute("/atom/$ref")({
   component: function AtomRoute() {
     const { ref } = Route.useParams();
     const { view, revision, at, step, base } = Route.useSearch();
-    return (
-      <RecordPage
-        recordRef={ref}
-        view={view ?? "human"}
-        revision={revision}
-        at={at}
-        step={step}
-        base={base}
-      />
-    );
+    return <RecordPage recordRef={ref} view={view} revision={revision} at={at} step={step} base={base} />;
   },
 });

@@ -73,6 +73,7 @@ function listed(ref: string) {
     revision: 1,
     payload: { kind: row.kind_or_class, label: { ru: row.label } },
     status,
+    away_at: db.away[ref]?.at,
     review_state: "none",
     recorded_at,
     agent,
