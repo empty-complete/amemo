@@ -151,13 +151,13 @@ def shown_text(payload: dict, target: Target, lang: str | None = None) -> str:
 
 # --- текст записи ---
 
-# Виды, чей шаблон сам называет description: у отклонения body — «не прошло», description — «решили», это два разных
+# Виды, чей шаблон сам называет description: у отклонения body — «что не так», description — «решили», это два разных
 # поля. У остальных видов description — старое место того же текста. Держит tests/test_main_text.py; то же в вебе —
 # web/src/ui/textOf.ts.
 OWN_DESCRIPTION = frozenset({"deviation"})
 # Названия этих двух полей — те же, что на странице записи (teamwork.deviation.* в web/src/i18n).
-PART_NAMES = {"ru": {"body": "Не прошло", "description": "Решили"},
-              "en": {"body": "Did not work", "description": "Decided"}}
+PART_NAMES = {"ru": {"body": "Что не так", "description": "Решили"},
+              "en": {"body": "What is wrong", "description": "Decided"}}
 _BREAK = re.compile(r"\n(?:[^\S\n]*\n)+")        # пустые строки между абзацами
 _BLOCK = re.compile(r"\s*(?:[#>|`$]|[-*+]\s|\d+[.)]\s)")        # начало списка, таблицы, цитаты — с новой строки
 
@@ -216,7 +216,7 @@ def whole_text(payload: dict, language: str | None = None) -> str:
 
 def main_text(payload: dict, language: str | None = None) -> str:
     """Текст записи для чтения рядом с её названием: whole_text без первого абзаца, если он повторяет название.
-    У вида со своим description каждое поле названо: «Не прошло: …», «Решили: …»."""
+    У вида со своим description каждое поле названо: «Что не так: …», «Решили: …»."""
     if own_description(payload):
         names = PART_NAMES[lang_.order(language)[0]]
         parts: list[str] = []
