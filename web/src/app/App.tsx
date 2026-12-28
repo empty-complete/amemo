@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { routeTree } from "../routeTree.gen";
 import { watchDesktopContextMenu } from "./desktopContextMenu";
 import { i18n } from "./i18n";
+import { NotFound } from "./NotFound";
 import { byItself } from "./refetch";
 import { parseSearch, stringifySearch } from "./search-url";
 import { openHistory, watchBack } from "./tabs/history";
@@ -24,6 +25,7 @@ export const router = createRouter({
   basepath: "/ui",
   history: openHistory(),
   defaultPreload: "intent",
+  defaultNotFoundComponent: NotFound,
   parseSearch,
   stringifySearch,
 });

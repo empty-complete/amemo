@@ -9,6 +9,7 @@ import { useTranslation } from "react-i18next";
 import { saveFile } from "../../../api/auth";
 import { ApiError, errorText } from "../../../api/errors";
 import type { components } from "../../../api/schema";
+import { usePageName } from "../../../app/tabs/names";
 import { dayText } from "../../../ui/format";
 import { type LangString, pickText } from "../../../ui/lang";
 import { RegionState } from "../../../ui/RegionState";
@@ -166,6 +167,8 @@ export function FarRecord({ crystal, wire }: { crystal: string; wire: string }) 
     [crystal],
   );
   const rec = shown.data;
+  const body = text(rec?.page as Record<string, unknown> | null, i18n.language.slice(0, 2));
+  usePageName(body.label, "cloud", shown.error);
   if (!rec)
     return shown.isError ? (
       <RegionState
@@ -178,7 +181,6 @@ export function FarRecord({ crystal, wire }: { crystal: string; wire: string }) 
     );
   const date = rec.opened_at ? dayText(rec.opened_at, i18n.language) : null;
   const strip = farStrip(rec);
-  const body = text(rec.page as Record<string, unknown> | null, i18n.language.slice(0, 2));
   const take = async (sure: boolean) => {
     setBusy(true);
     setFailed(null);

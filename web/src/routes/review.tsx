@@ -1,5 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { useTranslation } from "react-i18next";
 import { z } from "zod";
+import { usePageName } from "../app/tabs/names";
 import { ReviewPage } from "../features/review/ReviewPage";
 
 export const reviewSearch = z.object({
@@ -18,6 +20,8 @@ export const Route = createFileRoute("/review")({
   validateSearch: reviewSearch,
   component: function ReviewRoute() {
     const s = Route.useSearch();
+    const { t } = useTranslation();
+    usePageName(t("review.title"), "check");
     return (
       <ReviewPage
         query={s.q}

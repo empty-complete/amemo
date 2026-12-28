@@ -126,6 +126,8 @@ const paths = {
       <path d="M8 5.2V8l2 1.2" />
     </>
   ),
+  /** a thing: a record of the family object */
+  thing: <path d="M8 2.2 13.2 5v6L8 13.8 2.8 11V5ZM2.8 5 8 7.8 13.2 5M8 7.8v6" />,
   pencil: <path d="m10.6 2.6 2.8 2.8L6 12.8l-3.4.6.6-3.4Z" />,
   code: <path d="M5.6 4.4 2 8l3.6 3.6M10.4 4.4 14 8l-3.6 3.6" />,
   more: (

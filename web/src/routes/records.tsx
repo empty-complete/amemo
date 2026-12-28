@@ -4,11 +4,13 @@ import { useTranslation } from "react-i18next";
 import { z } from "zod";
 import { type RecordFilter, VERSIONS_ROWS } from "../api/queries";
 import { addressAuthor, treeAuthor, useLibraryAuthor } from "../app/shell/folderTree";
-import { crystalParam } from "../features/crystals/choice";
+import { usePageName } from "../app/tabs/names";
+import { crystalParam, useCrystal } from "../features/crystals/choice";
 import { useKindVocab } from "../features/crystals/kindVocab";
 import { oneAuthor } from "../features/records/RecordFilters";
 import { kindLabel, RecordList } from "../features/records/RecordList";
 import { list } from "../features/search/params";
+import type { IconName } from "../ui/icons";
 
 export const Route = createFileRoute("/records")({
   validateSearch: z.object({
@@ -64,6 +66,19 @@ function Records() {
   const target = s.kind?.length ? s.target : undefined;
   const vocab = useKindVocab(s.crystal ?? null, !!target);
   const kind = target && s.kind?.length === 1 ? s.kind[0] : undefined;
+  const heading = kind ? kindLabel(vocab.data, kind, i18n.language) : title;
+  const { crystals, ready } = useCrystal();
+  const place = crystals.find((c) => c.id === s.crystal);
+  // the tab says what this list is of: a folder, a crystal, a tag
+  const [name, mark] = ((): [string | undefined, IconName] => {
+    if (folder) return [title, "folder"];
+    if (kind || s.author === "memory") return [heading, "stack"];
+    if (place) return [place.name, place.remote ? "cloud" : "crystal"];
+    if (s.crystal && !ready) return [undefined, "crystal"];
+    if (s.tag?.length) return [s.tag.map((tag) => `#${tag}`).join(" "), "tag"];
+    return [title, "stack"];
+  })();
+  usePageName(name, mark);
   const filter = {
     target,
     tag: s.tag,
@@ -76,7 +91,7 @@ function Records() {
   return (
     <RecordList
       folder={folder ?? null}
-      title={kind ? kindLabel(vocab.data, kind, i18n.language) : title}
+      title={heading}
       filter={filter}
       onFilter={(f) => {
         // an author's chip was taken off: the library and the address say the same together
