@@ -140,7 +140,7 @@ function Reader({ o }: { o: Obj }) {
   const file =
     last?.state === "not_found" ||
     last?.state === "not_downloaded" ||
-    (last?.state === "in_cloud" && !o.cloud?.cached)
+    (o.cloud && last?.state === "in_cloud" && !o.cloud.cached)
       ? undefined
       : last;
   const cited = o.cited_by ?? [];

@@ -203,7 +203,7 @@ export function FileBlock({
   const pages = o.pages ? t("page.pages", { count: o.pages }) : "";
   const size = last?.size != null ? formatSize(last.size, i18n.language) : "";
   const name = fileName(o) || t("docs.file.title");
-  const remote = last?.state === "in_cloud" && !o.cloud?.cached;
+  const remote = !!o.cloud && last?.state === "in_cloud" && !o.cloud.cached;
   const file = o.kind === "file" && last;
   return (
     <section className="rec__sources file-block" aria-label={t("docs.file.title")}>

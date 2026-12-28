@@ -170,6 +170,16 @@ test("the file uses its own document rows and tags, without a path, id or finger
   expect(article.querySelector(".widget, .props, .hist, .ft")).toBeNull();
 });
 
+test("an own file in the view cache still opens and has a reader", async () => {
+  const manual = objects[MANUAL];
+  const versions = manual.versions.map((v) => ({ ...v, state: "in_cloud" }));
+  server.use(http.get("/api/v1/objects/:id", () => HttpResponse.json({ ...manual, versions })));
+  await renderWithApp(<ObjectPage objectId={MANUAL} />, `/object/${MANUAL}`);
+  expect(await screen.findByRole("link", { name: "Открыть" })).toBeVisible();
+  await openFile(MANUAL);
+  expect(await screen.findByText(/PDF, страница/)).toBeVisible();
+});
+
 test("a version whose file is not here gets no preview of its bytes", async () => {
   const sheet = db.objects[SHEET] as unknown as { versions: { state?: string }[] };
   const kept = sheet.versions.map((v) => v.state);
