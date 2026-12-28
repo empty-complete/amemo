@@ -340,7 +340,9 @@ mod tests {
         }
         assert!(!rpm_id(&format!("plugin_{}", "a".repeat(65))));
         for text in [
-            "{".to_owned(), listed.replace("amemo", "other"), listed.replace("plugin_Aa00Bb11", "plugin_../x"),
+            "{".to_owned(),
+            listed.replace("amemo", "other"),
+            listed.replace("plugin_Aa00Bb11", "plugin_../x"),
             format!("{listed}{}", " ".repeat(PLUGIN_JSON_LIMIT)),
         ] {
             write(manifest.clone(), &text);
@@ -351,6 +353,8 @@ mod tests {
         let both = [("claude-code", true), ("claude-desktop", true)];
         assert_eq!(seen(&home, &[]), both);
         assert_eq!(seen(&home, &["claude"]), [("claude-code", false), ("claude-desktop", true)]);
+        fs::remove_dir_all(home.join(".claude")).unwrap();
+        assert_eq!(seen(&home, &[]), both);          // только вкладка Code в приложении
         write(home.join(".claude/settings.json"), r#"{"enabledPlugins":{"amemo@synced":false}}"#);
         assert_eq!(seen(&home, &[]), both);
         write(plugin.join(".mcp.json"), r#"{"mcpServers":{"amemo":{"headers":{"X-Amemo-Plugin":"1"}}}}"#);
