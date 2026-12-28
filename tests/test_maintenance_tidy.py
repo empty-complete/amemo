@@ -62,6 +62,15 @@ def test_any_other_word_number_code_or_link_is_not_taken(was, now):
     ("Look at: 1) the bolts; 2) the oil.", "Look at:\n\n1. the bolts\n2. the oil", True),
     ("He wrote: «the bolts, then the oil».", "He wrote:\n\n- «the bolts\n- then the oil».", True),
     ("The gap is 8 – 9 mm.", "- The gap is 8\n- 9 mm.", False),
+    ("Boards – larch, rails – pine.", "| Part | Wood |\n|---|---|\n| Boards | larch |\n| rails | pine |", True),
+    # a dash before a number may be its minus: it neither goes, nor comes, nor moves to the start of a cell
+    ("Works down to – 40 °C, width – 3 m.", "- Works down to – 40 °C\n- width – 3 m", True),
+    ("Works down to – 40 °C.", "| What | Limit |\n|---|---|\n| Works down to | 40 °C |", False),
+    ("Lower limit: – **5 °C**.", "- Lower limit\n- 5 °C", False),
+    (f"It holds – [[atm:{SPAN}|5 kN]].", f"It holds\n\n[[atm:{SPAN}|5 kN]]", False),
+    ("Width – 3 m.", "- Width\n- – 3 m", False),
+    ("Upper limit: 5 °C.", "- Upper limit\n- – 5 °C", False),
+    ("Upper limit: 5 °C.", "- Upper limit –\n- 5 °C", False),
     ("The scale is 1 : 50 here.", "The scale is 1\n\n50 here.", False),
     ("It is 2.4 m wide.", "It is 2\n\n4 m wide.", False),
     ("«See [[atm:1|the span]] first».", "«See [[atm\n\n1|the span]] first».", False)])
