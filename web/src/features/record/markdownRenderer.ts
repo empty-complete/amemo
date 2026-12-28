@@ -382,9 +382,19 @@ export async function renderMarkdown(
   src: string,
   resolve: Resolve = (to) => `#${encodeURIComponent(to)}`,
   breaks = true,
+  firstLine?: number,
 ) {
   const katex = src.includes("$") ? await loadKatex() : null;
-  return finished(build(resolve, katex, breaks).render(src), breaks);
+  const md = build(resolve, katex, breaks);
+  if (!firstLine) return finished(md.render(src), breaks);
+  const env = {};
+  const tokens = md.parse(src, env);
+  const fragment = finished(md.renderer.render(tokens, md.options, env), breaks);
+  let i = 0;
+  for (const { map } of partsOf(tokens)) {
+    fragment.children[i++]?.setAttribute("data-block", String(firstLine + map[0]));
+  }
+  return fragment;
 }
 
 function finished(html: string, breaks: boolean) {
@@ -427,10 +437,8 @@ function drawing(tokens: Token[]) {
   };
 }
 
-export function markdownBlocks(src: string): MarkdownBlock[] {
-  const blocks: MarkdownBlock[] = [];
-  const tokens = editor.parse(src, {});
-  const lines = src.split("\n");
+/** Только верхний уровень: строки пунктов и ячеек входят в свой список или таблицу. */
+function* partsOf(tokens: Token[]) {
   let depth = 0;
   let start = 0;
   for (const [i, token] of tokens.entries()) {
@@ -438,12 +446,20 @@ export function markdownBlocks(src: string): MarkdownBlock[] {
     depth += token.nesting;
     if (depth) continue;
     const head = tokens[start];
-    if (!head?.map) continue;
-    const first = head.map[0] + 1;
-    let last = Math.min(head.map[1], lines.length);
+    if (head?.map) yield { head, map: head.map, start, end: i + 1 };
+  }
+}
+
+export function markdownBlocks(src: string): MarkdownBlock[] {
+  const blocks: MarkdownBlock[] = [];
+  const tokens = editor.parse(src, {});
+  const lines = src.split("\n");
+  for (const { head, map, start, end } of partsOf(tokens)) {
+    const first = map[0] + 1;
+    let last = Math.min(map[1], lines.length);
     // В конце списка разбор может забрать пустые строки следующего промежутка.
     while (last > first && !lines[last - 1]?.trim()) last--;
-    const part = tokens.slice(start, i + 1);
+    const part = tokens.slice(start, end);
     const inline = part[1];
     const words = inline?.children ?? [];
     const plain =

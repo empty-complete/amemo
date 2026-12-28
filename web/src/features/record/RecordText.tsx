@@ -5,7 +5,7 @@ import { useParams } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import { type LangString, pickText } from "../../ui/lang";
-import { ownDescription, type TextField, textOf } from "../../ui/textOf";
+import { ownDescription, type TextField, textOf, textPieces, wholePieces } from "../../ui/textOf";
 import type { selectionRange } from "../chat/context";
 import { textAttributes } from "../text/textStyle";
 import { Body, type WikiTarget } from "./Body";
@@ -40,12 +40,14 @@ function useTextStyle(payload: unknown, place?: PicturePlace) {
 export function NamedText({
   name,
   text,
+  firstLine,
   target = wikiTarget,
   onSelection,
   pictures,
 }: {
   name: string;
   text: string;
+  firstLine?: number;
   target?: (to: string) => WikiTarget;
   onSelection?: OnTextSelection;
   pictures?: PicturePlace;
@@ -53,9 +55,24 @@ export function NamedText({
   return (
     <>
       <h2>{name}</h2>
-      <Body text={text} target={target} onSelection={onSelection} pictures={pictures} />
+      <Body text={text} firstLine={firstLine} target={target} onSelection={onSelection} pictures={pictures} />
     </>
   );
+}
+
+/** Номер первой видимой строки в исходнике: при чтении может быть пропущено повторное название.
+ * Несколько разных полей в одном тексте — у такого места нет однозначного номера строки. */
+function firstLineOf(payload: unknown, lang: string) {
+  const pieces = wholePieces(payload, lang);
+  const [piece] = pieces;
+  if (!piece || pieces.length !== 1) return;
+  const skip = textPieces(payload, lang)[0]?.skip ?? 0;
+  if (!skip) return 1;
+  // skip считает символы Unicode, а перевод строки в CodeMirror всегда один.
+  const before = Array.from(piece.text)
+    .slice(0, skip)
+    .join("");
+  return before.split(/\r\n?|\n/).length;
 }
 
 export function RecordText({
@@ -78,6 +95,7 @@ export function RecordText({
     return (
       <Body
         text={whole}
+        firstLine={pictures?.own ? firstLineOf(payload, lang) : undefined}
         textStyle={textStyle}
         target={target}
         onSelection={onSelection}
@@ -95,6 +113,7 @@ export function RecordText({
               key={field}
               name={t(name)}
               text={text}
+              firstLine={field === "body" ? 1 : undefined}
               target={target}
               onSelection={onSelection && ((range, ambiguous) => onSelection(range, ambiguous, field))}
               pictures={pictures}

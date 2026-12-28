@@ -183,3 +183,45 @@ test("plain and formatted paragraphs keep the same ink in a replaced record", as
   for (const word of ["Тропа", "Река"])
     await expect(page.locator(editor).getByText(word)).toHaveCSS("color", ink);
 });
+
+async function keepLine(page: Page, word: string) {
+  const at = (body: string) => page.locator(body).getByText(word, { exact: true });
+  const y = (body: string) => at(body).evaluate((el) => el.getBoundingClientRect().top);
+  await at(reader).evaluate((el) => el.scrollIntoView({ block: "center" }));
+  const before = await y(reader);
+  await page.keyboard.press("ControlOrMeta+e");
+  await expect(page.locator(editor)).toBeFocused();
+  await expect(at(editor)).toBeInViewport();
+  expect(Math.abs((await y(editor)) - before)).toBeLessThan(1);
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(at(reader)).toBeInViewport();
+  expect(Math.abs((await y(reader)) - before)).toBeLessThan(1);
+}
+
+for (const kind of ["note", "deviation"])
+  test(`source lines survive a hidden title or a named body, ${kind}`, async ({ page }) => {
+    const label = { ru: "Дорога к реке 🛶" };
+    const lines = Array.from({ length: 44 }, (_, i) => `Пункт маршрута ${i + 1}`);
+    const payload = { kind, label, description: kind === "deviation" ? { ru: "В обход" } : null };
+    if (kind === "note") lines.unshift(label.ru);
+    await open(page, "light", lines.join("\n\n"), { payload });
+    await keepLine(page, "Пункт маршрута 25");
+  });
+
+test("a text made of two fields keeps its pane scroll without guessing a block", async ({ page }) => {
+  const lines = Array.from({ length: 60 }, (_, i) => `Стоянка ${i + 1}`);
+  await open(page, "light", lines.join("\n\n"), { payload: { description: { ru: "Продолжение" } } });
+  await page
+    .locator(reader)
+    .getByText("Стоянка 30")
+    .evaluate((el) => el.scrollIntoView());
+  const scroll = () => page.locator(note).evaluate((el) => el.scrollTop + document.body.scrollTop);
+  const before = await scroll();
+  expect(before).toBeGreaterThan(0);
+  await page.keyboard.press("ControlOrMeta+e");
+  await expect(page.locator(editor)).toBeFocused();
+  expect(await scroll()).toBe(before);
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(page.locator(reader).getByText("Продолжение")).toBeVisible();
+  expect(await scroll()).toBe(before);
+});

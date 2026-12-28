@@ -32,7 +32,7 @@ test("stored blocks show Markdown and a blank line grows at the caret", async ()
   );
   const view = EditorView.findFromDOM(container.querySelector(".cm-content") as HTMLElement);
   if (!view) throw new Error("Missing editor");
-  expect(paragraphEnd(view, 0)).toBe(value.indexOf("\n\n"));
+  expect(paragraphEnd(view, 1)).toBe(value.indexOf("\n\n"));
   expect(container.querySelector(".task__box")).toHaveAttribute("data-done");
   expect(container.querySelector("details")).not.toHaveAttribute("open");
   expect(container.querySelectorAll(".cm-lp-gap")).toHaveLength(3);

@@ -278,7 +278,7 @@ const BodyEditor = forwardRef<
       seen.observe(v.contentDOM, { childList: true, subtree: true });
       pictures();
     }
-    const first = p.shared ? undefined : (index: number) => paragraphEnd(v, index);
+    const first = p.shared ? undefined : (line: number) => paragraphEnd(v, line);
     const leave = p.record ? editorReady(v, first) : undefined;
     if (landed?.focused) v.focus();
     live.current.onReady?.();

@@ -14,8 +14,9 @@ type Caret = { source: string; offset: number; y: number };
 type Frame = {
   copy: HTMLElement;
   writing: boolean;
-  block: number;
-  y: number;
+  line?: number;
+  scroll: number;
+  rows: Map<number, { y: number; height: number }>;
   caret?: Caret;
   folds: boolean[];
   sizes: Map<string, number>;
@@ -53,8 +54,13 @@ function remember(note: HTMLElement, turn: Turn) {
 const read = ":scope > .prose";
 const edit = ":scope > .editor .bodyedit .cm-content";
 
-function blocks(text: HTMLElement, writing: boolean) {
-  return [...text.querySelectorAll<HTMLElement>(writing ? ":scope > [data-block]" : ":scope > *")];
+// A deviation has two named texts. The first field alone is the body held in CodeMirror.
+function bodyOf(outer: HTMLElement) {
+  return outer.querySelector<HTMLElement>(":scope > .prose[data-body]") ?? outer;
+}
+
+function blocks(text: HTMLElement) {
+  return [...text.querySelectorAll<HTMLElement>(":scope > [data-block]")];
 }
 
 function words(block: HTMLElement) {
@@ -96,14 +102,21 @@ function atCaret(block: HTMLElement, caret: Caret) {
 }
 
 function snapshot(note: HTMLElement, turn: Turn, writing: boolean) {
-  const text = note.querySelector<HTMLElement>(writing ? read : edit);
-  if (!text || !text.clientWidth) return;
+  const outer = note.querySelector<HTMLElement>(writing ? read : edit);
+  if (!outer || !outer.clientWidth) return;
+  const text = writing ? bodyOf(outer) : outer;
   const box = scrollBox(note);
   const edge = Math.max(0, box.getBoundingClientRect().top);
-  const list = blocks(text, !writing);
-  const first = list.findIndex((el) => words(el).getBoundingClientRect().bottom > edge);
+  const list = blocks(text);
+  const rows: Frame["rows"] = new Map();
+  let index = -1;
+  for (const [i, el] of list.entries()) {
+    const rect = words(el).getBoundingClientRect();
+    const y = top(el);
+    rows.set(Number(el.dataset.block), { y, height: rect.bottom - y });
+    if (index < 0 && rect.bottom > edge && y < edge + box.clientHeight) index = i;
+  }
   const cursor = turn.editor;
-  let index = Math.max(0, first);
   let caret: Caret | undefined;
   if (!writing && cursor?.hasFocus) {
     const head = cursor.state.selection.main.head;
@@ -138,11 +151,16 @@ function snapshot(note: HTMLElement, turn: Turn, writing: boolean) {
     copy,
     writing,
     caret,
-    block: Number(block?.dataset.block ?? index),
-    y: block ? top(block) : text.getBoundingClientRect().top,
+    line: block ? Number(block.dataset.block) : undefined,
+    scroll: box.scrollTop,
+    rows,
     folds: [...text.querySelectorAll("details")].map((el) => el.open),
     sizes,
   };
+}
+
+function rowAt(text: HTMLElement, line: number) {
+  return text.querySelector<HTMLElement>(`:scope > [data-block="${line}"]`);
 }
 
 function release(note: HTMLElement, turn: Turn) {
@@ -173,12 +191,13 @@ function show(note: HTMLElement, turn: Turn, text: HTMLElement) {
     const height = sizes.get(pic.dataset.src ?? "");
     if (height) pic.style.setProperty("--held-picture", `${height}px`);
   }
-  const line = writing
-    ? text.querySelector<HTMLElement>(`:scope > [data-block="${frame.block}"]`)
-    : blocks(text, false)[frame.block];
-  const y = line ? top(line) : text.getBoundingClientRect().top;
+  const line = frame.line === undefined ? null : rowAt(text, frame.line);
+  // A repeated title can disappear on the way back. Use the next common line if there is one.
+  const next = !writing && frame.line !== undefined ? frame.line : undefined;
+  const anchor = line ?? (next && blocks(text).find((el) => Number(el.dataset.block) > next));
+  const row = anchor && frame.rows.get(Number(anchor.dataset.block));
   const shift = line && frame.caret && atCaret(line, frame.caret);
-  const wanted = box.scrollTop + (shift ?? y - frame.y);
+  const wanted = anchor && row ? box.scrollTop + (shift ?? top(anchor) - row.y) : frame.scroll;
   if (wanted > box.scrollHeight - box.clientHeight) {
     // A short note may not even fill the pane. Measure the unused space before trimming the extra room.
     const height = Math.ceil(wanted + box.clientHeight);
@@ -199,18 +218,19 @@ export function readingReady(text: HTMLElement) {
   const turn = note && turns.get(note);
   const outer = text.closest<HTMLElement>(".note > .prose");
   if (!note || !turn || turn.frame?.writing || !outer) return;
-  show(note, turn, outer);
+  const body = bodyOf(outer);
+  if (body === outer || body === text) show(note, turn, body);
 }
 
 /** Wait for CodeMirror to measure the real lines, including its block widgets. */
-export function editorReady(view: EditorView, firstParagraph?: (block: number) => number) {
+export function editorReady(view: EditorView, firstParagraph?: (line: number) => number) {
   const note = view.dom.closest<HTMLElement>(".note");
   const turn = note && turns.get(note);
   if (!note || !turn) return;
   turn.editor = view;
   const pos = positions.get(session(turn) ?? turn.page) ?? positions.get(turn.page);
   if (firstParagraph) {
-    const head = pos?.head ?? firstParagraph(turn.frame?.block ?? 0);
+    const head = pos?.head ?? firstParagraph(turn.frame?.line ?? 1);
     view.dispatch({ selection: { anchor: Math.min(head, view.state.doc.length) } });
   }
   view.requestMeasure({

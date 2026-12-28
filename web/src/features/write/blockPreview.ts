@@ -37,19 +37,18 @@ function atClick(box: HTMLElement, src: string, event: MouseEvent) {
 class Block extends WidgetType {
   constructor(
     readonly block: MarkdownBlock,
-    readonly index: number,
     readonly text: string,
     readonly gap: string,
   ) {
     super();
   }
   eq(other: Block) {
-    return this.index === other.index && this.text === other.text && this.gap === other.gap;
+    return this.block.first === other.block.first && this.text === other.text && this.gap === other.gap;
   }
   toDOM(view: EditorView) {
     const box = document.createElement("div");
     box.className = "prose cm-block";
-    box.dataset.block = String(this.index);
+    box.dataset.block = String(this.block.first);
     box.style.paddingTop = this.gap;
     const drawn = this.block.draw();
     if (drawn instanceof Promise) {
@@ -93,7 +92,7 @@ function draw(state: EditorState, blocks: MarkdownBlock[], focused: boolean): Dr
       out.push(Decoration.line({ class: "cm-lp-gap", attributes }).range(from));
     }
   };
-  blocks.forEach((block, index) => {
+  for (const block of blocks) {
     const { first, last, tag } = block;
     const from = doc.line(first).from;
     const to = doc.line(last).to;
@@ -102,15 +101,15 @@ function draw(state: EditorState, blocks: MarkdownBlock[], focused: boolean): Dr
     const gap = first === previous + 1 ? space : "0px";
     blanks(first, space);
     if (block.plain || selected(from, to)) {
-      const attributes = { "data-block": String(index), style: `--block-gap: ${gap}` };
+      const attributes = { "data-block": String(first), style: `--block-gap: ${gap}` };
       out.push(Decoration.line({ attributes }).range(from));
     } else {
-      const widget = new Block(block, index, state.sliceDoc(from, to), gap);
+      const widget = new Block(block, state.sliceDoc(from, to), gap);
       out.push(Decoration.replace({ block: true, widget }).range(from, to));
     }
     previous = last;
     after = below;
-  });
+  }
   if (blocks.length) blanks(doc.lines + 1, "0px");
   return { blocks, focused, decorations: Decoration.set(out, true) };
 }
@@ -144,9 +143,10 @@ function enterBlock(view: EditorView, down: boolean) {
 }
 
 /** Ctrl+E начинает с конца первого видимого абзаца, если здесь ещё не писали. */
-export function paragraphEnd(view: EditorView, index: number) {
+export function paragraphEnd(view: EditorView, line: number) {
   const { blocks } = view.state.field(field);
-  const paragraph = blocks.find((block, i) => i >= index && block.tag === "p") ?? blocks[index];
+  const paragraph =
+    blocks.find((b) => b.first >= line && b.tag === "p") ?? blocks.find((b) => b.first >= line);
   return paragraph ? view.state.doc.line(paragraph.last).to : 0;
 }
 
