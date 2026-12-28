@@ -81,6 +81,8 @@ export function ChipField({
   onRetry,
   onOpenChange,
   onSearch,
+  free,
+  none,
   disabled,
   required,
 }: {
@@ -99,6 +101,11 @@ export function ChipField({
   /** The list opens or closes: a field with many options loads them only then. */
   onOpenChange?: (open: boolean) => void;
   onSearch?: (text: string) => void;
+  /** Nothing is offered, everything is typed (the address of a site): what the typed text means as a chip; null — it
+   * is none, and the list says so with «none». */
+  free?: (text: string) => string | null;
+  /** What the list says when it has nothing. */
+  none?: string;
   disabled?: boolean;
   /** The last choice cannot be taken away. */
   required?: boolean;
@@ -125,11 +132,12 @@ export function ChipField({
   }, [typed, onSearch]);
   const rank = (o: ChipOption) =>
     bare(o.text) === bare(typed) ? 0 : bare(o.text).startsWith(bare(typed)) ? 1 : 2;
-  const sections = groups
+  const own = typed && free ? free(typed) : null;
+  const offered: ChipGroup[] = own ? [{ id: "own", options: [{ id: own, text: own }] }] : groups;
+  const fits = (o: ChipOption) => !!own || (typed ? contains(`${o.text} ${o.note ?? ""}`, typed) : !o.rare);
+  const sections = offered
     .map((g) => {
-      const left = g.options.filter(
-        (o) => !value.includes(o.id) && (typed ? contains(`${o.text} ${o.note ?? ""}`, typed) : !o.rare),
-      );
+      const left = g.options.filter((o) => !value.includes(o.id) && fits(o));
       if (typed) left.sort((a, b) => rank(a) - rank(b));
       const limit = limits[g.id] ?? (groups.length > 1 ? FIRST : STEP);
       // «Ещё 1» would take the line of the one it hides
@@ -346,7 +354,7 @@ export function ChipField({
             className="crymenu__list"
             renderEmptyState={() => (
               <span className="chipfield__state">
-                {loading ? wait : t(typed ? "chips.none" : "chips.all")}
+                {loading ? wait : (none ?? t(typed ? "chips.none" : "chips.all"))}
               </span>
             )}
           >
