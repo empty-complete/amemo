@@ -64,15 +64,28 @@ test("a failed answer keeps the facts and height of a row and its open group", a
 test("a document link keeps the line spacing of plain facts and its full tap target", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("./news?needs=three");
-  const row = page.locator('[data-question^="refuted:"]').first();
+  const row = page.locator('[data-question^="refuted:"], [data-question^="two_values:"]').first();
   const facts = row.locator(".need-fact > [data-name]");
   await expect(facts).toHaveCount(2);
-  const gap = await facts.evaluateAll(([plain, linked]) => {
-    if (!plain || !linked) throw new Error("Missing facts");
-    return linked.getBoundingClientRect().top - plain.getBoundingClientRect().bottom;
+  const gap = () =>
+    facts.evaluateAll(([first, second]) => {
+      if (!first || !second) throw new Error("Missing facts");
+      return second.getBoundingClientRect().top - first.getBoundingClientRect().bottom;
+    });
+  const cite = row.locator(".news-cite");
+  expect(await gap()).toBeCloseTo(0, 0);
+  expect((await cite.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  await cite.locator(".news-short").evaluate((el) => {
+    el.textContent = "SP_50.13330.2012_Teplovaya_zaschita_zdaniy.pdf";
   });
-  expect(gap).toBeCloseTo(0, 0);
-  expect((await row.locator(".news-cite").boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  expect(await gap()).toBeCloseTo(0, 0);
+  expect(await cite.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  expect((await cite.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  // The citation can come first. Only two actual links share the shorter target height.
+  await page.goto("./news?needs=two_values");
+  await expect(facts).toHaveCount(2);
+  expect(await gap()).toBeCloseTo(0, 0);
+  expect((await cite.boundingBox())?.height).toBeGreaterThanOrEqual(44);
 });
 
 test("each citation opens its own document and Escape returns to its name", async ({ page }) => {
