@@ -30,7 +30,9 @@ test("the document count of a file opens the same twelve visible atoms in the li
     window.fetch = (input, init) => {
       const url = new URL(input instanceof Request ? input.url : String(input), location.origin);
       const root = "/api/v1/documents";
-      if (!url.pathname.startsWith(root)) return real(input, init);
+      // the page of a file asks for more under this address (its highlights): only the document itself is made here
+      const mine = [root, `${root}/${id}`, `${root}/${id}/atoms`, `${root}/${id}/graph`];
+      if (!mine.includes(url.pathname)) return real(input, init);
       const response =
         url.pathname === root
           ? { items: [doc], next: null }

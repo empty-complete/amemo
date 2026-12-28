@@ -383,7 +383,8 @@
     "loading": "Loading",
     "retry": "Retry",
     "reload": "Reload",
-    "offline": "amemo is not answering"
+    "offline": "amemo is not answering",
+    "broken": "The page did not open"
   },
   "settings": {
     "profile": "Profile",

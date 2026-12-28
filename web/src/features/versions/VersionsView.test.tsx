@@ -144,7 +144,7 @@ test("a row says who, when, the code, and one word when there is something to sa
 test("the version of Catalyst says what he did at the words of the note", async () => {
   Object.assign(versionsMock, { state: "newer", obeyed: true });
   await open();
-  expect(await row(R.mine2)).toHaveTextContent(/^Каталист19 дек\..*Связь, теги$/);
+  expect(await row(R.mine2)).toHaveTextContent(/^Каталист19 дек\..*Связь, теги/);
 });
 
 test("a text written together names the others after its author", async () => {

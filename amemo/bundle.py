@@ -1289,6 +1289,8 @@ def _check_packs(conn, manifest: dict, root: Path, folder: Path) -> list[tuple]:
             continue                     # подборка прежней версии несёт дайджест прежнего вида (с текстами skills/)
         if name == "core" and _older_core(version, latest.get("core")):
             continue                     # новое ядро содержит всё прежнего (_older_core)
+        if packs.SAME_CODES.get((name, latest.get(name))) == (version, digest):
+            continue                     # загружен пакет с новыми словами и кодами этого выпуска
         if name == mine.NAME:
             if (root / "packs" / mine.NAME / "pack.yaml").is_file():
                 try:

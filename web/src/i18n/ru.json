@@ -383,7 +383,8 @@
     "loading": "Загрузка",
     "retry": "Повторить",
     "reload": "Обновить",
-    "offline": "amemo не отвечает"
+    "offline": "amemo не отвечает",
+    "broken": "Страница не открылась"
   },
   "settings": {
     "profile": "Профиль",

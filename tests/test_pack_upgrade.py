@@ -165,6 +165,18 @@ def test_bundle_of_an_earlier_release_passes_the_pack_check(pg, monkeypatch, tmp
     assert bundle._check_packs(pg, manifest, root, root) == []
 
 
+def test_a_bundle_of_the_last_release_is_taken_by_a_pack_of_new_words(pg, tmp_path):
+    """The pack team 1.0.1 changed a phrase alone: a bundle names 1.0.0, also in a base that never held it."""
+    db.prepare(pg)
+    assert pg.execute("SELECT version FROM pack WHERE name = 'team'").fetchall() == [("1.0.1",)]
+    version, digest = packs.SAME_CODES["team", "1.0.1"]
+    row = {"name": "team", "version": version, "digest": digest}
+    assert packs.as_released({**row, "version": "1.0.1", "digest": packs.load_pack(packs.TEAM_PACK).digest}) == row
+    assert bundle._check_packs(pg, {"packs": [row]}, tmp_path, tmp_path) == []
+    with pytest.raises(bundle.BundleError, match="team 1.0.0"):
+        bundle._check_packs(pg, {"packs": [{**row, "digest": "0" * 64}]}, tmp_path, tmp_path)
+
+
 def test_the_named_release_is_compared_with_its_tag(tmp_path, monkeypatch):
     """tools/check_pack_versions.py: ядро с новыми словами называет выпуск (packs.SAME_CODES) — версия и дайджест из
     метки; следующее такое ядро называет тот же выпуск, а не промежуточное."""
