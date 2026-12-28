@@ -346,7 +346,7 @@ const worked = (): Thing[] =>
 const fresh = () => ({
   state: "usual" as NeedsState,
   rows: [] as Need[],
-  /** questions answered, put off or read */
+  /** questions answered, put off or read, and things taken back from Catalyst */
   gone: new Set<string>(),
   /** answers that can be taken back, and the rows each of them still holds */
   answers: new Map<string, Set<string>>(),
@@ -418,10 +418,11 @@ function shown(): Need[] {
 
 /** What Catalyst only compared changed nothing and is not in the number of his line. */
 const QUIET: DoneGroup[] = ["compared", "no_proof"];
+const told = () => needsMock.done.filter((t) => !needsMock.gone.has(t.row.key));
 
 function view(): S["Needs"] {
   const items = shown();
-  const things = needsMock.done.filter((t) => !QUIET.includes(t.group)).length;
+  const things = told().filter((t) => !QUIET.includes(t.group)).length;
   const { state } = needsMock;
   const unread = teamWorkMock.state.news.get(BUILD.id)?.events.length ?? 0;
   return {
@@ -435,7 +436,7 @@ function view(): S["Needs"] {
 
 function doneView(url: URL): S["CatalystDone"] {
   const [when, name] = [url.searchParams.get("day"), url.searchParams.get("group")];
-  const things = needsMock.done.filter((t) => !name || (t.day === when && t.group === name));
+  const things = told().filter((t) => !name || (t.day === when && t.group === name));
   return {
     days: [...new Set(things.map((t) => t.day))].map((d) => {
       const found = things.filter((t) => t.day === d);
@@ -468,7 +469,8 @@ export const handlersNeeds = [
   http.post("*/api/v1/needs/answers/:id/undo", async ({ params, request }) => {
     const { key } = JSON.parse((await request.text()) || "{}") as { key?: string };
     const held = needsMock.answers.get(String(params.id));
-    const things = singly(needsMock.rows).filter((row) => held?.has(row.key) && (!key || row.key === key));
+    const rows = [...singly(needsMock.rows), ...needsMock.done.map((t) => t.row)];
+    const things = rows.filter((row) => held?.has(row.key) && (!key || row.key === key));
     if (!held || things.length === 0) return problem(409, "already_undone");
     const skipped = changed(things);
     if (skipped.length === things.length) return problem(409, "changed_since", { skipped });
@@ -520,13 +522,17 @@ export const handlersNeeds = [
   }),
   http.post("*/api/v1/catalyst/done/undo", async ({ request }) => {
     const body = (await request.json()) as { key?: string; day?: string; group?: string };
-    const chosen = needsMock.done.filter((t) =>
+    const chosen = told().filter((t) =>
       body.key ? t.row.key === body.key : t.day === body.day && t.group === body.group,
     );
     if (chosen.length === 0) return problem(409, "already_undone");
     const skipped = changed(chosen.map((t) => t.row));
-    const stay = new Set(skipped.map((one) => one.key));
-    needsMock.done = needsMock.done.filter((t) => !chosen.includes(t) || stay.has(t.row.key));
-    return HttpResponse.json({ undone: chosen.length - skipped.length, skipped });
+    const back = chosen.slice(skipped.length);
+    for (const { row } of back) needsMock.gone.add(row.key);
+    // a verdict has no way back: its question is on the page anew
+    const keys = back.filter((t) => !QUIET.includes(t.group)).map((t) => t.row.key);
+    const undo = keys.length > 0 ? id(5_000 + needsMock.made++) : null;
+    if (undo) needsMock.answers.set(undo, new Set(keys));
+    return HttpResponse.json({ undone: back.length, skipped, undo });
   }),
 ];

@@ -8,7 +8,7 @@ DELETE — «Позже» and «Отменить»; POST /needs/{key}/seen — o
 A person only, also on a team server: there a member gets what is addressed to them.
 
 GET /catalyst/done — the last 30 days of Catalyst, ?day=&group= — one group of a day; POST /catalyst/done/seen;
-POST /catalyst/done/undo {key} or {day, group}. The own amemo only."""
+POST /catalyst/done/undo {key} or {day, group} → with undo, for the «Отменить» after it. The own amemo only."""
 from __future__ import annotations
 
 from starlette.requests import Request
@@ -101,7 +101,7 @@ async def done_undo(request: Request) -> Response:
     body = await _body(request)
     if set(body) not in ({"key"}, {"day", "group"}):
         raise problems.Problem(400, "bad_request", "key, or day and group, is expected")
-    return await _run(request, lambda call: done.undo(call.conn, agent=call.agent, **body))
+    return await _run(request, lambda call: done.take_back(call, **body))
 
 
 ROUTES = [

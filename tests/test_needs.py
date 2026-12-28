@@ -8,11 +8,13 @@ from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
+from psycopg import Rollback
+from psycopg.errors import RaiseException
 from psycopg.types.json import Jsonb
 
 import contract
-from amemo import (about, api, asks, authorship, autobackup, away, bundle, db, identity, merges, needs, records, review,
-                   rights, sync)
+from amemo import (about, api, asks, authorship, autobackup, away, bundle, db, identity, link_review, merges, needs,
+                   records, review, rights, sync)
 from amemo.agents import seen
 from amemo.catalyst import credits, done
 from amemo.ids import uuid7
@@ -100,16 +102,50 @@ def test_a_day_goes_on_past_a_silent_server_and_a_refusal(monkeypatch):
             raise sync.SyncError("no connection", state="offline", code="needs_connection")
         if record.startswith("strict"):
             raise sync.SyncError("not by this person", code="forbidden")
+        if record.startswith("left"):                        # done at home, its record is in a cloud crystal by now
+            raise RaiseException("amemo_sync: the crystal is synchronised with a team server")
         return True
 
-    records_ = ["silent-1", "own-1", "silent-2", "strict-1", "own-2"]
+    records_ = ["silent-1", "own-1", "silent-2", "strict-1", "left-1", "own-2"]
     monkeypatch.setitem(done._BACK, "linked", back)
     monkeypatch.setattr(done, "_things", lambda conn, **kw: [("linked", n, None, r) for n, r in enumerate(records_)])
     out = done.undo(conn, agent=PERSON, day=date.today().isoformat(), group="linked")
     contract.component("NeedUndone", out)
-    assert out["undone"] == 2 and asked == ["silent-1", "own-1", "strict-1", "own-2"]
+    assert out["undone"] == 2 and asked == ["silent-1", "own-1", "strict-1", "left-1", "own-2"]
     assert [(s["ref"], s["code"]) for s in out["skipped"]] == [
-        ("atm:silent-1", "needs_connection"), ("atm:silent-2", "needs_connection"), ("atm:strict-1", "refused")]
+        ("atm:silent-1", "needs_connection"), ("atm:silent-2", "needs_connection"), ("atm:strict-1", "refused"),
+        ("atm:left-1", "changed_since")]
+
+
+def test_things_are_put_back_past_a_silent_server_and_a_refusal(monkeypatch):
+    asked = []
+
+    def again(_call, entry) -> bool:
+        asked.append(entry["ref"])
+        if entry["crystal"] == "silent":
+            raise sync.SyncError("no connection", state="offline", code="needs_connection")
+        if entry["crystal"] == "strict":
+            raise sync.SyncError("not by this person", code="forbidden")
+        if entry["crystal"] == "left":
+            raise RaiseException("amemo_sync: the crystal is synchronised with a team server")
+        return entry["crystal"] == "own"
+
+    kept = [{"key": f"typos:{n}", "done": "typos", "ref": f"atm:{n}", "crystal": crystal}
+            for n, crystal in enumerate(["silent", "own", "silent", "strict", "changed", "left"])]
+    conn = SimpleNamespace(transaction=lambda: contextlib.suppress(Rollback), execute=lambda sql, params: None)
+    monkeypatch.setitem(done._AGAIN, "typos", again)
+    monkeypatch.setattr(needs, "_kept", lambda *_: {"rows": kept})
+    call = needs.Call(conn, uuid7(), PERSON)
+    out = needs.undo(call, uuid7())
+    contract.component("NeedUndone", out)
+    assert out["undone"] == 1 and asked == ["atm:0", "atm:1", "atm:3", "atm:4", "atm:5"]
+    assert [(s["ref"], s["code"]) for s in out["skipped"]] == [
+        ("atm:0", "needs_connection"), ("atm:2", "needs_connection"), ("atm:3", "refused"),
+        ("atm:4", "changed_since"), ("atm:5", "changed_since")]
+    del kept[1:]                                             # nothing but the silence is left: the page says so
+    with pytest.raises(sync.SyncError) as e:
+        needs.undo(call, uuid7())
+    assert e.value.code == "needs_connection"
 
 
 @pytest.mark.parametrize("key, asked", [
@@ -989,10 +1025,66 @@ def test_two_repeats_of_one_record_stand_apart_again(own):
     before = standing(kb, ids)
     for gone in ids[1:]:
         merges.merge(kb, stays, gone, agent=merges.CATALYST, auto=True, rule="same_name")
-    [group] = done.view(kb)["days"][0]["groups"]
+    together, told = standing(kb, ids), done.view(kb)
+    [group] = told["days"][0]["groups"]
     assert (group["group"], group["n"]) == ("merged", 2)
-    assert done.undo(kb, agent=PERSON, day=date.today().isoformat(), group="merged") == {"undone": 2, "skipped": []}
+    out = done.take_back(own(), day=date.today().isoformat(), group="merged")
+    assert (out["undone"], out["skipped"]) == (2, [])
     assert standing(kb, ids) == before and done.view(kb) == {"days": []}
+    # and both are one record again, in the order they became it
+    assert needs.undo(own(), uuid.UUID(out["undo"])) == {"undone": 2, "skipped": []}
+    assert standing(kb, ids) == together and done.view(kb) == told
+
+
+def his_work(kb) -> dict[str, list]:
+    """A link, a merge and a corrected word of Catalyst: the records of each."""
+    src, dst = write(kb, body("Опора 4")), write(kb, body("Канатная дорога"))
+    records.commit(kb, [], [{"rel": "refines", "src": f"atm:{src}", "dst": f"atm:{dst}"}], agent=link_review.PUBLISHER)
+    published(kb, f"atm:{src}", f"atm:{dst}", "refines")
+    stays, gone = checked_pair(kb)
+    merges.merge(kb, stays, gone, agent=merges.CATALYST, auto=True, rule="same_name")
+    note = write(kb, body("Заметка", body={"ru": "Я бы бы хотел записать."}))
+    kb.execute("UPDATE maintenance_state SET allow_clarity = true")
+    writer, reader = linker(kb), reviewer(kb)
+    accept(kb, needs_clarify(kb, writer, note), reader)
+    seal(kb, writer, reader)
+    return {"linked": [src, dst], "merged": [gone, stays], "typos": [note]}
+
+
+def test_what_is_taken_back_from_catalyst_can_be_put_back_again(own):
+    """«Убрана · Отменить», «Возвращено · Отменить», as often as the person likes: the thing keeps its place and key."""
+    kb = own().conn
+    ids = [record for some in his_work(kb).values() for record in some]
+    before, told = standing(kb, ids), done.view(kb)
+    keys = {g["group"]: g["rows"][0]["key"] for g in told["days"][0]["groups"]}
+    assert set(keys) == {"linked", "merged", "typos"}
+    for by in ({}, {"day": told["days"][0]["day"]}):         # by the thing, then by the group of the day
+        undo = {}
+        for group, key in keys.items():
+            out = done.take_back(own(), **({**by, "group": group} if by else {"key": key}))
+            contract.component("NeedUndone", out)
+            assert (out["undone"], out["skipped"]) == (1, []), group
+            undo[group] = uuid.UUID(out["undo"])
+        assert done.view(kb) == {"days": []} and api.links(kb, f"atm:{ids[0]}") == []
+        for group, id_ in undo.items():
+            assert needs.undo(own(), id_, keys[group]) == {"undone": 1, "skipped": []}, group
+            with pytest.raises(needs.NeedError) as twice:
+                needs.undo(own(), id_)
+            assert twice.value.code == "already_undone"
+        assert standing(kb, ids) == before and done.view(kb) == told
+        assert [link["rel"] for link in api.links(kb, f"atm:{ids[0]}")] == ["refines"]
+
+
+def test_a_thing_changed_since_it_was_taken_back_is_not_put_back(own):
+    kb = own().conn
+    for group, (record, *_) in his_work(kb).items():
+        out = done.take_back(own(), day=date.today().isoformat(), group=group)
+        my_edit(kb, record, {"summary_plain": {"ru": "Записал сам."}})
+        kept = standing(kb, [record])
+        with pytest.raises(needs.NeedError) as e:
+            needs.undo(own(), uuid.UUID(out["undo"]))
+        assert e.value.code == "changed_since", group
+        assert standing(kb, [record]) == kept and done.view(kb, date.today().isoformat(), group) == {"days": []}
 
 
 def needs_clarify(kb, run, record) -> dict:
@@ -1006,7 +1098,8 @@ def test_a_verdict_that_proved_nothing_asks_nobody_and_can_be_taken_back(own, st
     kb = own().conn
     record = compared(kb, store, docs, 3, "uncertain", 0.3)
     assert (head(kb, record)[3], open_reasons(kb, record), page(own())["items"]) == ("draft", [], [])
-    assert done.undo(kb, agent=PERSON, day=date.today().isoformat(), group="no_proof")["undone"] == 1
+    out = done.take_back(own(), day=date.today().isoformat(), group="no_proof")
+    assert (out["undone"], out["undo"]) == (1, None)         # its question is asked anew: nothing to cancel
     assert (head(kb, record)[3], open_reasons(kb, record)) == ("draft", ["semantic"])
 
 

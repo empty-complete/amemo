@@ -3509,7 +3509,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Вернуть»: the question is asked again, the records stand as before the answer. key — only this row of the group, the others stay answered; without it everything that is still answered goes back. A record changed since stays as it is now and is named in skipped, the other rows go back; nothing went back — 409 changed_since (with skipped). 409 already_undone */
+        /** «Вернуть»: the question is asked again, the records stand as before the answer. key — only this row of the group, the others stay answered; without it everything that is still answered goes back. A record changed since stays as it is now and is named in skipped, the other rows go back; nothing went back — 409 changed_since (with skipped). 409 already_undone. The id that undoCatalystDone gave puts the things back which it took from Catalyst (key — of its row); a thing of a cloud crystal may have to wait for its server (needs_connection) */
         post: operations["undoNeed"];
         delete?: never;
         options?: never;
@@ -3628,7 +3628,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Вернуть» one thing (key) or a group of a day (day and group). What was changed since stays as it is now. A thing of a cloud crystal whose server does not answer stays: in a group it is named in skipped (needs_connection) and the others go back, one thing alone is 409 needs_connection. 409 already_undone */
+        /** «Вернуть» one thing (key) or a group of a day (day and group). What was changed since stays as it is now. A thing of a cloud crystal whose server does not answer stays: in a group it is named in skipped (needs_connection) and the others go back, one thing alone is 409 needs_connection. 409 already_undone. undo — for undoNeed: links, merges, corrected words and layouts can be put back again */
         post: operations["undoCatalystDone"];
         delete?: never;
         options?: never;
@@ -11787,11 +11787,16 @@ export interface components {
                 /** @description The record that stays */
                 ref: string | null;
                 /**
-                 * @description needs_connection — in a cloud crystal whose server does not answer; refused — its server did not take it back; both only in a group of a day of CatalystDone
+                 * @description needs_connection — in a cloud crystal whose server does not answer; refused — its server did not take it back; both only for the things of CatalystDone
                  * @enum {string}
                  */
                 code: "changed_since" | "needs_connection" | "refused";
             }[];
+            /**
+             * Format: uuid
+             * @description For undoNeed, 90 days: puts back what undoCatalystDone has taken back; null — there is no way back. undoNeed gives none
+             */
+            undo?: string | null;
         };
         CatalystDone: {
             days: {

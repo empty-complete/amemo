@@ -1310,15 +1310,16 @@ def _again(call: Call, remote: sync.Remote, key: str) -> None:
 # --- «Вернуть» ---
 
 def undo(call: Call, answer_id: uuid.UUID, key: str | None = None) -> dict:
-    """Take an answer back, or the one row of it that key names → {undone, skipped: [{key, ref, code: changed_since}]}:
-    the question is asked again. What was changed since the answer stays as it is now and is named (ref); nothing went
+    """Take an answer back, or the one row of it that key names → {undone, skipped: [{key, ref, code}]}: the question is
+    asked again. What was changed since the answer stays as it is now and is named (ref, changed_since); nothing went
     back — 409 with the same names. Kept are the marks of the rows that went back, so each goes back once, by itself or
-    with the others."""
+    with the others. The «Отменить» of what was taken back from Catalyst (done.take_back) is one of the answers: what he
+    did in a cloud crystal may have to wait for its server (needs_connection, refused, as in done.undo)."""
     kept = _kept(call, answer_id)
     if "cloud" in kept["rows"][0]:
         return _undo_there(call, answer_id, kept["rows"][0], key)
     skipped: list[dict] = []
-    done = 0
+    done, silent, refusal = 0, set(), None
     with call.conn.transaction():
         kept = _kept(call, answer_id, " FOR UPDATE")        # a second press waits here and finds it done
         rows = [e for e in kept["rows"] if key in (None, e["key"])]
@@ -1328,15 +1329,27 @@ def undo(call: Call, answer_id: uuid.UUID, key: str | None = None) -> dict:
         if not rows:
             raise _undone()
         for entries in _together(rows):
-            with call.conn.transaction():
-                back, moved = _back(call, entries)
+            code, home = "changed_since", entries[0].get("crystal")
+            try:
+                if home in silent:          # each request to a silent server waits: one of them is enough
+                    back, moved, code = False, entries[0]["ref"], "needs_connection"
+                else:
+                    with call.conn.transaction():
+                        back, moved = _back(call, entries)
+            except sync.SyncError as e:
+                refusal, back, moved = e, False, entries[0].get("ref")
+                code = "needs_connection" if e.state == "offline" else "refused"
+                if e.state == "offline":
+                    silent.add(home)
             if back:
                 done += len(entries)
                 for entry in entries:
                     entry["undone"] = True
             else:
-                skipped += [{"key": e["key"], "ref": moved, "code": "changed_since"} for e in entries]
+                skipped += [{"key": e["key"], "ref": moved, "code": code} for e in entries]
         if not done:
+            if refusal is not None and all(s["code"] != "changed_since" for s in skipped):
+                raise refusal
             raise _moved(skipped)
         call.conn.execute("UPDATE need_answer SET undo = %s, undone_at = CASE WHEN %s THEN now() END WHERE id = %s",
                           (Jsonb(kept), all("undone" in e for e in kept["rows"]), answer_id))
@@ -1397,6 +1410,9 @@ def _undo_there(call: Call, answer_id: uuid.UUID, entry: dict, key: str | None) 
 def _back(call: Call, entries: list[dict]) -> tuple[bool, str | None]:
     """(is it taken back, the record that has changed since)."""
     conn, entry = call.conn, entries[0]
+    if "done" in entry:
+        from .catalyst import done
+        return done.again(call, entry), entry["ref"]
     if "ask" in entry:
         return asks.reopen(conn, entry["ask"], actor=call.person, address=call.address), None
     if "mark" in entry:

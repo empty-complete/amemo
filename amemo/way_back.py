@@ -168,8 +168,8 @@ def _put_back(call: needs.Call, batch: uuid.UUID, entry: dict) -> dict:
 
 
 def _changed_end(conn, link: tuple, decisions: list, symmetric: bool, stay: dict) -> uuid.UUID | None:
-    """The record for which a link does not go back: it stays as it is now, its text is no longer the one Catalyst
-    decided about, or the person has withdrawn the link since. None — the link goes back."""
+    """The record for which a link does not go back: it stays as it is now, it is no longer the one Catalyst decided
+    about, or the person has withdrawn the link since. None — the link goes back."""
     rel, src, dst = link[:3]
     for end in (src, dst):
         if end in stay:
@@ -178,16 +178,9 @@ def _changed_end(conn, link: tuple, decisions: list, symmetric: bool, stay: dict
         for end, n in conn.execute("SELECT src_atom, src_revision FROM link_proposal WHERE id = %(id)s UNION ALL "
                                    "SELECT dst_atom, dst_revision FROM link_proposal WHERE id = %(id)s",
                                    {"id": id_}).fetchall():
-            if _number(conn, end, n) is None:
+            if link_review.stands_at(conn, end, n) is None:
                 return end
     return src if link_review._vetoed(conn, rel, src, dst, symmetric) else None
-
-
-def _number(conn, record: uuid.UUID, n: int) -> int | None:
-    """The number of the current revision, when it is the very text of revision n."""
-    row = conn.execute("SELECT c.n FROM atom_current c JOIN atom_revision r ON r.atom_id = c.atom_id "
-                       "AND r.content_hash = c.content_hash WHERE c.atom_id = %s AND r.n = %s", (record, n)).fetchone()
-    return row and row[0]
 
 
 def _link_back(conn, old: uuid.UUID, link: tuple, decisions: list, symmetric: bool, whole: uuid.UUID,
@@ -202,10 +195,9 @@ def _link_back(conn, old: uuid.UUID, link: tuple, decisions: list, symmetric: bo
     merges._insert_link(conn, new, rel, src, dst, note, qualifiers, confidence, package(agent) if his else whole, agent,
                         at)
     for id_, when in decisions:
-        a, a_n, b, b_n = conn.execute("SELECT src_atom, src_revision, dst_atom, dst_revision FROM link_proposal "
-                                      "WHERE id = %s", (id_,)).fetchone()
-        conn.execute("UPDATE link_proposal SET state = 'published', pending_reason = NULL, link_id = %s, "
-                     "src_revision = %s, dst_revision = %s, decided_at = %s WHERE id = %s AND state = 'stale'",
-                     (new, _number(conn, a, a_n), _number(conn, b, b_n), when, id_))
-        conn.execute("UPDATE link_review SET link_id = %s WHERE proposal_id = %s AND link_id = %s "
-                     "AND outcome = 'applied'", (new, id_, old))
+        a, a_n, b, b_n, state, made = conn.execute(
+            "SELECT src_atom, src_revision, dst_atom, dst_revision, state, link_created FROM link_proposal "
+            "WHERE id = %s", (id_,)).fetchone()
+        if state == "stale":
+            link_review.goes_on(conn, id_, old, new, made, when=when, pins=(
+                link_review.stands_at(conn, a, a_n), link_review.stands_at(conn, b, b_n)))

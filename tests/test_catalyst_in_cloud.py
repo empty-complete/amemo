@@ -1,9 +1,11 @@
 """Catalyst in a cloud crystal (amemo/maintenance/access.py, link_review.py, enrichment.py): where the person let him
 write, he writes there through its server alone, as Catalyst of this member. Everybody's records he links; the words,
 the title and the kind he changes only in what this member wrote, and the server decides as about any other edit."""
+import uuid
+
 import pytest
 
-from amemo import api, enrichment, identity, link_review, rights, sync, sync_docs
+from amemo import api, enrichment, identity, link_review, needs, rights, sync, sync_docs
 from amemo.catalyst import credits, done, scope
 from amemo.maintenance import runs, scan
 from test_enrichment import accept, classify, head, linker, reviewer, seal
@@ -131,6 +133,25 @@ def test_what_he_did_there_is_in_the_list_and_goes_back_with_a_connection(two):
     with pytest.raises(link_review.Conflict) as e:
         linked(a.conn, theirs, mine)
     assert e.value.code == "vetoed"
+
+
+def test_a_link_taken_back_there_is_put_back_and_leaves_with_the_exchange(two):
+    a, server = two["a"], two["server"]
+    mine, theirs = shared(two)
+    let(a)
+    link = linked(a.conn, theirs, mine)
+    a.exchange()
+    told = done.view(a.conn)
+    call = needs.Call(a.conn, uuid.UUID(str(a.uid)), a.agent, store=a.store)
+    out = done.take_back(call, key=told["days"][0]["groups"][0]["rows"][0]["key"])
+    assert out["undone"] == 1 and ended(server, link)
+    a.transport.cut = True                                   # it is written here, as he wrote the first one
+    assert needs.undo(call, uuid.UUID(out["undo"])) == {"undone": 1, "skipped": []}
+    assert done.view(a.conn) == told
+    a.transport.cut = False
+    a.exchange()
+    assert server.execute("SELECT agent FROM link WHERE src_atom = %s AND dst_atom = %s AND retired_at IS NULL",
+                          (theirs, mine)).fetchall() == [(KEEPER,)]
 
 
 def test_a_whole_day_goes_back_and_what_is_there_waits_for_a_connection(two):
