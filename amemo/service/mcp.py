@@ -1203,7 +1203,7 @@ def build(runtime: Runtime) -> MCPServer:
             reason: Annotated[str, Field(description="one plain sentence in the owner's language")],
             ctx: Context,
             place: Annotated[dict[str, Any] | None,
-                             Field(description="{source: int, quote: exact text from that fragment}")] = None
+                             Field(description="{source: int, quote: exact text you compared with}")] = None
     ) -> CallToolResult:
         return await call(ctx, lambda conn, caller: api.verify_record(
             conn, principal=caller.run_principal, item=item, outcome=outcome, confidence=confidence, reason=reason,

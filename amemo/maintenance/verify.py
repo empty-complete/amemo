@@ -270,13 +270,13 @@ def _issued_item(conn, run: dict, item_id) -> dict:
 
 
 def _place(conn, item: dict, place) -> dict:
-    """Место в источнике: номер источника ревизии и точная цитата из его фрагмента."""
+    """Место в источнике: номер источника ревизии и точная цитата из текста, с которым сравнивали."""
     if not isinstance(place, dict) or not isinstance(place.get("source"), int) or isinstance(place.get("source"), bool):
-        raise Refused("place: {source: position of the source, quote: a short exact quote from its fragment}",
+        raise Refused("place: {source: position of the source, quote: an exact quote of the text you compared with}",
                       code="place_invalid")
     quote = place.get("quote")
     if not isinstance(quote, str) or not 0 < len(quote.strip()) <= QUOTE_MAX:
-        raise Refused(f"place.quote: 1-{QUOTE_MAX} characters of the fragment", code="place_invalid")
+        raise Refused(f"place.quote: 1-{QUOTE_MAX} characters of the text you compared with", code="place_invalid")
     row = conn.execute("SELECT object_id, quote FROM source WHERE atom_revision_id = %s AND position = %s",
                        (item["revision_id"], place["source"])).fetchone()
     if row is None:
