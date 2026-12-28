@@ -195,12 +195,20 @@ def record_sql(column: str) -> str:
     return f"coalesce((SELECT {_row_sql('vis_a', allowed)} FROM atom vis_a WHERE vis_a.id = {column}), FALSE)"
 
 
+def current_sql(atom: str) -> str:
+    """SQL: the id of the current revision of the record {atom}, by the index (atom_id, n): the choice of the view
+    atom_current, which a join reads whole."""
+    return (f"(SELECT cu.id FROM atom_revision cu WHERE cu.atom_id = {atom} AND cu.review_state <> 'declined' "
+            "ORDER BY (cu.review_state = 'pending'), cu.n DESC LIMIT 1)")
+
+
 def edge_sql(src: str, dst: str) -> str:
     return f"({record_sql(src)} AND {record_sql(dst)})"
 
 
 def object_sql(column: str, version: str | None = None) -> str:
-    """Documents are delegated through a visible citation or pinned attachment, at the named version."""
+    """Documents are delegated through a visible citation or pinned attachment, at the named version. Asked for every
+    file of a list: the attachment is looked up through its index (0081), which the view atom_current would not use."""
     if current() is None:
         return "TRUE"
     revision = "" if version is None else f" AND vis_s.object_version={version}"
@@ -209,10 +217,11 @@ def object_sql(column: str, version: str | None = None) -> str:
         attachment += f", 'object_version', {version}"
     attachment += ")"
     own = "".join(f" OR {column} = '{file}'::uuid" for file in sorted(_files.get()))
-    return (f"(EXISTS (SELECT 1 FROM source vis_s JOIN atom_current vis_r ON vis_r.id=vis_s.atom_revision_id "
-            f"JOIN atom vis_a ON vis_a.id=vis_r.atom_id WHERE vis_s.object_id={column}{revision} AND {sql('vis_a')}) "
-            "OR EXISTS (SELECT 1 FROM atom_current vis_r JOIN atom vis_a ON vis_a.id=vis_r.atom_id "
-            f"WHERE vis_r.payload->'attachments' @> jsonb_build_array({attachment}) AND {sql('vis_a')}){own})")
+    newest = f"vis_r.id = {current_sql('vis_r.atom_id')} AND {sql('vis_a')}"
+    return (f"(EXISTS (SELECT 1 FROM source vis_s JOIN atom_revision vis_r ON vis_r.id=vis_s.atom_revision_id "
+            f"JOIN atom vis_a ON vis_a.id=vis_r.atom_id WHERE vis_s.object_id={column}{revision} AND {newest}) "
+            "OR EXISTS (SELECT 1 FROM atom_revision vis_r JOIN atom vis_a ON vis_a.id=vis_r.atom_id "
+            f"WHERE vis_r.payload->'attachments' @> jsonb_build_array({attachment}) AND {newest}){own})")
 
 
 def all_sql(array: str) -> str:
