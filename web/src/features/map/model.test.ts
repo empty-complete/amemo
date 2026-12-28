@@ -95,11 +95,9 @@ test("a bounded view ignores missing endpoints and collapses duplicate records a
   expect(s.total).toBe(80);
 });
 
-test("records: objects are marked", () => {
+test("a record is as large as the number of its neighbours", () => {
   const s = model();
-  const e3 = s.byId.get(E3);
-  expect(e3?.object).toBe(true);
-  expect(e3?.r).toBeCloseTo(nodeRadius(s.neighbours.get(E3)?.size ?? 0));
+  expect(s.byId.get(E3)?.r).toBeCloseTo(nodeRadius(s.neighbours.get(E3)?.size ?? 0));
   expect(s.neighbours.get(A3)?.has(E3)).toBe(true);
   expect(s.total).toBe(31);
 });

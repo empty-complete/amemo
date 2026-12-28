@@ -39,7 +39,6 @@ const node = (id: string, author: MapNode["author"], object = false): MapNode =>
   kind: "fact",
   family: object ? "object" : "work",
   status: "verified",
-  object,
   degree: 1,
   depth: 0,
   r: 1,

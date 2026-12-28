@@ -415,7 +415,6 @@ test("новая запись загорается атомом", async ({ page 
         family: "work",
         status: "draft",
         pending: false,
-        object: false,
         degree: 1,
         depth: 1,
         r: 2.6,

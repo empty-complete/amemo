@@ -621,7 +621,7 @@
     "announce": "Selected: {{kind}} “{{label}}”, links: {{degree}}",
     "open": "Open",
     "around": "Neighbourhood",
-    "note_about": "Write about this object",
+    "note_about": "Note about this",
     "revision_date": "Date of this version",
     "note_linked": "Write a linked note",
     "all": "Whole memory map",
