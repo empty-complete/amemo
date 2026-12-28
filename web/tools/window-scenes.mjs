@@ -433,7 +433,7 @@ export default ({ t, open, openMenu, shot, box, find, json, phone, team }) => {
       await shot(page, "148-title-proposal", { card: await box(card) });
     },
 
-    // 149. a group Catalyst proposes in the talk, and the question before it is made; the talk is made here
+    // 149. a group Catalyst proposes in the talk; the talk is made here
     async "149-grouping"(page) {
       const label = ["Иней на корпусе завышает показания В-2", "Нужен ли обогрев В-2 зимой?"];
       const refs = [await find(label[0]), await find(label[1])];
@@ -496,14 +496,9 @@ export default ({ t, open, openMenu, shot, box, find, json, phone, team }) => {
       if (phone) await openMenu(page);
       await page.locator(".sidebar__keeper").click();
       const card = page.locator("#agent-chat-panel .chat-group");
-      await card.waitFor();
+      await card.getByRole("button", { name: t("chat.group.create"), exact: true }).waitFor();
       await card.scrollIntoViewIfNeeded();
       await shot(page, "149-grouping", { card: await box(card) });
-      await card.getByRole("button", { name: t("chat.group.review"), exact: true }).click();
-      const create = card.getByRole("button", { name: t("chat.group.create"), exact: true });
-      await create.waitFor();
-      await create.scrollIntoViewIfNeeded();
-      await shot(page, "149-grouping-confirm", { card: await box(card) });
     },
 
     // 150. two records somebody said are different: the line over the title
