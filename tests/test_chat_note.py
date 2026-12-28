@@ -1,12 +1,13 @@
 """Out of a talk (0098, amemo/agents/chat_note.py): «Запиши: …» is written at once, a folded thought waits for the
 press; the record on the screen goes with a question; the answer names records by links and grows by whole pieces."""
+import contextvars
 import json
 import os
 import uuid
 
 import pytest
 
-from amemo import api, merges, records
+from amemo import api, merges, records, rights
 from amemo.agents import chat, chat_grow, chat_note
 from amemo.maintenance import executors
 from amemo.records import Item
@@ -20,11 +21,12 @@ FOLDED = {"how": "folded", "title": "Трос менять весной",
 TALK = "Запас троса 20 процентов, к весне кончится"
 
 
-def put(conn, label, body=None):
+def put(conn, label, body=None, ref=None):
+    """A note of the person, or a new text of the one there is (ref)."""
     text = {"ru": body or label}
     [made] = records.commit(conn, [Item("atom", {"kind": "note", "label": {"ru": label}, "body": text,
-                                                 "summary_plain": {"ru": label}, "basis": "author"})],
-                            agent=OWNER).revisions
+                                                 "summary_plain": {"ru": label}, "basis": "author"},
+                                        record_id=uuid.UUID(ref[4:]) if ref else None)], agent=OWNER).revisions
     return f"atm:{made.record_id}"
 
 
@@ -218,9 +220,7 @@ def test_the_record_on_the_screen_goes_with_the_question(connected, pg):  # noqa
     with pytest.raises(chat.ChatError):
         respond(pg, "Да.", "Да?", ["atm:x"], seen)
     # it was read with both: a new text of it takes neither away from the page, and none goes to a model again
-    records.commit(pg, [Item("atom", {"kind": "note", "label": {"ru": "Трос"}, "body": {"ru": "Трос менять в июне."},
-                                      "summary_plain": {"ru": "Трос"}, "basis": "author"},
-                             record_id=uuid.UUID(ref[4:]))], agent=OWNER)
+    put(pg, "Трос", "Трос менять в июне.", ref)
     assert [t["answer"] for t in opened(pg, named["thread"])["turns"]] == [named["answer"]]
     talk(pg, "Да.", "Точно?", thread=named["thread"], seen=seen)
     assert seen[-1][1]["history"] == []
@@ -245,10 +245,30 @@ def test_a_record_out_of_use_keeps_its_exchanges_and_a_closed_one_their_question
                       ("Ещё?", "Вот.", False)]
 
 
+def test_a_text_saved_while_he_answers_costs_no_answer(connected, pg):  # noqa: F811
+    ref, seen = put(pg, "Трос", "Менять в мае."), []
+    thread = respond(pg, "[В мае](1).", "Когда менять?", [ref], seen)["thread"]
+
+    def saved():
+        rights.forget(pg)                                               # the page saves outside of the step of Catalyst
+        contextvars.Context().run(put, pg, "Трос", "Менять в июне.", ref)
+        return "[В мае](1), точно."
+    turn = respond(pg, saved, "Точно?", [ref], seen, thread=thread)     # the exchange before leans on that text too
+    assert len(seen[-1][1]["history"]) == 1 and turn["answer"] == f"[[{ref}|В мае]], точно."
+    assert opened(pg, thread)["turns"][-1] == turn
+
+    def closed():
+        pg.execute("INSERT INTO catalyst_exclusion (owner, source_atom) VALUES (%s, %s)", (OWNER, ref[4:]))
+        return "[В июне](1)."
+    with pytest.raises(chat.ChatError) as refused:
+        respond(pg, closed, "А теперь?", [ref], seen, thread=thread)
+    assert refused.value.code == "context_changed"
+
+
 def respond(conn, reply, question, refs, seen, **more):
     def complete(_client, _model, prompt, _env, **_more):
         seen.append((prompt.split("\n", 1)[0], json.loads(prompt.split("\n", 1)[1])))
-        return reply
+        return reply() if callable(reply) else reply
     return chat.respond(conn, login="ann", owner=OWNER, slot="linker", profile=PROFILE, key=uuid.uuid4(),
                         question=question, env=os.environ, complete=complete, seen=refs, **more)
 

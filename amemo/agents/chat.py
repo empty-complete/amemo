@@ -1628,21 +1628,24 @@ def _work(conn, row, asking, activity, *, login, owner, slot, agent, env, config
     basis = {rev for r in history_rows for rev in r[11]}
     if memory_policy.scope(owner):
         basis.update(_revision_ids(conn, [s for t in turns for s in t["sources"]]))
-    basis.update(_revision_ids(conn, payload["keeper_memory"] + [o["source"] for o in opened]))
+    basis.update(_revision_ids(conn, payload["keeper_memory"]))
+    # what the person has open they go on writing: a new text of it, saved while the model works, costs no answer
+    read = _revision_ids(conn, [o["source"] for o in opened])
+    basis -= read
     writes = (not fresh and memory.allowed(conn) and bool(memory_policy.scope(owner))
               and memory_policy.consent(conn, owner)["profile"])
 
-    def check_profile():
+    def check_profile(found=()):
         asking.go_on()
-        allowed()
+        allowed(found)
 
-    def allowed():
+    def allowed(found=()):
         catalyst_scope.recheck(conn)
         _profile(conn, slot, asking.profile, env)
-        if basis:
-            _, valid = memory_policy.eligible(conn, owner, slot, needed=basis)
-            if not basis.issubset(valid):
-                raise ChatError(409, "context_changed", "the conversation context changed")
+        seen = read.union(found)
+        if ((basis and not basis.issubset(memory_policy.eligible(conn, owner, slot, needed=basis)[1]))
+                or not seen.issubset(_open_to(conn, owner, slot, seen))):
+            raise ChatError(409, "context_changed", "the conversation context changed")
 
     tail, cut = Tail(), False
     try:
@@ -1665,26 +1668,27 @@ def _work(conn, row, asking, activity, *, login, owner, slot, agent, env, config
         only_seen = [o["source"]["ref"] for o in opened if o["source"]["ref"] not in answer]
         sources = [s for s in sources if s["ref"] not in only_seen]
     return _keep_answer(
-        conn, row, asking, activity, tail, answer, sources=sources, statistics=statistics, group=group, basis=basis,
-        check=allowed if cut else check_profile, cut=cut, talk_theme=talk_theme, login=login, owner=owner,
-        slot=slot, asks=asks,
-        remember=lambda: _remember(conn, tail.remember, store, docs, owner, slot, basis))
+        conn, row, asking, activity, tail, answer, sources=sources, statistics=statistics, group=group,
+        basis=basis | read, check=allowed if cut else check_profile, cut=cut, talk_theme=talk_theme, login=login,
+        owner=owner, slot=slot, asks=asks,
+        remember=lambda: _remember(conn, tail.remember, store, docs, owner, slot,
+                                   basis.union(_open_to(conn, owner, slot, read).values())))
 
 
 def _keep_answer(conn, row, asking, activity, tail, answer, *, login, owner, slot, asks, sources=(), statistics=None,
                  group=None, basis=(), check=None, cut=False, talk_theme=None, remember=None):
-    """Everything an answer gave is written at once, while its question still stands in this row."""
-    thread, basis, theme = asking.thread, set(basis), clean_theme(tail.theme, talk_theme)
+    """Everything an answer gave is written at once, while its question still stands in this row. check — called with
+    the records the answer names: they may still be read."""
+    thread, theme = asking.thread, clean_theme(tail.theme, talk_theme)
     if not cut:
         activity.save(asking)
     with conn.transaction():
         if tail.remember is not None:
             sources = remember()
         conn.execute("SELECT epoch FROM catalyst_policy_epoch WHERE owner=%s FOR SHARE", (owner,))
-        if memory_policy.scope(owner):
-            basis.update(_revision_ids(conn, sources))
+        found = _revision_ids(conn, sources) if memory_policy.scope(owner) else set()
         if check:
-            check()
+            check(found)
         conn.execute("UPDATE agent_chat_thread SET updated_at=now() WHERE id=%s", (thread,))
         written = conn.execute(
             "UPDATE agent_chat_turn SET answer=%s, sources=%s, statistics=%s, grouping=%s, followups=%s, "
@@ -1692,7 +1696,7 @@ def _keep_answer(conn, row, asking, activity, tail, answer, *, login, owner, slo
             f"WHERE id=%s AND {UNANSWERED} RETURNING {TURN_FIELDS}",
             (answer, Jsonb(list(sources)), Jsonb(statistics) if statistics is not None else None,
              Jsonb(group) if group else None,
-             Jsonb(tail.followups) if asks and tail.followups is not None else None, list(basis),
+             Jsonb(tail.followups) if asks and tail.followups is not None else None, list(found.union(basis)),
              Jsonb(tail.pairs) if tail.pairs else None, theme, Jsonb(tail.offer) if tail.offer else None,
              cut, row)).fetchone()
         if written is None:
