@@ -11613,6 +11613,8 @@ export interface components {
                 records: number | null;
                 /** @description Signed by an id that is accepted here */
                 proven: boolean | null;
+                person_id?: string | null;
+                accepted_id?: string | null;
             };
             accepted?: {
                 /**
@@ -11717,6 +11719,7 @@ export interface components {
                 text: string | null;
             };
             declined?: Record<string, never>;
+            tidy?: Record<string, never>;
         };
         Need: {
             /** @description Names the question and what was shown: an answer to a question that changed since is refused */
@@ -11746,7 +11749,7 @@ export interface components {
             place: null | components["schemas"]["NeedPlace"];
             /** @description How many questions the row stands for */
             n: number;
-            /** @description Waits behind «Ещё» and is not in count */
+            /** @description Waits for an earlier answer and is not in count */
             late: boolean;
             /** @description The rows of a group; empty for one question */
             items: components["schemas"]["Need"][];

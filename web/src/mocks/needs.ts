@@ -81,6 +81,8 @@ const CASES: { [K in NeedKind]: Sample<K> } = {
       known_name: null,
       records: null,
       proven: null,
+      person_id: null,
+      accepted_id: null,
     },
   },
   accepted: { crystal: BUILD, values: { id: id(5), role: "member" } },
@@ -166,6 +168,7 @@ const CASES: { [K in NeedKind]: Sample<K> } = {
     refs: [record("Кто делает расчёт?", 212), record("Расчёт опоры 4 делаю я", 213)],
     values: { text: "Возьму я, пришлю к пятнице." },
   },
+  tidy: { n: 12, values: {} },
   declined: { cloud: true, who: IRINA, refs: [record("Порядок утреннего пуска", 214)], values: {} },
 };
 export const NEED_KINDS = Object.keys(CASES) as NeedKind[];
@@ -183,6 +186,7 @@ const ELSEWHERE: NeedKind[] = [
   "refused",
   "answered",
   "declined",
+  "tidy",
 ];
 
 function need(kind: NeedKind, n = 0, title?: string): Need {
@@ -501,7 +505,7 @@ export const handlersNeeds = [
   http.post("*/api/v1/needs/:key/later", ({ params }) => {
     const row = asked(params.key);
     if (!row) return settled();
-    if (["signin", "backup"].includes(row.kind)) return problem(400, "bad_request");
+    if (["signin", "backup", "tidy"].includes(row.kind)) return problem(400, "bad_request");
     needsMock.gone.add(row.key);
     return HttpResponse.json({ until: ago(-24 * (row.kind === "key" ? 30 : 7)) });
   }),

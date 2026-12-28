@@ -620,7 +620,8 @@ def _ask(call: Call) -> list[Row]:
         return []
     return [Row("ask", a["id"], _at(a["created_at"]),
                 {"uid": a.get("uid"), "name": a["name"], "agent": None, "client": None}, _served(call),
-                values={"note": a["note"], **{k: a.get(k) for k in ("known", "known_name", "records", "proven")}},
+                values={"note": a["note"], **{k: a.get(k) for k in ("known", "known_name", "records", "proven",
+                                                                    "person_id", "accepted_id")}},
                 group=None if a.get("uid") else "asks", held={"known": a.get("uid") is not None})
             for a in asks.listing(call.conn)["asks"]]
 
@@ -685,6 +686,18 @@ def _backup(call: Call) -> list[Row]:
     except OSError:
         return []                           # its state is held by another program: the settings say so
     return [Row("backup", "copy", _at(failed["at"]), values=failed["values"])] if failed else []
+
+
+def _tidy(call: Call) -> list[Row]:
+    """One offer, only on the owner's machine, while the switch is off."""
+    from .maintenance import tidy
+    if not call.agent.startswith("person:") or call.conn.execute(
+            "SELECT tidies OR EXISTS (SELECT 1 FROM need_mark WHERE person = %s AND key = 'tidy:old' "
+            "AND seen_at IS NOT NULL) FROM maintenance_state WHERE id = 1", (call.person,)).fetchone()[0]:
+        return []
+    with rights.using(call.conn, rights.of(call.conn, call.agent)):
+        n = tidy.count(call.conn)
+    return [Row("tidy", "old", None, n=n)] if n else []
 
 
 def _accepted(call: Call) -> list[Row]:
@@ -1619,4 +1632,5 @@ CASES: dict[str, Case] = {
     "refused": Case(_refused),
     "answered": Case(_answered, "server", seen=True),
     "declined": Case(_declined, "server", seen=True),
+    "tidy": Case(_tidy, later=None, seen=True),
 }
