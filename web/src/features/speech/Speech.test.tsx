@@ -486,7 +486,7 @@ it("stops a download from the model row without changing the chosen model", asyn
   expect(screen.getByText("Chosen")).toBeInTheDocument();
 });
 
-it("keeps a model hidden after Undo expires and restores a refused removal with its reason", async () => {
+async function refusedRemoval() {
   const user = userEvent.setup();
   state({ ...initial, model: null });
   const removing = vi.fn();
@@ -497,10 +497,10 @@ it("keeps a model hidden after Undo expires and restores a refused removal with 
       await new Promise<void>((done) => {
         release = done;
       });
-      return problem(409, "speech_model_chosen");
+      return problem(409, "speech_busy");
     }),
   );
-  await renderWithApp(
+  const { client } = await renderWithApp(
     <>
       <SpeechSection />
       <SettingsMessage />
@@ -521,7 +521,30 @@ it("keeps a model hidden after Undo expires and restores a refused removal with 
     release();
   }
   const row = (await screen.findByText("Whisper Tiny")).closest("li") as HTMLElement;
-  expect(within(row).getByRole("alert")).toHaveTextContent(en.speech.errors.speech_model_chosen);
+  expect(within(row).getByRole("alert")).toHaveTextContent(en.speech.errors.speech_busy);
+  return { client, user, row: within(row) };
+}
+
+it("keeps a removal hidden until refused and clears the refusal when the model is chosen", async () => {
+  const { row, user } = await refusedRemoval();
+  server.use(http.put("/api/v1/speech", () => HttpResponse.json(initial)));
+  await user.click(row.getByRole("button", { name: "Choose" }));
+  expect(await row.findByText("Chosen")).toBeInTheDocument();
+  expect(row.queryByRole("alert")).toBeNull();
+});
+
+it("forgets a removal fault when the service reports the files gone", async () => {
+  const { client, row } = await refusedRemoval();
+  const models = initial.models.map((m) => ({ ...m, installed: false }));
+  state({ ...initial, model: null, models });
+  await act(() => client.refetchQueries({ queryKey: speechSettings.queryKey }));
+  expect(await row.findByRole("button", { name: "Download" })).toBeEnabled();
+  expect(row.queryByRole("alert")).toBeNull();
+
+  state({ ...initial, model: null });
+  await act(() => client.refetchQueries({ queryKey: speechSettings.queryKey }));
+  expect(await row.findByRole("button", { name: "Choose" })).toBeEnabled();
+  expect(row.queryByRole("alert")).toBeNull();
 });
 
 it("can remove the only model and undo the choice before deleting files", async () => {

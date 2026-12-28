@@ -89,6 +89,11 @@ function mark(id: string, value?: Removal) {
   for (const fn of watchers) fn();
 }
 
+function clearRefusal(id: string) {
+  const removal = removals.get(id);
+  if (removal && removal !== "pending") mark(id);
+}
+
 /** Keep the files until Undo expires, even for an unpublished link. */
 function remove(m: Model, chosen: boolean, update: (state: SpeechSettings) => void) {
   mark(m.id, "pending");
@@ -197,6 +202,12 @@ function Models({ state: s, removed }: { state: SpeechSettings; removed: Readonl
       announce({ text: t("speech.stopped") });
     },
   });
+  useEffect(() => {
+    for (const id of removed.keys()) {
+      if (s.model === id || s.downloading === id || !s.models.some((m) => m.id === id && m.installed))
+        clearRefusal(id);
+    }
+  }, [removed, s]);
   const previous = useRef(s.downloading);
   useEffect(() => {
     const id = previous.current;
@@ -228,8 +239,8 @@ function Models({ state: s, removed }: { state: SpeechSettings; removed: Readonl
         {models.map((m) => {
           const job = s.download?.model === m.id && !custom ? s.download : null;
           const installed = m.installed;
-          const removal = removed.get(m.id);
           const chosen = m.id === s.model;
+          const removal = installed && !chosen && !job && removed.get(m.id);
           const error =
             removal && removal !== "pending"
               ? refusalWords(removal.error)
@@ -268,6 +279,7 @@ function Models({ state: s, removed }: { state: SpeechSettings; removed: Readonl
                     }
                     isDisabled={installed ? working : blocked}
                     onPress={() => {
+                      clearRefusal(m.id);
                       if (installed) save.mutate({ model: m.id });
                       else if (m.id.includes("~")) setCustom(true);
                       else download.mutate(m.id);
