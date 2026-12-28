@@ -6329,6 +6329,7 @@ const scenes = {
     );
     const plan = await page.locator("svg").screenshot();
     const here = new Set();
+    notTimed.add("/api/v1/pictures/plan");
     await page.route(
       (u) => u.pathname.endsWith("/api/v1/pictures"),
       (route) => {
