@@ -9947,7 +9947,7 @@ export interface components {
             programs: components["schemas"]["ConnectionRow"][];
             /** @description The page «Приложения»: places grouped by family, only what is found; a family without places is left out */
             families: components["schemas"]["ConnectionFamily"][];
-            /** @description Unconnected local and known WSL places eligible for all. The Claude app with an account plugin (note account_copy) needs its own button */
+            /** @description Unconnected local and known WSL places eligible for all. A synced Claude plugin awaiting its first app call (note account_copy) leaves connection to the app button */
             connect_all: string[];
         };
         /** @description Connections after an action, with what each connection did */
@@ -10007,7 +10007,7 @@ export interface components {
             /** @description Reaches amemo through the internet address */
             outside: boolean;
             /**
-             * @description waiting — written, the program has not called yet; step — one step is left to the person (step); connected — only after a real call; choose — the person described amemo there (conflict); unchecked — a WSL distribution nobody looked into, or nothing was found there (reason nothing_found); restored — a restore of a backup switched the access off
+             * @description waiting — written, the program has not called yet; step — one step is left to the person (step); connected — after a real call or a compatible plugin confirmed by the Claude app manifest; choose — the person described amemo there (conflict); unchecked — a WSL distribution nobody looked into, or nothing was found there (reason nothing_found); restored — a restore of a backup switched the access off
              * @enum {string}
              */
             state: "not_connected" | "connecting" | "waiting" | "step" | "connected" | "failed" | "choose" | "unchecked" | "restored";
@@ -10045,7 +10045,7 @@ export interface components {
                 file: string | null;
             };
             /**
-             * @description account_copy — the Claude app also has the amemo plugin of the account: beside its own entry, or not connected yet and the plugin has not called; several_plugins — Claude Code loads more than one amemo plugin; unverified — the name of the sign-in is not checked
+             * @description account_copy — the Claude app also has the amemo plugin of the account: beside its own entry, or a synced copy awaiting its first app call; several_plugins — Claude Code loads more than one amemo plugin; unverified — the name of the sign-in is not checked
              * @enum {string|null}
              */
             note: "account_copy" | "several_plugins" | "unverified" | null;

@@ -233,6 +233,8 @@ def test_account_plugins_read_the_newest_manifest_first_and_keep_synced_separate
     assert [(p["source"], p["version"]) for p in copies] == [
         ("rpm", "newer"), ("rpm", "older"), ("synced", "shared")]
     assert [Path(p["path"]).parent for p in copies[:2]] == [second.parent, first.parent]
+    rows = by_id(connections.rows(env))
+    assert rows["claude-desktop"].plugin_version == rows["claude-code"].plugin_version == "newer"
 
 
 def test_manifest_ids_are_checked_before_they_become_paths(env, claude_data, monkeypatch):
@@ -242,6 +244,94 @@ def test_manifest_ids_are_checked_before_they_become_paths(env, claude_data, mon
     manifest.write_text(json.dumps({"plugins": [{"name": "amemo", "id": name} for name in names]}))
     monkeypatch.setattr(connections, "_plugin_info", lambda path: pytest.fail(f"unexpected path {path}"))
     assert connections.account_plugins(env) == []
+
+
+@pytest.mark.parametrize("case", ["missing", "other", "broken", "huge", "bad_id", "bad_plugin", "bad_server"])
+def test_leftover_rpm_folders_connect_neither_program(env, home, claude_data, case):
+    (home / ".claude").mkdir()
+    path = rpm_plugin(claude_data)
+    if case == "missing":
+        path.unlink()
+    elif case == "other":
+        path.write_text(path.read_text().replace('"amemo"', '"other"'))
+    elif case == "broken":
+        path.write_text('{"plugins": [')
+    elif case == "huge":
+        path.write_text(path.read_text() + " " * connections.PLUGIN_JSON_LIMIT)
+    elif case == "bad_id":
+        path.write_text(path.read_text().replace("plugin_Aa00Bb11", "plugin_../x"))
+    elif case == "bad_plugin":
+        (path.parent / "plugin_Aa00Bb11/.claude-plugin/plugin.json").write_text("[]")
+    else:
+        (path.parent / "plugin_Aa00Bb11/.mcp.json").write_text('{"mcpServers":{"amemo":{"headers":[]}}}')
+    rows = by_id(connections.rows(env))
+    assert rows["claude-desktop"].state == rows["claude-code"].state == "not_connected"
+
+
+def test_the_store_manifest_connects_the_app_without_a_call_and_setup_leaves_it_alone(env, home, claude_data):
+    from types import SimpleNamespace
+
+    from amemo.agents import families, platforms
+    from amemo.cli.commands import local
+
+    old = home / "Local/Packages" / platforms.MSIX_FAMILY / "LocalCache/Roaming/Claude"
+    old.mkdir(parents=True)
+    (old / ".user-data-left.claude_pzs8sxrjxfjjc").touch()
+    ours = install.server_entry("stdio", install.amemo_command(env)[0], "claude-desktop", env)
+    (old / platforms.DESKTOP_CONFIG).write_text(json.dumps({"mcpServers": {"amemo": ours}}))
+    config = claude_data / platforms.DESKTOP_CONFIG
+    config.write_text('{"mcpServers":{},"preferences":{"theme":"dark"}}')
+    (home / ".claude/plugins/synced/account").mkdir(parents=True)
+    rpm_plugin(claude_data)
+    before = config.read_bytes()
+    rows = connections.rows(env)
+    app, code = by_id(rows)["claude-desktop"], by_id(rows)["claude-code"]
+    assert (app.state, app.way, app.actions, app.problems) == ("connected", "upload", ["check"], [])
+    assert app.last_seen is None and app.plugin_api == cowork.PLUGIN_API
+    assert (code.state, code.way) == ("never_called", "plugin")
+    listed = families.build(rows, env, None)
+    family, = [f for f in listed["families"] if f["id"] == "claude"]
+    place, = [p for p in family["places"] if p["id"] == app.id]
+    assert family["connected"] == 1 and place["state"] == "connected" and place["last_seen"] is None
+    assert listed["connect_all"] == [] and connections.connect_all(env) == []
+    assert connections.connect_all(env, family="claude") == []
+    ctx = SimpleNamespace(env=env, settings=SimpleNamespace(state=home / "state"))
+    for program in (app.id, code.id):
+        result = local._connect(ctx, program)
+        assert result.ok and not result.changed
+    assert config.read_bytes() == before and not (home / ".claude.json").exists()
+    assert not connections.connect(app.id, env).changed
+    install.install(app.id, env)                  # an existing second connection is still shown
+    assert connections.row(connections.BY_ID[app.id], env).problems == ["desktop_and_app"]
+
+
+def test_only_the_code_tab_can_use_rpm_when_the_command_is_absent(env, claude_data):
+    rpm_plugin(claude_data)
+    code = connections.row(connections.BY_ID["claude-code"], env)
+    assert (code.installed, code.way) == (True, "plugin")
+    assert install.synced_plugin(env)["source"] == "rpm"
+
+
+def test_the_claude_command_uses_its_own_list_even_with_an_app_plugin(env, claude_data, claude):
+    rpm_plugin(claude_data)
+    rows = by_id(connections.rows(env))
+    assert rows["claude-desktop"].state == "connected" and rows["claude-code"].state == "not_connected"
+    assert install.synced_plugin(env) is None
+
+
+def test_an_old_rpm_plugin_needs_a_person_to_update_it(env, home, claude_data):
+    from amemo.agents import families
+
+    (home / ".claude").mkdir()
+    rpm_plugin(claude_data, api=cowork.MIN_PLUGIN_API - 1)
+    rows = connections.rows(env)
+    app = by_id(rows)["claude-desktop"]
+    assert (app.state, app.way, app.actions) == ("old_version", "upload", ["check"])
+    assert connections.check(app.id, env).reason == "old_version"
+    assert by_id(rows)["claude-code"].state == "not_connected"
+    listed = families.build(rows, env, None)
+    place, = [p for f in listed["families"] for p in f["places"] if p["id"] == app.id]
+    assert (place["state"], place["reason"], place["action"]) == ("failed", "old_plugin", None)
 
 
 def test_connect_all_adds_no_second_way_beside_a_plugin_of_the_account(env, home, tmp_path, monkeypatch):

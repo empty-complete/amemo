@@ -128,7 +128,9 @@ def _found(program: Program, env: Mapping[str, str]) -> bool:
         return (Path(folder).expanduser() if folder else home / ".kimi-code").is_dir()
     if program.id == "vscode":
         return vscode.user_dir(env).parent.is_dir() or vscode.command(env, _which) is not None
-    return any(_which(c, env) for c in program.commands) or any((home / d).is_dir() for d in program.dirs)
+    if any(_which(c, env) for c in program.commands) or any((home / d).is_dir() for d in program.dirs):
+        return True
+    return program.id == "claude-code" and any(not _old(p) for p in _rpm_plugins(env))
 
 
 PLUGIN_JSON_LIMIT = 4 * 1024 * 1024
@@ -244,9 +246,8 @@ SYNCED = f"{cowork.NAME}@synced"      # в списке плагинов Claude 
 
 def plugins_by_files(env: Mapping[str, str]) -> list[dict]:
     """Плагины amemo в Claude Code, когда команды claude нет (он внутри приложения Claude или редактора): плагин из
-    каталога amemo, включённый в settings.json (его версии оттуда не видно), и годные копии из аккаунта, если человек не
-    выключил их там же (code.claude.com/docs/en/plugins/loading). По тому же правилу мастер приложения для Windows
-    пишет «подключено» (desktop/src-tauri/src/programs.rs)."""
+    каталога amemo, включённый в settings.json, и годные копии из аккаунта. Выключатель amemo@synced относится только
+    к общей копии. Копия rpm работает во вкладке Code самого приложения (desktop/src-tauri/src/programs.rs)."""
     path = _claude_settings(env)
     try:
         switched = install._load_json(path, install._read(path)).get("enabledPlugins")
@@ -257,8 +258,8 @@ def plugins_by_files(env: Mapping[str, str]) -> list[dict]:
     found: list[dict] = []
     if switched.get(cowork.MARKETPLACE_ID) is True:
         found.append({"id": cowork.MARKETPLACE_ID, "version": None, "api": cowork.MIN_PLUGIN_API})
-    if switched.get(SYNCED) is not False:
-        found += [{**p, "id": SYNCED} for p in account_plugins(env) if not _old(p)]
+    found += [{**p, "id": SYNCED} for p in account_plugins(env)
+              if not _old(p) and (p["source"] == "rpm" or switched.get(SYNCED) is not False)]
     return found
 
 
@@ -463,23 +464,34 @@ def _installer_row(out: Row, agent: str, env: Mapping[str, str]) -> Row:
     return _settle(out, found is not None)
 
 
+def _app_plugin(copies: list[dict], *, reached: bool) -> dict | None:
+    """Список самого приложения подтверждает установку. Для общей копии нужно обращение из приложения."""
+    app = [p for p in copies if p["source"] == "rpm"]
+    good = next((p for p in app if not _old(p)), None)
+    if good is None and reached:
+        good = max((p for p in copies if not _old(p)), default=None,
+                   key=lambda p: (p["api"], str(p.get("version") or "")))
+    return good or next(iter(app), None)
+
+
 def _desktop_row(out: Row, env: Mapping[str, str], log: dict[str, dict]) -> Row:
     """Приложение Claude: сервер amemo в его файле настроек. Плагин из аккаунта, который человек загрузил раньше,
     работает и без него: приложение, которое через него обращается, второй записи не получает. Плагин и запись вместе
     дали бы чату два сервера amemo — об этом говорит desktop_and_app."""
     copies = account_plugins(env)
     out = _installer_row(out, "claude-desktop", env)
-    if not copies:
+    if not copies or out.state == "broken":
         return out
-    if out.state != "not_connected":
-        if out.way in ("command", "manual") and out.state != "broken":
-            out.problems.append("desktop_and_app")
-        return out
-    newest = max(copies, key=lambda p: (p.get("api") or 1, str(p.get("version") or "")))
     reached = any(_belongs(BY_ID[out.id], k) and seen.parts(k)[0] == COWORK for k in log)
-    if reached and not _old(newest):
-        out.state, out.way, out.actions = "connected", "upload", ["check"]
-        out.plugin_version, out.plugin_api = newest.get("version"), newest.get("api")
+    plugin = _app_plugin(copies, reached=reached)
+    if out.way in ("command", "manual") and out.state != "not_connected":
+        out.problems.append("desktop_and_app")
+        if plugin is not None and not _old(plugin):
+            out.state = "connected"
+    elif plugin is not None:
+        out.state = "old_version" if _old(plugin) else "connected"
+        out.way, out.actions, out.paste = "upload", ["check"], None
+        out.plugin_version, out.plugin_api = plugin["version"], plugin["api"]
     return out
 
 
@@ -967,6 +979,8 @@ def _connect_under(program: str, env: Mapping[str, str], *, dry_run: bool, repla
                 if current != shown:
                     return Result(program, False, error="the settings changed after you looked at them: nothing was "
                                                         "replaced; look at both texts again", code="changed")
+            if now is not None and now.way == "upload":      # в том числе при повторном amemo setup
+                return Result(program, True)
             result = _connect(program, env, dry_run=dry_run, replace=replace)
             if not dry_run:
                 _fresh(now, result, state_dir)
@@ -1338,7 +1352,7 @@ def check(program: str, env: Mapping[str, str], state_dir: Path | None = None) -
     except (install.InstallError, ValueError) as e:
         return Check(program, "not_configured", str(e))
     if program == "claude-desktop" and server is None:       # the app may reach amemo through the plugin of the account
-        plugin = next((p for p in account_plugins(env) if not _old(p)), None)
+        plugin = _app_plugin(account_plugins(env), reached=True)
     if plugin is not None:
         if _old(plugin):
             return Check(program, "old_version", "the amemo plugin is older than this amemo")

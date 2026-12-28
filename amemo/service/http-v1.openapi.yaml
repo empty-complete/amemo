@@ -10164,7 +10164,7 @@ components:
         checked_at: { type: string }
         programs: { type: array, items: { $ref: "#/components/schemas/ConnectionRow" } }
         families: { type: array, items: { $ref: "#/components/schemas/ConnectionFamily" }, description: "The page «Приложения»: places grouped by family, only what is found; a family without places is left out" }
-        connect_all: { type: array, items: { type: string }, description: "Unconnected local and known WSL places eligible for all. The Claude app with an account plugin (note account_copy) needs its own button" }
+        connect_all: { type: array, items: { type: string }, description: "Unconnected local and known WSL places eligible for all. A synced Claude plugin awaiting its first app call (note account_copy) leaves connection to the app button" }
     ConnectionsDone:
       type: object
       description: "Connections after an action, with what each connection did"
@@ -10221,7 +10221,7 @@ components:
         state:
           type: string
           enum: [not_connected, connecting, waiting, step, connected, failed, choose, unchecked, restored]
-          description: "waiting — written, the program has not called yet; step — one step is left to the person (step); connected — only after a real call; choose — the person described amemo there (conflict); unchecked — a WSL distribution nobody looked into, or nothing was found there (reason nothing_found); restored — a restore of a backup switched the access off"
+          description: "waiting — written, the program has not called yet; step — one step is left to the person (step); connected — after a real call or a compatible plugin confirmed by the Claude app manifest; choose — the person described amemo there (conflict); unchecked — a WSL distribution nobody looked into, or nothing was found there (reason nothing_found); restored — a restore of a backup switched the access off"
         does: { type: [string, "null"], enum: [plugin, settings, ask, link, command, address, look, null], description: "What the press does: installs the plugin, writes the settings, makes the program ask the person, gives a link or a command, opens the internet address, looks into the distribution" }
         action: { type: [string, "null"], enum: [connect, show, retry, repair, choose, look, renew, null], description: "The button. connect, retry and repair — POST /connections/connect for local and WSL places, the internet address when does is address; choose — the same with replace; look — POST /connections/look; renew — give the access again" }
         menu: { type: array, items: { type: string, enum: [check, look, crystals, disconnect] }, description: "crystals: the rights of the place, GET /rights with its program or with grant:{id} for each id of grants; look: POST /connections/look for the distribution of a WSL place (wsl:{where}); disconnect: POST /connections/disconnect for local and WSL places, DELETE /cloud-access/grants/{id} for each id of grants for the others" }
@@ -10239,7 +10239,7 @@ components:
           oneOf:
             - { type: "null" }
             - { type: object, required: [kind, text, file], properties: { kind: { type: string, enum: [command, paste, link] }, text: { type: string }, file: { type: [string, "null"] } } }
-        note: { type: [string, "null"], enum: [account_copy, several_plugins, unverified, null], description: "account_copy — the Claude app also has the amemo plugin of the account: beside its own entry, or not connected yet and the plugin has not called; several_plugins — Claude Code loads more than one amemo plugin; unverified — the name of the sign-in is not checked" }
+        note: { type: [string, "null"], enum: [account_copy, several_plugins, unverified, null], description: "account_copy — the Claude app also has the amemo plugin of the account: beside its own entry, or a synced copy awaiting its first app call; several_plugins — Claude Code loads more than one amemo plugin; unverified — the name of the sign-in is not checked" }
     ConnectionRow:
       type: object
       required: [id, name, kind, installed, state, way, problems, detail, plugin_version, plugin_api, amemo_version, last_seen, actions, reason, conflict, paste, write]

@@ -11,7 +11,7 @@ state — вторая строка места:
   connecting    — подключается сейчас; у сайта — amemo ждёт адреса (reason address_wait);
   waiting       — всё записано, программа ещё не обращалась: её перезапускают;
   step          — остался шаг человека (step: command — вставить в терминал, paste — вписать в файл, link — открыть);
-  connected     — программа обращалась на самом деле; ничто другое этого не говорит;
+  connected     — программа обращалась или само приложение Claude подтвердило свой плагин;
   failed        — не подключилось: reason и detail;
   choose        — amemo там уже описал человек: conflict — оба текста;
   unchecked     — дистрибутив WSL, в который никто не заглядывал (reason nothing_found — заглянули, программ нет);
@@ -121,11 +121,13 @@ def _local(row: Row, env: Mapping[str, str], busy: set[str], failed: Mapping[str
         if row.id in failed:
             out.state, out.action, out.reason, out.detail = "failed", "retry", why or "refused", detail
         return out
-    out.state = "connected" if row.last_seen else "waiting"
+    out.state = "connected" if row.state == "connected" or row.last_seen else "waiting"
     # «Кристаллы» — у каждой подключённой: право у программы одно, на каком бы месте она ни стояла (amemo/rights.py)
     out.menu = [item for item in ("check", "crystals", "disconnect") if item == "crystals" or
                 item in row.actions and not (item == "disconnect" and row.way == "manual")]
-    if {"fix", "update_plugin"} & set(row.actions):
+    if row.state == "old_version" and row.way == "upload":
+        out.state, out.reason = "failed", "old_plugin"     # обновить плагин в аккаунте может только человек
+    elif {"fix", "update_plugin"} & set(row.actions):
         out.action, out.detail = "repair", row.detail
         out.reason = "old_plugin" if row.state == "old_version" else \
             "twice" if "plugin_and_direct" in row.problems else "parts"
