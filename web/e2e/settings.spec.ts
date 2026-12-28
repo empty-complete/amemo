@@ -11,7 +11,7 @@ const OPEN = PLACES.filter((x) => x.id !== "team").flatMap((x) => [
   ...x.pages.map((p) => `${x.id}/${p.id}`),
 ]);
 /** The insides of the other places keep their old buttons until their own parts of the redesign. */
-const FINISHED = OPEN.filter((x) => /^(atoms|general)/.test(x));
+const FINISHED = OPEN.filter((x) => /^(keeper|atoms|general)/.test(x));
 
 /** The sample as the person of the app on this computer: every row that can be there is there. */
 const seed = (page: Page, theme = "light") =>
@@ -292,8 +292,8 @@ test("on a phone the list and the place are shown by turns", async ({ page, isMo
 });
 
 for (const theme of ["light", "dark"] as const) {
-  test(`no axe violations in «Атомы» and «Общие», ${theme} theme`, async ({ page }) => {
-    test.setTimeout(60_000);
+  test(`no axe violations in the finished places, ${theme} theme`, async ({ page }) => {
+    test.setTimeout(120_000);
     await seed(page, theme);
     for (const id of FINISHED) {
       const place = await openPlace(page, id);
