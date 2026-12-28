@@ -558,10 +558,13 @@ test("a rejected record shows the reason and Fix, with resend and move under Mor
   db.placement[A3] = TEAM;
   team.records = [{ ref: A3, label: "x", state: "rejected", reason: "the kind is unknown", item: null }];
   await renderWithApp(<RecordPage recordRef={A3} />, `/atom/${A3}`);
-  const reason = await screen.findByText("Сервер не принял запись: the kind is unknown");
-  expect(reason).toBeVisible();
-  const banner = reason.closest<HTMLElement>(".recsync");
+  const sentence = await screen.findByText("Сервер не принял запись.");
+  expect(sentence).toBeVisible();
+  const banner = sentence.closest<HTMLElement>(".recsync");
   if (!banner) throw new Error("no sync banner");
+  const reason = within(banner).getByText("the kind is unknown");
+  expect(reason).toBeVisible();
+  expect(sentence.closest("p")?.nextElementSibling).toBe(reason);
   expect(banner.querySelector('.roundsign[data-tone="error"]')).toBeInTheDocument();
   expect(within(banner).getByRole("button", { name: "Исправить" })).toHaveClass("button--primary");
   expect(within(banner).queryByRole("button", { name: "Отправить снова" })).toBeNull();
