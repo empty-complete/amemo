@@ -23,7 +23,7 @@ import {
   type Quantity,
   VALUED,
 } from "./proposal";
-import { SourceIssue, WhichDocument } from "./SourcesEditor";
+import { SourceIssue, useDocumentNames, WhichDocument } from "./SourcesEditor";
 import { typedValue, withCondition, wordsOfCondition } from "./valueText";
 
 type SourceView = components["schemas"]["SourceView"];
@@ -123,11 +123,13 @@ function SourceField({
   onChange: (next: DraftSource | null) => void;
 }) {
   const { t } = useTranslation();
-  const name = sourceName({ ...view, object_name: source.edition_label ?? view.object_name }, t);
+  const [title] = useDocumentNames([{ ...source, object_name: source.object_name ?? view.object_name }]);
+  const seen = view.object_name ? view : { ...view, object_name: title };
+  const name = sourceName({ ...view, object_name: title }, t);
   return (
     <>
       <span className="srcfld">
-        <button type="button" className="fld srcfld__go" onClick={() => onOpen?.(view)}>
+        <button type="button" className="fld srcfld__go" onClick={() => onOpen?.(seen)}>
           <span>{name}</span>
           <Icon name="chev" size={14} />
         </button>

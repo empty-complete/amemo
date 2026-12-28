@@ -119,6 +119,17 @@ test("a source in writing opens its page, and is taken away by its cross", async
   expect(out.payload().sources ?? []).toEqual([]);
 });
 
+test("a source without a name goes by the name of its document, never by its id", async () => {
+  const id = "0193b7c2-5e1a-7d40-9f2e-0000000000a1";
+  const source = { object: `obj:${id}`, object_version: 1, selectors: [{ type: "page", value: "3" }] };
+  await form({ ...NOTE, sources: [source] });
+  const row = (await screen.findByText("Источник")).closest(".facts__row") as HTMLElement;
+  expect(row).not.toHaveTextContent(id);
+  const name = "Руководство_МС-1.pdf, стр. 3";
+  expect(await within(row).findByRole("button", { name })).toBeInTheDocument();
+  expect(within(row).getByRole("button", { name: /^Убрать Руководство_МС-1\.pdf/ })).toBeInTheDocument();
+});
+
 test("leaving the field of tags takes the lit row; after Esc, the word as it was typed", async () => {
   server.use(
     http.get("/api/v1/tags", () =>
