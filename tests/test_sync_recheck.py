@@ -746,6 +746,25 @@ def test_resend_lost_sends_a_model_text_as_the_model(two):
     assert agent == "model:claude.alex"
 
 
+def test_a_waiting_version_the_server_lost_does_not_go_before_an_edit(two):
+    """Сервер потерял предложение, которое никто не решил, и текст после него: правка человека не делает предложение
+    основным текстом."""
+    from amemo import records
+    a, server = two["a"], two["server"]
+    record_id = rid(a.write(doc("Общая")))
+    a.exchange()
+    with sync.applying(a.conn, a.crystal):
+        waiting = records.commit(a.conn, [records.Item("atom", doc("Предложение"), record_id, review_state="pending",
+                                                       checkpoint=True)], agent="person:bella").revisions[0].revision_id
+        a.conn.execute("INSERT INTO sync_known (ref, remote, kind, confirmed) SELECT %s, id, 'revision', false "
+                       "FROM remote", (waiting,))
+    _lost_revision(a, record_id, "Текст модели", agent="model:claude")
+    a.write(records=[(record_id, 3, doc("Правка человека"))])
+    assert server.execute("SELECT payload->'label'->>'ru', review_state FROM atom_revision WHERE atom_id = %s "
+                          "ORDER BY n", (record_id,)).fetchall() == [("Общая", "none"), ("Правка человека", "none")]
+    assert a.conn.execute("SELECT review_state FROM atom_revision WHERE id = %s", (waiting,)).fetchone() == ("pending",)
+
+
 def test_resend_lost_pulls_first_and_resends_nothing_the_server_has(two):
     a, server = two["a"], two["server"]
     record_id = rid(a.write(doc("Есть на сервере")))

@@ -3551,11 +3551,14 @@ def _resend(conn, remote: Remote, transport, atom_id, rev_id, *, agent: str,
             moved: bool = True) -> tuple[bool, dict | None]:
     """Send one text the server lost, as its own writer's: (did it go, the refusal {code, message}). A text that may
     not leave, or has no confirmed revision to stand on, stays here without a refusal. Under its own id and number
-    while the server has not moved on; else as an edit, which people there decide about (moved=False — not at all)."""
+    while the server has not moved on; else as an edit, which people there decide about. moved=False — the text goes
+    before another one: only under its own number, and never one that was not the main text (waiting or declined)."""
     from . import outgoing
-    payload, n, author = conn.execute(
-        "SELECT r.payload, r.n, c.agent FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
+    payload, n, author, state = conn.execute(
+        "SELECT r.payload, r.n, c.agent, r.review_state FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
         "WHERE r.id = %s", (rev_id,)).fetchone()
+    if not moved and state in ("pending", "declined"):
+        return False, None
     # the server's numbers (origin_n when renumbered here): its newest revision, and the one the lost revision
     # was made from (the newest confirmed revision before it here). The lost text goes out from its own base, so
     # a server that moved on meanwhile sees a divergence, never a silent overwrite
@@ -3598,13 +3601,14 @@ def _resend(conn, remote: Remote, transport, atom_id, rev_id, *, agent: str,
     if signed is not None:
         record_out["signature"] = signed
     unit = {"id": str(uuid7()), "records": [record_out], "links": []}
-    if server_max is not None and server_max == base and base < n:
+    if server_max == base == n - 1:            # the server takes only its next number (records._write_revision)
         _keep_wire_hashes(conn, remote, probe["wire_hashes"])
         answer = _call(transport, "POST", "/api/v1/sync/push", headers=headers, json_body={
             "format": FORMAT, "base": str(remote.base), "crystal": str(remote.crystal), "units": [unit],
             "features": list(CLIENT_FEATURES)}).json()
         if any(u.get("state") == "accepted" for u in answer.get("units") or []):
-            conn.execute("UPDATE sync_known SET confirmed = true WHERE ref = %s", (rev_id,))
+            conn.execute("INSERT INTO sync_known (ref, remote, kind) VALUES (%s, %s, 'revision') "
+                         "ON CONFLICT (ref) DO UPDATE SET confirmed = true", (rev_id, remote.id))
             return True, None
     if not moved:
         return False, None
@@ -3622,24 +3626,26 @@ def _resend(conn, remote: Remote, transport, atom_id, rev_id, *, agent: str,
     return True, None
 
 
-def _lost_under(conn: psycopg.Connection, record, n: int, *, agent: str) -> list[uuid.UUID]:
-    """The texts of a record the server lost, from the newest one it has up to revision n here, the oldest first.
-    Nothing when agent wrote all of them: an edit over them holds only the words of its writer."""
+def _lost_under(conn: psycopg.Connection, record, n: int, *, agent: str | None = None) -> list[uuid.UUID]:
+    """The texts of a record the server lost, from the newest one it has up to revision n here, the oldest first. A
+    version that waits for a decision, or was declined, is no text of the record: only n itself may be one. Nothing
+    when agent wrote all of them: an edit over them holds only the words of its writer."""
     if not _server_n(conn, record, n)[1]:
         return []
     rows = conn.execute(
         "SELECT r.id, c.agent FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
-        "WHERE r.atom_id = %(a)s AND r.n <= %(n)s AND r.review_state <> 'declined' AND r.n > coalesce((SELECT "
-        "max(b.n) FROM atom_revision b JOIN sync_known k ON k.ref = b.id AND k.confirmed WHERE b.atom_id = %(a)s "
-        "AND b.n < %(n)s), 0) ORDER BY r.n", {"a": record, "n": n}).fetchall()
+        "WHERE r.atom_id = %(a)s AND (r.n = %(n)s OR r.n < %(n)s AND r.review_state NOT IN ('pending', 'declined')) "
+        "AND r.n > coalesce((SELECT max(b.n) FROM atom_revision b JOIN sync_known k ON k.ref = b.id AND k.confirmed "
+        "WHERE b.atom_id = %(a)s AND b.n < %(n)s), 0) ORDER BY r.n", {"a": record, "n": n}).fetchall()
     return [rev for rev, _ in rows] if any(writer != agent for _, writer in rows) else []
 
 
 def lost_first(conn: psycopg.Connection, remote: Remote, proposals: list, *, agent: str) -> bool:
     """Before an edit of a person that stands on texts the server lost (restored from an older backup). When others —
-    a program, another member — wrote some of them, they go first, each as its own writer's (_resend), and the edit
-    then says only what the person wrote. False — one of them did not go by itself: the edit leaves with those words
-    too, and the person cannot sign it as its author."""
+    a program, another member — wrote some of them, they go first (_resend): that of a program as the program's, that
+    of a member as handed over, and the edit then says only what the person wrote. False — one of them did not go by
+    itself: the edit leaves with those words too, and the person cannot sign it as its author. A version that waits for
+    a decision is not among them: it stays here."""
     from . import rights
     transport, whole = None, True
     try:
