@@ -1881,8 +1881,8 @@ def template_delete(conn: psycopg.Connection, code, *, agent: str) -> None:
 def base(conn: psycopg.Connection, *, crystal=None, owner: str | None = None) -> dict:
     """Base: id и имя базы, загруженные пакеты (последняя версия каждого), счётчики и очередь: review_open — вопросы
     человеку о записях, to_compare — сколько записей Каталисту осталось сравнить с источником (review.lane_sql). Это то
-    же число, что «Осталось сравнить» обхода (verify.open_count): без взятых запуском и, если назван человек базы
-    (owner), без кристаллов, в которые он не дал Каталисту писать.
+    же число, что «Осталось сравнить» обхода (verify.open_count): без пар повторов, без взятых запуском и, если назван
+    человек базы (owner), без кристаллов, в которые он не дал Каталисту писать.
     crystal — счётчики и пункты очереди одного кристалла, и имя — его имя (страница «О кристалле»); без него —
     все кристаллы под именем базы. Документ входит в кристалл, когда на него ссылается или прикрепляет его запись
     кристалла; связь — когда оба её конца в кристалле."""
@@ -1909,12 +1909,13 @@ def base(conn: psycopg.Connection, *, crystal=None, owner: str | None = None) ->
             f"AND {of.format('l.src_atom')} AND {of.format('l.dst_atom')}) AS links", {"c": crystal}).fetchone()
         queue = cur.execute(
             "SELECT count(*) FILTER (WHERE lane = 'person') AS review_open, "
-            "count(*) FILTER (WHERE lane = 'catalyst' AND free AND (%(writes)s::uuid[] IS NULL "
-            "OR crystal = ANY(%(writes)s::uuid[]))) AS to_compare "
-            f"FROM (SELECT {review.lane_sql()} AS lane, i.crystal, ri.state = 'queued' OR ri.claimed_until < now() "
-            "AS free FROM review_item ri JOIN atom i ON i.id = ri.record_id WHERE ri.state = ANY(%(open)s) "
+            "count(*) FILTER (WHERE lane = 'catalyst' AND reason <> %(double)s AND free "
+            "AND (%(writes)s::uuid[] IS NULL OR crystal = ANY(%(writes)s::uuid[]))) AS to_compare "
+            f"FROM (SELECT {review.lane_sql()} AS lane, ri.reason, i.crystal, "
+            "ri.state = 'queued' OR ri.claimed_until < now() AS free "
+            "FROM review_item ri JOIN atom i ON i.id = ri.record_id WHERE ri.state = ANY(%(open)s) "
             f"AND {visibility.record_sql('ri.record_id')} AND {mine.format('i')}) q",
-            {"c": crystal, "open": list(REVIEW_OPEN), "writes": writes}).fetchone()
+            {"c": crystal, "open": list(REVIEW_OPEN), "writes": writes, "double": review.DOUBLE}).fetchone()
     name = _base_name(conn)
     if crystal is not None:
         name = conn.execute("SELECT name FROM crystal WHERE id = %s", (crystal,)).fetchone()[0]

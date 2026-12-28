@@ -212,7 +212,8 @@ def test_no_work_no_run(kb):
     out = go(kb, agent)
     assert [s["role"] for s in agent.seen] == ["linker", "reviewer"]
     assert out["verifier"]["reason"] == "nothing_to_verify"
-    assert out["tidied"] == {"doubts": 0, "changed": 0, "refuted": 0, "drafts": 0} and "tidied" not in go(kb, agent)
+    assert out["tidied"] == {"doubts": 0, "changed": 0, "refuted": 0, "drafts": 0, "doubles": 0}
+    assert "tidied" not in go(kb, agent)
 
 
 def test_with_comparing_off_a_pass_changes_no_status(pg, store, docs, monkeypatch):

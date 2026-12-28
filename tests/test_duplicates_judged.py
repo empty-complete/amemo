@@ -3,13 +3,14 @@ join leaves the words of a person alone, and the way back."""
 import pytest
 from psycopg.types.json import Jsonb
 
-from amemo import authorship, db, duplicates, merges, objects, records, review, tags
+from amemo import api, authorship, db, duplicates, merges, objects, records, review, tags
 from amemo.catalyst import scope
 from amemo.link_review import PUBLISHER
-from amemo.maintenance import runs
+from amemo.maintenance import runs, verify
 from check_support import MD, PDF
 from maintenance_support import cloud
 from merge_support import MODEL, OWNER, PERSON, active_links, edit, link, put, retired_at, status
+from test_maintenance_verify import verifier
 from versions_support import cloud_crystal, head, twin
 
 WHY = "Both sign the same reports of one site."
@@ -33,6 +34,25 @@ def found(kb) -> set:
 def answered(kb) -> None:
     kb.execute("UPDATE review_item SET state = 'done', closed_at = now() WHERE reason = 'duplicate' "
                "AND state = 'queued'")
+
+
+# --- the lane of a pair ---
+
+def test_look_again_never_takes_a_double(kb):
+    """The pair waits for him, but it is no record to compare: only a run that names doubles gets it, his own cards
+    too."""
+    for words in ("Главный инженер.", "Подписал акт."):
+        newer = put(kb, {**OWNER, "summary_plain": {"ru": words}}, agent=authorship.KEEPER_AGENT)
+    [item] = duplicates.scan(kb)["queued"]
+    assert review.lane(kb, item["id"]) == "catalyst" and verify.open_count(kb, doubles=True) == 1
+    assert (verify.open_count(kb), api.base(kb)["to_compare"], verify.progress(kb)["open_semantic"]) == (0, 0, 0)
+    with pytest.raises(api.Conflict) as e:
+        verify.ask(kb, f"atm:{newer}", agent=PERSON)
+    assert e.value.code == "nothing_to_compare"
+    run = verifier(kb)
+    assert verify.queue(kb, principal=run)["items"] == []
+    [given] = review.claim(kb, agent=authorship.KEEPER_AGENT, reasons=["duplicate"], limit=5, run_id=run.run_id)
+    assert given["record_id"] == newer
 
 
 # --- which pairs he is given ---

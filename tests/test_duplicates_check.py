@@ -115,14 +115,25 @@ def test_other_kind_is_not_the_same_thing(kb, store):
     assert not [i for i in done["report"]["issues"] if i["code"] == "same_thing"]
 
 
-def test_import_path_only_warns_and_queues_duplicate(kb, store):
+def test_import_path_only_warns_and_the_record_is_compared_as_any_other(kb, store):
+    """Пункт пары ставит поиск, а не проверка: иначе запись не сравнили бы с источником."""
     ref = first(kb, store)
     made = check.submit(kb, store, None, [check.Proposal("atom", dict(OWNER))], agent="model:importer")
     assert made.state == "approved"
     [item] = made.queued
-    assert item["reason"] == "duplicate"
+    assert item["reason"] == "warning"
     details = kb.execute("SELECT details FROM review_item WHERE id = %s", (item["id"],)).fetchone()[0]
-    assert details["pair"] == ref and details["rule"] == "same_name"
+    assert "pair" not in details and [c["ref"] for c in details["candidates"] if c["code"] == "same_thing"] == [ref]
+
+
+def test_on_a_team_server_the_check_names_the_pair(kb, store):
+    """Там повторов никто не ищет."""
+    firm = {"kind": "organization", "label": {"ru": "ООО Ромашка"}}
+    ref = submit(kb, store, MODEL, firm)["records"][0]["ref"]
+    kb.execute("INSERT INTO meta (key, value) VALUES ('team', '{}')")
+    [item] = check.submit(kb, store, None, [check.Proposal("atom", firm)], agent="model:importer").queued
+    details = kb.execute("SELECT details FROM review_item WHERE id = %s", (item["id"],)).fetchone()[0]
+    assert (item["reason"], details["pair"], details["rule"]) == ("duplicate", ref, "same_name")
 
 
 def test_agent_cannot_write_merged_into(kb, store):

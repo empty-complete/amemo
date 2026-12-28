@@ -512,16 +512,17 @@ def test_moved_quote_fixes_page_in_source(kb, store, docs):
     assert row[:2] == ("moved", 2) and row[2] == [{"type": "page", "value": "3"}]
 
 
-def test_similar_object_is_a_pair_to_decide(kb, store, docs):
+def test_similar_object_is_a_warning_with_the_other_record(kb, store, docs):
     old = first(kb, store, docs, entity("@e0", cls="organization", label=lab("Пример"),
                                         aliases=["Пример и партнёры"]))
     result = send(kb, store, docs, entity("@e1", cls="organization", label=lab("Пример и партнеры")))
     assert result.records[0]["status"] == "draft"
     [queued] = result.queued
-    # название — другое название записи того же вида: пункт «дубликат» с парой (спецификация дубликатов)
-    assert queued["reason"] == "duplicate"
+    # название — другое название записи того же вида: пару ставит поиск, а запись сравнивают, как любую другую
+    assert queued["reason"] == "warning"
     details = kb.execute("SELECT details FROM review_item WHERE id = %s", (queued["id"],)).fetchone()[0]
-    assert details["pair"] == f"atm:{old['record_id']}" and details["rule"] == "other_name"
+    [same] = [c for c in details["candidates"] if c["code"] == "same_thing"]
+    assert same["ref"] == f"atm:{old['record_id']}" and same["rule"] == "other_name"
     [cand] = [c for c in details["candidates"] if c["code"] == "duplicate"]
     assert cand["ref"] == f"atm:{old['record_id']}" and cand["suggest"] == "merge"
 

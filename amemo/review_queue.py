@@ -1,8 +1,9 @@
 """Cursor-based operator queue. Items, totals and filter choices use the same review revisions.
 
 An open item stands in the tab of its lane (review.lane_sql): a question of the person, or a record Catalyst compares
-with its source. A quiet item waits in neither. A named reason (the filter, the link after an import or a search for
-duplicates) shows the person every item of it, whatever its lane; who=all shows everything."""
+with its source. A quiet item waits in neither, nor does a pair of doubles he reads. A named reason (the filter, the
+link after an import or a search for duplicates) shows the person every item of it, whatever its lane; who=all shows
+everything."""
 from __future__ import annotations
 
 from . import lookup, review
@@ -13,7 +14,7 @@ def page(conn, *, states, reason, who, doc, about, query, limit, cursor, owner, 
     2026-12-15, раздел 2). Пятый элемент ответа — число пунктов по причинам при тех же фильтрах (группы экрана)."""
     after = lookup._after(cursor)
     params = {"states": states, "open": list(review.OPEN), "reason": reason, "model": sorted(review.MODEL_REASONS),
-              "crystal": crystal, "folder": folder,
+              "double": review.DOUBLE, "crystal": crystal, "folder": folder,
               "doc": doc, "about": about, "query": query, "who": who, "owner": owner,
               "after": after[0] if after else None, "id": after[1] if after else None, "limit": limit + 1}
     totals, docs, abouts, reasons, ids = conn.execute("""
@@ -47,7 +48,7 @@ def page(conn, *, states, reason, who, doc, about, query, limit, cursor, owner, 
                    OR strpos(lower(ar.payload->'label'->>'en'), lower(%(query)s)) > 0
                    OR strpos('atm:' || ri.record_id::text, lower(%(query)s)) > 0)
         ), placed AS (
-            SELECT *, lane = 'catalyst' AS model,
+            SELECT *, lane = 'catalyst' AND reason <> %(double)s AS model,
                       lane = 'person' OR %(reason)s::text IS NOT NULL AS person
             FROM candidates
         ), scope AS (

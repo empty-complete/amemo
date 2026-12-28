@@ -41,6 +41,7 @@ REASONS = ("semantic", "warning", "high_risk", "semantic_doubt", "edit", "source
 MODEL_REASONS = frozenset({"semantic"})                         # модели решают только смысл (уровень 5)
 # что сравнивает с источником Каталист — и только в своём запуске проверки (keeper_run), другим программам закрыто
 KEEPER_REASONS = frozenset({"semantic", "warning", "high_risk", "source_changed", "imported"})
+DOUBLE = "duplicate"                                            # пару он читает отдельным запуском (duplicates)
 HUMAN_REASONS = frozenset(REASONS)                              # человек — всё, semantic тоже
 MANUAL_REASONS = ("calibration", "audit")                       # что человек ставит вручную (разд. 8.6)
 MODEL_OUTCOMES = frozenset({"confirmed", "partial", "refuted", "uncertain"})
@@ -323,7 +324,8 @@ def lane_sql(ri: str = "ri", *, copies: bool = False) -> str:
     него, — quiet). catalyst — чужую запись можно сравнить: у неё есть цитата, которую нашли в файле (сверка или
     свидетель), а у source_changed — ещё и текст новейшей версии файла. Остальное — quiet: своё Каталист не проверяет,
     закрытое владельцем и карточки не трогает, а пока открыт source_changed, подтвердить запись по прежней версии файла
-    нельзя (verify.unverifiable).
+    нельзя (verify.unverifiable). Пара повторов (duplicate) — тоже его: её ставит поиск, и только ту, что можно
+    объединить (duplicates.judge_blocker); пункт проверки пачки (с changeset_id) — quiet.
 
     О копии облачного кристалла спрашивает его сервер, поэтому здесь она quiet; copies — считать вопросами и их
     (экран очереди, где такой пункт решают). Кристалл, который программе только читать (rights), вопросов человека не
@@ -361,11 +363,12 @@ def lane_sql(ri: str = "ri", *, copies: bool = False) -> str:
         f"OR (la.kind = '{team_kinds.DEVIATION}' AND {team_kinds.departs_sql('la.id')})) THEN 'person' "
         f"WHEN NOT {access.writable_sql('la')} THEN 'quiet' "
         f"WHEN la.kind = '{team_kinds.DEVIATION}' OR rv.review_state = 'pending' "
-        f"OR {ri}.reason IN ('duplicate', 'audit', 'calibration') OR {ri}.details ? 'undo_of' THEN 'quiet' "
+        f"OR {ri}.reason IN ('audit', 'calibration') OR {ri}.details ? 'undo_of' THEN 'quiet' "
         "WHEN rv.payload #>> '{scope,visibility}' = 'private' OR (la.kind = 'document' AND rv.payload ? 'bib') "
         # пункт прежней ревизии: он уже устарел и закроется при захвате (_stale)
         "OR EXISTS (SELECT 1 FROM atom_revision lr WHERE lr.atom_id = la.id AND lr.n > rv.n "
         "AND lr.review_state IN ('none', 'accepted')) THEN 'quiet' "
+        f"WHEN {ri}.reason = '{DOUBLE}' THEN CASE WHEN {ri}.changeset_id IS NULL THEN 'catalyst' ELSE 'quiet' END "
         f"WHEN {ri}.reason <> 'source_changed' AND EXISTS (SELECT 1 FROM review_item lo WHERE lo.record_id = la.id "
         "AND lo.reason = 'source_changed' AND lo.state IN ('queued', 'claimed')) THEN 'quiet' "
         f"WHEN NOT {comparable} THEN 'quiet' WHEN {own_text} THEN 'quiet' ELSE 'catalyst' END "
@@ -415,7 +418,8 @@ def claim(conn: psycopg.Connection, *, agent: str, reasons: Sequence[str] | None
     пункт закрывается obsolete и не выдаётся — вместо него берётся следующий. Пункт подключённого облачного кристалла
     не выдаётся никому: захват меняет строку, а её меняет только сервер; человек решает такой пункт на своём экране.
 
-    run_id — запуск проверки Каталиста (keeper_run): он берёт все KEEPER_REASONS, но только с дорожки catalyst.
+    run_id — запуск проверки Каталиста (keeper_run): он берёт все KEEPER_REASONS, но только с дорожки catalyst. Пары
+    повторов получает только запуск, который назвал их сам, и свои записи в них тоже его: он их не подтверждает.
     item — только этот пункт («Перепроверить» одной записи)."""
     _require_autocommit(conn)
     if run_id is not None and not keeper_run(conn, agent, run_id):
@@ -429,6 +433,8 @@ def claim(conn: psycopg.Connection, *, agent: str, reasons: Sequence[str] | None
         if unknown:
             raise ReviewError(f"claim: unknown reasons {', '.join(map(str, unknown))}; "
                               f"allowed are {', '.join(REASONS)}", code="invalid")
+        if run_id is not None and DOUBLE in reasons:
+            allowed |= {DOUBLE}
     wanted = sorted(allowed if reasons is None else allowed & set(reasons))
     if limit < 1:
         raise ReviewError(f"claim: limit {limit} — at least 1 is required", code="invalid")
@@ -437,6 +443,7 @@ def claim(conn: psycopg.Connection, *, agent: str, reasons: Sequence[str] | None
         return []
     out: list[dict] = []
     person = _person_here(conn, agent)
+    judges = f"%(model)s AND ri.reason <> '{DOUBLE}'"
     with conn.transaction():
         records._ensure_agent(conn, agent)
         while len(out) < limit:
@@ -445,9 +452,9 @@ def claim(conn: psycopg.Connection, *, agent: str, reasons: Sequence[str] | None
                 f"AND {visible_item()} AND ri.reason = ANY(%(reasons)s) "
                 "AND NOT (ri.reason = 'semantic' AND %(model)s AND cs.agent IS NOT DISTINCT FROM %(agent)s) "
                 # модель не проверяет и запись, которую написала сама (исходный автор — ревизия 1), даже правленную
-                f"AND NOT (%(model)s AND {authorship.origin_sql('atom', 'ri.record_id')} "
+                f"AND NOT ({judges} AND {authorship.origin_sql('atom', 'ri.record_id')} "
                 "IS NOT DISTINCT FROM %(agent)s) "
-                f"AND NOT (%(model)s AND {credits.writer_sql('ri.atom_revision_id', revision=True)} "
+                f"AND NOT ({judges} AND {credits.writer_sql('ri.atom_revision_id', revision=True)} "
                 "IS NOT DISTINCT FROM %(agent)s) "
                 + (f"AND NOT {_program_of_sql('ri.record_id', 'ri.atom_revision_id')} " if person else "") +
                 f"AND NOT ri.id = ANY(%(taken)s) AND {access.writable_record_sql('ri.record_id')} "

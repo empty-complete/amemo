@@ -457,7 +457,7 @@ def test_what_the_old_rules_left_is_tidied_once_and_without_a_model(kb, store, d
     for s, agent in ((doubt, KEEPER), (refuted, KEEPER), (mine, "person:ann"), (changed, AUTHOR)):
         records.set_status(kb, "atom", s.records[0]["record_id"], "needs_review", agent=agent)
     with scope.operation(kb, runs.owner(), service=True):
-        assert old_queue.once(kb) == {"doubts": 1, "changed": 1, "refuted": 0, "drafts": 2}
+        assert old_queue.once(kb) == {"doubts": 1, "changed": 1, "refuted": 0, "drafts": 2, "doubles": 0}
         assert old_queue.once(kb) is None
     assert [item_state(kb, i) for i in (old, stands, asked, gone)] == ["obsolete", "obsolete", "queued", "queued"]
     assert [status(kb, s) for s in (doubt, changed)] == ["draft", "draft"]
@@ -477,13 +477,34 @@ def test_old_refutations_of_programs_are_closed_without_a_model(kb, store, docs,
     asked = [person_item(kb, s, "semantic_doubt", outcome="refuted", verification=str(out["verification_id"]))
              for s, out in zip(made, answers)]
     with scope.operation(kb, runs.owner(), service=True):
-        assert old_queue.once(kb) == {"doubts": 0, "changed": 0, "refuted": 2, "drafts": 1}
+        assert old_queue.once(kb) == {"doubts": 0, "changed": 0, "refuted": 2, "drafts": 1, "doubles": 0}
     assert [item_state(kb, i) for i in asked] == ["obsolete", "obsolete", "queued"]
     assert [status(kb, s) for s in made] == ["needs_review", "draft", "needs_review"]
     assert mark(kb, stands) == (0, PLACE["quote"]) and mark(kb, gone) is None
     assert verify.open_count(kb) == 1
     [again] = verify.queue(kb, principal=verifier(kb))["items"]
     assert again["ref"] == f"atm:{gone.records[0]['record_id']}"
+
+
+def test_old_rows_of_the_check_are_closed_and_compared(kb, store, docs, monkeypatch):
+    """0.1.0a19 ставила пункт пары вместо сравнения: он закрыт, и черновик сравнят. Пара, которую поставил поиск,
+    остаётся, а запись, о которой уже спрашивают, второго пункта не получает."""
+    monkeypatch.setattr(old_queue, "PORTION", 1)
+    alone, asked, sought = made = [send(kb, store, docs, n) for n in range(3)]
+    kb.execute("UPDATE review_item SET state = 'obsolete', closed_at = now() WHERE id = ANY(%s::uuid[])",
+               ([semantic(alone), semantic(sought)],))
+    refs = [f"atm:{s.records[0]['record_id']}" for s in made]
+    old = [person_item(kb, s, "duplicate", pair=refs[2], rule="same_name") for s in (alone, asked)]
+    rec = sought.records[0]
+    with kb.transaction():
+        mine = review.insert_item(kb, "atom", rec["record_id"], rec["revision_id"], "duplicate", changeset_id=None,
+                                  details={"pair": refs[0], "rule": "same_name"}, agent="person:ann",
+                                  at=datetime.now(timezone.utc))["id"]
+    with scope.operation(kb, runs.owner(), service=True):
+        assert old_queue.once(kb) == {"doubts": 0, "changed": 0, "refuted": 0, "drafts": 0, "doubles": 2}
+    assert [item_state(kb, i) for i in (*old, mine)] == ["obsolete", "obsolete", "queued"]
+    assert (verify.open_count(kb), verify.open_count(kb, doubles=True)) == (2, 1)
+    assert {i["ref"] for i in verify.queue(kb, principal=verifier(kb))["items"]} == set(refs[:2])
 
 
 @pytest.mark.parametrize("quote, verdict, after", [

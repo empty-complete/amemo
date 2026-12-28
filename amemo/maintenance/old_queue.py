@@ -1,7 +1,8 @@
 """Once after the update to a20, without a model: what the rules of 0.1.0a19 left in the queue. A doubt asks nobody now
 (review.lane_sql), so the old ones are closed. So is «the file changed» about quotes that stand in its newest text, and
 «refuted» about the text of a program: its record is marked (review.refutation_sql) or, where the place proves nothing
-any more, compared anew. A record that waits for an answer to no question is a draft again.
+any more, compared anew. A record that waits for an answer to no question is a draft again. The check asked about a
+namesake instead of the comparing: its rows are closed too, and the draft is compared.
 
 Python and not SQL: a status has its line in the log. Only what Catalyst may change is touched, and a status the person
 set by hand stays."""
@@ -29,7 +30,8 @@ def once(conn: psycopg.Connection) -> dict | None:
         return None
     out = {}
     # «changed» first: a refutation stands only beside a file that did not change (verify.unverifiable)
-    for name, step in (("doubts", _doubts), ("changed", _changed), ("refuted", _refuted), ("drafts", _drafts)):
+    for name, step in (("doubts", _doubts), ("changed", _changed), ("refuted", _refuted), ("drafts", _drafts),
+                       ("doubles", _doubles)):
         out[name], after = 0, uuid.UUID(int=0)
         while after is not None:
             with runs.publication(conn):
@@ -125,3 +127,25 @@ def _drafts(conn, after) -> tuple[int, uuid.UUID | None]:
                                       at=max(records._now(), last))
             done += 1
     return done, _next(ids)
+
+
+def _doubles(conn, after) -> tuple[int, uuid.UUID | None]:
+    """The pair is found again by the search (duplicates.scan), when it may be joined."""
+    found, done = _open(conn, review.DOUBLE, after, "ri.changeset_id IS NOT NULL"), 0
+    if found:
+        records._ensure_agent(conn, KEEPER_AGENT)
+    for item, _ in found:
+        record = conn.execute("SELECT record_id FROM review_item WHERE id = %s", (item,)).fetchone()[0]
+        at = max(records._now(), records._lock(conn, "atom", record))
+        if not _close(conn, [item]):
+            continue
+        done += 1
+        text = conn.execute(
+            "SELECT v.id, v.changeset_id FROM atom a JOIN atom_current c ON c.atom_id = a.id "
+            "JOIN atom_revision v ON v.id = c.id WHERE a.id = %s AND a.status = 'draft' AND NOT EXISTS "
+            "(SELECT 1 FROM review_item ri WHERE ri.record_id = a.id AND ri.state = ANY(%s))",
+            (record, list(review.OPEN))).fetchone()
+        if text:
+            review.insert_item(conn, "atom", record, text[0], "semantic", changeset_id=text[1], details={},
+                               agent=KEEPER_AGENT, at=at)
+    return done, _next([i for i, _ in found])

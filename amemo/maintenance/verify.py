@@ -63,12 +63,13 @@ class Refused(api.Rejected):
     """Отказ стадии с кодом (422)."""
 
 
-def open_count(conn) -> int:
-    """Сколько осталось сравнить: свободные пункты с дорожки catalyst."""
+def open_count(conn, doubles: bool = False) -> int:
+    """Сколько записей осталось сравнить: свободные пункты с дорожки catalyst, кроме пар повторов; doubles — сколько
+    ждёт самих пар."""
     return conn.execute(
         "SELECT count(*) FROM review_item ri WHERE (ri.state = 'queued' OR (ri.state = 'claimed' "
-        f"AND ri.claimed_until < now())) AND {review.visible_item()} "
-        f"AND {review.lane_sql()} = 'catalyst'").fetchone()[0]
+        f"AND ri.claimed_until < now())) AND (ri.reason = %s) = %s AND {review.visible_item()} "
+        f"AND {review.lane_sql()} = 'catalyst'", (review.DOUBLE, doubles)).fetchone()[0]
 
 
 def prompt(items: int) -> str:
@@ -106,8 +107,9 @@ def ask(conn, ref: str, *, agent: str) -> dict:
         at = max(datetime.now(timezone.utc), records._lock(conn, "atom", record))
         waits = conn.execute(
             "SELECT ri.id FROM review_item ri WHERE ri.record_id = %s AND (ri.state = 'queued' OR "
-            f"(ri.state = 'claimed' AND ri.claimed_until < now())) AND {review.visible_item()} "
-            f"AND {review.lane_sql()} = 'catalyst' ORDER BY ri.created_at, ri.id LIMIT 1", (record,)).fetchone()
+            f"(ri.state = 'claimed' AND ri.claimed_until < now())) AND ri.reason <> %s AND {review.visible_item()} "
+            f"AND {review.lane_sql()} = 'catalyst' ORDER BY ri.created_at, ri.id LIMIT 1",
+            (record, review.DOUBLE)).fetchone()
         if waits is not None:
             return {"ref": f"atm:{record}", "item": str(waits[0])}
         current = conn.execute("SELECT v.id, v.changeset_id FROM atom_current c JOIN atom_revision v ON v.id = c.id "
