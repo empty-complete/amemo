@@ -1,4 +1,5 @@
 import { HttpResponse, http } from "msw";
+import type { operations } from "../api/schema";
 import { normalize } from "../features/source/quote";
 import { tidied } from "../features/text/textForm";
 import { hasText, type LangString, pickText } from "../ui/lang";
@@ -10,6 +11,7 @@ import vocabProperty from "./fixtures/vocab-property.json";
 import { problem } from "./handlers-b";
 import { isObjectKind } from "./objects";
 
+type Spoken = operations["spokenChange"]["requestBody"]["content"]["application/json"];
 type L = LangString;
 type Sel = { type: string; value?: unknown; label?: string };
 type Src = { object?: string; object_version?: number; selectors?: Sel[]; quote?: string | null };
@@ -631,6 +633,28 @@ export const handlersD = [
     } as never);
     db.save();
     return HttpResponse.json(r);
+  }),
+  http.post("/api/v1/records/:ref/spoken", async ({ params, request }) => {
+    if (!db.views[String(params.ref)]) return problem(404, "Записи нет", undefined, "not_found");
+    const { order, text, selection } = (await request.json()) as Spoken;
+    const digits = order.replace(/двенадцать|twelve/gi, "12").replace(/четырнадцать|fourteen/gi, "14");
+    const [before, after] = digits.match(/\d+(?:[.,]\d+)?/g) ?? [];
+    const at = before ? text.indexOf(before) : -1;
+    const from = selection?.[0] ?? 0;
+    const to = selection?.[1] ?? text.length;
+    if (
+      !/замени|измени|поменяй|исправь|вместо|replace|change|instead/i.test(order) ||
+      !before ||
+      !after ||
+      before === after ||
+      at < from ||
+      at + before.length > to ||
+      text.indexOf(before, at + 1) !== -1
+    ) {
+      return HttpResponse.json({ edits: [], numbers: [], negation: null });
+    }
+    const numbers = [`${before} → ${after}`];
+    return HttpResponse.json({ edits: [{ before, after }], numbers, negation: null });
   }),
   http.post("/api/v1/records/:ref/tidy", async ({ params, request }) => {
     const { n } = (await request.json()) as { n: number };
