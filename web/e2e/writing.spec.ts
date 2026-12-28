@@ -262,6 +262,11 @@ test("«Отмена» of a joining from the history: the pencil opens the edito
   await page.getByRole("menuitem", { name: "Объединить с моей…" }).click();
   await page.getByRole("button", { name: "Отмена", exact: true }).click();
   await expect(page.locator(".rec__text")).toBeVisible();
+  // over the version of another there is nothing to edit: back to the text of today
+  if (isMobile) {
+    const card = page.getByRole("region", { name: "История", exact: true });
+    await card.getByRole("button", { name: "Назад", exact: true }).click();
+  }
   await pencil(page).click();
   await expect(page.getByRole("textbox", { name: "Текст записи" })).toBeVisible();
   await expect(page.locator(".rec__page--still")).toHaveCount(0);

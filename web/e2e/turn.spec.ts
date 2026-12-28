@@ -201,10 +201,12 @@ test("the keyboard keeps the line in view and returns to the same caret", async 
   const lines = Array.from({ length: 60 }, (_, i) => `Параграф ${i + 1}`);
   await open(page, "light", lines.join("\n\n"));
   const at = (body: string) => page.locator(body).getByText("Параграф 31", { exact: true });
-  await at(reader).evaluate(async (el) => {
-    await document.fonts.ready;
-    el.scrollIntoView({ block: "center" });
-  });
+  await page.evaluate(async () => void (await document.fonts.ready));
+  // the text is drawn once more when its links are known: a line taken before that is not on the page any more
+  await expect(async () => {
+    await at(reader).evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await expect(at(reader)).toBeInViewport({ timeout: 500 });
+  }).toPass();
   const y = (body: string) => at(body).evaluate((el) => el.getBoundingClientRect().top);
   const before = await y(reader);
   await page.keyboard.press("ControlOrMeta+e");
