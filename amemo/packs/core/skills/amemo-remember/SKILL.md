@@ -76,6 +76,10 @@ The north span is raised by 200 mm, the rest of the bridge stays.
 The boat hire asked for more room under the deck.
 ~~~
 
+An interactive page only when the user asked for one: a block that begins with ```` ```html run ````, one file, at
+most 200 KB, scripts and styles inside. It has no network, no amemo, no storage, and starts only when the person
+presses. Give it a `<title>` and write its result in words beside it.
+
 ## A person, an organization, a project, a product, a place
 
 This is a record like any other: a label, one sentence that says what it is, and what you know about it, with sources.

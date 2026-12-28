@@ -274,6 +274,10 @@ What the direct installation writes:
   The boat hire asked for more room under the deck.
   ```
 
+  An interactive page only when you asked for one: a block that begins with ```` ```html run ````, one file, at most
+  200 KB, scripts and styles inside. It has no network, no amemo, no storage, and starts only when you press. The agent
+  gives it a `<title>` and writes its result in words beside it.
+
 - **Who writes.** An agent writes as a model, never as you: `model:claude-code`, `model:codex`, `model:opencode`.
   Through the Claude plugin, both in Claude Code and in the Claude app, records are written as `model:cowork`.
 
