@@ -804,7 +804,7 @@ stream. A text with a `<private>` mark is refused before the room keeps or sends
 
 In the app, «Вместе» stands on a record of a cloud crystal whose server announced `together`, while another person edits
 it: in the open editor, and beside «Анна правит» in reading, where it opens the editor and asks. The other one sees the
-question next to «Записать»; several people are answered at once. After 20 seconds without an answer «Вместе» can be
+question next to «Готово». Several people are answered at once. After 20 seconds without an answer «Вместе» can be
 pressed again, and a late yes still opens the text; after a no there is no «Вместе» for 10 minutes. A person's own other
 computer is only named («Вы на другом компьютере: …»); it cannot be asked yet. Nothing of the text leaves the computer
 before both said «Вместе». The editor then shows the others' cursors with their names; Ctrl+Z undoes only one's own
