@@ -11,7 +11,7 @@ import { DoorCode } from "../settings/identity/KeyWindows";
 import { useSettingsWindow } from "../settings/store";
 import { Done } from "./Done";
 import { HOLD } from "./guard";
-import { describe, outcome } from "./kinds";
+import { describeNeed, outcome } from "./kinds";
 import { NeedRow } from "./NeedRow";
 import { Failed, Loading } from "./parts";
 import { flat, needs, openItems, reconcile, useVisit, type Visit } from "./state";
@@ -129,7 +129,7 @@ export function NewsPage({ item }: { item?: string }) {
       else title.current?.focus({ preventScroll: true });
     } else {
       const added = rows.find((r) => !before.some((old) => old.key === r.key));
-      if (added) say(t("news.new", { q: describe(added, t, i18n.language).question }));
+      if (added) say(t("news.new", { q: describeNeed(added, t, i18n.language).question }));
     }
     if (resolved) visit.answer(resolved, { action: "right" });
     const latest = visit.change;

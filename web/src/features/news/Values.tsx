@@ -30,7 +30,7 @@ function Column({
   const lang = i18n.language;
   const { data } = useQuery(q.record(side.ref));
   const source = data?.sources[0];
-  const content = data?.payload.content as { values?: Value[] } | undefined;
+  const content = (data?.payload as { content?: { values?: Value[] } } | undefined)?.content;
   const v = content?.values?.find((x) => x.property === property);
   const author = agentName(data?.agent, lang, data?.person);
   return (
@@ -68,6 +68,7 @@ export function Values({ item, from }: { item: string; from?: string }) {
   const [doc, set] = useState<{ place: Place; by: HTMLElement; ref: string }>();
   const root = useRef<HTMLElement>(null);
   const said = visit.answers[item];
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the heading is another one when the question or the list comes
   useEffect(() => {
     root.current?.querySelector<HTMLElement>(said ? "[aria-keyshortcuts]" : "h1")?.focus();
   }, [said, row?.key, list.isSuccess]);

@@ -22,7 +22,7 @@ import {
   type Action,
   type Button,
   cut,
-  describe,
+  describeNeed,
   type Fact,
   minutes,
   type Need,
@@ -147,10 +147,11 @@ export function NeedRow({ row, visit, id, inside, atRecord }: RowProps) {
   const [code, setCode] = useState<{ text: string; host: string; until: string }>();
   const [copied, setCopied] = useState(false);
   const [again, setAgain] = useState("");
+  const [aim, setAim] = useState<"copy" | "back">();
   const box = useRef<HTMLLIElement>(null);
   const first = left[0] ?? items[0] ?? row;
   const view = group && left.length ? { ...row, items: left, n: left.length } : row;
-  const v = describe(view, t, lang, inside);
+  const v = describeNeed(view, t, lang, inside);
   const save = useQuery({
     queryKey: IDENTITY,
     queryFn: async () => data(await api.GET("/identity")),
@@ -194,6 +195,7 @@ export function NeedRow({ row, visit, id, inside, atRecord }: RowProps) {
     enabled: !!code && !said,
     refetchInterval: code && !said ? 3000 : false,
   });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: dataUpdatedAt — the same answer once more asks for the grant again
   useEffect(() => {
     if (!code || !sign || said || !remote.data || remote.data.requests.some((r) => r.id === sign.id)) return;
     void qc.fetchQuery({ ...cloudGrants, staleTime: 0 }).then(
@@ -207,6 +209,15 @@ export function NeedRow({ row, visit, id, inside, atRecord }: RowProps) {
       () => undefined,
     );
   }, [code, key, qc, remote.data, remote.dataUpdatedAt, row, said, sign, visit]);
+  // the focus goes to the new button in the same drawing that shows it, once the window over the page is gone
+  useEffect(() => {
+    if (!aim) return;
+    setAim(undefined);
+    const el = box.current;
+    if (!el || el.closest("[inert]")) return;
+    const last = aim === "copy" ? "button:last-child" : '[aria-keyshortcuts="Control+Z"]';
+    (el.querySelector<HTMLElement>(`:scope > .need-actions ${last}`) ?? el).focus({ preventScroll: true });
+  }, [aim]);
   const done = !!said || (group && !left.length) || expired;
   const lock = () => {
     const el = box.current;
@@ -237,12 +248,7 @@ export function NeedRow({ row, visit, id, inside, atRecord }: RowProps) {
   };
   const restore = () => {
     setPlace(undefined);
-    requestAnimationFrame(() => {
-      const el = box.current;
-      if (!el || (el.closest("[inert]") && !place)) return;
-      const back = el.querySelector<HTMLElement>(':scope > .need-actions [aria-keyshortcuts="Control+Z"]');
-      (back ?? el).focus({ preventScroll: true });
-    });
+    setAim("back");
   };
   const act = (action: Action, el: HTMLElement) => {
     if (guard.busy || el.closest("[inert]")) return;
@@ -440,10 +446,8 @@ export function NeedRow({ row, visit, id, inside, atRecord }: RowProps) {
           allowed={(text, host, until) => {
             setCode({ text, host, until });
             setDialog(null);
+            setAim("copy");
             void qc.invalidateQueries({ queryKey: ["cloud-access"] });
-            requestAnimationFrame(() => {
-              box.current?.querySelector<HTMLElement>(".need-actions button:last-child")?.focus();
-            });
           }}
         />
       )}

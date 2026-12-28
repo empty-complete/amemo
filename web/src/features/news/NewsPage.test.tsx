@@ -9,7 +9,7 @@ import { renderWithApp } from "../../test/render";
 import { settingsWindow } from "../settings/store";
 import { Done } from "./Done";
 import { HOLD, useGuard } from "./guard";
-import { choice, describe, type Need, shortId } from "./kinds";
+import { choice, describeNeed, type Need, shortId } from "./kinds";
 import { NewsPage } from "./NewsPage";
 import { openItems, reconcile, Visit } from "./state";
 import { Values } from "./Values";
@@ -19,7 +19,7 @@ const leads = ["ask", "new_id", "file", "backup", "refuted", "two_values", "edit
 test.each(NEED_KINDS)("%s has a question and only the intended links", (kind) => {
   needsMock.show(kind);
   const row = needsMock.rows[0] as Need;
-  const view = describe(row, i18n.t, "ru");
+  const view = describeNeed(row, i18n.t, "ru");
   expect(view.question).toBeTruthy();
   expect(view.question).not.toContain("news.");
   expect(view.link).toBe(leads.includes(kind));
@@ -36,7 +36,7 @@ test("a document without a certain value quotes the claim and never invents a se
   needsMock.show("refuted");
   const row = needsMock.rows[0] as Need;
   const claim = "Начало смены в семь";
-  const view = describe({ ...row, values: { ...row.values, says: null, claim } }, i18n.t, "ru");
+  const view = describeNeed({ ...row, values: { ...row.values, says: null, claim } }, i18n.t, "ru");
   expect(view.question).toContain(claim);
   expect(view.buttons.map((b) => b.label)).toEqual(["Оставить", "Убрать запись"]);
   expect(view.facts[0]?.place).toEqual(row.place);

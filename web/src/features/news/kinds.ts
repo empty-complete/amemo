@@ -45,16 +45,16 @@ export function when(at: string | null, t: TFunction, lang: string) {
 export function changeText(row: Need, t: TFunction, lang: string) {
   const { fields, value } = values(row, "edit");
   if (value) return `${formatValue(value.before, lang)} → ${formatValue(value.after, lang)}`;
-  return [
-    ...new Set((fields ?? []).map((name) => t(`news.${name}`, { defaultValue: t("news.body") }))),
-  ].join(", ");
+  return [...new Set((fields ?? []).map((name) => t(`news.${name}`, { defaultValue: t("news.body") })))].join(
+    ", ",
+  );
 }
 
 export function minutes(until: string) {
   return Math.max(0, Math.ceil((Date.parse(until) - Date.now()) / 60_000));
 }
 
-export function describe(row: Need, t: TFunction, lang: string, inside = false) {
+export function describeNeed(row: Need, t: TFunction, lang: string, inside = false) {
   const who = whoOf(row, lang);
   const crystal = row.crystal?.name ?? "";
   const { n, kind, items } = row;
@@ -338,6 +338,6 @@ export function outcome(row: Need, action: string | null, t: TFunction, lang: st
     const side = values(row, "two_values").sides.find((s) => s.ref === action);
     if (side) return t("news.chosen", { value: formatValue(side.value, lang) });
   }
-  const v = describe(row, t, lang);
+  const v = describeNeed(row, t, lang);
   return (action === "left" ? v.left : action === "right" ? v.right : "") || t("news.answered");
 }

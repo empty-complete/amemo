@@ -6,7 +6,7 @@ import { needsMock } from "../../mocks/needs";
 import { server } from "../../mocks/node";
 import { dayText } from "../../ui/format";
 import { decide } from "./actions";
-import { describe, type Need, outcome, values } from "./kinds";
+import { describeNeed, type Need, outcome, values } from "./kinds";
 import { Visit } from "./state";
 import "./i18n/load";
 
@@ -62,7 +62,7 @@ test.each([
   ["key_changed", "Ключ или цены изменились. Продолжить за деньги?"],
 ])("a paid question without a free option offers a stop (%s)", async (reason, question) => {
   const { act, row, visit, id } = paid(reason);
-  const view = describe(row, i18n.t, "ru");
+  const view = describeNeed(row, i18n.t, "ru");
   expect(view.question).toBe(question);
   expect(view.buttons.map((b) => b.label)).toEqual(["Остановить", "Продолжить"]);
   const sent: unknown[] = [];

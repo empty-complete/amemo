@@ -167,7 +167,11 @@ function usePagePlaceKey() {
 }
 
 export const needId = (row: Need) =>
-  mark(row.key).replace(/^cloud\.[^.]+\./, "").split(":").slice(1).join(":");
+  mark(row.key)
+    .replace(/^cloud\.[^.]+\./, "")
+    .split(":")
+    .slice(1)
+    .join(":");
 
 /** Called by the settings after their own service call succeeded. */
 export function told(qc: QueryClient, kind: string, id: string, yes: boolean) {
