@@ -6962,7 +6962,7 @@ paths:
               type: object
               required: [action]
               properties:
-                action: { type: string, enum: [now, enable, disable, resend, resend_lost, adopt_ontology], description: "resend — send the refused records refs again (a new unit) and exchange; resend_lost — send again the revisions the server lost (only a person): a version that waited for a decision waits there again and never becomes the main text by this; one that would not wait stays here (skipped); adopt_ontology — after a stop on ontology_changed take the server's schema, unsent changes keep their own and go to the server's check (only a person)" }
+                action: { type: string, enum: [now, enable, disable, resend, resend_lost, adopt_ontology], description: "resend — send the refused records refs again (a new unit) and exchange; resend_lost — send again the revisions the server lost (only a person): a version that waited for a decision waits there again and never becomes the main text by this; one that would not wait, or that another member wrote, stays here; the answer names the records in resent, skipped (a version of it stays here) and failed; adopt_ontology — after a stop on ontology_changed take the server's schema, unsent changes keep their own and go to the server's check (only a person)" }
                 confirm: { type: boolean, default: false }
                 move_to: { type: [string, "null"], format: uuid }
                 home: { type: boolean, default: true, description: "disable: records published from a personal crystal go back there with their whole history" }

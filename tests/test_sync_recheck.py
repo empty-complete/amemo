@@ -1186,3 +1186,20 @@ def test_resend_lost_never_promises_to_send_a_retired_record(monkeypatch):
     done = sync.resend_lost(conn, "team", agent="person:anna", transport=object())
     assert done["skipped"] == [f"atm:{retired}"] and done["failed"] == [] and done["resent"] == []
     assert not any("DELETE FROM sync_known" in s for s in conn.sql)
+
+
+def test_the_command_names_the_records_whose_versions_stayed_here(monkeypatch):
+    from types import SimpleNamespace
+
+    from amemo.cli.commands import remote as commands
+    said = []
+    ctx = SimpleNamespace(connect=lambda: None, store=lambda: None, is_person=True, agent="person:anna",
+                          settings=SimpleNamespace(agent="person:anna"),
+                          emit=lambda data, text: said.append(text(data)))
+    monkeypatch.setattr(sync, "resend_lost", lambda *a, **k: {
+        "name": "team", "resent": ["atm:1"], "skipped": ["atm:1", "atm:2"],
+        "failed": [{"ref": "atm:3", "code": "not_sent", "message": "no file"}]})
+    assert commands.run_sync(ctx, SimpleNamespace(resend_lost=True, name="team")) == 0
+    assert said == ["team: sent again atm:1\natm:3: not sent — no file\n"
+                    "atm:1: a version of it stays only on this computer\n"
+                    "atm:2: a version of it stays only on this computer"]
