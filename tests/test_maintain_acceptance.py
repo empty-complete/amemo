@@ -285,9 +285,9 @@ def _keep_client_stderr(monkeypatch, executors):
 
     drain = executors._drain
 
-    def keep(pipe, sink):
+    def keep(pipe, sink, *more):
         streams.append((pipe, sink))
-        drain(pipe, sink)
+        drain(pipe, sink, *more)
 
     monkeypatch.setattr(executors.subprocess, "Popen", Keeping)
     monkeypatch.setattr(executors, "_drain", keep)
