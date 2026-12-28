@@ -4623,7 +4623,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [edits, numbers, negation]
+                required: [edits, numbers, negations]
                 additionalProperties: false
                 properties:
                   edits:
@@ -4637,7 +4637,12 @@ paths:
                         before: { type: string, description: "A unique piece of the original text within the range. An empty string appends at its end." }
                         after: { type: string }
                   numbers: { type: array, items: { type: string }, description: "Changed numbers in text order, including additions and removals." }
-                  negation: { type: [string, "null"], enum: [added, lost, null] }
+                  negations:
+                    type: array
+                    maxItems: 2
+                    uniqueItems: true
+                    items: { type: string, enum: [lost, added] }
+                    description: "Negations lost or added across edits, each once, lost first. Empty when unchanged."
         "400": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }

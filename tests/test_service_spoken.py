@@ -57,7 +57,7 @@ def test_the_page_supplies_the_text_and_only_the_cost_remains(page, pg, monkeypa
     response = page.post(path(record), json=BODY)
     assert response.status_code == 200 and response.headers["cache-control"] == "no-store"
     assert contract.check(response, PATH, "post") == {
-        "edits": [{"before": "12", "after": "14"}], "numbers": ["12 → 14"], "negation": None}
+        "edits": [{"before": "12", "after": "14"}], "numbers": ["12 → 14"], "negations": []}
     (client, model, effort, prompt), = calls
     assert (client, model, effort) == ("codex", "gpt-5.4", "minimal")
     assert "Stored words" not in prompt and json.loads(prompt.split("\nDATA\n")[1])["SELECTION"] == "12"
@@ -84,7 +84,7 @@ def test_own_panel_model_takes_the_turn_instead_of_the_background_agent(page, pg
         return "unclear"
 
     monkeypatch.setattr(own_model, "answer", answer)
-    assert page.post(path(record), json=BODY).json() == {"edits": [], "numbers": [], "negation": None}
+    assert page.post(path(record), json=BODY).json() == {"edits": [], "numbers": [], "negations": []}
     assert asked == [("panel", "https://model.example/v1")]
 
 

@@ -5,7 +5,7 @@ import pytest
 
 from amemo.agents import chat, spoken
 
-EMPTY = {"edits": [], "numbers": [], "negation": None}
+EMPTY = {"edits": [], "numbers": [], "negations": []}
 BODY = {"text": "Ровно 12 м", "title": "Длина", "order": "Замени на четырнадцать", "selection": None,
         "language": "ru"}
 
@@ -29,7 +29,7 @@ def test_one_turn_with_the_exact_order_and_the_page_as_data():
     assert prompt.startswith(spoken.PROMPT)
     assert json.loads(prompt.split("\nDATA\n")[1]) == {
         "ORDER": BODY["order"], "TITLE": body["title"], "TEXT": body["text"], "LANGUAGE": "ru", "SELECTION": "12"}
-    assert result == {"edits": [{"before": "12", "after": "14"}], "numbers": ["12 → 14"], "negation": None}
+    assert result == {"edits": [{"before": "12", "after": "14"}], "numbers": ["12 → 14"], "negations": []}
 
 
 def test_a_long_title_is_checked_in_full_but_only_its_start_goes_to_the_model():
@@ -90,7 +90,7 @@ def test_append_only_once_and_at_the_end_of_the_selection():
     assert change("a12", ("", "3"))["numbers"] == ["12 → 123"]
     assert change("😀 12 m", ("", "3"), ("1", "4"), selection=[3, 4]) == {
         "edits": [{"before": "1", "after": "4"}, {"before": "", "after": "3"}],
-        "numbers": ["12 → 432"], "negation": None}
+        "numbers": ["12 → 432"], "negations": []}
 
 
 def test_the_whole_result_must_change_and_keep_some_text():
@@ -158,9 +158,17 @@ def test_added_or_lost_numbers_are_named_without_shifting_the_next_one():
 
 @pytest.mark.parametrize("word", ["НЕ", "нет", "ни", "без", "not", "NO", "never", "without", "can't", "isn’t"])
 def test_negation_uses_whole_words_and_contractions(word):
-    assert change("node none снег", ("none", word))["negation"] == "added"
-    assert change(f"no {word} end", (f"{word} end", "end"))["negation"] == "lost"
-    assert change("no снег", ("снег", "нетто"))["negation"] is None
+    assert change("node none снег", ("none", word))["negations"] == ["added"]
+    assert change(f"no {word} end", (f"{word} end", "end"))["negations"] == ["lost"]
+    assert change("no снег", ("снег", "нетто"))["negations"] == []
+
+
+def test_negations_in_different_edits_cannot_cancel_and_each_warning_appears_once():
+    text = "Кран 1 не открыт. Кран 2 открыт."
+    assert change(text, ("1 не открыт", "1 открыт"), ("2 открыт", "2 не открыт"))["negations"] == ["lost", "added"]
+    changes = change("on, no gas, no flow", ("on,", "not on,"), ("no gas", "gas"), ("no flow", "flow"))
+    assert changes["negations"] == ["lost", "added"]
+    assert change("notice now", ("not", "off"), ("now", "later"))["negations"] == []
 
 
 @pytest.mark.parametrize("selection", [[1, 3], [0, 1], [3, 2], [0, 5], [-1, 0], [False, 2], [0, 2.0], [0], "ab"])

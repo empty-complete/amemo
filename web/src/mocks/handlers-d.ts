@@ -651,10 +651,10 @@ export const handlersD = [
       at + before.length > to ||
       text.indexOf(before, at + 1) !== -1
     ) {
-      return HttpResponse.json({ edits: [], numbers: [], negation: null });
+      return HttpResponse.json({ edits: [], numbers: [], negations: [] });
     }
     const numbers = [`${before} → ${after}`];
-    return HttpResponse.json({ edits: [{ before, after }], numbers, negation: null });
+    return HttpResponse.json({ edits: [{ before, after }], numbers, negations: [] });
   }),
   http.post("/api/v1/records/:ref/tidy", async ({ params, request }) => {
     const { n } = (await request.json()) as { n: number };

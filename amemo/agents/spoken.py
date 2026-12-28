@@ -150,25 +150,34 @@ def _numbers(a, b):
     return out
 
 
-def _changes(old, new, gaps):
-    """Keep independent edits apart, unless they touch different parts of the same number."""
+def _pieces(old, new, gaps):
+    """Keep independent edits apart without splitting a number or a negation."""
     def inside(text):
-        return {i for m in _NUMBER.finditer(text) for i in range(m.start() + 1, m.end())}
+        return {i for pattern in (_NUMBER, _NEGATIVE) for m in pattern.finditer(text)
+                for i in range(m.start() + 1, m.end())}
 
     before, after = inside(old), inside(new)
-    numbers, i, j = [], 0, 0
+    i = j = 0
     for a, b, width in gaps:
         for offset in range(width + 1):
             if a + offset not in before and b + offset not in after:
-                numbers.extend(_numbers(_NUMBER.findall(old, i, a + offset), _NUMBER.findall(new, j, b + offset)))
+                yield i, a + offset, j, b + offset
                 i, j = a + offset, b + offset
                 break
-    return numbers + _numbers(_NUMBER.findall(old, i), _NUMBER.findall(new, j))
+    yield i, len(old), j, len(new)
 
 
-def _negation(old, new):
-    change = len(_NEGATIVE.findall(new)) - len(_NEGATIVE.findall(old))
-    return "added" if change > 0 else "lost" if change < 0 else None
+def _changes(old, new, gaps):
+    # Match whole words before cutting. An edit boundary inside «notice» must not produce «not».
+    before = [m.start() for m in _NEGATIVE.finditer(old)]
+    after = [m.start() for m in _NEGATIVE.finditer(new)]
+    numbers, negations = [], set()
+    for i, a, j, b in _pieces(old, new, gaps):
+        numbers.extend(_numbers(_NUMBER.findall(old, i, a), _NUMBER.findall(new, j, b)))
+        change = sum(j <= p < b for p in after) - sum(i <= p < a for p in before)
+        if change:
+            negations.add("lost" if change < 0 else "added")
+    return numbers, [word for word in ("lost", "added") if word in negations]
 
 
 def _places(d: Draft, reply):
@@ -212,7 +221,7 @@ def _places(d: Draft, reply):
 
 def suggest(d: Draft, generate) -> dict:
     """Apply all changes to the draft in memory, in text order. The model supplies neither of the warnings."""
-    empty = {"edits": [], "numbers": [], "negation": None}
+    empty = {"edits": [], "numbers": [], "negations": []}
     places = _places(d, generate(d.prompt()))
     if not places:
         return empty
@@ -227,8 +236,8 @@ def suggest(d: Draft, generate) -> dict:
     result = "".join([*parts, d.text[at:]])
     if not result.strip() or result == d.text or private.marked(result) or _unasked(d.order, d.text, result, places):
         return empty
-    return {"edits": [p[2] for p in places], "numbers": _changes(d.text, result, gaps),
-            "negation": _negation(d.text, result)}
+    numbers, negations = _changes(d.text, result, gaps)
+    return {"edits": [p[2] for p in places], "numbers": numbers, "negations": negations}
 
 
 def _permitted(conn, owner, record):

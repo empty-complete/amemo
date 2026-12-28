@@ -23870,8 +23870,8 @@ export interface operations {
                         }[];
                         /** @description Changed numbers in text order, including additions and removals. */
                         numbers: string[];
-                        /** @enum {string|null} */
-                        negation: "added" | "lost" | null;
+                        /** @description Negations lost or added across edits, each once, lost first. Empty when unchanged. */
+                        negations: ("lost" | "added")[];
                     };
                 };
             };
