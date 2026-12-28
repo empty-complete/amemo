@@ -297,10 +297,22 @@ export const handlersNeeds = [
     return none();
   }),
   http.post("*/api/v1/catalyst/done/undo", async ({ request }) => {
-    const body = (await request.json()) as { key?: string; day?: string; group?: string };
+    const body = (await request.json()) as {
+      key?: string;
+      day?: string;
+      group?: string;
+      keys?: string[];
+      expected?: number;
+    };
     const chosen = told().filter((t) =>
       body.key ? t.row.key === body.key : t.day === body.day && t.group === body.group,
     );
+    if (!body.key) {
+      const expected = body.keys ?? [];
+      const matches = chosen.length === expected.length && chosen.every((t) => expected.includes(t.row.key));
+      if (body.expected !== undefined ? chosen.length !== body.expected : !matches)
+        return problem(409, "group_changed");
+    }
     if (chosen.length === 0) return problem(409, "already_undone");
     const skipped = changed(chosen.map((t) => t.row));
     const back = chosen.slice(skipped.length);

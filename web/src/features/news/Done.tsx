@@ -16,7 +16,8 @@ import { type DoneGroup as Group, needs, type Restored, type Visit } from "./sta
 
 const order = ["linked", "merged", "typos", "tidied"];
 
-const take = async (body: { key: string } | { group: Group["group"]; day: string }, signal: AbortSignal) =>
+type Selection = { day: string; group: Group["group"] } & ({ keys: string[] } | { expected: number });
+const take = async (body: { key: string } | Selection, signal: AbortSignal) =>
   data(await api.POST("/catalyst/done/undo", { body, signal }));
 
 function useUndo() {
@@ -115,6 +116,7 @@ function Section({ day, entry, visit }: { day: string; entry: Group; visit: Visi
   const current = query.data?.days.find((d) => d.day === day)?.groups.find((g) => g.group === group);
   const active = current?.rows ?? [];
   const n = current?.n ?? (query.isSuccess ? 0 : entry.n);
+  const expected = active.length === n ? { keys: active.map((row) => row.key) } : { expected: n };
   const kept = visit.receipts.get(id)?.taken;
   const rows = new Map(active.map((row) => [row.key, row]));
   for (const { taken } of visit.receipts.values()) {
@@ -138,7 +140,7 @@ function Section({ day, entry, visit }: { day: string; entry: Group; visit: Visi
       open={open && !!active.length}
       remove={group === "linked" ? "links" : undefined}
       n={n}
-      take={(signal) => take({ day, group }, signal)}
+      take={(signal) => take({ day, group, ...expected }, signal)}
       undo={undo}
     >
       {(title, actions, result) => (

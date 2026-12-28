@@ -3558,8 +3558,8 @@ paths:
     post:
       tags: ["maintenance"]
       operationId: undoCatalystDone
-      summary: "«Вернуть» one thing (key) or a group of a day (day and group). What was changed since stays as it is now. A thing of a cloud crystal whose server does not answer stays: in a group it is named in skipped (needs_connection) and the others go back, one thing alone is 409 needs_connection. 409 already_undone. undo — for undoNeed: links, merges, corrected words and layouts can be put back again"
-      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"key": {"type": "string"}, "day": {"type": "string", "format": "date"}, "group": {"type": "string", "enum": ["compared", "no_proof", "linked", "merged", "typos", "tidied"]}}}}}}
+      summary: "«Вернуть» one thing (key) or a group of a day (day, group and either keys or the expected count for a truncated list). 409 group_changed if it differs. What was changed since stays as it is now. A thing of a cloud crystal whose server does not answer stays: in a group it is named in skipped (needs_connection) and the others go back, one thing alone is 409 needs_connection. 409 already_undone. undo — for undoNeed: links, merges, corrected words and layouts can be put back again"
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"key": {"type": "string"}, "day": {"type": "string", "format": "date"}, "group": {"type": "string", "enum": ["compared", "no_proof", "linked", "merged", "typos", "tidied"]}, "keys": {"type": "array", "minItems": 1, "items": {"type": "string"}}, "expected": {"type": "integer", "minimum": 1}}}}}}
       responses:
         "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NeedUndone"}}}}
         "409": {"$ref": "#/components/responses/Problem"}

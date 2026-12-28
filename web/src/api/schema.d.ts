@@ -3628,7 +3628,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Вернуть» one thing (key) or a group of a day (day and group). What was changed since stays as it is now. A thing of a cloud crystal whose server does not answer stays: in a group it is named in skipped (needs_connection) and the others go back, one thing alone is 409 needs_connection. 409 already_undone. undo — for undoNeed: links, merges, corrected words and layouts can be put back again */
+        /** «Вернуть» one thing (key) or a group of a day (day, group and either keys or the expected count for a truncated list). 409 group_changed if it differs. What was changed since stays as it is now. A thing of a cloud crystal whose server does not answer stays: in a group it is named in skipped (needs_connection) and the others go back, one thing alone is 409 needs_connection. 409 already_undone. undo — for undoNeed: links, merges, corrected words and layouts can be put back again */
         post: operations["undoCatalystDone"];
         delete?: never;
         options?: never;
@@ -22153,6 +22153,8 @@ export interface operations {
                     day?: string;
                     /** @enum {string} */
                     group?: "compared" | "no_proof" | "linked" | "merged" | "typos" | "tidied";
+                    keys?: string[];
+                    expected?: number;
                 };
             };
         };

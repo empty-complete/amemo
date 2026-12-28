@@ -313,3 +313,24 @@ test("a partial undo of three leaves only the changed row without a button", asy
   expect(screen.getAllByRole("button", { name: "Вернуть" })).toHaveLength(2);
   expect(screen.getByText("Менялась позже")).toBeVisible();
 });
+
+test("a new link between presses requires a new question", async () => {
+  needsMock.show("usual");
+  const user = userEvent.setup();
+  const visit = new Visit();
+  const link = needsMock.done.find((item) => item.group === "linked");
+  if (!link) throw new Error("missing link");
+  visit.open.add("done");
+  visit.open.add(link.day + "/linked");
+  await renderWithApp(<Done visit={visit} fresh={0} />);
+  await user.click(await screen.findByRole("button", { name: "Убрать все" }));
+  expect(screen.getByText("Убрать 8 связей?")).toBeVisible();
+  needsMock.done.push({ ...link, row: { ...link.row, key: "linked:new" } });
+  await ready();
+  await user.click(within(screen.getByRole("status")).getByRole("button", { name: "Убрать" }));
+  const again = await screen.findByRole("button", { name: "Убрать все" });
+  await ready();
+  await user.click(again);
+  expect(await screen.findByText("Убрать 9 связей?")).toBeVisible();
+  expect(needsMock.gone.size).toBe(0);
+});

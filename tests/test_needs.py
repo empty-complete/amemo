@@ -109,7 +109,13 @@ def test_a_day_goes_on_past_a_silent_server_and_a_refusal(monkeypatch):
     records_ = ["silent-1", "own-1", "silent-2", "strict-1", "left-1", "own-2"]
     monkeypatch.setitem(done._BACK, "linked", back)
     monkeypatch.setattr(done, "_things", lambda conn, **kw: [("linked", n, None, r) for n, r in enumerate(records_)])
-    out = done.undo(conn, agent=PERSON, day=date.today().isoformat(), group="linked")
+    group = {"day": date.today().isoformat(), "group": "linked"}
+    keys = [f"linked:{n}" for n in range(len(records_))]
+    for guard in ({"keys": keys[:-1]}, {"keys": keys[:-1] + ["linked:other"]}, {"expected": len(keys) - 1}):
+        with pytest.raises(needs.NeedError) as changed:
+            done.undo(conn, agent=PERSON, **group, **guard)
+        assert changed.value.code == "group_changed" and not asked
+    out = done.undo(conn, agent=PERSON, **group, keys=keys[::-1])
     contract.component("NeedUndone", out)
     assert out["undone"] == 2 and asked == ["silent-1", "own-1", "strict-1", "left-1", "own-2"]
     assert [(s["ref"], s["code"]) for s in out["skipped"]] == [
@@ -811,7 +817,13 @@ def test_the_routes_of_the_page_are_for_a_person_only(start, kb):
     assert ask("GET", "/catalyst/done", "/catalyst/done") == {"days": []}
     ask("POST", "/catalyst/done/seen", "/catalyst/done/seen", status=204)
     ask("GET", "/catalyst/done?day=today", "/catalyst/done", status=400)
-    ask("POST", "/catalyst/done/undo", "/catalyst/done/undo", {"key": f"typos:{uuid7()}"}, 409)
+    route = "/catalyst/done/undo"
+    ask("POST", route, route, {"key": f"typos:{uuid7()}"}, 409)
+    group = {"day": date.today().isoformat(), "group": "linked"}
+    for guard in ({}, {"keys": []}, {"keys": [1]}, {"expected": True}):
+        ask("POST", route, route, {**group, **guard}, 400)
+    for guard in ({"keys": [f"linked:{uuid7()}"]}, {"expected": 1}):
+        assert ask("POST", route, route, {**group, **guard}, 409)["code"] == "group_changed"
 
 
 # --- a team server ---

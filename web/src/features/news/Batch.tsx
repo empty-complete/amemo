@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ApiError } from "../../api/errors";
 import { refresh } from "./actions";
 import { useGuard } from "./guard";
 import { Word } from "./parts";
@@ -36,25 +37,34 @@ export function Batch({
   children: (title: ReactNode, actions: ReactNode, result?: Restored) => ReactNode;
 }) {
   const { t } = useTranslation();
-  const [ask, setAsk] = useState(false);
+  const [ask, setAsk] = useState<{ take: typeof take; n: number; taken?: Taken }>();
   const client = useQueryClient();
   const saved = visit.receipts.get(receipt);
   const result = saved?.result;
   const { run, wheel, error } = useGuard();
+  const count = ask?.n ?? n;
   const question =
     remove === "links"
-      ? t("news.links", { count: n })
+      ? t("news.links", { count })
       : remove
-        ? t("news.removeAsk", { records: t("news.records", { count: n }) })
-        : t("news.backAsk", { n });
-  const start = (yes: boolean) => void run("ask", async () => setAsk(yes));
+        ? t("news.removeAsk", { records: t("news.records", { count }) })
+        : t("news.backAsk", { n: count });
+  const start = (yes: boolean) =>
+    void run("ask", async () => setAsk(yes ? { take, n, taken } : undefined));
   const perform = () =>
     void run("take", async (signal) => {
-      const out = await take(signal);
-      if (signal.aborted) return;
-      setAsk(false);
-      visit.receipt(receipt, { ...out, total: n }, taken);
-      refresh(client);
+      if (!ask) return;
+      try {
+        const out = await ask.take(signal);
+        if (signal.aborted) return;
+        setAsk(undefined);
+        visit.receipt(receipt, { ...out, total: ask.n }, ask.taken);
+        refresh(client);
+      } catch (e) {
+        if (!(e instanceof ApiError && e.code === "group_changed")) throw e;
+        setAsk(undefined);
+        await client.invalidateQueries({ queryKey: ["done"] });
+      }
     });
   const back = (id: string) =>
     void run("undo", async (signal) => {
