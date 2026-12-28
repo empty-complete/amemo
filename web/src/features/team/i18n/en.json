@@ -318,6 +318,12 @@
       "new_link": "A new link is needed."
     },
     "ask": {
+      "page": {
+        "waiting": "Waiting for an answer",
+        "accepted": "You are in",
+        "declined": "Declined",
+        "closed": "Request closed"
+      },
       "name": "Name",
       "note": "Message",
       "do": "Ask",

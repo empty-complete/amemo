@@ -24,6 +24,7 @@ test("a stranger opens the link: the code goes to /about/look and the page shows
   render(<AboutLinkPage />);
   expect(await screen.findByRole("heading", { name: "Кухня" })).toBeInTheDocument();
   expect(screen.getByText("Ножи и рецепты")).toBeInTheDocument();
+  expect(screen.getByText("ножи").matches(".about__topics > li > span")).toBe(true);
   expect(screen.getByText("Записей: 410")).toBeInTheDocument();
   expect(asked).toEqual([{ link: "secret-code-1" }]);
   // «Открыть в amemo» stands under it all and carries the whole link to the own amemo
@@ -77,7 +78,8 @@ test("«Попросить здесь»: the code stays in this browser, only it
   await userEvent.click(await screen.findByRole("button", { name: team.team.ask.here }));
   await userEvent.type(screen.getByLabelText(team.team.ask.name), "Вера");
   await userEvent.click(screen.getByRole("button", { name: team.team.ask.do }));
-  expect(await screen.findByText("Кухня · ждёт ответа")).toBeInTheDocument();
+  expect(await screen.findByText("Ждёт ответа")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: main.join.open_app })).not.toHaveClass("pillbtn");
   expect(sent).toHaveLength(1);
   expect(sent[0]?.link).toBe("secret-code-2");
   expect(sent[0]?.code_hash).toMatch(/^sha256:[0-9a-f]{64}$/);
@@ -87,10 +89,16 @@ test("«Попросить здесь»: the code stays in this browser, only it
   first.unmount();
   state = "yes"; // the tab was closed; the administrator accepted
   window.history.replaceState(null, "", "/ui/about#secret-code-2");
-  render(<AboutLinkPage />);
-  expect(await screen.findByText("Кухня · вас приняли")).toBeInTheDocument();
+  const accepted = render(<AboutLinkPage />);
+  expect(await screen.findByText("Вас приняли")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Войти" }).getAttribute("href")).toMatch(/^\/join#/);
   expect(sent).toHaveLength(1);
+  accepted.unmount();
+  state = "no";
+  window.history.replaceState(null, "", "/ui/about#secret-code-2");
+  render(<AboutLinkPage />);
+  expect(await screen.findByText("Отказ")).toBeVisible();
+  expect(screen.getByRole("button", { name: team.team.ask.drop })).toBeVisible();
 });
 
 test("«Попросить здесь» without network: the form keeps the text, and the next press sends the same hash", async () => {
@@ -118,11 +126,11 @@ test("«Попросить здесь» without network: the form keeps the text
   await userEvent.type(screen.getByLabelText(team.team.ask.name), "Вера");
   await userEvent.click(screen.getByRole("button", { name: team.team.ask.do }));
   expect(await screen.findByRole("alert")).toBeInTheDocument();
-  expect(screen.queryByText("Кухня · ждёт ответа")).not.toBeInTheDocument();
+  expect(screen.queryByText("Ждёт ответа")).not.toBeInTheDocument();
   expect(screen.getByLabelText(team.team.ask.name)).toHaveValue("Вера");
   down = false;
   await userEvent.click(screen.getByRole("button", { name: team.team.ask.do }));
-  expect(await screen.findByText("Кухня · ждёт ответа")).toBeInTheDocument();
+  expect(await screen.findByText("Ждёт ответа")).toBeInTheDocument();
   expect(sent).toHaveLength(2);
   expect(sent[1]?.code_hash).toBe(sent[0]?.code_hash);
 });

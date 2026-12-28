@@ -45,10 +45,15 @@
 .about__topics > li:has([aria-expanded="true"]) {
   flex-basis: 100%;
 }
-.about__topics > li > :is(a, button) {
+.about__topics > li > :is(a, button, span) {
   padding: 0 var(--s-xs);
   border-radius: var(--field-radius);
   background: var(--surface-secondary);
+}
+.about__topics > li > span {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 .about h2 {
   color: var(--muted);
