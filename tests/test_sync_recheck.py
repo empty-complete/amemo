@@ -788,6 +788,21 @@ def test_a_lost_text_of_a_program_over_a_persons_leaves_within_the_newest_one(tw
                           "ORDER BY n", (record_id,)).fetchall() == [("Человек", "none"), ("Правка человека", "none")]
 
 
+def test_a_text_written_after_a_lost_one_went_again_is_the_newest_here(two):
+    """Номер снятой потерянной ревизии свободен, но следующая ревизия сервера с этим номером новее уже пришедшей."""
+    a, b = two["a"], two["b"]
+    record_id = rid(a.write(doc("Человек")))
+    a.exchange()
+    _lost_revision(a, record_id, "Текст модели", agent="model:claude")
+    _lost_revision(a, record_id, "Правка человека")
+    sync.resend_lost(a.conn, "team", agent=a.agent, transport=a.transport)
+    b.exchange()
+    b.write(records=[(record_id, 2, doc("После возврата"))])
+    a.exchange()
+    assert a.conn.execute("SELECT payload->'label'->>'ru' FROM atom_current WHERE atom_id = %s",
+                          (record_id,)).fetchone()[0] == "После возврата"
+
+
 def test_a_waiting_version_the_server_lost_does_not_go_before_an_edit(two):
     """Сервер потерял предложение, которое никто не решил, и текст после него: правка человека не делает предложение
     основным текстом."""
@@ -805,6 +820,149 @@ def test_a_waiting_version_the_server_lost_does_not_go_before_an_edit(two):
     assert server.execute("SELECT payload->'label'->>'ru', review_state FROM atom_revision WHERE atom_id = %s "
                           "ORDER BY n", (record_id,)).fetchall() == [("Общая", "none"), ("Правка человека", "none")]
     assert a.conn.execute("SELECT review_state FROM atom_revision WHERE id = %s", (waiting,)).fetchone() == ("pending",)
+
+
+def _lost_waiting(member, record_id, label, *, agent=None, reason="divergence", **details):
+    """Версия, которая ждала решения на сервере до восстановления: она и её вопрос остались только в копии."""
+    from amemo import records, review
+    agent = agent or member.agent
+    with sync.applying(member.conn, member.crystal):
+        made = records.commit(member.conn, [records.Item("atom", doc(label), record_id, review_state="pending",
+                                                         checkpoint=True)], agent=agent)
+        lost = made.revisions[0].revision_id
+        review.insert_item(member.conn, "atom", record_id, lost, reason, changeset_id=made.changeset_id,
+                           details=details, agent=agent, at=records._now())
+        member.conn.execute("INSERT INTO sync_known (ref, remote, kind, confirmed) SELECT %s, id, 'revision', false "
+                            "FROM remote", (lost,))
+    return lost
+
+
+def _texts(conn, record_id):
+    return conn.execute("SELECT payload->'label'->>'ru', review_state FROM atom_revision WHERE atom_id = %s ORDER BY n",
+                        (record_id,)).fetchall()
+
+
+def test_a_waiting_version_sent_again_waits_again_beside_the_text_it_diverged_from(two):
+    """Сервер потерял принятую правку и расхождение с ней: «Отправить снова» не делает расхождение основным текстом."""
+    from amemo.versions import family
+    a, server = two["a"], two["server"]
+    record_id = rid(a.write(doc("Общая")))
+    a.exchange()
+    with sync.applying(a.conn, a.crystal):                 # знак «та же вещь» не мешает отправить правку
+        a.conn.execute("UPDATE atom SET same = %s WHERE id = %s", ([family.mark(uuid.uuid4())], record_id))
+    _lost_revision(a, record_id, "Принятая правка")
+    waiting = _lost_waiting(a, record_id, "Расхождение", base_revision=1, current_revision=2)
+    done = sync.resend_lost(a.conn, "team", agent=a.agent, transport=a.transport)
+    assert (done["resent"], done["skipped"], done["failed"]) == ([f"atm:{record_id}"], [], [])
+    assert _texts(server, record_id) == [("Общая", "none"), ("Принятая правка", "none"), ("Расхождение", "pending")]
+    assert a.conn.execute("SELECT 1 FROM atom_revision WHERE id = %s", (waiting,)).fetchone() is None
+    assert _texts(a.conn, record_id) == _texts(server, record_id)
+    summary = sync.summary(a.conn, a.crystal)
+    assert summary["parked"] == 0 and summary["lost"] == 0 and summary["diverged"] == 1
+
+
+def test_a_lost_proposal_over_the_main_text_goes_as_a_proposal_and_puts_no_newer_one_away(two):
+    a, server = two["a"], two["server"]
+    record_id = rid(a.write(doc("Общая")))
+    a.exchange()
+    first = server.execute("SELECT id FROM atom_revision WHERE atom_id = %s", (record_id,)).fetchone()[0]
+    base = {"proposal": True, "base_revision": 1, "base_revision_id": str(first)}
+    _lost_waiting(a, record_id, "Моя версия", **base)
+    done = sync.resend_lost(a.conn, "team", agent=a.agent, transport=a.transport)
+    assert (done["resent"], done["skipped"], done["failed"]) == ([f"atm:{record_id}"], [], [])
+    waits = [("Общая", "none"), ("Моя версия", "pending")]
+    assert _texts(server, record_id) == waits and _texts(a.conn, record_id) == waits
+    assert server.execute("SELECT details->>'proposal', state FROM review_item WHERE record_id = %s",
+                          (record_id,)).fetchall() == [("true", "queued")]
+    # на сервере уже ждёт моя версия: ещё одна сняла бы её — она остаётся здесь
+    older = _lost_waiting(a, record_id, "Прежняя версия", **base)
+    done = sync.resend_lost(a.conn, "team", agent=a.agent, transport=a.transport)
+    assert (done["resent"], done["skipped"]) == ([], [f"atm:{record_id}"])
+    assert _texts(server, record_id) == waits
+    assert a.conn.execute("SELECT review_state FROM atom_revision WHERE id = %s", (older,)).fetchone() == ("pending",)
+
+
+def test_a_version_made_from_a_lost_text_goes_after_it_when_the_server_moved_on(two):
+    """Потерянный текст возвращается с сервера новой ревизией: версия, сделанная от него, стоит теперь на ней."""
+    a, b, server = two["a"], two["b"], two["server"]
+    record_id = rid(a.write(doc("Общая")))
+    a.exchange()
+    b.exchange()
+    accepted = _lost_revision(a, record_id, "Принятая правка")
+    _lost_waiting(a, record_id, "Моя версия", proposal=True, base_revision=2, base_revision_id=str(accepted))
+    b.write(records=[(record_id, 1, doc("Правка после восстановления"))])
+    done = sync.resend_lost(a.conn, "team", agent=a.agent, transport=a.transport)
+    assert (done["resent"], done["skipped"], done["failed"]) == ([f"atm:{record_id}"], [], [])
+    assert _texts(server, record_id) == [("Общая", "none"), ("Правка после восстановления", "none"),
+                                         ("Принятая правка", "pending"), ("Моя версия", "pending")]
+    assert server.execute("SELECT i.details->>'base_revision' FROM review_item i JOIN atom_revision r "
+                          "ON r.id = i.atom_revision_id WHERE i.record_id = %s AND r.n = 4",
+                          (record_id,)).fetchall() == [("3",)]
+    summary = sync.summary(a.conn, a.crystal)
+    assert summary["parked"] == 0 and summary["lost"] == 0
+
+
+def test_a_waiting_version_of_another_member_leaves_from_their_own_computer(two):
+    """Предложение уходит от того, кто нажал: чужая версия под моим именем снялась бы моей следующей."""
+    a, b, server = two["a"], two["b"], two["server"]
+    record_id = rid(a.write(doc("Общая")))
+    a.exchange()
+    b.exchange()
+    first = server.execute("SELECT id FROM atom_revision WHERE atom_id = %s", (record_id,)).fetchone()[0]
+    base = {"proposal": True, "base_revision": 1, "base_revision_id": str(first)}
+    theirs = [_lost_waiting(m, record_id, "Версия Беллы", agent=b.agent, **base) for m in (a, b)][0]
+    # моя версия, продолжившая её: сервер не знает её основы, и она уходит от прежнего текста
+    _lost_waiting(a, record_id, "Моя поверх неё", proposal=True, base_revision=2, base_revision_id=str(theirs))
+    done = sync.resend_lost(a.conn, "team", agent=a.agent, transport=a.transport)
+    assert (done["resent"], done["skipped"]) == ([f"atm:{record_id}"], [f"atm:{record_id}"])
+    done = sync.resend_lost(a.conn, "team", agent=a.agent, transport=a.transport)
+    assert (done["resent"], done["skipped"]) == ([], [f"atm:{record_id}"])
+    assert _texts(server, record_id) == [("Общая", "none"), ("Моя поверх неё", "pending")]
+    done = sync.resend_lost(b.conn, "team", agent=b.agent, transport=b.transport)
+    assert (done["resent"], done["skipped"]) == ([f"atm:{record_id}"], [])
+    assert server.execute("SELECT r.payload->'label'->>'ru', i.details->>'person', i.state FROM review_item i "
+                          "JOIN atom_revision r ON r.id = i.atom_revision_id WHERE i.record_id = %s ORDER BY r.n",
+                          (record_id,)).fetchall() == [("Моя поверх неё", str(a.uid), "queued"),
+                                                       ("Версия Беллы", str(b.uid), "queued")]
+    # её версия пришла с сервера: здесь она больше не числится потерянной и второй раз не уходит
+    done = sync.resend_lost(a.conn, "team", agent=a.agent, transport=a.transport)
+    assert (done["resent"], done["skipped"]) == ([f"atm:{record_id}"], [])
+    assert len(_texts(server, record_id)) == 3 and _texts(a.conn, record_id) == _texts(server, record_id)
+
+
+def test_a_version_the_server_took_without_an_answer_is_not_sent_twice(two):
+    from amemo.versions import store
+    a, server = two["a"], two["server"]
+    record_id, own = rid(a.write(doc("Общая"))), rid(a.write(doc("Своя"), crystal=None))
+    a.exchange()
+    first = server.execute("SELECT id FROM atom_revision WHERE atom_id = %s", (record_id,)).fetchone()[0]
+    lost = _lost_waiting(a, record_id, "Моя версия", proposal=True, base_revision=1, base_revision_id=str(first))
+    pair = store.make_pair(a.conn, own, a.crystal, record_id, record_id, "person")
+    store.answer(a.conn, pair, "send", agent=a.agent, proposal=lost)
+    a.transport.drop_answer = 1                              # сервер принял, ответ потерян
+    with pytest.raises(sync.SyncError):
+        sync.resend_lost(a.conn, "team", agent=a.agent, transport=a.transport)
+    done = sync.resend_lost(a.conn, "team", agent=a.agent, transport=a.transport)
+    assert (done["resent"], done["skipped"], done["failed"]) == ([f"atm:{record_id}"], [], [])
+    assert _texts(server, record_id) == _texts(a.conn, record_id) == [("Общая", "none"), ("Моя версия", "pending")]
+    assert sync.summary(a.conn, a.crystal)["lost"] == 0
+    # мой ответ «отправить» называет версию, которая ждёт на сервере
+    waits = server.execute("SELECT id FROM atom_revision WHERE atom_id = %s AND n = 2", (record_id,)).fetchone()[0]
+    assert store.answers(a.conn, [pair.id])[pair.id][-1].proposal == waits != lost
+
+
+def test_a_waiting_text_of_a_program_goes_again_only_where_it_waits(two):
+    """Поверх текста человека сервер снова оставит её ждать, поверх текста программы — сделал бы основной."""
+    a, server = two["a"], two["server"]
+    of_person, of_program = rid(a.write(doc("Человек"))), _of_a_program(a, "Программа")
+    a.exchange()
+    for record_id in (of_person, of_program):
+        _lost_waiting(a, record_id, "Правка модели", agent="model:claude", reason="edit")
+    done = sync.resend_lost(a.conn, "team", agent=a.agent, transport=a.transport)
+    assert (done["resent"], done["skipped"], done["failed"]) == ([f"atm:{of_person}"], [f"atm:{of_program}"], [])
+    assert _texts(server, of_person) == [("Человек", "none"), ("Правка модели", "pending")]
+    assert _texts(server, of_program) == [("Программа", "none")]
+    assert _texts(a.conn, of_program) == [("Программа", "none"), ("Правка модели", "pending")]
 
 
 def test_resend_lost_pulls_first_and_resends_nothing_the_server_has(two):
@@ -1028,3 +1186,20 @@ def test_resend_lost_never_promises_to_send_a_retired_record(monkeypatch):
     done = sync.resend_lost(conn, "team", agent="person:anna", transport=object())
     assert done["skipped"] == [f"atm:{retired}"] and done["failed"] == [] and done["resent"] == []
     assert not any("DELETE FROM sync_known" in s for s in conn.sql)
+
+
+def test_the_command_names_the_records_whose_versions_stayed_here(monkeypatch):
+    from types import SimpleNamespace
+
+    from amemo.cli.commands import remote as commands
+    said = []
+    ctx = SimpleNamespace(connect=lambda: None, store=lambda: None, is_person=True, agent="person:anna",
+                          settings=SimpleNamespace(agent="person:anna"),
+                          emit=lambda data, text: said.append(text(data)))
+    monkeypatch.setattr(sync, "resend_lost", lambda *a, **k: {
+        "name": "team", "resent": ["atm:1"], "skipped": ["atm:1", "atm:2"],
+        "failed": [{"ref": "atm:3", "code": "not_sent", "message": "no file"}]})
+    assert commands.run_sync(ctx, SimpleNamespace(resend_lost=True, name="team")) == 0
+    assert said == ["team: sent again atm:1\natm:3: not sent — no file\n"
+                    "atm:1: a version of it stays only on this computer\n"
+                    "atm:2: a version of it stays only on this computer"]

@@ -253,7 +253,8 @@ and `model:member.…` cannot be sent in the header. A reader's token cannot wri
 works for every member: the server puts the member at the end of its name (`model:claude-code` of `person:anna` is
 `model:claude-code.anna`), and the screens show «Claude Code». amemo 0.1.0a20 sends this name itself, so it works with a
 server of 0.1.0a19 too. A name an agent used before without the member stays that member's. A name that already belongs
-to another member's agent gets `409 model_taken`.
+to another member's agent gets `409 model_taken`. A record with the basis «author's statement» is the word of a person:
+it is sent as theirs also after their Catalyst corrected a letter in it, and its signature says `agent`.
 
 Folders: members move records into existing folders; only an administrator creates, renames or deletes folders,
 including by moving a record into a path that does not exist yet.

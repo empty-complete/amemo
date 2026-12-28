@@ -20,6 +20,12 @@ export type TeamLogEntry = components["schemas"]["TeamLog"]["entries"][number];
 
 const path = (id: string) => ({ params: { path: { id } } });
 
+/** The records whose lost versions stay here after «Отправить снова»: not sent (skipped) or refused (failed). */
+export const stayed = (answer: Record<string, unknown>): string[] => {
+  const { skipped, failed } = answer as { skipped?: string[]; failed?: { ref: string }[] };
+  return [...(skipped ?? []), ...(failed ?? []).map((f) => f.ref)];
+};
+
 export const remoteApi = {
   /** «Добавить компьютер» on the second computer: every crystal of the link amemo-add:…, a row for each (net-10). */
   pair: async (link: string) => data(await api.POST("/remotes/pair", { body: { link } })),

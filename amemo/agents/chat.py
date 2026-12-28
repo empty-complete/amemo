@@ -814,13 +814,14 @@ def stop(activity, login, slot, key):
     return {"stopped": asking is not None}
 
 
-def _exchange_available(conn, row, partition):
+def _exchange_available(conn, row, partition, *, page=False):
+    """page — for the person who reads this answer once more, not for a step that builds on its records (_permitted)."""
     step = catalyst_scope.current_step()
     crystals, epoch = row[-2:]
     if (step is None or step.epoch != epoch or crystals is None or visibility.current_atoms() is not None
             or not set(crystals) <= visibility.current()):
         return False
-    if not _permitted(conn, [row], step.owner, partition):
+    if not _permitted(conn, [row], step.owner, partition, page=page):
         return False
     if not row[3]:
         return True
@@ -1600,7 +1601,7 @@ def _respond(conn, *, login, owner, slot, profile, key, question, env, search_pr
                                         f"WHERE login=%s AND slot=%s AND client_key=%s ORDER BY ({UNANSWERED}), "
                                         "id DESC LIMIT 1", (login, slot, key)).fetchone()
                 answered = previous and not (previous[1] and not previous[2])
-                if answered and not _exchange_available(conn, previous, slot):
+                if answered and not _exchange_available(conn, previous, slot, page=True):
                     raise ChatError(409, "policy_changed", "the previous exchange is unavailable")
                 if previous and (previous[1] != question or previous[6] != task
                                  or (thread is not None and _uuid(thread, "thread") != previous[9])
@@ -1717,10 +1718,7 @@ def _work(conn, row, asking, activity, *, login, owner, slot, agent, env, config
     basis = {rev for r in history_rows for rev in r[11]}
     if memory_policy.scope(owner):
         basis.update(_revision_ids(conn, [s for t in turns for s in t["sources"]]))
-    basis.update(_revision_ids(conn, payload["keeper_memory"]))
-    # what the person has open they go on writing: a new text of it, saved while the model works, costs no answer
-    read = _revision_ids(conn, [o["source"] for o in opened])
-    basis -= read
+    basis.update(_revision_ids(conn, payload["keeper_memory"] + [o["source"] for o in opened]))
     writes = (not fresh and memory.allowed(conn) and bool(memory_policy.scope(owner))
               and memory_policy.consent(conn, owner)["profile"])
 
@@ -1732,9 +1730,9 @@ def _work(conn, row, asking, activity, *, login, owner, slot, agent, env, config
         catalyst_scope.recheck(conn)
         if _profile(conn, slot, asking.profile, env).get("own") != agent.get("own"):
             raise ChatError(409, "agent_changed", "the selected connection has changed")
-        seen = read.union(found)
-        if ((basis and not basis.issubset(memory_policy.eligible(conn, owner, slot, needed=basis)[1]))
-                or not seen.issubset(_open_to(conn, owner, slot, seen))):
+        # a new text of any of them, saved while the model works, costs no answer: only a closed record does
+        seen = basis.union(found)
+        if not seen.issubset(_open_to(conn, owner, slot, seen)):
             raise ChatError(409, "context_changed", "the conversation context changed")
 
     tail, cut = Tail(), False
@@ -1759,9 +1757,9 @@ def _work(conn, row, asking, activity, *, login, owner, slot, agent, env, config
         sources = [s for s in sources if s["ref"] not in only_seen]
     return _keep_answer(
         conn, row, asking, activity, tail, answer, sources=sources, statistics=statistics, group=group,
-        basis=basis | read, check=allowed if cut else check_profile, cut=cut, talk_theme=talk_theme, login=login,
+        basis=basis, check=allowed if cut else check_profile, cut=cut, talk_theme=talk_theme, login=login,
         owner=owner, slot=slot, asks=asks, own=agent.get("own"),
-        remember=lambda: _remember(conn, tail.remember, store, docs, owner, slot, basis | read))
+        remember=lambda: _remember(conn, tail.remember, store, docs, owner, slot, basis))
 
 
 def _keep_answer(conn, row, asking, activity, tail, answer, *, login, owner, slot, asks, sources=(), statistics=None,

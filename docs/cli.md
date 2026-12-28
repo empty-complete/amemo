@@ -116,7 +116,9 @@ answers whether a crystal the server names is the same crystal made again from t
 `amemo remote sync [NAME]` exchanges now. `--off --confirm` keeps the crystal in brief: the connection stays and the
 copy on this computer is removed; `--move-to CRYSTAL` takes the records that were not sent into a personal crystal.
 `--on` makes the copy again. `--resend-lost` sends again the revisions a server lost when it was restored from a
-backup. `amemo remote list --check` asks each server for the role and the state of the connection.
+backup; a version that waited for a decision waits there again. A waiting version stays here when it would not wait
+there, and when another member wrote it: it leaves from their own computer. The answer names each such record.
+`amemo remote list --check` asks each server for the role and the state of the connection.
 
 `amemo search --about atm:…` keeps to a record and its parts; `--author` chooses whose records: `mine`, `agents`,
 `keeper` (Catalyst), `others` (other people and unknown authors) or the id of a writer, such as `person:anna`. Repeat it
