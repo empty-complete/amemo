@@ -13,7 +13,7 @@ const step = (attempt: number, state: string, reason: string | null, client = "c
   attempt_id: `0193b7c2-0000-7000-8000-00000000000${attempt}`,
   attempt,
   role: "dialectician",
-  label: "Диалектик",
+  label: "Оппонент",
   state,
   result: state === "completed" ? { findings: [] } : null,
   reason,
@@ -43,7 +43,7 @@ test("шаг выполнен через другое подключение: э
   };
   // biome-ignore lint/suspicious/noExplicitAny: the history job is assembled by hand for this test
   await renderWithApp(<Result job={job as any} thread="t" refresh={() => {}} />);
-  const note = await screen.findByText("Диалектик · шаг выполнен через другое подключение");
+  const note = await screen.findByText("Оппонент · шаг выполнен через другое подключение");
   expect(note.closest(".cat-more")).not.toBeNull();
   expect(screen.queryByText(/Лимит Claude Code или Codex исчерпан/)).toBeNull();
 });
@@ -109,7 +109,7 @@ test("над ответом нет строки «Готово»; кто раб�
   // the folded actions keep the same words in the field of the future record
   expect(await screen.findByText("Замеры утром точнее", { selector: "p" })).toBeInTheDocument();
   expect(screen.queryByRole("status")).toBeNull();
-  for (const name of ["Диалектик", "Рецензент"])
+  for (const name of ["Оппонент", "Рецензент"])
     expect(screen.getByText(name).closest(".cat-more")).not.toBeNull();
   expect(document.body.textContent).not.toMatch(/Готово|dialectician|reviewer/);
   // an answer is there: nothing to ask again
@@ -272,7 +272,7 @@ test("предложение называет кристалл, показыва
         fingerprint: `fp${bodies.length}`,
         before: "",
         after: finding.claim,
-        author: { role: "dialectician", label: "Диалектик", model: "Sample-Model" },
+        author: { role: "dialectician", label: "Оппонент", model: "Sample-Model" },
         destination: "0193b7c2-0000-7000-8000-0000000000c2",
         destination_name: "От агентов",
         dependencies: kept,
@@ -291,7 +291,7 @@ test("предложение называет кристалл, показыва
   await user.click(screen.getByRole("button", { name: "Новая запись" }));
   // only the name of the crystal, never its id
   expect(await screen.findByText(/От агентов/)).toBeInTheDocument();
-  expect(document.querySelector(".cat-finding__offer")).toHaveTextContent("Диалектик");
+  expect(document.querySelector(".cat-finding__offer")).toHaveTextContent("Оппонент");
   expect(document.body).not.toHaveTextContent("Sample-Model");
   expect(document.body.textContent).not.toContain("0000000000c2");
   const links = screen.getByRole("list", { name: "Связи" });

@@ -72,13 +72,13 @@ const refusedStep = (client: string, reason: string) => ({
 test("в разговоре предупреждение об оплате называет шаг без модели", async () => {
   const step = {
     ...refusedStep("codex-api", "unconfirmed_dispatch"),
-    label: "Диалектик",
+    label: "Оппонент",
     connection: { client: "codex-api", model: "Sample-Model" },
   };
   await renderWithApp(
     <ResourceDecision job={job(null, "waiting_user", { steps: [step] })} refresh={() => {}} />,
   );
-  expect(await screen.findByText(/Оплата могла пройти/)).toHaveTextContent("Диалектик");
+  expect(await screen.findByText(/Оплата могла пройти/)).toHaveTextContent("Оппонент");
   expect(document.body).not.toHaveTextContent("Sample-Model");
 });
 

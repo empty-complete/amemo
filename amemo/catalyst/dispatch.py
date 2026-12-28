@@ -98,9 +98,9 @@ class Registry:
         self.dialogue_intents = set()
         self.dialogue_roles = {name: name for name in ROLES}
         self.dialogue_roles.update(catalyst="Каталист", archivist="Архивариус", librarian="Библиотекарь",
-                                   linker="Связующий", analyst="Аналитик", dialectician="Диалектик",
-                                   researcher="Исследователь", verifier="Верификатор", reviewer="Рецензент",
-                                   profiler="Профилировщик", ontologist="Онтолог")
+                                   linker="Связующий", analyst="Аналитик", dialectician="Оппонент",
+                                   researcher="Исследователь", verifier="Проверяющий", reviewer="Рецензент",
+                                   profiler="Секретарь", ontologist="Систематик")
 
     def register_dialogue_intent(self, name, planner, *, resolve):
         self.register_intent(name, planner, resolve=resolve)

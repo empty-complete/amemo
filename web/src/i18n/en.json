@@ -320,12 +320,12 @@
       "librarian": "Librarian",
       "linker": "Linker",
       "analyst": "Analyst",
-      "dialectician": "Dialectician",
+      "dialectician": "Opponent",
       "researcher": "Researcher",
-      "verifier": "Verifier",
+      "verifier": "Checker",
       "reviewer": "Reviewer",
-      "profiler": "Profiler",
-      "ontologist": "Ontologist"
+      "profiler": "Secretary",
+      "ontologist": "Sorter"
     },
     "authorUnknown": "Unknown author",
     "scope_all": "All",

@@ -320,12 +320,12 @@
       "librarian": "Библиотекарь",
       "linker": "Связующий",
       "analyst": "Аналитик",
-      "dialectician": "Диалектик",
+      "dialectician": "Оппонент",
       "researcher": "Исследователь",
-      "verifier": "Верификатор",
+      "verifier": "Проверяющий",
       "reviewer": "Рецензент",
-      "profiler": "Профилировщик",
-      "ontologist": "Онтолог"
+      "profiler": "Секретарь",
+      "ontologist": "Систематик"
     },
     "authorUnknown": "Автор неизвестен",
     "scope_all": "Все",
