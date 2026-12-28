@@ -485,6 +485,10 @@ def test_confirmed_edit_updates_only_the_selected_range_once(dialogue_run, pg):
     assert pg.execute("SELECT payload->'body'->>'en' FROM atom_revision WHERE id=%s", (result["revision"],)).fetchone() == ("😀 same replacement",)
     assert pg.execute("SELECT count(*) FROM atom_revision WHERE atom_id=%s", (source["atom"],)).fetchone() == (2,)
     assert credits.revisions(pg,[result["revision"]])[result["revision"]]["writer"] == "person:ann"
+    reverted = client.post("/api/v1/changesets/" + result["changeset"] + "/revert", json={})
+    assert reverted.json()["restored"] == ["atm:" + source["atom"]]
+    write, = client.get("/api/v1/catalyst/jobs/" + job).json()["writes"]
+    assert write["mode"] == "edit" and write["gone"] and write["atom"] == source["atom"]
 
 
 @pytest.mark.parametrize("role", ["member", "reader"])

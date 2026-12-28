@@ -2,6 +2,7 @@
   "ontology_applied": "The schema is applied.",
   "ontology_invalid": "It did not work",
   "source": "Source",
+  "record_changed": "The record has changed",
   "edit": "Suggest an edit",
   "confirm": "Confirm write",
   "states": {

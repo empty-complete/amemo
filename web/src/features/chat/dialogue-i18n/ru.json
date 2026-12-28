@@ -2,6 +2,7 @@
   "ontology_applied": "Схема применена.",
   "ontology_invalid": "Не получилось",
   "source": "Источник",
+  "record_changed": "Запись уже изменена",
   "edit": "Предложить правку",
   "confirm": "Подтвердить запись",
   "states": {

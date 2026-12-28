@@ -158,7 +158,9 @@ function FindingCard({
   });
   useCrystalAttention(!!edit);
   const busy = save.isPending || change.isPending;
-  const error = undo.error ?? (saved ? null : (change.error ?? save.error));
+  const changed =
+    undo.data === null || (undo.error instanceof ApiError && undo.error.code === "changed_since");
+  const error = changed ? null : (undo.error ?? (saved ? null : (change.error ?? save.error)));
   const canSave = saving && !item.unverified && !!(item.evidence.length || item.citations?.length);
   const copy = async () => {
     try {
@@ -170,13 +172,7 @@ function FindingCard({
   };
   return (
     <section className="cat-finding">
-      {saved && !saved.gone ? (
-        <Link className="tnote__t" to="/atom/$ref" params={{ ref: "atm:" + saved.atom }}>
-          {item.claim}
-        </Link>
-      ) : (
-        <Body text={item.claim} target={wikiTarget} />
-      )}
+      <Body text={item.claim} target={wikiTarget} />
       {!item.confirmed && <p className="muted">{t("dialogue.not_confirmed")}</p>}
       {item.alternative && <p className="muted">{item.alternative}</p>}
       {item.limitations && <p className="muted">{item.limitations}</p>}
@@ -185,13 +181,17 @@ function FindingCard({
       {saved ? (
         <div className="tnote__foot">
           <span className="tnote__ok">
-            <span>
-              {saved.gone
-                ? t("talk.note.gone")
-                : saved.name
-                  ? t("talk.note.written_to", { name: saved.name })
-                  : t("talk.note.written")}
-            </span>
+            {saved.gone && saved.mode === "create" ? (
+              <span>{t("talk.note.gone")}</span>
+            ) : (
+              <Link to="/atom/$ref" params={{ ref: "atm:" + saved.atom }}>
+                {saved.gone
+                  ? t("talk.cancelled")
+                  : saved.name
+                    ? t("talk.note.written_to", { name: saved.name })
+                    : t("talk.note.written")}
+              </Link>
+            )}
             {!saved.gone && <Icon name="tick" />}
           </span>
           {saved.changeset && !saved.settled && (
@@ -260,7 +260,9 @@ function FindingCard({
         </Acts>
       )}
       {error && <p role="alert">{errorText(error, t("chat.offline"))}</p>}
-      {undo.data === null && <p role="alert">{t("talk.note.page")}</p>}
+      {changed && (
+        <p role="alert">{t(saved?.mode === "edit" ? "dialogue.record_changed" : "talk.note.page")}</p>
+      )}
     </section>
   );
 }

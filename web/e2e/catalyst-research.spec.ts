@@ -161,7 +161,8 @@ test("a literature review goes from its card to one confirmed atom", async ({ pa
   ).toHaveAttribute("href", "https://doi.org/10.1234/perception");
   // the panel scrolls like a chat: plain clicks reach the actions, no keyboard workaround
   await panel.getByRole("button", { name: "Записать", exact: true }).click();
-  await expect(panel.getByRole("link", { name: /MLP — аналогия/ })).toBeVisible();
+  await expect(panel.getByRole("link", { name: "Записано", exact: true })).toBeVisible();
+  await expect(panel.getByRole("paragraph").filter({ hasText: "MLP — аналогия" })).toBeVisible();
   const made = await calls();
   expect(made.filter((p) => p.endsWith("/confirm"))).toHaveLength(1);
   expect(made.filter((p) => p.endsWith("/research/decisions"))).toHaveLength(1);

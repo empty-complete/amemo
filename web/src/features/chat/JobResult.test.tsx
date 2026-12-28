@@ -209,6 +209,44 @@ test("ключ подключён, но бюджет 0: сказано подн�
   expect(document.body.textContent).not.toMatch(/добавьте ключ API/);
 });
 
+test.each([true, false])("отмена правки оставляет запись и ссылку на неё, успех %s", async (ok) => {
+  const write = {
+    id: crypto.randomUUID(),
+    fingerprint: "kept",
+    finding: 0,
+    mode: "edit" as const,
+    atom: crypto.randomUUID(),
+    changeset: crypto.randomUUID(),
+    name: "Из разговора",
+    gone: false,
+  };
+  const reviewed = { ...step(1, "completed", null), step: "reviewer", role: "reviewer" };
+  const result = { findings: [{ ...FINDING, claim: "Первое\n\nВторое" }] };
+  const job = {
+    id: JOB,
+    state: "completed",
+    version: 3,
+    proposal: null,
+    steps: [{ ...reviewed, result }],
+    writes: [write],
+  };
+  server.use(
+    http.post("/api/v1/changesets/:id/revert", () =>
+      HttpResponse.json({ retired: [], restored: ok ? [write.atom] : [], declined: [], undoable: ok }),
+    ),
+  );
+  await renderWithApp(<Result job={job as Job} thread="t" refresh={() => {}} />);
+  expect(await screen.findByText("Второе", { selector: "p" })).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Отменить" }));
+  if (ok) {
+    expect(await screen.findByRole("link", { name: "Отменено" })).toBeVisible();
+    expect(screen.queryByText("Убрано")).toBeNull();
+  } else {
+    expect(await screen.findByRole("alert")).toHaveTextContent(/^Запись уже изменена$/);
+    expect(screen.getByRole("link", { name: "Записано в «Из разговора»" })).toBeVisible();
+  }
+});
+
 test("после открытия разговора убранная запись возвращается по прежнему отпечатку", async () => {
   const write = {
     id: crypto.randomUUID(),
@@ -322,7 +360,8 @@ test("один клик записывает по отпечатку, отмен
   await user.click(screen.getByRole("button", { name: "Отменить" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(/Запись уже изменена/);
   expect(sent.at(-1)).toBe(changeset);
-  expect(screen.getByRole("link", { name: finding.claim })).toBeVisible();
+  expect(screen.getByRole("link", { name: "Записано в «От агентов»" })).toBeVisible();
+  expect(screen.getByText(finding.claim, { selector: "p" })).toBeVisible();
 });
 
 test("ответ одной модели называет каждый файл, прочитанный не целиком или без текста, сокращённые записи и как сохранить", async () => {
