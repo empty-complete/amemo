@@ -183,8 +183,8 @@ test.each([
 });
 
 test.each([
-  ["ru", "В кристалле «Фасады» нет вида «Замер»", ". Его добавляет администратор"],
-  ["en", "The crystal “Фасады” has no kind “Survey”", ". Its administrator adds it"],
+  ["ru", "В кристалле «Фасады» нет вида «Замер».", " Его добавляет администратор."],
+  ["en", "The crystal “Фасады” has no kind “Survey”.", " Its administrator adds it."],
 ] as const)("a crystal without the kind (%s): both are named, and who adds it", async (lang, says, who) => {
   await changeLocale(lang);
   const refused = async (extra: object) =>
