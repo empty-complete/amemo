@@ -17,6 +17,9 @@
   color: var(--muted);
   font-size: var(--t-meta);
 }
+.tw-form textarea.fld {
+  min-height: 5.5rem;
+}
 .tw-form__picked {
   display: flex;
   flex-wrap: wrap;

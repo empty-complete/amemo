@@ -594,6 +594,11 @@ li[data-state="done"] .wz__num-dot {
   margin: 0;
   font-size: 1.1rem;
 }
+.st__drafts .fld {
+  min-height: 7rem;
+  padding: var(--s-sm);
+  white-space: pre-wrap;
+}
 .st__state {
   color: var(--muted);
   font-size: var(--t-meta);

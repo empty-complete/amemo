@@ -68,9 +68,3 @@ textarea.fld:where([rows="1"]) {
   min-height: var(--field-height, 30px);
   padding-block: var(--s-2xs);
 }
-textarea.fld[rows="4"] {
-  min-height: 4lh;
-}
-textarea.fld[rows="5"] {
-  min-height: 5lh;
-}

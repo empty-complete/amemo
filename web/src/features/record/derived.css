@@ -53,6 +53,9 @@
 .derived__field .fld {
   width: 100%;
 }
+.derived__field textarea.fld {
+  padding-block: var(--s-2xs);
+}
 .derived__skip {
   display: flex;
   align-items: center;

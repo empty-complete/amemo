@@ -98,6 +98,9 @@
 .cat-ui .fld {
   width: 100%;
 }
+.cat-ui textarea.fld:not([rows="1"]) {
+  min-height: 4.5rem;
+}
 .cat-ui > select,
 .cat-ui :is(fieldset, form, div) > select {
   flex: 1 1 10rem;

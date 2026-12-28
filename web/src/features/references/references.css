@@ -63,4 +63,5 @@
 }
 .refs__text-field {
   flex-basis: 100%;
+  min-height: 80px;
 }

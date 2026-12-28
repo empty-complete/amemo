@@ -142,6 +142,14 @@ test("short fields keep their toolbar or dialog height and take the touch height
   expect(body('[data-w="slim"] .talk__who')).toContain("--field-height: 2.75rem");
 });
 
+test("multiline fields keep the space reserved by their form", () => {
+  const height = (name: string) => rules.find((r) => r.name === name)?.body;
+  expect(height('.cat-ui textarea.fld:not([rows="1"])')).toContain("min-height: 4.5rem");
+  expect(height(".refs__text-field")).toContain("min-height: 80px");
+  expect(height(".tw-form textarea.fld")).toContain("min-height: 5.5rem");
+  expect(height(".st__drafts .fld")).toContain("min-height: 7rem");
+});
+
 test("the frame takes no border from the status line: on a phone the line of trouble has one", () => {
   const frame = rules.filter((r) => /\.keeper-status$/.test(r.name));
   expect(frame.length).toBeGreaterThan(0);
