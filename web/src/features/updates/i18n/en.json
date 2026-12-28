@@ -16,13 +16,8 @@
     "manual_docker": "Update the image",
     "manual_source": "Update the way you installed it",
     "msg": {
-      "none": "Up to date",
-      "installing_other": "Another amemo process is installing the update",
-      "installed": "{{v}} is installed; the service restarts by itself",
       "installed_restart": "{{v}} is installed, restart the service",
-      "updated": "amemo was updated to {{v}}",
-      "check_limited": "GitHub asks to wait; amemo checks later",
-      "check_failed": "Updates not checked; amemo tries later"
+      "check_limited": "GitHub asks to wait; amemo checks later"
     },
     "current": "{{v}}, latest",
     "restart": "Restart",

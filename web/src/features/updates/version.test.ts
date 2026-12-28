@@ -1,6 +1,8 @@
 import { i18n } from "../../app/i18n";
 import updates from "../../mocks/fixtures/updates.json";
-import type { UpdateStatus } from "./updates";
+import en from "./i18n/en.json";
+import ru from "./i18n/ru.json";
+import { readMessage, type UpdateStatus } from "./updates";
 import { type Press, versionRow } from "./version";
 import "./i18n/load";
 
@@ -33,6 +35,21 @@ const refused = (status: UpdateStatus, action: Press["action"]) => ({
   error: refusal,
 });
 
+test("only service messages shown in their own words have translations", () => {
+  for (const locale of [ru, en]) {
+    expect(Object.keys(locale.updates.msg).sort()).toEqual(["check_limited", "installed_restart"]);
+  }
+  const lines = [
+    "Another amemo process is installing the update.",
+    ready.message,
+    "amemo was updated to 0.1.0a2",
+  ];
+  for (const line of lines) expect(readMessage(line)).toEqual({ known: [], raw: "" });
+  expect(readMessage(idle.message).known).toEqual([]);
+  expect(readMessage("No updates available.").known[0]?.key).toBe("none");
+  expect(readMessage(failed).known[0]?.key).toBe("check_failed");
+});
+
 test.each([
   [idle, current, "check", "check"],
   [{ ...idle, message: "No updates available." }, "0.1.0a1, последняя", "check", "check"],
@@ -43,6 +60,12 @@ test.each([
   [{ ...available, state: "installing", message: "Installing 0.1.0a2." }, "Ставим…", "install", "install"],
   [ready, restarting, "restart", "restart"],
   [{ ...ready, can_restart: false }, restarting, null, null],
+  [
+    { ...ready, can_restart: false, message: "Update 0.1.0a2 installed. Restart the service." },
+    "0.1.0a2 установлена, перезапустите службу",
+    null,
+    null,
+  ],
   [{ ...available, state: "restarting", message: "Restarting into 0.1.0a2." }, restarting, null, null],
   [{ ...available, install: "docker" }, "Обновите образ", null, null],
 ] as const)("version row for %j", (s, value, button, action) => {

@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next";
-import { canInstall, postponed, readMessage, type UpdateStatus } from "./updates";
+import { canInstall, postponed, readMessage, type UpdateMark, type UpdateStatus } from "./updates";
 
 type Action = "check" | "install" | "retry" | "restart";
 export type Press = { action: Action; button: Action; status: UpdateStatus };
@@ -42,7 +42,7 @@ export function versionRow(
   const about = tray ? t("updates.locked") : s.auto_locked ? t("error.code.auto_update_off") : "";
   const own = raw && s.rolled_back?.by !== "service" && !s.auto_locked ? raw : "";
   const hint = { info: own || about, tone: own ? "warning" : "info" } as const;
-  const mark = (key: string) => known.find((m) => m.key === `updates.msg.${key}`);
+  const mark = (key: UpdateMark) => known.find((m) => m.key === key);
   const pending = press?.state === "pending" ? press.action : null;
   const failed = press?.state === "error" && press.status === s ? press : undefined;
   const waiting = (value: string, action: Action | null) =>
