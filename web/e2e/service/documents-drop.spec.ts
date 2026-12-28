@@ -38,9 +38,9 @@ test("a chosen file is held until a place is known; «Указать папку�
   await expandCare(page);
   await held.getByRole("button", { name: "Ещё" }).click();
   await page.getByRole("menuitem", { name: "Удалить…" }).click();
-  const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText("черновик.pdf");
-  await dialog.getByRole("button", { name: "Удалить" }).click();
+  const question = page.getByRole("alertdialog");
+  await expect(question).toContainText("черновик.pdf");
+  await question.getByRole("button", { name: "Удалить" }).click();
   await expect(held).toHaveCount(0);
 
   // «Указать папку»: the same bytes lie in a folder the person names
@@ -52,6 +52,7 @@ test("a chosen file is held until a place is known; «Указать папку�
   writeFileSync(join(folder, "протокол.pdf"), found);
   await expandCare(page);
   await held.getByRole("button", { name: "Указать папку" }).click();
+  const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Путь").fill(folder);
   await dialog.getByRole("button", { name: "Найти" }).click();
   await expect(row(page, "протокол.pdf")).not.toContainText("Без папки");

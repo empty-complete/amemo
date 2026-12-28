@@ -283,25 +283,31 @@ export function DeleteHeld({ line, close }: { line: CareLine; close: () => void 
   });
   return (
     <Window
-      title={t("docs.care.forever", { count: allowed.length })}
+      role="alertdialog"
+      title={
+        allowed.length
+          ? t("docs.care.forever", { count: allowed.length })
+          : t("docs.care.stay", { count: cited })
+      }
       isDismissable={!remove.isPending}
       onOpenChange={(open) => !open && close()}
     >
-      <ul className="docs-delete">{files.map((f) => <li key={f.digest}>{f.name}</li>)}</ul>
-      <p>{t("docs.care.only")}</p>
-      {cited > 0 && <p>{t("docs.care.stay", { count: cited })}</p>}
+      {allowed.length > 0 && (
+        <>
+          <ul className="docs-delete">{allowed.map((f) => <li key={f.digest}>{f.name}</li>)}</ul>
+          <p>{t("docs.care.only")}</p>
+          {cited > 0 && <p>{t("docs.care.stay", { count: cited })}</p>}
+        </>
+      )}
       <WindowFoot>
         <Button size="sm" variant="outline" isDisabled={remove.isPending} onPress={close}>
-          {t("docs.page.cancel")}
+          {t(allowed.length ? "docs.page.cancel" : "docs.page.done")}
         </Button>
-        <Button
-          size="sm"
-          isPending={remove.isPending}
-          isDisabled={!allowed.length}
-          onPress={() => remove.mutate()}
-        >
-          {t("docs.held.do.remove")}
-        </Button>
+        {allowed.length > 0 && (
+          <Button size="sm" variant="danger" isPending={remove.isPending} onPress={() => remove.mutate()}>
+            {t("docs.held.do.remove")}
+          </Button>
+        )}
       </WindowFoot>
     </Window>
   );
