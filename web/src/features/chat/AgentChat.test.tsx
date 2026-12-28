@@ -197,6 +197,26 @@ function failedTalk() {
   return { failed, talk: { thread, turns: [], jobs: [], unanswered: [failed] } };
 }
 
+test("Try again reads the chat list after a failed first request", async () => {
+  const user = userEvent.setup();
+  let reads = 0;
+  server.use(...chatHandlers({ ...sampleTalk(), turns: [], unanswered: [], jobs: [] }));
+  server.use(
+    http.get("/api/v1/chat/threads/linker", () => {
+      reads++;
+      if (reads === 1) return HttpResponse.json({ code: "timeout" }, { status: 503 });
+      return HttpResponse.json({ threads: [] });
+    }),
+  );
+  await renderWithApp(<AgentChat />);
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("No reply in time.");
+  expect(screen.queryByRole("textbox")).toBeNull();
+  await user.click(within(alert).getByRole("button", { name: "Try again" }));
+  expect(await screen.findByRole("textbox")).toBeVisible();
+  expect(reads).toBe(2);
+});
+
 test.each(["Questions", "Chats"])("a first answer follows the choice made in %s", async (view) => {
   const { talk } = failedTalk();
   const user = userEvent.setup();

@@ -639,6 +639,14 @@ export function AgentChat({
   const effort = (selected as { effort?: string | null } | undefined)?.effort;
   const mark = selected ? providerOfAgent(`model:${selected.client}`) : null;
   const toggle = (next: View) => setView((v) => (v === next ? "chat" : next));
+  const loadError = (message: string, refetch: () => void) => (
+    <div className="chat-error" role="alert">
+      <p>{message}</p>
+      <button type="button" className="chat-textbtn" onClick={() => void refetch()}>
+        {t("chat.retry_send")}
+      </button>
+    </div>
+  );
   return (
     <section
       ref={panel}
@@ -739,12 +747,7 @@ export function AgentChat({
       ) : !owner ? (
         <p className="chat-note">{t("chat.owner")}</p>
       ) : query.error ? (
-        <div className="chat-error" role="alert">
-          <p>{errorText(query.error, t("chat.offline"))}</p>
-          <button type="button" className="chat-textbtn" onClick={() => void query.refetch()}>
-            {t("chat.retry_send")}
-          </button>
-        </div>
+        loadError(errorText(query.error, t("chat.offline")), query.refetch)
       ) : view === "threads" ? (
         <div className="chat-log">
           <RevisionLibrary
@@ -783,7 +786,7 @@ export function AgentChat({
           />
         </div>
       ) : threads.query.error && !ready ? (
-        <p role="alert">{chatError(threads.query.error)}</p>
+        loadError(chatError(threads.query.error), refreshThreads)
       ) : selected && ready ? (
         <Conversation
           key={room}
