@@ -7,6 +7,7 @@ import {
   formatValue,
   modelTitle,
   plainPreview,
+  programOf,
   unitLabel,
 } from "./format";
 
@@ -36,6 +37,10 @@ test("размер и агент", () => {
   expect(agentName("model:extractor")).toBe("Extractor");
   expect(agentName("model:keeper")).toBe("Каталист");
   expect(agentName("model:keeper", "en")).toBe("Catalyst");
+  // on a server a program carries its member; the address of a site has a dot of its own
+  expect(programOf("model:claude-code.anna")).toBe("model:claude-code");
+  expect(programOf("model:cloud-claude.ai-00dd")).toBe("model:cloud-claude.ai-00dd");
+  expect(programOf("model:cloud-claude.ai-00dd.anna-k.2")).toBe("model:cloud-claude.ai-00dd");
   expect(agentName("model:keeper", "ru", { uid: "u", name: "Анна" })).toBe("Каталист");
   expect(agentName("person:anna")).toBe("anna");
 });

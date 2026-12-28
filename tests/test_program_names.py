@@ -25,7 +25,9 @@ def test_a_program_carries_its_member_on_a_server(agent, there):
 
 @pytest.mark.parametrize("agent, home", [
     ("model:claude-code.anna", CLAUDE), ("model:claude-code.anna-k.2", CLAUDE), (CLAUDE, CLAUDE),
-    ("model:gpt-5.2", "model:gpt-5.2"), ("model:gpt-5.2.anna", "model:gpt-5.2"), ("person:anna.k", "person:anna.k")])
+    ("model:gpt-5.2", "model:gpt-5.2"), ("model:gpt-5.2.anna", "model:gpt-5.2"), ("person:anna.k", "person:anna.k"),
+    ("model:cloud-claude.ai-00dd", "model:cloud-claude.ai-00dd"), ("model:cloud-key-1a2b.anna", "model:cloud-key-1a2b"),
+    ("model:cloud-claude.ai-00dd.anna-k.2", "model:cloud-claude.ai-00dd")])
 def test_at_home_a_program_has_its_own_name(agent, home):
     assert identity.at_home(agent) == home
 

@@ -163,8 +163,10 @@ export function creditName(credit: components["schemas"]["RevisionCredit"] | und
 }
 
 /** On a server a program carries its member at the end: «model:claude-code.anna» → «model:claude-code». A number of a
- * version stays (model:gpt-5.2), and so does the name of a person (identity.at_home of the service). */
-export const programOf = (agent: string) => agent.replace(/^(model:.*?)\.[a-z].*$/, "$1");
+ * version stays (model:gpt-5.2), the address of a site (model:cloud-claude.ai-00dd) and the name of a person too
+ * (identity.at_home of the service). */
+export const programOf = (agent: string) =>
+  agent.replace(/^(model:cloud-.*?-[0-9a-f]{4}|model:(?!cloud-).*?)\.[a-z].*$/, "$1");
 
 /** Внутреннее имя агента Каталиста (authorship.KEEPER_AGENT службы). */
 export const KEEPER_AGENT = "model:keeper";

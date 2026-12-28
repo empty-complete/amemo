@@ -38,7 +38,8 @@ SERVICE_PREFIX = "model:amemo-"          # агенты самой програ�
 MEMBER_MODEL = "model:member."           # программа участника без своего имени на сервере: …<имя участника>
 NAME_MAX = 200                           # знаков в имени для показа
 AGENT_MAX = 200                          # знаков в имени агента: длиннее копия кристалла не примет (sync._agent_row)
-_AT_SERVER = re.compile(r"(model:.*?)\.[a-z].*")   # имя программы на сервере: за именем — точка и имя участника
+# имя программы на сервере: за именем — точка и имя участника; в имени сайта (oauth.agent_for) есть точка адреса
+_AT_SERVER = re.compile(r"(model:cloud-.*?-[0-9a-f]{4}|model:(?!cloud-).*?)\.[a-z].*")
 
 _owner: ContextVar[str | None] = ContextVar("amemo_owner", default=None)
 
@@ -86,8 +87,8 @@ def on_server(agent: str, member: str) -> str:
 def at_home(agent: str, member: str | None = None) -> str:
     """Имя программы без участника (на экране — web/src/ui/format.ts, programOf): model:claude-code.anna →
     model:claude-code; номер версии в имени (model:gpt-5.2) остаётся, имя человека — как есть. member — имя этого
-    человека на сервере (sync.known_member): снимается только оно, и точка в адресе сайта (model:cloud-claude.ai-00dd,
-    oauth.agent_for) остаётся; без него участник — всё после первой точки с буквой."""
+    человека на сервере (sync.known_member): снимается только оно; без него участник — всё после первой точки с
+    буквой, а у сайта — после первой точки за его номером (model:cloud-claude.ai-00dd)."""
     if member is not None and agent.startswith("model:"):
         return agent.removesuffix("." + member.removeprefix(PERSON_PREFIX))
     found = _AT_SERVER.fullmatch(agent)

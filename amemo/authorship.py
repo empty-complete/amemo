@@ -274,7 +274,10 @@ _AUTHOR_SQL = ("CASE WHEN w.writer = %(author_owner)s::text THEN 'mine' WHEN lef
                f"'{KEEPER_THERE}')) THEN 'keeper' ELSE 'agents' END "
                "ELSE 'others' END")
 # the program of the text w without the member its name carries on a server (identity.at_home): one choice in a filter
-_PROGRAM_SQL = "substring(w.writer from '^(model:.*?)[.][a-z]')"
+# a site has a dot of its own, in its address (oauth.agent_for)
+_PROGRAM_SQL = ("CASE WHEN starts_with(w.writer, 'model:cloud-') "
+                "THEN substring(w.writer from '^(model:cloud-.*?-[0-9a-f]{4})[.][a-z]') "
+                "ELSE substring(w.writer from '^(model:.*?)[.][a-z]') END")
 
 
 def scope_condition(conn, table: str, record: str, scope, owner: str | None,
