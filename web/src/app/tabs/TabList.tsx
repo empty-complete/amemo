@@ -4,6 +4,7 @@ import { MOD_KEY } from "../../ui/platform";
 import { atButton, FrameMenu, type MenuPlace, type MenuRow, type MenuRows } from "../shell/FrameMenu";
 import { closeTab, newTab, reopenTab } from "./deeds";
 import { isHome, tabs, useTabs } from "./store";
+import { useTroubled } from "./troubled";
 
 /** The rows every menu with tabs has: a new one, and the last closed one back. */
 export function useTabRows(): MenuRow[] {
@@ -40,13 +41,14 @@ export function TabList({
 }) {
   const { t } = useTranslation();
   const { tabs: all, front } = useTabs();
+  const troubled = useTroubled();
   const [place, setPlace] = useState<MenuPlace | null>(null);
   const alone = all.length === 1 && all.every(isHome);
   const rows: MenuRows = [
     ...all.map((tab) => ({
       id: tab.id,
       label: tab.name ?? t("region.loading"),
-      mark: tab.mark ?? ("file" as const),
+      mark: troubled(tab) ? ("alert" as const) : (tab.mark ?? ("file" as const)),
       current: tab.id === front,
       close: alone ? undefined : () => closeTab(tab.id),
       run: () => tabs.show(tab.id),

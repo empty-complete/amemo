@@ -22,6 +22,7 @@ import { q, type TreeAuthor } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { type Crystal, rememberCrystal, useCrystal } from "../../features/crystals/choice";
 import { DraftsEntry } from "../../features/drafts/DraftsEntry";
+import { useTypedTitles } from "../../features/drafts/typedTitles";
 import { recordPath } from "../../features/record/ref";
 import { useReferenceWindow } from "../../features/references/open";
 import { useOff } from "../../features/team/off";
@@ -328,8 +329,9 @@ function TreeRecords({ folder, depth, ask }: { folder: string; depth: number; as
   const list = useQuery(q.treeRecords(folder, { crystal: view.crystal ?? undefined, author: view.author }));
   const picked = useTreePick();
   const family = useFamily();
+  const titled = useTypedTitles();
   if (list.isPending) return folder === "-" ? null : <GreyRows count={1} depth={depth} />;
-  const items = list.data?.items ?? [];
+  const items = list.data?.items.map(titled) ?? [];
   if (!items.length) return null;
   const more = (list.data?.total ?? items.length) - items.length;
   return (

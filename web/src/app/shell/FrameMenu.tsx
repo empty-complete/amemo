@@ -231,7 +231,7 @@ function Rows({
             }}
             onClick={(e) => onPress(row, e.detail === 0)}
           >
-            {row.mark && <Icon name={row.mark} className="fmenu__mark" />}
+            {row.mark && <Icon name={row.mark} className="fmenu__mark" data-mark={row.mark} />}
             <span className="fmenu__name">{row.label}</span> {row.meta && <small>{row.meta}</small>}
             {row.keys && <small aria-hidden="true">{row.meta ? ` · ${row.keys}` : row.keys}</small>}
             {(row.current ?? row.checked) && <Icon name="tick" className="fmenu__tick" />}

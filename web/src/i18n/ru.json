@@ -244,6 +244,7 @@
     "one_of": "{{name}}, вкладок: {{n}}",
     "close": "Закрыть",
     "delete_hint": "Delete закрывает",
+    "waits": "Ваш текст не сохранён",
     "said_opened": "Открыто во вкладке: {{name}}",
     "said_there": "Уже открыто во вкладке: {{name}}",
     "said_closed": "Закрыто: {{name}}",

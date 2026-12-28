@@ -244,6 +244,7 @@
     "one_of": "{{name}}, tabs: {{n}}",
     "close": "Close",
     "delete_hint": "Delete closes",
+    "waits": "Your text is not saved",
     "said_opened": "Opened in a tab: {{name}}",
     "said_there": "Already open in a tab: {{name}}",
     "said_closed": "Closed: {{name}}",

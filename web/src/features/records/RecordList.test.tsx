@@ -11,6 +11,9 @@ import { server } from "../../mocks/node";
 import { connectTeam, TEAM } from "../../mocks/team";
 import { holdLeaving } from "../../test/leaving";
 import { renderWithApp } from "../../test/render";
+import { draftKey, dropDraft, saveDraft } from "../write/drafts";
+import { emptyDraft } from "../write/proposal";
+import { touch } from "../write/session";
 import { resetQueue } from "../write/submitQueue";
 import { UndoToasts } from "../write/UndoToast";
 import { TagFilter } from "./RecordFilters";
@@ -84,6 +87,24 @@ test("a record Catalyst asks about: one word in its row, an edit that waits come
   await renderWithApp(<RecordList folder={null} title="Все записи" />);
   expect(await screen.findByText("Есть правка")).toBeVisible();
   expect(screen.getAllByText("Есть вопрос")).toHaveLength(1);
+});
+
+test("a title typed over a record and not in it yet names its row; one of another person does not", async () => {
+  const [mine, other] = active();
+  if (!mine || !other) throw new Error("нет образцов");
+  const lay = (ref: string, by: string) => {
+    const session = touch(undefined, { by, crystal: null, base: null }, "refused");
+    const key = draftKey("edit", ref);
+    onTestFinished(() => dropDraft(key));
+    saveDraft(key, { ...emptyDraft(), label: `Имя от «${by}»`, session });
+  };
+  lay(mine.ref, "");
+  lay(other.ref, "Анна");
+  await renderWithApp(<RecordList folder={null} title="Все записи" />);
+  const named = { selector: ".rowgrid__title" };
+  expect(await screen.findByText("Имя от «»", named)).toBeVisible();
+  expect(screen.queryByText(mine.label, named)).toBeNull();
+  expect(screen.getByText(other.label, named)).toBeVisible();
 });
 
 test("папка фильтрует список вместе с вложенными", async () => {

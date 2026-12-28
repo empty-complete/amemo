@@ -6,6 +6,7 @@ import {
   draftsBeside,
   hasText,
   loadDraft,
+  NEW,
   newDraftId,
   ownDraftKey,
 } from "../../features/write/drafts";
@@ -18,11 +19,15 @@ type Begun = { draft?: string; answers?: string; was?: string; related?: string;
 export const draftKeyAt = ({ draft, answers, was, related, about }: Begun) =>
   draft ? ownDraftKey(draft) : draftKey("new", answers ?? was ?? related ?? about ?? null);
 
+/** What the text of a page goes by: the key of a new one, or the record it is typed over. */
+export function textAt(page: Entry | undefined): string | null {
+  const { pathname, search } = new URL(page?.href ?? "", "http://amemo");
+  if (pathname === "/ui/new") return draftKeyAt(parseSearch(search) as Begun);
+  const [, , place, ref] = pathname.split("/");
+  return place === "atom" && ref ? decodeURIComponent(ref) : null;
+}
 const keysAt = (pages: (Entry | undefined)[]) =>
-  pages.flatMap((page) => {
-    const { pathname, search } = new URL(page?.href ?? "", "http://amemo");
-    return pathname === "/ui/new" ? [draftKeyAt(parseSearch(search) as Begun)] : [];
-  });
+  pages.map(textAt).filter((key): key is string => !!key?.startsWith(NEW));
 
 /** The texts that stand on a page: in the other tabs, and in this one before the press. */
 function shown() {

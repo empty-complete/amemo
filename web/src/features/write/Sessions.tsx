@@ -8,9 +8,10 @@ import { q } from "../../api/queries";
 import { i18n } from "../../app/i18n";
 import { onTabs } from "../../app/tabs/ownDraft";
 import { tabs } from "../../app/tabs/store";
-import { goOn } from "../drafts/waiting";
+import { tellTroubled } from "../../app/tabs/troubled";
+import { goOn, useWaitingTexts } from "../drafts/waiting";
 import { recordPath } from "../record/ref";
-import { linkState } from "../team/state";
+import { linkState, writeGate } from "../team/state";
 import { nameOf } from "../team-work/deviation";
 import { landWaitingWith, readRecord } from "./afterOwnSaves";
 import {
@@ -85,6 +86,9 @@ function sweepAside() {
   }
 }
 
+/** Why a text waits for the person and not for the network (drafts/waiting.ts). */
+const TROUBLES = ["session.refused", "session.failed", "session.changed"];
+
 /** True once in this browser: at the first start after 0.1.0a19. */
 function firstStart(): boolean {
   try {
@@ -110,6 +114,13 @@ export default function Sessions() {
   const known = session.dataUpdatedAt >= auth.since();
   const ready = writes && crystals.isSuccess && !signin && known;
 
+  const waiting = useWaitingTexts(who ? by : null, false);
+  useEffect(() => {
+    const closed = (id?: string | null) =>
+      !!writeGate(crystals.data?.crystals.find((c) => c.id === id)?.remote).create;
+    const bad = waiting.filter((x) => TROUBLES.includes(x.says) || closed(x.crystal));
+    tellTroubled(bad.filter((x) => !x.key.startsWith(ASIDE)).map((x) => refOf(x.key) || x.key));
+  }, [waiting, crystals.data]);
   useEffect(
     () =>
       openWith((ref) => {
