@@ -328,3 +328,34 @@ test("a drawn list and paragraph accept the menu and a mouse selection", async (
   });
   expect(copied).toBe(source);
 });
+
+test("reduced motion keeps the copy still and the rendered words remain searchable", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.addInitScript(() => localStorage.removeItem("amemo.motion"));
+  await open(page, "light", "Идём через **перевал**.");
+  await expect(page.locator(reader).getByText("перевал")).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-move", "fade");
+  const pane = page.locator(".recpage");
+  await pane.evaluate((el) => {
+    const observer = new MutationObserver(() => {
+      const copy = el.querySelector(".note--still > .prose");
+      if (!copy) return;
+      const style = getComputedStyle(copy);
+      (el as HTMLElement).dataset.held = [style.animationName, style.transitionProperty].join("/");
+      observer.disconnect();
+    });
+    observer.observe(el, { childList: true });
+  });
+  await page.getByRole("button", { name: /^Править,/ }).click();
+  const body = page.locator(editor);
+  await expect(body.locator("strong")).toBeVisible();
+  await expect(pane).toHaveAttribute("data-held", "none/none");
+  await expect(pane.locator(".note--still")).toHaveCount(0);
+  const found = await body.evaluate((el) => {
+    const browser = window as typeof window & { find(text: string): boolean };
+    const selection = window.getSelection();
+    selection?.removeAllRanges();
+    return browser.find("перевал") && el.contains(selection?.anchorNode ?? null);
+  });
+  expect(found).toBe(true);
+});

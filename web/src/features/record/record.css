@@ -41,8 +41,13 @@
   overflow: hidden;
   pointer-events: none;
 }
-.note--still * {
-  animation: none;
+/* У копии нет даже перехода прозрачности из режима «fade». */
+:root .recpage > .note--still,
+:root .recpage > .note--still *,
+:root .recpage > .note--still *::before,
+:root .recpage > .note--still *::after {
+  transition: none !important;
+  animation: none !important;
 }
 .note[data-turn] ::details-content,
 .note[data-turn] summary {
