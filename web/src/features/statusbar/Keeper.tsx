@@ -82,9 +82,30 @@ function useLastPass(person: string, open: boolean, last?: string | null) {
   return `${when}${time} · ${what}`;
 }
 
+function keeperProblem(input: {
+  offline: boolean;
+  failed: boolean;
+  state?: string;
+  pass: boolean;
+  auth: boolean;
+  checked: boolean;
+  account?: string;
+  disconnected: boolean;
+}) {
+  if (input.offline) return "offline";
+  if (input.failed) return "failed";
+  if (input.state === "background_error" && input.pass) return null;
+  if (input.auth) {
+    const signedIn = input.account === "signed_in" || input.account === "api_key";
+    return input.checked && signedIn ? "failed" : "signin";
+  }
+  if (input.state === "error" || input.state === "background_error") return "failed";
+  return input.disconnected ? "disconnected" : null;
+}
+
 export function Keeper({ place, limits, onChat }: { place: Place; limits: Limits; onChat: () => void }) {
   const { t } = useTranslation();
-  const { query, session, owner } = useConnections();
+  const { query, session, owner, busy: asking } = useConnections();
   const person = ownerKey(session.data?.base, session.data?.agent);
   const result = useResult(person);
   const open = place.open === "keeper";
@@ -113,18 +134,24 @@ export function Keeper({ place, limits, onChat }: { place: Place; limits: Limits
   const reason = reasonBase(activity?.reason || agent?.reason || "");
   const disconnected = !keeper || activity?.state === "offline" || activity?.state === "disconnected";
   const auth = reason === "auth_required";
-  const fault =
-    query.isError || activity?.state === "error" || (activity?.state === "background_error" && !running);
-  const problem =
-    offline || session.isError
-      ? "offline"
-      : auth && provider?.account.state !== "signed_in"
-        ? "signin"
-        : auth || fault
-          ? "failed"
-          : !query.isPending && disconnected
-            ? "disconnected"
-            : null;
+  const account = provider?.account.state;
+  const refusal = auth ? JSON.stringify([person, client, activity?.state, activity?.thread]) : null;
+  // A stored login can be revoked. Only a new sign-in can clear this refusal.
+  const [checked, setChecked] = useState<string | null>(null);
+  useEffect(() => {
+    if (!refusal || asking || running) setChecked(null);
+    else if (account === "signed_out") setChecked(refusal);
+  }, [refusal, account, asking, running]);
+  const problem = keeperProblem({
+    offline: offline || session.isError,
+    failed: query.isError,
+    state: activity?.state,
+    pass: running || !!pass.line,
+    auth,
+    checked: checked === refusal,
+    account,
+    disconnected: !query.isPending && disconnected,
+  });
   const current = limits.shown.find((p) => p.provider === id && p.state !== "unavailable");
   const top = current && fullest(current);
   const held = pass.m?.held?.reason === "week_full" ? pass.m.held : null;
@@ -197,11 +224,13 @@ export function Keeper({ place, limits, onChat }: { place: Place; limits: Limits
     try {
       if (problem === "signin") {
         setFinish(await login.mutateAsync(id));
-        void refreshProviders().catch(() => undefined);
+        await refreshProviders();
+        setChecked(refusal);
       } else if (error || offline) {
         if (session.isError || !session.data) await session.refetch({ throwOnError: true });
         else await query.refetch({ throwOnError: true });
       } else if (activity?.state === "error" && keeper) {
+        setChecked(null);
         const repeat = retryQuestion(person, profileOf(keeper));
         if (repeat) await repeat();
         else {
@@ -210,7 +239,10 @@ export function Keeper({ place, limits, onChat }: { place: Place; limits: Limits
           onChat();
         }
       } else if (running) await actions.pause.mutateAsync();
-      else await actions.run.mutateAsync();
+      else {
+        setChecked(null);
+        await actions.run.mutateAsync();
+      }
     } catch {
       setFailed(true);
     } finally {

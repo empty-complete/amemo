@@ -8,7 +8,7 @@ import { chatHandlers } from "../../mocks/handlers-chat";
 import { resetUpdates } from "../../mocks/handlers-u";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
-import { finishJob, followJob, openedJob, ownerKey } from "../chat/results";
+import { finishJob, followJob, openedJob, ownerKey, rememberRetry } from "../chat/results";
 import { passRequest } from "../maintenance/api";
 import synthetic from "../maintenance/synthetic.json";
 import { settingsWindow, useSettingsWindow } from "../settings/store";
@@ -259,7 +259,7 @@ test("the figure opens a window first, even when the agent is not connected", as
   expect(screen.getByTestId("settings")).toHaveTextContent("keeper");
 });
 
-test("the sign-in window can be opened a second time without waiting for a poll", async () => {
+test.each(["signed_in", "api_key"])("a sign-in window can be reopened and refreshed to %s", async (state) => {
   const user = userEvent.setup();
   let asked = 0;
   let refreshed = 0;
@@ -275,7 +275,7 @@ test("the sign-in window can be opened a second time without waiting for a poll"
             name: "Claude",
             client: "claude-code",
             installed: true,
-            account: { state: signedIn ? "signed_in" : "signed_out", label: null },
+            account: { state: signedIn ? state : "signed_out", label: null },
             accounts: [{ id: "system", kind: "system", label: null, hint: null, active: true }],
             api_keys: true,
             login: "claude /login",
@@ -307,18 +307,65 @@ test("the sign-in window can be opened a second time without waiting for a poll"
   expect(win.queryByText("claude /login")).toBeNull();
 });
 
-test("a signed-in provider lets the person retry a question that failed before sign-in", async () => {
+test("a refused stored login needs a new sign-in, including after a refused retry", async () => {
   const user = userEvent.setup();
-  const onChat = vi.fn();
+  const person = ownerKey(session.base, session.agent);
+  const profile = "claude-code:claude-opus-5-5";
+  const repeat = vi.fn().mockRejectedValue(new Error("auth_required"));
+  rememberRetry(person, profile, repeat);
   server.use(keeper("error", "auth_required"));
-  const { bar: footer } = await bar(onChat);
+  try {
+    const { bar: footer } = await bar();
+    await user.click(await within(footer).findByText("Sign-in needed"));
+    const win = within(await screen.findByRole("dialog"));
+    await win.findByRole("button", { name: /Model/ });
+    expect(win.getByText("Claude asks you to sign in")).toBeVisible();
+    await user.click(win.getByRole("button", { name: "Sign in" }));
+    const retry = await win.findByRole("button", { name: "Try again" });
+    expect(win.getByText("Did not work out")).toBeVisible();
+    await user.click(retry);
+    await waitFor(() => expect(repeat).toHaveBeenCalledOnce());
+    expect(await win.findByRole("button", { name: "Sign in" })).toBeVisible();
+  } finally {
+    rememberRetry(person, profile);
+  }
+});
+
+test("signing in outside the bar also clears a refusal after a signed-out reading", async () => {
+  const user = userEvent.setup();
+  server.use(keeper("error", "auth_required"));
+  const { bar: footer, client } = await bar();
+  const providers = (state: string) => ({
+    providers: [
+      {
+        id: "claude",
+        name: "Claude",
+        client: "claude-code",
+        account: { state },
+        installed: true,
+        accounts: [],
+      },
+    ],
+  });
+  client.setQueryData(["chat-providers"], providers("signed_out"));
   await user.click(await within(footer).findByText("Sign-in needed"));
   const win = within(await screen.findByRole("dialog"));
-  const retry = await win.findByRole("button", { name: "Try again" });
+  await win.findByRole("button", { name: "Sign in" });
+  act(() => {
+    client.setQueryData(["chat-providers"], providers("api_key"));
+  });
+  expect(await win.findByRole("button", { name: "Try again" })).toBeVisible();
+});
+
+test("a running pass replaces the previous sign-in failure with its progress and Pause", async () => {
+  const user = userEvent.setup();
+  server.use(keeper("background_error", "auth_required"), maintenance(synthetic.running));
+  const { bar: footer } = await bar();
+  await user.click(await within(footer).findByRole("button", { name: /^Catalyst: Finding links/ }));
+  const win = within(await screen.findByRole("dialog"));
+  expect(win.getByRole("button", { name: "Pause" })).toBeVisible();
+  expect(win.queryByRole("button", { name: "Try again" })).toBeNull();
   expect(win.queryByRole("button", { name: "Sign in" })).toBeNull();
-  expect(win.getByText("Did not work out")).toBeVisible();
-  await user.click(retry);
-  expect(onChat).toHaveBeenCalledOnce();
 });
 
 test("pause stops the pass and Run resumes it, without closing the window", async () => {
