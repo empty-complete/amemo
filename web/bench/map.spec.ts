@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { cpus, totalmem } from "node:os";
 import { expect, test } from "@playwright/test";
+import { openSearch, searchField } from "../e2e/find";
 
 const nodes = Number(process.env.BENCH_NODES);
 const first = "atm:01990000-0000-7000-8001-000000000000";
@@ -85,8 +86,8 @@ test("map pan, capture focus and first visible search hit in a warm window", asy
   await page.mouse.up();
   const focus: number[] = [];
   const search: number[] = [];
-  const input = page.getByRole("search").getByRole("combobox");
-  for (let i = 0; i <= (nodes === 1138 ? 24 : 5); i++) {
+  const input = searchField(page);
+  for (let i = 0; i <= 24; i++) {
     await page.evaluate(() => {
       performance.clearMarks("capture-key");
       performance.clearMarks("capture-focused");
@@ -117,19 +118,24 @@ test("map pan, capture focus and first visible search hit in a warm window", asy
       () => performance.measure("key-to-focus", "capture-key", "capture-focused").duration,
     );
     await page.keyboard.press("Escape");
-    const label = `Memo${String(i).padStart(5, "0")}`;
-    await input.focus();
+    // Ctrl+K opens nothing over another window
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    // from the middle: the first and the last may stand among the recent ones already
+    const label = `Memo${String(500 + i).padStart(5, "0")}`;
+    await page.keyboard.press("Control+k");
+    await expect(input).toBeFocused();
     await page.evaluate(() =>
       document.addEventListener("input", () => performance.mark("search-entry"), {
         capture: true,
         once: true,
       }),
     );
+    // all letters at once: no row has come for the first of them
     await input.fill(label);
     await page.waitForFunction(
       (wanted) => {
         if (
-          !Array.from(document.querySelectorAll(".palette__label")).some(
+          !Array.from(document.querySelectorAll(".frow__name > :first-child")).some(
             (el) => el.textContent === wanted && el.getBoundingClientRect().width > 0,
           )
         )
@@ -147,8 +153,10 @@ test("map pan, capture focus and first visible search hit in a warm window", asy
       focus.push(focusMs);
       search.push(searchMs);
     }
+    // the words go first, then the window
     await input.press("Escape");
-    await input.blur();
+    await input.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
   }
   const metrics = {
     nodes,
@@ -173,9 +181,10 @@ test("map pan, capture focus and first visible search hit in a warm window", asy
     `${nodes} atoms, ${metrics.edges} links: capture p95 ${metrics.focusP95} ms, search p95 ${metrics.searchP95} ms, pan ${pan.fps.toFixed(1)} fps`,
   );
   expect(pan.movedFrames).toBeGreaterThan(0);
+  // from the letters to the row on the screen, however many records there are
+  expect(metrics.searchP95).toBeLessThanOrEqual(250);
   if (nodes === 1138) {
     expect(metrics.focusP95).toBeLessThanOrEqual(200);
-    expect(metrics.searchP95).toBeLessThanOrEqual(500);
     expect(pan.fps).toBeGreaterThanOrEqual(30);
   }
 });
@@ -278,8 +287,7 @@ test("capture and local search remain usable while the full map is arriving", as
     await page.keyboard.press("Escape");
     const found = await (await page.request.get("/api/v1/search?q=Memo00003&limit=5")).json();
     expect(JSON.stringify(found), "the service finds the record without the map").toContain("Memo00003");
-    const input = page.getByRole("search").getByRole("combobox");
-    await input.fill("Memo00003");
+    await (await openSearch(page)).fill("Memo00003");
     await expect(page.getByRole("option").filter({ hasText: "Memo00003" }).first()).toBeVisible();
   } finally {
     release();
