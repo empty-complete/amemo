@@ -45,7 +45,8 @@ COPIES = (
     "coalesce(seen.live, '[]'::jsonb) FROM object_copy c "
     "JOIN (SELECT DISTINCT ON (v.digest) v.digest, v.object_id, v.n, v.size FROM object_version v "
     "WHERE v.digest IN (SELECT digest FROM object_copy) ORDER BY v.digest, v.object_id, v.n) own "
-    "ON own.digest = c.digest LEFT JOIN (SELECT pv.digest, jsonb_agg(jsonb_build_array(p.host, p.value)) AS live FROM object_version pv "
+    "ON own.digest = c.digest "
+    "LEFT JOIN (SELECT pv.digest, jsonb_agg(jsonb_build_array(p.host, p.value)) AS live FROM object_version pv "
     "JOIN object_place p ON p.object_id = pv.object_id AND p.n = pv.n WHERE p.kind = 'path' AND p.gone_at IS NULL "
     "AND p.seen_at IS NOT NULL GROUP BY pv.digest) seen ON seen.digest = c.digest ORDER BY 2, 3")
 
