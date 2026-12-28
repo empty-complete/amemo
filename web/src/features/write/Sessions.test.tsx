@@ -160,6 +160,14 @@ test("a text nobody answered goes at the next start, and once the network is bac
   expect(seen.packets[1]).toEqual(seen.packets[0]);
 });
 
+test("a single old draft is announced without a count", async () => {
+  window.localStorage.removeItem("amemo.session.found");
+  typedService();
+  saveDraft(KEY, typed);
+  await start();
+  expect(await button("Есть черновик", "Показать")).toBeInTheDocument();
+});
+
 test("the texts of 0.1.0a19 are told of once; they are neither sent nor dropped", async () => {
   window.localStorage.removeItem("amemo.session.found");
   const seen = typedService();
@@ -170,7 +178,7 @@ test("the texts of 0.1.0a19 are told of once; they are neither sent nor dropped"
   const free = holdKey(now);
   saveDraft(now, typed);
   const { router } = await start();
-  await userEvent.click(await button("Нашлись несохранённые тексты: 3", "Показать"));
+  await userEvent.click(await button("Черновики: 3", "Показать"));
   free();
   await waitFor(() => expect(router.state.location.pathname).toBe("/drafts"));
   cleanup();
@@ -179,7 +187,7 @@ test("the texts of 0.1.0a19 are told of once; they are neither sent nor dropped"
   saveDraft(old, { ...typed, kept: { as: "removed", at: 1 } });
   await start();
   await waitFor(() => expect(loadDraft(old)).toBeNull());
-  expect(screen.queryByText(/^Нашлись/)).toBeNull();
+  expect(screen.queryByText(/^Черновики: 3/)).toBeNull();
   expect(keys.map((key) => loadDraft(key)?.label)).toEqual([TYPED, TYPED, TYPED]);
   expect(seen.sent).toEqual([]);
 });

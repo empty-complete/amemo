@@ -106,6 +106,11 @@
   font-size: var(--t-meta);
   white-space: nowrap;
 }
+@media (pointer: coarse) {
+  .sidebar__find > small {
+    display: none;
+  }
+}
 /* a column under 210 px has no room for the keys */
 @container (max-width: 161px) {
   .sidebar__find > small {
@@ -171,10 +176,10 @@
   align-items: center;
   gap: var(--s-2xs);
   min-width: 0;
-  height: 1.5rem;
+  height: 1.75rem;
   padding: 0 var(--s-xs) 0 0.625rem;
   border: 0;
-  border-radius: 0.75rem;
+  border-radius: 0.875rem;
   background: var(--select);
   color: var(--foreground);
   font: inherit;
@@ -551,13 +556,19 @@ html:where([data-w="slim"]) .sidebar {
   height: 2.75rem;
   margin: 0;
 }
-[data-w="slim"] .library__head {
-  height: 2.75rem;
-}
-[data-w="slim"] .library__filter {
-  height: 2.75rem;
-  padding: 0 var(--s-sm) 0 0.875rem;
-  border-radius: 1.375rem;
+@media (pointer: coarse), (max-width: 44rem) {
+  .library__head {
+    height: 2.75rem;
+  }
+  .library__filter {
+    position: relative;
+    min-width: 2.75rem;
+  }
+  .library__filter::after {
+    content: "";
+    position: absolute;
+    inset: calc(-1 * var(--s-xs)) 0;
+  }
 }
 [data-w="slim"] .sidebar__foot {
   height: 3.5rem;

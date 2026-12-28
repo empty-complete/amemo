@@ -13,7 +13,7 @@ test("begin a missing record from «О чём» by keyboard, save both, and find
   const title = "Synthetic note about a tool";
   const body = "Still here after choosing a subject.";
   await page.goto("./new");
-  await page.getByRole("textbox", { name: "Заголовок" }).fill(title);
+  await page.getByRole("textbox", { name: "Название" }).fill(title);
   const editor = page.getByRole("textbox", { name: "Текст записи" });
   await editor.fill(body);
   const picker = page.getByRole("combobox", { name: "О чём" });
@@ -25,7 +25,7 @@ test("begin a missing record from «О чём» by keyboard, save both, and find
   const opened = page.context().waitForEvent("page");
   await page.keyboard.press("Enter");
   const other = await opened;
-  await expect(other.getByRole("textbox", { name: "Заголовок" })).toHaveValue("InchTools");
+  await expect(other.getByRole("textbox", { name: "Название" })).toHaveValue("InchTools");
   const waits = page.getByRole("button", { name: "«InchTools» ещё не записана" });
   await expect(waits).toBeVisible();
   await expect(picker).toHaveValue("");

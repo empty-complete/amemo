@@ -1,4 +1,4 @@
-// The people met here, for the search: asked for once, at the first letter, and kept for five minutes; letters look
+// The people met here, for the search: asked for once, when the window opens, and kept for five minutes; letters look
 // through them on the page. Only the person of their own app has them.
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
@@ -22,17 +22,17 @@ export interface Met {
 
 const NOBODY: readonly Met[] = [];
 
-export function usePeople(wanted: boolean): { met: readonly Met[]; waiting: boolean } {
+export function usePeople(wanted: boolean): readonly Met[] {
   const own = usePeopleOn();
-  const { data: list, isLoading: waiting } = useQuery({
+  const { data: list } = useQuery({
     ...people.list("", EVERYBODY),
     enabled: wanted && own,
-    staleTime: KEPT_MS,
+    staleTime: (query) => (query.state.data?.met.length ? KEPT_MS : 0),
     networkMode: "always",
     retry: false,
   });
-  const met = useMemo(() => {
-    if (!list || !own) return NOBODY;
+  return useMemo(() => {
+    if (!wanted || !list || !own) return NOBODY;
     const order = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
     return list.met
       .map((p): Met => {
@@ -48,6 +48,5 @@ export function usePeople(wanted: boolean): { met: readonly Met[]; waiting: bool
       })
       .filter((p) => p.name)
       .sort((a, b) => order.compare(a.shown, b.shown));
-  }, [list, own]);
-  return { met, waiting };
+  }, [list, own, wanted]);
 }

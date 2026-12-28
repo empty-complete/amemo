@@ -68,7 +68,7 @@ test("клавиша / открывает поиск", async ({ page, isMobile }
 
 test("ошибка службы: что сломалось и «Повторить»", async ({ page }) => {
   await page.goto("./search?q=ошибка");
-  await expect(page.getByRole("alert")).toContainText("База не отвечает");
+  await expect(page.getByRole("alert")).toContainText("Не получилось найти");
   await expect(page.getByRole("button", { name: "Повторить" })).toBeVisible();
 });
 
@@ -122,6 +122,26 @@ async function deed(bar: Locator, name: string) {
   await bar.getByRole("button", { name: "Ещё" }).click();
   await bar.page().getByRole("menuitem", { name, exact: true }).click();
 }
+
+test("a dialog keeps its two buttons together on desktop and phone", async ({ page }) => {
+  await page.goto("./records");
+  await page.locator(".record-list .rowgrid__open").first().press("Shift+F10");
+  await page.getByRole("menuitem", { name: "Тег", exact: true }).click();
+  const foot = page.locator(".modal__foot");
+  const cancel = foot.getByRole("button", { name: "Отмена" });
+  await expect(cancel).toHaveCSS("border-top-width", "1px");
+  for (const width of [1100, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    const room = await foot.evaluate((el) => {
+      const css = getComputedStyle(el);
+      return el.clientWidth - Number.parseFloat(css.paddingLeft) - Number.parseFloat(css.paddingRight);
+    });
+    const expected = width > 704 ? 168 : (room - 8) / 2;
+    await expect(foot).toHaveCSS("column-gap", "8px");
+    await expect(cancel).toHaveCSS("width", `${expected}px`);
+    await expect(foot.getByRole("button", { name: "Добавить" })).toHaveCSS("width", `${expected}px`);
+  }
+});
 
 test("все отобранные — в папку одним запросом, одна строка «Отменить»; те же — в подборку", async ({
   page,

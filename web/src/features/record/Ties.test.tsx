@@ -29,7 +29,7 @@ async function open(ref: string) {
   const user = userEvent.setup();
   const { router } = await renderWithApp(<Site />, `/atom/${ref}`);
   await user.click(await screen.findByRole("button", { name: "Править" }));
-  await screen.findByRole("textbox", { name: "Заголовок" });
+  await screen.findByRole("textbox", { name: "Название" });
   return { user, router };
 }
 const link = (id: string, ref: string, label: string, kind: string) => ({
@@ -87,7 +87,7 @@ test("связи пишутся вместе с текстом: убранная
 
   await user.click(screen.getByRole("button", { name: "Готово" }));
   // in reading the page has them at once; nothing has gone out within the time to undo
-  await waitFor(() => expect(screen.queryByRole("textbox", { name: "Заголовок" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("textbox", { name: "Название" })).toBeNull());
   expect(await screen.findByRole("link", { name: "Точка росы по формуле Магнуса" })).toBeInTheDocument();
   expect(screen.queryByRole("link", { name: "Точка росы" })).toBeNull();
   expect(calls).toEqual([]);

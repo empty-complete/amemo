@@ -101,7 +101,7 @@ export function buildMap(g: Graph): MapModel {
 /** At close zoom every record has a label if space permits. */
 export const ATOM_LABEL_ZOOM = 2.5;
 
-/** The same records get labels and reserve room for their markers. */
+/** Only some records get labels. Every visible marker reserves room. */
 export function labelCandidates(model: MapModel, zoom: number) {
   return (zoom >= ATOM_LABEL_ZOOM ? model.byId : model.hubs).keys();
 }
@@ -148,7 +148,6 @@ export function placeLabels(
   obstacles: LabelItem[] = items,
   bounds?: { x: number; y: number; w: number; h: number },
   separation = 0,
-  focus?: string | null,
 ): Map<string, Placed | null> {
   const inside = (b: Placed) =>
     !bounds ||
@@ -177,21 +176,9 @@ export function placeLabels(
       { side: "left", x: it.x - d - it.w, y: it.y + d, w: it.w, h: it.h },
       { side: "left", x: it.x - d - it.w, y: it.y - d - it.h, w: it.w, h: it.h },
     ];
-    let ok = tries.find(
+    const ok = tries.find(
       (b) => inside(b) && !boxes.some((p) => hits(b, p)) && !discs.some((d) => d.id !== it.id && hits(b, d)),
     );
-    if (!ok && it.id === focus) {
-      // The focused title is the first label placed. If all sides touch other
-      // nodes, keep it near its own marker on the least obstructed side.
-      let fewest = Infinity;
-      for (const candidate of tries.filter(inside)) {
-        const blocked = discs.filter((d) => d.id !== it.id && hits(candidate, d)).length;
-        if (blocked < fewest) {
-          fewest = blocked;
-          ok = candidate;
-        }
-      }
-    }
     out.set(it.id, ok ?? null);
     if (ok) {
       boxes.push({

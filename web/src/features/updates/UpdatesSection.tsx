@@ -11,6 +11,7 @@ import { intoView } from "../settings/turn";
 import { type UpdateStatus, useUpdateActions, useUpdates } from "./updates";
 import { type Press, versionRow } from "./version";
 import "./i18n/load";
+import "./updates.css";
 
 /** Plain version for a person without /updates. */
 export function VersionRow({ shown }: { shown?: boolean }) {

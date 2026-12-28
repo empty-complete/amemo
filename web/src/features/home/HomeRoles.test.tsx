@@ -3,7 +3,6 @@ import userEvent from "@testing-library/user-event";
 import { i18n } from "../../app/i18n";
 import { renderWithApp } from "../../test/render";
 import type { MapModel } from "../map/model";
-import { RoleBlock } from "../map/RoleBlock";
 import { HomeMap } from "./HomeMap";
 
 vi.mock("../map/MapCanvas", async () => {
@@ -43,53 +42,7 @@ afterEach(async () => {
 
 const X = "Вывод агента: влажность и температура связаны";
 
-test("a selected bridge shows its stage, confirmed links, scope and the real path on demand", async () => {
-  const user = userEvent.setup();
-  await renderWithApp(<HomeMap project="roles" />, "/?project=roles");
-  await user.click(await screen.findByRole("button", { name: X }));
-  const card = screen.getByRole("region", { name: "Selected record" });
-  const role = await within(card).findByRole("group", { name: "Role in the graph" });
-  expect(role).toHaveTextContent("Sprout");
-  expect(role).toHaveTextContent("Linked to 2 thoughts");
-  expect(role).toHaveTextContent("Connects 2 loops");
-  expect(role).toHaveTextContent("All authors · only confirmed links count");
-  expect(within(card).getByText("Author: agent")).toBeVisible();
-  await user.click(within(role).getByRole("button", { name: "Show loops and paths" }));
-  const groups = await within(role).findAllByRole("listitem");
-  expect(groups).toHaveLength(2);
-  expect(groups[0]).toHaveTextContent(`Path: ${X} → Нагрев корпуса днём`);
-  expect(groups[0]).toHaveTextContent("Loop: ");
-  expect(groups[0]).toHaveTextContent("4 thoughts");
-});
-
-test("a card without a role says nothing of it, one of another author does", async () => {
-  const atom = "atm:0193b7c2-5e1a-7d40-9f2e-0000000000ff";
-  await renderWithApp(
-    <>
-      <RoleBlock atom={atom} scope="all" />
-      <RoleBlock atom={atom} scope="mine" />
-    </>,
-  );
-  expect(await screen.findByText("Outside the scope Me")).toBeVisible();
-  await waitFor(() => expect(screen.getAllByRole("group", { name: "Role in the graph" })).toHaveLength(1));
-});
-
-test("a member of a loop and an isolated seed", async () => {
-  const user = userEvent.setup();
-  await renderWithApp(<HomeMap project="roles" />, "/?project=roles");
-  await user.click(await screen.findByRole("button", { name: "Почему датчик врёт ночью" }));
-  let role = await screen.findByRole("group", { name: "Role in the graph" });
-  expect(role).toHaveTextContent("Tree");
-  expect(role).toHaveTextContent("Linked to 3 thoughts");
-  expect(role).toHaveTextContent("In a loop of 3 thoughts");
-  expect(within(role).queryByRole("button", { name: "Show loops and paths" })).toBeNull();
-  await user.click(screen.getByRole("button", { name: "Отдельная мысль о питании" }));
-  role = await screen.findByRole("group", { name: "Role in the graph" });
-  expect(role).toHaveTextContent("Seed");
-  expect(role).toHaveTextContent("No confirmed links yet");
-});
-
-test("the author filter hides other authors' records on the same layout and scopes the role", async () => {
+test("the author filter hides other authors' records on the same layout", async () => {
   const user = userEvent.setup();
   const { router } = await renderWithApp(<HomeMap project="roles" />, "/?project=roles");
   // one of the choices behind «Filters»
@@ -117,9 +70,6 @@ test("the author filter hides other authors' records on the same layout and scop
   await user.click(within(card).getByRole("button", { name: /Links · / }));
   expect(within(card).getByText("On this map: 4")).toBeVisible();
   expect(within(card).queryByRole("button", { name: new RegExp(X) })).toBeNull();
-  const role = await screen.findByRole("group", { name: "Role in the graph" });
-  expect(role).toHaveTextContent("Linked to 2 thoughts");
-  expect(role).toHaveTextContent("Me · only confirmed links count");
   await pick("Agents");
   expect((router.state.location.search as { author?: string }).author).toBe("agents");
   expect(screen.getByRole("button", { name: X })).toBeVisible();

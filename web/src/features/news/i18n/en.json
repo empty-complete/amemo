@@ -2,7 +2,7 @@
   "news": {
     "empty": "Nothing needs you",
     "none": "No more questions",
-    "load": "Could not load",
+    "load": "Could not read",
     "retry": "Try again",
     "failed": "It did not work",
     "offline": "No connection",

@@ -112,6 +112,27 @@ test("the rail is remembered and identical on every screen", async ({ page, isMo
   await expect(fold).toHaveAttribute("aria-expanded", "true");
 });
 
+test("on touch the author chip has a larger target and the search hides its keys", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "touch column");
+  await page.goto("./records");
+  const nav = await openColumn(page);
+  await expect(nav.locator(".sidebar__find small")).toBeHidden();
+  await nav.getByRole("button", { name: "Чьи записи: Все" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Я" }).click();
+  await page.keyboard.press("Escape");
+  const chip = nav.locator(".library__filter");
+  await expect(chip).toHaveCSS("height", "28px");
+  expect(
+    await chip.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return [r.top - 7, r.bottom + 7].every((y) => el.contains(document.elementFromPoint(r.x + 12, y)));
+    }),
+  ).toBe(true);
+});
+
 test("the column works from the keyboard, expanded and as a rail", async ({ page, isMobile }) => {
   test.skip(isMobile, "desktop keyboard");
   await page.goto("./records");

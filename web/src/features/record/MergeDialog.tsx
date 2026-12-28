@@ -70,11 +70,10 @@ function turned(choices: Choices): Choices {
 }
 
 /** «15 декабря 2026 г., 00:19» — две записи с одним названием различаются временем создания. */
-function When({ ref_, fate }: { ref_: string; fate?: string | null }) {
+function When({ ref_ }: { ref_: string }) {
   const { i18n } = useTranslation();
   const at = createdAt(ref_);
-  const words = [at && formatDate(at, i18n.language, true), fate].filter(Boolean);
-  return words.length ? <span className="muted merge__when">{words.join(" · ")}</span> : null;
+  return at ? <span className="muted merge__when">{formatDate(at, i18n.language, true)}</span> : null;
 }
 
 export function MergeDialog({
@@ -200,10 +199,7 @@ export function MergeDialog({
           detail: (
             <>
               <FirstLine recordRef={r.ref} />
-              <When
-                ref_={r.ref}
-                fate={r.ref === retired ? t(r === pair[0] ? "merge.to_second" : "merge.to_first") : null}
-              />
+              <When ref_={r.ref} />
             </>
           ),
         }))}

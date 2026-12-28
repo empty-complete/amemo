@@ -42,7 +42,7 @@ test("итог словами, карточка выбранного атома"
   const card = screen.getByRole("region", { name: "Выбранная запись" });
   expect(card).toHaveTextContent("Датчик влажности В-2");
   expect(card.querySelector(".kind")).not.toHaveAttribute("data-tip");
-  expect(within(card).getByRole("group", { name: "Роль в графе" })).toBeVisible();
+  expect(within(card).queryByRole("group")).toBeNull();
   await user.click(within(card).getByRole("button", { name: "Окрестность" }));
   expect((router.state.location.search as { center?: string }).center).toBe(
     "atm:0193b7c2-5e1a-7d40-9f2e-000000000003",
@@ -64,10 +64,11 @@ test("a legacy map address opens without a highlight or a saved filter", async (
   }
 });
 
-test("пустой кристалл — строка и «Записать заметку»", async () => {
+test("пустая карта — заголовок и «Новая запись»", async () => {
   await renderWithApp(<HomeMap project="empty" />, "/");
-  expect(await screen.findByText(/Кристалл пуст/)).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Записать заметку" })).toBeInTheDocument();
+  expect(await screen.findByText("Записей пока нет")).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Карта памяти" })).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Новая запись" })).toBeInTheDocument();
 });
 
 test("the map names the number of records the library names, also of one it does not draw", async () => {

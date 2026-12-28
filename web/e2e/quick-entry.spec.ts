@@ -26,16 +26,12 @@ for (const width of [375, 412]) {
   });
 }
 
-test("the first note opens in compact capture from an empty memory map", async ({ page }) => {
+test("the empty memory map leads to a new record", async ({ page }) => {
   await page.goto("./?project=empty");
-  const firstNote = page.getByRole("button", { name: "Записать заметку", exact: true });
-  await firstNote.click();
-  const sheet = page.getByRole("dialog");
-  await expect(sheet.getByRole("textbox")).toBeFocused();
-  await expect(sheet.getByRole("textbox")).toHaveCount(1);
-  await expect(page).toHaveURL(/\/ui\/\?project=empty$/);
-  await page.keyboard.press("Escape");
-  await expect(firstNote).toBeFocused();
+  await expect(page.getByRole("heading", { name: "Карта памяти" })).toBeVisible();
+  await page.getByRole("button", { name: "Новая запись", exact: true }).click();
+  await expect(page).toHaveURL(/\/new/);
+  await expect(page.getByRole("textbox", { name: "Название" })).toBeVisible();
 });
 
 test("the quick note opens one focused field over the graph and gives the focus back on Escape", async ({
@@ -137,7 +133,7 @@ test("on «Запись» Ctrl+N goes to its field, from the search too; over th
 
 test("Ctrl+N in the full editor leaves its draft and route intact", async ({ page }) => {
   await page.goto("./new");
-  const title = page.getByRole("textbox", { name: "Заголовок" });
+  const title = page.getByRole("textbox", { name: "Название" });
   await title.fill("Отдельная заметка");
   // every new record has a draft of its own, and the address names it
   await expect(page).toHaveURL(/\/new\?draft=[0-9a-f]+$/);
@@ -168,6 +164,6 @@ test("the search opens the full editor by its name and does not come over the qu
   await expect(capture).toHaveCount(0);
   await (await openSearch(page)).fill("Новая запись");
   await page.getByRole("option", { name: /^Новая запись/ }).click();
-  await expect(page.getByRole("textbox", { name: "Заголовок" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Название" })).toBeVisible();
   await expect(page).toHaveURL(/\/new/);
 });

@@ -10,16 +10,13 @@
   --sidebar-w: var(--folders-w, 248px);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: var(--bar-h) auto minmax(0, 1fr) auto;
-  grid-template-areas: "toolbar" "update" "workspace" "status";
+  grid-template-rows: var(--bar-h) minmax(0, 1fr) auto;
+  grid-template-areas: "toolbar" "workspace" "status";
   height: 100dvh;
   background: var(--sidebar);
 }
-.shell > .updbanner {
-  grid-area: update;
-}
 /* a region that says the same has the button itself (ui/Cure.tsx) */
-.shell:has(.leaf .reload-page) > .updbanner[data-outdated] {
+.shell:has(.leaf .reload-page) .undo[data-outdated] {
   display: none;
 }
 .shell > .keeper-status {
@@ -113,7 +110,8 @@
 }
 /* the empty place by which the window is dragged */
 .bar > .bar__gap {
-  flex: 1 0 6rem;
+  flex: 1 1 6rem;
+  min-width: 0;
   align-self: stretch;
 }
 [data-w="mid"] .bar > .bar__gap {
@@ -125,6 +123,7 @@
 /* в окне приложения для Windows (без системной рамки) — кнопки окна в правом конце панели, вплотную к краю */
 .winctl {
   display: flex;
+  flex: none;
   align-self: stretch;
   margin-left: var(--s-xs);
 }
@@ -285,6 +284,59 @@ kbd {
   max-width: 960px;
   margin: 0 auto;
   padding: var(--s-lg) var(--s-xl) var(--s-xl);
+}
+/* The first title line and its tools share the centre of the panel head. */
+.main__in:has(.sheet-head) {
+  padding-top: 0;
+  --sheet-line: 2rem;
+  --sheet-inset: var(--s-xs);
+}
+[data-w="slim"] .main__in:has(.sheet-head) {
+  --sheet-line: 2.75rem;
+  --sheet-inset: 0.625rem;
+}
+.main__in .sheet-head {
+  min-height: 0;
+  padding-top: var(--sheet-inset);
+  margin-block: 0;
+}
+.main__in .sheet-head h1 {
+  min-width: 0;
+  margin: 0;
+  font-size: var(--t-title);
+  font-weight: 600;
+  line-height: var(--sheet-line);
+}
+.sheet-head :is(.uifilter__btn, .record-filter, .record-list__choose, .change-filter) {
+  height: var(--sheet-line);
+  min-height: var(--sheet-line);
+}
+.main__in .sheet-head:is(.page-head, .sres__head, .home__head, .news-pair) {
+  align-items: flex-start;
+}
+.main__in .sheet-head.page-head {
+  padding-bottom: var(--s-sm);
+}
+.sheet-head + .sres__sub,
+.sheet-head + .change-chips,
+.sheet-head .home__line {
+  margin-block: var(--s-xs) var(--s-sm);
+}
+.sheet-head :is(.count, .recfilters, .home__line),
+.sheet-head + .sres__sub {
+  min-height: 1.75rem;
+  align-content: center;
+  font-variant-numeric: tabular-nums;
+}
+.sheet-head .news-back {
+  justify-content: center;
+  min-height: var(--sheet-line);
+  min-width: var(--sheet-line);
+  font-size: 0;
+  gap: 0;
+}
+.sheet-head #ch-title {
+  flex: 1;
 }
 /* Catalyst's panel stands on the sheet beside the page; its width is dragged and remembered (--keeper-w) */
 .body[data-chat="side"] > .leaf {
@@ -532,6 +584,9 @@ html:where([data-w="slim"]) .agent-chat-panel {
   width: 100%;
   height: var(--field-height, 2rem);
 }
+.signin__box .uicheck {
+  font-size: var(--t-label);
+}
 .signin__foot {
   display: flex;
   flex-wrap: wrap;
@@ -567,6 +622,14 @@ html:where([data-w="slim"]) .agent-chat-panel {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+[data-w="slim"] .signin__name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 @media (max-width: 40rem) {
   .signin__box {

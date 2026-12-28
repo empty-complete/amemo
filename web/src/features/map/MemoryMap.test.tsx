@@ -8,9 +8,8 @@ import { server } from "../../mocks/node";
 import { watchPlays } from "../../test/played";
 import { renderWithApp } from "../../test/render";
 import { mapBus } from "./bus";
-import { MapCard } from "./MapCard";
 import { MemoryMap, useMapGraph } from "./MemoryMap";
-import type { MapModel, MapNode } from "./model";
+import type { MapModel } from "./model";
 import { crystalShapes } from "./shapes";
 
 vi.mock("./MapCanvas", () => ({
@@ -57,8 +56,13 @@ test("the legend shares a row with the tools and names only cut crystals in hint
   const plan = crystalShapes(
     Array.from({ length: 9 }, (_, i) => ({ id: String(i), name: `Площадка ${i}`, main: !i })),
   );
+  const crystal = { id: "8", name: "Площадка 8" };
+  const nodes = big.nodes.slice(0, 2).map((node) => ({ ...node, crystal }));
+  const graph = { nodes, edges: [], total: nodes.length, truncated: false };
+  server.use(http.get("/api/v1/graph", () => HttpResponse.json(graph)));
   await renderWithApp(<MemoryMap height={440} plan={plan} />);
   const legend = await screen.findByRole("list", { name: "Кристаллы на карте" });
+  expect(within(legend).getAllByRole("listitem")).toHaveLength(1);
   expect(legend.parentElement).toHaveClass("memory-map__tools");
   expect(legend.nextElementSibling).toHaveClass("memory-map__bar");
   expect(within(legend).getByText("Площадка 8")).toHaveAttribute("data-tip", "");
@@ -76,10 +80,7 @@ test("выбор атома показывает панель; «Открыть�
   expect(writeUrl.searchParams.has("related")).toBe(false);
   expect(card).toHaveTextContent("Погрешность влажности В-2: ±2 %");
   expect(card).not.toHaveTextContent("Ждёт проверки");
-  expect(await within(card).findByRole("time")).toHaveAttribute("datetime");
-  expect(
-    await within(card).findByText(/только в диапазоне от 10 до 90/, {}, { timeout: 4000 }),
-  ).toBeInTheDocument();
+  expect(within(card).queryByRole("group")).toBeNull();
   await user.click(within(card).getByRole("link", { name: "Открыть" }));
   expect(decodeURIComponent(router.state.location.pathname)).toBe(`/atom/${A3}`);
 });
@@ -104,6 +105,13 @@ test("folding a floating card keeps its point selected and another press brings 
   expect(screen.getByRole("application")).toHaveFocus();
   await user.click(point);
   expect(screen.getByRole("region", { name: "Выбранная запись" })).toBeVisible();
+});
+
+test("fit shows four corners and full screen has two arrows", async () => {
+  await renderWithApp(<MemoryMap centerRef={E3} height={440} />);
+  const path = (name: string) => screen.getByRole("button", { name }).querySelector("svg path");
+  expect(path("Вписать")?.getAttribute("d")?.match(/M/g)).toHaveLength(4);
+  expect(path("Во весь экран")?.getAttribute("d")?.match(/M/g)).toHaveLength(2);
 });
 
 test("подпись карты говорит, сколько атомов и как ходить", async () => {
@@ -219,24 +227,6 @@ test("событие «запись создана» добавляет атом
     links: [{ source: "atm:new", target: E3, rel: "about" }],
   });
   await waitFor(() => expect(screen.getByText(/Выбрано: .*«Новая заметка»/)).toBeInTheDocument());
-});
-
-test("карточка заметки показывает её слова без знаков разметки", async () => {
-  const node: MapNode = {
-    id: "atm:0193b7c2-5e1a-7d40-9f2e-00000000001e",
-    label: "Проверить крепление мачты после ветра",
-    kind: "note",
-    family: "object",
-    status: "draft",
-    degree: 0,
-    depth: 0,
-    r: 2.6,
-  };
-  const alone = { center: null, nodes: [node], links: [], byId: new Map(), neighbours: new Map() };
-  const model: MapModel = { ...alone, hubs: new Map([[node.id, 0]]), total: 1, truncated: false };
-  await renderWithApp(<MapCard node={node} model={model} onFollow={() => {}} />);
-  const words = "Хомуты — верхний и средний. Отвес не больше 2°. Записал после бури 3 ноября.";
-  expect(await screen.findByText(words)).toBeInTheDocument();
 });
 
 test("пусто — словами", async () => {

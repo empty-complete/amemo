@@ -21,8 +21,13 @@ test("the first screen saves a thought, opens its record and keeps the map short
   );
   await field.press("Control+Enter");
   const created = await (await response).json();
-  const link = page.getByRole("link", { name: "Открыть запись", exact: true });
+  const link = page.locator(".capture-receipt a");
   await expect(link).toHaveAttribute("href", new RegExp(encodeURIComponent(created.records[0].ref)));
+  await expect(link).toHaveText("Сохранить первую мысль");
+  const undo = page.locator(".capture-receipt button");
+  await expect(undo).toHaveText("Отменить");
+  await expect(undo).toHaveCount(0, { timeout: 12_000 });
+  await expect(link).toBeVisible();
   await expect(field).toHaveValue("");
   await link.click();
   await expect(page).toHaveURL((url) => decodeURIComponent(url.pathname).endsWith(created.records[0].ref));

@@ -13,16 +13,16 @@ import { langOf } from "../../ui/lang";
 import { sortCrystals } from "../crystals/choice";
 import { useKindVocab } from "../crystals/kindVocab";
 import { useTypedTitles } from "../drafts/typedTitles";
-import { personPage, usePeopleOn } from "../people/store";
+import { personPage } from "../people/store";
 import { recordPath } from "../record/ref";
 import { kindGroupOf, kindGroups } from "../records/kindGroups";
 import { type Action, FIRST, FIRST_PAGES, findActions } from "./actions";
 import { type Chip, toRecords } from "./chips";
 import type { Page } from "./go";
 import { begins } from "./lit";
-import { type Met, usePeople } from "./people";
+import type { Met } from "./people";
 import type { Seen } from "./recent";
-import type { Row } from "./rows";
+import { foundLine, type Row } from "./rows";
 
 type Folder = components["schemas"]["Folder"];
 type FoundRecord = components["schemas"]["FoundRecord"];
@@ -38,21 +38,21 @@ const foldersIn = (all: { data?: components["schemas"]["FolderTree"] }[]) =>
 export function useKnown({
   tab,
   letters,
+  people,
   chips,
   actions,
 }: {
   /** «Открыть в новой вкладке»: only what has a page of its own. */
   tab: boolean;
-  /** Letters are typed or people are looked at: they and the folders are asked for. */
+  /** Letters are typed: the folders are asked for. */
   letters: boolean;
+  people: readonly Met[];
   chips: readonly Chip[];
   actions: readonly Action[];
 }) {
   const { t, i18n } = useTranslation();
   const lang = langOf(i18n.language);
   const router = useRouter();
-  const peopleOn = usePeopleOn() && !tab;
-  const { met: people, waiting } = usePeople(letters && peopleOn);
   const given = useQuery(q.crystals()).data?.crystals;
   const crystals = useMemo(() => sortCrystals(given ?? [], lang), [given, lang]);
   const folders = useQueries({
@@ -119,11 +119,12 @@ export function useKnown({
   const record = (r: FoundRecord, under: readonly Chip[]): Row => {
     const one = (of: Chip["of"]) => under.filter((c) => c.of === of).length === 1;
     const kind = kindOf(r.kind);
+    const name = titled(r).label;
     return {
       id: r.ref,
       icon: markOf(r.kind),
-      name: titled(r).label,
-      line: r.place,
+      name,
+      line: foundLine(name, r.place),
       side: joined([!one("kind") && kind, crystals.length > 1 && !one("crystal") && r.crystal.name]),
       slim: formatValue(r.value, lang) || kind,
       page: recordPath(r.ref),
@@ -132,12 +133,10 @@ export function useKnown({
   const byId = (id: string) => crystals.find((c) => c.id === id);
 
   return {
-    /** The people have not come yet. */
-    waiting,
     record,
     /** A record with a like meaning, from the page of results of the service. */
-    hit: ({ ref, label, kind = "", crystal: place = { id: "", name: "" }, value }: Hit): Row | null =>
-      label ? record({ ref, label, kind, crystal: place, value }, []) : null,
+    hit: ({ ref, label, kind = "", crystal = { id: "", name: "" }, value, place }: Hit): Row | null =>
+      label ? record({ ref, label, kind, crystal, value, place }, []) : null,
     document,
     tag: (tag: string): Row => ({ id: `tag:${tag}`, icon: "tag", name: tag, page: list({ tag: [tag] }) }),
     /** One of the recent, with what it is at the right end; null — it is gone, or has no page for a new tab. */
@@ -148,8 +147,10 @@ export function useKnown({
         return { id, icon: markOf(kind), name, side: kindOf(kind), page: recordPath(id) };
       }
       if (x.of === "document") return document({ id: x.id, label: x.name, type: x.kind ?? null, year: null });
-      if (x.of === "person")
-        return peopleOn ? { ...person({ who: x.id, name: x.name }), side: t("find.person") } : null;
+      if (x.of === "person") {
+        const met = people.find((p) => p.who === x.id);
+        return met ? { ...person(met), side: t("find.person") } : null;
+      }
       const own = byId(x.crystal ?? x.id);
       if (!own) return null;
       return x.of === "crystal"

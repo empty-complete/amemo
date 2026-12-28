@@ -88,6 +88,10 @@ test("изменения: дни и фильтр по автору", async ({ pa
   await page.locator(".stepmenu__row").getByText("Вы", { exact: true }).click();
   await expect(page).toHaveURL(/who=person/);
   await expect(page.getByText("(агент)")).toHaveCount(0);
+  const author = page.locator(".change-chips .uifilter__chip");
+  await expect(author).toHaveCSS("height", "28px");
+  await author.getByRole("button").click();
+  await expect(author).toHaveCount(0);
 });
 
 test("⌘K: в окне поиска находится место программы", async ({ page, isMobile }) => {
@@ -241,6 +245,20 @@ test("a tag on the record leads to the records with this tag", async ({ page }) 
   await expect(main.locator(".rowgrid__title").filter({ hasText: /^Мачта М-2$/ })).toHaveCount(0);
 });
 
+test("the first line of list titles lines up with the panel head", async ({ page }) => {
+  for (const route of ["records", "search?q=ветер", "drafts", "?view=map", "changes"]) {
+    await page.goto(`./${route}`);
+    const title = page.locator("main .sheet-head h1").first();
+    await expect(title).toBeVisible();
+    const middle = await title.evaluate((el) => {
+      const top = el.closest("main")?.getBoundingClientRect().top ?? 0;
+      return el.getBoundingClientRect().top - top + Number.parseFloat(getComputedStyle(el).lineHeight) / 2;
+    });
+    const phone = await page.locator("html").getAttribute("data-w");
+    expect(Math.abs(middle - (phone === "slim" ? 32 : 24))).toBeLessThan(1);
+  }
+});
+
 test("record rows have one Tab stop and a layout set by the width of the page", async ({ page }) => {
   await page.goto("./records");
   const list = page.locator(".record-list .rowgrid");
@@ -252,6 +270,18 @@ test("record rows have one Tab stop and a layout set by the width of the page", 
   await expect(list.locator(".rowgrid__open").nth(1)).toBeFocused();
   await page.keyboard.press("Space");
   await expect(page.getByRole("toolbar", { name: "Выбранные записи" })).toContainText("Выбрано 1");
+  await expect(page.locator(".record-list > .page-head")).not.toHaveCSS("box-shadow", "none");
+  const picked = list.locator(".rowgrid__row[data-selected]");
+  const shade = await picked.evaluate((el) => {
+    const probe = document.createElement("span");
+    probe.style.color = "var(--select)";
+    el.append(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  });
+  await picked.locator(".rowgrid__tick").hover();
+  await expect(picked.locator(".rowgrid__open")).toHaveCSS("background-color", shade);
   await page.keyboard.press("Escape");
   await expect(page.locator(".record-list__choose")).toBeFocused();
   const width = await page.locator(".record-list").evaluate((el) => el.clientWidth);

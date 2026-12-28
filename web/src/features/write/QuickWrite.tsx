@@ -13,8 +13,8 @@ import {
 import { Dialog } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { auth } from "../../api/auth";
-import { api } from "../../api/client";
-import { ApiError, errorText } from "../../api/errors";
+import { api, data } from "../../api/client";
+import { ApiError, errorText, LocalError } from "../../api/errors";
 import { q } from "../../api/queries";
 import { dup } from "../../api/queries/duplicates";
 import { useOutdated } from "../../api/renew";
@@ -50,6 +50,7 @@ import {
   continuedId,
   type DeviceState,
   dropHeld,
+  dropQuickDraft,
   forgetOnDevice,
   generationKey,
   holdOpen,
@@ -67,7 +68,7 @@ import {
 } from "./quickDrafts";
 import { beyondPage, pickedFor, resolveToken, sameLabel } from "./resolve";
 import { type Option, useDebounced, useSuggest } from "./Suggest";
-import { notFiled } from "./submitQueue";
+import { notFiled, remark } from "./submitQueue";
 import { useTagPool } from "./tagPool";
 import { parseTokens, removeTokens, type Token, TRIGGERS, typingAt } from "./tokens";
 import { useAutoGrow } from "./useAutoGrow";
@@ -89,7 +90,7 @@ export function QuickWrite({
   home?: {
     scope: string;
     belowComposer?: (text: string) => ReactNode;
-    onSaved: (ref: string) => void;
+    onSaved: (ref: string, title: string, undo?: () => Promise<void>) => void;
   };
   about: string | null;
   /** Ctrl+K in the field of the home page; the sheet is a window, over it no search opens. */
@@ -642,14 +643,63 @@ export function QuickWrite({
         crystal,
         current.pasted,
       );
-      const made = (result.records[0] as { ref?: string } | undefined)?.ref;
+      const record = result.records[0] as { ref?: string; created?: boolean } | undefined;
+      const made = record?.ref;
       if (!made) throw new Error("Missing record in the submission response");
       confirmed = true;
       // the Catalyst figure gives its short «готово» move: the record is remembered
       crystalSignals.done();
-      home?.onSaved(made);
       const privateRemoved = result.warnings?.some((w) => w.code === "private_removed");
       const keepOriginal = privateDraft || privateRemoved;
+      if (home) {
+        const undo = async () => {
+          checkSession();
+          // A fresh key: saving it again must not replay the record just retired.
+          const back: QuickDraft = {
+            ...newDraft(),
+            about: current.about,
+            text: current.text,
+            picked: current.picked,
+            pasted: current.pasted,
+            lang: current.lang,
+            files: current.files?.filter((file) => file.uploaded),
+            privateRemoved,
+          };
+          // A full device stops Undo before the request. A lost reply leaves a copy in Drafts.
+          const stamp = storeQuickDraft(back);
+          const held = holdOpen(back.id);
+          const ours = () => readQuickDrafts().some((d) => d.id === back.id && d.updated === stamp);
+          try {
+            const params = { path: { id: result.changeset_id } };
+            const out = data(await api.POST("/changesets/{id}/revert", { params, body: {} }));
+            void qc.invalidateQueries();
+            if (!out.retired.includes(made) && !out.declined.includes(made))
+              throw new LocalError(t("error.code.changed_since"));
+          } catch (error) {
+            const refused = error instanceof ApiError && error.status >= 400 && error.status < 500;
+            if ((error instanceof LocalError || refused) && ours()) dropQuickDraft(back.id);
+            throw error;
+          } finally {
+            held();
+          }
+          if (auth.generation() !== epoch || !ours()) return;
+          const now = latestDraft.current;
+          if (!field.current || now?.text || now?.files?.length || staging.current || dictating.current) {
+            // A newer thought stays in its field; the previous one returns to Drafts.
+            remark(t("drafts.back"));
+            return;
+          }
+          setDraft(back);
+          setNotice("");
+          setServiceError(null);
+          persist(back);
+          scheduleDevice(back);
+          field.current.focus();
+        };
+        // A replay that added attachments to an earlier creation only owns its last edit.
+        const title = privateRemoved ? "" : Object.values(payload.label)[0];
+        home.onSaved(made, title || t("thoughtSuggestions.untitled"), record?.created ? undo : undefined);
+      }
       storeQuickDraft({
         ...current,
         text: keepOriginal ? current.text : "",
@@ -708,6 +758,8 @@ export function QuickWrite({
   }
   const resumeKey = JSON.stringify(["note", scope, !!home, auth.generation()]);
   const speech = useFieldSpeech(field, typed, edit, () => void submit(), resumeKey);
+  const dictating = useRef(false);
+  dictating.current = speech.active;
   const busy = !!draft && sending.current.has(draft.id);
   const disabled = addingFiles || draft?.delivery === "published";
   const locked = busy || disabled || speech.active;

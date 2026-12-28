@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { errorText } from "../../api/errors";
+import { readError } from "../../api/errors";
 import { AWAY, q, type RecordFilter } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { RECORD_MIME } from "../../app/shell/Library";
@@ -260,7 +260,7 @@ export function RecordList({
         </Suspense>
       )}
       {!bare && (
-        <div className="page-head">
+        <div className="page-head sheet-head">
           <h1 id="records-title" tabIndex={-1}>
             {brief ? t("records.here") : title}
           </h1>
@@ -304,11 +304,7 @@ export function RecordList({
         </div>
       )}
       {bare ? null : list.isError ? (
-        <RegionState
-          state="error"
-          message={errorText(list.error, t("region.offline"))}
-          retry={() => list.refetch()}
-        />
+        <RegionState state="error" message={readError(list.error)} retry={() => list.refetch()} />
       ) : waiting && !items.length ? (
         <RegionState state="loading" skeleton={<RowsWait />} />
       ) : !items.length ? (

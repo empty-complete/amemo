@@ -5,6 +5,11 @@ const MOST = 280;
 const QUIET = { beside: 40, least: 96, squeezed: 112 };
 const OPEN = { beside: 65, least: 112, squeezed: 176 };
 
+/** The left tools, drag space, «+» and the margin scale with rem. The three window buttons stay 46 px each. */
+export function tabRoom(wide: number, unit: number) {
+  return Math.max(0, wide - (260 + 96 + 36 + 8) - (3 * 46) / unit);
+}
+
 /** The width a tab wants for a name so wide. */
 export const wanted = (name: number, open: boolean) => {
   const { beside, least } = open ? OPEN : QUIET;

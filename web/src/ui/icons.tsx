@@ -1,5 +1,7 @@
 import type { SVGProps } from "react";
 
+const cross = <path d="m4.2 4.2 7.6 7.6M11.8 4.2l-7.6 7.6" />;
+
 const paths = {
   mapNodes: (
     <>
@@ -38,6 +40,8 @@ const paths = {
   stop: <rect x="3.5" y="3.5" width="9" height="9" rx="1.8" fill="currentColor" stroke="none" />,
   /** Takes back what the words beside it say. */
   undo: <path d="M5.4 2.8 2.4 5.8l3 3M2.6 5.8h6.9a4 4 0 0 1 0 8H6.2" />,
+  fit: <path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10" />,
+  expand: <path d="M9.6 2.5h3.9v3.9m0-3.9L9 7M6.4 13.5H2.5V9.6m0 3.9L7 9" />,
   search: (
     <>
       <circle cx="7" cy="7" r="4.6" />
@@ -81,7 +85,6 @@ const paths = {
   /** the plain tick inside a box or a chip; «check» is the tick in a circle */
   tick: <path d="m3.6 8.4 2.9 2.8 5.9-6.2" />,
   changes: <path d="M8 2v7M4.5 5.5h7M4.5 13h7" strokeWidth={1.5} />,
-  filter: <path d="M2.4 4.4h11.2M4.6 8h6.8M6.6 11.6h2.8" />,
   choose: (
     <>
       <rect x="2.5" y="2.5" width="11" height="11" rx="2" />
@@ -101,7 +104,8 @@ const paths = {
       <path d="M8 4.8V8l2.2 1.4" />
     </>
   ),
-  cross: (
+  cross,
+  fault: (
     <>
       <circle cx="8" cy="8" r="6" />
       <path d="m5.9 5.9 4.2 4.2M10.1 5.9l-4.2 4.2" />
@@ -273,7 +277,7 @@ const paths = {
   /** «Назад» в шапке; вперёд — он же, повёрнутый. */
   arrow: <path d="M13.2 8H2.8M7 3.8 2.8 8 7 12.2" />,
   /** Закрыть вкладку: крестик без круга. */
-  close: <path d="m4.2 4.2 7.6 7.6M11.8 4.2l-7.6 7.6" />,
+  close: cross,
 } as const;
 
 export type IconName = keyof typeof paths;

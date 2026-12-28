@@ -67,7 +67,7 @@ export function SignIn() {
             </>
           )}
         </Field>
-        <Check className="chk" checked={remember} onChange={(on) => setRemember(on)}>
+        <Check checked={remember} onChange={(on) => setRemember(on)}>
           {t("signin.remember")}
         </Check>
         <div className="signin__foot">

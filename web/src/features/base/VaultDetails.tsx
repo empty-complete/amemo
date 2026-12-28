@@ -3,7 +3,7 @@
 import { Button } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { errorText } from "../../api/errors";
+import { readError } from "../../api/errors";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { formatDate, formatSize } from "../../ui/format";
@@ -84,11 +84,7 @@ export function VaultDetails({ base }: { base?: Base }) {
           <>
             <h2>{t("basepage.backups")}</h2>
             {backups.isError ? (
-              <RegionState
-                state="error"
-                message={errorText(backups.error, t("region.offline"))}
-                retry={() => backups.refetch()}
-              />
+              <RegionState state="error" message={readError(backups.error)} retry={() => backups.refetch()} />
             ) : (
               <RegionState state="loading" />
             )}

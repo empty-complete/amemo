@@ -31,6 +31,7 @@ export function StepMenu({
   className,
   placement = "bottom end",
   wide,
+  disabled,
   aside,
   children,
 }: {
@@ -44,6 +45,7 @@ export function StepMenu({
   placement?: PopoverProps["placement"];
   /** Its rows are whole titles, not a word or two. */
   wide?: boolean;
+  disabled?: boolean;
   /** Tab goes past it: its row opens it by the right button and the menu key. */
   aside?: boolean;
   /** What the button says instead of an icon. */
@@ -62,6 +64,7 @@ export function StepMenu({
           aria-label={children ? undefined : label}
           aria-haspopup={step ? "dialog" : "menu"}
           aria-expanded={open}
+          isDisabled={disabled}
           excludeFromTabOrder={aside}
           onPress={() => setOpen(!open)}
         >

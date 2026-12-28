@@ -32,7 +32,7 @@ export interface ShapePlan {
   /** Crystal id → shape; a crystal not in the map is drawn as a circle. */
   shapes: ReadonlyMap<string, Shape>;
   /** Legend rows in the order of the switcher; others — the number of crystals sharing the last row. */
-  legend: { shape: Shape; name: string; others?: number }[];
+  legend: (visible?: ReadonlySet<string>) => { shape: Shape; name: string; others?: number }[];
 }
 
 /** Shapes for crystals already in the switcher's order (main first). */
@@ -41,16 +41,20 @@ export function crystalShapes(crystals: readonly { id: string; name: string; mai
   // the main crystal keeps circles wherever the switcher puts it
   const ordered = main ? [main, ...crystals.filter((c) => c !== main)] : [...crystals];
   const shapes = new Map<string, Shape>();
-  const own = ordered.length <= MAX_SHAPES ? ordered.length : MAX_SHAPES - 1;
-  const legend: ShapePlan["legend"] = [];
-  ordered.forEach((c, i) => {
+  const rows = ordered.map(({ id, name }, i) => {
     const shape = SHAPES[Math.min(i, MAX_SHAPES - 1)] ?? "circle";
-    shapes.set(c.id, shape);
-    if (i < own) legend.push({ shape, name: c.name });
+    shapes.set(id, shape);
+    return { id, shape, name };
   });
-  if (ordered.length > own) {
-    legend.push({ shape: SHAPES[MAX_SHAPES - 1] ?? "cross", name: "", others: ordered.length - own });
-  }
+  // Filtering the map never changes a marker. Count only the visible crystals sharing the last shape.
+  const legend: ShapePlan["legend"] = (visible) => {
+    const shown = visible ? rows.filter((row) => visible.has(row.id)) : rows;
+    const shared = shown.filter((row) => row.shape === "cross").length;
+    const single = shared > 1 ? shown.slice(0, -shared) : shown;
+    const names: ReturnType<ShapePlan["legend"]> = single.map(({ shape, name }) => ({ shape, name }));
+    if (shared > 1) names.push({ shape: "cross", name: "", others: shared });
+    return names;
+  };
   return { shapes, legend };
 }
 

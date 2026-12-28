@@ -107,8 +107,8 @@ const readingText = (words: string) =>
     if (!body?.textContent?.includes(words)) throw new Error("Missing reading text");
     return body;
   });
-const title = () => screen.findByRole("textbox", { name: "Заголовок" });
-const noEditor = () => expect(screen.queryByRole("textbox", { name: "Заголовок" })).toBeNull();
+const title = () => screen.findByRole("textbox", { name: "Название" });
+const noEditor = () => expect(screen.queryByRole("textbox", { name: "Название" })).toBeNull();
 const heading = () => screen.getByRole("heading", { level: 1 });
 const line = async (words: string | RegExp) =>
   (await screen.findByText(words, { selector: ".sessline span" })).closest(".sessline") as HTMLElement;

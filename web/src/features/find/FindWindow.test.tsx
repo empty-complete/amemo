@@ -86,13 +86,14 @@ test("the rows stay till the next answer; Enter waits for it, and a late one cha
       }
       const crystal = { id: session.base, name: "Основной" };
       const ref = `atm:0193b7c2-5e1a-7d40-9f2e-00000000010${text.length}`;
-      const items = [{ ref, label: `Запись «${text}»`, kind: "fact", crystal }];
+      const label = `Запись «${text}»`;
+      const items = [{ ref, label, kind: "fact", crystal, place: { text: label, marks: [] } }];
       return HttpResponse.json({ records: { items, more: false } });
     }),
   );
   const { user, field, router } = await open();
   await user.type(field, "в");
-  await row(/^Запись «в»/);
+  expect((await row(/^Запись «в»/)).querySelectorAll(".frow__name > span")).toHaveLength(1);
   await user.type(field, "е");
   await waitFor(() => expect(asked).toContain("ве"));
   expect(screen.getByRole("option", { name: /^Запись «в»/ })).toBeInTheDocument();
@@ -226,6 +227,25 @@ test("«Открыть в новой вкладке»: the pages alone, and the 
   await userEvent.click(await row(/^Датчик влажности/));
   await waitFor(() => expect(beside).toHaveBeenCalledOnce());
   expect(decodeURIComponent(String(beside.mock.calls[0]?.[0]))).toMatch(new RegExp(`/atom/${SENSOR}$`));
+});
+
+test("only a populated directory adds People to the search window", async () => {
+  act(() => personPage.enable(true));
+  let met: { who: string; name: string }[] = [];
+  server.use(http.get("/api/v1/people", () => HttpResponse.json({ met })));
+  const { user, client } = await open();
+  const tab = () => screen.queryByRole("tab", { name: "Люди" });
+  await waitFor(() => expect(client.isFetching({ queryKey: ["people"] })).toBe(0));
+  expect(tab()).toBeNull();
+  met = [{ who: "one", name: "Лев" }];
+  await client.invalidateQueries({ queryKey: ["people"] });
+  await user.click(await screen.findByRole("tab", { name: "Люди" }));
+  await row(/^Лев/);
+  met = [];
+  await client.invalidateQueries({ queryKey: ["people"] });
+  await waitFor(() => expect(tab()).toBeNull());
+  expect(screen.getByRole("tab", { name: "Всё" })).toHaveAttribute("aria-selected", "true");
+  expect(screen.queryByRole("option", { name: /^Лев/ })).toBeNull();
 });
 
 test("a person and the program they use are separate author choices", async () => {

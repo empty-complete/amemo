@@ -339,6 +339,23 @@ body:has(.talk) .undo-stack__talk {
   gap: 2px var(--s-2xs);
   padding: 1px 2px;
 }
+/* «О чём»: a long name takes the whole line and the input wraps underneath. */
+.refs[data-about] {
+  flex: 1 1 100%;
+  width: 100%;
+}
+.refs[data-about] > .pill {
+  flex: none;
+  max-width: 100%;
+}
+.refs[data-about] > .refs__box {
+  flex: 1 1 5rem;
+  min-width: 0;
+}
+.refs[data-about] .refs__box .fld {
+  width: 100%;
+  min-width: 0;
+}
 .facts--edit .refs:focus-within {
   outline: 2px solid var(--focus);
 }

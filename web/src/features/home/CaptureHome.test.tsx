@@ -9,6 +9,7 @@ import { renderWithApp } from "../../test/render";
 import { rememberTarget } from "../crystals/choice";
 import { QuickWrite } from "../write/QuickWrite";
 import { captureScope, readQuickDrafts } from "../write/quickDrafts";
+import { CaptureHome } from "./CaptureHome";
 
 const scope = captureScope(session);
 
@@ -39,6 +40,54 @@ test("the empty arrow stays in place and the search shortcut leaves the draft al
   fireEvent.click(save);
   await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
   expect(field).toHaveValue("");
+});
+
+test.each(["", "Вторая мысль"])("undo restores the saved thought without replacing %j", async (next) => {
+  const ref = "atm:0193b7c2-5e1a-7d40-9f2e-000000000081";
+  server.use(
+    http.post("/api/v1/submit", () =>
+      HttpResponse.json({ changeset_id: "one", records: [{ ref, created: true }] }),
+    ),
+    http.post("/api/v1/changesets/one/revert", () => HttpResponse.json({ retired: [ref], declined: [] })),
+  );
+  await renderWithApp(<CaptureHome />);
+  const field = await screen.findByRole("textbox");
+  const text = "Первая мысль\nПродолжение";
+  fireEvent.change(field, { target: { value: text } });
+  fireEvent.click(screen.getByRole("button", { name: "Запомнить" }));
+  const link = await screen.findByRole("link", { name: "Первая мысль" });
+  expect(link).toHaveAttribute("href", `/atom/${encodeURIComponent(ref)}`);
+  if (next) fireEvent.change(field, { target: { value: next } });
+  fireEvent.click(screen.getByRole("button", { name: "Отменить" }));
+  await waitFor(() => expect(link).not.toBeInTheDocument());
+  expect(field).toHaveValue(next || text);
+  expect(readQuickDrafts().some((d) => d.text === text && !d.delivery)).toBe(true);
+});
+
+test("Undo keeps the record when the browser cannot store its draft", async () => {
+  const saved = vi.fn();
+  const revert = vi.fn();
+  server.use(
+    http.post("/api/v1/changesets/:id/revert", () => {
+      revert();
+      return HttpResponse.json({ retired: [], declined: [] });
+    }),
+  );
+  await renderWithApp(composer(scope, saved));
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "Проверить мачту" } });
+  fireEvent.click(screen.getByRole("button", { name: "Запомнить" }));
+  await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
+  const undo = saved.mock.lastCall?.[2];
+  if (typeof undo !== "function") throw new Error("Missing undo action");
+  const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new Error("quota");
+  });
+  try {
+    await expect(undo()).rejects.toThrow("quota");
+    expect(revert).not.toHaveBeenCalled();
+  } finally {
+    full.mockRestore();
+  }
 });
 
 test("only the current vault and login see the queue after a reload", async () => {

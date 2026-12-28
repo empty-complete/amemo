@@ -69,10 +69,10 @@ test("a line that leads somewhere has one button, and one that stays can be clos
   await user.click(screen.getByRole("button", { name: "Открыть" }));
   expect(open).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole("alert")).toBeNull();
-  act(() => notice("Нашлись несохранённые тексты: 3", { word: "Показать", press: open }, true));
+  act(() => notice("Черновики: 3", { word: "Показать", press: open }, true));
   await user.click(screen.getByRole("button", { name: "Закрыть" }));
   expect(open).toHaveBeenCalledTimes(1);
-  expect(screen.queryByText(/Нашлись/)).toBeNull();
+  expect(screen.queryByText(/Черновики: 3/)).toBeNull();
 });
 
 test("over a window the line is read, reached by Tab and pressed, and the window stays", async () => {

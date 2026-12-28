@@ -5,11 +5,11 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { type MouseEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { errorText } from "../../api/errors";
+import { readError } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { tabs } from "../../app/tabs/store";
 import { FilterChip } from "../../ui/FilterPill";
-import { formatValue, plainPreview } from "../../ui/format";
+import { formatValue } from "../../ui/format";
 import { langOf } from "../../ui/lang";
 import { RowsMove } from "../../ui/motion/RowsMove";
 import { Swap } from "../../ui/motion/Swap";
@@ -34,6 +34,7 @@ import {
 import { draftPage } from "../find/draft";
 import { Lit, marksOf } from "../find/lit";
 import { useOptions } from "../find/options";
+import { foundLine } from "../find/rows";
 import { findWindow, useWordsHere } from "../find/store";
 import { recordPath } from "../record/ref";
 import { kindGroupOf } from "../records/kindGroups";
@@ -55,19 +56,6 @@ const COUNTED = 50;
 type SearchVisit = { ref: string; top: number };
 // By the key of the history entry: indexes are reused by a push after Back and shared by the tabs.
 const visits = new Map<string, SearchVisit>();
-
-// The service may prefix its stored excerpt with the title (sometimes twice).
-function excerpt(label: string | null, snippet: string) {
-  let text = snippet;
-  while (label && (text === label || text.startsWith(`${label} `) || text.startsWith(`${label}. `))) {
-    text = text
-      .slice(label.length)
-      .replace(/^\.\s+/, "")
-      .trimStart();
-  }
-  // the marks of Markdown and formula source are not words to read in a hit
-  return plainPreview(text);
-}
 
 export function SearchResults({ params }: { params: SearchParams }) {
   return params.q.trim() ? <Results params={params} /> : <Wordless params={params} />;
@@ -200,8 +188,7 @@ function Results({ params }: { params: SearchParams }) {
     const kind = hit.kind ?? hit.entity_class;
     const title = hit.label ?? t("thoughtSuggestions.untitled");
     const letters = marksOf(title, q);
-    const rest = letters.length ? "" : excerpt(hit.label, hit.snippet);
-    const line = hit.place ?? (rest ? { text: rest, marks: marksOf(rest, q) } : null);
+    const line = foundLine(title, hit.place, hit.place || !letters.length ? hit.snippet : "", q);
     return {
       id: hit.ref,
       source: {
@@ -227,7 +214,7 @@ function Results({ params }: { params: SearchParams }) {
   const counted = count > 0 && count < COUNTED && !res.isPlaceholderData;
   return (
     <section className="sres" aria-labelledby="search-title">
-      <div className="sres__head" ref={filters}>
+      <div className="sres__head sheet-head" ref={filters}>
         <h1 id="search-title" ref={heading} tabIndex={-1}>
           {t("search.title", { q })}
         </h1>
@@ -258,7 +245,7 @@ function Results({ params }: { params: SearchParams }) {
       ) : res.isError ? (
         <RegionState
           state="error"
-          message={errorText(res.error, t("region.offline"))}
+          message={readError(res.error, t("region.search"))}
           retry={() => res.refetch()}
         />
       ) : shown.length ? (

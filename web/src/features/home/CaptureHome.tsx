@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { findWindow } from "../../app/shell/find";
 import { tabs } from "../../app/tabs/store";
@@ -9,6 +10,7 @@ import { Icon } from "../../ui/icons";
 import { playSaveWave, stopSaveWave, warmSaveWave } from "../../ui/motion/saveWave";
 import { useProfileName } from "../settings/profile";
 import { QuickWrite } from "../write/QuickWrite";
+import { failed, UNDO_MS } from "../write/submitQueue";
 import { ThoughtSuggestions } from "./ThoughtSuggestions";
 import "./capture.css";
 
@@ -22,13 +24,38 @@ function greeting(hour: number) {
   return "capture.evening";
 }
 
+interface Receipt {
+  scope: string;
+  ref: string;
+  title: string;
+  wave: boolean;
+  undo?: () => Promise<void>;
+}
+
 export function CaptureHome() {
   const { t } = useTranslation();
   const { name } = useProfileName();
   const session = useQuery(q.session());
   const scope = JSON.stringify([session.data?.base, session.data?.agent]);
   const canWrite = session.data?.can_write;
-  const [receipt, setReceipt] = useState<{ scope: string; ref: string; wave?: boolean } | null>(null);
+  const [receipt, setReceipt] = useState<Receipt | null>(null);
+  useEffect(() => {
+    if (!receipt?.undo) return;
+    const timer = setTimeout(() => {
+      setReceipt((now) => (now === receipt ? { ...receipt, undo: undefined } : now));
+    }, UNDO_MS);
+    return () => clearTimeout(timer);
+  }, [receipt]);
+  const undo = async (saved: Receipt) => {
+    if (!saved.undo) return;
+    setReceipt({ ...saved, undo: undefined });
+    try {
+      await saved.undo();
+      setReceipt((now) => (now?.ref === saved.ref ? null : now));
+    } catch (error) {
+      failed(errorText(error, t("write.not_undone")));
+    }
+  };
   useEffect(() => {
     if (!canWrite) return;
     const idle = window.setTimeout(warmSaveWave, 600);
@@ -37,7 +64,7 @@ export function CaptureHome() {
       stopSaveWave();
     };
   }, [canWrite]);
-  const saved = receipt?.scope === scope ? receipt.ref : undefined;
+  const saved = receipt?.scope === scope ? receipt : undefined;
   useEffect(() => {
     const at = document.activeElement;
     // nobody has the focus yet; after the search window the page itself has it
@@ -85,27 +112,35 @@ export function CaptureHome() {
               belowComposer: (text) => (
                 <>
                   {saved && (
-                    <div key={saved} className="capture-receipt" role="status">
-                      {!receipt?.wave && (
+                    <div key={saved.ref} className="capture-receipt" role="status">
+                      {!saved.wave && (
                         <span className="capture-flight" aria-hidden="true">
                           ✦
                         </span>
                       )}
-                      <Icon name="check" />
-                      <span>{t("capture.saved")}</span>
-                      <Link to="/atom/$ref" params={{ ref: saved }}>
-                        {t("capture.open")}
+                      <Icon name="tick" />
+                      <Link to="/atom/$ref" params={{ ref: saved.ref }}>
+                        {saved.title}
                       </Link>
+                      {saved.undo && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <button type="button" className="navlink" onClick={() => void undo(saved)}>
+                            {t("write.undo")}
+                          </button>
+                        </>
+                      )}
                     </div>
                   )}
                   <ThoughtSuggestions text={text} scope={scope} />
                 </>
               ),
-              onSaved: (ref) => {
+              onSaved: (ref, title, undo) => {
                 // the wave leaves the text field itself, whichever way the thought was sent
                 const field = document.querySelector<HTMLElement>(".thought-composer");
                 const root = field?.closest("main");
-                setReceipt({ scope, ref, wave: !!field && !!root && playSaveWave(root, field) });
+                const wave = !!field && !!root && playSaveWave(root, field);
+                setReceipt({ scope, ref, title, wave, undo });
               },
             }}
           />

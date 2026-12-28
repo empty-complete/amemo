@@ -27,7 +27,6 @@ import { watchChips } from "../../ui/motion/chips";
 import { Window } from "../../ui/Window";
 import { keeperOf, useConnections } from "../chat/api";
 import { launchWords, ownerKey } from "../chat/context";
-import { usePeopleOn } from "../people/store";
 import { useNeeds } from "../settings/needs";
 import { useActions } from "./actions";
 import { type Answer, MANY, MOST, SECTIONS, type Section, useAnswer } from "./answer";
@@ -48,6 +47,7 @@ import { filterGroups } from "./filters";
 import { beside, type Page, reach } from "./go";
 import { useOptions } from "./options";
 import { Foot, Line, useEnds } from "./parts";
+import { usePeople } from "./people";
 import type { Row } from "./rows";
 import { signOf, withoutSign } from "./signs";
 import { type Asked, findWindow, LETTERS } from "./store";
@@ -67,7 +67,7 @@ const markOf = (row: Row) => (row.icon === "catalyst" ? undefined : row.icon);
 /** What the reader hears, and what stands there when nothing was found. */
 const told = (answer: Answer, t: TFunction) => {
   if (answer.fail === "offline") return t("find.offline");
-  if (answer.fail) return t(answer.again ? "find.again" : "find.failed");
+  if (answer.fail) return t(answer.again ? "find.again" : "region.search");
   return answer.say ?? t("find.found", { n: answer.count });
 };
 /** The next section, after the last the first one. */
@@ -136,14 +136,14 @@ function Inside({ asked }: { asked: Asked }) {
   const words = filter ? filter.aside : sign ? withoutSign(text, sign) : text;
 
   const { met } = useNeeds();
-  const peopleOn = usePeopleOn();
+  const people = usePeople(!tab);
   const sections = SECTIONS.filter((id) => {
     if (id === "all" || id === "records") return true;
     if (id === "documents")
       return (
         met.has("owner") && met.has("home") && met.has("documents") && !mine.some((c) => c.of === "kind")
       );
-    return !mine.length && (id === "actions" || (peopleOn && !tab));
+    return !mine.length && (id === "actions" || people.length > 0);
   });
   const sec = sections.includes(section) ? section : "all";
 
@@ -153,7 +153,11 @@ function Inside({ asked }: { asked: Asked }) {
   const open = useCallback(() => ask(""), [ask]);
   const keeper = !tab && met.has("catalyst") && !!keeperOf(query.data);
   const actions = useActions(keeper ? open : null);
-  const answer = useAnswer({ text: words, sec, chips, still, many, tab }, actions, keeper ? ask : null);
+  const answer = useAnswer(
+    { text: words, sec, chips, still, many, tab, people },
+    actions,
+    keeper ? ask : null,
+  );
   const { options, nameOf } = useOptions(choosing, chips);
   const of = filter ? filter.of : sign?.sign === "@" ? "author" : sign?.sign === "#" ? "tag" : null;
   const letters = filter ? text.trim().replace(/^[/@#]/, "") : (sign?.word ?? "");

@@ -172,16 +172,15 @@ test("a window without the column has the quick note in its head, on every page 
   const find = bar.getByRole("button", { name: "Найти", exact: true });
   await page.goto("./");
   await expect(page.locator("textarea[data-home-input]")).toBeVisible();
-  await expect(write).toBeHidden();
-  const at = await find.boundingBox();
+  await expect(bar.locator(".bar__write")).toHaveCount(0);
+  await expect(find).toBeVisible();
   for (const path of ["./records", "./search?q=датчик", "./?view=map"]) {
     await page.goto(path);
     await expect(write).toBeVisible();
-    // its place is kept where it is not seen: nothing beside it moves
-    expect(await find.boundingBox()).toEqual(at);
+    await expect(find).toBeVisible();
   }
   await columnButton(page).click();
-  await expect(write).toBeHidden();
+  await expect(bar.locator(".bar__write")).toHaveCSS("visibility", "hidden");
 });
 
 test("the head and the icons of the column stand still when the column folds", async ({ page, isMobile }) => {

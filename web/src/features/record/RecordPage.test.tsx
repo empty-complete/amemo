@@ -523,7 +523,7 @@ test("a save refused for a stale revision stays on the page, with a way to join 
   );
   await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
   await user.click(await screen.findByRole("button", { name: "Править" }));
-  const title = await screen.findByRole("textbox", { name: "Заголовок" });
+  const title = await screen.findByRole("textbox", { name: "Название" });
   await user.clear(title);
   await user.type(title, "Крепление мачты после ливня");
   await user.click(screen.getByRole("button", { name: "Готово" }));
@@ -613,12 +613,12 @@ async function saveBesideAnother({
   );
   await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
   await user.click(await screen.findByRole("button", { name: "Править" }));
-  const title = await screen.findByRole("textbox", { name: "Заголовок" });
+  const title = await screen.findByRole("textbox", { name: "Название" });
   await user.clear(title);
   await user.type(title, PLACE.mine);
   seen.moved = true;
   await user.click(screen.getByRole("button", { name: "Готово" }));
-  await waitFor(() => expect(screen.queryByRole("textbox", { name: "Заголовок" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("textbox", { name: "Название" })).toBeNull());
   flushAll(); // past the time to undo
   return seen;
 }
@@ -729,13 +729,13 @@ async function editTwice(second: string) {
   await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
   const write = async (text: string) => {
     await user.click(await screen.findByRole("button", { name: "Править" }));
-    const title = await screen.findByRole("textbox", { name: "Заголовок" });
+    const title = await screen.findByRole("textbox", { name: "Название" });
     await user.clear(title);
     await user.type(title, text);
   };
   await write("Крепление мачты с опечаткай");
   await user.click(screen.getByRole("button", { name: "Готово" }));
-  await waitFor(() => expect(screen.queryByRole("textbox", { name: "Заголовок" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("textbox", { name: "Название" })).toBeNull());
   expect(seen.sent).toEqual([]);
   flushAll(); // past the time to undo
   await waitFor(() => expect(seen.sent).toHaveLength(1));
@@ -747,7 +747,7 @@ async function editTwice(second: string) {
 test("a second edit begun from one's own save goes over it, joined with nothing (read-20 live-0)", async () => {
   const seen = await editTwice("Крепление мачты");
   await seen.press();
-  await waitFor(() => expect(screen.queryByRole("textbox", { name: "Заголовок" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("textbox", { name: "Название" })).toBeNull());
   flushAll();
   await waitFor(() => expect(seen.sent).toHaveLength(2));
   expect(seen.sent.map((x) => x.base_revision)).toEqual([1, 2]);
@@ -763,7 +763,7 @@ test("another's save after one's own is joined from one's own (read-20 live-0)",
   await seen.press();
   await waitFor(() => expect(seen.previews).toHaveLength(1));
   expect(seen.previews[0]).toMatchObject({ base_revision: REV2 });
-  await waitFor(() => expect(screen.queryByRole("textbox", { name: "Заголовок" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("textbox", { name: "Название" })).toBeNull());
   flushAll();
   await waitFor(() => expect(seen.sent).toHaveLength(2));
   expect(seen.sent[1]).toMatchObject({ base_revision: 3 });
@@ -777,19 +777,19 @@ test("the pencil after a refused save opens the refused text, and what is typed 
   );
   await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
   const pencil = () => screen.getByRole("button", { name: "Править" });
-  const title = () => screen.findByRole("textbox", { name: "Заголовок" });
+  const title = () => screen.findByRole("textbox", { name: "Название" });
   await user.click(await screen.findByRole("button", { name: "Править" }));
   await user.clear(await title());
   await user.type(await title(), "Крепление мачты");
   await user.click(screen.getByRole("button", { name: "Готово" }));
-  await waitFor(() => expect(screen.queryByRole("textbox", { name: "Заголовок" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("textbox", { name: "Название" })).toBeNull());
   flushAll();
   await screen.findByText(/^Не записалось/);
   await user.click(pencil());
   expect(await title()).toHaveValue("Крепление мачты");
   await user.type(await title(), " и отвес");
   await user.click(screen.getByRole("button", { name: "Готово" }));
-  await waitFor(() => expect(screen.queryByRole("textbox", { name: "Заголовок" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("textbox", { name: "Название" })).toBeNull());
   await user.click(pencil());
   expect(await title()).toHaveValue("Крепление мачты и отвес");
 });
@@ -804,7 +804,7 @@ async function typeTitle(text: string, user = userEvent.setup()) {
     `/atom/${N1}`,
   );
   await user.click(await screen.findByRole("button", { name: "Править" }));
-  const title = () => screen.findByRole("textbox", { name: "Заголовок" });
+  const title = () => screen.findByRole("textbox", { name: "Название" });
   await user.clear(await title());
   await user.type(await title(), text);
   return {
@@ -814,7 +814,7 @@ async function typeTitle(text: string, user = userEvent.setup()) {
     write: () => user.click(screen.getByRole("button", { name: "Готово" })),
   };
 }
-const noEditor = () => expect(screen.queryByRole("textbox", { name: "Заголовок" })).toBeNull();
+const noEditor = () => expect(screen.queryByRole("textbox", { name: "Название" })).toBeNull();
 const written = (review_state: string) => ({
   changeset_id: "01a2a2af-ae78-7294-96cc-f3458fa7c64b",
   complete: true,
@@ -1012,7 +1012,7 @@ test("words in description are the text of the record, and a save puts them into
   await waitFor(() => expect(document.querySelector(".prose")).toHaveTextContent(words));
   expect(screen.queryByText("Суть")).toBeNull(); // the same words under another name
   await user.click(screen.getByRole("button", { name: "Править" }));
-  await user.type(await screen.findByRole("textbox", { name: "Заголовок" }), " М-2");
+  await user.type(await screen.findByRole("textbox", { name: "Название" }), " М-2");
   await user.click(screen.getByRole("button", { name: "Готово" }));
   await waitFor(noEditor);
   flushAll();
@@ -1169,14 +1169,14 @@ async function leftBehind(changed: Partial<Draft> = {}) {
 
 test("a draft the record already says all of is not kept: the editor opens on the record", async () => {
   await leftBehind();
-  expect(await screen.findByRole("textbox", { name: "Заголовок" })).toHaveValue("Крепление мачты");
+  expect(await screen.findByRole("textbox", { name: "Название" })).toHaveValue("Крепление мачты");
   expect(loadDraft(DRAFT)).toBeNull();
 });
 
 const MORE: Partial<Draft>[] = [{ label: "Крепление мачты 2" }, { links: { answers: [A16] } }];
 test.each(MORE)("a draft that says more than the record goes on over its revision: %j", async (more) => {
   await leftBehind(more);
-  const title = await screen.findByRole("textbox", { name: "Заголовок" });
+  const title = await screen.findByRole("textbox", { name: "Название" });
   expect(title).toHaveValue(more.label ?? "Крепление мачты");
   expect(loadDraft(DRAFT)).toMatchObject({ ...more, revision: 1 });
 });
@@ -1290,7 +1290,7 @@ async function inRoom() {
     try: posted.find((x) => x.type === "room.resume")?.try,
   });
   await screen.findByText("Вместе: Борис");
-  const title = () => screen.findByRole("textbox", { name: "Заголовок" });
+  const title = () => screen.findByRole("textbox", { name: "Название" });
   /** At the head of the text. */
   const type = async (text: string) => {
     const field = await screen.findByRole("textbox", { name: "Текст записи" });
@@ -1470,7 +1470,7 @@ test("«Вместе» at «Борис правит» opens the editor and asks 
   await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
   expect(await screen.findByText("Борис правит")).toBeInTheDocument();
   await user.click(await screen.findByRole("button", { name: "Вместе" }));
-  expect(await screen.findByRole("textbox", { name: "Заголовок" })).toBeInTheDocument();
+  expect(await screen.findByRole("textbox", { name: "Название" })).toBeInTheDocument();
   expect(await screen.findByText("Ждём ответа: Борис")).toBeInTheDocument();
   const question = expect.objectContaining({ crystal: TEAM, type: "ask", record: N1.slice(4) });
   await waitFor(() => expect(posted).toContainEqual(question));

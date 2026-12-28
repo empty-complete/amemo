@@ -54,12 +54,14 @@ test.each(["", `?crystal=${MAIN_CRYSTAL}`])("all records opens the same recent l
 
 test("three recent records are all there is", async () => {
   server.use(
+    http.get("/api/v1/records/:ref", () => HttpResponse.json({ payload: { kind: "person" } })),
     http.post(endpoint, () => HttpResponse.json(three)),
     http.get("/api/v1/records", () => HttpResponse.json({ total: 3, items: [] })),
   );
   const { client } = await renderWithApp(<Composer />);
   await screen.findByRole("link", { name: /Ясень/ });
   await waitFor(() => expect(client.isFetching()).toBe(0));
+  expect(document.querySelectorAll(".thought-suggestions li [data-mark=user]")).toHaveLength(3);
   expect(screen.queryByRole("link", { name: "Все записи" })).toBeNull();
 });
 
@@ -95,6 +97,18 @@ test("recent links become ranked results after a pause and stale answers cannot 
   expect(field).toHaveFocus();
   fireEvent.change(field, { target: { value: "" } });
   expect(await screen.findByRole("link", { name: /Недавняя запись/ })).toBeVisible();
+});
+
+test("an empty base has no suggestions, even with text in the field", async () => {
+  server.use(
+    http.get("/api/v1/crystals", () => HttpResponse.json({ crystals: [{ ...row("").crystal, atoms: 0 }] })),
+    http.post(endpoint, () => HttpResponse.json([])),
+  );
+  const { client } = await renderWithApp(<Composer />);
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  expect(screen.queryByRole("region")).toBeNull();
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "Первые слова" } });
+  expect(screen.queryByRole("region")).toBeNull();
 });
 
 test("a private draft stays in the recent view and never sends its text", async () => {

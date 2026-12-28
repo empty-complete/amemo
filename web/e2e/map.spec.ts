@@ -167,6 +167,28 @@ async function placedNode(page: Page, id: string) {
   return prev;
 }
 
+test("the selected point stays centred above the scrolling phone card", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 750 });
+  await page.goto("./?view=map");
+  const point = await placedNode(page, A3);
+  await page.mouse.click(point.x, point.y);
+  const card = page.locator(".home__card");
+  await expect(card).toBeVisible();
+  await card.getByRole("button", { name: /^Связи/ }).click();
+  await expect(card.getByRole("list")).toBeVisible();
+  await expect
+    .poll(() =>
+      page.evaluate((id) => {
+        const node = (window as unknown as { __amemoMap: Handle }).__amemoMap.screen(id);
+        const box = document.querySelector(".memory-map")?.getBoundingClientRect();
+        const panel = document.querySelector(".home__card")?.getBoundingClientRect();
+        if (!node || !box || !panel || panel.height > box.height * 0.4 + 1) return false;
+        return Math.abs(node.y - (box.top + panel.top) / 2) < 2;
+      }, A3),
+    )
+    .toBe(true);
+});
+
 test("карта памяти: атом открывает карточку, «Открыть» ведёт на запись", async ({ page }) => {
   await page.goto("./?view=map");
   await expect(page.locator(".home__line")).toHaveText("30 записей · 35 связей");

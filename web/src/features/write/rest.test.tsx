@@ -51,8 +51,8 @@ function Atom() {
 }
 const List = () => <h1>Все записи</h1>;
 
-const title = () => screen.findByRole("textbox", { name: "Заголовок" });
-const noEditor = () => waitFor(() => expect(screen.queryByRole("textbox", { name: "Заголовок" })).toBeNull());
+const title = () => screen.findByRole("textbox", { name: "Название" });
+const noEditor = () => waitFor(() => expect(screen.queryByRole("textbox", { name: "Название" })).toBeNull());
 const show = (id: string) => act(() => tabs.show(id));
 const close = (id: string) => act(() => tabs.close(id));
 

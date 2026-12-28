@@ -1,6 +1,6 @@
 import { changeLocale, i18n } from "../app/i18n";
 import { versionError } from "../features/versions/words";
-import { ApiError, offlineError, problemFromResponse, problemText } from "./errors";
+import { ApiError, offlineError, problemFromResponse, problemText, readError } from "./errors";
 import "../features/chat/dialogue-i18n/CatalystTexts";
 
 test("problem+json становится ApiError с кодом и замечаниями", async () => {
@@ -101,12 +101,12 @@ test("у кода со своими словами на экране они од
   );
   expect(problemText(sentence)).toBe(sentence.title);
   expect(problemText(sentence)).not.toMatch(/\.:|target ontology/);
-  // код без своего текста: общий заголовок по статусу не заменяет подробность
+  // код без своего текста: на экране только заголовок по статусу
   const untexted = await problem(
     { status: 409, code: "brand_new_refusal", detail: "brand new refusal" },
     409,
   );
-  expect(problemText(untexted)).toContain("brand new refusal");
+  expect(problemText(untexted)).toBe("Уже решено");
   // a refused note says which rules it breaks, in Russian, without the English detail
   const rules = await problem(
     {
@@ -128,27 +128,22 @@ test("у кода со своими словами на экране они од
   const offline = offlineError(new TypeError("Failed to fetch"));
   expect(problemText(offline)).toBe(offline.title);
   const unknown = await problem({ title: "Teapot", status: 418, code: "brand_new" }, 418);
-  expect(unknown.title).toBe("Teapot");
-  // без code — ответ не от службы amemo: его заголовок точнее общего по статусу
+  expect(unknown.title).toBe(i18n.t("error.unknown"));
   const foreign = await problem({ title: "Такая папка уже есть", status: 409 }, 409);
-  expect(foreign.title).toBe("Такая папка уже есть");
+  expect(foreign.title).toBe("Уже решено");
 });
 
-test.each([
-  ["ru", "Слишком длинно.", "Файл настроек не изменить: amemo.toml: line 3"],
-  ["en", "Too long.", "The settings file cannot be changed: amemo.toml: line 3"],
-] as const)("подробность службы (%s) — только у кодов из DETAILED", async (lang, plain, detailed) => {
+test.each(["ru", "en"] as const)("service detail stays in the error, off the page (%s)", async (lang) => {
   await changeLocale(lang);
-  const long = await problem(
-    { status: 400, code: "too_long", detail: "name: at most 200 characters are allowed" },
-    400,
-  );
-  expect(problemText(long)).toBe(plain);
-  const settings = await problem({ status: 500, code: "settings", detail: "amemo.toml: line 3" }, 500);
-  expect(problemText(settings)).toBe(detailed);
-  // код службы новее этого экрана: подробность не прячется
-  const newer = await problem({ status: 409, code: "brand_new_refusal", detail: "say what" }, 409);
-  expect(problemText(newer)).toMatch(/say what$/);
+  const detail = "amemo.toml: line 3";
+  const settings = await problem({ status: 500, code: "settings", detail }, 500);
+  expect(settings.detail).toBe(detail);
+  expect(problemText(settings)).toBe(i18n.t("error.code.settings"));
+  const down = await problem({ status: 503, title: "Bad gateway", detail: "unavailable" }, 503);
+  expect(problemText(down)).toBe(i18n.t("error.status.503"));
+  expect(readError(down)).toBe(lang === "ru" ? "Не удалось прочитать" : "Could not read");
+  const clock = await problem({ status: 400, code: "proof_invalid", reason: "clock" }, 400);
+  expect(readError(clock)).toBe(i18n.t("error.code.clock"));
 });
 
 test("отказ проверки называет нарушение, а не предупреждение перед ним", async () => {

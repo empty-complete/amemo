@@ -3,21 +3,3 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-
-/* после перезапуска на новой версии: полоса под верхней строкой, в потоке — не перекрывает тосты отмены */
-.updbanner {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: var(--s-md);
-  padding: var(--s-2xs) var(--s-md);
-  background: var(--press);
-  color: var(--press-ink);
-  font-size: var(--t-label);
-}
-/* the bar has the colour of a button: its button takes the other one, or it is seen as plain text */
-.updbanner .pillbtn {
-  background: var(--press-ink);
-  color: var(--press);
-}

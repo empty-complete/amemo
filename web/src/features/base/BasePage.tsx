@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { errorText } from "../../api/errors";
+import { readError } from "../../api/errors";
 import { q } from "../../api/queries";
 import { RegionState } from "../../ui/RegionState";
 import { CrystalSelect } from "../crystals/CrystalSelect";
@@ -44,11 +44,7 @@ export function VaultOverview() {
         </p>
       )}
       {base.isError && (
-        <RegionState
-          state="error"
-          message={errorText(base.error, t("region.offline"))}
-          retry={() => base.refetch()}
-        />
+        <RegionState state="error" message={readError(base.error)} retry={() => base.refetch()} />
       )}
       {base.isPending && <RegionState state="loading" />}
       {base.data && (

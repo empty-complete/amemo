@@ -28,7 +28,7 @@ const ICON: Record<Outcome, IconName> = {
   classified: "tag",
   split: "merge",
   accepted: "check",
-  rejected: "cross",
+  rejected: "fault",
   deferred: "clock",
   countered: "refresh",
 };

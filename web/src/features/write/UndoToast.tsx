@@ -1,4 +1,4 @@
-import { type ComponentProps, useEffect, useLayoutEffect, useRef } from "react";
+import { type ComponentProps, type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Icon } from "../../ui/icons";
 import { fadeBehind } from "../../ui/motion/slide";
@@ -6,7 +6,7 @@ import { dismissFailure, type Pending, standWhile, undo, useFailures, usePending
 import "./write.css";
 
 /** Строка уходит за 150 мс там, где стояла; сама она снята сразу, и нажать её уже нельзя. */
-function Toast(props: ComponentProps<"div">) {
+export function Toast(props: ComponentProps<"div">) {
   const line = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = line.current;
@@ -20,7 +20,7 @@ function Toast(props: ComponentProps<"div">) {
 /** «Записано: вопрос · Отменить» — одна строка на пакет, пока идёт окно отмены; не вышло — строка с причиной, без связи
  * с кнопкой «Повторить». Строки лежат над окнами: data-react-aria-top-layer говорит React Aria, что они не часть
  * страницы под окном, — их читают, нажимают и доходят до них клавишей Tab, а окно от этого не закрывается. */
-export function UndoToasts() {
+export function UndoToasts({ children }: { children?: ReactNode }) {
   const { t } = useTranslation();
   const pending = usePending();
   const failures = useFailures();
@@ -87,6 +87,7 @@ export function UndoToasts() {
   );
   return (
     <div className="undo-stack" data-react-aria-top-layer="true" role="status" aria-live="polite" ref={stack}>
+      {children}
       {failures.map(({ id, text, go, calm, stays }) => (
         <Toast key={id} className={calm ? "undo" : "undo undo-failed"} role={calm ? undefined : "alert"}>
           <span>{text}</span>

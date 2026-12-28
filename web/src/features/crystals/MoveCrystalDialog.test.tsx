@@ -56,7 +56,9 @@ test("one record: its own crystal stands dimmed; a refused move says so and can 
   expect(options.map((o) => (o as HTMLInputElement).disabled)).toEqual([false, false, true]);
   const confirm = within(dialog).getByRole("button", { name: "Перенести" });
   expect(confirm).toBeDisabled();
+  expect(dialog.querySelectorAll(".mv__tree .mv__row")).toHaveLength(3);
   await user.click(within(dialog).getByText("Лаборатория"));
+  expect(dialog.querySelector(".mv__row[data-selected] .mv__tick")).toBeInTheDocument();
   await user.click(confirm);
   const line = await screen.findByText("Не перенесено: нет связи");
   const refused = line.closest("[role=alert]") as HTMLElement;

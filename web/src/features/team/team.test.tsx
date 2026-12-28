@@ -609,7 +609,7 @@ test.each([
   const told = () => screen.queryByText(/^Нет сети, данные от/) !== null;
   await waitFor(() => expect(told()).toBe(state === "offline"));
   await user.click(pencil());
-  await user.type(await screen.findByRole("textbox", { name: "Заголовок" }), " (замер)");
+  await user.type(await screen.findByRole("textbox", { name: "Название" }), " (замер)");
   expect(pencil()).toHaveAccessibleName("Готово");
   await user.click(pencil());
   flushAll();

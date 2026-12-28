@@ -123,7 +123,7 @@ test("a dense fitted map stays quiet at a high-resolution viewport's actual fit 
   expect(visibleLabels(graph, null, 1.5, 1.5)).toContain(E3);
 });
 
-test("labels, obstacles and placement share the twelve highest degrees, tied by id", () => {
+test("labels start with the twelve highest degrees, tied by id", () => {
   const nodes = [..."mlkjihgfedcba"].map((id) => ({ ...atom(id), degree: 2 }));
   nodes.unshift({ ...atom("p"), family: "object", degree: 0 });
   nodes.push({ ...atom("n"), family: "source", degree: 3 });
@@ -174,14 +174,13 @@ test("close-zoom labels leave reading space even when the text boxes could fit s
   expect(spaced.get("second")).toBeNull();
 });
 
-test("the selected title stays inside the viewport when all adjacent positions overlap another glyph", () => {
+test("even the first label leaves an unlabelled point uncovered", () => {
   const selected = { id: "selected", x: 45, y: 30, r: 3, w: 30, h: 12 };
   const obstacle = { id: "other", x: 45, y: 30, r: 50, w: 0, h: 0 };
   const bounds = { x: 0, y: 0, w: 100, h: 64 };
   expect(placeLabels([selected], 2, [obstacle], bounds).get("selected")).toBeNull();
-  const label = placeLabels([selected], 2, [obstacle], bounds, 0, "selected").get("selected");
-  expect(label).toBeTruthy();
-  expect((label?.x ?? -1) + selected.w).toBeLessThanOrEqual(bounds.w);
+  const right = { ...obstacle, x: 65, r: 3 };
+  expect(placeLabels([selected], 2, [right], bounds).get("selected")?.side).toBe("left");
 });
 
 test("стрелки: ближайший сосед в направлении нажатия", () => {

@@ -365,7 +365,7 @@ for (const field of ["label", "body"])
     await open(page, "light", "По тропе");
     await expect(page.locator(reader).getByText("К реке")).toBeVisible();
     await page.getByRole("button", { name: "Исправить" }).click();
-    const name = field === "label" ? "Заголовок" : "Текст записи";
+    const name = field === "label" ? "Название" : "Текст записи";
     await expect(page.getByRole("textbox", { name, exact: true })).toBeFocused();
   });
 

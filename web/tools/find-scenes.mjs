@@ -59,7 +59,11 @@ export default ({ t, open, shot, box, idle, find, catalyst, problemJson, phone }
       await look(page, "find-typed-whole");
     },
     async "find-sections"(page) {
+      await page.route(answers("/api/v1/people"), (route) =>
+        route.fulfill({ json: { met: [{ who: "0193b000-0000-7000-8000-0000000000b0", name: "Борис" }] } }),
+      );
       const input = await over(page);
+      await page.locator(".fwin__tabs [data-sec=people]").waitFor();
       const tabs = page.locator(".fwin__tabs [role=tab]");
       const ids = await tabs.evaluateAll((els) => els.map((el) => el.getAttribute("data-sec")));
       for (const id of ids.filter((x) => x !== "all")) {
@@ -108,7 +112,7 @@ export default ({ t, open, shot, box, idle, find, catalyst, problemJson, phone }
       await input.fill("датчик");
       await page
         .getByRole("alert")
-        .filter({ hasText: t("find.failed") })
+        .filter({ hasText: t("region.search") })
         .waitFor();
       await look(page, "find-failed");
       await page

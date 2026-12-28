@@ -93,21 +93,21 @@ test("запись по N: полный редактор, «Отменить» �
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await page.keyboard.press("n");
     await expect(page).toHaveURL(/\/new/);
-    await page.getByRole("textbox", { name: "Заголовок" }).fill(title);
+    await page.getByRole("textbox", { name: "Название" }).fill(title);
     await page.getByRole("main").getByRole("button", { name: "Готово" }).click();
   };
   const cancelledTitle = "Отменённая мысль о мачте";
   await write(cancelledTitle);
   await page.getByRole("button", { name: "Отменить", exact: true }).click();
   // the filled form is back, and nothing goes out
-  await expect(page.getByRole("textbox", { name: "Заголовок" })).toHaveValue(cancelledTitle);
+  await expect(page.getByRole("textbox", { name: "Название" })).toHaveValue(cancelledTitle);
   await page.waitForTimeout(WINDOW);
   const none = await page.request.get(`/api/v1/search?q=${encodeURIComponent("Отменённая мысль")}`);
   expect(none.ok()).toBe(true);
   const results: { items: { label: string }[] } = await none.json();
   expect(results.items.map((item) => item.label)).not.toContain(cancelledTitle);
   // left with a word in it, it would become a record
-  await page.getByRole("textbox", { name: "Заголовок" }).fill("");
+  await page.getByRole("textbox", { name: "Название" }).fill("");
 
   await write("Проверить растяжки мачты после ветра");
   await expect(page.getByText(/^Сохранено/)).toBeVisible();
@@ -235,7 +235,7 @@ test("свой вид на службе: страница вида, сразу �
 
   // вид уже есть в кристаллах человека; форма — от службы: запись уходит с полем свойства и проходит проверку
   await page.goto("./new?kind=obkhod_ploshchadki");
-  await page.getByRole("textbox", { name: "Заголовок" }).fill("Обход 10 ноября");
+  await page.getByRole("textbox", { name: "Название" }).fill("Обход 10 ноября");
   await page.getByRole("textbox", { name: "Что нашли" }).fill("растяжка ослабла");
   await page.getByRole("main").getByRole("button", { name: "Готово" }).click();
   await page.waitForTimeout(WINDOW);

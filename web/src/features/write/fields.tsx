@@ -163,7 +163,7 @@ export function RefField({
   const waits = asking?.waits ?? [];
 
   return (
-    <span className="refs">
+    <span className="refs" data-about={f.path === "about" || undefined}>
       {value.map((r) => (
         <RefChip
           key={r}

@@ -151,6 +151,7 @@ function Rows({
     row.close?.();
   };
   const onKeyDown = (e: KeyboardEvent) => {
+    box.current?.setAttribute("data-keys", "");
     const items = all();
     const at = items.indexOf(document.activeElement as HTMLElement);
     const to = (n: number) => items[(n + items.length) % items.length]?.focus();
@@ -181,6 +182,7 @@ function Rows({
       aria-label={label}
       tabIndex={-1}
       className="fmenu__list"
+      data-keys={byKey || undefined}
       onKeyDown={onKeyDown}
       onPointerLeave={(e) => {
         if (e.pointerType !== "touch") box.current?.focus({ preventScroll: true });
@@ -201,6 +203,7 @@ function Rows({
             data-current={row.current || undefined}
             className="fmenu__row"
             onPointerMove={(e) => {
+              box.current?.removeAttribute("data-keys");
               if (e.pointerType !== "touch" && document.activeElement !== e.currentTarget)
                 e.currentTarget.focus({ preventScroll: true });
             }}

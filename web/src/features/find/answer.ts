@@ -17,6 +17,7 @@ import { type Chip, narrow, own } from "./chips";
 import { draftPage } from "./draft";
 import { tabWith } from "./go";
 import { useKnown } from "./known";
+import type { Met } from "./people";
 import { seenKey, useRecent } from "./recent";
 import type { Group, Row } from "./rows";
 import { useOpenThing, useOwner } from "./Seeing";
@@ -36,6 +37,7 @@ const SIMILAR = { ms: 400, letters: 3, under: 3, rows: 3 };
 export interface View {
   text: string;
   sec: Section;
+  people: readonly Met[];
   chips: readonly Chip[];
   /** The authors only stand there since the window opened: that is no question yet. */
   still: boolean;
@@ -132,7 +134,7 @@ export function useAnswer(
   const text = useRest(typed, typed ? REST_MS : 0);
   const first = !text && sec === "all" && (!chips.length || view.still);
   const { met, known: metKnown } = useNeeds();
-  const known = useKnown({ tab, letters: !!typed || sec === "people", chips, actions });
+  const known = useKnown({ tab, letters: !!typed, people: view.people, chips, actions });
 
   const openKey = useOpenThing().key;
   const owner = useOwner();
@@ -153,7 +155,7 @@ export function useAnswer(
     retry: false,
   });
   const request = first ? (recents.length ? null : newest) : service ? answer : null;
-  const ready = request ? request.isSuccess || request.isError : sec !== "people" || !known.waiting;
+  const ready = !request || request.isSuccess || request.isError;
   const come = useRef(false);
   if (ready) come.current = true;
   const shown = useHeld(

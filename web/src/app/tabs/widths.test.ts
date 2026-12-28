@@ -1,6 +1,13 @@
-import { share, wanted } from "./widths";
+import { share, tabRoom, wanted } from "./widths";
 
 const long = Array(12).fill(280) as number[];
+
+test("at every font size the three window controls keep their physical width", () => {
+  for (const unit of [0.75, 1, 1.25]) {
+    const room = tabRoom(1280 / unit, unit);
+    expect((room + 260 + 96 + 36 + 8) * unit + 138).toBeCloseTo(1280);
+  }
+});
 
 test("a tab is as wide as its name, the open one keeps a place for its cross", () => {
   expect(wanted(100, false)).toBe(140);

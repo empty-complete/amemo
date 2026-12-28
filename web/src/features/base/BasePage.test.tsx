@@ -33,7 +33,7 @@ test("the service data: number, version, packs, one copy of them; a failed backu
   const user = userEvent.setup();
   await renderWithApp(<BasePage />, "/base");
   await openDetails();
-  expect(await screen.findByRole("alert")).toHaveTextContent("Тестовая ошибка");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Не удалось прочитать");
   await screen.findByText(base.base_id);
   expect(screen.getAllByRole("definition").map((e) => e.textContent)).toEqual([
     "31",
@@ -83,7 +83,7 @@ test("the open notice of the backup and the line under it do not say the same nu
 test("a failed base read offers a retry without displaying zero counts", async () => {
   server.use(http.get("/api/v1/base", () => problem(503, "Сбой", "Сбой")));
   await renderWithApp(<BasePage />, "/base");
-  expect(await screen.findByRole("alert")).toHaveTextContent("Сбой");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Не удалось прочитать");
   expect(screen.queryByRole("definition")).not.toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "О кристалле" })).toBeVisible();
   server.resetHandlers();

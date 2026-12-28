@@ -205,7 +205,6 @@ function Shell() {
         {t("nav.skip")}
       </button>
       <TopBar />
-      <ReloadBanner />
       <div className="body" data-chat={chatOpen ? "side" : undefined}>
         <Sidebar chatOpen={chatOpen} onChat={() => (chatOpen ? closeChat() : openChat())} />
         {/* a press beside the narrow column or the panel; the keyboard has Esc and their own buttons */}
@@ -258,7 +257,9 @@ function Shell() {
         </div>
       </div>
       <StatusBar onChat={openChat} />
-      <UndoToasts />
+      <UndoToasts>
+        <ReloadBanner />
+      </UndoToasts>
       <SettingsLazy />
       <FindLazy />
       {/* inside the router: the summary of the connect dialog holds router links */}

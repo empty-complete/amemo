@@ -75,6 +75,20 @@ test("rows highlight the title or the text and show a value or a kind", async ()
   expect(screen.getByRole("menuitem", { name: "Скопировать ссылку" })).toBeVisible();
 });
 
+test("a repeated title gives way to the next excerpt and keeps the marks of the found place", async () => {
+  const place = { text: "Ветер", marks: [[0, 5]] };
+  answer([
+    hit(1, { label: "Ветер", place, snippet: "Ветер. Ветер. На берегу" }),
+    hit(2, { label: "Море", place: { text: "Море. Ветер стих", marks: [[6, 11]] } }),
+    hit(3, { label: "Штиль", place: { text: "Штиль…", marks: [] } }),
+  ]);
+  await open("ветер");
+  expect(await screen.findByRole("link", { name: /^Ветер/ })).toHaveTextContent("На берегу");
+  const sea = screen.getByRole("link", { name: /^Море/ });
+  expect(within(sea).getByText("Ветер").tagName).toBe("B");
+  expect(screen.getByRole("link", { name: /^Штиль/ }).textContent?.match(/Штиль/g)).toHaveLength(1);
+});
+
 test("a question on a record also stands once on its search hit", async () => {
   const record = db.records.find((row) => row.ref === search.items[0]?.ref);
   if (!record) throw new Error("Missing sample");
@@ -216,6 +230,6 @@ test("without words, open search over all records with the same filters", async 
 
 test("a failure says what broke and asks again", async () => {
   await open("ошибка");
-  expect(await screen.findByRole("alert")).toHaveTextContent("База не отвечает");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Не получилось найти");
   expect(screen.getByRole("button", { name: "Повторить" })).toBeInTheDocument();
 });

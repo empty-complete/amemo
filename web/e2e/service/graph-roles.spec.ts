@@ -4,7 +4,7 @@ import { pickAuthor } from "../select";
 
 // Roles of the graph against the real service and PostgreSQL: the sample's model link frost → v2_range has no
 // review record (unreviewed, not counted), the nine notes written here by the person are manual (counted).
-// X joins two triangles: the card shows its stage, verified neighbours, scope, rules and the real path on demand.
+// X joins two triangles: the service gives the paths. The map shows the record and its actions.
 
 type Roles = components["schemas"]["GraphRoles"];
 type Detail = components["schemas"]["GraphBridgeDetail"];
@@ -107,24 +107,7 @@ for (const scheme of ["light", "dark"] as const) {
     await map.press("ArrowRight");
     const card = page.locator(".mapcard");
     await expect(card.getByRole("heading")).toHaveText(LABEL.X);
-    const role = card.getByRole("group", { name: "Роль в графе" });
-    await expect(role).toContainText("Росток");
-    await expect(role).toContainText("Связана с 2 мыслями");
-    await expect(role).toContainText("Соединяет 2 круга");
-    await expect(role).toContainText("Все авторы · считаются только подтверждённые связи");
-    await expect(card.getByText("Автор: вы")).toBeVisible();
-    await role.getByRole("button", { name: "Показать круги и пути" }).click();
-    const groups = role.getByRole("listitem");
-    await expect(groups).toHaveCount(2);
-    await expect(groups.nth(0)).toContainText(`Путь: ${LABEL.X} → ${LABEL.C}`);
-    await expect(groups.nth(1)).toContainText(`Путь: ${LABEL.X} → ${LABEL.D}`);
-    await expect(groups.nth(0)).toContainText("Круг: ");
-    const colors = await role.evaluate((el) => {
-      const s = getComputedStyle(el);
-      const card = getComputedStyle(el.closest(".mapcard") as Element);
-      return { text: s.color, bg: card.backgroundColor };
-    });
-    expect(colors.text).not.toBe(colors.bg);
+    await expect(card.getByRole("group")).toHaveCount(0);
     await info.attach(`card-${scheme}`, {
       body: await card.screenshot({ path: info.outputPath(`card-${scheme}.png`) }),
       contentType: "image/png",

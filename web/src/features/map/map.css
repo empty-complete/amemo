@@ -152,14 +152,6 @@
 .mapcard p {
   margin: 0;
 }
-.mapcard__preview {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-}
 .mapcard__meta {
   font-size: var(--t-meta);
 }
@@ -223,33 +215,6 @@
 }
 .mapcard__links p {
   padding: 0 var(--s-2xs) var(--s-2xs);
-}
-
-/* role of the selected thought (graph-roles/1) */
-.mapcard__role {
-  display: grid;
-  gap: 2px;
-  margin-top: 8px;
-  padding-top: 8px;
-  border-top: 1px solid color-mix(in srgb, currentColor 14%, transparent);
-}
-.mapcard__role p {
-  margin: 0;
-}
-.mapcard__stage strong {
-  font-weight: 600;
-}
-.mapcard__paths {
-  list-style: none;
-  margin: 4px 0 0;
-  padding: 0;
-  display: grid;
-  gap: 8px;
-}
-.mapcard__path {
-  display: grid;
-  gap: 2px;
-  overflow-wrap: anywhere;
 }
 
 /* legend of crystal shapes (K-09): top left of the map stage; on a phone, bottom left */

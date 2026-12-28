@@ -6,7 +6,7 @@ import "../features/records/records.css";
 export function NotFound() {
   const { t } = useTranslation();
   const name = t("page.not_found");
-  usePageName(name, "cross");
+  usePageName(name, "fault");
   return (
     <section aria-labelledby="lost-title">
       <div className="page-head">

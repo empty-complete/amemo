@@ -1,25 +1,16 @@
 .change,
 .change-link,
-.change-chips,
-.change-chip,
-.change-filter {
+.change-chips {
   display: flex;
   align-items: center;
   gap: var(--s-xs);
 }
 .change-chips {
   flex-wrap: wrap;
-  margin-block: var(--s-sm);
 }
-.change-chip,
-.change-filter {
-  min-height: 2rem;
-  color: var(--ink-2);
-}
-.change-chip {
-  padding-inline: var(--s-sm);
-  border-radius: var(--radius);
-  background: var(--quiet);
+.change-count,
+.change time {
+  font-variant-numeric: tabular-nums;
 }
 .change-count,
 .change {

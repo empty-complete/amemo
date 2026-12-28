@@ -5,6 +5,7 @@ import { useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { q } from "../../api/queries";
+import { FilterChip } from "../../ui/FilterPill";
 import { Unfold } from "../../ui/Fold";
 import { agentName, formatTime, formatValue, isCatalyst, type ValueLike } from "../../ui/format";
 import { Icon } from "../../ui/icons";
@@ -221,20 +222,20 @@ export function ChangesPage({ who, since, crystal, from }: Filters) {
     { id: "since", label: t("news.when"), step: options(times, since, (since) => set({ since })) },
   ];
   const chip = (title: string, value: string | undefined, clear: Partial<Filters>) =>
-    value && (
-      <button type="button" className="change-chip" onClick={() => set(clear)}>
-        {title}: {value} <Icon name="close" size={12} />
-      </button>
-    );
+    value && <FilterChip onRemove={() => set(clear)}>{`${title}: ${value}`}</FilterChip>;
   const count = new Set(filtered.map((e) => e.ref ?? e.src)).size;
   const retry = () => void list.refetch();
   return (
     <section className="news-page changes" aria-labelledby="ch-title">
-      <Back from={from} />
-      <div className="news-pair">
+      <div className="news-pair sheet-head">
+        <Back from={from} />
         <h1 id="ch-title">{t("changes.title")}</h1>
-        <StepMenu className="change-filter" label={t("news.filters")} rows={() => filters}>
-          <Icon name="funnel" /> {t("news.filters")}
+        <StepMenu
+          className="crysel__btn uifilter__btn change-filter"
+          label={t("news.filters")}
+          rows={() => filters}
+        >
+          <Icon name="funnel" size={14} /> {t("news.filters")}
         </StepMenu>
       </div>
       <div ref={chips} className="change-chips">

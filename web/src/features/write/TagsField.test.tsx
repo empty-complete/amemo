@@ -99,7 +99,7 @@ test("a save asks the pool for all tags at once, and the editor does not wait fo
       onCancel={vi.fn()}
     />,
   );
-  await screen.findByRole("textbox", { name: "Заголовок" });
+  await screen.findByRole("textbox", { name: "Название" });
   done();
   expect(onQueued).toHaveBeenCalled();
   await waitFor(() => expect(asked).toEqual(new Set(["альфа", "бета", "гамма"])));

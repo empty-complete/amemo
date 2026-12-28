@@ -25,11 +25,11 @@
   border-radius: 0;
 }
 .home--empty {
-  grid-template-rows: 1fr;
-  place-items: center;
+  grid-template-rows: auto minmax(0, 1fr);
   background: radial-gradient(120% 90% at 30% 20%, var(--map-bg-2), var(--map-bg));
 }
 .home--empty .region-msg {
+  place-self: center;
   color: var(--map-ink);
   text-align: center;
   justify-items: center;
@@ -39,7 +39,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--s-2xs) var(--s-sm);
-  padding: var(--s-sm) var(--s-md);
+  padding: 0 var(--s-md) var(--s-xs);
   border-bottom: 1px solid var(--separator);
   background: var(--map-bg-2);
 }
@@ -58,11 +58,6 @@
 }
 .home__chosen {
   flex-basis: 100%;
-}
-.home__head h1 {
-  margin: 0;
-  font-size: var(--t-title);
-  font-weight: 600;
 }
 .home__line {
   margin: 0;
@@ -130,10 +125,16 @@
   .home__keys {
     display: none;
   }
-  .home__card {
-    top: auto;
-    bottom: var(--s-xs);
-  }
+}
+[data-w="slim"] .home__card {
+  top: auto;
+  bottom: var(--s-xs);
+  margin: 0;
+  max-height: 40%;
+  overscroll-behavior: contain;
+}
+[data-w="slim"] .home .memory-map__canvas {
+  bottom: var(--map-covered, 0px);
 }
 @media (pointer: coarse) {
   .home__actions button,
@@ -148,8 +149,5 @@
   .home {
     min-height: min-content;
     grid-template-rows: auto minmax(12rem, 1fr) auto;
-  }
-  .home--empty {
-    grid-template-rows: 1fr;
   }
 }

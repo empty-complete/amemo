@@ -1,14 +1,13 @@
 import { i18n } from "../app/i18n";
 import { type LangLike, pickText } from "../ui/lang";
-import { rejectedText, russian } from "./issues";
+import { rejectedText } from "./issues";
 import type { components } from "./schema";
 
 type Problem = components["schemas"]["Problem"];
 export type CheckIssue = components["schemas"]["CheckIssue"];
 
 /** Заголовок ошибки на языке интерфейса (словарь error.*): по code ответа problem+json — точнее, чем по статусу
- * (503 бывает и «нет службы», и «не уложилась»); кода в словаре нет — по статусу. Ответ вовсе без code — не от
- * службы amemo: его собственный заголовок (fallback) точнее общего по статусу. */
+ * (503 бывает и «нет службы», и «не уложилась»). Без перевода — статус или свои слова страницы. */
 export function problemTitle(
   code: string | undefined,
   status: number,
@@ -17,7 +16,7 @@ export function problemTitle(
 ): string {
   const byCode = code ? i18n.t(`error.code.${code}`, { ...named, defaultValue: "" }) : "";
   const byStatus = i18n.t(`error.status.${status}`, { defaultValue: "" });
-  return byCode || (code ? byStatus || fallback : fallback || byStatus) || i18n.t("error.unknown");
+  return byCode || byStatus || fallback || i18n.t("error.unknown");
 }
 
 /** What the words of a refusal may name: the crystal, and the kind as the screen calls it (without a name, its code).
@@ -82,7 +81,7 @@ export async function problemFromResponse(res: Response): Promise<ApiError> {
       } = p as Partial<Problem> & Record<string, unknown>;
       return new ApiError(
         p.status ?? res.status,
-        problemTitle(wordsCode(p.code, extra), p.status ?? res.status, p.title, namedIn(extra)),
+        problemTitle(wordsCode(p.code, extra), p.status ?? res.status, undefined, namedIn(extra)),
         p.detail,
         p.code,
         // у check_rejected рядом с ошибками — предупреждения (private_removed и др.): человек видит всё сразу
@@ -101,27 +100,7 @@ export function offlineError(cause: unknown): ApiError {
   return new ApiError(0, i18n.t("region.offline"), cause instanceof Error ? cause.message : undefined);
 }
 
-/** Коды, у которых за своими словами идёт и подробность службы: в ней то, без чего не поправить, — файл и строка,
- * ключ настройки, версия, команда. У остальных кодов со своими словами на экране только эти слова. */
-const DETAILED = new Set([
-  "bundle_invalid",
-  "bundle_damaged",
-  "bundle_key_collision",
-  "bundle_pack_missing",
-  "bundle_pack_conflict",
-  "bundle_object_conflict",
-  "template_invalid",
-  "ontology_invalid",
-  "env_override",
-  "settings",
-  "backup_required",
-  "download_failed",
-  "update_unsupported",
-]);
-
-/** Текст ошибки службы для экрана. Подробности служба пишет по-английски — их читают агенты и журналы, — поэтому у
- * кода со своими словами (error.code.*) на экране стоят они одни, на обоих языках; подробность за ними — только у
- * DETAILED. У кода без своих слов (служба новее) отказ не молчит: заголовок по статусу и подробность как есть. */
+/** Подробность службы остаётся в ApiError для журнала и копирования. */
 export function problemText(err: ApiError): string {
   const text = plainText(err);
   // a file that moved was looked for, but a limit stopped the search: it may still lie somewhere
@@ -140,13 +119,14 @@ function plainText(err: ApiError): string {
   if (err.status === 0) return err.title;
   // отказ проверки называет замечание: слова «Отклонено проверкой.» без него ничего не говорят
   if (err.code === "check_rejected" && err.issues.length) return rejectedText(err.issues);
-  const code = err.code ?? "";
-  const own = !!code && i18n.exists(`error.code.${code}`);
-  // подробность Каталиста — тот же код словами («download failed»): она ничего не добавляет
-  const words = err.detail === code.replaceAll("_", " ");
-  if (!err.detail || (own && (words || !DETAILED.has(code)))) return err.title;
-  if (russian(err.detail) || (!own && i18n.language !== "ru")) return err.detail;
-  return `${err.title}: ${err.detail}`;
+  return err.title;
+}
+
+/** При чтении страницы без своего объяснения достаточно назвать действие и дать повторить. */
+export function readError(err: unknown, fallback = i18n.t("region.read")): string {
+  if (err instanceof LocalError) return err.message;
+  if (err instanceof ApiError && err.code && i18n.exists(`error.code.${err.code}`)) return problemText(err);
+  return fallback;
 }
 
 const NO_RIGHT = ["forbidden", "person_required", "local_only", "role_forbidden", "off_in_team"];

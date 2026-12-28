@@ -175,7 +175,7 @@ test("by memory the text stands clean until the first step, and writing takes th
   await userEvent.keyboard("{Home}");
   await waitFor(() => expect(router.state.location.search).toEqual({}));
   await press(P.edit, part(".rec__tools"));
-  await screen.findByRole("textbox", { name: "Заголовок" });
+  await screen.findByRole("textbox", { name: "Название" });
   expect(chosen()).toBeUndefined();
   expect(mine).toBeInTheDocument();
 });

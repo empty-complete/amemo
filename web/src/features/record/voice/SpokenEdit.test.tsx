@@ -500,7 +500,7 @@ test("from a form field the caret visibly moves to the end of the body before di
   fireEvent.keyDown(window, { code: "KeyE", ctrlKey: true });
   const view = await editor();
   act(() => view.dispatch({ selection: { anchor: 0 } }));
-  act(() => screen.getByRole("textbox", { name: "Заголовок" }).focus());
+  act(() => screen.getByRole("textbox", { name: "Название" }).focus());
   say();
   expect(view.state.selection.main.head).toBe(text.length);
   expect(view.contentDOM).toHaveFocus();

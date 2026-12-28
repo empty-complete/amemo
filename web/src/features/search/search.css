@@ -22,8 +22,6 @@
   align-items: center;
   flex-wrap: wrap;
   gap: var(--s-xs);
-  min-height: 28px;
-  margin: var(--s-xs) 0 var(--s-sm);
 }
 .sres__count {
   color: var(--muted);

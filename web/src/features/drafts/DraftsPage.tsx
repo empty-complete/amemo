@@ -208,7 +208,7 @@ export function DraftsPage() {
 
   return (
     <section aria-labelledby="drafts-title" className="drafts">
-      <div className="page-head">
+      <div className="page-head sheet-head">
         <h1 ref={heading} id="drafts-title" tabIndex={-1}>
           {t("drafts.title")}
         </h1>

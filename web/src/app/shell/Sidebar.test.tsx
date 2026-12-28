@@ -191,6 +191,11 @@ test("in a narrower window the same button lays the column over the page; Esc an
   // a phone: the tone of the pages stands at the end of the column
   resize(400);
   expect(document.documentElement).toHaveAttribute("data-w", "slim");
+  await user.click(head.getByRole("button", { name: "Развернуть панель" }));
+  fireEvent.contextMenu(await column().findByRole("link", { name: "Архив 1" }));
+  expect(await screen.findByRole("menuitem", { name: "Список литературы" })).toBeInTheDocument();
+  expect(screen.queryByRole("menuitem", { name: "Открыть в новой вкладке" })).toBeNull();
+  await user.keyboard("{Escape}");
   expect(screen.getByRole("switch", { name: "Тёмная тема" })).toBeInTheDocument();
 });
 

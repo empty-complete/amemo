@@ -47,9 +47,12 @@
   cursor: pointer;
   transition: background-color var(--dur-micro) var(--ease);
 }
-.rowgrid__row:has(> .rowgrid__menu:is(:hover, :focus-within)) > .rowgrid__open,
-.rowgrid__row:has(> .rowgrid__menu [aria-expanded="true"]) > .rowgrid__open,
-.rowgrid__row:has(> .rowgrid__tick:hover) > .rowgrid__open,
+.rowgrid__row:where(
+    :has(> .rowgrid__menu:is(:hover, :focus-within)),
+    :has(> .rowgrid__menu [aria-expanded="true"]),
+    :has(> .rowgrid__tick:hover)
+  )
+  > .rowgrid__open,
 .rowgrid__open:is(:hover, :focus) {
   background: var(--quiet);
 }
@@ -57,7 +60,7 @@
   background: var(--select);
 }
 /* the row one comes to: its ground stands for a moment and fades (motion/light.ts) */
-.rowgrid__row[data-lit] > .rowgrid__open {
+.rowgrid__row[data-lit]:not([data-selected]) > .rowgrid__open {
   animation: row-lit 700ms var(--ease);
 }
 @keyframes row-lit {

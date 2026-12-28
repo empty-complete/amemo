@@ -21,10 +21,6 @@
 .mv__title:focus-visible {
   outline: none;
 }
-.move-window .modal__foot > .button {
-  flex: 0 1 10.5rem;
-  min-height: 2rem;
-}
 .mv {
   display: flex;
   flex-direction: column;
@@ -134,7 +130,7 @@
 .mv__row[data-expanded] .mv__twist svg {
   rotate: 90deg;
 }
-.mv__row[data-hovered]:not([aria-disabled], [data-selected]) {
+.mv__row[data-hovered]:not([aria-disabled], [data-disabled], [data-selected]) {
   background: var(--quiet);
 }
 .mv__row[data-selected] {
@@ -154,7 +150,7 @@
   outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
-.mv__row[aria-disabled] {
+.mv__row:is([aria-disabled], [data-disabled]) {
   color: var(--muted);
   cursor: default;
 }
@@ -163,6 +159,8 @@
 }
 .mv__why {
   display: flex;
+  align-items: center;
+  gap: var(--s-xs);
   min-width: 0;
   max-width: min(14rem, 45vw);
   font-size: var(--t-meta);
@@ -204,8 +202,7 @@
     right: 0;
   }
   .mv__gray,
-  .mv__row,
-  .move-window .modal__foot > .button {
+  .mv__row {
     min-height: 2.75rem;
   }
   .mv__tree {
@@ -223,10 +220,5 @@
     padding-left: 0.46875rem;
     width: 2.75rem;
     height: 2.75rem;
-  }
-}
-@media (max-width: 44rem) {
-  .move-window .modal__foot > .button {
-    flex: 1 1 0;
   }
 }
