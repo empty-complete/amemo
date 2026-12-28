@@ -185,7 +185,13 @@ function Edit({ crystal, page, onDone }: { crystal: string; page: Page; onDone: 
     >
       <label>
         {t("about.what")}
-        <textarea className="fld" maxLength={500} value={text} onChange={(e) => setText(e.target.value)} rows={3} />
+        <textarea
+          className="fld"
+          maxLength={500}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          rows={3}
+        />
       </label>
       <fieldset>
         <legend>{t("about.topics")}</legend>
