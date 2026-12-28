@@ -656,7 +656,8 @@ async function openSettings(page) {
 /** Настройки сразу на месте по его адресу (src/features/settings/places.ts), как в web/e2e/settings.ts. */
 async function openPlace(page, id) {
   await open(page, `/ui/?settings=${id}`);
-  await page.locator(".setwin .setview__page").waitFor();
+  // on a phone «menu» is the list of places alone, the page beside it is hidden
+  await page.locator(id === "menu" ? ".setwin .setview__nav" : ".setwin .setview__page").waitFor();
   // the window took the focus by itself, so a first hover counts as no pointer and shows no hint: a person's mouse moves
   await page.mouse.move(2, 2);
   await page.mouse.move(3, 3);

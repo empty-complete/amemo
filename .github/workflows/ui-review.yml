@@ -101,8 +101,8 @@ jobs:
           from amemo import db, duplicates, merges, records, settings
           s = settings.load()
           with db.connect(s.dsn) as conn:
-              def put(label, text, about=None):
-                  body = {"kind": "person", "label": {"ru": label}, "summary_plain": {"ru": text},
+              def put(label, text, about=None, kind="person"):
+                  body = {"kind": kind, "label": {"ru": label}, "summary_plain": {"ru": text},
                           **({"about": [about]} if about else {})}
                   item = records.Item("atom", body, status="auto_verified")
                   return records.commit(conn, [item], agent="model:cowork").revisions[0].record_id
@@ -117,6 +117,10 @@ jobs:
               # two people whose names are nearly alike: no search takes them for one (scene 51)
               put("Лебедев К.Н.", "Отвечает за метеомачту.")
               put("Лебедева К.Н.", "Принимала датчики влажности.")
+              # the last written, so the start page and the lists begin with ordinary records, not with these pairs
+              put("Осмотр растяжек", "Натяжение проверили после ветра, запас есть.", f"atm:{station}", "note")
+              put("Смазка лебёдки", "Зимой берём густую смазку: жидкая уходит за неделю.", f"atm:{station}", "note")
+              put("Журнал наблюдений", "Пишем два раза в день: в 9:00 и в 21:00.", f"atm:{station}", "note")
           PY
       # the scenes run in four parts at the same time (tools/ui-review-parts.mjs), each on its own copy of the seeded
       # base: part 1 on the base itself (8770, which the steps after the screens ask), parts 2–4 on copies made
