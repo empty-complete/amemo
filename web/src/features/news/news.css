@@ -117,6 +117,8 @@ html:not([data-w="wide"]) .news-back {
   display: flex;
 }
 .need {
+  --facts: initial;
+  --question: initial;
   display: grid;
   grid-template-columns: 2rem minmax(0, 1fr) auto;
   column-gap: var(--s-sm);
@@ -455,8 +457,25 @@ html:not([data-w="wide"]) .news-back {
   .news-thing > a {
     grid-column: 1 / -1;
   }
+  .need-child {
+    position: relative;
+  }
   .need-child .need-facts {
-    max-height: none;
+    max-height: var(--facts, none);
+  }
+  .need-child:has(.need-error) h2 {
+    padding-inline-end: 8rem;
+  }
+  .need-child .need-error {
+    position: absolute;
+    top: var(--s-2xs);
+    right: 0;
+    max-width: 8rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .need-child .need-error + .need-fact::before {
+    display: none;
   }
   .need-child .need-fact [data-name],
   .news-why {

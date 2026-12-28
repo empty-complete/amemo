@@ -149,7 +149,8 @@ export function NeedRow({ row, visit, id, inside, atRecord }: RowProps) {
   const [again, setAgain] = useState("");
   const box = useRef<HTMLLIElement>(null);
   const first = left[0] ?? items[0] ?? row;
-  const v = describe(group ? { ...row, n: left.length || row.n } : row, t, lang, inside);
+  const view = group && left.length ? { ...row, items: left, n: left.length } : row;
+  const v = describe(view, t, lang, inside);
   const save = useQuery({
     queryKey: IDENTITY,
     queryFn: async () => data(await api.GET("/identity")),
@@ -299,8 +300,8 @@ export function NeedRow({ row, visit, id, inside, atRecord }: RowProps) {
     return [outcome(row, a.action, t, lang), a.who].filter(Boolean).join(" · ");
   };
   const ask = code ? t("news.code", { host: code.host }) : said?.when ? t("news.copiedAt") : v.question;
-  const full = v.name.length > 60 && ask.includes(cut(v.name)) ? v.name : "";
-  const question = inside ? v.name : ask;
+  const full = v.name.length > 60 && (inside || ask.includes(cut(v.name))) ? v.name : "";
+  const question = inside ? cut(v.name) : ask;
   const error = again || (guard.error && t(guard.error)) || (save.error && dialog ? t("news.failed") : "");
   let facts = v.facts;
   if (open && group && !["import", "versions", "declined"].includes(kind)) facts = [];

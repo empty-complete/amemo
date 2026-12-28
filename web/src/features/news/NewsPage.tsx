@@ -117,16 +117,17 @@ export function NewsPage({ item }: { item?: string }) {
   useKeys(visit);
   useLayoutEffect(() => {
     if (!list.data) return;
+    const before = visit.rows;
+    visit.rows = rows;
     if (first.current) {
       first.current = false;
       const old = item ? flat(rows).find((r) => r.key.includes(`:${item}`)) : undefined;
       if (old || visit.focus) reveal(visit, old?.key || visit.focus);
       else title.current?.focus({ preventScroll: true });
     } else {
-      const added = rows.find((r) => !visit.rows.some((old) => old.key === r.key));
+      const added = rows.find((r) => !before.some((old) => old.key === r.key));
       if (added) say(t("news.new", { q: describe(added, t, i18n.language).question }));
     }
-    visit.rows = rows;
     if (resolved) visit.answer(resolved, { action: "right" });
     const latest = visit.answers[visit.focus];
     if (latest !== recent.current) {

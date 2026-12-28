@@ -228,7 +228,13 @@ export const handlersNeeds = [
   ...[700, 701].flatMap((n) => [
     http.get("*/api/v1/objects/:id", ({ params }) => {
       if (params.id !== "obj:" + id(n)) return;
-      return HttpResponse.json({ pages: 36, media_type: "text/plain", versions: [{ n: 1 }] });
+      return HttpResponse.json({
+        id: id(n),
+        kind: "file",
+        pages: 36,
+        media_type: "text/plain",
+        versions: [{ n: 1, digest: null, size: null, recorded_at: ago(5) }],
+      } satisfies S["ObjectView"]);
     }),
     http.get("*/api/v1/objects/:id/versions/:n/text", ({ params }) => {
       if (params.id !== "obj:" + id(n)) return;

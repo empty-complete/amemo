@@ -7,6 +7,12 @@ test("an old bookmark leads to the matching question", async ({ page }) => {
   await expect(page.locator(".needs [title]")).toHaveCount(0);
 });
 
+test("an old bookmark opens the group that holds its question", async ({ page }) => {
+  await page.goto("./review/0194a3c0-0000-7000-8000-000000018001?needs=import");
+  await expect(page.locator(".need-child").nth(1)).toBeFocused();
+  await expect(page.locator("button.need-title")).toHaveAttribute("aria-expanded", "true");
+});
+
 test("a cut name has an in-app hint with the whole title", async ({ page, isMobile }) => {
   test.skip(isMobile, "pointer on the desktop");
   await page.goto("./news?needs=long");

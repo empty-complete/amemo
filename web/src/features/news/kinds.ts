@@ -27,7 +27,10 @@ export const shortId = (id?: string | null) => {
 export const cut = (text: string) =>
   text.length <= 60 ? text : `${text.slice(0, 60).replace(/\s+\S*$/, "")}…`;
 export const together = (text: string) =>
-  text.replace(/(\d) (?=\p{L})/gu, "$1\u00a0").replace(/(\p{L})\/(?=\p{L})/gu, "$1/\u2060");
+  text
+    .replace(/(\d) (?=\p{L})/gu, "$1\u00a0")
+    .replace(/(^|\s)(в|к|с|у|о|из|на|по|от|до|за|для) (?=\p{L})/giu, "$1$2\u00a0")
+    .replace(/(\p{L})\/(?=\p{L})/gu, "$1/\u2060");
 
 export function when(at: string | null, t: TFunction, lang: string) {
   if (!at) return "";
