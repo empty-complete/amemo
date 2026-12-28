@@ -27,12 +27,14 @@ export function OntologyWizard({
   close,
   start = "research",
   readyOnly = false,
+  onApplied,
 }: {
   id: string;
   close: () => void;
   /** The answer chosen first: «Свой набор» when the kinds page sends the person here. */
   start?: Choice;
   readyOnly?: boolean;
+  onApplied?: (before: string, materialized?: boolean) => void;
 }) {
   const { t } = useTranslation();
   const ids = useId();
@@ -63,12 +65,15 @@ export function OntologyWizard({
     setError("");
     try {
       if (preview?.preview) {
+        const before = state.data?.generation === preview.generation ? state.data.digest : "";
         const applied = await ontology.apply(id, preview.preview);
+        onApplied?.(before, applied.materialized);
         for (const key of [
           "ontology",
           "crystals",
           "templates",
           "vocab",
+          "crystal-kinds",
           "records",
           "record",
           "graph",
