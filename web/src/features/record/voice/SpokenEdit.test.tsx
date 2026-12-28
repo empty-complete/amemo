@@ -164,6 +164,19 @@ test("a selection after an emoji reaches the panel in UTF-16, Enter saves only a
   expect(seen.sent[0]?.payload.body).toEqual({ ru: text.replace("12", "14") });
 });
 
+test.each(["12 м", "**12 метров до берега**"])("one mark can show both edits in %s", async (phrase) => {
+  await open({ body: `Длина ${phrase}. Проверить **завтра**.` });
+  const before = phrase === "12 м" ? "м" : "берега";
+  const edits = [...answer.edits, { before, after: before === "м" ? "км" : "дома" }];
+  server.use(http.post(spoken, () => HttpResponse.json({ ...answer, edits })));
+  say();
+  await screen.findByText("Что изменить?");
+  press("Enter");
+  await waitFor(() => expect(document.querySelector(".voice-preview ins[data-at]")).toHaveTextContent("14"));
+  expect(document.querySelector(".voice-preview__plain")).toBeNull();
+  expect(document.querySelector(".voice-preview")).not.toHaveTextContent("**");
+});
+
 test("Tab changes dictation into an order over the draft, both warnings are spoken, one undo", async () => {
   const { seen } = await open();
   fireEvent.keyDown(window, { code: "KeyE", ctrlKey: true });

@@ -3,13 +3,25 @@ import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { moveMode } from "../../../ui/motion/effects";
 import { ownDescription } from "../../../ui/textOf";
 import { type TextStyle, textAttributes } from "../../text/textStyle";
+import { MARKS, markedText } from "../../versions/changes";
 import { changesIn } from "../../versions/useChanges";
 import { Body } from "../Body";
 import { RecordText } from "../RecordText";
 import { wikiTarget } from "../ref";
 import type { Proposal, Target, Writing } from "./text";
 
-/** If only Markdown itself changed (e.g. the address of a link), show the signs too. */
+/** Several edits can share a mark. Only check them separately when there are fewer places than edits. */
+function unmarked(el: Element, text: string, changes: Proposal["changes"]) {
+  const places = changesIn(el).length;
+  if (!places) return true;
+  if (places >= changes.length) return false;
+  return changes.some(({ from, to, insert }) => {
+    const marked = markedText(text, text.slice(0, from) + insert + text.slice(to));
+    return !marked.includes(MARKS.del[0]) && !marked.includes(MARKS.add[0]);
+  });
+}
+
+/** If only Markdown itself changed (e.g. the level of a heading), show the signs too. */
 function literal(source: Target, offer: Proposal) {
   let at = 0;
   const parts = offer.changes.flatMap(({ from, to, insert }) => {
@@ -64,7 +76,7 @@ export function Preview({
       const body = el.querySelector(".prose[data-body]") ?? el.querySelector(".prose");
       if (body && !body.hasChildNodes()) return;
       seen.disconnect();
-      if (!plain && changesIn(el).length < offer.changes.length) return setPlain(true);
+      if (!plain && unmarked(el, source.text, offer.changes)) return setPlain(true);
       walk.current = show;
       show(0);
     };
@@ -75,7 +87,7 @@ export function Preview({
       seen.disconnect();
       walk.current = null;
     };
-  }, [plain, walk, offer.changes.length]);
+  }, [plain, walk, source.text, offer.changes]);
 
   // Keep the second field of a deviation and the title the page shows only once. Only cached pictures.
   const pictures = { id: view.ref, kept: true };
