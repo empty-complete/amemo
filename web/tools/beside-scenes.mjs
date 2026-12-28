@@ -450,7 +450,8 @@ export default ({ base, t, shot, box, json, phone, open, versionRows, versions, 
       });
     },
 
-    // 195. a text typed here waits, and the text of the crystal is taken: nothing typed is lost, and the line says so
+    // 195. a text the service refused waits, and the text of the crystal is taken: nothing typed is lost, and the line
+    // says so
     async "195-versions-taken-held"(page) {
       const { now, st } = await serveEvac(page);
       await page.route(
@@ -464,14 +465,17 @@ export default ({ base, t, shot, box, json, phone, open, versionRows, versions, 
           return json(route, { ...answer, answer: null, status: "auto_verified" });
         },
       );
+      await page.route(
+        (url) => url.pathname === "/api/v1/submit",
+        (route) => json(route, { title: "too_long", status: 422, code: "too_long" }, 422),
+      );
       await show(page, evac);
       await write(page);
       await page.locator(".cm--edit .cm-content").press("ControlOrMeta+End");
       await page.keyboard.type(" Детям нужен шлем.");
       await page.keyboard.press("ControlOrMeta+e");
-      const toast = page.locator(".undo");
-      await toast.getByText(t("session.saved"), { exact: true }).waitFor();
-      await toast.getByRole("button", { name: t("write.undo"), exact: true }).click();
+      await page.locator(".undo").getByText(t("session.saved"), { exact: true }).waitFor();
+      // the time to undo has passed, and the service did not take the text
       const said = page.locator(".sessline");
       await said.waitFor();
       await open(page, address(evac, id(0x13)), 600);

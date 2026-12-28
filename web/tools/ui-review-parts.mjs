@@ -216,7 +216,7 @@ const SECONDS = {
   "192-panel-names": 35,
   "193-versions-places": 45,
   "194-versions-forty": 35,
-  "195-versions-taken-held": 10,
+  "195-versions-taken-held": 18,
   "196-record-gone": 9,
   "197-line-far": 14,
   "198-line-ask": 18,

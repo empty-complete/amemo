@@ -11,9 +11,7 @@ function Page({ step, y, covered = false }: { step: string; y?: number; covered?
   useChanges(column, { step, marks: true, covered });
   return (
     <div className="rec__page" style={{ overflowY: "auto" }}>
-      <div ref={setColumn}>
-        {y && <ins data-y={y}>слово</ins>}
-      </div>
+      <div ref={setColumn}>{y && <ins data-y={y}>слово</ins>}</div>
     </div>
   );
 }
