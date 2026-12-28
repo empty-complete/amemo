@@ -154,7 +154,7 @@ export function creditName(credit: components["schemas"]["RevisionCredit"] | und
   if (!writer) return t("search.authorUnknown");
   if (writer.startsWith("person:")) return credit?.person?.name || writer.slice(7);
   if (!writer.startsWith("model:")) return t("search.authorUnknown");
-  const id = credit?.role ?? (writer === KEEPER_AGENT ? "catalyst" : null);
+  const id = credit?.role ?? (isKeeper(writer) ? "catalyst" : null);
   const role = id
     ? t(`search.writerRole.${id}`, { defaultValue: t("search.authorAgent") })
     : t("search.authorAgent");
@@ -162,12 +162,18 @@ export function creditName(credit: components["schemas"]["RevisionCredit"] | und
   return [role, model].filter(Boolean).join(" · ");
 }
 
+/** On a server a program carries its member at the end: «model:claude-code.anna» → «model:claude-code». A number of a
+ * version stays (model:gpt-5.2), the address of a site (model:cloud-claude.ai-00dd) and the name of a person too
+ * (identity.at_home of the service). */
+export const programOf = (agent: string) =>
+  agent.replace(/^(model:cloud-.*?-[0-9a-f]{4}|model:(?!cloud-).*?)\.[a-z].*$/, "$1");
+
 /** Внутреннее имя агента Каталиста (authorship.KEEPER_AGENT службы). */
 export const KEEPER_AGENT = "model:keeper";
 /** The agent of the merges the Catalyst makes itself (merges.CATALYST of the service): the same Catalyst on screen. */
 export const MERGING_AGENT = "model:amemo-catalyst";
-export const isCatalyst = (agent: string | null | undefined) =>
-  agent === KEEPER_AGENT || agent === MERGING_AGENT;
+export const isKeeper = (agent: string | null | undefined) => !!agent && programOf(agent) === KEEPER_AGENT;
+export const isCatalyst = (agent: string | null | undefined) => isKeeper(agent) || agent === MERGING_AGENT;
 
 /** The name of a client agent as people write it: «claude-code» → «Claude Code», «codex» → «Codex». */
 export function agentTitle(name: string): string {
@@ -213,7 +219,7 @@ export function effortTitle(effort: string | null | undefined): string {
  * («Claude Code»). */
 export function writerTitle(agent: string | null | undefined, model?: string | null, effort?: string | null) {
   if (model) return [modelTitle(model), effortTitle(effort)].filter(Boolean).join(" ");
-  return agent?.startsWith("model:") ? agentTitle(agent.slice("model:".length)) : "";
+  return agent?.startsWith("model:") ? agentTitle(programOf(agent).slice("model:".length)) : "";
 }
 
 /** Plain text of an author (tooltips, aria, search): «person:anna» → «anna», «model:extractor» → «Extractor».
@@ -229,7 +235,7 @@ export function agentName(
   if (!agent) return "";
   // единственное место имени Каталиста: внутреннее имя агента model:keeper не меняется
   if (isCatalyst(agent)) return lang.startsWith("en") ? "Catalyst" : "Каталист";
-  const [kind, name] = agent.split(":", 2);
+  const [kind, name] = programOf(agent).split(":", 2);
   const shown = person?.name?.trim();
   if (kind === "model") {
     const what = writerTitle(agent, model, effort);

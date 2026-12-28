@@ -302,6 +302,14 @@ def test_several_authors_mean_the_same_in_lists_search_folders_and_the_map(kb):
         assert ref in refs(api.record_list(kb, author=authorship.AUTHOR_OF[author_class], owner=OWNER))
 
 
+def test_a_program_of_several_members_is_one_writer(kb):
+    """On a server its name carries the member (identity.on_server); the whole name is the program of that member."""
+    anna, bella = (write(kb, f"Вывод о покрытии: {who}", f"{MODEL}.{who}") for who in ("anna", "bella"))
+    write(kb, "Другая программа о покрытии", f"{MODEL}-2")
+    for who, expected in ((MODEL, {anna, bella}), (f"{MODEL}.anna", {anna})):
+        assert set(refs(api.record_list(kb, author=who, owner=OWNER))) == expected
+
+
 def test_exact_original_phrase_is_found_without_a_model(kb):
     phrase = "Оставил на закладке два слова, вечером нашёл абзац"
     for i in range(4):

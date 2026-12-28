@@ -34,8 +34,8 @@ def next_capture(conn):
         # a tag rename or a tidied layout is not a new text: it wakes no model work (spec
         # 2026-12-21-amemo-tag-management-design)
         f"AND NOT {authorship.relabelled_sql('c')} "
-        # nor does a colleague's text that the exchange brought: a pass does not read cloud records (maintenance.scan)
-        f"AND {access.writable_record_sql('r.atom_id')} "
+        # nor does a text in a crystal he only reads: no pass reads it (maintenance.scan)
+        f"AND {access.work_record_sql('r.atom_id')} "
         f"AND {visibility.record_sql('r.atom_id')} AND {visibility.revision_sql('r')} "
         "ORDER BY r.recorded_at LIMIT 1", (runs.checkpoint(conn, state[0]), state[1]),
     ).fetchone()

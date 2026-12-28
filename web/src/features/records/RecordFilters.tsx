@@ -4,7 +4,7 @@ import { Button, Dialog, DialogTrigger, ListBox, ListBoxItem, Popover } from "re
 import { useTranslation } from "react-i18next";
 import { AWAY, q, type RecordFilter, recordQuery, VERSIONS_ROWS } from "../../api/queries";
 import { FilterChip } from "../../ui/FilterPill";
-import { agentName, isCatalyst, KEEPER_AGENT } from "../../ui/format";
+import { agentName } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { type LangString, pickText } from "../../ui/lang";
 import { rememberCrystal, useCrystal } from "../crystals/choice";
@@ -14,7 +14,7 @@ import { say } from "../write/submitQueue";
 import { knownSpelling, knownTag, useTagPool } from "../write/tagPool";
 import { FilterValues } from "./FilterField";
 import { kindGroupOf, kindGroups } from "./kindGroups";
-import { places, type Summary, subjects, writer, writerId } from "./listRows";
+import { places, type Summary, subjects, writer, writerChoice, writerId } from "./listRows";
 import { PERIODS, useRecordCounts } from "./useFilterOptions";
 import "../palette/palette.css";
 
@@ -242,7 +242,7 @@ export function RecordFilters({
         text = kind(id)?.label ?? id;
         id = group(id);
       } else if (name === "writers") {
-        if (isCatalyst(id)) id = KEEPER_AGENT;
+        id = writerChoice(id);
         text = id === "unknown" ? t("search.authorUnknown") : agentName(id, i18n.language);
         if (id.startsWith("person:")) text = r.name ?? authors.get(id) ?? text;
       }

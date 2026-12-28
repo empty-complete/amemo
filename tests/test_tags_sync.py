@@ -30,5 +30,5 @@ def test_renamed_model_draft_is_published_as_the_model_record(two):
     a.exchange()
     agent, payload = server.execute("SELECT cs.agent, c.payload FROM atom_current c JOIN changeset cs "
                                     "ON cs.id = c.changeset_id WHERE c.atom_id = %s", (record_id,)).fetchone()
-    assert agent == AUTHOR and payload["tags"] == ["научка"]
+    assert agent == f"{AUTHOR}.alex" and payload["tags"] == ["научка"]
     assert status(server, record_id) != "verified"

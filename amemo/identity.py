@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import re
 import uuid
 from collections.abc import Iterable, Iterator
 from contextvars import ContextVar
@@ -34,7 +35,11 @@ log = logging.getLogger(__name__)
 
 PERSON_PREFIX = "person:"
 SERVICE_PREFIX = "model:amemo-"          # агенты самой программы: их пакеты — без человека
+MEMBER_MODEL = "model:member."           # программа участника без своего имени на сервере: …<имя участника>
 NAME_MAX = 200                           # знаков в имени для показа
+AGENT_MAX = 200                          # знаков в имени агента: длиннее копия кристалла не примет (sync._agent_row)
+# имя программы на сервере: за именем — точка и имя участника; в имени сайта (oauth.agent_for) есть точка адреса
+_AT_SERVER = re.compile(r"(model:cloud-.*?-[0-9a-f]{4}|model:(?!cloud-).*?)\.[a-z].*")
 
 _owner: ContextVar[str | None] = ContextVar("amemo_owner", default=None)
 
@@ -65,6 +70,29 @@ def using(owner: str | None) -> Iterator[str | None]:
         yield owner
     finally:
         _owner.reset(token)
+
+
+def on_server(agent: str, member: str) -> str:
+    """Имя программы на сервере команды: model:claude-code участника person:anna — model:claude-code.anna. Имена
+    участников на сервере разные, поэтому и имена их программ не совпадают (захваты и проверка своего привязаны к
+    имени). Агенты самой программы пишут там Каталистом участника: их собственных имён сервер не принимает."""
+    from .authorship import KEEPER_AGENT
+
+    if agent.startswith(SERVICE_PREFIX):
+        agent = KEEPER_AGENT
+    tail = "." + member.removeprefix(PERSON_PREFIX)
+    return agent if agent.endswith(tail) else (agent + tail)[:AGENT_MAX]
+
+
+def at_home(agent: str, member: str | None = None) -> str:
+    """Имя программы без участника (на экране — web/src/ui/format.ts, programOf): model:claude-code.anna →
+    model:claude-code; номер версии в имени (model:gpt-5.2) остаётся, имя человека — как есть. member — имя этого
+    человека на сервере (sync.known_member): снимается только оно; без него участник — всё после первой точки с
+    буквой, а у сайта — после первой точки за его номером (model:cloud-claude.ai-00dd)."""
+    if member is not None and agent.startswith("model:"):
+        return agent.removesuffix("." + member.removeprefix(PERSON_PREFIX))
+    found = _AT_SERVER.fullmatch(agent)
+    return found[1] if found else agent
 
 
 def default_name(agent: str) -> str:
