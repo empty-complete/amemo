@@ -203,6 +203,9 @@ def test_a_short_number_needs_the_same_words_on_the_same_page():
     line = "Прогиб — 1/250 пролёта."
     assert api._changed_number(before, sources.DocText.of([line]), 1, "1/200") == "1/250"
     assert api._changed_number(before, sources.DocText.of([line + "\n" + line]), 1, "1/200") is None
+    before = sources.DocText.of(["Давление −1 200,5 кПа."])
+    after = sources.DocText.of(["Давление −1\u202f300,5 кПа."])
+    assert api._changed_number(before, after, 1, "−1 200,5") == "−1\u202f300,5"
 
 
 def test_pending_edit_on_old_version_is_queued_too(kb, store, docs):

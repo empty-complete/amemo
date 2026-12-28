@@ -3494,6 +3494,9 @@ def review_item(conn: psycopg.Connection, item_id, *, owner=True) -> dict:
     return view
 
 
+_QUOTED_NUMBER = r"[+−–‒—‐‑﹣－-]?(?:\d{1,3}(?:[ \u00a0\u202f\u2009]\d{3})+|\d+)(?:[.,/]\d+)?(?:[eE][+−-]?\d+)?"
+
+
 def _changed_quotes(conn, changed, cited):
     """Что стало с цитатами на страницах файла. Только текст, уже прочитанный на этом компьютере."""
     from . import sources
@@ -3516,14 +3519,13 @@ def _changed_quotes(conn, changed, cited):
                 continue
             quote = source["quote"]
             page = review.cited_page(source)
-            match = sources.find_quote(doc, quote, page) if doc else None
+            old = texts.get((oid, source["object_version"]))
+            match = sources.find_quote(doc, quote, page) if old and doc else None
             if match and (match.verdict != "fuzzy" or (page and match.page != page)):
                 match = None  # Повтор или часть другого числа не заменяют изменившуюся цитату.
             anchor = (match.anchor or None) if match else None
-            if not anchor and doc and page and re.fullmatch(r"\d+(?:[.,/]\d+)?", quote):
-                old = texts.get((oid, source["object_version"]))
-                if old:
-                    anchor = _changed_number(old, doc, page, quote)
+            if not anchor and old and doc and page and re.fullmatch(_QUOTED_NUMBER, quote):
+                anchor = _changed_number(old, doc, page, quote)
             out.append({"object": oid, "version": n, "digest": digest, "quote": quote,
                         "position": source["position"], "page": (match.page if match else None) or page,
                         "anchor": anchor})
@@ -3541,7 +3543,7 @@ def _changed_number(old, new, page: int, quote: str) -> str | None:
     left, right = line.split(quote)
     if not (left + right).strip():
         return None
-    pattern = re.compile(re.escape(left) + r"(\d+(?:[.,/]\d+)?)" + re.escape(right))
+    pattern = re.compile(re.escape(left) + f"({_QUOTED_NUMBER})" + re.escape(right))
     hits = [hit.group(1) for line in new.pages[page - 1].splitlines() if (hit := pattern.fullmatch(line))]
     return hits[0] if len(hits) == 1 else None
 
