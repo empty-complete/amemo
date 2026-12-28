@@ -4973,7 +4973,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Read the exchanges of one chat of this login (up to 100). Without thread — an empty new chat. */
+        /** Read the exchanges of one chat of this login (up to 100), also while no agent is connected. Without thread — an empty new chat. */
         get: operations["getAgentConversation"];
         put?: never;
         /**

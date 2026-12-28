@@ -123,6 +123,12 @@ def test_a_long_chat_is_read_whole(connected, pg):  # noqa: F811
     assert len(turns) == 45 and turns[0]["id"] == turn["id"]
 
 
+def test_a_talk_is_read_while_nobody_can_answer(connected, pg):  # noqa: F811
+    turn = talk(pg, "Два.", "Сколько насосов?")
+    chat.configure(pg, "linker", None, os.environ)
+    assert [t["answer"] for t in opened(pg, turn["thread"])["turns"]] == ["Два."]
+
+
 # ---------- the questions under an answer ----------
 
 def questions(conn, thread, reply="<followups>\nА вентили?\n</followups>", calls=None):

@@ -5149,7 +5149,7 @@ paths:
       - { name: slot, in: path, required: true, schema: { $ref: "#/components/schemas/ChatSlot" } }
     get:
       operationId: getAgentConversation
-      summary: Read the exchanges of one chat of this login (up to 100). Without thread — an empty new chat.
+      summary: Read the exchanges of one chat of this login (up to 100), also while no agent is connected. Without thread — an empty new chat.
       parameters:
         - { name: profile, in: query, required: true, schema: { type: string } }
         - { name: thread, in: query, required: false, schema: { type: string, format: uuid } }

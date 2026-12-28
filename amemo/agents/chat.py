@@ -662,8 +662,13 @@ def delete_thread(conn, login, slot, thread, activity=None, *, root=None):
 
 
 def history(conn, login, slot, profile, env, thread=None, *, owner, activity=None, root=None):
-    """Обмены одного чата (последние HISTORY_LIMIT) и его вопросы без ответа; без thread — пустой новый чат."""
-    _profile(conn, slot, profile, env)
+    """Обмены одного чата (последние HISTORY_LIMIT) и его вопросы без ответа; без thread — пустой новый чат. Свой
+    разговор читается и без подключения: отвечать некому, но сказанное остаётся."""
+    try:
+        _profile(conn, slot, profile, env)
+    except ChatError as exc:
+        if exc.code != "agent_not_connected":
+            raise
     if thread is None:
         return {"thread": None, "turns": [], "unanswered": []}
     with catalyst_scope.operation(conn, owner):
