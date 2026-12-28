@@ -115,7 +115,16 @@ export function Strip({
     window.visualViewport?.addEventListener("scroll", place);
     if (open) {
       if (!column.closest(".rec__page")?.contains(document.activeElement)) el.focus({ preventScroll: true });
-      if (travels()) play(el, [{ scale: "0.96", opacity: 0 }, { scale: "1", opacity: 1 }], 300, "--sp-size");
+      if (travels())
+        play(
+          el,
+          [
+            { scale: "0.96", opacity: 0 },
+            { scale: "1", opacity: 1 },
+          ],
+          300,
+          "--sp-size",
+        );
       else fadeIn(el);
     }
     return () => {

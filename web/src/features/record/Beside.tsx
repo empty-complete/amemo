@@ -138,8 +138,7 @@ export function Beside({
         key={name}
         id={`${id}-in`}
         className="beside__in"
-        role={tabs && "tabpanel"}
-        aria-labelledby={tabs && here}
+        {...(tabs ? { role: "tabpanel", "aria-labelledby": here } : {})}
       >
         {children}
       </div>

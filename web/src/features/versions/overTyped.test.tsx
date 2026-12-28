@@ -101,25 +101,28 @@ test.each<[string, Partial<typeof versionsMock>, string, string, () => Promise<v
   ["brought back", { state: "newer" }, VERSIONED, R.mine2, () => press(V.act.restore), V.done.restore],
   ["accepted", { state: "suggested_other" }, CLOUD_REF, R.proposal, () => press(V.act.accept), accepted],
   ["joined", { state: "apart_same", places: 1 }, VERSIONED, `${R.lab3}&step=merge`, joined, V.done.merge],
-])("a text is %s over a typed one: that one waits, and is as before when it is taken back", async (...way) => {
-  const [, mock, ref, at, deed, toast] = way;
-  Object.assign(versionsMock, mock);
-  service(ref);
-  const key = draftKey("edit", ref);
-  await renderWithApp(<Page of={ref} />, `/atom/${ref}?view=versions&at=${at}`);
-  await deed();
-  const line = (await screen.findByText(toast)).closest(".undo") as HTMLElement;
-  await waitFor(() => expect(loadDraft(key)?.session?.replaced).toBe(true));
-  expect(loadDraft(key)).toMatchObject({ label: TYPED, revision: 1, session: { state: "held" } });
-  // the history shows the text that is there now, and the line speaks of the other one
-  await title(PUT);
-  expect(await screen.findByText(mainRu.session.replaced)).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: mainRu.session.compare })).toBeInTheDocument();
-  await userEvent.click(within(line).getByRole("button", { name: mainRu.write.undo }));
-  await waitFor(() => expect(loadDraft(key)?.session?.replaced).toBeUndefined());
-  expect(loadDraft(key)).toMatchObject({ label: TYPED, revision: 3, session: { state: "held" } });
-  // folded, the page has the typed text again
-  await press(ui.panel.fold_named.replace("{{name}}", page.page.panel.versions));
-  await title(TYPED);
-  expect(await screen.findByText(mainRu.session.held)).toBeInTheDocument();
-});
+])(
+  "a text is %s over a typed one: that one waits, and is as before when it is taken back",
+  async (...way) => {
+    const [, mock, ref, at, deed, toast] = way;
+    Object.assign(versionsMock, mock);
+    service(ref);
+    const key = draftKey("edit", ref);
+    await renderWithApp(<Page of={ref} />, `/atom/${ref}?view=versions&at=${at}`);
+    await deed();
+    const line = (await screen.findByText(toast)).closest(".undo") as HTMLElement;
+    await waitFor(() => expect(loadDraft(key)?.session?.replaced).toBe(true));
+    expect(loadDraft(key)).toMatchObject({ label: TYPED, revision: 1, session: { state: "held" } });
+    // the history shows the text that is there now, and the line speaks of the other one
+    await title(PUT);
+    expect(await screen.findByText(mainRu.session.replaced)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: mainRu.session.compare })).toBeInTheDocument();
+    await userEvent.click(within(line).getByRole("button", { name: mainRu.write.undo }));
+    await waitFor(() => expect(loadDraft(key)?.session?.replaced).toBeUndefined());
+    expect(loadDraft(key)).toMatchObject({ label: TYPED, revision: 3, session: { state: "held" } });
+    // folded, the page has the typed text again
+    await press(ui.panel.fold_named.replace("{{name}}", page.page.panel.versions));
+    await title(TYPED);
+    expect(await screen.findByText(mainRu.session.held)).toBeInTheDocument();
+  },
+);

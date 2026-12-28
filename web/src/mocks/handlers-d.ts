@@ -56,21 +56,19 @@ function kindViews(library: boolean): Schemas["TemplateView"][] {
   const stored = db.templates as unknown as Schemas["TemplateView"][];
   const form = stored.find((t) => t.code === "fact")?.form ?? [];
   const bare = vocabKind.filter((kind) => !stored.some((t) => t.code === kind.code));
-  const plain = bare.map(
-    (kind): Schemas["TemplateView"] => ({
-      code: kind.code,
-      label: kind.label,
-      family: kind.family as Schemas["TemplateView"]["family"],
-      pack: kind.pack,
-      target: "atom",
-      applies_to: kind.code,
-      description: null,
-      form,
-      body: "wanted",
-      widgets: ["sources", "links"],
-      editable: false,
-    }),
-  );
+  const plain = bare.map((kind): Schemas["TemplateView"] => ({
+    code: kind.code,
+    label: kind.label,
+    family: kind.family as Schemas["TemplateView"]["family"],
+    pack: kind.pack,
+    target: "atom",
+    applies_to: kind.code,
+    description: null,
+    form,
+    body: "wanted",
+    widgets: ["sources", "links"],
+    editable: false,
+  }));
   return [...stored, ...plain].map(({ start: shipped, ...kind }) => {
     const page = db.kindPages[kind.code];
     const start = page?.start ?? shipped;

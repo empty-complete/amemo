@@ -438,9 +438,7 @@ function Opened({
     ),
     line: node && old && (
       <>
-        {!inSight && (
-          <Said graph={graph} node={node} recordRef={ref} onCopy={() => deeds.copyLink(node)} />
-        )}
+        {!inSight && <Said graph={graph} node={node} recordRef={ref} onCopy={() => deeds.copyLink(node)} />}
         {act && (
           <span className="meta__part vline__deeds">
             {from && (

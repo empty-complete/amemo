@@ -438,14 +438,7 @@ html:where(:not([data-w="wide"])) .iconbtn.leaf__panel {
 }
 html:where(:not([data-w="wide"]))
   .leaf:has(> .leaf__panel)
-  :is(
-    .page-head:not(.record-list > *),
-    .docs-page__head,
-    .note__bar,
-    .about__head,
-    .far__head,
-    .sres__head
-  ) {
+  :is(.page-head:not(.record-list > *), .docs-page__head, .note__bar, .about__head, .far__head, .sres__head) {
   padding-right: 2.5rem;
 }
 html:where(:not([data-w="wide"])) .veil {

@@ -383,9 +383,9 @@ test("Done after failed recognition offers the sound only on reopening a shared 
     shared.mine = false;
     return "saved" as const;
   });
-  const useTogether = rooms.useTogether;
-  const room = vi.spyOn(rooms, "useTogether").mockImplementation(function useRoom(input) {
-    const state = useTogether(input);
+  const alone = rooms.useTogether;
+  const room = vi.spyOn(rooms, "useTogether").mockImplementation((input) => {
+    const state = alone(input);
     return input.open ? { ...state, shared, showing: true, body: text, save, keep: () => true } : state;
   });
   server.use(http.post("/api/v1/speech/transcribe", () => HttpResponse.error()));
