@@ -3,6 +3,7 @@
 import { type ReactNode, type Ref, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { sidebarStore } from "../../app/shell/sidebarRail";
 import { useTabs } from "../../app/tabs/store";
+import { useKeyboard } from "./keyboard";
 import { useRoom } from "./room";
 import "./record.css";
 import "./page.css";
@@ -64,6 +65,7 @@ export function Frame({
   children: ReactNode;
 }) {
   const room = useRoom();
+  useKeyboard();
   const { bar, column, stuck, past } = useBar();
   const open = !!beside;
   useLayoutEffect(() => {

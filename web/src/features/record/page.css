@@ -88,11 +88,18 @@
 .rec__bar {
   position: sticky;
   z-index: 4;
-  top: var(--page-top, 0px);
+  top: calc(var(--page-top, 0px) + var(--view-top, 0px));
   height: 3rem;
   margin: 1.5rem calc(-1 * var(--side)) -3rem;
   padding-inline: var(--side);
   pointer-events: none;
+}
+/* the keyboard of a phone is up (keyboard.ts): the text has the place of the status bar too */
+html[data-keyboard] .shell:has(> .keeper-status) {
+  --status-height: 0px;
+}
+html[data-keyboard] .shell > .keeper-status {
+  display: none;
 }
 .rec__bar[data-stuck] {
   background: var(--background);
