@@ -54,7 +54,7 @@ import { tidied } from "../text/textForm";
 import { useTidy } from "../text/useTidy";
 import { DraftMerge, VersionsView } from "../versions/lazy";
 import { VersionBar } from "../versions/VersionBar";
-import { readRecord } from "../write/afterOwnSaves";
+import { landOwnSaves, readRecord } from "../write/afterOwnSaves";
 import {
   authorOf,
   draftKey,
@@ -109,6 +109,8 @@ import { Exposure, needsExposure } from "../versions/Exposure";
 
 const SourceView = lazy(() => import("./SourceView"));
 const MergeDialog = lazy(() => import("./MergeDialog"));
+/** What Catalyst did at the words of a note and what he asks: only a record that has it loads this. */
+const CatalystNotes = lazy(() => import("./CatalystNotes"));
 /** A record of kind document opens as a card (literature, lit-18): its own screen, loaded on request. */
 const CardPage = lazy(() => import("../documents/card/CardPage"));
 
@@ -499,6 +501,13 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     if (editing || mode !== "human") cardForm.current = false;
   }, [editing, mode]);
   const kindCode = String((view.payload as { kind?: string }).kind ?? "");
+  // «Перепроверить»: Catalyst looks again only where he may write, and once is enough
+  const waitsLook = !!saved.marks?.some((m) => m.kind === "again" && m.state === "open");
+  const canLook =
+    person && live && !team.remote && kindCode !== "document" && ownService(session.data) && !waitsLook;
+  // an answer stays in the place of its question for a moment, when nothing else is left there
+  const noted = useRef(false);
+  noted.current ||= !!saved.catalyst || !!saved.marks?.length;
   const tpl = templates.data?.find((x) => x.code === kindCode);
   // a draft may have another kind than the stored text: its fields are those of its own form
   const formOf = (code: string) => templates.data?.find((x) => x.code === code) ?? tpl;
@@ -933,6 +942,17 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                         setNote(errorText(e, t("region.offline")));
                       }
                     }
+                    if (key === "look") {
+                      try {
+                        const path = { ref: view.ref };
+                        // he is to look at the new text, as with the same press in the line under the title
+                        await landOwnSaves(view.ref);
+                        await api.POST("/records/{ref}/marks", { params: { path }, body: { kind: "again" } });
+                        await qc.invalidateQueries({ queryKey: q.record(saved.ref).queryKey });
+                      } catch (e) {
+                        setNote(errorText(e, t("region.offline")));
+                      }
+                    }
                     if (key === "beside")
                       navigate({
                         to: "/new",
@@ -961,6 +981,11 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                       navigate({ to: "/new", search: { kind: "deviation", was: view.ref } as never });
                   }}
                 >
+                  {canLook && (
+                    <Dropdown.Item id="look" textValue={t("record.look_again")}>
+                      <Label>{t("record.look_again")}</Label>
+                    </Dropdown.Item>
+                  )}
                   <Dropdown.Item id="agent" textValue={t("record.mode_agent")}>
                     <Label>{mode === "agent" ? t("record.mode_human") : t("record.mode_agent")}</Label>
                   </Dropdown.Item>
@@ -1201,6 +1226,11 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
               {label}
             </h1>
             <TitleProposal recordRef={view.ref} />
+            {mode === "human" && person && noted.current && (
+              <Suspense fallback={null}>
+                <CatalystNotes view={saved} onSaid={setNote} />
+              </Suspense>
+            )}
             {pending && (
               <p className="pending">
                 <Icon name="clock" />
@@ -1230,7 +1260,12 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                     payload={p}
                     target={target}
                     onSelection={onBodySelection}
-                    pictures={{ id: view.ref, own: true, stored: over ? saved.payload : undefined }}
+                    pictures={{
+                      id: view.ref,
+                      own: true,
+                      stored: over ? saved.payload : undefined,
+                      pasted: waiting.draft?.pasted,
+                    }}
                   />
                 ) : (
                   !summary && !wholeText(p, lang) && <p className="muted">{t("record.no_body")}</p>

@@ -257,6 +257,9 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/documents/{{id:uuid}}/atoms"): OWN, ("GET", f"{V}/documents/{{id:uuid}}/revisions/{{revision:uuid}}/candidates"): OWN,
     **{("POST", f"{V}/documents/{{id:uuid}}/{end}"): OWN for end in ("versions", "attachments", "preference", "open", "reveal",
                                                                       "parts", "files")},
+    # «Перепроверить» and the questions of Catalyst at a record (http_notes): notes ask him nothing on a server
+    ("POST", f"{V}/records/{{ref}}/marks"): CAT, ("DELETE", f"{V}/records/{{ref}}/marks/{{id:uuid}}"): CAT,
+    ("POST", f"{V}/records/{{ref}}/person"): CAT, ("POST", f"{V}/marks/{{id:uuid}}/answer"): CAT,
     ("POST", f"{V}/catalyst/dialogue"): CAT, ("POST", f"{V}/catalyst/dialogue/context"): CAT,
     ("POST", f"{V}/catalyst/dialogue/preview"): CAT, ("GET", f"{V}/catalyst/dialogue/mentions"): CAT,
     ("GET", f"{V}/catalyst/dialogue/badge"): CAT,

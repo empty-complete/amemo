@@ -152,6 +152,33 @@ def test_one_record_is_compared_on_the_word_of_the_person(client, pg, monkeypatc
     assert ask(ref, 409) == "maintenance_running" and client.compared == [item]
 
 
+def test_one_press_looks_again_and_compares_what_can_be_compared(client, pg, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    from amemo import records
+    from amemo.maintenance import runner, verify
+
+    done = records.commit(pg, [records.Item("atom", {"kind": "fact", "label": {"ru": "Вес опоры"}})],
+                          agent="person:ann")
+    ref, item = f"atm:{done.revisions[0].record_id}", "0193b7c2-5e1a-7d40-9f2e-000000000002"
+    person(client)
+
+    def press():
+        """«Перепроверить» at the record; the items whose comparing has begun by now."""
+        response = client.post(f"{V1}/records/{ref}/marks", json={"kind": "again"}, headers=SAME)
+        assert response.status_code == 201, response.text
+        return client.compared
+    assert press() == []                                                    # no agent that can work
+    role = runner.Role("linker", "claude-code", "claude-opus-5-5", "settings", None)
+    monkeypatch.setattr(runner, "configured", lambda *_, **__: {"linker": role, "reviewer": role})
+    assert press() == []                                                    # nothing to compare with
+    monkeypatch.setattr(verify, "ask", lambda conn, ref, *, agent: {"ref": ref, "item": item})
+    assert press() == [item]
+    runs.force_holder(pg, "other", until=datetime.now(timezone.utc) + timedelta(minutes=5))
+    assert press() == [item]                                                # a pass runs: the item waits
+    assert pg.execute("SELECT count(*) FROM note_mark WHERE kind = 'again'").fetchone() == (1,)
+
+
 def test_default_pass_runs_runner_in_a_thread(serve, tmp_path, monkeypatch):
     from amemo.maintenance import runner
     from amemo.service import maintenance_http

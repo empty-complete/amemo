@@ -840,7 +840,8 @@ def record(conn: psycopg.Connection, ref, *, revision=None, agent: str | None = 
         "merge": merge,
         # отметки «это разные» (утверждение модели или решение человека); человек может снять любую (H3 рецензии)
         "distinct": duplicates.marks_of(conn, record_id),
-    } | _away_at(conn, record_id) | _versions_of(conn, record_id, agent)
+    } | _away_at(conn, record_id) | _versions_of(conn, record_id, agent) \
+        | (_notes_of(conn, record_id, payload) if n is None and (agent or "").startswith("person:") else {})
 
 
 def _away_at(conn: psycopg.Connection, record_id: uuid.UUID) -> dict:
@@ -848,6 +849,54 @@ def _away_at(conn: psycopg.Connection, record_id: uuid.UUID) -> dict:
     row = conn.execute("SELECT status_changed_at FROM atom WHERE id = %s AND status IN ('deprecated', 'rejected')",
                        (record_id,)).fetchone()
     return {"away_at": _iso(row[0])} if row else {}
+
+
+def _notes_of(conn: psycopg.Connection, record_id: uuid.UUID, payload: dict) -> dict:
+    """{"catalyst": NoteLine, "marks": [NoteMark]}: what Catalyst did at the words of this note, what he left, and
+    what he asks (amemo/catalyst/marks.py). For the person alone: no program is told, and on a server there is none."""
+    from .catalyst import marks
+    line, open_ = marks.line(conn, record_id, payload), marks.shown(conn, record_id, payload)
+    if line is None and not open_:
+        return {}
+    refs = [act.get("to") for act in (line or {}).get("acts", []) if act["do"] in ("link", "person")]
+    refs += [ref for mark in open_ for ref in mark.get("options", [])]
+    names = _labels(conn, refs)
+    out: dict = {"marks": [{**mark, "options": _told_apart(conn, [names[r] for r in mark["options"]])}
+                           if "options" in mark else mark for mark in open_]}
+    if line is not None:
+        acts = [_note_act(conn, act, names) for act in line["acts"]]
+        out["catalyst"] = {**line, "acts": [act for act in acts if act]}
+    return out
+
+
+def _note_act(conn, act: dict, names: dict) -> dict | None:
+    do, to = act["do"], act.get("to")
+    if do in ("link", "person"):
+        return {"do": do, "ref": names[to]["ref"], "label": names[to]["label"], "sure": act["sure"]}
+    if do == "kind":
+        label = next((lang.pick(e["label"]) for e in vocab.entries(conn, "kind") if e["code"] == to), None)
+    elif do == "crystal":
+        row = conn.execute("SELECT name FROM crystal WHERE id = %s", (to,)).fetchone()
+        label = row and row[0]
+    else:
+        label = to.rsplit("/", 1)[-1] if do == "folder" else act.get("name")
+    return {"do": do, "label": label or act.get("name") or to or ""}
+
+
+def _told_apart(conn, options: list[dict]) -> list[dict]:
+    """People with one name: each with its folder, or with what it is about."""
+    same = {o["label"] for i, o in enumerate(options) if any(o["label"] == p["label"] for p in options[:i])}
+    out = []
+    for option in options:
+        hint = None
+        if option["label"] in same:
+            row = conn.execute(f"SELECT a.folder, c.payload->'about'->>0 FROM atom a JOIN "
+                               f"{records.present_sql('a.id')} c ON true WHERE a.id = %s",
+                               (option["ref"].split(":", 1)[1],)).fetchone()
+            folder, about = row or (None, None)
+            hint = folder.rsplit("/", 1)[-1] if folder else about and _labels(conn, [about])[about]["label"]
+        out.append({**option, **({"hint": hint} if hint else {})})
+    return out
 
 
 def _versions_of(conn: psycopg.Connection, record_id: uuid.UUID, agent: str | None) -> dict:
@@ -3432,7 +3481,11 @@ def revert_changeset(conn: psycopg.Connection, changeset_id, *, agent: str, reas
             return result
         with sync.local_writes(conn, remote):
             return records.revert(conn, cs, agent=agent, reason=_note(reason))
-    why = conn.execute("SELECT reason FROM changeset WHERE id = %s", (cs,)).fetchone()
+    why = conn.execute("SELECT reason, report_format FROM changeset WHERE id = %s", (cs,)).fetchone()
+    if why is not None and why[1] == authorship.REQUEST_REPORT:
+        # what Catalyst did at the words of a note: folder, crystal, kind and marks go back with the text
+        from .catalyst import requests_write
+        return requests_write.revert(conn, cs, agent=agent, reason=_note(reason))
     if why is not None and (why[0] or "").startswith("versions"):
         # an action about versions: its answers go back with its text, in one transaction (actions-14)
         from .versions import actions as versions_actions
@@ -4118,7 +4171,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
            routed: bool = False, inferred_destination: bool = False, person_status: str = "verified",
            quotes: str = "strict", typed: bool = False, signer: uuid.UUID | None = None,
            together: dict | None = None, room_base: bool = False, outside: bool = False, tidy: bool = False,
-           from_copy: bool = False) -> dict:
+           from_copy: bool = False, pasted=None) -> dict:
     """submit with an optional client_key (capture idempotency, migration 0016): the first accepted batch under
     the key stores its response; a repeat with the same agent and body returns it with replayed: true and writes
     nothing; the same key with another body or agent — ReceiptConflict. Concurrent repeats wait on an advisory
@@ -4131,7 +4184,8 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
     signature differs every time) and kept on the revision it signs (text_signatures.keep; signer — the person of
     the token on a team server). typed — the person typed the texts in the editor of their own service
     (http_v1.submit after session.person_only, drafts.deliver): the batch is marked written_here author, and an edit
-    of a cloud record leaves signed as author.
+    of a cloud record leaves signed as author. pasted — with typed: the places of the pieces that were pasted into the
+    text, [[from, to], …] in characters; they are kept with that mark (text_signatures.written) and change nothing else.
 
     room_base — a shared text (http_live.save): base_revision was set by its room, not by the request, so the receipt
     leaves it out (and an atm: before record_id): a repeat of the request is the same batch.
@@ -4147,6 +4201,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
     from_copy — the request came from a member's copy (session.from_copy): a card edit keeps the fields a copy never
     sends (_whole_card)."""
     signatures, proposals = _take_signatures(proposals)
+    pasted = _pasted(pasted)
     tidy = tidy and not signatures
     crystal = _crystal(conn, crystal)
     from . import cloud_scope, visibility
@@ -4237,13 +4292,14 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
             # sent from here, also a shared text (not signed): the copy that comes back is still this person's
             if isinstance(result, dict) and result.get("changeset_id"):
                 from . import text_signatures
-                text_signatures.written(conn, _state_id(result["changeset_id"]), "sent")
+                text_signatures.written(conn, _state_id(result["changeset_id"]), "sent", pasted if typed else None)
             _catch_up(conn, remote, store)
             return result
         with sync.local_writes(conn, remote):
             return submit(conn, store, docs, agent=agent, proposals=proposals, links=links, reason=reason,
                           activity=activity, provider=provider, client_key=client_key, crystal=crystal, routed=True, inferred_destination=inferred_destination,
-                          person_status=person_status, quotes=quotes, typed=typed, outside=outside, tidy=tidy)
+                          person_status=person_status, quotes=quotes, typed=typed, outside=outside, tidy=tidy,
+                          pasted=pasted)
     since = datetime.now(timezone.utc)
     if client_key is None:
         try:
@@ -4251,7 +4307,8 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
                              activity=activity, provider=provider, crystal=crystal, person_status=person_status,
                              quotes=quotes, together=together, room_base=room_base, outside=outside, tidy=tidy,
                              from_copy=from_copy)
-            _after_submit(conn, result, signatures, typed=typed, agent=agent, signer=signer, crystal=crystal)
+            _after_submit(conn, result, signatures, typed=typed, agent=agent, signer=signer, crystal=crystal,
+                          pasted=pasted)
         except CheckRejected:
             _quoted_files(conn, store, proposals, since, agent=agent)
             raise
@@ -4280,7 +4337,8 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
                              activity=activity, provider=provider, crystal=crystal, person_status=person_status,
                              quotes=quotes, together=together, room_base=room_base, outside=outside, tidy=tidy,
                              from_copy=from_copy)
-            _after_submit(conn, result, signatures, typed=typed, agent=agent, signer=signer, crystal=crystal)
+            _after_submit(conn, result, signatures, typed=typed, agent=agent, signer=signer, crystal=crystal,
+                          pasted=pasted)
         except CheckRejected as e:
             rejected = e
         else:
@@ -4366,13 +4424,27 @@ def _take_signatures(proposals):
     return signatures, out
 
 
-def _after_submit(conn, result: dict, signatures: dict, *, typed: bool, agent: str, signer, crystal) -> None:
+PASTED_MAX = 200                    # places of pasted text in one batch, no more
+
+
+def _pasted(value) -> list | None:
+    if value in (None, []):
+        return None
+    if not isinstance(value, list) or len(value) > PASTED_MAX or not all(
+            isinstance(p, list) and len(p) == 2 and all(type(x) is int for x in p) and 0 <= p[0] < p[1]
+            for p in value):
+        raise BadRequest(f"pasted: at most {PASTED_MAX} places [from, to] of the text are required")
+    return value
+
+
+def _after_submit(conn, result: dict, signatures: dict, *, typed: bool, agent: str, signer, crystal,
+                  pasted=None) -> None:
     """net-11, in the transaction of the batch: written_here author for a batch the person typed; signatures that
     came with an edit kept on the revisions written (kept or refused in result['signatures'])."""
     from . import text_signatures
     changeset = _state_id(result.get("changeset_id"))
     if typed and changeset:
-        text_signatures.written(conn, changeset, "author")
+        text_signatures.written(conn, changeset, "author", pasted)
     if not signatures:
         return
     answers: dict[str, str] = {}

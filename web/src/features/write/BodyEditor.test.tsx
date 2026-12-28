@@ -92,3 +92,21 @@ test.each(["text", "file"])("a drawn list accepts a %s drop at CodeMirror's posi
     view.destroy();
   }
 });
+
+test("a paste is told together with the last words that were cut out", () => {
+  const told = vi.fn();
+  const { container } = render(
+    <BodyEditor
+      value={"Один\nДва\nТри"}
+      onChange={() => {}}
+      onPasted={told}
+      label="Текст"
+      placeholder=""
+      suggest={none}
+    />,
+  );
+  const view = EditorView.findFromDOM(container.querySelector(".cm-editor") as HTMLElement);
+  view?.dispatch({ changes: { from: 0, to: 9 }, userEvent: "delete.cut" });
+  view?.dispatch({ changes: { from: 3, insert: "\nОдин\nДва" }, userEvent: "input.paste" });
+  expect(told.mock.calls).toEqual([["\nОдин\nДва", "Три", "Один\nДва\n"]]);
+});

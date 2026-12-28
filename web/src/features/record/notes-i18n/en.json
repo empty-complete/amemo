@@ -1,0 +1,56 @@
+{
+  "notes": {
+    "start": "Catalyst:",
+    "link": "linked to {{name}}",
+    "quoted": "“{{name}}”",
+    "more": "and {{count}} more",
+    "tag": "tag",
+    "tags": "tags",
+    "person": "person: {{name}}",
+    "unsure": "not sure",
+    "kind": "kind “{{name}}”",
+    "folder": "folder “{{name}}”",
+    "crystal": "crystal “{{name}}”",
+    "title": "title",
+    "date": "dated {{day}}",
+    "undo": "Undo",
+    "undone": "As before",
+    "undone_but": "As before. Changed since: {{names}}",
+    "waits": "Catalyst will check again",
+    "not_needed": "Not needed",
+    "same": "Catalyst checked again, all is right",
+    "left": {
+      "unknown": "Catalyst did not understand: “{{say}}”",
+      "missing": "Catalyst did not find: “{{say}}”",
+      "rights": "Catalyst does not write here"
+    },
+    "ask": {
+      "who": "Who is {{name}}?",
+      "which": "Which {{name}}?",
+      "link": "Link to what: “{{name}}”?"
+    },
+    "new": "New person",
+    "choose": "Choose…",
+    "other": "Someone else…",
+    "nobody": "Not a person",
+    "find": "Find…",
+    "nothing": "Nothing",
+    "open": "Open",
+    "someone_else": "Someone else…",
+    "not_person": "Not a person",
+    "find_person": "Find a person",
+    "find_record": "Find a record",
+    "add": "New person “{{name}}”",
+    "done": {
+      "new": "{{name}} is a new person",
+      "bound": "{{name}} is {{to}}",
+      "not_person": "{{name}} is not a person",
+      "link": "Linked to “{{to}}”",
+      "nothing": "Linked to nothing"
+    },
+    "in_records_one": "in {{count}} record",
+    "in_records_few": "in {{count}} records",
+    "in_records_many": "in {{count}} records",
+    "in_records_other": "in {{count}} records"
+  }
+}

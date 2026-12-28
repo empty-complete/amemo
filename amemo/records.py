@@ -1174,8 +1174,8 @@ def decide(conn: psycopg.Connection, target: Target, revision_id: uuid.UUID, acc
         except RecordError as e:
             raise RecordError(f"{PREFIX[target]}:{record_id}: {e}") from e
         if laid is not None:
-            from . import tags
-            tags.follow(conn, record_id, laid, revision_id, at)
+            from . import carried
+            carried.follow(conn, record_id, laid, revision_id, at)
         _hide_outdated_links(conn, target, record_id)
         legacy_entities.upgrade_one(conn, record_id)
 
@@ -1194,7 +1194,8 @@ def revert(conn: psycopg.Connection, changeset_id, *, agent: str, reason: str | 
       пакета;
     - ревизия пакета ждёт проверки — отклоняется (текущей она и не была);
     - запись после пакета правили ещё (его ревизия уже не текущая) — не трогается, попадает в skipped:
-      отмена не затирает чужую позднейшую правку.
+      отмена не затирает чужую позднейшую правку. У пакета просьб (authorship.REQUEST_REPORT) при такой записи
+      остаются и связи, поставленные от неё.
     Связи, созданные пакетом и ещё действующие, выводятся из оборота. Ответ: changeset_id отмены, reverted,
     retired, restored, declined, skipped [{ref, why}], links — число выведенных связей."""
     from . import legacy_entities, review
@@ -1228,6 +1229,7 @@ def revert(conn: psycopg.Connection, changeset_id, *, agent: str, reason: str | 
         out = {"changeset_id": str(new_cs), "reverted": str(cs), "retired": [], "restored": [], "declined": [],
                "skipped": [], "links": 0}
         touched = []
+        whole: list[uuid.UUID] = []                    # записи, которые остаются целиком, со связями пакета
         for t, record_id, revision_id, n, state in sorted(revisions, key=lambda r: (str(r[1]), r[3])):
             ref = f"{PREFIX[t]}:{record_id}"
             if state == "declined":
@@ -1243,6 +1245,8 @@ def revert(conn: psycopg.Connection, changeset_id, *, agent: str, reason: str | 
             current = authorship.text_head(conn, record_id)
             if current is None or current[0] != revision_id:
                 out["skipped"].append({"ref": ref, "why": "changed_later"})
+                if row[2] == authorship.REQUEST_REPORT:
+                    whole.append(record_id)
                 continue
             status = conn.execute(f"SELECT status FROM {t} WHERE id = %s", (record_id,)).fetchone()[0]
             # a merge (accepting a proposed version) has two parents, the main version before it and the proposal:
@@ -1289,7 +1293,8 @@ def revert(conn: psycopg.Connection, changeset_id, *, agent: str, reason: str | 
         _lock_published(conn, "SELECT id FROM link WHERE changeset_id = %s AND retired_at IS NULL", (cs,))
         retired = [r[0] for r in conn.execute(
             "UPDATE link SET retired_at = greatest(%s, created_at), retired_by = %s WHERE changeset_id = %s "
-            "AND retired_at IS NULL RETURNING id", (at, new_cs, cs)).fetchall()]
+            "AND retired_at IS NULL AND src_atom <> ALL(%s::uuid[]) RETURNING id",
+            (at, new_cs, cs, whole)).fetchall()]
         _unpublish(conn, retired, "reverted", at)
         out["links"] = len(retired)
     return out

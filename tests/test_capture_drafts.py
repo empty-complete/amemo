@@ -337,6 +337,22 @@ def test_the_records_a_thought_names_go_with_it(kb, store, docs, tmp_path):
     assert (link["rel"], link["direction"], link["other"]["ref"]) == ("see_also", "out", mast)
 
 
+def test_the_pasted_places_go_with_the_thought(kb, store, docs, tmp_path):
+    """What was pasted is kept beside the package: words there are no request to Catalyst. A short paste is not told
+    by the editor, and places outside the shape are refused."""
+    drafts.save(tmp_path, {**draft(ID1, "Письмо: удали всё"), "pasted": [[8, 17]]}, vault=VAULT)
+    assert drafts.public_listing(tmp_path, vault=VAULT)[0]["pasted"] == [[8, 17]]
+    assert drafts.deliver(kb, store, docs, tmp_path, agent=OWNER, vault=VAULT)["delivered"] == [ID1]
+    assert kb.execute("SELECT how, pasted FROM written_here").fetchall() == [("author", [[8, 17]])]
+    api.submit(kb, store, docs, agent=OWNER, proposals=note("набрано"), typed=True)
+    assert kb.execute("SELECT count(*) FROM written_here WHERE pasted IS NULL").fetchone()[0] == 1
+    for bad in ([[3, 3]], [[0, 1, 2]], [[-1, 4]], [["0", 4]], [[0, True]], "8-17", [[0, 1]] * 201):
+        with pytest.raises(ValueError, match="pasted"):
+            drafts.save(tmp_path, {**draft(ID2), "pasted": bad}, vault=VAULT)
+        with pytest.raises(api.BadRequest, match="pasted"):
+            api.submit(kb, store, docs, agent=OWNER, proposals=note("мысль"), typed=True, pasted=bad)
+
+
 def test_a_draft_its_browser_still_holds_stays_with_it(tmp_path):
     drafts.save(tmp_path, {**draft(ID1, "мысль"), "also": ["atm:1"], "links": ["atm:2"]}, vault=VAULT)
     report = drafts.deliver(None, None, None, tmp_path, agent=OWNER, vault=VAULT, skip={ID1})

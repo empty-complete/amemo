@@ -3517,6 +3517,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/records/{ref}/marks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Перепроверить» (from 0.1.0a20): the next pass of Catalyst looks at this record once more. A record he can compare with its document is compared too, as with POST /records/{ref}/compare; while a pass runs, the item waits in the queue. The same mark twice is one. 409 mark_refused — a record he may not write; the person of the own service only */
+        post: operations["markAgain"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/records/{ref}/marks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** «Не нужно» at «Перепроверить» (from 0.1.0a20) */
+        delete: operations["dropMark"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/records/{ref}/person": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Catalyst named the wrong person at this record (from 0.1.0a20): to — another one, name — a new one, neither — the word means nobody in this crystal. Taken back with POST /changesets/{id}/revert. 409 mark_closed — the record has changed */
+        post: operations["correctPerson"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/marks/{id}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The answer to a question of Catalyst at a record (from 0.1.0a20). One answer holds for every record of the crystal that asks the same, up to 50, and is one package of the person: POST /changesets/{id}/revert takes it back and asks again. 409 mark_closed — answered in another window, or the text has changed; mark_unfit — this record cannot be chosen here */
+        post: operations["answerMark"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/catalyst/done": {
         parameters: {
             query?: never;
@@ -11960,6 +12028,8 @@ export interface components {
             author?: components["schemas"]["AuthorClass"];
             crystal?: components["schemas"]["CrystalRef"];
             other_version?: components["schemas"]["OtherVersion"];
+            /** @description Catalyst asks something at this record (from 0.1.0a20); absent — no */
+            asks?: boolean;
         };
         RecordCount: {
             id: string;
@@ -12070,6 +12140,66 @@ export interface components {
             /** Format: date */
             date: string | null;
         };
+        /** @description One thing Catalyst did at the words of a note */
+        NoteAct: {
+            /** @enum {string} */
+            do: "link" | "tag" | "person" | "kind" | "folder" | "crystal" | "title" | "date";
+            /** @description link and person: the other record */
+            ref?: string;
+            /** @description The name of the record, tag, kind, folder or crystal; the title; the day as YYYY-MM-DD */
+            label: string;
+            /** @description person: false — he will look again */
+            sure?: boolean;
+        };
+        /** @description What Catalyst did here, for seven days and while his version is the current one, and the requests that stay in the text */
+        NoteLine: {
+            /**
+             * Format: uuid
+             * @description His package, for POST /changesets/{id}/revert; null — he did nothing
+             */
+            changeset: string | null;
+            /** Format: date-time */
+            at: string;
+            acts: components["schemas"]["NoteAct"][];
+            left: {
+                /** @description The words of the request */
+                say: string;
+                /**
+                 * @description unknown — not understood or not his to do; missing — no such folder, kind or crystal; rights — he does not write in this crystal
+                 * @enum {string}
+                 */
+                why: "unknown" | "missing" | "rights";
+            }[];
+        };
+        /** @description A question of Catalyst at a record, or the wish to look at it again */
+        NoteMark: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "who" | "which" | "link" | "again";
+            /**
+             * @description same — again: he has looked and changed nothing
+             * @enum {string}
+             */
+            state: "open" | "same";
+            /** @description As it stands in the text */
+            word?: string;
+            name?: string;
+            options?: components["schemas"]["NoteOption"][];
+        };
+        NoteOption: {
+            ref: string;
+            label: string;
+            kind?: string;
+            /** @description Tells records with one name apart */
+            hint?: string;
+        };
+        NoteAnswered: {
+            /** Format: uuid */
+            changeset: string;
+            /** @description Records the answer reached */
+            records: number;
+        };
         RecordView: {
             ref: string;
             /** @enum {string} */
@@ -12117,6 +12247,9 @@ export interface components {
             versions?: components["schemas"]["RecordVersions"];
             /** @description How many versions «Версии» lists for this login, over all lines, without the technical ones (a service from 0.1.0a20). Here and not only in versions: a record without another version has no versions block */
             version_count?: number;
+            catalyst?: components["schemas"]["NoteLine"];
+            /** @description The open questions in the order of the text, then «Перепроверить» (from 0.1.0a20); only for the person of the own service */
+            marks?: components["schemas"]["NoteMark"][];
         };
         LinkEnd: {
             /** @description atm: reference */
@@ -12765,6 +12898,8 @@ export interface components {
             /** @enum {string} */
             slot: "ru" | "en";
             about?: string | null;
+            /** @description The places of the pieces that were pasted, not typed, as saved */
+            pasted?: number[][];
             /** Format: date-time */
             updated: string | null;
             /** @description <id>.json, claims/<id>.<nonce>.json or held/<id>.<nonce>.json — the token for DELETE */
@@ -13268,10 +13403,10 @@ export interface components {
         };
         CatalystUsagePurpose: {
             /**
-             * @description route — the choice of what kind of answer is needed; card — a document card; tidy — a text laid out in parts
+             * @description route — the choice of what kind of answer is needed; card — a document card; requests — reading the notes of the person; tidy — a text laid out in parts
              * @enum {string}
              */
-            purpose: "answer" | "route" | "links" | "links_review" | "records_check" | "card" | "research" | "revision" | "tidy" | "other";
+            purpose: "answer" | "route" | "links" | "links_review" | "records_check" | "requests" | "card" | "research" | "revision" | "tidy" | "other";
             tokens: number;
             runs: number;
             partial: boolean;
@@ -13333,7 +13468,7 @@ export interface components {
         ChatAgents: {
             activity: {
                 /** @enum {string} */
-                state: "disconnected" | "offline" | "idle" | "working" | "searching" | "organizing" | "reviewing" | "statistics" | "answering" | "error" | "background_error";
+                state: "disconnected" | "offline" | "idle" | "working" | "searching" | "organizing" | "reviewing" | "reading" | "statistics" | "answering" | "error" | "background_error";
                 reason: string | null;
                 /**
                  * Format: uuid
@@ -14441,6 +14576,8 @@ export interface components {
             /** @description Only true: the program wrote this revision and its text is that of its only parent (an update of amemo changed the form). No version for a reader: not in the count, never named the current one; calls that carry a head still carry its id */
             technical?: boolean;
             event?: components["schemas"]["VersionEvent"];
+            /** @description Catalyst wrote this version at the words of a note: what he did, each once, as in NoteAct.do */
+            did?: ("link" | "tag" | "person" | "kind" | "folder" | "crystal" | "title" | "date")[];
             /** @description A revision of a shared text: the names of who wrote with its author (as the server set them); more — letters of unknown people too. «Борис, вместе: Анна» */
             together?: {
                 with: string[];
@@ -20508,6 +20645,8 @@ export interface operations {
                      * @description Crystal chosen in the editor (GET /crystals): a delivery from the device writes the note there; gone by then — the draft stays on the device; without it — the personal inbox
                      */
                     crystal?: string | null;
+                    /** @description The pieces of the text that were pasted, not typed: [[from, to], …] in characters of the text as sent. A request to Catalyst is never read there */
+                    pasted?: number[][] | null;
                     /** @description The text is still being typed: the copy keeps the words and is not delivered as a record by itself. Saving the thought sends it without this mark */
                     typing?: boolean | null;
                 };
@@ -21658,6 +21797,134 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NeedUndone"];
+                };
+            };
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    markAgain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: components["parameters"]["Ref"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    kind: "again";
+                };
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                    };
+                };
+            };
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    dropMark: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: components["parameters"]["Ref"];
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    correctPerson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: components["parameters"]["Ref"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Whom Catalyst named: atm: reference */
+                    person: string;
+                    /** @description atm: reference of a person */
+                    to?: string;
+                    name?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteAnswered"];
+                };
+            };
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    answerMark: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * @description who and which — bound, new, not_person; link — bound, nothing
+                     * @enum {string}
+                     */
+                    answer: "bound" | "new" | "not_person" | "nothing";
+                    /** @description The chosen record of bound: atm: reference */
+                    to?: string;
+                    /** @description Of the new person, when it is not the name of the question */
+                    name?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NoteAnswered"];
                 };
             };
             409: components["responses"]["Problem"];
@@ -23692,6 +23959,8 @@ export interface operations {
                      * @description Crystal of the new records of the batch (GET /crystals); without it — the personal inbox for the owner, the agent inbox for external clients, or the main crystal on a team server. An edited record stays in its crystal. No such crystal — 404 crystal_not_found, a merged one — 409 crystal_retired
                      */
                     crystal?: string | null;
+                    /** @description The pieces of the text that were pasted, not typed: [[from, to], …] in characters of the text as sent. A request to Catalyst is never read there */
+                    pasted?: number[][];
                     /** @description Team server: a revision this server lost, sent again by the exchange; how it is written is not judged a second time */
                     resent?: boolean;
                 };

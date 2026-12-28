@@ -36,6 +36,16 @@
       "proposal": "ждёт решения",
       "retired": "выведена"
     },
+    "did": {
+      "link": "связь",
+      "tag": "теги",
+      "person": "люди",
+      "kind": "вид",
+      "folder": "папка",
+      "crystal": "кристалл",
+      "title": "название",
+      "date": "дата"
+    },
     "folded_one": "ещё {{count}} версия",
     "folded_few": "ещё {{count}} версии",
     "folded_many": "ещё {{count}} версий",

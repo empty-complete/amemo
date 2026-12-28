@@ -22,6 +22,8 @@ export function RecordPick({
   kind,
   crystal,
   documents,
+  start = "",
+  add,
 }: {
   id: string;
   value: Picked;
@@ -35,9 +37,13 @@ export function RecordPick({
   crystal?: string | null;
   /** Files (documents, drawings) too: a deviation may depart from one. */
   documents?: boolean;
+  /** The text the search begins with. */
+  start?: string;
+  /** The last row: a new record with the typed name. */
+  add?: { label: (name: string) => string; onAdd: (name: string) => void };
 }) {
   const { t } = useTranslation();
-  const [text, setText] = useState("");
+  const [text, setText] = useState(start);
   const [active, setActive] = useState(0);
   const found = useQuery({
     ...q.pick("atom", text.trim(), 8, kind, crystal),
@@ -59,11 +65,13 @@ export function RecordPick({
       ref: o.id.startsWith("obj:") ? o.id : `obj:${o.id}`,
       label: o.original_name ?? o.url ?? o.id,
     })),
+    ...(add ? [{ ref: "", label: add.label(text.trim()) }] : []),
   ];
   const open = text.trim().length > 1 && found.isSuccess;
   const list = `${id}-list`;
   const pick = (x: { ref: string; label: string }) => {
-    onChange({ ref: x.ref, label: x.label });
+    if (x.ref) onChange({ ref: x.ref, label: x.label });
+    else add?.onAdd(text.trim());
     setText("");
   };
   return (

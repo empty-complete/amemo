@@ -19,13 +19,20 @@ export function writer(r: Summary) {
 export const places = (f: RecordFilter) => (f.crystal ? [f.crystal] : (f.crystals ?? []));
 export const subjects = (f: RecordFilter) => (f.about ? [f.about] : (f.subjects ?? []));
 
-export function asRow(r: Summary, kind: string, lang: string, hideAbout = false): GridRow {
+export function asRow(
+  r: Summary,
+  kind: string,
+  lang: string,
+  hideAbout = false,
+  need?: GridRow["need"],
+): GridRow {
   return {
     id: r.ref,
     title: r.label,
     kind: { code: r.kind_or_class, word: kind },
     value: formatValue(r.value, lang),
     about: hideAbout ? undefined : r.about?.[0]?.label,
+    need,
     at: r.recorded_at,
     state: r.status,
     merged: r.merged,
@@ -82,11 +89,18 @@ function useOpenReviews(
   return enabled ? (review.data?.pages ?? []) : [];
 }
 
-export function useRowNeeds(folder: string | null, crystal: string | undefined, enabled: boolean) {
+/** One mark a row: a waiting edit, else a question of Catalyst (asks), else a quote that does not match. */
+export function useRowNeeds(
+  folder: string | null,
+  crystal: string | undefined,
+  enabled: boolean,
+  rows: readonly Summary[] = [],
+) {
   const questions = useOpenReviews(folder, crystal, enabled);
   // A missing quote can be quiet. Ask for warnings by reason without paging through all semantic checks.
   const warnings = useOpenReviews(folder, crystal, enabled, "warning");
-  const needs = new Map<string, "recordList.edit" | "recordList.quote">();
+  const needs = new Map<string, "recordList.edit" | "recordList.asks" | "recordList.quote">();
+  for (const r of rows) if (r.asks) needs.set(r.ref, "recordList.asks");
   for (const page of [...questions, ...warnings]) {
     for (const item of page.items) {
       const issues = item.details?.issues;

@@ -37,7 +37,16 @@ import { layout, type Row } from "./lanes";
 import { legacyGraph, legacyId } from "./legacy";
 import { Pane, WholeText } from "./Pane";
 import { Who } from "./Who";
-import { codeOf, lineName, nodeName, personName, personSpoken, shortDate, versionError } from "./words";
+import {
+  codeOf,
+  didWords,
+  lineName,
+  nodeName,
+  personName,
+  personSpoken,
+  shortDate,
+  versionError,
+} from "./words";
 import "./i18n/load";
 import "./versions.css";
 
@@ -80,7 +89,7 @@ export function rowSentence(
   const name = nodeName(t, node, line);
   const flags = flagWords(t, node, line);
   const head = [name, ...flags].join(", ");
-  const who = `${personSpoken(t, node.who, lang)}, ${shortDate(node.at, lang, true)}`;
+  const who = `${personSpoken(t, node.who, lang)}${didWords(t, node)}, ${shortDate(node.at, lang, true)}`;
   const say: string[] = [];
   if (node.shared) say.push(t("versions.say.shared"));
   if (node.merge) {
@@ -477,7 +486,7 @@ export function VersionsView({
                       ) : (
                         <Who who={n.who} />
                       )}
-                      , {shortDate(n.at, lang)}
+                      {didWords(t, n)}, {shortDate(n.at, lang)}
                     </span>
                   </span>
                 </ListBoxItem>

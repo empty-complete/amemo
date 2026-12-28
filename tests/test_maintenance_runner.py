@@ -11,6 +11,7 @@ from amemo import db, enrichment, link_review
 from amemo.maintenance import progress, runner, runs, scan
 from amemo.maintenance.attest import ModelEvidence
 from maintenance_support import before_the_rule, cloud
+from requests_support import OWNER, Model, say, text, write
 
 
 @pytest.fixture
@@ -666,3 +667,25 @@ def test_runs_have_english_labels(kb):
     out, _, _ = go(kb)
     assert out["label"] and out["label"].isascii()
     assert runner.label({"result": "paused"}) == "Paused by the owner; nothing ran."
+
+
+def test_the_notes_of_the_person_are_read_first_and_their_failure_stops_nothing(kb, store, monkeypatch):
+    monkeypatch.setenv("AMEMO_BACKEND", "none")
+    note = write(kb, store, "Менять трос весной. Поставь тег опоры.")
+    seen = []
+    model = Model(lambda _note, _data: [say("tag", "Поставь тег опоры", name="опоры")])
+
+    def linker(argv, **kw):
+        seen.append(text(kb, note))
+        return spawn(argv, **kw)
+
+    def broken(prompt, items):
+        raise ValueError("no answer")
+    spawn = Spawner(kb)
+    out, *_ = go(kb, spawn=linker, owner=OWNER, ask=broken)
+    assert out["requests"] == {"state": "failed", "reason": "runner_error", "read": 0}
+    assert out["linker"]["state"] == "done" and seen[0] == "Менять трос весной. Поставь тег опоры."
+    seen.clear()
+    out, *_ = go(kb, spawn=linker, owner=OWNER, ask=model)
+    assert out["requests"] == {"state": "done", "reason": None, "read": 1}
+    assert seen[0] == "Менять трос весной." and len(model.seen) == 1

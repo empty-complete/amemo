@@ -30,6 +30,7 @@ SLOTS = ("linker", "reviewer")
 ANSWER_LIMIT = 16_000
 CLAUDE_STDIN = 10_000_000
 TIMEOUT = 90
+READING = timedelta(minutes=10)    # longer no reading of notes lasts: the mark of a broken one is not believed
 STOP_WAIT = 2                   # seconds «Стоп» waits for the stopped work to end; it takes a part of one
 # Границы чатов: у человека (login) и места (slot) не больше THREAD_LIMIT чатов — с ответом в новом чате сверх него
 # удаляется самый давний по последнему сообщению; чаты без единого ответа считаются отдельно, их тоже не больше
@@ -346,6 +347,8 @@ def _activity(conn, keeper, state, interactive):
         return {"state": "offline", "reason": keeper["reason"]}
     if interactive and interactive["state"] != "error":
         return interactive
+    if state["reading_since"] and state["reading_since"] > datetime.now(timezone.utc) - READING:
+        return {"state": "reading", "reason": None}               # the notes of the person (catalyst.requests)
     profile = (keeper["client"], keeper["model"])
     if state["holder"] and state["held_until"] > datetime.now(timezone.utc):
         latest = conn.execute("SELECT state, client, requested_model FROM maintenance_run WHERE role='linker' "

@@ -1155,6 +1155,7 @@ def graph(conn: psycopg.Connection, ref, *, at=None, cursor=None, limit=50, agen
     gone keeps its line with the date of the last exchange. Every dot is returned (the browser folds long runs);
     revision or at names a dot that must be in the answer (_wanted), and wanted says whether it is there."""
     from .. import records
+    from ..catalyst import marks
     _, record_id = records.resolve(conn, ref)
     items, seen = _pairs(conn, record_id)
     if record_id not in seen:
@@ -1235,6 +1236,7 @@ def graph(conn: psycopg.Connection, ref, *, at=None, cursor=None, limit=50, agen
         if r["id"] in asked and asked[r["id"]]["reopened_from"] and asked[r["id"]]["author"][0]:
             r["agent"], r["person"] = asked[r["id"]]["author"]
     events = _events(conn, rows, own_keys, signed, asked, technical)
+    did = marks.did(conn, {r["changeset"] for r in rows})
     proposals = {r["id"]: asked[r["id"]] for r in rows if r["id"] in asked and r["atom"] != own_atom
                  and r["review_state"] in ("pending", "declined")}
     send_ok = False
@@ -1307,6 +1309,7 @@ def graph(conn: psycopg.Connection, ref, *, at=None, cursor=None, limit=50, agen
                       "who": _who(conn, r["agent"], r["person"], signed.get(str(r["id"]))), "current": current,
                       **({"technical": True} if r["id"] in technical else {}),
                       **({"event": events[r["id"]]} if r["id"] in events else {}),
+                      **({"did": acts} if (acts := did.get((r["changeset"], f"atm:{r['atom']}"))) else {}),
                       **_sign(conn, r["id"], r["recorded_at"]),
                       # a revision of a shared text: «Борис, вместе: Анна» (0065); an old client reads it as Boris's
                       **({"together": shown} if (shown := _together(r.get("together"))) else {}),

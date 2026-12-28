@@ -19,6 +19,8 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Iterable, Mapping
 
+from psycopg.types.json import Jsonb
+
 from . import authorship, keys
 
 FEATURE = "signatures"
@@ -284,10 +286,12 @@ def sign_revision(conn, state, server_state, *, revision, record_wire, base_wire
         return None
 
 
-def written(conn, changeset, how: str) -> None:
-    """written_here: author — пакет человека из редактора (api._submit); sent — пакет сервера ушёл отсюда."""
-    conn.execute("INSERT INTO written_here (changeset, how) VALUES (%s, %s) ON CONFLICT (changeset) DO NOTHING",
-                 (changeset, how))
+def written(conn, changeset, how: str, pasted=None) -> None:
+    """written_here: author — пакет человека из редактора (api._submit); sent — пакет сервера ушёл отсюда. pasted —
+    места вставленных кусков текста [[от, до], …]: слова в них человек не набирал. Просьбами Каталисту они не
+    бывают (amemo/catalyst/requests.py), а картинка по адресу оттуда ждёт «Показать» (amemo/pictures.py)."""
+    conn.execute("INSERT INTO written_here (changeset, how, pasted) VALUES (%s, %s, %s) "
+                 "ON CONFLICT (changeset) DO NOTHING", (changeset, how, Jsonb(pasted) if pasted else None))
 
 
 # --- сервер и копия: хранение ---

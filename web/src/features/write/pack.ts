@@ -3,9 +3,19 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { q } from "../../api/queries";
 import { i18n } from "../../app/i18n";
-import { pickText } from "../../ui/lang";
+import { type LangString, pickText } from "../../ui/lang";
 import { namedLinks, wikiTitles } from "../../ui/textMarks";
-import { type Draft, type LinkProposal, storedBodies, type Template, toProposal, wikiKey } from "./proposal";
+import { pastedField } from "./pasted";
+import {
+  type Draft,
+  type LinkProposal,
+  storedBodies,
+  type Template,
+  toProposal,
+  typedSlots,
+  wikiKey,
+} from "./proposal";
+import { publicText } from "./quickDrafts";
 import { poolSpelling } from "./tagPool";
 import { bodyTags } from "./tokens";
 
@@ -107,4 +117,11 @@ export async function pack(qc: QueryClient, first: Draft, newest: () => Draft, a
     folder,
   };
   return { draft, tags, form, proposal, sent, meta };
+}
+
+/** The places of the pasted pieces in the text of the record as it goes to the service. */
+export function pastedIn(payload: Record<string, unknown>, d: Draft) {
+  const slot = typedSlots(d)?.body;
+  const text = slot && (payload.body as LangString | undefined)?.[slot];
+  return text ? pastedField(publicText(text), d.pasted) : {};
 }

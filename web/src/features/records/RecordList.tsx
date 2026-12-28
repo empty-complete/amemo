@@ -45,12 +45,14 @@ export function kindLabel(vocab: Vocab | undefined, code: string, lang: string) 
 }
 
 export function SummaryRows({ items, vocab }: { items: Summary[]; vocab?: Vocab }) {
-  const { i18n } = useTranslation();
+  const { t, i18n } = useTranslation();
   const lang = i18n.language;
   return (
     <RowGrid
       links
-      rows={items.map((r) => asRow(r, kindLabel(vocab, r.kind_or_class, lang), lang, true))}
+      rows={items.map((r) =>
+        asRow(r, kindLabel(vocab, r.kind_or_class, lang), lang, true, r.asks && t("recordList.asks")),
+      )}
       open={(row, props) => <Link {...recordPath(row.id)} {...props} />}
     />
   );
@@ -112,7 +114,7 @@ export function RecordList({
   const chosen = items.filter((r) => selected.has(r.ref));
   const rows = items.slice(0, shown);
   const review = person && !session?.off?.includes("review") && !!rows.length && !filter.away;
-  const needs = useRowNeeds(folder, crystal, review);
+  const needs = useRowNeeds(folder, crystal, review, rows);
   const need = (ref: string) => {
     const key = needs.get(ref);
     return key && t(key);
@@ -341,10 +343,10 @@ export function RecordList({
                 kindLabel(vocab.data, r.kind_or_class, i18n.language),
                 i18n.language,
                 !!subjects(filter).length,
+                need(r.ref),
               ),
               source: r,
               canDrag: !list.isPlaceholderData && writable(r) && !away(r),
-              need: need(r.ref),
               mark: labels && r.crystal && (
                 <span className="sr-only">
                   <CrystalLabel name={r.crystal.name} />

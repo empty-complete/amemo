@@ -54,11 +54,6 @@ def writable_sql(alias: str) -> str:
     return f"({own_sql(alias)} AND {rights.writable_sql(alias)})"
 
 
-def writable(conn, atom) -> bool:
-    """writable_sql for one record by its id."""
-    return conn.execute(f"SELECT 1 FROM atom a WHERE a.id = %s AND {writable_sql('a')}", (atom,)).fetchone() is not None
-
-
 def work_sql(alias: str) -> str:
     """The records Catalyst takes as work: every crystal the person lets him write, a cloud one too (amemo/rights.py).
     With no limit set nobody gave him a cloud crystal: only the own ones."""
@@ -116,6 +111,13 @@ def work_record_sql(record: str) -> str:
 def writable_record_sql(record: str) -> str:
     """writable_sql for an SQL expression with the id of a record."""
     return f"NOT EXISTS (SELECT 1 FROM atom wa WHERE wa.id = {record} AND NOT {writable_sql('wa')})"
+
+
+def writable(conn, atoms) -> frozenset:
+    """Those of the atoms this agent may change here (writable_sql)."""
+    return frozenset(row[0] for row in conn.execute(
+        f"SELECT a.id FROM atom a WHERE a.id = ANY(%s::uuid[]) AND {writable_sql('a')}",
+        ([str(a) for a in atoms],)))
 
 
 def refusal(conn, atoms) -> str:

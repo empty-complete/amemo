@@ -1,6 +1,8 @@
 """POST /pictures: чей адрес картинки, тот и решает, ждёт ли она нажатия (amemo/pictures.py, by_hand). Сайт здесь —
 подмена pictures.fetch: сам он проверен в tests/test_pictures.py. Настоящая база (PostgreSQL 18)."""
 import os
+import uuid
+from types import SimpleNamespace
 
 import pytest
 
@@ -88,6 +90,21 @@ def test_an_address_of_a_program_waits_for_a_press_also_in_a_text_the_person_acc
     assert look(client, ASKED, ref=ref, load=True) == ["here"] and asked == [MINE, ASKED]
     # копия здесь и есть разрешение: и там, где запись не своя
     assert look(client, ASKED) == ["here"] and asked == [MINE, ASKED]
+
+
+def test_an_address_of_a_pasted_piece_waits_and_one_typed_beside_it_does_not(start, kb, asked):
+    client, piece = start(person=True), f"Из письма.\n![План]({ASKED})"
+
+    def write(before: str):
+        """Запись: набранное before, под ним вставленный кусок."""
+        body = batch(note(f"{before}\n\n{piece}"), pasted=[[len(before) + 2, len(before) + 2 + len(piece)]])
+        made = contract.check(post_submit(client, body), "/submit", "post")["records"][0]
+        return made["ref"], SimpleNamespace(revision_id=uuid.UUID(made["revision_id"]))
+    ref, rev = write(f"![Берег]({MINE})")
+    assert look(client, MINE, ASKED, ref=ref) == ["here", "ask"] and asked == [MINE]
+    signed_by_the_person(kb, rev)                               # подпись стоит под всей правкой, и под вставленным
+    assert look(client, ASKED, ref=ref) == ["ask"]
+    assert look(client, ASKED, ref=write(f"Причал. ![План]({ASKED})")[0]) == ["here"]
 
 
 def test_a_typed_text_is_drawn_before_it_is_saved_and_nothing_else_is(start, kb, asked):

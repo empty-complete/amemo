@@ -98,6 +98,14 @@ test("набранное сейчас названо службе и рисуе�
   await waitFor(() => expect(states()).toEqual(["ask", "here"]));
 });
 
+test("картинка из вставленного куска ждёт, хотя её в записи ещё не было", async () => {
+  const piece = `Из письма.\n\n![План](${PLAN})`;
+  await show(note(`![Вид](${VIEW})`, piece), { ...PAGE, stored: note(""), pasted: [piece] });
+  await waitFor(() => expect(images()).toHaveLength(1));
+  expect(picturesMock.asked).toEqual([{ ref: PAGE.id, urls: [VIEW, PLAN], typed: [VIEW], load: false }]);
+  expect(rows()).toContain("Картинка: example.org/план.png");
+});
+
 test("другая версия рисует то, что здесь; документы чужого кристалла в этой базе не ищут", async () => {
   picturesMock.here.add(PLAN);
   const text = note(`![План](${PLAN})`, `![Вид](${OTHER})`, "![Скан](obj:0193)");

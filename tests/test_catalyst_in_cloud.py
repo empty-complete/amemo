@@ -176,6 +176,22 @@ def test_he_reads_every_text_there_and_only_links_what_is_not_his_persons_alone(
     assert read() == [True, True]
 
 
+def test_the_pass_knows_his_own_words_there_from_those_of_another_catalyst(two):
+    a, b = two["a"], two["b"]
+    made = []
+    for member, first, now in ((a, "Как вечером найти место?", "Место вечером находит закладка"),
+                               (b, "Чем точить ножи?", "Ножи точит мягкий камень")):
+        made.append(rid(by_program(member, note(first, basis="assumed"))))
+        member.exchange()
+        by_program(member, records=[(made[-1], 1, note(now, basis="assumed"))], agent="model:keeper")
+    a.exchange()
+    let(a)
+    assert [writers(two, record)[-1] for record in made] == [KEEPER, "model:keeper.bella"]
+    with scope.operation(a.conn, runs.owner(), service=True):
+        by = {i["ref"]: i["by"] for i in scan.changed(a.conn, reading(a.conn)[1], limit=200)["items"]}
+    assert [by[f"atm:{record}"] for record in made] == ["me", "program"]
+
+
 def test_a_kind_is_changed_there_and_a_text_the_person_typed_waits_for_them(two):
     a, server = two["a"], two["server"]
     mine, theirs = shared(two)

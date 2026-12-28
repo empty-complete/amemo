@@ -17,7 +17,7 @@ import { i18n } from "../../app/i18n";
 import { readRecord } from "./afterOwnSaves";
 import { authorOf, draftMark, dropDraft, EDIT, keysOf, loadDraft, refOf, saveDraft } from "./drafts";
 import { HAND } from "./hands";
-import { pack, storedTags } from "./pack";
+import { pack, pastedIn, storedTags } from "./pack";
 import { type Draft, type FieldIssues, issuesToFields, type Proposal, type Template } from "./proposal";
 import {
   asRead,
@@ -351,7 +351,7 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
         submitBatch(
           qc,
           null,
-          { proposals: [going], links: sent },
+          { proposals: [going], links: sent, ...pastedIn(going.payload, draft) },
           {
             ...meta,
             key: keyOf(was),

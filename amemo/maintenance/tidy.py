@@ -319,7 +319,7 @@ def settle(conn: psycopg.Connection, wall: Wall, answers: Sequence[str | None]) 
     def change(revision, _body) -> tuple[dict, bool] | None:
         status = conn.execute("SELECT status FROM atom WHERE id = %s", (wall.atom,)).fetchone()[0]
         persons = _persons(conn, wall.atom, status)
-        if revision != wall.revision or status in scan.INACTIVE or not access.writable(conn, wall.atom) \
+        if revision != wall.revision or status in scan.INACTIVE or not access.writable(conn, [wall.atom]) \
                 or persons and _asked(conn, wall.atom):
             return None
         body = {**wall.body, "body": {**wall.body["body"], **laid}}

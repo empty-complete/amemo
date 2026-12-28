@@ -13,6 +13,7 @@ import { langOf, pickText, textLang } from "../../ui/lang";
 import { clearCaptureFiles } from "../write/captureFileStore";
 import { submitCapture } from "../write/captureSubmission";
 import { authorOf, dropDraft } from "../write/drafts";
+import { pastedPieces } from "../write/pasted";
 import {
   captureScope,
   continueInHome,
@@ -162,15 +163,16 @@ function readLocal(scope: string): QuickDraft[] {
  * copy written after this page was opened belongs to a window where it is being typed. */
 function withDevice(local: QuickDraft[], device: readonly DeviceDraft[], scope: string): QuickDraft[] {
   const drafts = new Map(local.map((d) => [d.id, d]));
-  for (const { id, state, text, updated, slot, about } of device) {
+  for (const { id, state, text, updated, slot, about, pasted: places } of device) {
     if (state !== "typing" || !text || !updated || Date.parse(updated) > performance.timeOrigin) continue;
     if (isOpen(id) || id === homeDraftId(scope)) continue;
     const here = drafts.get(id);
+    const pasted = pastedPieces(text, places);
     if (here) {
       const ahead = Date.parse(updated) - Date.parse(here.updated ?? "");
       if (here.text !== text && ahead > 2000 && !here.files?.length)
-        drafts.set(id, { ...here, text, updated, delivery: undefined, homeScope: undefined });
-    } else if (!hadHere(id)) drafts.set(id, { id, text, about: about ?? null, lang: slot, updated });
+        drafts.set(id, { ...here, text, pasted, updated, delivery: undefined, homeScope: undefined });
+    } else if (!hadHere(id)) drafts.set(id, { id, text, pasted, about: about ?? null, lang: slot, updated });
   }
   return [...drafts.values()];
 }
@@ -222,6 +224,7 @@ function asLocal(row: DraftRow, scope: string, lang: string): QuickDraft {
   return {
     ...newQuickDraft(null, langOf(lang)),
     text: row.held?.text ?? "",
+    pasted: row.held && pastedPieces(row.held.text, row.held.pasted),
     recover: row.held?.file,
     homeScope: scope,
   };
@@ -312,6 +315,7 @@ export async function rememberDraft(
       undefined,
       links,
       ctx.crystal,
+      sending.pasted,
     );
     const made = (result.records[0] as { ref?: string } | undefined)?.ref;
     if (!made) throw new Error("Missing record in the submission response");

@@ -103,7 +103,7 @@ def test_revoking_consent_invalidates_only_this_owners_old_delegation(pg, store)
 
 
 def test_a_tag_rename_of_a_source_keeps_the_memory_note(pg, store):
-    """A rename changes a label: the note built on the record stays recalled (tags._carry_pins), and back again."""
+    """A rename changes a label: the note built on the record stays recalled (carried.pins), and back again."""
     from amemo import tags
     db.prepare(pg, owner=OWNER)
     roles = destinations.assignments(pg, OWNER)
