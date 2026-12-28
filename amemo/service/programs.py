@@ -10,10 +10,11 @@ X-Amemo-Agent; no header — «every other program» (AMEMO_MODEL_AGENT may name
 - Answer — no answer leaves with the address of a record or a crystal the program does not see, as with MCP
   (cloud_scope.clean).
 
-The person is not held: the cookie of their app, the page itself before it has that cookie (the first requests, or the
-ones after a restart of the service), their own token on a shared service. With the header even such a request is the
-one of a program (as in session.person_only). A team server has members, not programs, and is left as it is. The limit
-is honest, not a wall: a process of the same user can ask for the cookie as the page does (session.py)."""
+The person is not held: the cookie of their app, the page itself before it has that cookie (the first requests; with
+the cookie of an earlier start it only reads, session.py), their own token on a shared service. With the header even
+such a request is the one of a program (as in session.person_only). A team server has members, not programs, and is
+left as it is. The limit is honest, not a wall: a process of the same user can ask for the cookie as the page does
+(session.py)."""
 from __future__ import annotations
 
 import json

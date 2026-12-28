@@ -18,6 +18,10 @@ info:
     пишет в каждом кристалле то, что позволил человек («Настройки → Приложения»). Закрытого кристалла и скрытых
     записей для неё нет; запись туда, где можно только читать, — 403 crystal_read_only; пока ей закрыт хоть один
     кристалл, пути, которые кристаллов не различают, отвечают 403 forbidden.
+
+    Cookie человека (amemo_session) новая при каждом запуске службы. Окно amemo, открытое раньше, присылает старую:
+    запись — 403 session_old, ничего не записано; чтение отвечается как без cookie, с заголовком
+    X-Amemo-Session: old. Новую cookie даёт GET /session, после него запрос повторяют.
 servers:
   - url: /api/v1
 
@@ -10598,7 +10602,7 @@ components:
         title: { type: string }
         status: { type: integer }
         detail: { type: string }
-        code: { type: string, description: "refusals: bad_request — the request does not fit the contract; a limit a person can reach on a screen has its own code (too_long, too_many_chosen, export_full, …). detail is English, for agents and logs: a screen shows its own words for a code it knows" }
+        code: { type: string, description: "refusals: bad_request — the request does not fit the contract; a limit a person can reach on a screen has its own code (too_long, too_many_chosen, export_full, …). session_old (403) — a write of the page of the app with the cookie of an earlier start: nothing is written, GET /session gives a new cookie. detail is English, for agents and logs: a screen shows its own words for a code it knows" }
         file_id: { type: string, format: uuid, description: "The missing chat upload on file_gone." }
         question_thread: { type: string, format: uuid, description: "The chat that kept the failed question with attachments." }
         issues: { type: array, items: { $ref: "#/components/schemas/CheckIssue" }, description: "у check_rejected — все замечания отчёта" }

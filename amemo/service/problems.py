@@ -53,7 +53,7 @@ TITLES = {
     500: "Internal service error", 501: "Not done yet", 503: "The service is unavailable", 507: "No space left",
 }
 CODE_TITLES = {"read_only": "Read only", "snapshot_stale": "The graph changed", "review_closed": "Already resolved", "bad_origin": "Foreign request origin",
-               "forbidden": "Only for a person", "check_rejected": "Rejected by the check",
+               "session_old": "This window is out of date", "check_rejected": "Rejected by the check",
                "folder_exists": "The folder already exists", "folder_not_empty": "The folder is not empty",
                "crystal_exists": "The crystal already exists", "crystal_retired": "The crystal was merged",
                "crystal_main": "The main crystal cannot be merged",
