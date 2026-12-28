@@ -300,11 +300,11 @@
       "id": "changes",
       "ru": {
         "q": "Меняет ли Каталист мои записи?",
-        "a": "Тексты — нет, пока вы не включите правку опечаток. Записи агентов сравнивает с документами, их явные дубликаты объединяет, связи добавляет после второй проверки. Всё это можно вернуть, а в настройках — выключить."
+        "a": "Тексты — нет, пока вы не включите правку опечаток. Записи агентов сравнивает с документами, дубликаты объединяет, связи добавляет после второй проверки. Всё это можно вернуть, а в настройках — выключить."
       },
       "en": {
         "q": "Does Catalyst change my records?",
-        "a": "Texts: no, unless you turn on typo fixes. It compares the records of agents with their documents, merges their clear duplicates and adds links after a second check. You can take any of this back or turn it off in the settings."
+        "a": "Texts: no, unless you turn on typo fixes. It compares the records of agents with their documents, merges duplicates and adds links after a second check. You can take any of this back or turn it off in the settings."
       }
     },
     {

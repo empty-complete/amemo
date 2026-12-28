@@ -892,6 +892,9 @@ DUPLICATES_ASK = re.compile(
 DUPLICATES_SHOWN = 20
 CUT_NOTE = {"ru": "Проверена часть записей: поиск дубликатов занял слишком много времени.",
             "en": "Only part of the records was checked: the duplicate search took too long."}
+# the copies of cloud crystals are not searched: joining there is a person's work (service/access.py)
+OWN_NOTE = {"ru": "Просмотрены только ваши кристаллы, без облачных.",
+            "en": "Only your own crystals were looked through, not the cloud ones."}
 
 
 def wants_duplicates(question: str) -> bool:
@@ -1016,7 +1019,7 @@ NEWS_WAITING = {
     "declined": "edits of the owner that were declined"}
 NEWS_DONE = {"compared": "records you compared with their documents: they say the same",
              "no_proof": "records you compared and found no proof for in their documents",
-             "linked": "links you made", "merged": "clear repeats you merged", "typos": "misprints you corrected",
+             "linked": "links you made", "merged": "repeats you merged", "typos": "misprints you corrected",
              "tidied": "records whose layout you tidied without changing their words"}
 NEWS_OFFLINE = {"ru": "Нет связи с облачным кристаллом.", "en": "No link to the cloud crystal."}
 NEWS_WORDS = {"ru": {"decision": "Решение", "deviation": "Отклонение", "question": "Вопрос", "note": "Заметка",
@@ -1326,6 +1329,8 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
         if cut:
             # человеку — и без модели: проверена часть записей (D1)
             reply = f"{reply}\n\n{CUT_NOTE['ru' if language == 'ru' else 'en']}"
+        if conn.execute("SELECT EXISTS (SELECT 1 FROM remote)").fetchone()[0]:
+            reply = f"{reply}\n\n{OWN_NOTE['ru' if language == 'ru' else 'en']}"
         return reply, [], None, None
     if task == "organize":
         stage("organizing")

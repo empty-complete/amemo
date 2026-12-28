@@ -3243,8 +3243,8 @@ def withdraw_distinct(conn: psycopg.Connection, mark_id, *, agent: str) -> dict:
 
 
 def duplicates_scan(conn: psycopg.Connection, *, agent: str, merge: bool = True) -> dict:
-    """Обход дубликатов по команде владельца: пары встают в очередь (явные — в группу); Каталист объединяет явные
-    сам, только если это включено и это не сервер команды."""
+    """Обход дубликатов по команде владельца: явные пары объединяются, если это включено и это не сервер команды;
+    остальные отмечаются для Каталиста (на сервере команды — пункты очереди)."""
     _merge_person(agent, "starts the duplicate scan")
     return duplicates.scan(conn, auto=None if merge else False)
 
@@ -3928,8 +3928,8 @@ def enrich_propose(conn: psycopg.Connection, *, principal, op, body) -> dict:
 
 
 def duplicate_propose(conn: psycopg.Connection, *, principal, a, b, why) -> dict:
-    """amemo_duplicate_propose: a pair of records of one thing found by meaning (sign 4) — a review item for the
-    owner; linker runs only. Catalyst merges nothing this way."""
+    """amemo_duplicate_propose: a pair of records of one thing found by meaning (sign 4) — a mark for another run of
+    Catalyst, which reads both and decides (maintenance/doubles.py); linker runs only. Nothing is merged here."""
     run = _run(principal)
     if getattr(run, "role", None) != "linker":
         raise Forbidden(f"this operation needs a linker run, not a {getattr(run, 'role', None)} run")

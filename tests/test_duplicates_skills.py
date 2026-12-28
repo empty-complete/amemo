@@ -12,7 +12,7 @@ REFUSED = ("- `same_thing` — the batch was refused: a live record of this kind
 NOTES = "Do not merge notes about the same thing: name a group as a section"
 RECORDS = ("Two records of one named thing (the same person, organization or object) are a duplicate, not a group: "
            "propose them with `amemo_duplicate_propose` and one sentence why, only when you are sure; the service "
-           "itself finds records with the same name, and the owner merges.")
+           "itself finds records with the same name, and another run of Catalyst decides.")
 
 
 def test_remember_skill_says_search_before_creating_and_what_same_thing_means():

@@ -4493,7 +4493,7 @@ paths:
     post:
       tags: [write]
       operationId: scanDuplicates
-      summary: "Find duplicates now: the same scan as `amemo duplicates scan` and the Catalyst round. Pairs go to the review queue (clear pairs into the clear group); the Catalyst merges clear pairs itself only when that setting is on, never on a team server. Person only"
+      summary: "Find duplicates now: the same scan as `amemo duplicates scan` and the Catalyst round. Clear pairs are merged when that setting is on; the others a strong fact supports are marked for Catalyst, who reads both records and decides. On a team server nothing is merged and every pair goes to the review queue. Person only"
       responses:
         "200":
           description: Scanned
@@ -4534,7 +4534,7 @@ paths:
     post:
       tags: [write]
       operationId: undoMergeOfRecord
-      summary: "Undo the merge in which this record is the superseded one, while the survivor is unchanged. A record of a connected team crystal is undone on the team server. Person only; on a team server a member undoes only their own merges"
+      summary: "Undo the merge in which this record is the superseded one; later edits of the survivor stay. A record of a connected team crystal is undone on the team server. Person only; on a team server a member undoes only their own merges"
       parameters: [{ name: ref, in: path, required: true, schema: { type: string } }]
       responses:
         "200":
@@ -5387,7 +5387,7 @@ paths:
                 keeper_writes: { type: boolean, description: "«Каталист может записывать своё»: the keeper saves short notes of its own (conclusions, agreements, observations) as atoms authored by the keeper. On initially. Owner only." }
                 catalyst_verifies: { type: boolean, description: "«Каталист проверяет записи». On initially. Owner only." }
                 verify_budget: { type: integer, minimum: 1, maximum: 500, description: "Review items per pass. Owner only." }
-                auto_merge: { type: boolean, description: "«Каталист объединяет явные дубликаты»: two records of one kind with one name, written by models and untouched by a person, are merged by the maintenance pass when the pair is clear (undo on the record page). On initially; off: the pass only proposes. Owner only; never on a team server." }
+                auto_merge: { type: boolean, description: "«Каталист объединяет дубликаты»: the maintenance pass merges two checked records of models itself when the pair is clear, and Catalyst reads the other pairs a strong fact supports and merges those he is sure of (undo on the record page). On initially; off: the pairs are only marked. Owner only; never on a team server." }
                 tidies: { type: boolean, description: "«Прибирать записи»: a text that is one wall gets the same words in parts. A text of a program is written at once, a text of a person or a checked record only as a proposal. Off initially. Owner only." }
                 when: { type: string, enum: [now, day, week, button], description: "When the app starts a pass by itself: after a saved record and once a day, once a day, once a week, or never. Owner only." }
                 week_share: { type: [integer, "null"], enum: [5, 10, 20, 50, null], description: "Percent of the weekly limit the passes nobody asked for may take; null — no ceiling. Owner only." }
@@ -11708,7 +11708,7 @@ components:
         id: { type: [string, "null"], description: "Merge id: POST /merges/{id}/undo; null on a copy of a team crystal, where POST /records/{ref}/merge/undo undoes it on the server" }
         ref: { type: string, description: "The other record of the merge" }
         label: { type: [string, "null"] }
-        auto: { type: boolean, description: "Catalyst merged an obvious duplicate by itself" }
+        auto: { type: boolean, description: "Catalyst merged the two records by himself" }
         at: { type: string, format: date-time }
         agent: { type: string, description: "Who merged" }
         undoable: { type: boolean }
@@ -13119,7 +13119,7 @@ components:
         verify_budget: { type: integer, description: Records per pass }
         cards_model: { type: [string, "null"], description: "client:model that fills the document cards; null — the one of Catalyst" }
         catalyst_verifies: { type: boolean, description: "Catalyst compares records with their sources by himself" }
-        auto_merge: { type: boolean, description: "Catalyst merges clear repeats by himself" }
+        auto_merge: { type: boolean, description: "Catalyst merges repeats by himself" }
     CatalystUsagePurpose:
       type: object
       required: [purpose, tokens, runs, partial]
@@ -13436,7 +13436,7 @@ components:
         enabled: { type: boolean }
         allow_clarity: { type: boolean, default: false }
         keeper_writes: { type: boolean, default: true, description: "«Каталист может записывать своё»; on by default" }
-        auto_merge: { type: boolean, default: true, description: "«Каталист объединяет явные дубликаты»; on by default" }
+        auto_merge: { type: boolean, default: true, description: "«Каталист объединяет дубликаты»; on by default" }
         tidies: { type: boolean, default: false, description: "«Прибирать записи»: a text that is one wall gets the same words in parts; off by default" }
         independent_review: { type: boolean, description: "«Проверять другой моделью»; off by default" }
         paused: { type: boolean }

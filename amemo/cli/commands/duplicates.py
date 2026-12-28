@@ -1,12 +1,12 @@
 """amemo duplicates — дубликаты записей (спецификация 2026-12-15-amemo-duplicates-design, план, раздел 10).
 
 amemo duplicates scan [--no-merge] — найти пары записей одной вещи во всех кристаллах этой базы (кроме командных
-копий) и поставить их в очередь проверки с причиной «дубликат»; явные пары — одной группой. Каталист объединяет явные
-сам, пока включено «Каталист объединяет явные дубликаты» (включено сразу); --no-merge — в этот раз не объединять.
+копий): явные объединяются, пока включено «Каталист объединяет дубликаты» (включено сразу), остальные отмечаются для
+Каталиста, он читает обе записи и решает; --no-merge — в этот раз не объединять.
 amemo duplicates clear [--merge [--yes]] — показать группу явных пар; --merge — показать и спросить человека, затем
 объединить показанные (каждую можно отменить); --yes — без вопроса, для сценариев человека; агенту — отказ.
-amemo duplicates undo ID — отменить объединение (пока остающуюся запись не правили).
-amemo duplicates auto on|off — «Каталист объединяет явные дубликаты» (на сервере команды не действует).
+amemo duplicates undo ID — отменить объединение; более поздние правки остающейся записи остаются.
+amemo duplicates auto on|off — «Каталист объединяет дубликаты» (на сервере команды не действует).
 """
 from __future__ import annotations
 
@@ -28,9 +28,9 @@ def register(sub, shared) -> None:
                    help="merge the pairs shown, each with its own undo, after you answer yes (person only)")
     p.add_argument("--yes", "-y", action="store_true",
                    help="with --merge: do not ask (for a person's own scripts; an agent is refused)")
-    p = add(inner, shared, "undo", "Undo a merge while the remaining record is unchanged (person only)", run_undo)
+    p = add(inner, shared, "undo", "Undo a merge; later edits of the remaining record stay (person only)", run_undo)
     p.add_argument("id", metavar="ID", help="the merge id (shown on the record page and by scan --json)")
-    p = add(inner, shared, "auto", "Let Catalyst merge obvious duplicates by itself, or only queue them (person only)",
+    p = add(inner, shared, "auto", "Let Catalyst merge duplicates by itself, or only queue them (person only)",
             run_auto)
     p.add_argument("switch", choices=("on", "off"))
 
@@ -119,6 +119,6 @@ def run_auto(ctx, args) -> int:
         raise CliError(f"only a person (person:) changes this setting, not {ctx.agent}", exit=USAGE, code="forbidden")
     state = runs.set_flags(ctx.connect(), auto_merge=args.switch == "on")
     ctx.emit({"auto_merge": state["auto_merge"]},
-             lambda d: "Catalyst merges obvious duplicates." if d["auto_merge"] else
+             lambda d: "Catalyst merges duplicates." if d["auto_merge"] else
              "Catalyst only queues duplicates for review.")
     return 0

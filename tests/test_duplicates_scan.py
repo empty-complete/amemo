@@ -80,7 +80,7 @@ def test_owner_command_scans_and_merges_the_clear_group(kb, run):
 
 def test_owner_turns_catalyst_merging_on_and_off(kb, run):
     code, out, _ = run("duplicates", "auto", "on")
-    assert code == 0 and out.strip() == "Catalyst merges obvious duplicates."
+    assert code == 0 and out.strip() == "Catalyst merges duplicates."
     assert runs.state(kb)["auto_merge"] is True
     clear_pair(kb)
     code, out, _ = run("duplicates", "scan", "--json")

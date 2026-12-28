@@ -496,6 +496,18 @@ def test_no_duplicates_is_said_without_cards(client, pg):
     assert turn["answer"] == "No duplicates were found." and turn["duplicates"] is None
 
 
+def test_the_answer_about_duplicates_says_that_cloud_crystals_were_not_looked_through(client, pg):
+    from maintenance_support import cloud
+    from merge_support import owner_pair
+
+    cloud(pg, *(f"atm:{x}" for x in owner_pair(pg)))
+    start(client)
+    turn = chat.respond(pg, key=uuid.uuid4(), question="find duplicates", login="test", owner="person:ann",
+                        slot="linker", profile=PROFILE, complete=lambda *_, **__: "No duplicates were found.")
+    assert turn["duplicates"] is None and turn["answer"].startswith("No duplicates were found.\n\n")
+    assert turn["answer"].endswith(tuple(chat.OWN_NOTE.values()))
+
+
 def _two_pairs(pg):
     """Две пары дубликатов: Пальчиковский (люди, одно название) и Лебедев."""
     from merge_support import owner_pair, put

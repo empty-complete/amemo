@@ -319,7 +319,7 @@ only. Your question and matching records go to the address you choose. Larger jo
   Choosing **Own model** in the panel leaves it unchanged. To turn it off, clear **Work in the background**
   in Settings → Catalyst. Catalyst looks for links between new records and for duplicates. It checks every
   proposal in a separate run; to have another model check, turn on **Check with another model**. By default
-  it also compares records written by programs with their sources and merges clear duplicates; you can take back
+  it also compares records written by programs with their sources and merges duplicates; you can take back
   either and turn it off.
 
 Larger jobs and background work run while the amemo app for Windows is open. On Linux and macOS larger jobs do not run

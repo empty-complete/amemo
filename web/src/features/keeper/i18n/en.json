@@ -151,8 +151,8 @@
     "lessons": "Service memory: {{n}}",
     "lessons_empty": "No lessons yet. Catalyst writes them after passes.",
     "lesson_delete": "Delete lesson",
-    "merges": "Catalyst merges clear duplicates",
-    "merges_info": "Merges checked records with the same name. Undo on the record page.",
+    "merges": "Catalyst merges duplicates",
+    "merges_info": "Merges records about the same thing. Undo on the record page.",
     "resource_more": "Details",
     "resource_jobs": "Waiting for you"
   },

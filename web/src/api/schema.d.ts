@@ -4372,7 +4372,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Find duplicates now: the same scan as `amemo duplicates scan` and the Catalyst round. Pairs go to the review queue (clear pairs into the clear group); the Catalyst merges clear pairs itself only when that setting is on, never on a team server. Person only */
+        /** Find duplicates now: the same scan as `amemo duplicates scan` and the Catalyst round. Clear pairs are merged when that setting is on; the others a strong fact supports are marked for Catalyst, who reads both records and decides. On a team server nothing is merged and every pair goes to the review queue. Person only */
         post: operations["scanDuplicates"];
         delete?: never;
         options?: never;
@@ -4389,7 +4389,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Undo the merge in which this record is the superseded one, while the survivor is unchanged. A record of a connected team crystal is undone on the team server. Person only; on a team server a member undoes only their own merges */
+        /** Undo the merge in which this record is the superseded one; later edits of the survivor stay. A record of a connected team crystal is undone on the team server. Person only; on a team server a member undoes only their own merges */
         post: operations["undoMergeOfRecord"];
         delete?: never;
         options?: never;
@@ -11977,7 +11977,7 @@ export interface components {
             /** @description The other record of the merge */
             ref: string;
             label?: string | null;
-            /** @description Catalyst merged an obvious duplicate by itself */
+            /** @description Catalyst merged the two records by himself */
             auto: boolean;
             /** Format: date-time */
             at: string;
@@ -13516,7 +13516,7 @@ export interface components {
             cards_model?: string | null;
             /** @description Catalyst compares records with their sources by himself */
             catalyst_verifies?: boolean;
-            /** @description Catalyst merges clear repeats by himself */
+            /** @description Catalyst merges repeats by himself */
             auto_merge?: boolean;
         };
         CatalystUsagePurpose: {
@@ -13848,7 +13848,7 @@ export interface components {
              */
             keeper_writes: boolean;
             /**
-             * @description «Каталист объединяет явные дубликаты»; on by default
+             * @description «Каталист объединяет дубликаты»; on by default
              * @default true
              */
             auto_merge: boolean;
@@ -25297,7 +25297,7 @@ export interface operations {
                     catalyst_verifies?: boolean;
                     /** @description Review items per pass. Owner only. */
                     verify_budget?: number;
-                    /** @description «Каталист объединяет явные дубликаты»: two records of one kind with one name, written by models and untouched by a person, are merged by the maintenance pass when the pair is clear (undo on the record page). On initially; off: the pass only proposes. Owner only; never on a team server. */
+                    /** @description «Каталист объединяет дубликаты»: the maintenance pass merges two checked records of models itself when the pair is clear, and Catalyst reads the other pairs a strong fact supports and merges those he is sure of (undo on the record page). On initially; off: the pairs are only marked. Owner only; never on a team server. */
                     auto_merge?: boolean;
                     /** @description «Прибирать записи»: a text that is one wall gets the same words in parts. A text of a program is written at once, a text of a person or a checked record only as a proposal. Off initially. Owner only. */
                     tidies?: boolean;

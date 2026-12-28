@@ -358,8 +358,10 @@ OpenAI with an API key can do that. The Codex sign-in and OpenCode do not confir
 sources, up to 200 records at a time. When a source says something else, the record of a program stays as it is and its
 source carries the words of the document; you are asked only about words of your own. A record it finds no proof for
 stays a draft. Agents never confirm records in your own amemo. Every portion can be taken back as a whole; a record
-changed since then stays as it is and is named. Catalyst also merges clear duplicates made by programs. Both are on by
-default: **Catalyst verifies records** and **Catalyst merges clear duplicates** in Settings → Catalyst turn them off.
+changed since then stays as it is and is named. Catalyst also merges duplicates: he reads both records and joins them
+only when he is sure and nothing in them disagrees. A join adds nothing to a text of your own without your yes, and any
+join can be undone. Both are on by default: **Catalyst verifies records** and **Catalyst merges duplicates** in
+Settings → Catalyst turn them off.
 `POST /api/v1/records/{ref}/compare` compares one record at once.
 
 **Tidying records.** Turn on **Tidy records** in Settings → Catalyst. In every background pass Catalyst takes a few

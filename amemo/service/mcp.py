@@ -1121,7 +1121,7 @@ def build(runtime: Runtime) -> MCPServer:
 
     @server.tool(annotations=WRITE, description=(
         "Propose two live records of one named thing (one kind and crystal) that you are sure are duplicates though "
-        "their names differ, with one sentence why (linker only). The owner merges them or marks them different."))
+        "their names differ, with one sentence why (linker only). Another run of Catalyst decides about them."))
     async def amemo_duplicate_propose(
             a: Annotated[str, Field(description="atm: of one record")],
             b: Annotated[str, Field(description="atm: of the other record")],
