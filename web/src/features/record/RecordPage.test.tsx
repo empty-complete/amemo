@@ -101,8 +101,9 @@ test.each([
 test("без имени источника видны имя файла или «Документ», в том числе рядом с записью", async () => {
   const [source] = views[A3].sources;
   const other = { object: "obj:missing", object_version: 1, selectors: [], verdict: null };
+  const missing = { id: "obj:missing", kind: "file", versions: [] };
   serve(views[A3], { sources: [{ ...source, object_name: undefined }, other] });
-  server.use(http.get("/api/v1/objects/missing", () => HttpResponse.json({ versions: [] })));
+  server.use(http.get("/api/v1/objects/missing", () => HttpResponse.json(missing)));
   await renderWithApp(<RecordPage recordRef={A3} />, `/atom/${A3}`);
   const name = "Руководство_МС-1.pdf";
   const file = await screen.findByRole("button", { name: `${name}, стр. 12` });

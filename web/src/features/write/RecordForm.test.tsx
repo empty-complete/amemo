@@ -171,7 +171,10 @@ test("a page keeps its address and a missing standard keeps its number, includin
   const source = { object_version: 1, selectors: [] };
   await form({
     ...NOTE,
-    sources: [{ ...source, object: "site" }, { ...source, object: "standard", identifier }],
+    sources: [
+      { ...source, object: "site" },
+      { ...source, object: "standard", identifier },
+    ],
   });
   for (const name of [url, identifier]) {
     expect(await screen.findByRole("button", { name })).toBeVisible();
