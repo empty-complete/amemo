@@ -282,6 +282,7 @@ test("запись по шаблону пакета с источником-та
   await page.getByRole("textbox", { name: "Заголовок" }).fill("Влажность 7 ноября: 87 %");
   await page.getByRole("textbox", { name: "Влажность" }).fill("87");
   await page.getByLabel("Когда").fill("2026-11-07");
+  await page.getByRole("button", { name: "Все поля" }).click();
   await page.getByRole("button", { name: "Добавить источник" }).click();
   const dlg = page.getByRole("dialog", { name: "Источник" });
   await dlg.getByRole("button", { name: /Наблюдения_ноябрь.xlsx/ }).click();
@@ -305,6 +306,7 @@ test("запись по шаблону пакета с источником-та
 test("неверная цитата — замечание уровня 2 у источника и «Взять это»", async ({ page }) => {
   await page.goto(`./new?about=${encodeURIComponent(E3)}&kind=fact`);
   await page.getByRole("textbox", { name: "Заголовок" }).fill("Погрешность В-2 — 2 %");
+  await page.getByRole("button", { name: "Все поля" }).click();
   await page.getByRole("button", { name: "Добавить источник" }).click();
   const dlg = page.getByRole("dialog", { name: "Источник" });
   await dlg.getByRole("button", { name: /Руководство_МС-1.pdf/ }).click();
@@ -369,6 +371,7 @@ test("другая папка сохраняется, даже если сраз
 
 test("загрузка файла в «+ Источник»", async ({ page }) => {
   await page.goto(`./new?about=${encodeURIComponent(E3)}`);
+  await page.getByRole("button", { name: "Все поля" }).click();
   await page.getByRole("button", { name: "Добавить источник" }).click();
   await page.locator('input[type="file"]').setInputFiles({
     name: "Обход_ноябрь.md",
@@ -420,7 +423,8 @@ test("подсказки в тексте: @ — вид из настроек в 
   await expect(list.getByRole("option", { name: /Датчик влажности В-2/ })).toBeVisible();
   await list.getByRole("option", { name: /Датчик влажности В-2/ }).click();
   await expect(body).toContainText("[[Датчик влажности В-2]]");
-  await expect(page.locator(".props--edit")).toContainText("Датчик влажности В-2");
+  const about = page.locator(".facts__row").filter({ hasText: "О чём" });
+  await expect(about).toContainText("Датчик влажности В-2");
   // [[ — записи базы
   await page.keyboard.type(" и [[Погрешность влаж");
   await expect(list.getByRole("option", { name: /Погрешность влажности В-2/ })).toBeVisible();

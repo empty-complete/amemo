@@ -3,6 +3,7 @@
 export default ({ t, open, shot }) => ({
   async "lit19-source-picker"(page) {
     await open(page, "/ui/new?kind=fact");
+    await page.getByRole("button", { name: t("page.all_fields") }).click();
     await page.getByRole("button", { name: t("edit.add_source_full") }).click();
     const dialog = page.getByRole("dialog", { name: t("pick.title") });
     const file = (name) => dialog.locator(".pick__list .cite", { hasText: name }).first();

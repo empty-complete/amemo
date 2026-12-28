@@ -6082,7 +6082,7 @@ const scenes = {
     await open(page, "/ui/");
     const question = await openQuestion(page);
     await open(page, `/ui/new?kind=decision&answers=${encodeURIComponent(question)}`);
-    await page.locator(".prop .pill").first().waitFor();
+    await page.locator(".facts__row .pill").first().waitFor();
     await shot(page, "68-decision-for-question");
   },
   // one text with everything Markdown gives, read and then edited: the same sizes, edges and colours in both
@@ -6889,7 +6889,7 @@ const scenes = {
     await open(page, "/ui/");
     const lab = await labCrystal(page);
     await open(page, `/ui/new?kind=experiment&crystal=${lab}`);
-    await page.locator(".prop").filter({ hasText: "проверяет" }).waitFor();
+    await page.locator(".facts__row").filter({ hasText: "проверяет" }).waitFor();
     await shot(page, "99-lab-experiment-form");
   },
   // «Проект» joins the crystal's kinds: the preview adds, it removes nothing

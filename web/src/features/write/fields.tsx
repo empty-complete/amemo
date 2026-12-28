@@ -708,7 +708,7 @@ export function FormRow({ p, f, name }: { p: FieldsOf; f: FormField; name?: stri
 type Own = Draft["extra"][number];
 
 /** The links the kind asks for, the properties of one's own, and the way to add one. */
-export function OwnRows({ p }: { p: FieldsOf }) {
+export function OwnRows({ p, addable = true }: { p: FieldsOf; addable?: boolean }) {
   const { t, i18n } = useTranslation();
   const lang = langOf(i18n.language);
   const { template, draft, labels, crystal, onChange } = p;
@@ -717,7 +717,6 @@ export function OwnRows({ p }: { p: FieldsOf }) {
   const links = linkFields(template, draft, rels.data);
   const [adding, setAdding] = useState(false);
   const [newName, setNewName] = useState("");
-  const page = useContext(RowLook) === "page";
   const add = () => {
     const label = newName.trim();
     const property = propertyCode(label, draft.extra, template);
@@ -829,8 +828,8 @@ export function OwnRows({ p }: { p: FieldsOf }) {
   );
   return (
     <>
-      {page ? <dl className="facts facts--edit">{rows}</dl> : rows}
-      {!adding && (
+      <dl className="facts facts--edit">{rows}</dl>
+      {addable && !adding && (
         <button
           type="button"
           className="addprop"
@@ -842,22 +841,5 @@ export function OwnRows({ p }: { p: FieldsOf }) {
         </button>
       )}
     </>
-  );
-}
-
-/** Свойства новой записи (разд. 5.4): строки «значок типа · имя · значение» по форме шаблона; «+ Свойство» — своё. */
-export function PropertyEditor(p: FieldsOf) {
-  const { t } = useTranslation();
-  return (
-    <fieldset className="props props--edit">
-      <legend className="sr-only">{t("record.props")}</legend>
-      <FieldRow p={p} name={t("record.p_summary")} icon="text" keys={["summary_plain"]}>
-        <Gist p={p} />
-      </FieldRow>
-      {p.template?.form.map((f) => (
-        <FormRow key={f.key} p={p} f={f} />
-      ))}
-      <OwnRows p={p} />
-    </fieldset>
   );
 }

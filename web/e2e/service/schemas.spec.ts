@@ -52,7 +52,7 @@ test("an open question is answered by a new decision and by one that is already 
   await page.screenshot({ path: testInfo.outputPath("ru-question-open.png") });
   await answer.click();
   await expect(page).toHaveURL(/\/new\?.*answers=/);
-  const link = page.locator(".prop").filter({ hasText: "отвечает на" });
+  const link = page.locator(".facts__row").filter({ hasText: "отвечает на" });
   await expect(link.locator(".pill")).toContainText("Какой клей для фасада?");
   await page.getByRole("textbox", { name: "Заголовок" }).fill("Клей на полиуретане");
   const sent = submitted(page);
@@ -119,7 +119,7 @@ test("a crystal with «Исследование» shows its own kinds and asks f
 
   const hypothesis = await write(page, { kind: "hypothesis", ...words("Клей держит на морозе") }, lab);
   await page.goto(`./new?kind=experiment&crystal=${lab}`);
-  const picker = page.locator(".prop").filter({ hasText: "проверяет" });
+  const picker = page.locator(".facts__row").filter({ hasText: "проверяет" });
   await expect(picker).toBeVisible();
   await picker.getByRole("combobox").fill("Клей держит");
   await page.getByRole("option", { name: "Клей держит на морозе" }).click();

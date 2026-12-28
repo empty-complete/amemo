@@ -115,7 +115,10 @@ const opened: [string, string, (p: import("@playwright/test").Page) => Promise<v
   [
     "«+ Источник»",
     `./new?about=${E3}`,
-    async (p) => p.getByRole("button", { name: "Добавить источник" }).click(),
+    async (p) => {
+      await p.getByRole("button", { name: "Все поля" }).click();
+      await p.getByRole("button", { name: "Добавить источник" }).click();
+    },
   ],
   [
     "окно поиска",

@@ -108,12 +108,6 @@ body:has(.talk) .undo-stack__talk {
   display: contents;
 }
 
-.editor__kind {
-  display: flex;
-  align-items: center;
-  gap: var(--s-sm);
-  font-size: var(--t-label);
-}
 .kindbtn {
   border: 0;
   cursor: pointer;
@@ -175,16 +169,6 @@ body:has(.talk) .undo-stack__talk {
 
 .fld.unit {
   width: auto;
-}
-.prop:has(.fld--gist) {
-  align-items: start;
-}
-.prop:has(.fld--gist) .k {
-  min-height: 32px;
-}
-.props--edit .fld--gist {
-  min-height: var(--field-height, 1.75rem);
-  padding-block: calc((var(--field-height, 1.75rem) - 1lh) / 2 - 1px);
 }
 .refs,
 .qty {

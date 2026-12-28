@@ -471,7 +471,7 @@ export default ({ t, open, openMenu, shot, box, find, json, phone, team }) => {
     // 146. the kind of a new record: one list by name under its chip
     async "146-kind-picker"(page) {
       await open(page, "/ui/new?kind=note");
-      await page.locator(".editor__kind .kindbtn").click();
+      await page.locator(".facts--edit .kindbtn").click();
       const list = page.locator(".kindpop");
       await list.locator(".kindopt").first().waitFor();
       await shot(page, "146-kind-picker", { list: await box(list) });
