@@ -463,19 +463,19 @@ def _fill_known(conn, store, docs, atom_id: uuid.UUID, entry: dict, *, agent: st
 
 
 def run(conn, store, docs, data: bytes, name: str | None = None, encoding: str | None = None, *,
-        agent: str) -> dict:
+        agent: str, new_only: bool = False) -> dict:
     """«Добавить» импорта: {id, format, encoding, added, proposals, known, unread}. Ту же запись второй раз — ничего."""
     got = parse(data, name, encoding)
     # one import at a time (read-8 import-second-4): a second press while the first runs would see its cards as new
     if not conn.execute("SELECT pg_try_advisory_lock(%s)", (LOCK,)).fetchone()[0]:
         raise ExchangeError("import_busy", "another import is running")
     try:
-        return _run(conn, store, docs, got, name, agent=agent)
+        return _run(conn, store, docs, got, name, agent=agent, new_only=new_only)
     finally:
         conn.execute("SELECT pg_advisory_unlock(%s)", (LOCK,))
 
 
-def _run(conn, store, docs, got: dict, name: str | None, *, agent: str) -> dict:
+def _run(conn, store, docs, got: dict, name: str | None, *, agent: str, new_only: bool = False) -> dict:
     from . import crystals
     fmt = got["format"]
     import_id, at = uuid7(), datetime.now(timezone.utc)
@@ -505,7 +505,7 @@ def _run(conn, store, docs, got: dict, name: str | None, *, agent: str) -> dict:
 
     proposals = 0
     failed: list[dict] = []
-    for atom, entry in known:
+    for atom, entry in ([] if new_only else known):
         try:
             with conn.transaction():
                 proposals += _fill_known(conn, store, docs, atom, entry, agent=agent, reason=reason, at=at)

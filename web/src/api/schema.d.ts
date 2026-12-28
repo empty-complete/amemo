@@ -16127,6 +16127,11 @@ export interface operations {
             query?: {
                 name?: string;
                 encoding?: "UTF-8" | "UTF-16" | "Windows-1251" | "Windows-1252";
+                /**
+                 * @description Skip known cards without filling fields or making proposals.
+                 * @enum {string}
+                 */
+                new_only?: "1";
             };
             header?: never;
             path?: never;

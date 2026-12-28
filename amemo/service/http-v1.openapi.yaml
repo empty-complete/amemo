@@ -401,6 +401,7 @@ paths:
       parameters:
         - { name: name, in: query, schema: { type: string, maxLength: 255 } }
         - { name: encoding, in: query, schema: { type: string, enum: [UTF-8, UTF-16, Windows-1251, Windows-1252] } }
+        - { name: new_only, in: query, schema: { type: string, enum: ["1"] }, description: "Skip known cards without filling fields or making proposals." }
       requestBody: {"required": true, "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ImportDone" } } } }

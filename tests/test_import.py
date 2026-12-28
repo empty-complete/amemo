@@ -235,6 +235,10 @@ def test_p5_3_a_known_work_keeps_the_person_s_fields_fills_empty_ones_and_offers
             "DOI": "10.1016/j.example.2019.01.002", "container-title": "Моё название журнала"}
     card = written(kb, store, docs, {"ref": "@c", "kind": "document", "label": {"en": "x"}, "bib": mine},
                    agent=PERSON).records[0]["record_id"]
+    skipped = exchange.run(kb, store, docs, ARTICLE.encode(), "list.bib", agent=PERSON, new_only=True)
+    assert (skipped["added"], skipped["known"], skipped["proposals"]) == (0, 1, 0)
+    before = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (card,)).fetchone()[0]
+    assert "author" not in before["bib"]
     done = exchange.run(kb, store, docs, ARTICLE.encode(), "list.bib", agent=PERSON)
     assert (done["added"], done["known"]) == (0, 1)
     payload = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (card,)).fetchone()[0]
