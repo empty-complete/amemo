@@ -14,7 +14,10 @@ test("a highlight of a PDF becomes a record by one press", async ({ page }) => {
   await addByPath(page, file);
   // the row shows the card: its title is the largest text of the first page (lit-20), not the file name
   await openDocument(page, "Introduction to the facade study of the station.");
-  const block = page.getByRole("region", { name: "Выделения: 1" });
+  // the closed line «Выделения 1» under the text
+  const fold = page.getByRole("button", { name: "Выделения 1", exact: true });
+  const block = page.locator("section.line").filter({ has: fold });
+  await fold.click();
   await expect(block.getByText("lose a third of the heat")).toBeVisible();
   await expect(block.getByText("the main figure")).toBeVisible();
   await block.getByRole("button", { name: "В запись" }).click();

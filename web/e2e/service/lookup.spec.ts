@@ -1,7 +1,8 @@
 // lit-28: «В сети» and «Отозванные» against the real service. The line before «Искать» comes from the service
 // (no net); the answers of the look up and of the Retraction Watch list are given inside the browser, so the service
-// sends nothing out. One card: the header button, the line, «Искать», «Не то». A set: two chosen rows, the bar's
-// «В сети», a line per recipient. «Отозванные» under «Ещё»: the line, «Проверить», the count and the source.
+// sends nothing out. One card: «Найти в сети» under «Ещё», the line, «Искать», «Не то». A set: two chosen rows,
+// the bar's «В сети», a line per recipient. «Отозванные» under «Ещё»: the line, «Проверить», the count and the
+// source.
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -69,9 +70,10 @@ test("«В сети» names the recipient before «Искать», for one card 
   await addByPath(page, `wind-${tag}.pdf`, wind);
   await addByPath(page, `snow-${tag}.pdf`, snow);
 
-  // one card: the header button; the line names Crossref; nothing is searched before the press
+  // one card: the row of «Ещё»; the line names Crossref; nothing is searched before the press
   await page.getByRole("link", { name: wind, exact: true }).click();
-  await page.getByRole("button", { name: "В сети" }).click();
+  await page.locator(".rec__tools").getByRole("button", { name: "Ещё", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Найти в сети" }).click();
   const dialog = page.getByRole("dialog", { name: "В сети" });
   await expect(dialog.getByText("Название уйдёт в Crossref.")).toBeVisible();
   expect(sent).toEqual([]);
