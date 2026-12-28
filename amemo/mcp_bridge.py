@@ -102,7 +102,7 @@ class Bridge:
         self.endpoint = url.rstrip("/") + "/mcp"
         self.agent, self.out, self.timeout, self.delays = agent, out, timeout, delays
         self.credential = credential          # one-run maintenance credential: forwarded as Bearer, never logged
-        # where the program works (already fit for a header) and «this is a check of Connections, not a call»
+        # where the program works (already fit for a header) and «this is a check of the apps page, not a call»
         self.said = {**({PLACE_HEADER: place} if place else {}), **({PROBE_HEADER: "1"} if probe else {})}
         self.session: str | None = None
         self.protocol: str | None = None

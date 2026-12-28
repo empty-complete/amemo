@@ -1,4 +1,4 @@
-"""Журнал обращений программ к amemo для экрана «Подключения» (спецификация 2026-12-15, часть 1): когда агент
+"""Журнал обращений программ к amemo для экрана «Приложения» (спецификация 2026-12-15, часть 1): когда агент
 (model:ИМЯ) последний раз обращался к amemo и какой версией обвязки плагина (X-Amemo-Plugin).
 
 Пишут оба входа: /mcp службы (amemo/service/mcp.py, HttpMcp) и `amemo mcp` (stdio, StdioRuntime.caller) — программы,
@@ -27,7 +27,7 @@ from ..portable import file_lock
 
 FILENAME = "connections-seen.json"
 PLUGIN_HEADER = "x-amemo-plugin"
-PROBE_HEADER = "x-amemo-probe"        # проверка «Подключений» по адресу: не обращение программы
+PROBE_HEADER = "x-amemo-probe"        # проверка «Приложений» по адресу: не обращение программы
 PROBE_ENV = "AMEMO_PROBE"             # то же для команды (amemo mcp)
 PLACE_HEADER = "x-amemo-place"        # где работает программа: wsl:ИМЯ
 WSL = "wsl:"

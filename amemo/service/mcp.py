@@ -178,14 +178,14 @@ class Runtime:
         перезапускается сама, поэтому по умолчанию — None."""
         return None
 
-    # --- журнал «Подключений» (amemo/agents/seen.py) ---
+    # --- журнал «Приложений» (amemo/agents/seen.py) ---
 
     def call_agent(self, ctx: Context) -> str | None:
         """Агент вызова для журнала; None — не отмечать (прогон обслуживания, сервер команды)."""
         return None
 
     def probe(self, ctx: Context) -> bool:
-        """Вызов — проверка «Подключений» (connections.check), а не обращение программы."""
+        """Вызов — проверка «Приложений» (connections.check), а не обращение программы."""
         return False
 
     def plugin_api(self, ctx: Context) -> int | None:
@@ -200,7 +200,7 @@ class Runtime:
 
     def note_call(self, ctx: Context) -> None:
         """Отметить обращение программы: агент, имя клиента MCP (clientInfo.name — так Claude Code и приложение Claude
-        с одним плагином различаются) и место: вызов из WSL не отмечает программу Windows. Проверка «Подключений» не
+        с одним плагином различаются) и место: вызов из WSL не отмечает программу Windows. Проверка «Приложений» не
         отмечается. Ошибка журнала молчит."""
         try:
             agent = self.call_agent(ctx)
@@ -1359,7 +1359,7 @@ def _scope_state(ctx) -> tuple[dict, Any]:
 
 
 class _ServiceLog:
-    """Журнал «Подключений» для /mcp: агент из scope, X-Amemo-Probe — проверка, X-Amemo-Plugin — обвязка плагина."""
+    """Журнал «Приложений» для /mcp: агент из scope, X-Amemo-Probe — проверка, X-Amemo-Plugin — обвязка плагина."""
 
     @staticmethod
     def call_agent(ctx) -> str | None:
@@ -1492,7 +1492,7 @@ class StdioRuntime(Runtime):
         self.new_version: str | None = None
         self.next_version_check = time.monotonic() + VERSION_EVERY
         self.done: anyio.Event | None = None      # serve_stdio: событие «пора завершаться»
-        self.probing = os.environ.get(seen.PROBE_ENV) == "1"   # запущен проверкой «Подключений»: не обращение
+        self.probing = os.environ.get(seen.PROBE_ENV) == "1"   # запущен проверкой «Приложений»: не обращение
         self.exiting = False
 
     def connection(self):

@@ -1,4 +1,4 @@
-"""«Подключения» по HTTP (спецификация 2026-12-15, часть 1 и мастер): программы этой машины и их подключение к amemo.
+"""«Приложения» по HTTP (спецификация 2026-12-15, часть 1 и мастер): программы этой машины и их подключение к amemo.
 
 Только личная служба и только человек: строки называют файлы и программы этой машины, а подключение пишет их
 настройки. Чтение — владелец базы (api.is_owner), действия — session.person_only (cookie приложения, без заголовка
@@ -63,7 +63,7 @@ async def _summary(request: Request, env) -> dict:
             with app.state.pool.connection() as conn:
                 return {"grants": oauth.grants(conn), "restored": oauth.switched_off(conn)}
         from . import http_cloud
-        address = http_cloud.state_of(app, cloud)                 # то же состояние, что у раздела «Облачные чаты»
+        address = http_cloud.state_of(app, cloud)                 # то же состояние, что у строки «Адрес MCP»
         access = {"state": address["state"], "detail": address["detail"], **await run_in_threadpool(given)}
     data = await run_in_threadpool(connections.summary, env, app.state.settings.state, access)
     if access is not None:
@@ -139,7 +139,7 @@ async def post_look(request: Request) -> JSONResponse:
 
 async def post_wizard(request: Request) -> JSONResponse:
     _local(request)
-    session.person_only(request, "finishing the connection wizard")
+    session.person_only(request, "finishing the apps step of the first launch")
     body = await _body(request)
     steps = body.get("steps") or {}
     if not isinstance(steps, dict):

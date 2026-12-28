@@ -473,16 +473,16 @@ def scope_of(text) -> str:
     return f"{READ} {WRITE}" if WRITE in words else READ
 
 
-WINDOW = timedelta(minutes=10)    # окно «Подключить чат»
+WINDOW = timedelta(minutes=10)    # сколько ждём сайт
 APPROVE_WITHIN = timedelta(minutes=2)   # пустить можно только свежий запрос: старый мог начать не человек
 
 
 class WindowClosed(NoRedirect):
-    """Запрос входа пришёл, когда окно «Подключить чат» закрыто."""
+    """Запрос входа пришёл, когда сайта никто не ждёт."""
 
 
 def open_window(conn: psycopg.Connection) -> Cloud:
-    """Человек нажал «Подключить чат»: входы принимаются WINDOW минут или до первого одобрения."""
+    """Человек пошёл подключать сайт: входы принимаются WINDOW минут или до первого одобрения."""
     conn.execute("UPDATE cloud_access SET window_until = now() + %s", (WINDOW,))
     return state(conn)
 
@@ -492,8 +492,8 @@ def close_window(conn: psycopg.Connection) -> None:
 
 
 def room(conn: psycopg.Connection) -> None:
-    """Можно ли принять новый запрос входа — до того, как читать документ клиента (NoRedirect, если нет): окно
-    «Подключить чат» открыто человеком в приложении и в списке ожидания есть место."""
+    """Можно ли принять новый запрос входа — до того, как читать документ клиента (NoRedirect, если нет): человек
+    пошёл подключать сайт (open_window) и в списке ожидания есть место."""
     open_until = conn.execute("SELECT window_until FROM cloud_access").fetchone()
     if open_until is None or open_until[0] is None or open_until[0] <= _now():
         raise WindowClosed("window_closed", "start the sign-in in amemo on your computer: Settings → Apps")
@@ -662,7 +662,7 @@ def _same_code(typed, confirm: str) -> bool:
 def decide(conn: psycopg.Connection, request_id, *, approve: bool, own: str = rights.RULE["own"],
            cloud: str = rights.RULE["cloud"], crystals=None) -> dict:
     """Решение человека в приложении. Отказ — сразу. «Разрешить» — только свежий запрос (APPROVE_WITHIN): выбор
-    (given: право в каждом кристалле, как оно стояло на экране) запоминается, окно «Подключить чат» закрывается, а
+    (given: право в каждом кристалле, как оно стояло на экране) запоминается, новых входов amemo не ждёт, а
     ответ несёт код сверки — приложение показывает его человеку («никому не сообщайте»), и человек вводит его на
     странице входа (confirm). Доступ появляется только после верного кода на той странице, что держит ручку запроса."""
     try:
