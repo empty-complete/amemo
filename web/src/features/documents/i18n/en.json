@@ -36,8 +36,7 @@
         "keep": "Keep copy",
         "drop": "Remove copy",
         "another_document": "Another document",
-        "another_file": "Another file",
-        "read": "Read"
+        "another_file": "Another file"
       },
       "fingerprint": "Fingerprint",
       "other": "This is another file.",
@@ -82,6 +81,7 @@
       "waiting_many": "Waiting for a place: {{count}} files, {{size}}"
     },
     "records": "Records: {{count}}",
+    "quoted": "Records from here",
     "role": {
       "source": "Source"
     },
@@ -128,25 +128,16 @@
       }
     },
     "card": {
-      "draft": "Draft",
-      "checked": "Checked",
-      "incomplete": "Incomplete: no year",
       "do": {
-        "correct": "Correct",
-        "edit": "Edit",
-        "fields": "More fields",
         "save": "Save",
-        "cancel": "Cancel",
         "add_name": "Add",
         "drop_name": "Remove"
       },
-      "reference": "Reference",
       "type": "Type",
       "label": "Cite label",
       "latin": "{{field}} in Latin script",
-      "name_only": "Only the file name is known.",
-      "file_away": "File is not here",
-      "retracted": "Retracted"
+      "retracted": "Retracted",
+      "no_file": "No file"
     },
     "retract": {
       "do": {
@@ -277,7 +268,8 @@
     "highlights": {
       "count": "Highlights: {{count}}",
       "failed": "Zotero gave no highlights.",
-      "record": "Record"
+      "record": "Record",
+      "word": "Highlights"
     },
     "parts": {
       "pages": "Pages"

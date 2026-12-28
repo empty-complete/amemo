@@ -69,6 +69,9 @@
     "map": "On the map",
     "details": "Details",
     "tidy": "Tidy the layout",
+    "look_up": "Look up online",
+    "fill": "Fill with Catalyst",
+    "to_zotero": "Send to Zotero",
     "deviation": "Record a deviation",
     "send": "Send a copy to",
     "copy_to": "Copy to “{{name}}”",
@@ -155,6 +158,8 @@
       "object": "Objects"
     },
     "page_n": "p. {{n}}",
+    "pages_one": "{{count}} page",
+    "pages_other": "{{count}} pages",
     "other_away": "put away in “{{crystal}}”",
     "offline_plain": "Offline",
     "try_again": "That did not work. Try again"

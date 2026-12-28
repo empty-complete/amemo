@@ -154,6 +154,9 @@ export interface Parts {
   /** The ones no record says yet, under «Все поля». */
   blanks?: ReactNode;
   links?: ReactNode;
+  /** The bibliography of a document: the fields read under the text, and the rest under «Все поля», which stands open
+   * when one of them was asked for. read — as it is read: a shared text does not hold it. */
+  card?: { here: ReactNode; all: ReactNode; read: ReactNode; open: boolean };
 }
 
 export function RecordForm({
@@ -209,7 +212,7 @@ export function RecordForm({
   const amiss =
     [...empty.map((r) => r.f), ...rest].some((f) => p.issues[f.key]) ||
     (!draft.sources.length && Object.keys(issues?.sources ?? {}).length > 0);
-  const open = wide ?? (amiss || !!draft.facts?.length);
+  const open = wide ?? (amiss || !!draft.facts?.length || !!parts.card?.open);
   const quoted = QUOTED.has(draft.kind);
   const setSources = (sources: DraftSource[]) => onChange({ ...draft, sources });
   const sourceWord = t("edit.add_source");
@@ -267,6 +270,7 @@ export function RecordForm({
         </div>
       )}
       {parts.values}
+      {parts.card && <dl className="facts facts--edit">{parts.card.here}</dl>}
       {here.length > 0 && (
         <dl className="facts facts--edit">
           {here.map(({ f, name }) => (
@@ -277,6 +281,7 @@ export function RecordForm({
       <Unfold open={open} id={id}>
         <dl className="facts facts--edit facts--all">
           {parts.blanks}
+          {parts.card?.all}
           {empty.map(({ f, name }) => (
             <FormRow key={f.key} p={p} f={f} name={name} />
           ))}

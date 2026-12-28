@@ -2,7 +2,7 @@
 // place beside. Each part is a file of its own; here is only which of them stands and what opens what.
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { lazy, Suspense, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
@@ -15,10 +15,8 @@ import { usePlaceAbout } from "../team-work/allowed";
 import { answerOf } from "../team-work/answer";
 import { VersionsView } from "../versions/lazy";
 import { Blanks } from "../write/Blanks";
-import { authorOf, editKeyOf, useWaiting } from "../write/drafts";
 import { arriveOwn } from "./arrival";
 import { useBeside } from "./Beside";
-import { cardOnly, ownService } from "./cardOnly";
 import { useValues, ValueRows } from "./Facts";
 import { Failed } from "./Failed";
 import { Frame } from "./Frame";
@@ -29,20 +27,20 @@ import { RecordMenu } from "./menu";
 import { needOf, otherText } from "./need";
 import { type Place, PlaceBeside } from "./Places";
 import { RecordBody, RecordTitle, titleOf } from "./RecordBody";
+import { recordPath } from "./ref";
 import { useRights } from "./rights";
 import { useRoom } from "./room";
 import { SessionLine } from "./SessionLine";
 import { Still } from "./Still";
 import { TitleOffer, useTitleOffer } from "./Titles";
 import { Tools } from "./Tools";
+import { useCard } from "./useCard";
 import { useNoteContext } from "./useNoteContext";
 import { useWikiTarget } from "./useWikiRefs";
 import { useWriting } from "./useWriting";
 import "./i18n/load";
 import "./record.css";
 
-/** A record of kind document opens as a card (literature, lit-18): its own screen, loaded on request. */
-const CardPage = lazy(() => import("../documents/card/CardPage"));
 /** What Catalyst did at a record and what he asks there: only for a person, and only where he said something. */
 const CatalystNotes = lazy(() => import("./CatalystNotes"));
 
@@ -61,6 +59,7 @@ function Note({ view: saved }: { view: View }) {
   const { session, team } = rights;
   const writing = useWriting(saved, rights, lang);
   const { view, waiting, links, own } = writing;
+  const card = useCard(saved, rights, writing.writing);
   const context = useNoteContext(view, { lang, editing: writing.editing, over: writing.over });
   const values = useValues(view, true, waiting.shown ? waiting.draft?.facts : undefined);
   const takesValues = usePlaceAbout(view.crystal?.id)("parameter")?.id === view.crystal?.id;
@@ -72,6 +71,26 @@ function Note({ view: saved }: { view: View }) {
     void navigate({ to: "/atom/$ref", params: { ref }, search: search as never });
   };
   useLetters({ KeyV: () => openVersions() });
+
+  // a list of references leads here to a field that stands empty: the writing opens with the cursor in it. Once it is
+  // over, the address asks no more
+  const asked = rights.writes ? card?.field : undefined;
+  const { editing } = writing;
+  const begin = useRef(() => {});
+  begin.current = () => {
+    if (!editing) writing.openEditor();
+  };
+  const filling = useRef(false);
+  useEffect(() => {
+    if (asked) begin.current();
+  }, [asked]);
+  useEffect(() => {
+    if (editing) filling.current = !!asked;
+    else if (filling.current) {
+      filling.current = false;
+      void navigate({ ...recordPath(ref), replace: true, resetScroll: false });
+    }
+  }, [editing, asked, ref, navigate]);
 
   const title = titleOf(view, lang);
   const thing = thingOf(view, links);
@@ -134,7 +153,6 @@ function Note({ view: saved }: { view: View }) {
       </div>
     </>
   );
-  const card = rights.kind === "document" && ownService(session) && !view.merge?.into;
   return (
     <Frame
       page={writing.page}
@@ -170,6 +188,7 @@ function Note({ view: saved }: { view: View }) {
             saved={saved}
             rights={rights}
             writing={writing}
+            card={!!card?.deeds}
             linked={!!links?.length || !!view.about?.length}
             onDetails={() => open({ is: "details" })}
             onNear={() => open({ is: "near" })}
@@ -187,6 +206,7 @@ function Note({ view: saved }: { view: View }) {
             values: (
               <ValueRows rows={values.rows.filter((r) => r.ref)} onOpen={(to) => arriveOwn(to, "value")} />
             ),
+            card: card?.fields(typed),
             blanks: takesValues && (
               <Blanks blanks={values.blanks} draft={typed.draft} onChange={typed.change} />
             ),
@@ -208,6 +228,7 @@ function Note({ view: saved }: { view: View }) {
           <RecordBody
             view={view}
             values={values}
+            card={card}
             target={target}
             pictures={{
               id: ref,
@@ -228,12 +249,7 @@ function Note({ view: saved }: { view: View }) {
               )
             }
           />
-          {/* a document with a text of its own: the note, and its bibliography under the text */}
-          {card && (
-            <Suspense fallback={null}>
-              <CardPage view={saved} inNote onEditing={writing.onCardForm} />
-            </Suspense>
-          )}
+          {card?.groups}
           <Groups
             view={view}
             place={thing?.ref}
@@ -272,12 +288,6 @@ export function RecordPage({
   if (!versions) read.current = true;
   const rec = useQuery({ ...q.record(recordRef), enabled: !versions });
   const session = useQuery(q.session());
-  // the lone card screen stays while its form is open, whatever the record gets meanwhile (cards-zotero-0)
-  const [cardEditing, setCardEditing] = useState<string | null>(null);
-  const [cardOpen, setCardOpen] = useState<string | null>(null);
-  const who = session.data;
-  // a text typed over the record, which the card screen would not show, keeps the note
-  const waits = useWaiting(who && !versions ? editKeyOf(recordRef, authorOf(who) || null) : null);
   if (versions)
     return (
       <Suspense fallback={<Still recordRef={recordRef} />}>
@@ -306,15 +316,5 @@ export function RecordPage({
         />
       </Frame>
     );
-  // the addresses of cards are the person's own: a server page and a shared service show the record as a note
-  const alone = (!waits && cardOnly(record, cardOpen === record.ref)) || cardEditing === record.ref;
-  if (alone && ownService(who)) {
-    if (cardOpen !== record.ref) setCardOpen(record.ref);
-    return (
-      <Suspense fallback={<RegionState state="loading" />}>
-        <CardPage key={record.ref} view={record} onEditing={(on) => setCardEditing(on ? record.ref : null)} />
-      </Suspense>
-    );
-  }
   return <Note key={record.ref} view={record} />;
 }

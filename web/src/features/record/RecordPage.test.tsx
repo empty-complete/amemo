@@ -322,32 +322,12 @@ test("источник — диапазон листа: рядом таблиц�
   expect(within(beside).queryByText(/превью нет/)).not.toBeInTheDocument();
 });
 
-test("a record of kind document with a text of its own keeps the text, and its card is drawn under it", async () => {
-  const record = views[A3];
-  server.use(
-    http.get("/api/v1/records/:ref", () =>
-      HttpResponse.json({
-        ...record,
-        payload: {
-          kind: "document",
-          label: { ru: "Отчёт об обследовании" },
-          body: { ru: "Две страницы текста обследования." },
-        },
-      }),
-    ),
-  );
-  await renderWithApp(<RecordPage recordRef={A3} />, `/atom/${A3}`);
-  expect(await screen.findByRole("heading", { level: 1, name: "Отчёт об обследовании" })).toBeInTheDocument();
-  expect(screen.getByText("Две страницы текста обследования.")).toBeInTheDocument();
-  expect(await screen.findByRole("region", { name: "Ссылка" })).toBeInTheDocument();
-});
-
-test("on the page of a team server a record of kind document opens as a note: the card addresses are off there", async () => {
+test("on the page of a team server a document shows its bibliography, and asks nothing that is off there", async () => {
   const record = views[A3];
   let asked = false;
   server.use(
     http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: false, role: "member" })),
-    http.get("*/api/v1/documents/types", () => {
+    http.get("*/api/v1/documents/:what", () => {
       asked = true;
       return problem(403, "off_in_team");
     }),
@@ -355,57 +335,19 @@ test("on the page of a team server a record of kind document opens as a note: th
       HttpResponse.json({
         ...record,
         sources: [],
-        payload: { kind: "document", label: { ru: "Отчёт об испытаниях" } },
+        payload: {
+          kind: "document",
+          label: { ru: "Отчёт об испытаниях" },
+          bib: { type: "report", publisher: "Наука" },
+        },
       }),
     ),
   );
   await renderWithApp(<RecordPage recordRef={A3} />, `/atom/${A3}`);
   expect(await screen.findByRole("heading", { level: 1, name: "Отчёт об испытаниях" })).toBeInTheDocument();
+  expect(await screen.findByText("Наука")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Повторить" })).not.toBeInTheDocument();
   expect(asked).toBe(false);
-});
-
-test("what is typed in the form of a card stays when the card gets a new revision", async () => {
-  const user = userEvent.setup();
-  const CARD = "atm:0190f0a0-0000-7000-8000-000000000001";
-  let revision = 1;
-  server.use(
-    http.get("/api/v1/records/:ref", () =>
-      HttpResponse.json({
-        ...views[A3],
-        ref: CARD,
-        revision,
-        sources: [],
-        payload: { kind: "document", label: { ru: "Ветер" }, bib: { type: "document", title: "Ветер" } },
-      }),
-    ),
-  );
-  const { client } = await renderWithApp(<RecordPage recordRef={CARD} />, `/atom/${CARD}`);
-  await user.click(await screen.findByRole("button", { name: "Править" }));
-  await user.clear(screen.getByLabelText("Название"));
-  await user.type(screen.getByLabelText("Название"), "Ветер и снег");
-  revision = 2;
-  await client.invalidateQueries({ queryKey: ["record", CARD] });
-  await waitFor(() => expect(client.getQueryData<{ revision: number }>(["record", CARD])?.revision).toBe(2));
-  expect(screen.getByLabelText("Название")).toHaveValue("Ветер и снег");
-});
-
-test("an old document record without bib opens its form with the title from label and offers no «Верно»", async () => {
-  const user = userEvent.setup();
-  server.use(
-    http.get("/api/v1/records/:ref", () =>
-      HttpResponse.json({
-        ...views[A3],
-        status: "verified",
-        sources: [],
-        payload: { kind: "document", label: { ru: "Отчёт об испытаниях кронштейнов" } },
-      }),
-    ),
-  );
-  await renderWithApp(<RecordPage recordRef={A3} />, `/atom/${A3}`);
-  await user.click(await screen.findByRole("button", { name: "Править" }));
-  expect(screen.getByLabelText("Название")).toHaveValue("Отчёт об испытаниях кронштейнов");
-  expect(screen.queryByRole("button", { name: "Верно" })).not.toBeInTheDocument();
 });
 
 test("a save refused for a stale revision shows the draft against the saved record", async () => {
@@ -1133,104 +1075,4 @@ test("«Вместе» at «Борис правит» opens the editor and asks 
   expect(await screen.findByText("Ждём ответа: Борис")).toBeInTheDocument();
   const question = expect.objectContaining({ crystal: TEAM, type: "ask", record: N1.slice(4) });
   await waitFor(() => expect(posted).toContainEqual(question));
-});
-
-test("what is typed in the form of a card stays when accepted tags make the record a note", async () => {
-  const user = userEvent.setup();
-  const CARD = "atm:0190f0a0-0000-7000-8000-000000000001";
-  let tags: string[] = [];
-  server.use(
-    http.get("/api/v1/records/:ref", () =>
-      HttpResponse.json({
-        ...views[A3],
-        ref: CARD,
-        revision: tags.length ? 2 : 1,
-        sources: [],
-        payload: {
-          kind: "document",
-          label: { ru: "Ветер" },
-          bib: { type: "document", title: "Ветер" },
-          tags,
-        },
-      }),
-    ),
-  );
-  const { client } = await renderWithApp(<RecordPage recordRef={CARD} />, `/atom/${CARD}`);
-  await user.click(await screen.findByRole("button", { name: "Править" }));
-  await user.clear(screen.getByLabelText("Название"));
-  await user.type(screen.getByLabelText("Название"), "Ветер и снег");
-  tags = ["фасады"];
-  await client.invalidateQueries({ queryKey: ["record", CARD] });
-  await waitFor(() => expect(client.getQueryData<{ revision: number }>(["record", CARD])?.revision).toBe(2));
-  expect(screen.getByLabelText("Название")).toHaveValue("Ветер и снег");
-});
-
-test("the first card save of an old record with a title in two languages keeps both", async () => {
-  const user = userEvent.setup();
-  const sent: { payload?: Record<string, unknown> } = {};
-  server.use(
-    http.get("/api/v1/records/:ref", () =>
-      HttpResponse.json({
-        ...views[A3],
-        sources: [],
-        payload: { kind: "document", label: { ru: "Отчёт", en: "Report" } },
-      }),
-    ),
-    http.post("/api/v1/submit", async ({ request }) => {
-      const body = (await request.clone().json()) as { proposals: { payload: Record<string, unknown> }[] };
-      sent.payload = body.proposals[0]?.payload;
-      return undefined;
-    }),
-  );
-  await renderWithApp(<RecordPage recordRef={A3} />, `/atom/${A3}`);
-  await user.click(await screen.findByRole("button", { name: "Править" }));
-  await user.click(screen.getByRole("button", { name: "Сохранить" }));
-  await waitFor(() => expect(sent.payload).toBeDefined());
-  expect(sent.payload?.bib).toMatchObject({ title: "Отчёт", language: "ru" });
-  expect(sent.payload?.bib_en).toEqual({ title: "Report" });
-});
-
-test.each([
-  ["Wind loads", { title: "Wind loads" }],
-  ["", undefined],
-])("the Latin title %j goes with the save of the card", async (title, expected) => {
-  const user = userEvent.setup();
-  const CARD = "atm:0190f0a0-0000-7000-8000-000000000001";
-  const sent: { payload?: Record<string, unknown> } = {};
-  server.use(
-    http.get("/api/v1/records/:ref", () =>
-      HttpResponse.json({
-        ...views[A3],
-        ref: CARD,
-        sources: [],
-        payload: {
-          kind: "document",
-          label: { ru: "Ветер", en: "Wind of change" },
-          bib: { type: "article-journal", title: "Ветер", language: "ru" },
-          bib_en: { title: "Wind of change" },
-        },
-      }),
-    ),
-    http.post("/api/v1/submit", async ({ request }) => {
-      const body = (await request.clone().json()) as { proposals: { payload: Record<string, unknown> }[] };
-      sent.payload = body.proposals[0]?.payload;
-      return HttpResponse.json({
-        changeset_id: "0190f0a0-0000-7000-8000-0000000000c1",
-        complete: true,
-        records: [{ ref: CARD, record_id: CARD.slice(4) }],
-        queued: [],
-        report: {},
-      });
-    }),
-  );
-  await renderWithApp(<RecordPage recordRef={CARD} />, `/atom/${CARD}`);
-  await user.click(await screen.findByRole("button", { name: "Править" }));
-  await user.click(screen.getByRole("button", { name: "Ещё поля" }));
-  const field = screen.getByLabelText("Название латиницей");
-  expect(field).toHaveValue("Wind of change");
-  await user.clear(field);
-  if (title) await user.type(field, title);
-  await user.click(screen.getByRole("button", { name: "Сохранить" }));
-  await waitFor(() => expect(sent.payload).toBeDefined());
-  expect(sent.payload?.bib_en).toEqual(expected);
 });

@@ -24,6 +24,7 @@ import { copyText } from "./copyText";
 import { type DerivedDialog, DerivedWindows, useUndoSplit } from "./Derived";
 import { Failed } from "./Failed";
 import { type Line, mentionRows, type Row, sorted } from "./groups";
+import { LineFold } from "./LineFold";
 import { NearRows, useNear } from "./Near";
 import { PickRecord } from "./PickRecord";
 import { AddTie, TieButton, type TieEdit, useFresh, useTieEdit, type Writing } from "./Ties";
@@ -399,25 +400,12 @@ function RestLine({
 /** «Похожие 3 ⌄»: only of a record without links; after the first «Связать» it stays for this visit. */
 function NearLine({ view, canTie, onTie }: { view: View; canTie: boolean; onTie: () => void }) {
   const { t } = useTranslation();
-  const id = useId();
-  const [open, setOpen] = usePageMemory("record.open.near", false);
   const near = useNear(view);
   if (!near.rows.length) return null;
   return (
-    <section className="line" data-open={open || undefined}>
-      <div className="line__top">
-        <h2>
-          <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
-            <span className="line__word">{t("page.similar")}</span>{" "}
-            <span className="line__n">{near.rows.length}</span>
-            <Icon name="down" size={14} className="turns" />
-          </button>
-        </h2>
-      </div>
-      <Unfold open={open} id={id}>
-        <NearRows view={view} near={near} canTie={canTie} onTie={onTie} />
-      </Unfold>
-    </section>
+    <LineFold name="near" word={t("page.similar")} count={near.rows.length}>
+      <NearRows view={view} near={near} canTie={canTie} onTie={onTie} />
+    </LineFold>
   );
 }
 

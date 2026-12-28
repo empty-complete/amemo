@@ -1347,17 +1347,23 @@ test("«Сохранить своей версией» takes the text on the scr
   shared.leave();
 });
 
-test("the title of a card with a bibliographic title cannot be typed in the note editor", async () => {
-  await renderWithApp(
+test("the title over a bibliography is typed like any other, and only read in a shared text", async () => {
+  const base = { kind: "document", label: { ru: "Ветер" }, bib: { type: "document", title: "Ветер" } };
+  const alone = await renderWithApp(
     <RecordEditor
       initial={{ ...emptyDraft(), kind: "document", label: "Ветер" }}
       recordId="atm:0190f0a0-0000-7000-8000-000000000001"
-      base={{ kind: "document", label: { ru: "Ветер" }, bib: { type: "document", title: "Ветер" } }}
+      base={base}
       draftKey="card-title"
       session={onPage().session}
       onQueued={vi.fn()}
       onCancel={vi.fn()}
     />,
   );
-  expect(await screen.findByRole("textbox", { name: "Заголовок" })).toHaveAttribute("readonly");
+  expect(await screen.findByRole("textbox", { name: "Заголовок" })).not.toHaveAttribute("readonly");
+  alone.unmount();
+  // a server of 0.1.0a19 names the document by its bibliography again
+  const { shared, title } = await besideBoris({}, { base });
+  expect(title).toHaveAttribute("readonly");
+  shared.leave();
 });

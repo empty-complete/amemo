@@ -670,48 +670,6 @@ test("«Объединить» over an open «Исходник» takes what is t
   await compared();
 });
 
-test("a place in dispute does not close the form of a card opened meanwhile", async () => {
-  const card = { kind: "document", label: { ru: "Отчёт" }, body: { ru: "Текст отчёта." } };
-  const seen = typedService({ sources: [], about: [] }, [card]);
-  let answer: () => void = () => {};
-  const asked = new Promise<void>((done) => {
-    answer = done;
-  });
-  server.use(
-    http.post("/api/v1/records/:ref/versions/draft/preview", async () => {
-      await asked;
-      const place = { id: "label.ru", field: "label", slot: "ru", name: null, lang: "ru", part: null };
-      const texts = { base: "Отчёт", mine: TYPED, other: "Отчёт об осмотре" };
-      return HttpResponse.json({
-        base: null,
-        heads: { mine: revisionId(1), other: revisionId(2) },
-        joined: 0,
-        places: [{ ...place, ...texts, own_text: true, both_allowed: false }],
-        result: { payload: card, changes: [], digest: "sha256:r", open: 1 },
-        status: "draft",
-        exposes: { chats: [], catalyst: false },
-        digest: "sha256:mock",
-      });
-    }),
-  );
-  const { user } = await openPage();
-  const form = () => screen.findByRole("region", { name: "Ссылка" });
-  await form();
-  await user.click(await pencil());
-  await user.clear(await title());
-  await user.type(await title(), TYPED);
-  seen.revisions.push({ ...card, label: { ru: "Отчёт об осмотре" } });
-  await user.click(await pencil());
-  await press(user, "Править", await form());
-  await user.clear(within(await form()).getByLabelText("Название"));
-  await user.type(within(await form()).getByLabelText("Название"), "Осмотр");
-  await act(async () => answer());
-  await line("Запись изменилась");
-  expect(within(await form()).getByLabelText("Название")).toHaveValue("Осмотр");
-  await press(user, "Отмена", await form());
-  await compared();
-});
-
 test("a copy and the talk take the typed text, as words that no revision holds yet", async () => {
   typedService({ crystal: { id: MAIN_CRYSTAL, name: "Основной" } });
   leave({ ...HELD, body: "Хомуты затянуты." });
@@ -737,17 +695,4 @@ test("the versions say that a text is not saved: they save it, or lead back to i
   await press(user, "Исправить", await line("Не сохранилось"));
   expect(await title()).toHaveValue(TYPED);
   expect(seen.sent).toHaveLength(1);
-});
-
-test("a card opens as a note while a text typed over it waits", async () => {
-  const card = { kind: "document", label: { ru: "Отчёт" }, bib: { type: "report", title: "Отчёт" } };
-  typedService({ sources: [], about: [] }, [card]);
-  leave({ ...HELD, kind: "document", label: "Отчёт", body: "Текст отчёта.", values: {}, summary: "" });
-  const { user } = await openPage();
-  await line("Видно только вам");
-  expect(await screen.findByText("Текст отчёта.")).toBeInTheDocument();
-  await choose(user, "Убрать мой текст");
-  // the card has a screen of its own
-  await waitFor(() => expect(document.querySelector(".rec__meta")).toBeNull());
-  expect(await screen.findByRole("heading", { level: 1, name: "Отчёт" })).toBeInTheDocument();
 });

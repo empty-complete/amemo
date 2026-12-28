@@ -401,6 +401,9 @@ html[data-keyboard] .shell > .keeper-status {
   display: grid;
   margin: 1.5rem 0 0;
 }
+.facts:empty {
+  display: none;
+}
 .facts__row {
   display: grid;
   grid-template-columns: var(--word) minmax(0, 1fr);

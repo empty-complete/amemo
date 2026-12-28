@@ -58,6 +58,7 @@ export function RecordBody({
   base,
   values,
   empty,
+  card,
   target,
   pictures,
   onSelection,
@@ -70,6 +71,8 @@ export function RecordBody({
   values: ReturnType<typeof useValues>;
   /** In the place of the text, when the record has none. */
   empty?: ReactNode;
+  /** A document of today: what its files say of themselves, and the lines under them. */
+  card?: { about: Parameters<typeof Sources>[0]["about"]; lines: ReactNode } | null;
   target?: Parameters<typeof RecordText>[0]["target"];
   /** Where the pictures of the text are kept. */
   pictures?: Parameters<typeof RecordText>[0]["pictures"];
@@ -108,7 +111,8 @@ export function RecordBody({
         {bare && empty}
         <RecordContent content={content} />
       </div>
-      <Sources view={view} base={base} onSource={onSource} onFile={onFile} />
+      <Sources view={view} base={base} about={card?.about} onSource={onSource} onFile={onFile} />
+      {card?.lines}
       <Facts view={view} base={base} values={values} />
     </>
   );

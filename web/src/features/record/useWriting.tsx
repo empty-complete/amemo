@@ -1,7 +1,7 @@
 // Writing over a record (its page keeps only the pencil and the place): when the editor opens and over which text, what
 // is typed and not stored yet, a shared text, a save of another meanwhile, and the end of the session.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
@@ -95,21 +95,6 @@ export function useWriting(saved: View, rights: Rights, lang: string) {
     // a disputed place was found: the page may still show the record from before the other's save
     disputed?: boolean;
   } | null>(null);
-  // the form of the card is open under the note: the editor would close it with what is typed there. A text to compare
-  // waits until it is closed
-  const cardForm = useRef(false);
-  const refusedText = useRef(false);
-  refusedText.current = !!rejected && !editing;
-  const onCardForm = useCallback(
-    (open: boolean) => {
-      cardForm.current = open;
-      if (!open && refusedText.current) setEditing(true);
-    },
-    [setEditing],
-  );
-  useEffect(() => {
-    if (editing) cardForm.current = false;
-  }, [editing]);
   const tpl = templates.data?.find((x) => x.code === rights.kind);
   // a draft may have another kind than the stored text: its fields are those of its own form
   const formOf = (code: string) => templates.data?.find((x) => x.code === code) ?? tpl;
@@ -353,7 +338,7 @@ export function useWriting(saved: View, rights: Rights, lang: string) {
     }
     pressed.current += 1;
     setRejected({ draft: typed, issues, disputed: !issues });
-    if (!cardForm.current) setEditing(true); // else the line over the note says it
+    setEditing(true);
   };
   useEffect(() => showPage(saved.ref, { onApart: (typed, why) => compare.current(typed, why) }), [saved.ref]);
   // a lost sign-in does not cover a text that waits here (SignIn)
@@ -550,7 +535,6 @@ export function useWriting(saved: View, rights: Rights, lang: string) {
     idle: () => !(editing || opening || rejected || landing(uuid) || loadDraft(editKey)),
     /** The waiting text goes on in its room without this person: no word of it. */
     goesOn,
-    onCardForm,
     own,
     /** «Взять себе»: the typed text that may not go into its crystal any more becomes an own record. */
     takeOwnText: writer && !serverPage ? () => own.ask({ text: ownText }) : undefined,

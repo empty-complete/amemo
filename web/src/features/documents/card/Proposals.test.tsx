@@ -47,35 +47,26 @@ function mock(asked: { path: string; body: unknown }[]) {
 
 afterEach(resetQueue);
 
-test("П5.4: «Принять» without a change sends the proposal as it is; a value changed first goes as the person's edit", async () => {
+test("each proposal is one line with the value it replaces and its origin; «Принять» sends it as it is", async () => {
   const asked: { path: string; body: unknown }[] = [];
   mock(asked);
-  const user = userEvent.setup();
-  await renderWithApp(<Proposals card={CARD} code="book" onChanged={() => {}} />);
+  await renderWithApp(<Proposals card={CARD} code="book" />);
   const [first, second] = (await screen.findAllByRole("listitem")) as [HTMLElement, HTMLElement];
+  expect(first).toHaveTextContent("Название: wind-2019 Wind loads, Год: 2019");
+  expect(within(first).getByText("wind-2019").tagName).toBe("DEL");
   expect(within(first).getByText("Zotero")).toBeInTheDocument();
-  expect(within(first).getByText("wind-2019")).toBeInTheDocument();
-  expect(within(first).getByText("Wind loads")).toBeInTheDocument();
-
-  await user.click(within(second).getByRole("button", { name: "Принять" }));
-  expect(asked.at(-1)).toEqual({ path: "accept", body: { items: [{ id: P2 }] } });
-
-  const year = within(first).getByText("2019").closest("dd") as HTMLElement;
-  await user.click(within(year).getByRole("button", { name: "Править" }));
-  await user.clear(within(first).getByLabelText("Год"));
-  await user.type(within(first).getByLabelText("Год"), "2020");
-  await user.click(within(first).getByRole("button", { name: "Принять" }));
-  expect(asked.at(-1)).toEqual({
-    path: "accept",
-    body: { items: [{ id: P1, edit: { issued: { "date-parts": [[2020]] } } }] },
-  });
+  expect(second).toHaveTextContent("Издатель: Стройиздат");
+  // another value is typed in its field on the page
+  expect(screen.queryByRole("button", { name: "Править" })).toBeNull();
+  await userEvent.click(within(second).getByRole("button", { name: "Принять" }));
+  expect(asked).toEqual([{ path: "accept", body: { items: [{ id: P2 }] } }]);
 });
 
 test("«Нет» closes one proposal; «Принять все» takes every open one", async () => {
   const asked: { path: string; body: unknown }[] = [];
   mock(asked);
   const user = userEvent.setup();
-  await renderWithApp(<Proposals card={CARD} code="book" onChanged={() => {}} />);
+  await renderWithApp(<Proposals card={CARD} code="book" />);
   const [first] = (await screen.findAllByRole("listitem")) as [HTMLElement];
   await user.click(within(first).getByRole("button", { name: "Нет" }));
   expect(asked.at(-1)).toEqual({ path: "decline", body: { ids: [P1] } });
@@ -87,7 +78,7 @@ test("a refused save of the text of the card stops «Принять»: nothing i
   const asked: { path: string; body: unknown }[] = [];
   mock(asked);
   const sent = waitingSave(`atm:${CARD}`, true);
-  await renderWithApp(<Proposals card={CARD} code="book" onChanged={() => {}} />);
+  await renderWithApp(<Proposals card={CARD} code="book" />);
   await userEvent.click(await screen.findByRole("button", { name: "Принять все" }));
   expect(await screen.findByText("Не записалось, текст у вас")).toBeInTheDocument();
   expect(sent).toHaveLength(1);
@@ -111,6 +102,6 @@ test("proposed tags from Zotero show as one line «Теги: 2»", async () => {
       }),
     ),
   );
-  await renderWithApp(<Proposals card={CARD} code="book" onChanged={() => {}} />);
+  await renderWithApp(<Proposals card={CARD} code="book" />);
   expect(await screen.findByText("Теги: 2")).toBeInTheDocument();
 });

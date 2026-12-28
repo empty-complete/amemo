@@ -167,7 +167,7 @@ export interface RecordEditorProps {
   waits?: RefObject<(() => boolean) | null>;
 }
 
-/** A card whose bib has a title: the service names it by its rule, so a title typed here would not stay. */
+/** A card whose bib has a title: a server of 0.1.0a19 names it by its rule, so one typed in its room would not stay. */
 const cardTitled = (base: Record<string, unknown> | undefined) => {
   const bib = base?.bib as { title?: unknown } | undefined;
   return base?.kind === "document" && !!bib && typeof bib === "object" && !!bib.title;
@@ -1014,9 +1014,16 @@ export function RecordEditor(p: RecordEditorProps) {
     shut: fields.shut,
   };
 
-  // a value of the thing is a record of its own: the room of a shared text does not hold it
-  const { blanks, ...others } = p.parts?.(d, change) ?? {};
-  const parts = sharedText ? others : { ...others, blanks };
+  // a value of the thing is a record of its own, and a bibliography is one block: the room of a shared text holds neither
+  const { blanks, card, ...others } = p.parts?.(d, change) ?? {};
+  const read = card && (
+    <>
+      {others.values}
+      {card.read}
+    </>
+  );
+  const parts = sharedText ? { ...others, ...(read && { values: read }) } : { ...others, blanks, card };
+  const named = !!sharedText && cardTitled(p.base);
 
   return (
     <div className="editor" ref={root}>
@@ -1037,10 +1044,9 @@ export function RecordEditor(p: RecordEditorProps) {
         <textarea
           className="title title--edit"
           data-long={longTitle(d.label)}
-          data-field={cardTitled(p.base) ? undefined : "label"}
+          data-field={named ? undefined : "label"}
           rows={1}
-          // the title of a card follows its bibliography: it is changed in the card form below (cards-zotero-5)
-          readOnly={cardTitled(p.base) || fieldWaits("label")}
+          readOnly={named || fieldWaits("label")}
           aria-label={t("edit.title")}
           placeholder={t("edit.title_ph")}
           data-tip={CLAIM_KINDS.has(d.kind) ? t("record.hint.label") : undefined}

@@ -1,8 +1,9 @@
 // Rows «word – value» under the text of a record (FINAL 3.5): the values of a thing with a link to the record each came
-// from, when it is valid, its other names, its code, its tags. Only filled ones, always in this order.
+// from, the bibliography of a document, when it is valid, its other names, its code, its tags. Only filled ones, always
+// in this order.
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { lazy, type ReactNode, Suspense } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
@@ -15,6 +16,9 @@ import { Words } from "../review/DiffFields";
 import { type Op, words } from "../versions/changes";
 import type { TypedFact } from "../write/proposal";
 import "./i18n/load";
+
+/** Only a document has a bibliography. */
+const CardRows = lazy(() => import("../documents/card/CardRows"));
 
 type View = components["schemas"]["RecordView"];
 
@@ -31,6 +35,7 @@ type Payload = {
   tags?: string[] | null;
   valid_from?: string | null;
   valid_to?: string | null;
+  bib?: object | null;
 };
 
 /** So many values stand at once, the rest under «Ещё 19 ⌄». */
@@ -132,7 +137,7 @@ function things(was: readonly string[] | undefined, now: readonly string[]): { t
   ];
 }
 
-function FactRow({ name, children }: { name: string; children: ReactNode }) {
+export function FactRow({ name, children }: { name: string; children: ReactNode }) {
   return (
     <div className="facts__row">
       <dt>{name}</dt>
@@ -240,6 +245,11 @@ export function Facts({
           <Change was={lost(r) ? r.value : old && (old.get(r.name) ?? "")} now={lost(r) ? "" : r.value} />
         )}
       />
+      {p?.kind === "document" && (p.bib || was?.bib) && (
+        <Suspense fallback={null}>
+          <CardRows payload={view.payload as never} base={base?.payload as never} />
+        </Suspense>
+      )}
       {rest && (
         <dl className="facts">
           {(values.valid || valid) && (

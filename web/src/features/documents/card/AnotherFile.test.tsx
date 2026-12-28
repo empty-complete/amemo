@@ -1,5 +1,5 @@
-// «Ещё файл» (literature 6.5, 6.10): a card without a file receives one, and the other file «Указать» has met joins
-// the card. The bytes or the ticket go to /documents/add, then the card gets the id of the file; no path is shown.
+// Another file of a card (literature 6.5, 6.10): one without a file receives it by «Выбрать», and the other file
+// «Указать» has met joins the card by «Ещё файл». The bytes or the ticket go to /documents/add, then the card gets the id of the file; no path is shown.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
@@ -12,7 +12,7 @@ import { resetQueue } from "../../write/submitQueue";
 import { FileBlock } from "../FileBlock";
 import ru from "../i18n/ru.json";
 import { AnotherFile } from "./AnotherFile";
-import CardPage from "./CardPage";
+import CardLines from "./CardLines";
 
 type S = components["schemas"];
 
@@ -78,7 +78,7 @@ afterEach(() => {
   delete (window as { __TAURI__?: unknown }).__TAURI__;
 });
 
-test("a card made from a DOI receives its file by «Ещё файл»", async () => {
+test("a document made from a DOI says «Файла нет» and receives its file by «Выбрать»", async () => {
   const sent = way();
   const card: S["DocumentCard"] = {
     id: CARD,
@@ -108,7 +108,6 @@ test("a card made from a DOI receives its file by «Ещё файл»", async ()
     http.get(`/api/v1/documents/${CARD}`, () =>
       HttpResponse.json({ ...card, files: sent.length === 2 ? [file] : [] }),
     ),
-    http.get(`/api/v1/objects/${FILE}`, () => HttpResponse.json(object(FILE, "in_place"))),
   );
   const view = {
     ...views[A3],
@@ -116,19 +115,18 @@ test("a card made from a DOI receives its file by «Ещё файл»", async ()
     sources: [],
     payload: { kind: "document", label: { ru: "Ветер" }, bib: card.bib },
   } as unknown as S["RecordView"];
-  await renderWithApp(<CardPage view={view} />);
-  // no DOI and no address: the block still stands, for the button
-  expect(await screen.findByText(ru.docs.card.file_away)).toBeInTheDocument();
+  await renderWithApp(<CardLines view={view} may />);
+  expect(await screen.findByText(ru.docs.card.no_file)).toBeInTheDocument();
   const pdf = new File(["%PDF-1.4"], "ветер.pdf", { type: "application/pdf" });
-  await userEvent.upload(screen.getByLabelText(ANOTHER, { selector: "input" }), pdf);
+  await userEvent.upload(screen.getByLabelText(ru.docs.do.choose, { selector: "input" }), pdf);
   await waitFor(() =>
     expect(sent).toEqual([
       { name: "ветер.pdf", source: "picker" },
       { object: FILE, version: 1 },
     ]),
   );
-  expect(await screen.findByText("На месте")).toBeInTheDocument();
-  expect(screen.queryByText(ru.docs.card.file_away)).toBeNull();
+  // the record names its file now: that line is of its sources
+  await waitFor(() => expect(screen.queryByText(ru.docs.card.no_file)).toBeNull());
 });
 
 test("«Это другой файл.»: «Ещё файл» adds that very file to the card and counts its quotes", async () => {
