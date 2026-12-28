@@ -176,6 +176,22 @@ describe("useSharedFields (spec-28 live-4)", () => {
     expect(sets()).toHaveLength(1);
   });
 
+  it("a day goes to the others once it is whole; what is no day stays here, and goes with an own save", async () => {
+    const { result, latest, type, wait, sets } = form({}, { ...NOTE, valid_from: "2026-11-05" });
+    const day = (valid_from: string) => type({ values: { ...latest.current.values, valid_from } });
+    for (const typed of ["05.1", "31.02.2026", "2026-02-31"]) {
+      day(typed);
+      await wait(1000);
+      expect(result.current.own(latest.current)).toMatchObject({ valid_from: typed });
+    }
+    expect(await act(() => result.current.flush())).toBe(false); // left with it: the draft keeps it
+    expect(sets()).toEqual([]);
+    day("2026-12-07");
+    await wait(1000);
+    expect(sets()).toEqual([["valid_from", "2026-12-07"]]);
+    expect(result.current.rest()).toBe(false);
+  });
+
   it("what was typed before the text opened goes too", async () => {
     const { wait, sets } = form({ summary: "своё" });
     await wait(0);

@@ -14,6 +14,9 @@ export function dayOf(text: string, lang: string): string | null {
   return real ? at.toISOString().slice(0, 10) : null;
 }
 
+/** A whole day as the base keeps it: neither one typed halfway nor one there is not. */
+export const isDay = (value: string) => dayOf(value, "") === value;
+
 /** A stored day as it is typed; what is no day stays as it is. */
 export function typedDay(value: string, lang: string): string {
   const [, y, m, d] = value.match(/^(\d{4})-(\d\d)-(\d\d)$/) ?? [];

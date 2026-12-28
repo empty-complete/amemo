@@ -4,6 +4,7 @@
 // changed here. A value both changed is never written over: the room keeps the other's, the own one waits in «Не
 // вошло» (collab.ts).
 import { type RefObject, useCallback, useEffect, useRef } from "react";
+import { isDay } from "../../ui/day";
 import type { RoomPerson, SharedText } from "../live/collab";
 import { fieldPlan, inRoom, same } from "../live/fields";
 import {
@@ -49,6 +50,17 @@ export function ownFields(
     if (key === "body" || same(typed[key], untouched[key])) continue;
     if (typed[key] === undefined) delete out[key];
     else out[key] = typed[key];
+  }
+  return out;
+}
+
+/** What goes to the others by itself: all but a day typed halfway, or one there is not. The save of another would be
+ * refused for it, so it stays here with its mark, and goes with the own save alone. */
+function forOthers(mine: Payload, start: Payload): Payload {
+  const out = { ...mine };
+  for (const key of ["valid_from", "valid_to"]) {
+    const day = out[key];
+    if (typeof day === "string" && day && !isDay(day)) out[key] = start[key];
   }
   return out;
 }
@@ -219,7 +231,7 @@ export function useSharedFields(
     timer.current = null;
     const text = now.current.shared;
     if (text?.state !== "open") return;
-    const mine = own(latest.current);
+    const mine = forOthers(own(latest.current), text.start);
     if (!text.unsent(mine).length) return;
     await text.putFields(mine, { live: true });
     if (now.current.shared === text) pull();
@@ -251,7 +263,7 @@ export function useSharedFields(
   useEffect(() => {
     if (!shared?.opened || !stamp) return;
     pull();
-    const mine = own(latest.current);
+    const mine = forOthers(own(latest.current), shared.start);
     const rest = open ? shared.unsent(mine).map((key) => [key, mine[key], shared.fields[key]]) : [];
     const what = rest.length ? JSON.stringify(rest) : "";
     if (what && what !== tried.current && !timer.current) void push();
