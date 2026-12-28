@@ -1910,6 +1910,15 @@ def template_put(conn: psycopg.Connection, code, draft, *, agent: str) -> dict:
     return mine.put(conn, code, draft, agent=agent)
 
 
+def template_page(conn: psycopg.Connection, code, body, *, agent: str) -> dict:
+    """TemplateView of a kind out of the box after the person changed its starting text or their own properties of it
+    (amemo/kind_pages.py). An own kind — MineError exists (409), a stale stamp — changed (409)."""
+    from . import kind_pages
+
+    _person_only(agent, "changes kinds")
+    return kind_pages.put(conn, _str(code, "code"), body, agent=agent)
+
+
 def template_delete(conn: psycopg.Connection, code, *, agent: str) -> None:
     """Удалить свой вид; есть записи этого вида — MineError in_use (409), своего вида нет — not_found (404)."""
     _person_only(agent, "deletes own kinds")

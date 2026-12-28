@@ -3270,7 +3270,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** crystals.move: records refs into this active crystal in one transaction, without a new revision; a row of crystal_log per moved record; a merged crystal — 409 crystal_retired; refs — at most 2000; only a person */
+        /** crystals.move: records refs into this active crystal in one transaction, without a new revision; a row of crystal_log per moved record; a merged crystal — 409 crystal_retired; the target lacks a kind of the records — 409 kind_missing, nothing moves; refs — at most 2000; only a person */
         post: operations["moveToCrystal"];
         delete?: never;
         options?: never;
@@ -3289,7 +3289,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** crystals.merge: every record of this crystal moves into into, this crystal is closed (retired_at, merged_into), one transaction; the main crystal — 409 crystal_main, a merged one — 409 crystal_retired, into itself — 422 crystal_invalid; only a person */
+        /** crystals.merge: every record of this crystal moves into into, this crystal is closed (retired_at, merged_into), one transaction; the main crystal — 409 crystal_main, a merged one — 409 crystal_retired, into itself — 422 crystal_invalid; the target lacks a kind of the records — 409 kind_missing, nothing moves; only a person */
         post: operations["mergeCrystal"];
         delete?: never;
         options?: never;
@@ -3912,6 +3912,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/templates/{code}/page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** What the person adds to a kind out of the box (TemplateView with added): a starting text of their own and further text properties. It acts in the own crystals of this computer and is never sent to a server; an update keeps it. An own kind — 409 template_exists, a stale stamp — 409 kind_changed. Only a person. Off on a team server */
+        put: operations["putTemplatePage"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/packs/mine/templates/{code}": {
         parameters: {
             query?: never;
@@ -3922,7 +3941,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Сохранить заготовку в библиотеке. Для применения к кристаллу нужны preview и подтверждение */
+        /** Save an own kind: it works in every own crystal at once (on a team server it goes into the library only, and a crystal takes it with preview and confirmation). A stamp that is not the one of the view now — 409 kind_changed, nothing is written; without a stamp the last save wins. Records are being written in a crystal for a long time — 409 ontology_changed: try again */
         put: operations["putMyTemplate"];
         post?: never;
         /** Удалить свой вид; 409, если есть записи этого вида */
@@ -6812,7 +6831,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Publish personal records into a connected team crystal: the same records (ids, revisions, author) move there and go to the server at the next exchange; records they refer to — with with_links, except records about a person (409 chain_required without it). Only a person. Off on a team server */
+        /** Publish personal records into a connected team crystal: the same records (ids, revisions, author) move there and go to the server at the next exchange; records they refer to — with with_links, except records about a person (409 chain_required without it). The crystal lacks a kind of the records — 409 kind_missing. Only a person. Off on a team server */
         post: operations["publishToCrystal"];
         delete?: never;
         options?: never;
@@ -7064,7 +7083,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** What publishing refs would take along, without changing anything: the records, the personal records they refer to that are not in refs (missing — publish is refused while it is not empty) and the whole chain with_links takes. A record about a person is marked: it is not published. Off on a team server */
+        /** What publishing refs would take along, without changing anything: the records, the personal records they refer to that are not in refs (missing — publish is refused while it is not empty) and the whole chain with_links takes. A record about a person is marked: it is not published. The crystal lacks a kind of the records — 409 kind_missing. Off on a team server */
         post: operations["previewPublish"];
         delete?: never;
         options?: never;
@@ -10554,7 +10573,7 @@ export interface components {
             ru?: string;
             en?: string;
         };
-        /** @description RFC 9457; кроме полей ниже — расширения по code (by и at у review_closed, missing и collisions у подборок, blocked и records у bundle_blocked, cut у открытия: переехавший файл искали не везде, review у review_forbidden: claimed — пункт пока держит другой, reason у forbidden: role — мала роль или дело чужое, access — связь с облачным кристаллом закрыта, без reason — это делает только человек…) */
+        /** @description RFC 9457; кроме полей ниже — расширения по code (by и at у review_closed, missing и collisions у подборок, blocked и records у bundle_blocked, cut у открытия: переехавший файл искали не везде, review у review_forbidden: claimed — пункт пока держит другой, reason у forbidden: role — мала роль или дело чужое, access — связь с облачным кристаллом закрыта, без reason — это делает только человек, crystal, kind, kind_label и own у kind_missing: имя кристалла, код и название вида, own: true — это свой кристалл, вид добавляет сам человек…) */
         Problem: {
             type: string;
             title: string;
@@ -13268,8 +13287,16 @@ export interface components {
                 /** @enum {string} */
                 width?: "text" | "wide";
             };
+            /** @description The text a new record of the kind begins with; absent — none */
+            start?: components["schemas"]["LangString"];
+            /** @description The properties the person added to a kind out of the box. Present for exactly the kinds that take them (PUT /templates/{code}/page), an empty list included */
+            added?: components["schemas"]["AddedProperty"][];
             editable: boolean;
-            /** @description Сколько записей этого вида в обороте: без убранных, отклонённых и объединённых */
+            /** @description Only with view=library: the state of the kind, sent back with a save (409 kind_changed when it is another one now) */
+            stamp?: string;
+            /** @description Only with view=library, not on a team server: how many records of the kind are put away */
+            away?: number;
+            /** @description Сколько записей этого вида в обороте: без убранных, отклонённых и объединённых; с view=library — во всех своих кристаллах */
             records?: number;
             /** @description Links the kind requires (required) or recommends, one record picker each in the form */
             links?: {
@@ -13293,6 +13320,29 @@ export interface components {
             /** @enum {string} */
             body: "wanted" | "required" | "none";
             widgets: ("sources" | "links" | "around" | "values_table" | "similar" | "children")[];
+            /** @description Absent — the stored text stays, null or empty — none. At most 20 000 characters in a language */
+            start?: {
+                ru?: string;
+                en?: string;
+            } | null;
+            /** @description The stamp of the view the draft was made from */
+            stamp?: string;
+        };
+        TemplatePage: {
+            /** @description The starting text; absent — as it is, null or empty — none, equal to the shipped one — the shipped one again */
+            start?: {
+                ru?: string;
+                en?: string;
+            } | null;
+            /** @description The whole list; absent — as it is */
+            added?: components["schemas"]["AddedProperty"][];
+            /** @description The stamp of the view the change was made from */
+            stamp: string;
+        };
+        AddedProperty: {
+            /** @description Latin letters, digits and _, a code no line of the kind has */
+            property: string;
+            label: components["schemas"]["LangString"];
         };
         TaskView: {
             /** Format: uuid */
@@ -22804,7 +22854,7 @@ export interface operations {
     listTemplates: {
         parameters: {
             query?: {
-                /** @description Библиотека установленных заготовок для редактирования в настройках */
+                /** @description Виды для настроек: свои, затем виды основного кристалла и остальных своих, каждый код один раз; на сервере команды — установленная библиотека */
                 view?: "library";
                 crystal?: string;
                 /**
@@ -22828,6 +22878,36 @@ export interface operations {
                     "application/json": components["schemas"]["TemplateView"][];
                 };
             };
+            default: components["responses"]["Problem"];
+        };
+    };
+    putTemplatePage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TemplatePage"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateView"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

@@ -3242,7 +3242,7 @@ paths:
     post:
       tags: [write]
       operationId: moveToCrystal
-      summary: "crystals.move: records refs into this active crystal in one transaction, without a new revision; a row of crystal_log per moved record; a merged crystal — 409 crystal_retired; refs — at most 2000; only a person"
+      summary: "crystals.move: records refs into this active crystal in one transaction, without a new revision; a row of crystal_log per moved record; a merged crystal — 409 crystal_retired; the target lacks a kind of the records — 409 kind_missing, nothing moves; refs — at most 2000; only a person"
       requestBody:
         required: true
         content:
@@ -3265,7 +3265,7 @@ paths:
     post:
       tags: [write]
       operationId: mergeCrystal
-      summary: "crystals.merge: every record of this crystal moves into into, this crystal is closed (retired_at, merged_into), one transaction; the main crystal — 409 crystal_main, a merged one — 409 crystal_retired, into itself — 422 crystal_invalid; only a person"
+      summary: "crystals.merge: every record of this crystal moves into into, this crystal is closed (retired_at, merged_into), one transaction; the main crystal — 409 crystal_main, a merged one — 409 crystal_retired, into itself — 422 crystal_invalid; the target lacks a kind of the records — 409 kind_missing, nothing moves; only a person"
       requestBody:
         required: true
         content:
@@ -3870,7 +3870,7 @@ paths:
       operationId: listTemplates
       summary: Активные формы кристалла или библиотека доступных заготовок
       parameters:
-        - { name: view, in: query, schema: { type: string, enum: [library] }, description: "Библиотека установленных заготовок для редактирования в настройках" }
+        - { name: view, in: query, schema: { type: string, enum: [library] }, description: "Виды для настроек: свои, затем виды основного кристалла и остальных своих, каждый код один раз; на сервере команды — установленная библиотека" }
         - { name: crystal, in: query, schema: { type: string, format: uuid } }
         - { name: target, in: query, deprecated: true, schema: { type: string, enum: [atom, entity] }, description: "Устарело (до 0.3.0): ответ с заголовками Deprecation и Sunset. entity — виды семьи object" }
       responses:
@@ -3879,13 +3879,30 @@ paths:
           content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/TemplateView" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /templates/{code}/page:
+    parameters:
+      - { name: code, in: path, required: true, schema: { type: string, pattern: "^[a-z][a-z0-9_]*$" } }
+    put:
+      tags: [write]
+      operationId: putTemplatePage
+      summary: "What the person adds to a kind out of the box (TemplateView with added): a starting text of their own and further text properties. It acts in the own crystals of this computer and is never sent to a server; an update keeps it. An own kind — 409 template_exists, a stale stamp — 409 kind_changed. Only a person. Off on a team server"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/TemplatePage" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TemplateView" } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /packs/mine/templates/{code}:
     parameters:
       - { name: code, in: path, required: true, schema: { type: string, pattern: "^[a-z][a-z0-9_]*$" } }
     put:
       tags: [write]
       operationId: putMyTemplate
-      summary: "Сохранить заготовку в библиотеке. Для применения к кристаллу нужны preview и подтверждение"
+      summary: "Save an own kind: it works in every own crystal at once (on a team server it goes into the library only, and a crystal takes it with preview and confirmation). A stamp that is not the one of the view now — 409 kind_changed, nothing is written; without a stamp the last save wins. Records are being written in a crystal for a long time — 409 ontology_changed: try again"
       requestBody:
         required: true
         content: { application/json: { schema: { $ref: "#/components/schemas/TemplateDraft" } } }
@@ -6997,7 +7014,7 @@ paths:
     post:
       tags: [sync]
       operationId: publishToCrystal
-      summary: "Publish personal records into a connected team crystal: the same records (ids, revisions, author) move there and go to the server at the next exchange; records they refer to — with with_links, except records about a person (409 chain_required without it). Only a person. Off on a team server"
+      summary: "Publish personal records into a connected team crystal: the same records (ids, revisions, author) move there and go to the server at the next exchange; records they refer to — with with_links, except records about a person (409 chain_required without it). The crystal lacks a kind of the records — 409 kind_missing. Only a person. Off on a team server"
       requestBody:
         required: true
         content:
@@ -7337,7 +7354,7 @@ paths:
     post:
       tags: [sync]
       operationId: previewPublish
-      summary: "What publishing refs would take along, without changing anything: the records, the personal records they refer to that are not in refs (missing — publish is refused while it is not empty) and the whole chain with_links takes. A record about a person is marked: it is not published. Off on a team server"
+      summary: "What publishing refs would take along, without changing anything: the records, the personal records they refer to that are not in refs (missing — publish is refused while it is not empty) and the whole chain with_links takes. A record about a person is marked: it is not published. The crystal lacks a kind of the records — 409 kind_missing. Off on a team server"
       requestBody:
         required: true
         content:
@@ -10783,7 +10800,7 @@ components:
       type: object
       required: [type, title, status]
       additionalProperties: true
-      description: "RFC 9457; кроме полей ниже — расширения по code (by и at у review_closed, missing и collisions у подборок, blocked и records у bundle_blocked, cut у открытия: переехавший файл искали не везде, review у review_forbidden: claimed — пункт пока держит другой, reason у forbidden: role — мала роль или дело чужое, access — связь с облачным кристаллом закрыта, без reason — это делает только человек…)"
+      description: "RFC 9457; кроме полей ниже — расширения по code (by и at у review_closed, missing и collisions у подборок, blocked и records у bundle_blocked, cut у открытия: переехавший файл искали не везде, review у review_forbidden: claimed — пункт пока держит другой, reason у forbidden: role — мала роль или дело чужое, access — связь с облачным кристаллом закрыта, без reason — это делает только человек, crystal, kind, kind_label и own у kind_missing: имя кристалла, код и название вида, own: true — это свой кристалл, вид добавляет сам человек…)"
       properties:
         type: { type: string }
         title: { type: string }
@@ -12996,8 +13013,12 @@ components:
             font: { type: string, enum: [text, mono] }
             size: { type: string, enum: [text, small] }
             width: { type: string, enum: [text, wide] }
+        start: { $ref: "#/components/schemas/LangString", description: "The text a new record of the kind begins with; absent — none" }
+        added: { type: array, items: { $ref: "#/components/schemas/AddedProperty" }, description: "The properties the person added to a kind out of the box. Present for exactly the kinds that take them (PUT /templates/{code}/page), an empty list included" }
         editable: { type: boolean }
-        records: { type: integer, description: "Сколько записей этого вида в обороте: без убранных, отклонённых и объединённых" }
+        stamp: { type: string, description: "Only with view=library: the state of the kind, sent back with a save (409 kind_changed when it is another one now)" }
+        away: { type: integer, description: "Only with view=library, not on a team server: how many records of the kind are put away" }
+        records: { type: integer, description: "Сколько записей этого вида в обороте: без убранных, отклонённых и объединённых; с view=library — во всех своих кристаллах" }
         links:
           type: array
           description: "Links the kind requires (required) or recommends, one record picker each in the form"
@@ -13021,6 +13042,25 @@ components:
         form: { type: array, items: { $ref: "#/components/schemas/FormField" } }
         body: { type: string, enum: [wanted, required, none] }
         widgets: { type: array, items: { type: string, enum: [sources, links, around, values_table, similar, children] } }
+        start: { type: [object, "null"], properties: { ru: { type: string }, en: { type: string } }, description: "Absent — the stored text stays, null or empty — none. At most 20 000 characters in a language" }
+        stamp: { type: string, description: "The stamp of the view the draft was made from" }
+
+    TemplatePage:
+      type: object
+      required: [stamp]
+      additionalProperties: false
+      properties:
+        start: { type: [object, "null"], properties: { ru: { type: string }, en: { type: string } }, description: "The starting text; absent — as it is, null or empty — none, equal to the shipped one — the shipped one again" }
+        added: { type: array, items: { $ref: "#/components/schemas/AddedProperty" }, description: "The whole list; absent — as it is" }
+        stamp: { type: string, description: "The stamp of the view the change was made from" }
+
+    AddedProperty:
+      type: object
+      required: [property, label]
+      additionalProperties: false
+      properties:
+        property: { type: string, pattern: "^[a-z][a-z0-9_]{1,63}$", description: "Latin letters, digits and _, a code no line of the kind has" }
+        label: { $ref: "#/components/schemas/LangString" }
 
     TaskView:
       type: object

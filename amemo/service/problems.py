@@ -69,6 +69,8 @@ CODE_TITLES = {"read_only": "Read only", "snapshot_stale": "The graph changed", 
                "bundle_blocked": "Records refer to private or rejected ones",
                "ambiguous": "Ambiguous", "template_exists": "The kind code is taken",
                "template_in_use": "The kind has records", "template_invalid": "The kind did not pass the check",
+               "kind_changed": "The kind was changed meanwhile", "kind_missing": "The crystal has no such kind",
+               "ontology_changed": "The kinds of the crystal changed meanwhile",
                "task_closed": "The task is already closed", "task_claimed": "Another agent holds the task",
                "update_unsupported": "Updated elsewhere", "backup_required": "A backup is required",
                "no_update": "No updates", "update_busy": "An update is already being installed",
@@ -99,12 +101,14 @@ FOLDER = {"exists": (409, "folder_exists"), "not_empty": (409, "folder_not_empty
           "not_found": (404, "folder_not_found")}
 CRYSTAL = {"destination": (409, "system_destination"), "exists": (409, "crystal_exists"), "not_found": (404, "crystal_not_found"),
            "retired": (409, "crystal_retired"), "main": (409, "crystal_main"), "invalid": (422, "crystal_invalid"),
-           "service": (409, "crystal_service"), "version_there": (409, "version_there")}
+           "service": (409, "crystal_service"), "version_there": (409, "version_there"),
+           "kind_missing": (409, "kind_missing")}
 TAG = {"not_found": (404, "tag_not_found"), "exists": (409, "tag_exists"), "invalid": (422, "tag_invalid"),
        "unwritable": (409, "tag_unwritable"),
        "team": (409, "team_remote"), "moved": (409, "version_moved"), "pending": (409, "version_waits")}   # tags.tidy
 MINE = {"exists": (409, "template_exists"), "in_use": (409, "template_in_use"), "invalid": (422, "template_invalid"),
-        "not_found": (404, "not_found"), "forbidden": (403, "forbidden")}
+        "not_found": (404, "not_found"), "forbidden": (403, "forbidden"), "changed": (409, "kind_changed"),
+        "ontology_changed": (409, "ontology_changed")}
 OBJECT = {"too_large": (413, "too_large"), "not_found": (404, "not_found"), "invalid": (400, "bad_request"),
           "not_sent": (404, "not_sent"), "not_downloaded": (409, "not_downloaded"),
           "path_taken": (409, "object_path_taken"), "docs_unavailable": (503, "docs_unavailable"),
@@ -199,7 +203,7 @@ def to_problem(exc: BaseException) -> Problem:
         return Problem(409, exc.code, message, **({"bound_to": exc.bound_to} if exc.bound_to else {}))
     if isinstance(exc, CrystalError):
         status, code = CRYSTAL.get(exc.code, (422, "crystal_invalid"))
-        return Problem(status, code, message)
+        return Problem(status, code, message, **exc.extra)
     if isinstance(exc, TagError):
         status, code = TAG.get(exc.code, (422, "tag_invalid"))
         return Problem(status, code, message, **({"target": exc.target} if exc.target else {}))
