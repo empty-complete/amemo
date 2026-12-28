@@ -8,6 +8,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import type { ComponentProps } from "react";
 import { MAIN_CRYSTAL } from "../../mocks/db";
+import who from "../../mocks/fixtures/session.json";
 import { problem } from "../../mocks/handlers-b";
 import { server } from "../../mocks/node";
 import { connectTeam, TEAM, TEAM_NAME } from "../../mocks/team";
@@ -221,6 +222,19 @@ test("left where the access is over, a new text is kept whole and nothing is sen
   expect(screen.getByRole("heading", { name: "Обход мачты «ё»" })).toBeVisible();
   act(flushAll);
   expect(seen.sent).toEqual([]);
+});
+
+test("a page of a server without a network: a new text says so while it is typed", async () => {
+  server.use(http.get("/api/v1/session", () => HttpResponse.json({ ...who, owner: false, role: "author" })));
+  const network = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  await renderWithApp(<Page />, "/new");
+  await type("Обход мачты");
+  const why = "Текст сохранён на этом устройстве. Когда появится сеть, он отправится сам.";
+  expect(within(await line("Нет сети")).getByRole("button")).toHaveAccessibleName(why);
+  network.mockRestore();
+  fireEvent(window, new Event("online"));
+  await waitFor(() => expect(document.querySelector(".sessline")).toBeNull());
+  expect(await title()).toHaveValue("Обход мачты");
 });
 
 test("nothing typed leaves nothing behind", async () => {

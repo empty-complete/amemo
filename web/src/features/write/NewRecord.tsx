@@ -10,7 +10,9 @@ import { CrystalLabel } from "../../ui/CrystalLabel";
 import { type LangString, useText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { StepMenu } from "../../ui/StepMenu";
+import { useOnline } from "../../ui/useOnline";
 import { useCrystal } from "../crystals/choice";
+import { offlineSaid } from "../live/said";
 import { Beside, useBeside } from "../record/Beside";
 import { copyText } from "../record/copyText";
 import { useValues } from "../record/Facts";
@@ -316,6 +318,7 @@ export function NewRecord({
   }, []);
 
   const room = useRoom();
+  const online = useOnline();
   const words = useTextWords();
   const inReading = useTextSaid(waiting, { onOpen: write, atTitle: true });
   // what stood in the line when the editor opened stands on in it
@@ -366,6 +369,8 @@ export function NewRecord({
   const before = stood.current.was;
   const inWriting =
     firstSaid(t, departs ? { ...waiting, lost: null } : waiting) ??
+    // on a page of a server nothing goes out before the network is back
+    (waiting.server && !online ? offlineSaid(t) : null) ??
     (before && words(before.waits, waiting, before.why));
   const said = reads ? inReading : inWriting;
   const { waits, draft: read, seen, server } = waiting;
