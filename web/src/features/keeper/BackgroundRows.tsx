@@ -127,7 +127,7 @@ export function BackgroundRows() {
             onChange={(v) => act.change.mutate({ enabled: v })}
           />
         </Row>
-        {/* дубликаты: явные пары Каталист объединяет сам, только если человек это включил (рецензия PR #197, H1) */}
+        {/* дубликаты: явные пары Каталист объединяет сам, пока человек это не выключил */}
         <Row label={t("keeper.merges")} info={t("keeper.merges_info")}>
           <Switch
             label={t("keeper.merges")}
