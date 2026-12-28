@@ -213,7 +213,7 @@ async function fixtures(page, state, json) {
   await answer("review/items/" + item.id, {
     item, pair: { other: { ref: "atm:" + id(1) } },
     record: { ref: item.ref, payload: { sources: [{ object: id(8), quote: "1/200" }] } },
-    changed_quotes: [{ object: id(8), quote: "1/200", anchor: "1/250", page: 41, version: 3 }],
+    changed_quotes: [{ position: 0, object: id(8), quote: "1/200", anchor: "1/250", page: 41, version: 3 }],
   });
   await answer("review/items/" + item.id + "/resolve", {});
 }

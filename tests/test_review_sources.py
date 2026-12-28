@@ -84,6 +84,18 @@ def test_changed_quotes_leave_out_a_quote_that_still_stands(kb, store, docs, mon
     assert [(q["quote"], q["version"]) for q in changes] == [("КБ-14", 2)]
 
 
+@pytest.mark.parametrize("author", [PERSON, AUTHOR])
+def test_correcting_a_quote_requires_a_fresh_comparison(kb, store, docs, author):
+    write(docs, V1)
+    first = send(kb, store, docs, note_atom(), agent=author).records[0]
+    new_version(kb, store, docs, V2)
+    quote = "Кронштейн КБ-16 крепится двумя анкерами."
+    corrected = atom("@a", label={"ru": quote}, sources=[source_md(NOTE, quote)])
+    result = send(kb, store, docs, corrected, first["record_id"], agent=PERSON)
+    assert kb.execute("SELECT status FROM atom WHERE id = %s", (first["record_id"],)).fetchone() == ("draft",)
+    assert any(q["reason"] == "semantic" for q in result.queued)
+
+
 def test_moved_quote_and_unquoted_source_need_no_question(kb, store, docs, monkeypatch):
     from amemo import api, care, document_list, sources
 

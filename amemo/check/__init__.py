@@ -539,6 +539,14 @@ def _decide(plan: _Plan, status: str | None) -> None:
                    or payload.get("sources") or payload.get("basis") else "auto_verified")
 
 
+def _changed_citation(before: list, after: list) -> bool:
+    def quotes(sources):
+        return sorted((str(s.get("object")), str(s.get("object_version")), s["quote"])
+                      for s in sources if s.get("quote"))
+
+    return bool(quotes(before)) and quotes(before) != quotes(after)
+
+
 def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[SourceCheck]], report: Report,
            levels: dict, degraded: list, *, agent: str, activity, reason, crystal=None,
            on_stale: str = "reject", received: bool = False, origins: dict[str, str] | None = None,
@@ -576,6 +584,12 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
             p.was_card = now_body is not None and cards.is_card("document", now_body[0])
         p.before = row[0]
         _decide(p, row[0])
+        if p.person and not p.card and t == "atom":
+            current = conn.execute("SELECT payload->'sources' FROM atom_current WHERE atom_id = %s",
+                                   (p.item.record_id,)).fetchone()
+            if current and _changed_citation(current[0] or [], p.item.payload.get("sources") or []):
+                # Сверка прежних слов с прежней цитатой не проверяет новую версию записи.
+                p.status, p.kept = "draft", True
         if p.diverged is not None:
             # расхождение: текущей остаётся версия сервера, правка ждёт решения; статус записи прежний
             p.status, p.pending, p.kept = row[0], True, False

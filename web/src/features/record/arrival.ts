@@ -6,10 +6,24 @@
 /** Where the caret begins, or what opens instead of the editor. */
 export type Arrival = "text" | "value" | "join";
 
+type Correction = { ref: string; revision: number; sources: Record<string, unknown>[] };
+let correction: Correction | null = null;
 let next: { ref: string; at: Arrival } | null = null;
+
+export function arriveCorrection(value: Correction) {
+  arriveOwn(value.ref);
+  correction = value;
+}
+
+export function takeCorrection(ref: string) {
+  const found = correction?.ref === ref ? correction : null;
+  correction = null;
+  return found;
+}
 
 /** The page of that record opens with its editor, or with the joining. */
 export function arriveOwn(ref: string, at: Arrival = "text") {
+  correction = null;
   next = { ref, at };
 }
 

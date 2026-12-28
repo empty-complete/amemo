@@ -1,7 +1,7 @@
 // The queue contains other kinds of duplicates too. Only pairs of document cards belong here.
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
@@ -18,11 +18,13 @@ import type { components } from "../../api/schema";
 import { More } from "../../ui/More";
 import { RegionState } from "../../ui/RegionState";
 import { Window, WindowFoot } from "../../ui/Window";
+import { arriveCorrection } from "../record/arrival";
 import { recordPath } from "../record/ref";
 import { enqueue, failed, remark, say } from "../write/submitQueue";
 import { useSubmit } from "../write/useSubmit";
 import { names, nameText, yearOf } from "./card/bib";
 import { type DocumentCard, useDocument } from "./card/query";
+import { type Cited, correctedSources, correctedWords } from "./changedQuote";
 import { askRowsAgain } from "./useDocuments";
 
 type Kind = "duplicates" | "changed";
@@ -236,17 +238,17 @@ function Quotes({ view, setDone }: { view: View; setDone: (done: boolean) => voi
   const client = useQueryClient();
   const submit = useSubmit();
   const { item, record, changed_quotes: quotes = [] } = view;
-  const payload = record.payload as Record<string, unknown> & { sources?: Record<string, unknown>[] };
+  const navigate = useNavigate();
+  const payload = record.payload as Cited;
   const sources = payload.sources ?? [];
-  const replacement = (s: Record<string, unknown>) =>
-    quotes.find((q) => q.quote === s.quote && q.object === String(s.object).replace(/^obj:/, ""));
+  const next = correctedSources(sources, quotes);
   const correct = () => {
-    const next = sources.map((s) => {
-      const match = replacement(s);
-      if (!match?.anchor) return s;
-      const selectors = match.page ? [{ type: "page", value: String(match.page) }] : s.selectors;
-      return { ...s, quote: match.anchor, object_version: match.version, digest: match.digest, selectors };
-    });
+    const words = correctedWords(payload, quotes);
+    if (!words || quotes.some((q) => next[q.position] === sources[q.position])) {
+      arriveCorrection({ ref: record.ref, revision: record.revision, sources: next });
+      void navigate(recordPath(record.ref));
+      return;
+    }
     const text = t("docs.pair.corrected");
     setDone(true);
     submit(
@@ -256,18 +258,20 @@ function Quotes({ view, setDone }: { view: View; setDone: (done: boolean) => voi
             target: record.target,
             record_id: record.ref.slice(4),
             base_revision: record.revision,
-            payload: { ...payload, sources: next },
+            payload: { ...words, sources: next },
           },
         ],
       },
       {
         label: text,
         what: text,
-        toast: text,
+        now: true,
         kind: "",
         about: [],
-        onUndo: () => setDone(false),
-        onDone: () => void askRowsAgain(client),
+        onDone: () => {
+          remark(text);
+          void askRowsAgain(client);
+        },
         onIssues: (_, why) => {
           setDone(false);
           failed(why);
@@ -306,7 +310,7 @@ function Quotes({ view, setDone }: { view: View; setDone: (done: boolean) => voi
       <strong>{item.source?.object_name}</strong>
       <Link {...recordPath(record.ref)}>{item.label}</Link>
       {quotes.map((q) => (
-        <span key={q.object + q.quote}>
+        <span key={q.position}>
           {t("docs.pair.was", { quote: q.quote })}
           {q.anchor && t("docs.pair.now", { quote: q.anchor })}
           {q.page && (
@@ -318,7 +322,7 @@ function Quotes({ view, setDone }: { view: View; setDone: (done: boolean) => voi
       ))}
       <div>
         <Button size="sm" variant="outline" onPress={() => resolve(true)}>{t("docs.pair.leave")}</Button>
-        {sources.some((s) => replacement(s)?.anchor) && (
+        {next.some((s, i) => s !== sources[i]) && (
           <Button size="sm" onPress={correct}>{t("docs.pair.correct")}</Button>
         )}
         <More deeds={[{ id: "remove", label: t("docs.pair.remove"), run: () => resolve(false) }]} />

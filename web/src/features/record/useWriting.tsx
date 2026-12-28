@@ -49,7 +49,7 @@ import { rest, rested, rouse, wake } from "../write/rest";
 import { asideOf, asRead, type Lost, setAside, takeUp, touch, typedOver } from "../write/session";
 import { failed, hush, landing, landSaves, packetOf, say, takeBack } from "../write/submitQueue";
 import { within } from "../write/within";
-import { takeOwn } from "./arrival";
+import { takeCorrection, takeOwn } from "./arrival";
 import { copyText } from "./copyText";
 import { recordPath } from "./ref";
 import type { Rights } from "./rights";
@@ -95,6 +95,7 @@ export function useWriting(
   const { team, person, shut, writer, serverPage } = rights;
   // «Своя версия» leads here with the editor open, «Объединить…» of the versions with the joining
   const [arrival] = useState(() => takeOwn(saved.ref));
+  const [correction, setCorrection] = useState(() => takeCorrection(saved.ref));
   const came = useRef(arrival === "join" ? null : arrival);
   const place = usePagePlace().__TSR_key;
   // the tab was behind another one with its editor open (write/rest.ts)
@@ -223,6 +224,7 @@ export function useWriting(
     if (!editing) {
       setFrom(null);
       setNotWritten(null);
+      setCorrection(null);
       // the crystal may not say yet that one may write there no more
       setAlone(lostOf);
       came.current = null;
@@ -609,7 +611,13 @@ export function useWriting(
       key={`${view.ref}-${editorGen}`}
       initial={
         draft ?? {
-          ...fromPayload(saved.payload as never, tpl, saved.target),
+          ...fromPayload(
+            correction?.revision === saved.revision
+              ? { ...(saved.payload as Payload), sources: correction.sources }
+              : (saved.payload as Payload),
+            tpl,
+            saved.target,
+          ),
           revision: saved.revision,
         }
       }

@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { server } from "../../mocks/node";
@@ -66,18 +66,37 @@ test("a missing card does not block the next pair", async () => {
 });
 
 test("the changed text is shown alongside the record and the current file page", async () => {
+  const writes: unknown[] = [];
   server.use(
+    http.post("*/api/v1/submit", async ({ request }) => {
+      writes.push(await request.json());
+      return HttpResponse.json({ records: [] });
+    }),
     http.get("*/api/v1/review/queue", () => HttpResponse.json({ items: [item] })),
     http.get("*/api/v1/review/items/:id", () =>
       HttpResponse.json({
         item,
-        record: { ref: item.ref, payload: { sources: [{ object: b, quote: "1/13" }] } },
-        changed_quotes: [{ object: b, quote: "1/13", anchor: "1/15", version: 3, page: 5 }],
+        record: {
+          ref: item.ref,
+          target: "atom",
+          revision: 2,
+          payload: { label: { ru: "Доля 1/13" }, sources: [{ object: b, quote: "1/13" }] },
+        },
+        changed_quotes: [{ position: 0, object: b, quote: "1/13", anchor: "1/15", version: 3, page: 5 }],
       }),
     ),
   );
   await renderWithApp(<DocumentQuestions kind="changed" close={() => {}} />);
   expect(await screen.findByText(/1\/13.*1\/15/)).toBeInTheDocument();
   expect(screen.getByRole("link", { name: /5/ }).getAttribute("href")).toContain("#page=5");
-  expect(screen.getByRole("button", { name: "Исправить по файлу" })).toBeEnabled();
+  await userEvent.click(screen.getByRole("button", { name: "Исправить по файлу" }));
+  await waitFor(() => expect(writes).toHaveLength(1));
+  expect(writes[0]).toMatchObject({
+    proposals: [
+      {
+        base_revision: 2,
+        payload: { label: { ru: "Доля 1/15" }, sources: [{ object: b, quote: "1/15", object_version: 3 }] },
+      },
+    ],
+  });
 });
