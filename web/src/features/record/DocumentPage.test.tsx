@@ -85,7 +85,8 @@ const source = {
   object_kind: "file",
   object_version: 1,
   selectors: [],
-  quote: null,
+  quote: "Мачта выдержала",
+  verdict: "ok",
 };
 
 test("a document is read like every other record: its file, its fields in rows, its closed lines", async () => {
@@ -342,7 +343,7 @@ function Beside({ typed }: { typed: string }) {
   const view = { ...views[A3], ref: B, payload: { kind: "document", bib } };
   const card = useCard(view as never, { kind: "document", team: {} } as never, true);
   const draft = { ...emptyDraft("document"), card: { bib: { ...bib, publisher: typed }, en: {} } };
-  return <>{card?.fields({ draft, change: () => {} }).read}</>;
+  return <>{card?.fields({ draft, change: () => {} })?.read}</>;
 }
 
 test("beside a shared text the bibliography is read as it was typed", async () => {

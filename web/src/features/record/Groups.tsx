@@ -250,9 +250,7 @@ function ClosedLine({
             <Icon name="down" size={14} className="turns" />
           </button>
         </h2>
-        {open && !edit && (
-          <StepMenu className="line__menu" label={t("page.menu")} rows={() => menu(line)} />
-        )}
+        {open && !edit && <StepMenu className="line__menu" label={t("page.menu")} rows={() => menu(line)} />}
       </div>
       <Unfold open={open} id={id}>
         {line.count > FIND && (

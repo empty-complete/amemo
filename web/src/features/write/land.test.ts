@@ -259,7 +259,7 @@ test("a value alone goes into the folder for new records", async () => {
   server.use(
     http.post("/api/v1/records/move", async ({ request }) => {
       moved.push(await request.json());
-      return HttpResponse.json({ moved: 1 });
+      return HttpResponse.json({ moved: [], count: 0 });
     }),
   );
   setNewNoteFolder("Замеры");

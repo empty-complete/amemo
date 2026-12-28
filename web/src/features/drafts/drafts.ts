@@ -264,7 +264,7 @@ export async function deleteDraft(row: DraftRow, qc: QueryClient) {
     await api.DELETE("/live/drafts/{ref}", { params: { path: { ref: shared } } });
   } else if (row.held) {
     await dropHeld(row.held.file);
-  } else {
+  } else if (row.local) {
     const d = row.local;
     dropQuickDraft(d.id);
     if (d.files?.length) void clearCaptureFiles(d.id, d.files).catch(() => {});

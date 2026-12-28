@@ -18,8 +18,7 @@ export const refOf = (key: string) =>
   key.replace(/^amemo\.(draft:edit|aside):/, "").match(/^\w+:[^:]+/)?.[0] ?? "";
 
 /** The id the queue knows the record of a text by; a new one has none yet, and goes by its key. */
-export const idOf = (key: string) =>
-  key.startsWith(NEW) ? key : refOf(key).replace(/^(atm|ent):/, "");
+export const idOf = (key: string) => (key.startsWith(NEW) ? key : refOf(key).replace(/^(atm|ent):/, ""));
 
 /** A new record with a draft of its own («В запись», a second text for one place): /new?draft=<id> opens it. */
 const OWN = draftKey("new", "quote:");
