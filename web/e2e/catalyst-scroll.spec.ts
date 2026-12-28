@@ -77,9 +77,25 @@ test("a long answer without a chat model scrolls, its last button takes a click"
   if (!box) throw new Error("the log has no box");
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   for (let i = 0; i < 20; i++) await page.mouse.wheel(0, 600);
-  await expect
-    .poll(() => log.evaluate((el) => Math.ceil(el.scrollTop + el.clientHeight) >= el.scrollHeight - 1))
-    .toBe(true);
+  const atEnd = () => log.evaluate((el) => Math.ceil(el.scrollTop + el.clientHeight) >= el.scrollHeight - 1);
+  await expect.poll(atEnd).toBe(true);
+  // An extra line under the last card keeps the end in sight, even after the opening position is released.
+  const row = log.locator("[data-turn]").last();
+  await row.evaluate((el) => {
+    el.style.paddingBottom = "2rem";
+  });
+  await expect.poll(atEnd).toBe(true);
+  await log.evaluate((el) => {
+    el.scrollTop -= 120;
+  });
+  const reading = await log.evaluate((el) => el.scrollTop);
+  await row.evaluate((el) => {
+    el.style.paddingBottom = "4rem";
+    return new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+  });
+  expect(await log.evaluate((el) => el.scrollTop)).toBe(reading);
+  await page.mouse.wheel(0, 600);
+  await expect.poll(atEnd).toBe(true);
   const last = log.getByRole("button", { name: "Действия с выводом" }).last();
   const at = await last.boundingBox();
   const area = await log.boundingBox();
