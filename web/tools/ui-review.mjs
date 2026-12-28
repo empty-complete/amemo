@@ -3780,6 +3780,8 @@ const scenes = {
     const leave = async () => {
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "detached" });
+      const guard = page.getByRole("dialog", { name: t("storage.lose_text") });
+      if (await guard.isVisible()) await guard.getByText(t("storage.close"), { exact: true }).click();
     };
     const second = { v: 1, uid: "u", name: "Анна", crystals: [{}, {}] };
     await follow(`amemo-add:${Buffer.from(JSON.stringify(second)).toString("base64url")}`);

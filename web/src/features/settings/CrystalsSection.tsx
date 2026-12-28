@@ -16,7 +16,7 @@ import { type Crystal, rememberTarget, sortCrystals, useTarget } from "../crysta
 import { migrationView, useMigrationOpen } from "../crystals/migrationView";
 import { useSetsRights } from "../rights/rights";
 import { ConnectDialog, MyAsks, TeamSection } from "../team/lazy";
-import { RemoteRow } from "../team/RemoteRow";
+import { RemoteRow, SignIn } from "../team/RemoteRow";
 import { linkState, STOPPED, writeGate } from "../team/state";
 import { UnfinishedRow } from "../team/Unfinished";
 import { accessKey } from "../team/words";
@@ -157,7 +157,7 @@ function Crystals({ page, go, become }: PageProps) {
               {[...own, ...cloud].map((c) => {
                 const r = c.remote;
                 const state = r && linkState(r);
-                const expired = state === "revoked" || state === "detached";
+                const expired = state === "revoked";
                 const count = t("crystals.atoms", { count: c.atoms });
                 const access = r?.role && t(accessKey(r.role));
                 return (
@@ -166,21 +166,23 @@ function Crystals({ page, go, become }: PageProps) {
                     mark={<Icon name={r ? "cloud" : "crystal"} />}
                     name={c.name}
                     state={
-                      state === "exchanging"
-                        ? t("team.state.exchanging")
-                        : access
-                          ? [access, r?.sync || c.atoms ? count : ""].filter(Boolean).join(" · ")
-                          : c.atoms
-                            ? count
-                            : t("storage.empty")
+                      state === "detached"
+                        ? t("team.not_connected")
+                        : state === "exchanging"
+                          ? t("team.state.exchanging")
+                          : access
+                            ? [access, r?.sync || c.atoms ? count : ""].filter(Boolean).join(" · ")
+                            : c.atoms
+                              ? count
+                              : t("storage.empty")
                     }
                     fault={expired ? t("storage.expired") : state === "offline" && t("storage.offline")}
                     action={
-                      expired && canJoin && (
-                        <Button size="sm" variant="outline" onPress={() => show("connect")}>
-                          {t("storage.login")}
-                        </Button>
-                      )
+                      canJoin && (expired || state === "detached") ? (
+                        <SignIn crystal={c} say={say} />
+                      ) : canJoin && state === "offline" ? (
+                        <WaitingToSend crystal={c} say={say} retry />
+                      ) : null
                     }
                     to={`storage/${crystalPage(c.id)}`}
                     onOpen={() => go(crystalPage(c.id))}
@@ -293,7 +295,15 @@ function Crystals({ page, go, become }: PageProps) {
   );
 }
 
-function WaitingToSend({ crystal, say }: { crystal: Crystal; say: (message: string) => void }) {
+function WaitingToSend({
+  crystal,
+  say,
+  retry,
+}: {
+  crystal: Crystal;
+  say: (message: string) => void;
+  retry?: boolean;
+}) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const send = useMutation({
@@ -301,6 +311,12 @@ function WaitingToSend({ crystal, say }: { crystal: Crystal; say: (message: stri
     onSuccess: () => say(t("team.synced")),
     onSettled: () => refreshTeam(qc),
   });
+  if (retry)
+    return (
+      <Button size="sm" variant="outline" isPending={send.isPending} onPress={() => send.mutate()}>
+        {t("storage.again")}
+      </Button>
+    );
   return (
     <Item
       mark={<Icon name="cloud" />}

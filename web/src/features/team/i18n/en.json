@@ -360,6 +360,8 @@
     "read_write": "You read and write",
     "local_copy": "Copy on this computer",
     "copy_info": "Without a copy you can only see records while connected.",
-    "read_admin": "You are an admin"
+    "read_admin": "You are an admin",
+    "login_title": "Sign in to “{{name}}”",
+    "wrong_crystal": "This invitation is for another crystal."
   }
 }

@@ -15,7 +15,7 @@ import { useSetsRights } from "../rights/rights";
 import { AgentRow, FolderRow, KindsRow, RecordsRow } from "../settings/CrystalRows";
 import { PageHead } from "../settings/PageHead";
 import { crystalPage, type PageProps } from "../settings/places";
-import { Group, PageRow, Row, Switch } from "../settings/Row";
+import { Fault, Group, PageRow, Row, Switch } from "../settings/Row";
 import { refusedOf, settingsWindow, useSettingsWindow } from "../settings/store";
 import { CrystalSummary } from "../versions/lazy";
 import { ConnectDialog, LeaveDialog, MovedLook } from "./lazy";
@@ -36,6 +36,50 @@ const wantsLink = (e: unknown) =>
   (e.code === "proof_invalid"
     ? e.extra.reason !== "clock"
     : ["key_refused", "address_unknown", "no_key"].includes(e.code ?? ""));
+
+/** Both entry points try the key at the known address before asking for another invitation. */
+export function SignIn({ crystal, say }: { crystal: Crystal; say: (text: string) => void }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const [dialog, show] = useState<"asked" | "refused" | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, fail] = useState("");
+  const login = async () => {
+    if (crystal.remote?.key === "closed") return show("asked");
+    setBusy(true);
+    fail("");
+    try {
+      await remoteApi.key(crystal.id);
+      say(t("team.synced"));
+    } catch (e) {
+      if (wantsLink(e)) show("refused");
+      else fail(errorText(e, t("region.offline")));
+    } finally {
+      setBusy(false);
+      refreshTeam(qc);
+    }
+  };
+  return (
+    <>
+      {error && <Fault role="alert">{error}</Fault>}
+      <Button size="sm" variant="outline" isPending={busy} onPress={() => void login()}>
+        {t("storage.login")}
+      </Button>
+      {dialog && (
+        <Suspense fallback={null}>
+          <ConnectDialog
+            login={crystal}
+            refused={dialog === "refused"}
+            onClose={(message) => {
+              show(null);
+              if (message) say(message);
+            }}
+          />
+        </Suspense>
+      )}
+    </>
+  );
+}
 
 export function RemoteRow({
   crystal,
@@ -64,8 +108,7 @@ export function RemoteRow({
   const records = useQuery({ ...teamQ.records(crystal.id), enabled: refused });
   const setsRights = useSetsRights();
   const [leaving, setLeaving] = useState<"disable" | "disconnect" | null>(null);
-  // the connect window: opened from the row or the menu, or by a refusal of the key («Попросите новую ссылку»)
-  const [reconnecting, setReconnecting] = useState<"asked" | "refused" | null>(null);
+  const [reconnecting, setReconnecting] = useState(false);
   // «Перейти» (net-17): the connect window on the address of the owner's checked statement
   const [going, setGoing] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -75,22 +118,6 @@ export function RemoteRow({
   const stopped = STOPPED.includes(state);
   const steps = nextStep(t, state, remote);
 
-  // «Подключить» (net-10): the login by key at the remembered address; a refusal opens the connect window — a link
-  // from the administrator is needed then
-  const byKey = async () => {
-    setBusy(true);
-    setFailure("");
-    try {
-      await remoteApi.key(crystal.id);
-      onStatus(t("team.synced"));
-    } catch (e) {
-      if (wantsLink(e)) setReconnecting("refused");
-      else setFailure(errorText(e, t("region.offline")));
-    } finally {
-      setBusy(false);
-      refreshTeam(qc);
-    }
-  };
   // «Перейти» (net-17): a person whose key the new server knows goes with one press; otherwise (no key, a server
   // without the login by key, any refusal) the connect window asks for an invitation code, as before. Only no
   // connection and a connection kept unfinished stay a line: the window is the one road to the new address
@@ -115,15 +142,8 @@ export function RemoteRow({
       refreshTeam(qc);
     }
   };
-  const keyed = person && (state === "detached" || state === "revoked") && remote.key !== "closed";
-  const line =
-    remote.key === "restored" && state === "revoked"
-      ? t("team.restored")
-      : remote.key === "closed" && state === "revoked"
-        ? t("team.access_closed")
-        : state === "detached"
-          ? t("team.not_connected")
-          : [t(`team.state.${state}`), ...steps].join(" ");
+  const needsLogin = state === "revoked" || state === "detached";
+  const line = [t(`team.state.${state}`), ...steps].join(" ");
 
   const run = async (body: Parameters<typeof remoteApi.sync>[1], done: string) => {
     setBusy(true);
@@ -163,7 +183,7 @@ export function RemoteRow({
               <Dropdown.Menu
                 onAction={(key) => {
                   if (key === "rename") onRename?.();
-                  if (key === "reconnect") setReconnecting("asked");
+                  if (key === "reconnect") setReconnecting(true);
                 }}
               >
                 {onRename && (
@@ -171,9 +191,11 @@ export function RemoteRow({
                     <Label>{t("crystals.rename")}</Label>
                   </Dropdown.Item>
                 )}
-                <Dropdown.Item id="reconnect" textValue={t("team.reconnect")}>
-                  <Label>{t("team.reconnect")}</Label>
-                </Dropdown.Item>
+                {!needsLogin && (
+                  <Dropdown.Item id="reconnect" textValue={t("team.reconnect")}>
+                    <Label>{t("team.reconnect")}</Label>
+                  </Dropdown.Item>
+                )}
               </Dropdown.Menu>
             </Dropdown.Popover>
           </Dropdown>
@@ -196,12 +218,17 @@ export function RemoteRow({
           value={
             <>
               <StateIcon state={state} />
-              {state === "exchanging"
-                ? t("team.state.exchanging")
-                : remote.synced_at && <RelativeTime at={remote.synced_at} />}
+              {state === "detached" ? (
+                t("team.not_connected")
+              ) : state === "exchanging" ? (
+                t("team.state.exchanging")
+              ) : (
+                remote.synced_at && <RelativeTime at={remote.synced_at} />
+              )}
             </>
           }
         >
+          {person && needsLogin && <SignIn crystal={crystal} say={onStatus} />}
           {person && remote.sync && !stopped && (
             <Button
               size="sm"
@@ -281,8 +308,9 @@ export function RemoteRow({
             ))}
         </div>
       )}
-      {/* «pending»: the row already says «N записей не отправлены» */}
-      {(steps.length > 0 || (state !== "in_sync" && state !== "pending")) && (
+      {["conflict", "partial", "ontology_changed", "other_server", "history_changed", "format_newer"].includes(
+        state,
+      ) && (
         <div className="teamrow__do" data-state={state}>
           <p>{line}</p>
           {state === "conflict" && <RawDetails text={remote.error} />}
@@ -308,26 +336,18 @@ export function RemoteRow({
               {t("team.do.adopt_ontology")}
             </Button>
           )}
-          {keyed && (
-            <Button size="sm" variant="ghost" isPending={busy} onPress={() => void byKey()}>
-              <Icon name="link" />
-              {t("team.connect_do")}
-            </Button>
-          )}
-          {person && !keyed && ["other_server", "history_changed", "revoked", "detached"].includes(state) && (
-            <Button size="sm" variant="ghost" onPress={() => setReconnecting("asked")}>
+          {person && ["other_server", "history_changed"].includes(state) && (
+            <Button size="sm" variant="ghost" onPress={() => setReconnecting(true)}>
               <Icon name="link" />
               {t("team.reconnect")}
             </Button>
           )}
-          {/* in brief no exchange would say «no connection»: the address is offered at once. An address that did not
-              answer «Перейти» can be a mistyped one: the next statement goes into the same field */}
-          {person && (state === "offline" || state === "off") && (!remote.moved || failure) && (
-            <Suspense fallback={null}>
-              <MovedLook crystal={crystal.id} onFound={(url) => void go(url)} />
-            </Suspense>
-          )}
         </div>
+      )}
+      {person && (state === "offline" || state === "off") && (!remote.moved || failure) && (
+        <Suspense fallback={null}>
+          <MovedLook crystal={crystal.id} onFound={(url) => void go(url)} />
+        </Suspense>
       )}
       {failure && (
         <p className="cryrow__error" role="alert">
@@ -407,9 +427,9 @@ export function RemoteRow({
         )}
         {reconnecting && (
           <ConnectDialog
-            refused={reconnecting === "refused"}
+            login={crystal}
             onClose={(text) => {
-              setReconnecting(null);
+              setReconnecting(false);
               if (text) onStatus(text);
             }}
           />

@@ -22,6 +22,7 @@ import { AskForm } from "./Asks";
 import { afterPair, readPair } from "./pairLink";
 import { LOOK, linkState } from "./state";
 import { accessKey, roleName } from "./words";
+import "../settings/i18n/load";
 import "./i18n/load";
 import "../crystals/about/i18n/load";
 import "./team-dialogs.css";
@@ -143,6 +144,7 @@ export function ConnectDialog({
   offered,
   moved = false,
   refused = false,
+  login,
   brief = false,
 }: {
   onClose: (status?: string) => void;
@@ -152,6 +154,7 @@ export function ConnectDialog({
   moved?: boolean;
   /** «Подключить» by the key was refused: a new link is the next step, and the window says so */
   refused?: boolean;
+  login?: { id: string; name: string };
   /** the crystal is kept in brief here: «Хранить целиком» is off then */
   brief?: boolean;
 }) {
@@ -161,7 +164,9 @@ export function ConnectDialog({
   const ids = useId();
   const profile = useProfileName();
   // «Перейти» (net-17): the new address stands in the field; the invitation code is the person's
-  const [text, setText] = useState(moved && offered ? offered : "");
+  const initial = moved && offered ? offered : "";
+  const [text, setText] = useState(initial);
+  const [discard, ask] = useState(false);
   const [code, setCode] = useState("");
   const [waiting, setWaiting] = useState(moved ? null : (offered ?? null));
   const [name, setName] = useState<string | null>(null);
@@ -243,6 +248,8 @@ export function ConnectDialog({
     try {
       const got = await remoteApi.preview(url, invitation, moved);
       if (mine !== turn.current) return;
+      if (login && got.crystal.id !== login.id && got.rebuilt?.crystal !== login.id)
+        return setFailure({ text: t("team.wrong_crystal") });
       setRebuilt(null);
       setName(null);
       setStep({ kind: "seen", seen: got });
@@ -374,9 +381,18 @@ export function ConnectDialog({
       setBusy(false);
     }
   };
-  const title = step.kind === "done" ? t("team.connected", { name: step.name }) : t("team.connect_title");
+  const title =
+    step.kind === "done"
+      ? t("team.connected", { name: step.name })
+      : login
+        ? t("team.login_title", { name: login.name })
+        : t("team.connect_title");
   const close = () => {
-    if (!busy) onClose(step.kind === "done" ? title : undefined);
+    if (busy) return;
+    if (step.kind === "done") return onClose(title);
+    if (!paired && !unfinished && ((text && text !== initial) || code || name !== null || card.about))
+      return ask(true);
+    onClose();
   };
   /** The crystal becomes the chosen one, and its records stand on the page under the closed windows. */
   const open = (id: string) => {
@@ -409,6 +425,19 @@ export function ConnectDialog({
             ? t("team.detached")
             : null;
 
+  if (discard)
+    return (
+      <Window title={t("storage.lose_text")} onOpenChange={() => ask(false)}>
+        <WindowFoot>
+          <Button size="sm" variant="ghost" onPress={() => ask(false)}>
+            {t("storage.back")}
+          </Button>
+          <Button size="sm" variant="danger" onPress={() => onClose()}>
+            {t("storage.close")}
+          </Button>
+        </WindowFoot>
+      </Window>
+    );
   return (
     <Window title={title} busy={busy} onOpenChange={(o) => !o && close()}>
       {step.kind === "done" ? (
@@ -678,7 +707,7 @@ export function ConnectDialog({
               </Button>
             ) : paired && !again ? null : (
               <Button size="sm" type="submit" isPending={busy}>
-                {t(again || RETRY(failure?.code) ? "team.retry" : "team.connect_do")}
+                {t(again || RETRY(failure?.code) ? "team.retry" : login ? "storage.login" : "team.connect_do")}
               </Button>
             )}
           </WindowFoot>

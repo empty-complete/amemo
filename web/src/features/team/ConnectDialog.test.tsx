@@ -114,6 +114,9 @@ test("пока сервер отвечает, окно ждёт: × выключ
   answer();
   await waitFor(() => expect(screen.getByRole("button", { name: "Закрыть" })).toBeEnabled());
   await userEvent.click(screen.getByRole("button", { name: "Закрыть" }));
+  expect(closed).not.toHaveBeenCalled();
+  await screen.findByText("Набранное пропадёт.");
+  await userEvent.click(screen.getByText("Закрыть"));
   expect(closed).toHaveBeenCalledOnce();
 });
 
@@ -156,7 +159,10 @@ test("a local copy asks to turn off the named switch after joining", async () =>
   serve();
   server.use(
     http.post("/api/v1/remotes", () =>
-      HttpResponse.json({ status: 409, code: "copy_here", title: "copy" }, { status: 409 }),
+      HttpResponse.json(
+        { status: 409, code: "copy_here", title: "copy" },
+        { status: 409, headers: { "content-type": "application/problem+json" } },
+      ),
     ),
   );
   await renderWithApp(<ConnectDialog onClose={() => {}} />);
