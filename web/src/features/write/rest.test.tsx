@@ -18,6 +18,7 @@ import views from "../../mocks/fixtures/records-b.json";
 import templates from "../../mocks/fixtures/templates.json";
 import { server } from "../../mocks/node";
 import { ID, N1, typedService, watchWords } from "../../test/typedService";
+import { arriveCorrection } from "../record/arrival";
 import { RecordPage } from "../record/RecordPage";
 import { landOwnSaves } from "./afterOwnSaves";
 import { draftKey, draftMark, loadDraft, saveDraft } from "./drafts";
@@ -57,7 +58,7 @@ const show = (id: string) => act(() => tabs.show(id));
 const close = (id: string) => act(() => tabs.close(id));
 
 /** The program on the page of N1, with its editor open. */
-async function writing() {
+async function writing(arrived = false) {
   window.history.replaceState(null, "", `/ui/atom/${N1}`);
   const root = createRootRoute({ component: Shell });
   const pages = [
@@ -78,7 +79,7 @@ async function writing() {
     </QueryClientProvider>,
   );
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("button", { name: "Править" }));
+  if (!arrived) await user.click(await screen.findByRole("button", { name: "Править" }));
   await title();
   return { user, mine: tabs.get().front };
 }
@@ -126,6 +127,26 @@ test.each([
   await waitFor(() => expect(loadDraft(KEY)).toBeNull());
   expect(seen.sent.map((x) => x.payload.label)).toEqual([{ ru: `${TYPED} М-2` }]);
   expect(lost()).toBe(0);
+});
+
+test("a correction from Documents rests with its tab before the first keystroke", async () => {
+  const view = views[A3];
+  const seen = typedService({ sources: view.sources }, [view.payload]);
+  const quote = "Погрешность ±3 % в диапазоне от 10 до 90 %";
+  const sources = view.payload.sources.map((s) => ({ ...s, quote, object_version: 3 }));
+  arriveCorrection({ ref: N1, revision: 1, sources });
+  const { mine, user } = await writing(true);
+  await show(tabs.open("/ui/records").id);
+  await noEditor();
+  expect(loadDraft(KEY)?.session?.state).toBe("typing");
+  expect(seen.sent).toEqual([]);
+  await show(mine);
+  await title();
+  await user.click(screen.getByRole("button", { name: "Готово" }));
+  await noEditor();
+  act(flushAll);
+  await waitFor(() => expect(seen.sent).toHaveLength(1));
+  expect(seen.sent[0]?.payload.sources).toMatchObject([{ quote, object_version: 3 }]);
 });
 
 test("the tab in front is closed over its editor: the text is saved", async () => {
