@@ -204,6 +204,46 @@ def test_the_claude_app_is_connected_by_its_settings_unless_its_account_plugin_w
     assert all(r.program != "claude-desktop" for r in connections.connect_all(env, state)) and not config.exists()
 
 
+@pytest.fixture
+def claude_data(home, env, monkeypatch):
+    from amemo.agents import platforms
+
+    monkeypatch.setattr(platforms, "system_name", lambda system=None: "windows")
+    monkeypatch.setattr(connections.wsl, "names", lambda: [])
+    env["LOCALAPPDATA"] = str(home / "Local")
+    folder = home / "Local/Claude-Data/claude_pzs8sxrjxfjjc"
+    folder.mkdir(parents=True)
+    return folder
+
+
+def rpm_plugin(data, api=cowork.PLUGIN_API, *, account="aa001122", updated=100, version="0.1.0a19"):
+    folder = data / "rpm" / account / "01020304"
+    name = "plugin_Aa00Bb11"
+    plugin_dir(folder / name, api, version)
+    path = folder / "manifest.json"
+    path.write_text(json.dumps({"lastUpdated": updated, "plugins": [{"name": "amemo", "id": name}]}))
+    return path
+
+
+def test_account_plugins_read_the_newest_manifest_first_and_keep_synced_separate(env, home, claude_data):
+    first = rpm_plugin(claude_data, updated=10, version="older")
+    second = rpm_plugin(claude_data, account="bb112233", updated=20, version="newer")
+    plugin_dir(home / ".claude/plugins/synced/account/amemo~g2", cowork.PLUGIN_API, "shared")
+    copies = connections.account_plugins(env)
+    assert [(p["source"], p["version"]) for p in copies] == [
+        ("rpm", "newer"), ("rpm", "older"), ("synced", "shared")]
+    assert [Path(p["path"]).parent for p in copies[:2]] == [second.parent, first.parent]
+
+
+def test_manifest_ids_are_checked_before_they_become_paths(env, claude_data, monkeypatch):
+    manifest = rpm_plugin(claude_data)
+    names = [r"..\x", "plugin_../x", "plugin_short", "plugin_" + "x" * 65, "plugin_aabbccdd\n",
+             "plugin_пппппппп", "plugin_0000000-", None, {}]
+    manifest.write_text(json.dumps({"plugins": [{"name": "amemo", "id": name} for name in names]}))
+    monkeypatch.setattr(connections, "_plugin_info", lambda path: pytest.fail(f"unexpected path {path}"))
+    assert connections.account_plugins(env) == []
+
+
 def test_connect_all_adds_no_second_way_beside_a_plugin_of_the_account(env, home, tmp_path, monkeypatch):
     """After the Windows setup the plugin is in the account and has not called yet."""
     from amemo.agents import families, platforms

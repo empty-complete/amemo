@@ -131,36 +131,82 @@ def _found(program: Program, env: Mapping[str, str]) -> bool:
     return any(_which(c, env) for c in program.commands) or any((home / d).is_dir() for d in program.dirs)
 
 
+PLUGIN_JSON_LIMIT = 4 * 1024 * 1024
+_RPM_ID = re.compile(r"plugin_[A-Za-z0-9]{8,64}")
+
+
+def _plugin_json(path: Path) -> dict:
+    """Файлы плагинов могут остаться недописанными. Больше 4 МиБ не читаем."""
+    try:
+        with path.open("rb") as file:
+            raw = file.read(PLUGIN_JSON_LIMIT + 1)
+        if len(raw) > PLUGIN_JSON_LIMIT:
+            return {}
+        data = json.loads(raw.decode("utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 def _plugin_info(root: Path) -> dict | None:
     """Папка плагина amemo: версия из plugin.json, версия обвязки из .mcp.json (заголовок X-Amemo-Plugin; без него —
     1, плагин до тонкого)."""
-    try:
-        manifest = json.loads((root / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
-        if manifest.get("name") != cowork.NAME:
-            return None
-        server = json.loads((root / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"][platforms.SERVER]
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+    manifest = _plugin_json(root / ".claude-plugin" / "plugin.json")
+    if manifest.get("name") != cowork.NAME:
         return None
-    headers = server.get("headers") if isinstance(server, dict) else None
-    api = seen.plugin_api(str((headers or {}).get(cowork.PLUGIN_HEADER, ""))) or 1
-    return {"path": str(root), "version": manifest.get("version"), "api": api,
-            "by_url": isinstance(server, dict) and "url" in server}
+    servers = _plugin_json(root / ".mcp.json").get("mcpServers")
+    server = servers.get(platforms.SERVER) if isinstance(servers, dict) else None
+    if not isinstance(server, dict) or not isinstance(server.get("headers", {}), dict):
+        return None
+    try:
+        api = seen.plugin_api(str(server.get("headers", {}).get(cowork.PLUGIN_HEADER, ""))) or 1
+    except ValueError:
+        return None
+    version = manifest.get("version")
+    return {"path": str(root), "version": version if isinstance(version, str) else None, "api": api,
+            "by_url": "url" in server}
+
+
+def _rpm_plugins(env: Mapping[str, str]) -> list[dict]:
+    """Плагины приложения Claude, сначала из последнего списка. Папки без строки в списке уже не работают."""
+    data = platforms.desktop_data(env)
+    if data is None:
+        return []
+    try:
+        manifests = sorted((data / "rpm").glob("*/*/manifest.json"))
+    except OSError:
+        return []
+    found = []
+    for path in manifests:
+        manifest = _plugin_json(path)
+        plugins, updated = manifest.get("plugins"), manifest.get("lastUpdated")
+        if not isinstance(plugins, list):
+            continue
+        for plugin in plugins:
+            if not isinstance(plugin, dict) or plugin.get("name") != cowork.NAME:
+                continue
+            name = plugin.get("id")
+            if not isinstance(name, str) or not _RPM_ID.fullmatch(name):
+                continue
+            info = _plugin_info(path.parent / name)
+            if info is not None:
+                found.append((updated if isinstance(updated, int) else 0, {**info, "source": "rpm"}))
+    return [info for _, info in sorted(found, key=lambda pair: pair[0], reverse=True)]
 
 
 def account_plugins(env: Mapping[str, str]) -> list[dict]:
-    """Плагины amemo из аккаунта Claude, которые Claude синхронизировал на эту машину:
-    ~/.claude/plugins/synced/<id>/amemo, amemo~g2, … (у каждого .claude-plugin/plugin.json)."""
+    """Плагины аккаунта Claude: rpm — внутри приложения, synced — также у команды claude."""
+    found = _rpm_plugins(env)
     base = home_(env) / ".claude" / "plugins" / "synced"
-    found = []
     try:
         folders = sorted(base.glob(f"*/{cowork.NAME}*"))
     except OSError:
-        return []
+        return found
     for folder in folders:
         if folder.is_dir() and (folder.name == cowork.NAME or folder.name.startswith(f"{cowork.NAME}~")):
             info = _plugin_info(folder)
             if info is not None:
-                found.append(info)
+                found.append({**info, "source": "synced"})
     return found
 
 
