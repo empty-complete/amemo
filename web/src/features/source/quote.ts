@@ -62,13 +62,16 @@ function joined(spans: string[], breaks?: Set<number>) {
 }
 
 /** Начало и конец (конец не включительно) цитаты по спанам; null — не найдена. */
-export function findQuote(spans: string[], quote: string, breaks?: Set<number>) {
-  const q = normalize(quote);
-  if (!q) return null;
+export function findQuote(spans: string[], quote: string | string[], breaks?: Set<number>) {
+  const candidates = (Array.isArray(quote) ? quote : [quote]).map(normalize).filter(Boolean);
+  if (!candidates.length) return null;
   const { text, map } = joined(spans, breaks);
-  const at = text.indexOf(q);
-  if (at < 0) return null;
-  const first = map[at] as Pos;
-  const last = map[at + q.length - 1] as Pos;
-  return { start: first, end: { span: last.span, offset: last.offset + 1 } };
+  for (const q of new Set(candidates)) {
+    const at = text.indexOf(q);
+    if (at < 0) continue;
+    const first = map[at] as Pos;
+    const last = map[at + q.length - 1] as Pos;
+    return { start: first, end: { span: last.span, offset: last.offset + 1 } };
+  }
+  return null;
 }

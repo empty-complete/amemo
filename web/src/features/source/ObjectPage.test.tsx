@@ -43,13 +43,23 @@ test("цитата Markdown с разметкой в конце отмечена
   const quote = `${lead}\n\n- **Опора** и \`трос\`\n- [Замеры](https://example.org)`;
   const pages = [`${lead} Другой абзац.\n\n${quote}`];
   server.use(http.get("/api/v1/objects/:id/versions/:n/text", () => HttpResponse.json({ pages })));
-  await renderWithApp(<MarkdownView id={MANUAL} version={1} quotes={[quote]} whenMarked="Взять" />);
+  const anchor = quote.replace(/\s+/g, " ");
+  await renderWithApp(<MarkdownView id={MANUAL} version={1} quotes={[anchor]} whenMarked="Взять" />);
   expect(await screen.findByText("Взять")).toBeVisible();
   expect(document.querySelector(".mdfile p:first-child mark")).toBeNull();
   expect(document.querySelector(".mdfile p mark")).toHaveTextContent(lead);
   expect(document.querySelector(".mdfile strong mark")).toHaveTextContent("Опора");
   expect(document.querySelector(".mdfile code mark")).toHaveTextContent("трос");
   expect(document.querySelector(".mdfile a mark")).toHaveTextContent("Замеры");
+});
+
+test("в блоке кода Markdown цитата сохраняет подчёркивания", async () => {
+  const quote = "def __init__(self)";
+  const pages = [`~~~\n${quote}:\n~~~`];
+  server.use(http.get("/api/v1/objects/:id/versions/:n/text", () => HttpResponse.json({ pages })));
+  await renderWithApp(<MarkdownView id={MANUAL} version={1} quotes={[quote]} whenMarked="Взять" />);
+  expect(await screen.findByText("Взять")).toBeVisible();
+  expect(document.querySelector(".mdfile pre mark")).toHaveTextContent(quote);
 });
 
 test("в цитате из файла Markdown нет слова, которое нарисовала выноска", async () => {
