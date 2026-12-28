@@ -202,9 +202,13 @@ def quote_page(old: list[str], new: list[str], text: str, page: int | None) -> i
     left = r"(?<!\w)" if text[0].isalnum() else ""
     right = r"(?!\w)" if text[-1].isalnum() else ""
     if text[0].isdigit():
-        left += r"(?<!\d[.,/])"
+        left += r"(?<!\d[.,/])(?<![+−–‒—‐‑﹣－-])"
+        if re.match(r"\d{3}(?!\d)", text):
+            left += r"(?<!\d )"
     if text[-1].isdigit():
         right += r"(?![.,/]\d)"
+        if re.fullmatch(r"[+−–‒—‐‑﹣－-]?\d{1,3}(?: \d{3})*", text):
+            right += r"(?! \d{3}(?!\d))"
     pattern = re.compile(left + re.escape(text) + right)
     before = {i for i, t in enumerate(old, 1) if pattern.search(t)}
     after = {i for i, t in enumerate(new, 1) if pattern.search(t)}

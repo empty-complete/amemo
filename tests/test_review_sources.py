@@ -157,6 +157,9 @@ def test_moved_quote_and_unquoted_source_need_no_question(kb, store, docs, monke
     (["1/20"], ["1/200"], "1/20", 1, None),
     (["КБ-14"], ["КБ-140"], "КБ-14", 1, None),
     (["5"], ["0,5"], "5", 1, None),
+    (["5"], ["−5"], "5", 1, None),
+    (["1"], ["1 200"], "1", 1, None),
+    (["200"], ["1 200"], "200", 1, None),
     ([], ["other", "x"], "x", 1, None),
     (["x"], [], "x", 1, None),
 ])
