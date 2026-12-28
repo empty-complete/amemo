@@ -12,7 +12,7 @@
       "check": "Check files",
       "choose": "Choose",
       "remove": "Remove",
-      "clear": "Clear the choice",
+      "clear": "Clear choice",
       "to_record": "To record"
     },
     "added": "Added: {{count}}",
