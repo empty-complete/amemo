@@ -163,16 +163,15 @@ other records.
 
 ## Documents and sources
 
-The **Documents** section is in the left column. Press **Add** or **Folder** (in a browser, paste the path of a file or
-a folder and press **Add**): the file stays where it lies, and amemo keeps its card, place, fingerprint and quotes. A
-copy of a file appears only after **Keep copy**; Settings → Documents counts and removes copies. A backup
+Open **Documents** in the left column and choose **Add** → **Files…** or **Folder…**. In a browser, choose files
+in the system dialog or enter a path for a folder. The file stays in place. amemo keeps its card, location,
+fingerprint and quotes. **Keep copy** saves a copy. Settings → Documents counts and removes copies. A backup
 with files: Settings → Crystals → **About this crystal** → **Technical details**, tick **With files** and press
 **Back up**.
 
 - **A card for any document:** an article, a book, a standard, a report, a letter, a drawing. It is there even when
-  only the file name is known; a DOI or an ISBN typed into the field and **Add** make a card without a file. Fields
-  come from the file, a pattern, **Look up** and **Catalyst** → **Ask**. What a machine may not write by itself waits
-  for **Accept** or **No**.
+  only the file name is known. For a card without a file, choose **Add** → **By link or DOI…**, enter the link,
+  DOI or ISBN, press **Find**, then **Add**. To fill in selected cards, use **More** → **Fill in cards…**.
 - **Quotes.** The text of the pages stays on this computer and shows a quote without the file. **Forget text** erases
   it; the quotes stay. amemo knows a moved file by its fingerprint and says **Not found** when it cannot find it.
 - **Reference list.** Choose documents, open **More** → **Reference list…**, choose the style and press **Copy**.
@@ -185,7 +184,7 @@ with files: Settings → Crystals → **About this crystal** → **Technical det
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/documents-dark.png">
-  <img alt="Documents: rows of documents with the state of their file, chosen rows and the List and Export buttons" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/documents-light.png" width="100%">
+  <img alt="Documents with file status and a selection. Reference list and Export are under More" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/documents-light.png" width="100%">
 </picture>
 
 ## People and the private key
