@@ -2,6 +2,7 @@ import type { TFunction } from "i18next";
 import type { components } from "../../api/schema";
 import { agentName, dayText, formatTime, formatValue, usd } from "../../ui/format";
 import { drawTitle } from "../../ui/textMarks";
+import { sentence } from "../kinds/shown";
 import { shownId } from "../settings/identity/api";
 import "./i18n/load";
 
@@ -49,9 +50,8 @@ export function when(at: string | null, t: TFunction, lang: string) {
 export function changeText(row: Need, t: TFunction, lang: string) {
   const { fields, value } = values(row, "edit");
   if (value) return `${formatValue(value.before, lang)} → ${formatValue(value.after, lang)}`;
-  return [...new Set((fields ?? []).map((name) => t(`news.${name}`, { defaultValue: t("news.body") })))].join(
-    ", ",
-  );
+  const names = (fields ?? []).map((name) => t(`news.${name}`, { defaultValue: t("news.body") }));
+  return sentence([...new Set(names)].join(", "), lang);
 }
 
 export function minutes(until: string) {

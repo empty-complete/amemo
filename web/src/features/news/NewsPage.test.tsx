@@ -34,6 +34,8 @@ test("a title change starts with a capital letter", () => {
   const row = samples("edit")[0] as Need;
   const edit = { ...row, values: { fields: ["label"], value: null } };
   expect(changeText(edit, i18n.t, "ru")).toBe("Название");
+  edit.values.fields.unshift("body");
+  expect(changeText(edit, i18n.t, "ru")).toBe("Текст, название");
 });
 
 test("measurements in questions stay together, including signs and thousands", () => {
@@ -344,7 +346,7 @@ test("a repeat Catalyst found names both records, and one press takes the merge 
   const merge = await screen.findByRole("button", { name: `Объединить, ${found}` });
   const row = within(merge.closest("li") as HTMLElement);
   expect(row.getByText(found)).toBeVisible();
-  expect(row.getByText("текст, источники")).toBeVisible();
+  expect(row.getByText("Текст, источники")).toBeVisible();
   // his own figure, and not the sign of a program nobody knows
   expect(merge.closest("li")?.querySelector(".need-sign .cr")).not.toBeNull();
   // one name for both stands once
