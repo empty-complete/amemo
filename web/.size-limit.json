@@ -30,6 +30,9 @@
       "!python/amemo_web/dist/assets/markdown-*.js",
       "!python/amemo_web/dist/assets/Pictures-*.js",
       "!python/amemo_web/dist/assets/KindPage-*.js",
+      "!python/amemo_web/dist/assets/KindFile-*.js",
+      "!python/amemo_web/dist/assets/ImportPage-*.js",
+      "!python/amemo_web/dist/assets/ExportPage-*.js",
       "!python/amemo_web/dist/assets/yaml-*.js",
       "!python/amemo_web/dist/assets/ReferenceWindow-*.js",
       "!python/amemo_web/dist/assets/Export-*.js",
@@ -83,7 +86,7 @@
       "!python/amemo_web/dist/assets/KeepCopy-*.js",
       "!python/amemo_web/dist/assets/en-*.js"
     ],
-    "limit": "786 kB",
+    "limit": "790 kB",
     "gzip": true
   },
   {
@@ -233,7 +236,7 @@
     "gzip": true
   },
   {
-    "name": "Лениво: настройки (окно, страница и их тексты на двух языках), страница вида записи, «Приложения» (список, окна, шаг первого запуска) и права агентов",
+    "name": "Лениво: настройки (окно, страница и их тексты на двух языках), страница вида записи, «Приложения» (список, окна, шаг первого запуска), права агентов, виды файлом, загрузка и выгрузка записей",
     "path": [
       "python/amemo_web/dist/assets/Settings*-*.js",
       "python/amemo_web/dist/assets/Settings*-*.css",
@@ -241,9 +244,12 @@
       "python/amemo_web/dist/assets/KindPage-*.css",
       "python/amemo_web/dist/assets/AppsList-*.js",
       "python/amemo_web/dist/assets/AppsStep-*.js",
-      "python/amemo_web/dist/assets/RightsList-*.js"
+      "python/amemo_web/dist/assets/RightsList-*.js",
+      "python/amemo_web/dist/assets/KindFile-*.js",
+      "python/amemo_web/dist/assets/ImportPage-*.js",
+      "python/amemo_web/dist/assets/ExportPage-*.js"
     ],
-    "limit": "78 kB",
+    "limit": "94 kB",
     "gzip": true
   },
   {
