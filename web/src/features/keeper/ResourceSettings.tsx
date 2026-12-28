@@ -8,7 +8,8 @@ import { Fold } from "../../ui/Fold";
 import { dayText, formatDate, usd } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { Select } from "../../ui/Select";
-import { asks, ResourceDecision } from "../chat/ResourceDecision";
+import { asks } from "../chat/jobState";
+import { ResourceDecision } from "../chat/ResourceDecision";
 import { Row, Switch } from "../settings/Row";
 import { intoView } from "../settings/turn";
 
@@ -49,7 +50,13 @@ export function ResourceSettings({ scope, usage }: { scope: unknown[]; usage?: b
   const orderItems = useRef(new Map<string, HTMLLIElement>());
   const save = useMutation({
     mutationFn: async (body: Update) => data(await api.PUT("/catalyst/settings", { body })),
-    onSuccess: (value) => client.setQueryData(key, value),
+    onSuccess: (value, body) => {
+      client.setQueryData(key, value);
+      // the open talk shows its questions, or takes them away, at once
+      if (body.followups != null)
+        for (const talk of ["owner-chat", "dialogue-history"])
+          void client.invalidateQueries({ queryKey: [talk] });
+    },
   });
   const pending = useQuery({
     queryKey: ["catalyst-decisions", ...scope],
@@ -108,6 +115,14 @@ export function ResourceSettings({ scope, usage }: { scope: unknown[]; usage?: b
                 checked={current.enabled}
                 disabled={save.isPending}
                 onChange={(enabled) => save.mutate({ enabled })}
+              />
+            </Row>
+            <Row label={t("keeper.resource_followups")}>
+              <Switch
+                label={t("keeper.resource_followups")}
+                checked={current.followups ?? true}
+                disabled={save.isPending}
+                onChange={(followups) => save.mutate({ followups })}
               />
             </Row>
             <Row label={t("keeper.resource_mode")}>
