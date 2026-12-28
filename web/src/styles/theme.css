@@ -44,8 +44,11 @@
   --press-ink: oklch(98.5% 0.003 265);
   --select: #e9e7e1;
   --quiet: var(--surface-secondary);
+  /* the round sign of a warning and of a fault (ui/InfoTip.tsx); -ink is the letter on it */
   --warn: #8a5a00;
+  --warn-ink: #ffffff;
   --bad: #b3392b;
+  --bad-ink: #ffffff;
   --ok: var(--success);
   --mark: oklch(92% 0.09 95);
   --paper: oklch(99% 0.004 265);
@@ -71,8 +74,9 @@
   --map-ink: var(--foreground);
   --map-muted: var(--muted);
 
-  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
-  --mono: ui-monospace, "SF Mono", "Cascadia Mono", "Roboto Mono", Menlo, Consolas, monospace;
+  /* Segoe UI by its name first: on Windows system-ui is another font in some languages of the system */
+  --font: "Segoe UI", system-ui, -apple-system, Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+  --mono: "Cascadia Mono", ui-monospace, "SF Mono", "Roboto Mono", Menlo, Consolas, monospace;
   --t-meta: 0.8125rem;
   --t-label: 0.875rem;
   --t-body: 1rem;
@@ -130,9 +134,11 @@
   --press: oklch(95% 0.005 265);
   --press-ink: oklch(16% 0.01 265);
   --select: #3e3d3a;
-  --quiet: #2f2f2c;
+  --quiet: #343431;
   --warn: #e9b04e;
+  --warn-ink: #1b1b1a;
   --bad: #ef8a7d;
+  --bad-ink: #1b1b1a;
   --ok: var(--success);
   --mark: oklch(45% 0.08 95);
   --paper: oklch(96% 0.004 265);
