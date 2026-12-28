@@ -438,6 +438,7 @@ function MoleculeDialog({ id, recordRef, onClose }: { id: string; recordRef: str
   const [salt] = useState(() => crypto.randomUUID());
   const v = m.data;
   const candidates = useCandidates(recordRef, v?.members.map((x) => x.ref) ?? []);
+  const canAdd = v?.state === "active" && candidates.length > 0;
   const name = (r: string) => {
     const rec = v?.members.find((x) => x.ref === r);
     return rec?.hidden ? t("derived.hidden") : (rec?.label ?? r);
@@ -512,45 +513,6 @@ function MoleculeDialog({ id, recordRef, onClose }: { id: string; recordRef: str
           <Link className="derived__map" {...mapLink(recordRef, v.id)} onClick={onClose}>
             {t("derived.on_map")}
           </Link>
-          {v.can_edit && (
-            <div className="derived__actions">
-              <label className="derived__field">
-                <span>{t("derived.reason")}</span>
-                <input value={why} onChange={(e) => setWhy(e.target.value)} />
-              </label>
-              {v.state === "active" && candidates.length > 0 && (
-                <div className="derived__row">
-                  <Select label={t("derived.add_pick")} value={add} onChange={(v) => setAdd(v)}>
-                    <option value="">{t("derived.add_pick")}</option>
-                    {candidates.map((c) => (
-                      <option key={c.ref} value={c.ref}>
-                        {c.label}
-                      </option>
-                    ))}
-                  </Select>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    isDisabled={busy || !add || !why.trim()}
-                    onPress={() => change("add", add)}
-                  >
-                    {t("derived.add")}
-                  </Button>
-                </div>
-              )}
-              <Button
-                size="sm"
-                variant="ghost"
-                isDisabled={busy || !why.trim()}
-                onPress={() => change(v.state === "active" ? "dissolve" : "restore")}
-              >
-                {v.state === "active" ? t("derived.dissolve") : t("derived.restore")}
-              </Button>
-            </div>
-          )}
-          <span role="status" aria-live="polite" className={error ? "derived__error" : "sr-only"}>
-            {error}
-          </span>
           <Fold className="derived__history" summary={t("derived.history")}>
             <ol>
               {v.history.map((h) => (
@@ -562,6 +524,47 @@ function MoleculeDialog({ id, recordRef, onClose }: { id: string; recordRef: str
               ))}
             </ol>
           </Fold>
+          {v.can_edit && (
+            <>
+              {canAdd && (
+                <Select label={t("derived.add_pick")} value={add} onChange={setAdd}>
+                  <option value="">{t("derived.add_pick")}</option>
+                  {candidates.map((c) => (
+                    <option key={c.ref} value={c.ref}>
+                      {c.label}
+                    </option>
+                  ))}
+                </Select>
+              )}
+              <label className="derived__field">
+                <span>{t("derived.reason")}</span>
+                <input className="fld" value={why} onChange={(e) => setWhy(e.target.value)} />
+              </label>
+            </>
+          )}
+          <span role="status" aria-live="polite" className={error ? "derived__error" : "sr-only"}>
+            {error}
+          </span>
+          {v.can_edit && (
+            <WindowFoot>
+              <Button
+                variant="ghost"
+                isDisabled={busy || !why.trim()}
+                onPress={() => change(v.state === "active" ? "dissolve" : "restore")}
+              >
+                {v.state === "active" ? t("derived.dissolve") : t("derived.restore")}
+              </Button>
+              {canAdd && (
+                <Button
+                  className="pillbtn"
+                  isDisabled={busy || !add || !why.trim()}
+                  onPress={() => change("add", add)}
+                >
+                  {t("derived.add")}
+                </Button>
+              )}
+            </WindowFoot>
+          )}
         </>
       )}
     </Window>
