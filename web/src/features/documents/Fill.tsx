@@ -1,12 +1,9 @@
-// «Каталист» (lit-20; spec 5.6): before the press one line says that the first pages go to the model, then one
-// button «Спросить». Nothing goes out before it. One card is asked at once: empty fields are filled with the origin
-// AI, the rest comes as proposals on the card. A set is a job with a count and «Стоп» in the job bar.
+// The plan counts files locally. Only the second press sends page text to the model (lit-20).
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
-import { Icon } from "../../ui/icons";
 import { Window, WindowFoot } from "../../ui/Window";
 import "./i18n/load";
 import "./lookup.css";
@@ -32,7 +29,7 @@ export function Fill({ cards, onClose }: { cards: string[]; onClose: () => void 
   const files = plan.data?.files ?? 0;
   return (
     <Window
-      title={t("docs.fill.do.catalyst")}
+      title={t("docs.fill.title")}
       isDismissable={!ask.isPending}
       onOpenChange={(open) => !open && onClose()}
     >
@@ -53,7 +50,6 @@ export function Fill({ cards, onClose }: { cards: string[]; onClose: () => void 
           isPending={ask.isPending}
           onPress={() => ask.mutate()}
         >
-          <Icon name="chat" />
           {t("docs.fill.do.ask")}
         </Button>
       </WindowFoot>

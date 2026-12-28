@@ -1,4 +1,4 @@
-// lit-9: «Найти» binds a file that was not found; the block then reads «На месте», and the answer «Найдено 1 из 3»
+// lit-9: «Найти» binds a file that was not found, and the answer «Найдено 1 из 3»
 // stays on the screen instead of going with the form. The second step offers files of the same work.
 import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -35,13 +35,14 @@ let bind: (o: ObjectView) => void = () => {};
 function Page() {
   const [o, setO] = useState(view("not_found"));
   bind = setO;
-  return <FileBlock o={o} type="PDF" owner />;
+  return <FileBlock o={o} owner />;
 }
 
 test("the answer of «Найти» stays after the file it found is bound", async () => {
   server.use(http.post("*/api/v1/documents/find", () => HttpResponse.json({ bound: 1, found: 1, total: 3 })));
   await renderWithApp(<Page />);
   const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: ru.docs.do.choose }));
   await user.click(await screen.findByRole("button", { name: ru.docs.file.do.find }));
   await user.type(screen.getByLabelText(ru.docs.path), "/home/me/far");
   await user.click(screen.getAllByRole("button", { name: ru.docs.file.do.find }).at(-1) as HTMLElement);
@@ -51,8 +52,16 @@ test("the answer of «Найти» stays after the file it found is bound", asyn
   expect(screen.getByText("Найдено 1 из 3")).toBeTruthy();
 });
 
-test("«Ещё файл» stays for an own card of a file sent to a cloud, not for a cloud card", async () => {
+test("«Ещё файл» takes the first whole local card, even with several local cards", async () => {
+  const joined: string[] = [];
   server.use(
+    http.post("*/api/v1/documents/add", () =>
+      HttpResponse.json({ added: [{ id: view("copy").id, version: 1 }] }),
+    ),
+    http.post("*/api/v1/documents/:id/files", ({ params }) => {
+      joined.push(String(params.id));
+      return HttpResponse.json({ added: true, quotes: { found: 0, total: 0 } });
+    }),
     http.post("*/api/v1/objects/:id/versions/:n/place", () =>
       HttpResponse.json(
         { type: "about:blank", title: "other", status: 409, code: "other_file" },
@@ -75,16 +84,21 @@ test("«Ещё файл» stays for an own card of a file sent to a cloud, not f
   const card = { id, label: "Работа", part: null, short: "Работа" };
   const user = userEvent.setup();
   const locate = async (o: ObjectView) => {
-    const page = await renderWithApp(<FileBlock o={o} type="PDF" owner />);
+    const page = await renderWithApp(<FileBlock o={o} owner />);
+    await user.click(await screen.findByRole("button", { name: ru.docs.do.choose }));
     await user.click(await screen.findByRole("button", { name: ru.docs.file.do.locate }));
     await user.type(screen.getByLabelText(ru.docs.path), "/home/me/b.pdf");
     await user.click(screen.getAllByRole("button", { name: ru.docs.file.do.locate }).at(-1) as HTMLElement);
     await screen.findByText(ru.docs.file.other);
     return page;
   };
-  const own = await locate({ ...view("not_found"), cloud, cards: [card] });
-  // beside «Это другой файл.» and in the block of the cards
-  expect(screen.getAllByRole("button", { name: ru.docs.file.do.another_file })).toHaveLength(2);
+  const own = await locate({
+    ...view("not_found"),
+    cloud,
+    cards: [{ ...card, id: "atm:cloud", cloud: true }, card, { ...card, id: "atm:second" }],
+  });
+  await user.click(screen.getByRole("button", { name: ru.docs.file.do.another_file }));
+  await vi.waitFor(() => expect(joined).toEqual([id.slice(4)]));
   own.unmount();
   await locate({ ...view("not_found"), cloud: { ...cloud, mine: false }, cards: [{ ...card, cloud: true }] });
   expect(screen.queryByRole("button", { name: ru.docs.file.do.another_file })).toBeNull();
@@ -111,6 +125,7 @@ test("«Найти» offers other files of the same work: the only one of a card
   );
   await renderWithApp(<Page />);
   const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: ru.docs.do.choose }));
   await user.click(await screen.findByRole("button", { name: ru.docs.file.do.find }));
   await user.type(screen.getByLabelText(ru.docs.path), "/home/me/far");
   await user.click(screen.getAllByRole("button", { name: ru.docs.file.do.find }).at(-1) as HTMLElement);

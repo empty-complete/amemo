@@ -319,25 +319,16 @@
   width: 100%;
 }
 
-/* the block «Файл» on the page of a document */
-.file-block__info,
+/* The name of a file and its deeds. */
+.file-block > :not(:first-child) {
+  margin-top: var(--s-xs);
+}
 .file-block__do {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--s-xs) var(--s-md);
   margin: 0;
-}
-.file-block__more {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: var(--s-xs);
-  margin: 0;
-}
-.file-block__more dd {
-  margin: 0;
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 
 /* «Страницы», «Ещё документ», «Ещё файл» (lit-19) */
@@ -416,7 +407,7 @@
   color: var(--muted);
 }
 
-/* lit-31: a file of a cloud crystal — who sent it, the line before «Забрать файл», «Автор забрал файл: N» */
+/* lit-31: a file of a cloud crystal — who sent it, cloud removal and the member's copy */
 .cloud-file__from,
 .cloud-file__ask,
 .cloud-file__taken {

@@ -6843,7 +6843,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Убрать» or «Оставить» after «Автор забрал файл: N» (lit-31): remove true takes the copies of the taken versions out of the store, false keeps them; the line goes in both cases. Only the person's own press removes a copy. Only a person. Off on a team server */
+        /** «Оставить» or «Удалить у себя» after «Файл убран из облака» (lit-31). With remove true the service deletes local copies of withdrawn versions, except the only file of a personal document or a stored file shared with other versions. If removed is zero the page says the file stayed. With remove false all copies stay. Both choices clear the notice. Only a person. Off on a team server */
         post: operations["settleTakenFile"];
         delete?: never;
         options?: never;
@@ -6864,7 +6864,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** «Забрать файл» from the person's own amemo (lit-31): DELETE /sync/objects/{digest} on the server of the connected cloud crystal, then an exchange. The own file and copies here stay. Only a person. Off on a team server */
+        /** «Убрать из облака» from the person's own amemo (lit-31): DELETE /sync/objects/{digest} on the server of the connected cloud crystal, then an exchange. The own file and copies here stay. Only a person. Off on a team server */
         delete: operations["takeBackCrystalFile"];
         options?: never;
         head?: never;
@@ -7593,7 +7593,7 @@ export interface paths {
         /** Team server: a file for a later push, checked against its digest; no object is created until a push cites it. Member */
         put: operations["putSyncObject"];
         post?: never;
-        /** Team server: «Забрать файл» (lit-31) — the bytes of the file leave the server; records and witnesses stay, the version stays without bytes (stored false) and the members learn it by the journal. The person who sent it or an administrator (403 not_yours); a file never sent — 404 not_sent. Only a person */
+        /** Team server: «Убрать из облака» (lit-31) — the bytes of the file leave the server; records and witnesses stay, the version stays without bytes (stored false) and the members learn it by the journal. The person who sent it or an administrator (403 not_yours); a file never sent — 404 not_sent. Only a person */
         delete: operations["takeBackSyncObject"];
         options?: never;
         head?: never;
@@ -12968,7 +12968,7 @@ export interface components {
             agents?: boolean;
             /** @description The last version is not found, and this earlier version was put back at its path (documents-pages-6): the block «Файл» and the page of the file show it. Absent — the last version stands for the file */
             back?: number;
-            /** @description lit-31: a file of a cloud crystal. stored — the server holds the bytes of the last version; mine — sent from this computer; sender — the author of the first record that cites it (null when mine); may_take_back — «Забрать файл» (the sender or an administrator); cached — the bytes are in the view cache; taken — versions the author took back of which this computer keeps a copy («Автор забрал файл: N») */
+            /** @description lit-31: a file of a cloud crystal. stored — the server holds the bytes of the last version; mine — sent from this computer; sender — the author of the first record that cites it (null when mine); may_take_back — «Убрать из облака» (the sender or an administrator); cached — the bytes are in the view cache; taken — versions the author took back of which this computer keeps a copy («Файл убран из облака») */
             cloud?: {
                 crystal: string | null;
                 /** Format: uuid */

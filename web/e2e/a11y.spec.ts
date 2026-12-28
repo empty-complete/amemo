@@ -65,6 +65,14 @@ const opened: [string, string, (p: import("@playwright/test").Page) => Promise<v
     },
   ],
   [
+    "таблица на странице файла",
+    "./object/0193b7c2-5e1a-7d40-9f2e-0000000000a2",
+    async (p) => {
+      await p.getByRole("button", { name: "Наблюдения_ноябрь.xlsx", exact: true }).click();
+      await p.getByRole("table", { name: "Лист В-2" }).waitFor();
+    },
+  ],
+  [
     "страница источника рядом с записью",
     `./atom/${A3}`,
     async (p) => {

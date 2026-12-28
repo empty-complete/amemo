@@ -1,7 +1,4 @@
-// A file of a cloud crystal in the block «Файл» (lit-31, literature 10.7): who sent it («От: Анна»), «Открыть» that
-// brings the bytes into the view cache (checked against the digest first; not a copy), «Забрать файл» for the sender
-// and an administrator with the line «У участников могли остаться копии.» before the press, and «Автор забрал файл:
-// N» with «Убрать» and «Оставить» for a member who keeps a copy. A copy of a member goes only by their own press.
+// The sender or an administrator can remove the cloud file. Only a member can delete their own stored copy.
 import { Button } from "@heroui/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -66,6 +63,7 @@ export function CloudFile({ o, owner }: { o: ObjectView; owner: boolean }) {
   if (!cloud || !last) return null;
   const err = view.error ?? takeBack.error ?? settle.error;
   const away = last.state === "in_cloud" && !cloud.cached;
+  const kept = settle.variables && settle.data?.removed === 0;
   return (
     <div className="cloud-file" data-testid="cloud-file">
       {cloud.sender && !cloud.mine && (
@@ -92,6 +90,9 @@ export function CloudFile({ o, owner }: { o: ObjectView; owner: boolean }) {
       {asking && (
         <p className="cloud-file__ask">
           <span>{t("docs_cloud.copies")}</span>
+          <Button size="sm" variant="ghost" onPress={() => setAsking(false)}>
+            {t("documents.cancel")}
+          </Button>
           <Button
             size="sm"
             variant="danger"
@@ -100,17 +101,16 @@ export function CloudFile({ o, owner }: { o: ObjectView; owner: boolean }) {
           >
             {t("docs_cloud.do.take_back")}
           </Button>
-          <Button size="sm" variant="ghost" onPress={() => setAsking(false)}>
-            {t("documents.cancel")}
-          </Button>
         </p>
       )}
-      {cloud.taken > 0 && owner && (
+      {owner && kept && (
         <p className="cloud-file__taken" role="status">
-          <span>{t("docs_cloud.taken", { count: cloud.taken })}</span>
-          <Button size="sm" variant="ghost" isDisabled={settle.isPending} onPress={() => settle.mutate(true)}>
-            {t("docs_cloud.do.remove")}
-          </Button>
+          {t("docs_cloud.kept")}
+        </p>
+      )}
+      {cloud.taken > 0 && owner && !kept && (
+        <p className="cloud-file__taken" role="status">
+          <span>{t("docs_cloud.taken")}</span>
           <Button
             size="sm"
             variant="ghost"
@@ -118,6 +118,9 @@ export function CloudFile({ o, owner }: { o: ObjectView; owner: boolean }) {
             onPress={() => settle.mutate(false)}
           >
             {t("docs_cloud.do.keep")}
+          </Button>
+          <Button size="sm" variant="ghost" isDisabled={settle.isPending} onPress={() => settle.mutate(true)}>
+            {t("docs_cloud.do.remove")}
           </Button>
         </p>
       )}

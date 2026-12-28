@@ -76,6 +76,7 @@ test("от записи к источнику: место в таблице, и�
   await page.getByRole("button", { name: `${table}, лист В-2, B4:C9` }).click();
   await sourceBeside(page, isMobile, table).getByRole("link", { name: table, exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Наблюдения ноябрь" })).toBeVisible();
+  await page.getByRole("button", { name: table, exact: true }).click();
   await expect(page.getByRole("table", { name: "Лист В-2" }).locator("td[data-cited]")).toHaveCount(12);
 });
 
@@ -112,25 +113,61 @@ test("содержание записи: формула с обозначени�
   await expect(table.getByRole("row")).toHaveCount(5);
 });
 
+// Контраст чёрной печати на белой бумаге с фильтром страницы и фоном отметки.
+async function quoteContrast(page: Page, blend: "multiply" | "screen") {
+  const layer = page.locator(".textLayer:has(mark.q)").first();
+  await expect(layer).toHaveCSS("mix-blend-mode", blend);
+  const ratio = await layer.evaluate((el) => {
+    const canvas = el.parentElement?.querySelector("canvas");
+    const mark = el.querySelector("mark.q");
+    const ctx = document.createElement("canvas").getContext("2d");
+    if (!canvas || !mark || !ctx) throw new Error("Missing PDF layer");
+    ctx.filter = getComputedStyle(canvas).filter;
+    ctx.fillStyle = "black";
+    ctx.fillRect(0, 0, 1, 1);
+    ctx.fillStyle = "white";
+    ctx.fillRect(1, 0, 1, 1);
+    ctx.filter = "none";
+    ctx.globalCompositeOperation = getComputedStyle(el).mixBlendMode as GlobalCompositeOperation;
+    ctx.fillStyle = getComputedStyle(mark).backgroundColor;
+    ctx.fillRect(0, 0, 2, 1);
+    const pixels = ctx.getImageData(0, 0, 2, 1).data;
+    const channel = (i: number) => {
+      const c = (pixels[i] ?? 0) / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    };
+    const light = (i: number) => 0.2126 * channel(i) + 0.7152 * channel(i + 1) + 0.0722 * channel(i + 2);
+    const a = light(0);
+    const b = light(4);
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  });
+  expect(ratio).toBeGreaterThanOrEqual(4.5);
+}
+
 test("страница PDF в тёмной теме: перекрашена под палитру, «Как в файле» возвращает цвета и запоминается", async ({
   page,
 }) => {
   await page.goto(FILE);
+  await page.getByRole("button", { name: "Руководство_МС-1.pdf" }).click();
   const btn = page.getByRole("button", { name: "Как в файле" });
   const canvas = page.locator(".pdf__inner canvas").first();
   await expect(canvas).toBeVisible({ timeout: 15_000 });
   await expect(btn).toBeHidden();
   const filter = () => canvas.evaluate((c) => getComputedStyle(c).filter);
   expect(await filter()).toBe("none");
+  await quoteContrast(page, "multiply");
   await page.evaluate(() => {
     document.documentElement.dataset.theme = "dark";
   });
   await expect(btn).toBeVisible();
   expect(await filter()).toContain("invert");
+  await quoteContrast(page, "screen");
   await btn.click();
   await expect(btn).toHaveAttribute("aria-pressed", "true");
   expect(await filter()).not.toContain("invert");
+  await quoteContrast(page, "multiply");
   await page.reload();
+  await page.getByRole("button", { name: "Руководство_МС-1.pdf" }).click();
   await page.evaluate(() => {
     document.documentElement.dataset.theme = "dark";
   });
@@ -141,21 +178,32 @@ test("PDF целиком: открыт на странице цитаты, ли�
   page,
 }) => {
   await page.goto(FILE);
+  await page.getByRole("button", { name: "Руководство_МС-1.pdf" }).click();
   const pdf = page.locator(".pdf");
   await expect(pdf.locator(".textLayer mark.q").first()).toBeAttached({ timeout: 15_000 });
-  const where = pdf.getByText(/^Стр\. \d+ из 2$/);
-  await expect(where).toBeVisible();
+  await expect(pdf.locator(".pdf__pages")).toHaveText("Стр. из 2");
   await expect(pdf.locator(".pdf__sheet")).toHaveCount(2);
+  // Поля листа выходят за край панели, строка помещается целиком.
+  const sheet = pdf.locator('.pdf__sheet[data-page="2"]');
+  const doc = pdf.locator(".pdf__doc");
+  const width = await doc.evaluate((el) => el.clientWidth);
+  expect(await sheet.evaluate((el) => el.clientWidth)).toBeGreaterThan(width);
+  const box = await doc.boundingBox();
+  const line = await sheet.locator(".textLayer mark.q").first().boundingBox();
+  expect(line?.x ?? 0).toBeGreaterThanOrEqual(box?.x ?? 0);
+  expect((line?.x ?? 0) + (line?.width ?? 0)).toBeLessThanOrEqual((box?.x ?? 0) + (box?.width ?? 0));
   const go = pdf.getByRole("textbox", { name: "Перейти к странице" });
   await go.fill("1");
   await go.press("Enter");
-  await expect(where).toHaveText("Стр. 1 из 2");
+  await expect(go).toHaveValue("1");
+  await expect(pdf.locator('.pdf__sheet[data-page="1"]')).toBeInViewport();
   await go.fill("2");
   await go.press("Enter");
-  await expect(where).toHaveText("Стр. 2 из 2");
+  await expect(go).toHaveValue("2");
+  await expect(pdf.locator('.pdf__sheet[data-page="2"]')).toBeInViewport();
   await pdf.getByRole("button", { name: "На весь экран" }).click();
   await expect(page.locator(".pdf[data-full]")).toBeVisible();
-  await page.keyboard.press("Escape");
+  await pdf.getByRole("button", { name: "Свернуть", exact: true }).click();
   await expect(page.locator(".pdf[data-full]")).toHaveCount(0);
 });
 
@@ -168,15 +216,18 @@ test("beside a record a PDF scrolls inside its place, also in a low window; a pr
   await page.getByRole("button", { name: MANUAL }).click();
   const beside = sourceBeside(page, isMobile);
   await expect(beside.locator(".textLayer mark.q").first()).toBeInViewport({ timeout: 15_000 });
+  const go = beside.getByRole("textbox", { name: "Перейти к странице" });
+  await expect(go).toHaveValue("2");
+  await expect(beside.locator(".pdf__pages")).toHaveText("Стр. из 2");
   const place = await beside.boundingBox();
   const doc = await beside.locator(".pdf__doc").boundingBox();
   expect(doc?.height ?? 0).toBeGreaterThan(150);
   // the pages have their own window: they do not all stand one under another, drawn at once
   expect(doc?.height ?? 0).toBeLessThan(place?.height ?? 0);
   await beside.getByRole("button", { name: "Предыдущая страница" }).click();
-  await expect(beside.getByText("Стр. 1 из 2")).toBeVisible();
+  await expect(go).toHaveValue("1");
   await expect(beside.locator('.pdf__sheet[data-page="1"]')).toBeInViewport();
-  await beside.locator('.pdf__sheet[data-page="1"]').click({ position: { x: 8, y: 8 } });
+  await beside.locator('[data-page="1"] .textLayer span', { hasText: "Комплект" }).first().click();
   await expect(page).toHaveURL(/\/object\//);
 });
 

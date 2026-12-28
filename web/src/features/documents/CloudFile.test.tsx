@@ -1,5 +1,4 @@
-// A file of a cloud crystal (lit-31, П10.14): who sent it; «Забрать файл» only after the line about copies; «Автор
-// забрал файл: N» with «Убрать» and «Оставить» for a member who keeps a copy.
+// Cloud file actions and the member's copy (lit-31, П10.14).
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
@@ -67,7 +66,19 @@ test("a member who keeps a copy decides: «Оставить» keeps it", async (
     }),
   );
   await renderWithApp(<CloudFile o={view({ stored: false, taken: 1 }, "copy")} owner />);
-  expect(screen.getByText("Автор забрал файл: 1")).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: ru.docs_cloud.do.keep }));
+  expect(screen.getByText("Файл убран из облака")).toBeInTheDocument();
+  const keep = screen.getByRole("button", { name: ru.docs_cloud.do.keep });
+  const remove = screen.getByRole("button", { name: "Удалить у себя" });
+  expect(keep.compareDocumentPosition(remove)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  await userEvent.click(keep);
   await vi.waitFor(() => expect(asked).toEqual([{ remove: false }]));
+  expect(screen.queryByText(ru.docs_cloud.kept)).toBeNull();
+});
+
+test("Delete here leaves a line when the file is protected and no copy was removed", async () => {
+  server.use(http.post("/api/v1/objects/:id/taken", () => HttpResponse.json({ removed: 0 })));
+  await renderWithApp(<CloudFile o={view({ stored: false, taken: 1 }, "copy")} owner />);
+  await userEvent.click(screen.getByRole("button", { name: ru.docs_cloud.do.remove }));
+  expect(await screen.findByText("Файл остался: он ваш")).toBeVisible();
+  expect(screen.queryByRole("button", { name: ru.docs_cloud.do.remove })).toBeNull();
 });

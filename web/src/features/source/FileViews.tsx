@@ -7,7 +7,7 @@ import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { RegionState } from "../../ui/RegionState";
-import { selectedWords } from "../../ui/textMarks";
+import { selectedWords, writtenWords } from "../../ui/textMarks";
 import { renderMarkdown } from "../record/markdown";
 import { reachWide } from "../record/wide";
 import { markQuote, scrollWithin } from "./mark";
@@ -46,16 +46,19 @@ export function MarkdownView({
   version,
   quotes,
   hint,
+  whenMarked,
 }: {
   id: string;
   version: number;
   quotes: string[];
   hint?: ReactNode;
+  whenMarked?: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
   const text = useQuery(q.objectText(id, version));
   const box = useRef<HTMLDivElement>(null);
   const src = (text.data?.pages ?? []).join("\n\n");
+  const [marked, setMarked] = useState(false);
   const [selectable, setSelectable] = useState("");
   const key = quotes.join("\n");
   // biome-ignore lint/correctness/useExhaustiveDependencies: quotes — по содержимому (key), язык — слова выносок
@@ -63,15 +66,18 @@ export function MarkdownView({
     let live = true;
     let end = () => {};
     // [[ссылки]] файла — просто текст: это не записи базы
-    renderMarkdown(src, () => "#", false).then((frag) => {
+    const draw = (md: string) => renderMarkdown(md, () => "#", false);
+    Promise.all([draw(src), Promise.all(quotes.map(draw))]).then(([frag, pieces]) => {
       if (!live || !box.current) return;
       box.current.replaceChildren(frag);
       setSelectable(box.current.textContent?.trim() ? src : "");
       end = reachWide(box.current);
-      const first = quotes.map((x) => (box.current ? markQuote(box.current, x) : null)).find(Boolean);
+      const root = box.current;
+      const first = pieces.map((piece) => markQuote(root, writtenWords(piece))).find(Boolean);
       // цитата в свёрнутой выноске раскрывает её
       for (const fold of box.current.querySelectorAll("details"))
         if (fold.querySelector(".docx__quote")) fold.open = true;
+      setMarked(!!first);
       scrollWithin(first ?? null);
     });
     return () => {
@@ -81,11 +87,12 @@ export function MarkdownView({
   }, [src, key, i18n.language]);
   if (text.isPending) return <RegionState state="loading" />;
   if (text.isError) return <RegionState state="error" message={errorText(text.error, t("region.offline"))} />;
-  if (!src.trim()) return <p className="muted">{t("source.no_preview")}</p>;
+  if (!src.trim()) return <p className="muted">{t("source.verdict.no_text")}</p>;
   return (
     <>
       {selectable === src && hint}
       <div ref={box} className="prose mdfile" />
+      {marked && whenMarked}
     </>
   );
 }

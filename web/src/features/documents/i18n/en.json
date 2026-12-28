@@ -17,12 +17,11 @@
     },
     "added": "Added: {{count}}",
     "path": "Path",
+    "source_link": "Link or DOI",
     "old_app": "Update the app.",
     "file": {
       "title": "File",
-      "info": "{{type}} · {{pages}} pp. · {{size}}",
       "do": {
-        "more": "More",
         "open": "Open",
         "reveal": "In folder",
         "ai": "For agents",
@@ -34,7 +33,6 @@
         "another_document": "Another document",
         "another_file": "Another file"
       },
-      "fingerprint": "Fingerprint",
       "other": "This is another file.",
       "kept": "Copy kept."
     },
@@ -223,7 +221,6 @@
     "selected_few": "{{count}} chosen",
     "selected_many": "{{count}} chosen",
     "highlights": {
-      "count": "Highlights: {{count}}",
       "failed": "Zotero gave no highlights.",
       "record": "Record",
       "word": "Highlights"
@@ -232,15 +229,15 @@
       "pages": "Pages"
     },
     "fill": {
+      "title": "Fill in the fields",
       "do": {
-        "catalyst": "Catalyst",
-        "ask": "Ask"
+        "ask": "Fill in"
       },
-      "one": "First pages go to the model.",
-      "many_one": "First pages of {{count}} file go to the model.",
-      "many_few": "First pages of {{count}} files go to the model.",
-      "many_many": "First pages of {{count}} files go to the model.",
-      "many_other": "First pages of {{count}} files go to the model."
+      "one": "Catalyst will read the first two pages and the last page.",
+      "many_one": "Catalyst will read the first two pages and the last page of {{count}} file.",
+      "many_few": "Catalyst will read the first two pages and the last page of {{count}} files.",
+      "many_many": "Catalyst will read the first two pages and the last page of {{count}} files.",
+      "many_other": "Catalyst will read the first two pages and the last page of {{count}} files."
     },
     "backup": {
       "do": {
@@ -515,14 +512,12 @@
   },
   "docs_cloud": {
     "from": "From: {{name}}",
-    "copies": "Members may still have copies.",
-    "taken": "The author took back: {{count}}",
-    "by_author": "Checked by the author",
-    "by_member": "Checked by a member",
-    "who": "{{name}}, {{date}}",
+    "copies": "The file will be gone for everyone. Downloaded copies stay.",
+    "taken": "The file was removed from the cloud",
+    "kept": "The file stays: it is yours",
     "do": {
-      "take_back": "Take back",
-      "remove": "Remove",
+      "take_back": "Remove from the cloud",
+      "remove": "Delete here",
       "keep": "Keep",
       "attach": "Attach files"
     },

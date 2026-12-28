@@ -1,6 +1,5 @@
 // lit-31. Files in a cloud crystal: the confirmation of the publish window lists the cited files under «Файлы»,
-// each with its tick «Отправить», off for a document; the source of a received record says «Сверено у автора ·
-// Анна, 21 декабря»; the block «Файл» of a file in the cloud, and of one its author took back.
+// each with its tick off for a document. A received record with a witness and a file removed from the cloud.
 import { fakeCard, openFile, openSource } from "./card.mjs";
 
 const CLOUD = {
@@ -85,7 +84,7 @@ export default ({ open, shot, team, find, t }) => ({
     );
     // a record with a quote from a file of the sample: the first of the list may have no source at all
     await open(page, `/ui/atom/${await find("Ниже −40 °C показания Т-1")}`);
-    await (await openSource(page)).getByTestId("witness").first().waitFor({ timeout: 10_000 });
+    await (await openSource(page)).locator(".textLayer mark.q").first().waitFor({ timeout: 15_000 });
     await shot(page, "lit31-source-checked");
   },
   async "lit31-cloud-file"(page) {

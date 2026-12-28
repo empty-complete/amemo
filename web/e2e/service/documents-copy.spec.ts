@@ -23,16 +23,17 @@ test("«Хранить копию» and «Убрать копию» on the page 
   await openDocument(page, title);
   await openFile(page, "glazing-test.pdf");
   const block = page.getByRole("region", { name: "Файл" });
-  await block.getByRole("button", { name: "Ещё", exact: true }).click();
+  await page.locator(".rec__tools").getByRole("button", { name: "Ещё" }).click();
   const kept = page.waitForResponse(
     (r) => r.url().endsWith("/copy") && r.request().method() === "POST" && r.ok(),
   );
-  await block.getByRole("button", { name: "Хранить копию" }).click();
+  await page.getByRole("menuitem", { name: "Хранить копию" }).click();
   expect((await (await kept).json()).state).toBe("copy");
   await expect(block.getByText("Копия сохранена.")).toBeVisible();
-  await expect(block.getByText("Копия", { exact: true })).toBeVisible();
+  await expect(block.locator(".rec__from")).toHaveAttribute("data-state", "copy");
   const dropped = page.waitForResponse((r) => r.url().endsWith("/copy") && r.request().method() === "DELETE");
-  await block.getByRole("button", { name: "Убрать копию" }).click();
+  await page.locator(".rec__tools").getByRole("button", { name: "Ещё" }).click();
+  await page.getByRole("menuitem", { name: "Убрать копию" }).click();
   expect((await dropped).ok()).toBe(true);
-  await expect(block.getByText("На месте", { exact: true })).toBeVisible();
+  await expect(block.locator(".rec__from")).toHaveAttribute("data-state", "in_place");
 });

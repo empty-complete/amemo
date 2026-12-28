@@ -14,18 +14,24 @@ vi.mock("../source/PdfPage", () => ({
     page,
     url,
     onSelectText,
+    onPage,
   }: {
     page: number;
     url: string;
-    onSelectText?: (s: string) => void;
+    onSelectText?: (s: string, n: number) => void;
+    onPage?: (n: number) => void;
   }) => (
-    <button
-      type="button"
-      data-url={url}
-      onClick={() => onSelectText?.("Погрешность ±2 % в диапазоне от 10 до 90 %")}
-    >
-      выделить на странице {page}
-    </button>
+    <>
+      <button type="button" data-url={url} onClick={() => onSelectText?.("Первая цитата", page)}>
+        выделить на странице {page}
+      </button>
+      <button type="button" onClick={() => onPage?.(2)}>
+        Следующая страница
+      </button>
+      <button type="button" onClick={() => onSelectText?.("Погрешность ±2 % в диапазоне от 10 до 90 %", 2)}>
+        выделить на странице 2
+      </button>
+    </>
   ),
 }));
 
@@ -38,7 +44,10 @@ test("PDF: найти файл, выделить цитату на страни�
     "Руковод",
   );
   await user.click(await screen.findByRole("button", { name: /Руководство_МС-1.pdf/ }));
-  await user.click(await screen.findByRole("button", { name: "Следующая страница" }));
+  await screen.findByRole("button", { name: "выделить на странице 1" });
+  expect(screen.queryByText("страница 1")).toBeNull();
+  expect(screen.getByRole("textbox", { name: "Цитата" })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Следующая страница" }));
   await user.click(await screen.findByRole("button", { name: "выделить на странице 2" }));
   expect(screen.getByRole("textbox", { name: /Цитата/ })).toHaveValue(
     "Погрешность ±2 % в диапазоне от 10 до 90 %",
@@ -53,6 +62,32 @@ test("PDF: найти файл, выделить цитату на страни�
       quote: "Погрешность ±2 % в диапазоне от 10 до 90 %",
     }),
   );
+});
+
+test.each([false, true])("страница выделения сохраняется до ручной замены цитаты (%s)", async (replace) => {
+  const user = userEvent.setup();
+  const pick = vi.fn();
+  await renderWithApp(<SourcePicker open onClose={() => {}} onPick={pick} />);
+  await user.click(await screen.findByRole("button", { name: /Руководство_МС-1.pdf/ }));
+  await user.click(await screen.findByRole("button", { name: "выделить на странице 1" }));
+  await user.click(screen.getByRole("button", { name: "Следующая страница" }));
+  const quote = replace ? "Другие слова" : "Первая цитата";
+  const field = screen.getByRole("textbox", { name: "Цитата" });
+  if (replace) fireEvent.change(field, { target: { value: quote } });
+  await user.click(screen.getByRole("button", { name: "Добавить" }));
+  expect(pick).toHaveBeenCalledWith(
+    expect.objectContaining({ selectors: [{ type: "page", value: replace ? "2" : "1" }], quote }),
+  );
+});
+
+test("ссылка или DOI сохраняется без изменения", async () => {
+  const pick = vi.fn();
+  await renderWithApp(<SourcePicker open onClose={() => {}} onPick={pick} />);
+  await userEvent.click(screen.getByRole("button", { name: "Ссылка или DOI" }));
+  const input = await screen.findByRole("textbox", { name: "Ссылка или DOI" });
+  await userEvent.type(input, "10.1234/measure");
+  await userEvent.click(screen.getByRole("button", { name: "Добавить" }));
+  expect(pick).toHaveBeenCalledWith(expect.objectContaining({ identifier: "10.1234/measure" }));
 });
 
 test.each([true, false])("подсказка о выделении есть только с текстом страницы (%s)", async (ready) => {
@@ -70,7 +105,7 @@ test.each([true, false])("подсказка о выделении есть то
   );
   await renderWithApp(<SourcePicker open onClose={() => {}} onPick={() => {}} />);
   await userEvent.click(await screen.findByRole("button", { name: /Фрагмент.md/ }));
-  await screen.findByText(ready ? "Верхняя опора" : "Превью нет");
+  await screen.findByText(ready ? "Верхняя опора" : "В файле нет текста");
   if (ready) expect(await screen.findByText(/^Выделите цитату на странице/)).toBeVisible();
   else expect(screen.queryByText(/^Выделите цитату на странице/)).toBeNull();
   expect(screen.getByRole("textbox", { name: /Цитата/ })).toBeVisible();

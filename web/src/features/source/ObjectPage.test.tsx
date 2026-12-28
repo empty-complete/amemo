@@ -7,7 +7,7 @@ import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { MarkdownView, SelectQuote } from "./FileViews";
 import { ObjectPage, unparsed } from "./ObjectPage";
-import { parseRange } from "./SheetPreview";
+import { parseRange, SheetPreview } from "./SheetPreview";
 
 vi.mock("./PdfPage", () => ({
   default: ({ url, page, quotes }: { url: string; page: number; quotes: string[] }) => (
@@ -19,6 +19,9 @@ vi.mock("./PdfPage", () => ({
 
 const MANUAL = "0193b7c2-5e1a-7d40-9f2e-0000000000a1";
 const SHEET = "0193b7c2-5e1a-7d40-9f2e-0000000000a2";
+const openFile = async (id: typeof SHEET | typeof MANUAL) => {
+  await userEvent.click(await screen.findByRole("button", { name: objects[id].original_name }));
+};
 
 test("диапазон A1 в номера", () => {
   expect(parseRange("B4:C9")).toEqual({ c1: 2, c2: 3, r1: 4, r2: 9 });
@@ -32,6 +35,20 @@ test("цитата файла Markdown видна и в свёрнутой вы�
   await renderWithApp(<MarkdownView id={MANUAL} version={1} quotes={["Динамометр ставят"]} />);
   const quote = await screen.findByText("Динамометр ставят");
   expect(quote.closest("details")).toHaveProperty("open", true);
+});
+
+test("цитата Markdown с разметкой в конце отмечена целиком, как на странице", async () => {
+  const lead = "После каждого шторма проверяют растяжки и записывают результат в журнал.";
+  const quote = `${lead}\n\n- **Опора** и \`трос\`\n- [Замеры](https://example.org)`;
+  const pages = [`${lead} Другой абзац.\n\n${quote}`];
+  server.use(http.get("/api/v1/objects/:id/versions/:n/text", () => HttpResponse.json({ pages })));
+  await renderWithApp(<MarkdownView id={MANUAL} version={1} quotes={[quote]} whenMarked="Взять" />);
+  expect(await screen.findByText("Взять")).toBeVisible();
+  expect(document.querySelector(".mdfile p:first-child mark")).toBeNull();
+  expect(document.querySelector(".mdfile p mark")).toHaveTextContent(lead);
+  expect(document.querySelector(".mdfile strong mark")).toHaveTextContent("Опора");
+  expect(document.querySelector(".mdfile code mark")).toHaveTextContent("трос");
+  expect(document.querySelector(".mdfile a mark")).toHaveTextContent("Замеры");
 });
 
 test("в цитате из файла Markdown нет слова, которое нарисовала выноска", async () => {
@@ -61,39 +78,80 @@ test("не разобрано: листы без цитат при частич�
   expect(unparsed(objects[MANUAL] as never, (n) => `с. ${n}`)).toEqual(["с. 1"]);
 });
 
-test("источник-таблица: свойства, превью листа с цитируемым диапазоном, ссылки сюда", async () => {
+test("источник-таблица: лист с цитируемым диапазоном, ссылки и неразобранные листы по нажатию", async () => {
   await renderWithApp(<ObjectPage objectId={SHEET} />, `/object/${SHEET}`);
   expect(await screen.findByRole("heading", { level: 1, name: "Наблюдения ноябрь" })).toBeInTheDocument();
-  expect(screen.getByText("~/Документы/Метео/Наблюдения_ноябрь.xlsx")).toBeInTheDocument();
+  expect(screen.queryByText("~/Документы/Метео/Наблюдения_ноябрь.xlsx")).toBeNull();
+  expect(screen.queryByRole("table")).toBeNull();
+  const records = screen.getByRole("button", { name: "Записи отсюда 1" });
+  expect(records).toHaveAttribute("aria-expanded", "false");
+  await userEvent.click(records);
+  expect(await screen.findByText(/лист В-2, B4:C9/)).toBeInTheDocument();
+  expect(await screen.findByText("Урок")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Не разобрано 2" }));
+  expect(screen.getByText("Т-1, Д-3")).toBeInTheDocument();
+  await openFile(SHEET);
   const table = await screen.findByRole("table", { name: "Лист В-2" });
   const cited = within(table)
     .getAllByRole("cell")
     .filter((c) => c.hasAttribute("data-cited"));
   expect(cited).toHaveLength(12);
   expect(cited[0]).toHaveTextContent("99");
-  expect(screen.getByText(/B4:C9 цитирует «В-2 завышает влажность при обмерзании»/)).toBeInTheDocument();
-  const citing = screen.getByRole("region", { name: "Ссылаются на этот файл" });
-  expect(citing).toHaveTextContent("лист В-2, B4:C9");
-  // the kind in words, not its code
-  expect(await within(citing).findByText("Урок")).toBeInTheDocument();
-  expect(screen.getByRole("region", { name: "Не разобрано" })).toHaveTextContent("Т-1");
+  expect(table.closest(".sheet")?.querySelector("p")).toBeNull();
+});
+
+test("один лист без вкладки", async () => {
+  await renderWithApp(<SheetPreview id={SHEET} version={2} sheets={["В-2"]} cited={[]} />);
+  expect(await screen.findByRole("table", { name: "Лист В-2" })).toBeInTheDocument();
+  expect(screen.queryByRole("tablist")).toBeNull();
 });
 
 test("«Скопировать путь» пишет в буфер и говорит об этом", async () => {
   const user = userEvent.setup();
   const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
   await renderWithApp(<ObjectPage objectId={SHEET} />, `/object/${SHEET}`);
-  await user.click(await screen.findByRole("button", { name: "Скопировать путь" }));
+  await user.click(await screen.findByRole("button", { name: "Ещё" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Скопировать путь" }));
   expect(write).toHaveBeenCalledWith("~/Документы/Метео/Наблюдения_ноябрь.xlsx");
   await waitFor(() => expect(screen.getByText("Путь скопирован")).toBeInTheDocument());
 });
 
+test("agent access is a menu tick and sends only the permission", async () => {
+  const sent: unknown[] = [];
+  const versions = objects[MANUAL].versions.map((v) => ({ ...v, digest: null }));
+  server.use(
+    http.get("/api/v1/objects/:id", () => HttpResponse.json({ ...objects[MANUAL], versions, agents: true })),
+    http.put("/api/v1/objects/:id/agents", async ({ request }) => {
+      sent.push(await request.json());
+      return HttpResponse.json({ allowed: false });
+    }),
+  );
+  await renderWithApp(<ObjectPage objectId={MANUAL} />, `/object/${MANUAL}`);
+  const file = await screen.findByRole("button", { name: objects[MANUAL].original_name });
+  expect(file).toHaveAttribute("data-tip", objects[MANUAL].logical_paths[0]);
+  expect(screen.queryByText("Для агентов")).toBeNull();
+  await userEvent.click(await screen.findByRole("button", { name: "Ещё" }));
+  const agents = await screen.findByRole("menuitem", { name: "Для агентов" });
+  expect(agents.querySelector("svg")).not.toBeNull();
+  await userEvent.click(agents);
+  await waitFor(() => expect(sent).toEqual([{ allowed: false }]));
+});
+
 test("PDF: страница с цитатами и бриф из заметки о файле", async () => {
   await renderWithApp(<ObjectPage objectId={MANUAL} />, `/object/${MANUAL}`);
+  await openFile(MANUAL);
   expect(await screen.findByText("PDF, страница 2, цитат 3")).toBeInTheDocument();
   // the label comes first, the body of the note with a second request
   const brief = await screen.findByRole("region", { name: "О файле" });
   await waitFor(() => expect(brief).toHaveTextContent("раздел 4.2"));
+});
+
+test("в названии письма остаются дробь, подчёркивание и точка", async () => {
+  const title = "Письмо № 12/05 о смете_А.2";
+  const message = { ...objects[MANUAL], kind: "message", original_name: title, versions: [], cited_by: [] };
+  server.use(http.get("/api/v1/objects/:id", () => HttpResponse.json(message)));
+  await renderWithApp(<ObjectPage objectId={MANUAL} />, `/object/${MANUAL}`);
+  expect(await screen.findByRole("heading", { level: 1, name: title })).toBeVisible();
 });
 
 test("нет объекта — ошибка словами", async () => {
@@ -101,15 +159,39 @@ test("нет объекта — ошибка словами", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent("Объекта нет нет");
 });
 
-test("each version says where its file is: in place, copy, not found", async () => {
+test("the file uses its own document rows and tags, without a path, id or fingerprint", async () => {
+  const id = "atm:0193b7c2-5e1a-7d40-9f2e-000000000011";
+  const label = "Ветер";
+  const cards = [{ id, label, part: null, short: label }];
+  const payload = {
+    kind: "document",
+    label: { ru: label },
+    bib: { type: "article-journal", DOI: "10.1234/wind" },
+    tags: ["метео"],
+  };
+  server.use(
+    http.get("/api/v1/objects/:id", () => HttpResponse.json({ ...objects[MANUAL], cards })),
+    http.get("/api/v1/records/:ref", () => HttpResponse.json({ ref: id, payload })),
+  );
   await renderWithApp(<ObjectPage objectId={MANUAL} />, `/object/${MANUAL}`);
-  const versions = await screen.findByRole("region", { name: "Версии" });
-  expect(within(versions).getByText("На месте")).toHaveAttribute("data-state", "in_place");
-  expect(within(versions).getByText("Копия")).toHaveAttribute("data-state", "copy");
-  await renderWithApp(<ObjectPage objectId={SHEET} />, `/object/${SHEET}`);
-  const missing = (await screen.findAllByText("Не найден")).at(-1);
-  expect(missing).toHaveAttribute("data-state", "not_found");
-  expect(missing).toHaveClass("file-state-not_found");
+  const article = await screen.findByRole("article", { name: label });
+  expect(await within(article).findByRole("link", { name: "10.1234/wind" })).toBeVisible();
+  expect(within(article).getByRole("link", { name: "#метео" })).toBeVisible();
+  expect(within(article).getByText(/^2 страницы, /)).toBeVisible();
+  expect(within(article).getAllByRole("heading", { level: 1 })).toHaveLength(1);
+  expect(article).not.toHaveTextContent(MANUAL);
+  expect(article).not.toHaveTextContent(/sha256|~\/Документы|Управление документом/);
+  expect(article.querySelector(".widget, .props, .ft")).toBeNull();
+});
+
+test("an own file in the view cache still opens and has a reader", async () => {
+  const manual = objects[MANUAL];
+  const versions = manual.versions.map((v) => ({ ...v, state: "in_cloud" }));
+  server.use(http.get("/api/v1/objects/:id", () => HttpResponse.json({ ...manual, versions })));
+  await renderWithApp(<ObjectPage objectId={MANUAL} />, `/object/${MANUAL}`);
+  expect(await screen.findByRole("link", { name: "Открыть" })).toBeVisible();
+  await openFile(MANUAL);
+  expect(await screen.findByText(/PDF, страница/)).toBeVisible();
 });
 
 test("a version whose file is not here gets no preview of its bytes", async () => {
@@ -118,9 +200,10 @@ test("a version whose file is not here gets no preview of its bytes", async () =
   for (const v of sheet.versions) v.state = "not_found";
   try {
     await renderWithApp(<ObjectPage objectId={SHEET} />, `/object/${SHEET}`);
-    const preview = await screen.findByRole("region", { name: "Превью" });
-    expect(within(preview).queryByRole("table")).toBeNull();
-    expect(await within(preview).findByText("Файла здесь нет")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Выбрать" })).toBeInTheDocument();
+    expect(screen.getAllByText("Файла нет")).toHaveLength(1);
+    await openFile(SHEET);
+    expect(screen.queryByRole("table")).toBeNull();
   } finally {
     sheet.versions.forEach((v, i) => {
       v.state = kept[i];
@@ -134,8 +217,10 @@ test("a file that a cloud drive keeps only online is not read by the preview: it
   for (const v of manual.versions) v.state = "not_downloaded";
   try {
     await renderWithApp(<ObjectPage objectId={MANUAL} />, `/object/${MANUAL}`);
-    const preview = await screen.findByRole("region", { name: "Превью" });
-    expect(within(preview).getByText("Не скачан")).toBeInTheDocument();
+    server.use(http.get("/api/v1/objects/:id/versions/:n/text", () => HttpResponse.json({ pages: [] })));
+    expect(await screen.findByText("Не скачан")).toBeInTheDocument();
+    await openFile(MANUAL);
+    expect(await screen.findByText("Текст не открылся")).toBeInTheDocument();
     expect(screen.queryByText(/PDF, страница/)).toBeNull();
     expect(screen.getByRole("link", { name: "Открыть" })).toBeInTheDocument();
   } finally {
@@ -156,9 +241,10 @@ test("a file put back to earlier bytes is read on its page: the version at its p
   manual.versions[1].state = "not_found";
   try {
     await renderWithApp(<ObjectPage objectId={MANUAL} />, `/object/${MANUAL}`);
+    await openFile(MANUAL);
     const pdf = await screen.findByText(/PDF, страница/);
     expect(pdf.getAttribute("data-url")).toContain("/versions/1/");
-    expect(screen.queryByText("Файла здесь нет")).toBeNull();
+    expect(screen.queryByText("Файла нет")).toBeNull();
   } finally {
     delete manual.back;
     manual.versions.forEach((v, i) => {
@@ -183,9 +269,9 @@ test("a file changed at its place is not «Не найден» on its page: the 
     }),
   );
   await renderWithApp(<ObjectPage objectId={MANUAL} />, `/object/${MANUAL}`);
+  await openFile(MANUAL);
   const pdf = await screen.findByText(/PDF, страница/);
   expect(pdf.getAttribute("data-url")).toContain("/versions/2/");
-  expect(screen.queryByText("Файла здесь нет")).toBeNull();
-  // once said, «Указать» would stay: it was never said
-  expect(screen.queryByRole("button", { name: "Указать" })).toBeNull();
+  expect(screen.queryByText("Файла нет")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Выбрать" })).toBeNull();
 });

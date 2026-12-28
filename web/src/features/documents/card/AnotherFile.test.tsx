@@ -132,8 +132,9 @@ test("a document made from a DOI says «Файла нет» and receives its fil
 
 test("«Это другой файл.»: «Ещё файл» adds that very file to the card and counts its quotes", async () => {
   const sent = way(added, { found: 5, total: 6 });
-  await renderWithApp(<FileBlock o={object(OLD, "not_found")} type="PDF" owner />);
+  await renderWithApp(<FileBlock o={object(OLD, "not_found")} owner />);
   const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: ru.docs.do.choose }));
   await user.click(await screen.findByRole("button", { name: ru.docs.file.do.locate }));
   await user.type(screen.getByLabelText(ru.docs.path), "/home/me/ветер.pdf");
   await user.click(screen.getAllByRole("button", { name: ru.docs.file.do.locate }).at(-1) as HTMLElement);
@@ -150,8 +151,9 @@ test("in the app the ticket of «Указать» serves «Ещё файл»; an
   );
   const invoke = vi.fn().mockResolvedValueOnce(FIRST).mockResolvedValueOnce(SECOND);
   (window as { __TAURI__?: unknown }).__TAURI__ = { core: { invoke } };
-  await renderWithApp(<FileBlock o={object(OLD, "not_found")} type="PDF" owner />);
+  await renderWithApp(<FileBlock o={object(OLD, "not_found")} owner />);
   const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: ru.docs.do.choose }));
   await user.click(await screen.findByRole("button", { name: ru.docs.file.do.locate }));
   const line = (await screen.findByText(ru.docs.file.other)).parentElement as HTMLElement;
   await user.click(within(line).getByRole("button", { name: ANOTHER }));

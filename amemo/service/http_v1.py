@@ -451,7 +451,7 @@ def _person_file(request: Request, conn) -> None:
 
 # a file of a cloud crystal that is not here answers in a plain line, not with an error page (lit-31): it opens in a
 # tab of its own
-CLOUD_LINES = {"taken": {"ru": "Автор забрал файл.", "en": "The author took the file back."},
+CLOUD_LINES = {"taken": {"ru": "Файл убран из облака.", "en": "The file was removed from the cloud."},
                "not_sent": {"ru": "Файла нет в облачном кристалле.", "en": "The file is not in the cloud crystal."},
                "away": {"ru": "Файл в облачном кристалле. Нажмите «Открыть».",
                         "en": "The file is in the cloud crystal. Press Open."}}

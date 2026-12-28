@@ -7024,7 +7024,7 @@ paths:
     post:
       tags: [objects]
       operationId: settleTakenFile
-      summary: "«Убрать» or «Оставить» after «Автор забрал файл: N» (lit-31): remove true takes the copies of the taken versions out of the store, false keeps them; the line goes in both cases. Only the person's own press removes a copy. Only a person. Off on a team server"
+      summary: "«Оставить» or «Удалить у себя» after «Файл убран из облака» (lit-31). With remove true the service deletes local copies of withdrawn versions, except the only file of a personal document or a stored file shared with other versions. If removed is zero the page says the file stayed. With remove false all copies stay. Both choices clear the notice. Only a person. Off on a team server"
       requestBody:
         required: true
         content:
@@ -7040,7 +7040,7 @@ paths:
     delete:
       tags: [sync]
       operationId: takeBackCrystalFile
-      summary: "«Забрать файл» from the person's own amemo (lit-31): DELETE /sync/objects/{digest} on the server of the connected cloud crystal, then an exchange. The own file and copies here stay. Only a person. Off on a team server"
+      summary: "«Убрать из облака» from the person's own amemo (lit-31): DELETE /sync/objects/{digest} on the server of the connected cloud crystal, then an exchange. The own file and copies here stay. Only a person. Off on a team server"
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [digest, taken], properties: { digest: { type: string }, taken: { type: boolean } } } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -7863,7 +7863,7 @@ paths:
     delete:
       tags: [sync]
       operationId: takeBackSyncObject
-      summary: "Team server: «Забрать файл» (lit-31) — the bytes of the file leave the server; records and witnesses stay, the version stays without bytes (stored false) and the members learn it by the journal. The person who sent it or an administrator (403 not_yours); a file never sent — 404 not_sent. Only a person"
+      summary: "Team server: «Убрать из облака» (lit-31) — the bytes of the file leave the server; records and witnesses stay, the version stays without bytes (stored false) and the members learn it by the journal. The person who sent it or an administrator (403 not_yours); a file never sent — 404 not_sent. Only a person"
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [digest, taken], properties: { digest: { type: string }, taken: { type: boolean } } } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -12703,7 +12703,7 @@ components:
         cloud:
           type: object
           additionalProperties: false
-          description: "lit-31: a file of a cloud crystal. stored — the server holds the bytes of the last version; mine — sent from this computer; sender — the author of the first record that cites it (null when mine); may_take_back — «Забрать файл» (the sender or an administrator); cached — the bytes are in the view cache; taken — versions the author took back of which this computer keeps a copy («Автор забрал файл: N»)"
+          description: "lit-31: a file of a cloud crystal. stored — the server holds the bytes of the last version; mine — sent from this computer; sender — the author of the first record that cites it (null when mine); may_take_back — «Убрать из облака» (the sender or an administrator); cached — the bytes are in the view cache; taken — versions the author took back of which this computer keeps a copy («Файл убран из облака»)"
           required: [crystal, crystal_id, remote, stored, mine, sender, may_take_back, cached, taken]
           properties:
             crystal: { type: [string, "null"] }

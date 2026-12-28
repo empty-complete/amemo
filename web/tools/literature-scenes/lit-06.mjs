@@ -1,6 +1,6 @@
 // lit-6. «Документы» and «Добавить»: the empty page, the list with the state of each file, the block «Файл».
 export default ({ base, t, open, shot }) => ({
-  // the page of a document: the block «Файл» with «Ещё» open (the fingerprint)
+  // the page of a document: the file line with «⋯» open
   async "lit06-file-block"(page) {
     const { items } = await (await page.request.get(`${base}/api/v1/objects?limit=50`)).json();
     const files = items.filter((o) => o.kind === "file" && o.versions.some((v) => v.digest));
@@ -9,9 +9,8 @@ export default ({ base, t, open, shot }) => ({
     await open(page, `/ui/object/${file.id}`);
     const block = page.locator(".file-block");
     await block.waitFor();
-    await block.getByRole("button", { name: t("docs.file.do.more") }).click();
-    await block.locator(".file-block__more").waitFor();
-    await block.scrollIntoViewIfNeeded();
+    await page.locator(".rec__tools").getByRole("button", { name: t("page.more") }).click();
+    await page.getByRole("menuitem", { name: t("docs.file.do.ai") }).waitFor();
     await shot(page, "lit06-file-block");
   },
 });

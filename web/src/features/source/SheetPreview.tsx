@@ -1,12 +1,13 @@
 import { Tabs } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { RegionState } from "../../ui/RegionState";
+import { findQuote } from "./quote";
 
-export type CitedRange = { sheet: string; range: string; label: string };
+export type CitedRange = { sheet: string; range: string };
 
 const col = (letters: string) =>
   [...letters.toUpperCase()].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0);
@@ -24,19 +25,17 @@ export function parseRange(r: string) {
   return { c1: Math.min(c1, c2), c2: Math.max(c1, c2), r1: Math.min(r1, r2), r2: Math.max(r1, r2) };
 }
 
-function Sheet({
-  id,
-  version,
-  name,
-  cited,
-  onPick,
-}: {
+type Props = {
   id: string;
   version: number;
-  name: string;
   cited: CitedRange[];
+  anchor?: string;
+  whenMarked?: ReactNode;
+  /** Протяжка по ячейкам — диапазон для «+ Источник». */
   onPick?: (sheet: string, range: string) => void;
-}) {
+};
+
+function Sheet({ id, version, name, cited, anchor, whenMarked, onPick }: Props & { name: string }) {
   const [drag, setDrag] = useState<{ r1: number; c1: number; r2: number; c2: number } | null>(null);
   const [down, setDown] = useState(false);
   const picked = (r: number, c: number) =>
@@ -57,10 +56,22 @@ function Sheet({
   if (s.isPending) return <RegionState state="loading" />;
   if (s.isError) return <RegionState state="error" message={errorText(s.error, t("region.offline"))} />;
   const start = parseRange(s.data.range.split(":")[0] ?? "A1") ?? { r1: 1, c1: 1 };
-  const ranges = cited.filter((c) => c.sheet === name).map((c) => ({ ...c, box: parseRange(c.range) }));
-  const hit = (r: number, c: number) =>
-    ranges.some(({ box }) => box && r >= box.r1 && r <= box.r2 && c >= box.c1 && c <= box.c2);
+  const ranges = cited.filter((c) => c.sheet === name).map((c) => parseRange(c.range));
   const width = Math.max(...s.data.rows.map((r) => r.length), 1);
+  // Сверка знает лист, но не всегда диапазон. Ищем слова в показанных ячейках этого листа.
+  const cells =
+    anchor && ranges.length && !ranges.some(Boolean)
+      ? findQuote(
+          s.data.rows.flatMap((row) => Array.from({ length: width }, (_, i) => String(row[i] ?? ""))),
+          anchor,
+        )
+      : null;
+  const hit = (r: number, c: number) => {
+    const i = (r - start.r1) * width + c - start.c1;
+    if (cells) return i >= cells.start.span && i <= cells.end.span;
+    return ranges.some((box) => box && r >= box.r1 && r <= box.r2 && c >= box.c1 && c <= box.c2);
+  };
+  let marked = false;
   return (
     <div className="sheet">
       <section
@@ -90,6 +101,7 @@ function Sheet({
                     const c = start.c1 + ci;
                     const v = row[ci];
                     const on = hit(r, c);
+                    if (on) marked = true;
                     return (
                       <td
                         key={c}
@@ -126,33 +138,18 @@ function Sheet({
           </tbody>
         </table>
       </section>
-      {ranges.map((c) => (
-        <p key={`${c.range}-${c.label}`} className="sheet__cap">
-          <i aria-hidden="true" /> {t("source.cited_cell", { range: c.range, label: c.label })}
-        </p>
-      ))}
+      {marked && whenMarked}
     </div>
   );
 }
 
 /** Превью таблицы: вкладки листов, ячейки, на которые ссылаются записи, подсвечены. */
-export function SheetPreview({
-  id,
-  version,
-  sheets,
-  cited,
-  onPick,
-}: {
-  id: string;
-  version: number;
-  sheets: string[];
-  cited: CitedRange[];
-  /** Протяжка по ячейкам — диапазон для «+ Источник». */
-  onPick?: (sheet: string, range: string) => void;
-}) {
+export function SheetPreview({ sheets, ...props }: Props & { sheets: string[] }) {
+  const { cited } = props;
   const first = cited[0]?.sheet && sheets.includes(cited[0].sheet) ? cited[0].sheet : (sheets[0] ?? "");
   const [sel, setSel] = useState(first);
   const { t } = useTranslation();
+  if (sheets.length === 1) return <Sheet {...props} name={first} />;
   return (
     <Tabs selectedKey={sel} onSelectionChange={(k) => setSel(String(k))}>
       <Tabs.ListContainer>
@@ -167,7 +164,7 @@ export function SheetPreview({
       </Tabs.ListContainer>
       {sheets.map((s) => (
         <Tabs.Panel key={s} id={s}>
-          {s === sel && <Sheet id={id} version={version} name={s} cited={cited} onPick={onPick} />}
+          {s === sel && <Sheet {...props} name={s} />}
         </Tabs.Panel>
       ))}
     </Tabs>

@@ -1,9 +1,7 @@
-// «Управление документом» of a file (the source panel, the page of a file, sources in an edit): its records and their
-// graph, a new version, an address and archiving. Until lit-17b it also made the side panel
-// «Документы»; the page «Документы» lists the documents now.
+// The page of the file opens these deeds from its menu. An editor or a source panel has its own fold.
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiFetch } from "../../api/auth";
 import { api, data } from "../../api/client";
@@ -125,9 +123,18 @@ function Connections({ doc, owner }: { doc: Doc; owner: string }) {
   );
 }
 
-type DocumentContext = { citedVersion?: number };
+type DocumentContext = { citedVersion?: number; page?: boolean };
 
-function Actions({ doc, owner, citedVersion }: { doc: Doc; owner: string } & DocumentContext) {
+function Options({ page, children }: { page?: boolean; children: ReactNode }) {
+  const { t } = useTranslation();
+  return page ? (
+    <div className="file-block__do">{children}</div>
+  ) : (
+    <Fold summary={t("documents.manage")}>{children}</Fold>
+  );
+}
+
+function Actions({ doc, owner, citedVersion, page }: { doc: Doc; owner: string } & DocumentContext) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const params = { path: { id: doc.id } };
@@ -196,11 +203,13 @@ function Actions({ doc, owner, citedVersion }: { doc: Doc; owner: string } & Doc
   });
   const err = replace.error ?? preference.error;
   return (
-    <section>
-      <p>
-        {doc.name} · v{doc.version}
-        {doc.size != null && ` · ${doc.size} B`}
-      </p>
+    <section className={page ? "file-block__do" : undefined}>
+      {!page && (
+        <p>
+          {doc.name} · v{doc.version}
+          {doc.size != null && ` · ${doc.size} B`}
+        </p>
+      )}
       <button type="button" aria-expanded={members} onClick={() => setMembers(!members)}>
         {t("documents.atoms", { count: doc.count })}
       </button>
@@ -228,7 +237,7 @@ function Actions({ doc, owner, citedVersion }: { doc: Doc; owner: string } & Doc
         </>
       )}
       {doc.manage && (
-        <Fold summary={t("documents.manage")}>
+        <Options page={page}>
           {(["remote", "archive"] as const).map((a) => (
             <button
               key={a}
@@ -287,7 +296,7 @@ function Actions({ doc, owner, citedVersion }: { doc: Doc; owner: string } & Doc
               </button>
             </>
           )}
-        </Fold>
+        </Options>
       )}
       {err && <p role="alert">{errorText(err, t("chat.offline"))}</p>}
     </section>
@@ -296,7 +305,7 @@ function Actions({ doc, owner, citedVersion }: { doc: Doc; owner: string } & Doc
 
 export function DocumentActions({ id, ...context }: { id: string } & DocumentContext) {
   const owner = useDocumentOwner();
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(!!context.page);
   const { t } = useTranslation();
   const doc = useQuery({
     queryKey: ["document", owner, id],
@@ -309,9 +318,11 @@ export function DocumentActions({ id, ...context }: { id: string } & DocumentCon
   if (!owner) return null;
   return (
     <>
-      <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-        {t("documents.manage")}
-      </button>
+      {!context.page && (
+        <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+          {t("documents.manage")}
+        </button>
+      )}
       <Unfold open={expanded && (!!doc.error || !!doc.data)}>
         {doc.error ? (
           <p role="alert">{errorText(doc.error, t("chat.offline"))}</p>
