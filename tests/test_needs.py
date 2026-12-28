@@ -373,6 +373,9 @@ def test_every_question_of_the_own_amemo_is_on_the_page(own, store, docs, monkey
         make(kb, store, docs)
     monkeypatch.setattr(needs.keyfile, "view", lambda *_: IDENTITY)
     write(kb, {**body("Мост"), "body": {"ru": "Длина моста сорок два метра. " * 40}})
+    runs.set_executor(kb, "linker", "claude-code:claude-sonnet-4-5")
+    runs.set_when(kb, "now")
+    needs.warm_tidy(own())
     seen = page(own(backup=lambda: BROKEN))
     assert kinds(seen) == [k for k, case in needs.CASES.items() if case.where != "server"]
     assert seen["count"] == len(seen["items"]) and [c["unread"] for c in seen["crystals"]] == [0]
