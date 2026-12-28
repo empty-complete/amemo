@@ -433,7 +433,7 @@ const asked = (key: unknown) =>
   shown()
     .flatMap((row) => [row, ...row.items])
     .find((row) => row.key === key);
-const settled = () => problem(409, "already", { who: null });
+const settled = () => problem(409, "already", { who: null, answer: null });
 
 /** What «Вернуть» leaves as it is. */
 const changed = (things: { key: string; refs: { ref: string }[] }[]): S["NeedUndone"]["skipped"] =>
@@ -468,7 +468,7 @@ export const handlersNeeds = [
   http.post("*/api/v1/needs/:key", async ({ params }) => {
     const row = asked(params.key);
     if (needsMock.refuse === "changed") return problem(409, "changed");
-    if (needsMock.refuse === "already") return problem(409, "already", { who: IRINA });
+    if (needsMock.refuse === "already") return problem(409, "already", { who: IRINA, answer: "right" });
     if (!row) return settled();
     if (ELSEWHERE.includes(row.kind as NeedKind)) return problem(400, "bad_request");
     if (needsMock.state === "offline" && row.key.startsWith("cloud."))

@@ -43,6 +43,10 @@ KEPT = timedelta(days=90)                   # so long an answer can be taken bac
 RECENT = timedelta(days=30)                 # an answer to a question and a refused edit stand so long
 APART = ("refuted", "two_values")           # contradictions are answered one by one, never as a group
 ABOUT_RECORDS = ("refuted", "two_values", "edit", "deviation", "versions", "import", "rule")
+# the verdict of the right answer to a question about one record; the left one gives the other
+RIGHT = {"refuted": "refuted", "edit": "confirmed", "deviation": "confirmed", "import": "confirmed",
+         "rule": "confirmed"}
+OTHER = {"confirmed": "refuted", "refuted": "confirmed"}
 TITLE, WORDS, QUOTE = 200, 160, 300         # characters of a name, of the first words of a text, of a quote
 _UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 KEY = re.compile(r"[a-z_]{3,20}:[A-Za-z0-9_:-]{1,120}(\.[0-9a-f]{8})?")
@@ -939,20 +943,75 @@ def _find(call: Call, key: str) -> Row:
 
 
 def _already(call: Call, mark: str) -> NeedError:
-    """Settled elsewhere, and by whom, where the caller may know it."""
-    kind, id_ = mark.split(":", 1)
-    row = None
-    if kind in ABOUT_RECORDS and re.fullmatch(_UUID, id_):
-        row = call.conn.execute(
-            # closed by a verdict, or together with a change of the status (_choose, the page of the record)
-            "SELECT p.uid FROM review_item ri LEFT JOIN verification v ON v.review_item_id = ri.id "
-            "LEFT JOIN status_log s ON s.record_id = ri.record_id AND s.changed_at = ri.closed_at "
-            "JOIN person p ON p.agent = coalesce(v.agent, s.agent) WHERE ri.id = %(id)s OR (ri.reason = 'imported' "
-            "AND ri.changeset_id = %(id)s) ORDER BY ri.closed_at DESC LIMIT 1", {"id": uuid.UUID(id_)}).fetchone()
-    elif kind == "ask" and call.admin and re.fullmatch(_UUID, id_):
-        row = call.conn.execute("SELECT answered_by FROM access_ask WHERE id = %s", (uuid.UUID(id_),)).fetchone()
+    """Settled elsewhere: by whom and how, where the caller may know it. answer — left, right or the value that was
+    chosen; null — it ended in another way than by an answer. An answer that was taken back asks anew: changed."""
+    found = _settled(call, mark)
+    if found is None:
+        return NeedError("the question is asked anew", code="changed")
     return NeedError("the question is settled already", code="already",
-                     extra={"who": _person(call, row[0]) if row else None})
+                     extra={"who": _person(call, found[0]), "answer": found[1]})
+
+
+def _settled(call: Call, mark: str) -> tuple[uuid.UUID | None, str | None] | None:
+    conn, (kind, id_) = call.conn, mark.split(":", 1)
+    if kind in ("ask", "new_id") and not call.admin:
+        return None, None
+    # an answer given on this page, alone or in a group
+    row = conn.execute(
+        "SELECT n.person, n.answer, n.undone_at IS NOT NULL FROM need_answer n "
+        "WHERE split_part(n.key, '.', 1) = %(mark)s OR EXISTS (SELECT 1 FROM jsonb_array_elements(n.undo->'rows') e "
+        "WHERE split_part(e->>'key', '.', 1) = %(mark)s) ORDER BY n.at DESC LIMIT 1", {"mark": mark}).fetchone()
+    if row is not None and row[2] and kind in ABOUT_RECORDS:
+        return None
+    # what is left and right of two versions depends on who looks
+    if row is not None and not row[2] and (kind != "versions" or row[0] == call.person):
+        return row[0], "right" if row[1] == "editor" else row[1]
+    if kind in ABOUT_RECORDS and re.fullmatch(_UUID, id_):
+        return _settled_there(call, kind, uuid.UUID(id_))
+    if kind == "folder":
+        found = _root(conn, *id_.rsplit(":", 1)) if ":" in id_ else None
+        return None, {"trusted": "right", "declined": "left"}.get(found[1]) if found else None
+    where = {"ask": "answered_by, state FROM access_ask WHERE id::text = %s",
+             "new_id": "NULL, state FROM person_key WHERE crystal = amemo_main_crystal() "
+                       "AND person::text || ':' || id = %s",
+             "file": "NULL, state FROM file_request WHERE id::text = %s"}.get(kind)
+    row = conn.execute(f"SELECT {where}", (id_,)).fetchone() if where else None
+    return (row[0], {"yes": "right", "bound": "right", "accepted": "right", "no": "left", "barred": "left",
+                     "declined": "left"}.get(row[1])) if row else (None, None)
+
+
+def _settled_there(call: Call, kind: str, id_: uuid.UUID) -> tuple[uuid.UUID | None, str | None]:
+    """A question about a record that was settled on the page of the record or in the queue: by a verdict, or together
+    with a change of the status."""
+    rows = call.conn.execute(
+        "SELECT p.uid, v.outcome, s.status, ri.atom_revision_id, (SELECT b.id FROM atom_revision b "
+        "WHERE b.atom_id = t.atom_id AND b.n < t.n AND b.review_state IN ('none', 'accepted') ORDER BY b.n DESC "
+        "LIMIT 1) FROM review_item ri JOIN atom_revision t ON t.id = ri.atom_revision_id "
+        "LEFT JOIN verification v ON v.review_item_id = ri.id "
+        "LEFT JOIN status_log s ON s.record_id = ri.record_id AND s.changed_at = ri.closed_at "
+        "LEFT JOIN person p ON p.agent = coalesce(v.agent, s.agent) WHERE ri.state <> ALL(%(open)s) "
+        "AND (ri.id = %(id)s OR (ri.reason = 'imported' AND ri.changeset_id = %(id)s)) ORDER BY ri.closed_at DESC",
+        {"id": id_, "open": list(review.OPEN)}).fetchall()
+    said = set()
+    for _, verdict, status, other, main in rows:
+        if verdict is None and kind in ("refuted", "rule") and status in review.CLOSING_STATUSES:
+            verdict = "refuted"             # the question was about the record itself, and it was put away
+        if verdict not in OTHER or kind == "two_values":
+            said.add(None)
+            continue
+        right = verdict == RIGHT.get(kind, "confirmed")
+        if kind == "versions" and call.server:
+            writers = _writers(call, [r for r in (main, other) if r is not None])
+            right ^= writers.get(other) == call.person != writers.get(main)
+        said.add("right" if right else "left")
+    return next((r[0] for r in rows if r[0] is not None), None), said.pop() if len(said) == 1 else None
+
+
+def _root(conn, crystal: str, short: str) -> tuple[str, str] | None:
+    """(the folder of a key, the state of its question)."""
+    return next(((root, state) for root, state in conn.execute(
+        "SELECT root, state FROM project_trust WHERE crystal::text = %s", (crystal,)).fetchall()
+        if _short(root) == short), None)
 
 
 def _connection(call: Call, remote: str) -> Connected:
@@ -1045,16 +1104,15 @@ def _decide(call: Call, rows: list[Row], act: Callable[[Row, datetime], None]) -
     return out
 
 
-def _resolve(*, left: str, right: str):
+def _resolve(call: Call, rows: list[Row], choice: str) -> list[dict]:
     """An answer that settles the items of a row with a verdict of the person."""
-    def settle(call: Call, rows: list[Row], choice: str) -> list[dict]:
-        verdict = right if _two(choice) else left
+    right = RIGHT[rows[0].kind]
+    verdict = right if _two(choice) else OTHER[right]
 
-        def act(row: Row, _when) -> None:
-            for item in row.held["items"]:
-                review.resolve(call.conn, item, verdict, agent=call.agent)
-        return _decide(call, rows, act)
-    return settle
+    def act(row: Row, _when) -> None:
+        for item in row.held["items"]:
+            review.resolve(call.conn, item, verdict, agent=call.agent)
+    return _decide(call, rows, act)
 
 
 def _depart(call: Call, rows: list[Row], choice: str) -> list[dict]:
@@ -1258,11 +1316,10 @@ def _back(call: Call, entries: list[dict]) -> tuple[bool, str | None]:
     if "file" in entry:
         return file_requests.reopen(conn, entry["file"], entry["allowed"], agent=call.agent), None
     if "folder" in entry:
-        root = next((r[0] for r in conn.execute(
-            "SELECT root FROM project_trust WHERE crystal = %s AND state <> 'pending'",
-            (entry["crystal"],)).fetchall() if _short(r[0]) == entry["folder"]), None)
+        found = _root(conn, entry["crystal"], entry["folder"])
         return conn.execute("UPDATE project_trust SET state = 'pending', decided_at = NULL, decided_by = NULL "
-                            "WHERE root = %s AND crystal = %s", (root, entry["crystal"])).rowcount == 1, None
+                            "WHERE root = %s AND crystal = %s AND state <> 'pending'",
+                            (found and found[0], entry["crystal"])).rowcount == 1, None
     moved = _records_back(call, _whole(entries))
     return moved is None, moved
 
@@ -1357,7 +1414,7 @@ def _members(call: Call, key: str) -> list[str]:
                 return [i.mark for i in row.items] or [mark]
             if any(i.mark == mark for i in row.items):
                 return [mark]
-        raise NeedError("the question is settled already", code="already", extra={"who": None})
+        raise NeedError("the question is settled already", code="already", extra={"who": None, "answer": None})
     _case(call, key)
     kind, rows = _kind(key), _rows(call, _kind(key))
     found = _of_group(kind, mark, rows) if mark.startswith(f"{kind}:g:") else [r for r in rows if r.mark == mark]
@@ -1422,13 +1479,13 @@ CASES: dict[str, Case] = {
     "folder": Case(_folder, answer=_trust),
     "file": Case(_file, answer=_give),
     "key": Case(_key, later=MONTH, for_good=True),
-    "refuted": Case(_refuted, "both", _resolve(left="confirmed", right="refuted")),
+    "refuted": Case(_refuted, "both", _resolve),
     "two_values": Case(_two_values, "both", _choose),
-    "edit": Case(_edit, "both", _resolve(left="refuted", right="confirmed")),
+    "edit": Case(_edit, "both", _resolve),
     "deviation": Case(_deviation, "both", _depart),
     "versions": Case(_versions, "both", _compare),
-    "import": Case(_import, "both", _resolve(left="refuted", right="confirmed")),
-    "rule": Case(_rule, answer=_resolve(left="refuted", right="confirmed")),
+    "import": Case(_import, "both", _resolve),
+    "rule": Case(_rule, answer=_resolve),
     "refused": Case(_refused),
     "answered": Case(_answered, "server", seen=True),
     "declined": Case(_declined, "server", seen=True),

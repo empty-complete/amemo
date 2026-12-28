@@ -91,7 +91,11 @@ test("somebody was faster", async () => {
   const { items } = await page();
   const refused = await answer(items[0]?.key ?? "", "editor");
   expect(refused.status).toBe(409);
-  expect(await refused.json()).toMatchObject({ code: "already", who: { name: "Ирина Волкова" } });
+  expect(await refused.json()).toMatchObject({
+    code: "already",
+    who: { name: "Ирина Волкова" },
+    answer: "right",
+  });
 });
 
 test("what Catalyst did: groups of a day, their rows, seen and taken back", async () => {

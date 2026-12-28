@@ -332,7 +332,7 @@ def test_an_answer_does_what_it_says_and_comes_back_whole(own, store, docs, kind
     assert ([h for _, h in after] != [h for _, h in before]) is taken
     with pytest.raises(needs.NeedError) as late:             # the same press from another window
         needs.answer(own(), row["key"], choice)
-    assert late.value.code == "already"
+    assert (late.value.code, late.value.extra["answer"]) == ("already", choice)
     assert needs.undo(own(), undo) == {"undone": 1, "skipped": []}
     [again] = page(own())["items"]
     assert standing(kb, ids) == before
@@ -341,6 +341,10 @@ def test_an_answer_does_what_it_says_and_comes_back_whole(own, store, docs, kind
     with pytest.raises(needs.NeedError) as twice:
         needs.undo(own(), undo)
     assert twice.value.code == "already_undone"
+    if again["key"] != row["key"]:                           # a window that still shows the first one asks again
+        with pytest.raises(needs.NeedError) as old:
+            needs.answer(own(), row["key"], choice)
+        assert old.value.code == "changed"
     assert needs.answer(own(), again["key"], choice)["undo"]                  # and it can be answered anew
     assert [s for s, _ in standing(kb, ids)] == statuses
 
@@ -406,6 +410,29 @@ def test_a_question_that_is_another_one_by_now_is_not_answered(own):
     with pytest.raises(needs.NeedError) as e:
         needs.answer(own(), row["key"], "right")
     assert e.value.code == "already" and e.value.extra["who"]["uid"] == str(own().person)
+    assert e.value.extra["answer"] == f"atm:{first}"
+
+
+def test_a_question_settled_in_another_place_says_how(own, store, docs):
+    """On the page of the record, in the queue, in the settings: the row here says the same word."""
+    kb = own().conn
+    for make in (refuted, changed, departure, always, folder, file):
+        make(kb, store, docs)
+    rows = {row["kind"]: row["key"] for row in page(own())["items"]}
+
+    def told(kind: str):
+        with pytest.raises(needs.NeedError) as e:
+            needs.answer(own(), rows[kind], "left")
+        assert e.value.code == "already"
+        return e.value.extra["answer"]
+    for kind, verdict in (("refuted", "refuted"), ("edit", "confirmed"), ("deviation", "refuted")):
+        review.resolve(kb, uuid.UUID(rows[kind].split(":")[1].split(".")[0]), verdict, agent=PERSON)
+    ruled = kb.execute("SELECT record_id FROM review_item WHERE id = %s", (rows["rule"].split(":")[1],)).fetchone()[0]
+    assert away.put_away(kb, [f"atm:{ruled}"], agent=PERSON)["skipped"] == []
+    kb.execute("UPDATE project_trust SET state = 'trusted', decided_at = now(), decided_by = %s", (PERSON,))
+    kb.execute("UPDATE file_request SET state = 'declined', decided_at = now()")
+    assert [told(kind) for kind in ("refuted", "edit", "deviation", "rule", "folder", "file")] == [
+        "right", "right", "left", "left", "right", "left"]
 
 
 def test_what_was_changed_since_the_answer_stays(own):
@@ -633,7 +660,8 @@ def test_two_versions_are_answered_by_either_of_their_authors(server_, world, kb
     press(client, world, "admin", again["key"], {"answer": "left"})                     # her text, the proposed one
     assert text_of(kb, record) == "Правка администратора"
     late = press(client, world, "member", again["key"], {"answer": "right"}, 409)
-    assert (late["code"], late["who"]["name"]) == ("already", "Anna")
+    # she kept hers, that is, his was replaced
+    assert (late["code"], late["who"]["name"], late["answer"]) == ("already", "Anna", "right")
 
 
 def test_the_requests_of_people_are_for_the_administrator(server_, world, kb):
