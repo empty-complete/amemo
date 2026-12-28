@@ -17,7 +17,7 @@ import { resetCanvas2DProbe } from "../../ui/motion/effects";
 import { SettingsMessage } from "../settings/Message";
 import { settingsWindow } from "../settings/store";
 import { readQuickDrafts } from "../write/quickDrafts";
-import { type SpeechSettings, transcribe } from "./api";
+import { type SpeechSettings, speechSettings, transcribe } from "./api";
 import { DictationButton } from "./DictationButton";
 import { SpeechSection } from "./SpeechSection";
 
@@ -322,6 +322,20 @@ it("asks for the words while the person speaks as a part, and for the last ones 
   await transcribe(new Blob(), signal, true);
   await transcribe(new Blob(), signal);
   expect(asked).toEqual(["?part=1", ""]);
+});
+
+it("keeps the language list without a fault when a background read fails", async () => {
+  state();
+  const { client } = await renderWithApp(<SpeechSection />);
+  const button = await screen.findByRole("button", { name: /Speech language$/ });
+  const row = within(button.closest(".settings__row") as HTMLElement);
+  server.use(http.get("/api/v1/speech", () => problem(503, "speech_unavailable")));
+  await act(() => client.refetchQueries({ queryKey: speechSettings.queryKey }));
+  expect(client.getQueryState(speechSettings.queryKey)?.status).toBe("error");
+  expect(selectTrigger("Speech language")).toHaveTextContent("Automatic");
+  await userEvent.click(button);
+  expect(await screen.findByRole("option", { name: "English" })).toBeVisible();
+  expect(row.queryByRole("alert", { hidden: true })).toBeNull();
 });
 
 it("keeps a refused language on the old choice with the fault under its row", async () => {

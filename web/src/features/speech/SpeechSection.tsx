@@ -51,7 +51,7 @@ export function SpeechLanguage({ way }: { way?: string }) {
   const result = useQuery(speechSettings);
   const save = useMutation({ mutationFn: setSpeech, onSuccess: useUpdate() });
   const name = t("speech.language");
-  const fault = save.error ? refusalWords(save.error) : result.isError && t("speech.failed");
+  const fault = save.error ? refusalWords(save.error) : !result.data && result.isError && t("speech.failed");
   const control = result.data ? (
     <Select
       label={name}
