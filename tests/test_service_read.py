@@ -371,6 +371,18 @@ def test_records_list_filters_and_about(serve, wind):
     assert listed(project="atm:no_such")["items"] == []
 
 
+def test_subject_choices_apply_within_about_and_do_not_clear_it(wind):
+    rows = [Item("atom", {"kind": "note", "label": {"ru": "Осмотр"}, "about": [wind.station, wind.sensor]}),
+            Item("atom", {"kind": "note", "label": {"ru": "Станция"}, "about": [wind.station]})]
+    both = records.commit(wind.conn, rows, agent=PERSON).revisions[0]
+    query = {"about": wind.station, "subject": [wind.sensor, wind.area]}
+    page = api.record_list(wind.conn, **query)
+    assert [r["ref"] for r in page["items"]] == [f"atm:{both.record_id}"]
+    assert api.record_list(wind.conn, about="atm:missing", subject=wind.sensor)["total"] == 0
+    counts = api.record_counts(wind.conn, by="subject", **query)
+    assert {r["id"]: r["n"] for r in counts["subject"]["items"]} == {wind.station: 2, wind.sensor: 1}
+
+
 def test_list_filters_before_the_first_page_and_keeps_the_author_scope(serve, wind):
     from amemo.catalyst import credits
     client, conn = serve(), wind.conn

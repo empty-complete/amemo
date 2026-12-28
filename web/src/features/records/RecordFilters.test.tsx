@@ -41,6 +41,23 @@ test("the list sends each choice inside the library scope, from the local midnig
   });
 });
 
+test("choosing a subject keeps the separate about constraint from the address", async () => {
+  const user = userEvent.setup();
+  const change = vi.fn();
+  const about = newId("atm");
+  const subject = newId("atm");
+  const items = [{ id: subject, name: "Озеро", n: 1 }];
+  const rows = [{ ...row("a"), about: [{ ref: about, label: "Берег", kind: "note" }] }];
+  server.use(
+    http.get("/api/v1/records/counts", () => HttpResponse.json({ subject: { items, more: false } })),
+  );
+  await renderWithApp(<RecordFilters value={{ about }} rows={rows} onChange={change} />);
+  await user.click(screen.getByRole("button", { name: "Фильтры" }));
+  await user.click(await screen.findByRole("option", { name: "О чём" }));
+  await user.click(await screen.findByRole("option", { name: "Озеро" }));
+  expect(change).toHaveBeenCalledWith({ about, subjects: [subject] });
+});
+
 test("only an open menu asks for counts, and Retry needs no record pages", async () => {
   const user = userEvent.setup();
   const calls: string[] = [];

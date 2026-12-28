@@ -20333,7 +20333,7 @@ export interface operations {
                 nested?: boolean;
                 /** @description Записи о записи (atm:…, ent: — тот же адрес) или о файле (id объекта) */
                 about?: string;
-                /** @description Direct mentions of any named record (atm:… or ent:…), like about */
+                /** @description Direct mentions of any named record (atm:… or ent:…), in addition to the about filter */
                 subject?: string[];
                 /** @description Any of these text writers (person:…, model:… or unknown) within the author scope */
                 writer?: string[];
@@ -20394,7 +20394,7 @@ export interface operations {
                 nested?: boolean;
                 /** @description Записи о записи (atm:…, ent: — тот же адрес) или о файле (id объекта) */
                 about?: string;
-                /** @description Direct mentions of any named record (atm:… or ent:…), like about */
+                /** @description Direct mentions of any named record (atm:… or ent:…), in addition to the about filter */
                 subject?: string[];
                 /** @description Any of these text writers (person:…, model:… or unknown) within the author scope */
                 writer?: string[];

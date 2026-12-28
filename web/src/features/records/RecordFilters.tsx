@@ -193,7 +193,7 @@ export function RecordFilters({
     kind: [...new Set(value.kind?.map(group))],
     writers: value.writers ?? [],
     tag: value.tag ?? [],
-    about: subjects(value),
+    about: value.subjects ?? [],
     period: value.period ? [value.period] : [],
     versions: versions ? [versions] : [],
   };
@@ -206,7 +206,8 @@ export function RecordFilters({
     queries:
       open && field === "period" ? PERIODS.map((period) => q.recordTotal(folder, { ...value, period })) : [],
   });
-  const about = useQueries({ queries: picked.about.map((ref) => q.record(ref)) });
+  const topics = value.about ? [...picked.about, value.about] : picked.about;
+  const about = useQueries({ queries: topics.map((ref) => q.record(ref)) });
   const title = (name: Field) => t(name === "versions" ? "version.filter" : `recordList.${name}`);
   const who = (r: Summary) => {
     const id = writer(r);
@@ -285,7 +286,7 @@ export function RecordFilters({
     const only = keys.length === 1 ? keys[0] : undefined;
     const many = keys.length > 1 ? keys : undefined;
     if (name === "crystal") apply({ crystal: only, crystals: many, versions: undefined }, remove);
-    else if (name === "about") apply({ about: only, subjects: many }, remove);
+    else if (name === "about") apply({ subjects: keys.length ? keys : undefined }, remove);
     else if (name === "period") apply({ period: keys.at(-1) }, remove);
     else if (name === "versions") apply({ versions: VERSIONS_ROWS.find((r) => r === keys.at(-1)) }, remove);
     else if (name === "kind") {
@@ -397,6 +398,11 @@ export function RecordFilters({
         )}
         {value.words && (
           <FilterChip onRemove={() => apply({ words: undefined }, true)}>{value.words}</FilterChip>
+        )}
+        {value.about && (
+          <FilterChip onRemove={() => apply({ about: undefined }, true)}>
+            {`${title("about")}: ${label("about", value.about, picked.about.length)}`}
+          </FilterChip>
         )}
         {value.status?.map((status) => (
           <FilterChip

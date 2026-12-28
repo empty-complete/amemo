@@ -126,9 +126,10 @@ function writer(r: Summary) {
 
 function rowsOf(url: URL) {
   const q = url.searchParams;
-  const topics = [...q.getAll("about"), ...q.getAll("subject")].filter(Boolean);
+  const about = q.get("about");
+  const topics = q.getAll("subject").filter(Boolean);
   const mentions = new Map(topics.flatMap(summaries).map((r) => [r.ref, r] as const));
-  const rows: Summary[] = topics.length ? [...mentions.values()] : db.records;
+  const rows: Summary[] = about ? summaries(about) : topics.length ? [...mentions.values()] : db.records;
   const until = q.get("until");
   const words = q.get("words")?.trim().toLocaleLowerCase();
   const writers = q.getAll("writer");
@@ -136,6 +137,7 @@ function rowsOf(url: URL) {
   const versions = q.get("versions");
   const since = writtenSince(url);
   const found = filterSummaries(rows, url).filter((r) => {
+    if (topics.length && !mentions.has(r.ref)) return false;
     if (!since(r) || (until && Date.parse(r.recorded_at) >= Date.parse(until))) return false;
     if (words && !r.label.toLocaleLowerCase().includes(words)) return false;
     if (writers.length && !writers.includes(writer(r))) return false;
@@ -149,7 +151,6 @@ function valuesOf(url: URL, field: keyof Counts) {
   const copy = new URL(url);
   const q = copy.searchParams;
   if (field !== "tag") q.delete(field === "author" ? "writer" : field);
-  if (field === "subject" && /^(atm|ent):/.test(q.get("about") ?? "")) q.delete("about");
   if (field === "crystal" && q.has("versions")) q.set("crystal", url.searchParams.get("crystal") ?? "");
   if (!q.has("status")) {
     for (const s of live) q.append("status", s);

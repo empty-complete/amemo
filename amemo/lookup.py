@@ -291,9 +291,10 @@ def _revision_filters(r: str, params: dict, lang: str | None) -> list[str]:
     where = []
     if params["tag"] is not None:
         where.append(f"{r}.payload->'tags' @> %(tag)s")
-    if params["about"] is not None:
-        topics = _subjects_sql("SELECT unnest(%(about)s::uuid[]) AS id")
-        where.append(f"{r}.id IN (SELECT revision FROM ({topics}) mentions)")
+    for key in ("about", "subjects"):
+        if params[key] is not None:
+            topics = _subjects_sql(f"SELECT unnest(%({key})s::uuid[]) AS id")
+            where.append(f"{r}.id IN (SELECT revision FROM ({topics}) mentions)")
     if params["object"]:
         where.append(f"EXISTS (SELECT 1 FROM source so WHERE so.atom_revision_id = {r}.id "
                      "AND so.object_id = %(object)s)")
@@ -389,7 +390,7 @@ def _list_from(where: list[str], revision: list[str], *, need_revision: bool = F
 
 
 COUNT_FIELDS = {"kind": "kinds", "tag": "tag", "author": "writers", "crystal": "crystal",
-                "status": "statuses", "project": "projects", "subject": "about"}
+                "status": "statuses", "project": "projects", "subject": "subjects"}
 
 
 def _count_field(conn, field: str, params: dict, scope: dict) -> dict:
@@ -571,26 +572,22 @@ def list_records(conn: psycopg.Connection, *, folder: str | None = None, kinds: 
     with conn.transaction():
         if own:
             conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-        source_id = _object_ref(about) if about else None
-        topics = list(subjects or [])
-        if about and not source_id:
-            topics.append(about)
-        topic_ids = []
-        for ref in topics:
-            try:
-                topic_ids.append(resolve(conn, ref)[1])
-            except RecordNotFound:
-                continue
-        params["about"] = topic_ids if topics else None
-        params["object"] = source_id
-        if projects:
-            roots = []
-            for ref in projects:
+
+        def resolved(refs):
+            if not refs:
+                return None
+            found = []
+            for ref in refs:
                 try:
-                    roots.append(resolve(conn, ref)[1])
+                    found.append(resolve(conn, ref)[1])
                 except RecordNotFound:
                     continue
-            params["projects"] = roots
+            return found
+
+        params["object"] = _object_ref(about) if about else None
+        params["about"] = resolved([about]) if about and not params["object"] else None
+        params["subjects"] = resolved(subjects)
+        params["projects"] = resolved(projects)
         scope = dict(nested=nested, objects_only=objects_only, author=author, owner=owner, lang=lang)
         if count_by:
             result = {field: _count_field(conn, field, params.copy(), scope) for field in count_by}
@@ -602,10 +599,10 @@ def list_records(conn: psycopg.Connection, *, folder: str | None = None, kinds: 
             rows = cur.execute(sql, params, prepare=False).fetchall()
         total = conn.execute("SELECT count(*) " + _list_from(where, revision), params, prepare=False).fetchone()[0]
         by_kind = {}
-        if with_kinds and about and not subjects and topic_ids and not kinds and target is None and after is None:
+        if with_kinds and params["about"] and not subjects and not kinds and target is None and after is None:
             # карточки документов о ней — тоже строка страницы («Документы»), хотя сам список их не показывает
             where, revision = _list_conditions(conn, params, cards=True, **scope)
-            by_kind = {"kinds": _about_kinds(conn, topic_ids[0], [*where, *revision], params)}
+            by_kind = {"kinds": _about_kinds(conn, params["about"][0], [*where, *revision], params)}
         page = rows[:limit]
         items = [_summary(r) for r in page]
         if with_credit:
