@@ -99,11 +99,26 @@ def test_the_whole_result_must_change_and_keep_some_text():
 
 
 @pytest.mark.parametrize("mark", [
-    "[[Record]]", "#tag", "@person", "https://example.test/x", "www.example.test", "some.example",
+    "[[Record]]", "#tag", "@person", "https://example.test/x", "www.example.test", "some.test",
     "name@example.test", "ftp://files.test", "[here](/elsewhere)",
 ])
 def test_no_new_mark_or_address_on_a_wording_request(mark):
     assert change("a b", ("a", "x"), ("b", mark)) == EMPTY
+
+
+def test_abbreviations_and_file_renames_are_not_new_addresses():
+    order = "Замени Москву на Казань"
+    assert change("Склад в г.Москва", ("Москва", "Казань"), order=order)["edits"]
+    assert change("смета.docx", ("смета", "расчёт"))["edits"]
+    assert change("File plan.XYZ", ("plan.XYZ", "budget.xyz"))["edits"]
+    assert change("See old.test", ("old", "new")) == EMPTY
+    assert change("a", ("a", "some.example"))["edits"]
+    assert change("смета.docx", ("docx", "test")) == EMPTY
+    assert change("смета.docx", ("", " ещё.docx")) == EMPTY
+    assert change("смета.docx", ("с", "С"), ("т", "Т"), ("", " СмеТа.docx")) == EMPTY
+    assert change("см.пример.рф", ("пример", "другой")) == EMPTY
+    for address in ("name.io", "name.museum", "почта.рф", "www.сайт.онлайн", "https://г.Москва"):
+        assert change("a", ("a", address)) == EMPTY
 
 
 def test_a_mark_that_was_there_can_stay_but_cannot_be_duplicated_or_retargeted():

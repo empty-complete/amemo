@@ -85,15 +85,40 @@ _MARKS = (
 )
 _ADDRESS = re.compile(
     r"\b(?:[a-z][a-z0-9+.-]*://|www\.|mailto:)[^\s<>\"\[\]]+"
-    r"|(?<![\w.+-])(?:[\w.+-]+@)?(?:[\w-]+\.)+[a-zа-яё]{2,63}\b(?:[/:][^\s<>\"\[\]]*)?"
+    r"|(?<![\w.+-])[\w.+-]+@(?:[\w-]+\.)+[\w-]+\b"
+    r"|(?<![\w.+-])(?:[\w-]+\.)+(?:(?a:[a-z]{2,6})|рф)\b(?!\.\w)(?:[/:][^\s<>\"\[\]]*)?"
     r"|\b(?:\d{1,3}\.){3}\d{1,3}\b|\]\([^\s)]+", re.I)
+_FILE = re.compile(r"(?!www\.)[\w-]+\.(?a:[a-z]{2,6})", re.I)
+_FILE_CONTEXT = re.compile(r"(?:[/\\]|\b(?:files?|documents?|файл\w*|документ\w*)[\s:«\"'“]*)$", re.I)
 
 
 def _addresses(text):
     return Counter(m.group().removeprefix("](").rstrip(".,;:!?)»") for m in _ADDRESS.finditer(text))
 
 
-def _unasked(order, old, new):
+def _renamed_files(old, new, places):
+    """A same-extension rename needs a file name in the original. A bare host alone gives no such permission."""
+    def files(text):
+        return [m for m in _ADDRESS.finditer(text) if _FILE.fullmatch(m.group())]
+
+    before, after = files(old), files(new)
+    paired = set()                                     # several edits can touch one name
+    shift = 0
+    for start, end, edit in places:
+        left, right = start + shift, start + shift + len(edit["after"])
+        shift = right - end
+        was = (m for m in before if m not in paired and m.start() < end and start < m.end())
+        now = (m for m in after if m not in paired and m.start() < right and left < m.end())
+        for a, b in zip(was, now):
+            stem, suffix = a.group().split(".")
+            if stem.isascii() and "_" not in stem and not _FILE_CONTEXT.search(old, 0, a.start()):
+                continue
+            if a.group() != b.group() and suffix.lower() == b.group().split(".")[1].lower():
+                paired.update((a, b))
+                yield b.group()
+
+
+def _unasked(order, old, new, places):
     for mark, asked in _MARKS:
         added = Counter(mark.findall(new)) - Counter(mark.findall(old))
         if not added:
@@ -105,7 +130,8 @@ def _unasked(order, old, new):
         elif not asked.search(order) or _NEGATIVE.search(order):
             return True
     # A request for a link alone is no authority to invent an address.
-    return bool(_addresses(new) - _addresses(old) - _addresses(order))
+    added = _addresses(new) - _addresses(old) - _addresses(order)
+    return bool(added and added - Counter(_renamed_files(old, new, places)))
 
 
 _SPACE = " \u00a0\u202f\u2009\u2007"
@@ -199,7 +225,7 @@ def suggest(d: Draft, generate) -> dict:
         size += len(gap) + len(edit["after"])
         at = end
     result = "".join([*parts, d.text[at:]])
-    if not result.strip() or result == d.text or private.marked(result) or _unasked(d.order, d.text, result):
+    if not result.strip() or result == d.text or private.marked(result) or _unasked(d.order, d.text, result, places):
         return empty
     return {"edits": [p[2] for p in places], "numbers": _changes(d.text, result, gaps),
             "negation": _negation(d.text, result)}
