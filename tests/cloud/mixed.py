@@ -1,8 +1,26 @@
-"""What the released and current members do with a document card, on a server page and in their own copies."""
+"""Actions shared by the mixed versions and upgrade scenarios."""
 import json
+import os
 import urllib.request
 
-from live import URL, Member, unique
+from live import URL, Member, Server, sh, unique
+
+
+def upgrade_member(member: Member) -> None:
+    """The build may still have the release's version number."""
+    member.stop()
+    sh(member.venv / "bin" / "pip", "install", "-q", "--disable-pip-version-check", "--force-reinstall",
+       os.environ["CLOUD_WHEEL"])
+    member.start()
+
+
+def upgrade_server(server: Server) -> None:
+    """The documented update, keeping the operator's .env.team, volumes and backup."""
+    sh("git", "-C", server.repo, "checkout", "-q", "--detach", os.environ["CLOUD_SHA"])
+    server.prepare(keep_env=True)
+    server.build()
+    server.amemo("backup", "create")
+    server.up()
 
 
 def server_call(method: str, path: str, token: str, body=None, *, page=False):

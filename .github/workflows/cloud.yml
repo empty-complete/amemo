@@ -4,7 +4,7 @@ name: cloud
 # check it through SSL_CERT_FILE), and members as separate installations of the built wheel, driven through the
 # routes of the app (tests/cloud). cloud — the scenarios s*.py on the sources of this checkout (target web);
 # cloud-release — the release target the operator builds (amemo[web] from PyPI) up to a healthy service;
-# cloud-upgrade — a server and members made by 0.1.0a18 updated to this build (u*.py); cloud-walk — the random walk
+# cloud-upgrade — a server and members made by a18 or a19 updated to this build (u*.py); cloud-walk — the random walk
 # of three computers, one seed per job (w*.py); cloud-versions — the versions of one record beyond the twelve
 # scenarios of job cloud (p*, m*, r*, o*); cloud-wheels — the wheels amemo, amemo-web and amemo-gate of this
 # branch, one artifact; cloud-small — the release target an operator builds, from those wheels (AMEMO_WHEELS=1) at
@@ -266,6 +266,10 @@ jobs:
     if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        FROM: ["0.1.0a18", "0.1.0a19"]
     services:
       members-pg:
         image: pgvector/pgvector:0.8.7-pg18
@@ -275,7 +279,7 @@ jobs:
           --health-cmd "pg_isready -U members -d members"
           --health-interval 2s --health-timeout 3s --health-retries 30
     env:
-      FROM: 0.1.0a18
+      FROM: ${{ matrix.FROM }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -296,19 +300,18 @@ jobs:
           echo "CLOUD_CADDYFILE=$RUNNER_TEMP/cloud/Caddyfile" >> "$GITHUB_ENV"
           echo "CLOUD_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
           git worktree add --detach "$RUNNER_TEMP/server" "v$FROM"
-          echo "CLOUD_A18_REPO=$RUNNER_TEMP/server" >> "$GITHUB_ENV"
-          for who in a18 a18q; do
+          echo "CLOUD_UPGRADE_REPO=$RUNNER_TEMP/server" >> "$GITHUB_ENV"
+          for who in FIRST SECOND; do
             python -m venv "$RUNNER_TEMP/venv-$who"
             "$RUNNER_TEMP/venv-$who/bin/pip" install -q --disable-pip-version-check "amemo==$FROM"
+            echo "CLOUD_VENV_$who=$RUNNER_TEMP/venv-$who" >> "$GITHUB_ENV"
           done
-          echo "CLOUD_VENV_A18=$RUNNER_TEMP/venv-a18" >> "$GITHUB_ENV"
-          echo "CLOUD_VENV_A18Q=$RUNNER_TEMP/venv-a18q" >> "$GITHUB_ENV"
       - name: The wheel of this build
         run: |
           python -m pip install -q build
           python -m build --wheel -o "$RUNNER_TEMP/dist" .
           echo "CLOUD_WHEEL=$(ls "$RUNNER_TEMP"/dist/amemo-*.whl)" >> "$GITHUB_ENV"
-      - name: From 0.1.0a18 to this build (tests/cloud/u*.py)
+      - name: From ${{ matrix.FROM }} to this build (tests/cloud/u*.py)
         run: python3 tests/cloud/run.py upgrade
       - if: failure()
         working-directory: ${{ runner.temp }}/server
