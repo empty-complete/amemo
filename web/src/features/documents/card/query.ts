@@ -16,8 +16,7 @@ export function useDocument(ref: string, on: boolean) {
   return useQuery({
     queryKey: cardKey(id),
     enabled: on,
-    queryFn: async () =>
-      data(await api.GET("/documents/{id}", { params: { path: { id } } })) as DocumentCard,
+    queryFn: async () => data(await api.GET("/documents/{id}", { params: { path: { id } } })) as DocumentCard,
   });
 }
 

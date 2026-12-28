@@ -53,14 +53,7 @@ export const ALL = [
   "keyword",
 ];
 /** What one seldom looks for: behind «Ещё» in reading, under «Все поля» in writing. */
-export const SELDOM = new Set([
-  "language",
-  "title-short",
-  "abstract",
-  "accessed",
-  "keyword",
-  "citation-key",
-]);
+export const SELDOM = new Set(["language", "title-short", "abstract", "accessed", "keyword", "citation-key"]);
 /** The fields that go to a cloud crystal (cards.WIRE_FIELDS and an open URL); the rest stays at home (design 10.3). */
 export const WIRE = new Set([
   "type",

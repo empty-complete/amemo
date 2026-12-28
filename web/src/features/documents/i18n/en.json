@@ -40,8 +40,7 @@
       },
       "fingerprint": "Fingerprint",
       "other": "This is another file.",
-      "kept": "Copy kept.",
-      "nowhere": "Not found anywhere else."
+      "kept": "Copy kept."
     },
     "jobs": {
       "read": "Read {{done}} of {{total}}",
@@ -82,9 +81,6 @@
     },
     "records": "Records: {{count}}",
     "quoted": "Records from here",
-    "role": {
-      "source": "Source"
-    },
     "lookup": {
       "do": {
         "look": "Look up",

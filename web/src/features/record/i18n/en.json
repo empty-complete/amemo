@@ -159,6 +159,8 @@
     },
     "page_n": "p. {{n}}",
     "pages_one": "{{count}} page",
+    "pages_few": "{{count}} pages",
+    "pages_many": "{{count}} pages",
     "pages_other": "{{count}} pages",
     "other_away": "put away in “{{crystal}}”",
     "offline_plain": "Offline",

@@ -100,7 +100,6 @@
       "result": "Proposed: {{what}}",
       "result_none": "Pass finished: no new links",
       "result_failed": "The pass did not finish; see Catalyst settings",
-      "count": "{{seen}} of {{total}}",
       "open_review": "Open review"
     }
   },
@@ -201,15 +200,13 @@
     "reconnect": "Reconnect to your crystal"
   },
   "app": {
-    "home": "amemo, home",
-    "sample": "Sample data"
+    "home": "amemo, home"
   },
   "nav": {
     "write": "Remember",
     "menu": "Menu",
     "settings": "Settings",
     "base": "About this crystal",
-    "bundles": "Bundles",
     "sections": "Sections",
     "back": "Back",
     "forward": "Forward",
@@ -261,7 +258,6 @@
     "moved_many_many": "{{count}} records moved to “{{to}}”",
     "moved_many_other": "{{count}} records moved to “{{to}}”",
     "all": "All records",
-    "tags": "Tags",
     "unfiled": "No folder",
     "new": "New folder",
     "moved": "Moved to “{{to}}”",
@@ -273,14 +269,11 @@
     "cancel": "Cancel",
     "root": "Top level",
     "move_title": "Move to",
-    "drag": "Drag onto a folder on the left",
     "width": "Column width",
     "collapse": "Collapse all folders",
     "root_menu": "Library: actions"
   },
   "records": {
-    "empty": "Nothing yet. Write the first note.",
-    "write": "Write a note",
     "count_one": "{{count}} record",
     "count_few": "{{count}} records",
     "count_many": "{{count}} records",
@@ -298,14 +291,7 @@
     "tag_ph": "+ Tag",
     "kind": "Kind",
     "kind_any": "Any kind",
-    "kinds": "Records",
-    "classes": "Objects",
-    "status": "Status",
-    "status_any": "Any status",
-    "object": "Object",
-    "object_ph": "+ Object",
-    "reset": "Reset",
-    "empty": "Nothing matches these filters."
+    "kinds": "Records"
   },
   "select": {
     "bar": "Selected records",
@@ -313,10 +299,7 @@
     "count": "{{count}} selected",
     "all": "All {{count}}",
     "move": "To folder",
-    "crystal": "To crystal",
-    "export": "Export",
-    "clear": "Clear selection",
-    "hint": "Ctrl or ⌘ selects a record, Shift a range"
+    "clear": "Clear selection"
   },
   "search": {
     "title": "Search: {{q}}",
@@ -432,7 +415,6 @@
   "record": {
     "mode_source": "Source",
     "look_again": "Check again",
-    "edit_later": "Editing arrives in a later part",
     "more": "More",
     "copy_ref": "Copy link",
     "copied": "Copied",
@@ -449,7 +431,6 @@
     "p_by": "Recorded by",
     "p_confidence": "Model confidence",
     "p_codes": "Codes",
-    "p_folder": "Folder",
     "basis": {
       "author": "author's word",
       "default": "method default",
@@ -478,21 +459,8 @@
       "used_in": "used in"
     },
     "source_view": "Record source",
-    "card_rejected": "The card did not pass the check.",
-    "not_found": "No record {{ref}}",
     "restored": "restore of version {{n}}",
-    "same_as_now": "Same as the current one",
     "hint": {
-      "kind": "Fact, parameter, decision, question, lesson or note. Fields depend on it.",
-      "summary": "The main point in one sentence. Agents read it first.",
-      "about": "An instrument, node, project. The record shows on their pages.",
-      "values": "Quantities with units: value, tolerance, range.",
-      "codes": "Grades, numbers, ciphers from documents. For exact search.",
-      "when": "When the claim holds, not when it was recorded.",
-      "tags": "Labels for filters. Click for all records with the tag.",
-      "basis": "Basis without a quote: the author's word, a method default, an assumption.",
-      "by": "Who recorded the version. For a model, its confidence.",
-      "qualifier": "A property of this record's own.",
       "label": "Name the thought as a claim someone could argue with"
     },
     "no_answer": "The edit is still being saved."
@@ -523,7 +491,6 @@
     "no_preview": "No preview",
     "which": "Source {{n}}",
     "none": "This record has no sources.",
-    "loading_pdf": "Opening the page",
     "props": "File properties",
     "path": "Path",
     "copy_path": "Copy path",
@@ -532,7 +499,6 @@
     "cited_by": "Cited by",
     "unparsed": "Not parsed yet",
     "ask_agent": "Ask an agent",
-    "ask_later": "Arrives with editing",
     "pages": "Pages",
     "sheets": "Sheets",
     "status": {
@@ -550,7 +516,6 @@
     "sheet_label": "Sheet {{name}}",
     "nothing_unparsed": "Everything in the file is parsed.",
     "preview": "Preview",
-    "no_object": "No object {{id}}",
     "zoom_in": "Zoom in",
     "zoom_fit": "Fit width",
     "task_set": "Task set: an agent will pick it up",
@@ -593,12 +558,7 @@
     "page_text": "Page text"
   },
   "card": {
-    "tab_card": "Card",
-    "tab_atoms": "Mentions",
-    "tab_history": "History",
-    "blockers": "required missing: {{list}}",
-    "need": "Needed",
-    "no_atoms": "No records about this object yet."
+    "need": "Needed"
   },
   "changes": {
     "title": "Changes",
@@ -683,7 +643,6 @@
     "links_few": "{{count}} links",
     "links_many": "{{count}} links",
     "links_other": "{{count}} links",
-    "widget": "Neighbourhood",
     "name": "Memory Map",
     "truncated": "Showing {{shown}} of $t(home.records).",
     "selected": "Selected record",
@@ -1042,7 +1001,6 @@
     "tabs": "Whose queue",
     "tab_you": "You",
     "tab_model": "Model",
-    "intro": "What only a person decides.",
     "model_last_one": "The model last ran {{when}}; {{count}} item decided in 7 days.",
     "model_last_other": "The model last ran {{when}}; {{count}} items decided in 7 days.",
     "model_never": "The model has not checked yet.",
@@ -1057,12 +1015,8 @@
     "model_last_many": "The model last ran {{when}}; {{count}} items decided in 7 days.",
     "title": "Review",
     "reason": "Reason",
-    "any": "Any",
-    "open": "Open",
     "done": "Resolved",
-    "state": "State",
     "list": "Review queue",
-    "empty": "The queue is empty.",
     "empty_done": "No resolved items yet.",
     "pick": "Pick an item on the left.",
     "back": "Back to list",
@@ -1163,8 +1117,6 @@
     "confirm_k": "Confirm, Y",
     "refute_k": "Reject, N",
     "skip_k": "Skip, S",
-    "confirmed": "confirmed",
-    "refuted": "rejected",
     "already": "Already resolved: {{who}}",
     "map": "Neighbourhood",
     "toast_confirmed": "Confirmed",
@@ -1191,7 +1143,6 @@
     "all_docs": "All documents",
     "all_about": "All objects",
     "no_source": "No source",
-    "first_n": "First {{n}} items. Narrow by reason or document.",
     "width": "Review list width",
     "any_reason": "Any reason",
     "rec_accept": "Accept",
@@ -1891,7 +1842,6 @@
     }
   },
   "roles": {
-    "author": "Author",
     "title": "Role in the graph",
     "outside": "Outside the scope {{scope}}",
     "scope_all": "All authors",
@@ -2108,15 +2058,7 @@
       "models_unavailable": "The provider did not return its model list.",
       "model_unresolved": "Could not determine the exact model version.",
       "executor_incompatible": "Update the program."
-    },
-    "waiting_one": "{{count}} proposed link is waiting.",
-    "waiting_few": "{{count}} proposed links are waiting.",
-    "waiting_many": "{{count}} proposed links are waiting.",
-    "waiting_other": "{{count}} proposed links are waiting.",
-    "runs_one": "Last {{count}} run",
-    "runs_few": "Last {{count}} runs",
-    "runs_many": "Last {{count}} runs",
-    "runs_other": "Last {{count}} runs"
+    }
   },
   "kind": {
     "by_owner": "you",
@@ -2561,7 +2503,6 @@
       "conflict": "Reason: {{error}}. If it stays, write to the administrator.",
       "conflict_plain": "If it stays, write to the administrator.",
       "detached": "To continue the exchange, connect the crystal again.",
-      "off": "Turn synchronisation on to get the records.",
       "ontology_changed": "Take the server's schema: your changes go for review.",
       "adopt_ontology": "Take the server's schema",
       "adopted": "The server's schema is taken."
@@ -2732,8 +2673,6 @@
     "cloud_reads": "Connected: only reads."
   },
   "cloud": {
-    "title": "Cloud chats",
-    "item": "Access from cloud chats",
     "loading": "Loading…",
     "offline": "No connection to amemo. Try again later.",
     "unavailable": "Only amemo on your computer has cloud access.",
@@ -2829,8 +2768,6 @@
     "newfile": "Choose new edition",
     "replace": "Replace v{{version}} with {{name}}",
     "manage": "Manage document",
-    "remote": "Prefer a remote edition",
-    "archive": "Remove from Documents",
     "remoteUrl": "HTTPS or DOI",
     "consequences": "Edition {{version}}, citations: {{revisions}}. The file is not deleted.",
     "protected": "Records cite this document, so it cannot be removed.",
@@ -2940,11 +2877,9 @@
     },
     "mark_tip": "There is a version in “{{crystal}}”",
     "map_line": "There is a version in “{{crystal}}”",
-    "open": "Versions and history",
     "other_text": "Different text in crystal “{{crystal}}”",
     "also_in": "Also in crystal “{{crystal}}”",
     "filter": "Versions",
-    "filter_any": "Any",
     "row": {
       "newer": "Newer there",
       "mine_newer": "Yours are newer",
