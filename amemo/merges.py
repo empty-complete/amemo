@@ -459,7 +459,8 @@ def _check_scope(conn, a, b, *, judged: bool = False):
 
 def _check_model_merge(conn, rows: dict, a: uuid.UUID, b: uuid.UUID) -> None:
     """Объединение моделью (C1 рецензии): только уже проверенные записи (verified или auto_verified), ни у одной нет
-    открытого пункта очереди любой причины и ревизии, ждущей решения; иначе пара только предлагается человеку."""
+    открытого пункта очереди любой причины и ревизии, ждущей решения, и человек не развёл ни одну из вошедших в них;
+    иначе пара только предлагается человеку."""
     for record_id in (a, b):
         if rows[record_id][3] not in MODEL_OK:
             raise MergeError(f"atm:{record_id} is not checked yet (status {rows[record_id][3]}): a model only proposes "
@@ -472,6 +473,9 @@ def _check_model_merge(conn, rows: dict, a: uuid.UUID, b: uuid.UUID) -> None:
                     ([str(a), str(b)],)).fetchone():
         raise MergeError("a record of the pair has a revision waiting for a decision: a model only proposes this merge",
                          code="merge_not_clear", why="pending")
+    if duplicates._parted(conn, a, b) == "person":
+        raise MergeError("a person said that these are different: a model does not merge them", code="merge_not_clear",
+                         why="person")
 
 
 def _symmetric(conn) -> set[str]:

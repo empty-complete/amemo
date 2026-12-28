@@ -489,8 +489,8 @@ def auto_blocker(conn: psycopg.Connection, pair: dict) -> str | None:
     if conn.execute("SELECT 1 FROM atom_revision WHERE atom_id = ANY(%s::uuid[]) AND review_state = 'pending'",
                     ([str(a), str(b)],)).fetchone():
         return "pending"
-    if distinct(conn, a, b):
-        return "distinct"
+    if distinct(conn, a, b) or _parted(conn, a, b) == "person":
+        return "distinct"                    # слово человека держится и между карточками, что вошли в эти две
     if conn.execute("SELECT 1 FROM record_merge WHERE undone_at IS NOT NULL AND ((survivor = %s AND retired = %s) "
                     "OR (survivor = %s AND retired = %s))", (a, b, b, a)).fetchone():
         return "undone"
