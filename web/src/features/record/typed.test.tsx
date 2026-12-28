@@ -29,7 +29,7 @@ import {
 } from "../../test/typedService";
 import { ownerKey, visible } from "../chat/context";
 import { forgetSaved } from "../versions/kept";
-import { layDown } from "../write/asked";
+import { laidDown, layDown } from "../write/asked";
 import {
   ASIDE,
   draftKey,
@@ -969,6 +969,30 @@ test("a text is joined with the field that waits: with the link, or a line says 
   flushAll();
   await waitFor(() => expect(loadDraft(KEY)).toBeNull());
   expect(seen.sent).toMatchObject([{ base_revision: 2, payload: { label: { ru: TYPED }, about } }]);
+});
+
+test("an own record takes the field that waits: with the link, or a line says there is none", async () => {
+  const seen = noAccess();
+  server.use(http.post("/api/v1/records/away", () => HttpResponse.json({ done: [], skipped: [] })));
+  asking();
+  const { user } = await openPage();
+  await takeOwn(user);
+  expect(await screen.findByText(`«${NAME}» ещё не записана: связи нет`)).toBeInTheDocument();
+  expect(loadDraft(KEY)).toBeNull();
+  expect(loadDraft(MAST)?.label).toBe(NAME);
+  await press(user, "Отменить");
+  await waitFor(() => expect(loadDraft(KEY)?.asked).toHaveLength(1));
+  // the record is written by now. Taking the own one back leaves the link in the text
+  act(() => layDown(MAST, { ref: VALUE, label: NAME, by: "" }));
+  const had = views[N1].payload.about;
+  const about = [...had, VALUE];
+  await takeOwn(user);
+  await waitFor(() => expect(loadDraft(KEY)).toBeNull());
+  expect(laidDown(MAST)).toBeNull();
+  expect(seen.made).toMatchObject([{ payload: { about: had } }, { payload: { about } }]);
+  await press(user, "Отменить");
+  await waitFor(() => expect(loadDraft(KEY)).toMatchObject({ label: TYPED, values: { about } }));
+  expect(loadDraft(KEY)?.asked).toBeUndefined();
 });
 
 test("a joining that is taken back is a draft again: what was typed in it outlives the window", async () => {

@@ -1000,7 +1000,6 @@ async function besideBoris(
   props: Partial<RecordEditorProps> = {},
   inRoom: Record<string, unknown> = {},
 ) {
-  window.localStorage.clear();
   const base = { kind: "note", label: { ru: "Мачта" }, basis: "author", body: { ru: "до общего" } };
   const again: Again = { draw: () => {} };
   const sent: Record<string, unknown>[] = [];
@@ -1203,12 +1202,12 @@ test("a record picked for a [[Name]] here is not in another's save: «Готов
 });
 
 /** A shared text whose «О чём» waits for a record that is still typed. */
-async function besideAsked() {
+async function besideAsked(props: Partial<RecordEditorProps> = {}) {
   const key = ownDraftKey("a1");
   saveDraft(key, { ...emptyDraft(), label: "Мачта 2", wanted: { kinds: [] } });
   const asked = [{ key, label: "Мачта 2", at: "values.about" }];
   const initial = { ...emptyDraft(), label: "Мачта", body: "до общего", asked };
-  const boris = await besideBoris({}, { initial });
+  const boris = await besideBoris({}, { initial, ...props });
   const chip = () => screen.queryByRole("button", { name: "«Мачта 2» ещё не записана" });
   expect(chip()).toBeVisible();
   return { ...boris, key, chip };
@@ -1437,6 +1436,16 @@ test("a shared text that is over while it is written: the answer first, then the
   await act(async () => answer("failed"));
   await waitFor(() => expect(onAlone).toHaveBeenCalledWith("closed", null));
   const left = { label: "Мачта М-2", body: "общий #отвес", session: { state: "typing" } };
+  expect(loadDraft("beside-boris")).toMatchObject(left);
+  shared.leave();
+});
+
+test("a field that waits for its record goes on with the text of an ended room", async () => {
+  const onAlone = vi.fn();
+  const { shared, key } = await besideAsked({ onAlone });
+  act(() => shared.end("closed"));
+  await waitFor(() => expect(onAlone).toHaveBeenCalledTimes(1));
+  const left = { asked: [{ key, at: "values.about" }], body: "общий #отвес", session: { state: "typing" } };
   expect(loadDraft("beside-boris")).toMatchObject(left);
   shared.leave();
 });
