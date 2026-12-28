@@ -928,6 +928,20 @@ def test_a_waiting_version_of_another_member_leaves_from_their_own_computer(two)
     done = sync.resend_lost(a.conn, "team", agent=a.agent, transport=a.transport)
     assert (done["resent"], done["skipped"]) == ([f"atm:{record_id}"], [])
     assert len(_texts(server, record_id)) == 3 and _texts(a.conn, record_id) == _texts(server, record_id)
+    # так же и расхождение с прежним текстом: основной на сервере уже другой, но слова в нём её
+    other = rid(a.write(doc("Другая")))
+    a.exchange()
+    a.write(records=[(other, 1, doc("Другая, основной текст"))])
+    for m in (a, b):
+        m.exchange()
+        _lost_waiting(m, other, "Расхождение Беллы", agent=b.agent, base_revision=1, current_revision=2)
+    done = sync.resend_lost(a.conn, "team", agent=a.agent, transport=a.transport)
+    assert (done["resent"], done["skipped"]) == ([], [f"atm:{other}"]) and len(_texts(server, other)) == 2
+    done = sync.resend_lost(b.conn, "team", agent=b.agent, transport=b.transport)
+    assert (done["resent"], done["skipped"]) == ([f"atm:{other}"], [])
+    assert server.execute("SELECT c.agent, r.review_state FROM atom_revision r JOIN changeset c "
+                          "ON c.id = r.changeset_id WHERE r.atom_id = %s AND r.n = 3",
+                          (other,)).fetchall() == [(b.agent, "pending")]
 
 
 def test_a_version_the_server_took_without_an_answer_is_not_sent_twice(two):

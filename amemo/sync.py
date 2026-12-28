@@ -3593,6 +3593,11 @@ def _resend(conn, remote: Remote, transport, atom_id, rev_id, *, agent: str,
     # the server took this text after it had lost it: the answer did not arrive, or another member sent it
     if moved and _drop_if_held(conn, remote, atom_id, rev_id, later=True):
         return True, None
+    program = author.startswith("model:")
+    if state == "pending" and not program and not mine:
+        # a waiting version of another member leaves from their own computer: from here it would become the word of
+        # the person who sends it
+        return False, None
     # the server's numbers (origin_n when renumbered here): its newest revision, and the one the lost revision
     # was made from (the newest confirmed revision before it here). The lost text goes out from its own base, so
     # a server that moved on meanwhile sees a divergence, never a silent overwrite
@@ -3604,7 +3609,7 @@ def _resend(conn, remote: Remote, transport, atom_id, rev_id, *, agent: str,
         # у записи нет ни одной ревизии, которую сервер подтвердил: не от чего править — не останавливаться,
         # а сказать (текст остаётся здесь)
         return False, None
-    if not moved and author.startswith("model:") and _waits_there(conn, atom_id, base, payload):
+    if not moved and program and _waits_there(conn, atom_id, base, payload):
         return False, None
     parent, named = None, False
     if state == "pending":
@@ -3613,15 +3618,13 @@ def _resend(conn, remote: Remote, transport, atom_id, rev_id, *, agent: str,
             return False, None
         # from the text it began from, not from the newest one: over an older text the server keeps it as a divergence
         parent, base, main, named = began
-        if not main or (author.startswith("model:") and _waits_there(conn, atom_id, base, payload)):
+        if not main or (program and _waits_there(conn, atom_id, base, payload)):
             parent = None
-        elif author.startswith("model:") or not mine:
-            # the server would make it the main text, and a proposal is of the person who sends it: another member's
-            # leaves from their own computer, else the next version sent from here would put it away undecided
-            return False, None
+        elif program:
+            return False, None                 # the server would make it the main text
     # ревизия уходит от своего автора: текст модели — моделью (X-Amemo-Agent), а не от человека у CLI; текст
     # человека — без заголовка (человек на сервере — владелец токена)
-    sender = author if isinstance(author, str) and author.startswith("model:") else agent
+    sender = author if program else agent
     headers = program_header(conn, remote, transport, sender)
     # сначала — та же ревизия с её id и номером (сервер не ушёл вперёд: копия и сервер снова совпадают); иначе —
     # обычной правкой от текущей ревизии сервера (станет его ревизией или расхождением)
