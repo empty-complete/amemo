@@ -6,7 +6,7 @@ import "./ui.css";
 type Props =
   | { state: "loading"; skeleton?: ReactNode; children?: never }
   | { state: "empty"; text: string; action?: { label: string; onPress: () => void } }
-  | { state: "error"; message: string; retry?: () => void };
+  | { state: "error"; message: string; retry?: () => void; inline?: boolean };
 
 /** Четыре состояния области данных: загрузка (скелет той формы, что придёт), пусто (строка и действие), ошибка (что сломалось и «Повторить»). Полное состояние рисует сам экран. */
 export function RegionState(props: Props) {
@@ -38,7 +38,12 @@ export function RegionState(props: Props) {
   }
   const offline = props.message === t("region.offline") || props.message === t("statusbar.offline");
   return (
-    <div className="region-msg" role="alert" data-offline={offline || undefined}>
+    <div
+      className="region-msg"
+      role="alert"
+      data-offline={offline || undefined}
+      data-inline={props.inline || undefined}
+    >
       <p>{props.message}</p>
       {props.retry && (
         <Button variant="outline" size="sm" onPress={props.retry}>

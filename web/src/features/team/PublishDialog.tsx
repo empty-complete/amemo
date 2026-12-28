@@ -218,6 +218,7 @@ function Publish({
       ) : seen.isError || !p ? (
         <RegionState
           state="error"
+          inline
           message={errorText(seen.error, t("region.offline"))}
           retry={() => seen.refetch()}
         />
@@ -320,6 +321,7 @@ function Publish({
       {unchecked && (
         <RegionState
           state="error"
+          inline
           message={errorText(check.error, t("region.offline"))}
           retry={() => check.refetch()}
         />

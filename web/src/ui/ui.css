@@ -85,6 +85,16 @@
   font-size: var(--t-label);
   max-width: 60ch;
 }
+.region-msg[data-inline] {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 0;
+  max-width: none;
+}
+.region-msg[data-inline] p {
+  margin: 0;
+}
 .skeleton-row {
   height: 56px;
   border-radius: 10px;
