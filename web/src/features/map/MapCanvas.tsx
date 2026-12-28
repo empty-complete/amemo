@@ -6,7 +6,6 @@ import { fillPositions, placeMap, restLength } from "./layout";
 import {
   ATOM_LABEL_ZOOM,
   type LabelItem,
-  labelCandidates,
   labelOrder,
   type MapModel,
   type MapNode,
@@ -498,28 +497,24 @@ function drawLabels(
   });
   const closeZoom = scale >= ATOM_LABEL_ZOOM;
   const obstacles: LabelItem[] = [];
-  for (const id of labelCandidates(p.labelModel, scale)) {
-    const n = nodes.get(id);
-    if (!n || n.x == null || n.y == null || n.x < a.x || n.x > b.x || n.y < a.y || n.y > b.y) continue;
-    obstacles.push({ id, x: n.x, y: n.y, r: paintRadius(n.r, scale), w: 0, h: 0 });
+  for (const { id, x, y, r } of nodes.values()) {
+    if (x == null || y == null || p.hidden?.has(id)) continue;
+    const radius = paintRadius(r, scale);
+    if (x + radius < a.x || x - radius > b.x || y + radius < a.y || y - radius > b.y) continue;
+    obstacles.push({ id, x, y, r: radius, w: 0, h: 0 });
   }
   const bounds = { x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y };
-  const placed = placeLabels(
-    items,
-    3 / scale,
-    obstacles,
-    bounds,
-    closeZoom ? 32 / scale : 0,
-    p.selected ?? p.labelModel.center,
-  );
+  const placed = placeLabels(items, 3 / scale, obstacles, bounds, closeZoom ? 32 / scale : 0);
+  ctx.save();
+  ctx.strokeStyle = p.colors.bg;
+  ctx.lineWidth = 3 / scale;
+  ctx.lineJoin = "round";
   for (const it of items) {
     const b = placed.get(it.id);
     if (!b) continue;
-    ctx.fillStyle = withAlpha(p.colors.bg, 0.72);
-    ctx.beginPath();
-    ctx.roundRect(b.x, b.y, b.w, b.h, 3 / scale);
-    ctx.fill();
+    ctx.strokeText(it.text, b.x + pad, b.y + b.h / 2);
     ctx.fillStyle = it.id === p.selected ? p.colors.ink : withAlpha(p.colors.ink, 0.86);
     ctx.fillText(it.text, b.x + pad, b.y + b.h / 2);
   }
+  ctx.restore();
 }

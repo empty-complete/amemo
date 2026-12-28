@@ -571,7 +571,7 @@ export function MemoryMap(props: MemoryMapProps) {
           </p>
         )}
         <div className="memory-map__tools">
-          {props.plan && <CrystalLegend plan={props.plan} />}
+          {props.plan && activeModel && <CrystalLegend plan={props.plan} nodes={activeModel.nodes} />}
           <div className="memory-map__bar">
             {identity.data?.owner && node && (
               <button

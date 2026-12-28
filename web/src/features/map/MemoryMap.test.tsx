@@ -56,8 +56,13 @@ test("the legend shares a row with the tools and names only cut crystals in hint
   const plan = crystalShapes(
     Array.from({ length: 9 }, (_, i) => ({ id: String(i), name: `Площадка ${i}`, main: !i })),
   );
+  const crystal = { id: "8", name: "Площадка 8" };
+  const nodes = big.nodes.slice(0, 2).map((node) => ({ ...node, crystal }));
+  const graph = { nodes, edges: [], total: nodes.length, truncated: false };
+  server.use(http.get("/api/v1/graph", () => HttpResponse.json(graph)));
   await renderWithApp(<MemoryMap height={440} plan={plan} />);
   const legend = await screen.findByRole("list", { name: "Кристаллы на карте" });
+  expect(within(legend).getAllByRole("listitem")).toHaveLength(1);
   expect(legend.parentElement).toHaveClass("memory-map__tools");
   expect(legend.nextElementSibling).toHaveClass("memory-map__bar");
   expect(within(legend).getByText("Площадка 8")).toHaveAttribute("data-tip", "");

@@ -26,16 +26,12 @@ for (const width of [375, 412]) {
   });
 }
 
-test("the first note opens in compact capture from an empty memory map", async ({ page }) => {
+test("the empty memory map leads to a new record", async ({ page }) => {
   await page.goto("./?project=empty");
-  const firstNote = page.getByRole("button", { name: "Записать заметку", exact: true });
-  await firstNote.click();
-  const sheet = page.getByRole("dialog");
-  await expect(sheet.getByRole("textbox")).toBeFocused();
-  await expect(sheet.getByRole("textbox")).toHaveCount(1);
-  await expect(page).toHaveURL(/\/ui\/\?project=empty$/);
-  await page.keyboard.press("Escape");
-  await expect(firstNote).toBeFocused();
+  await expect(page.getByRole("heading", { name: "Карта памяти" })).toBeVisible();
+  await page.getByRole("button", { name: "Новая запись", exact: true }).click();
+  await expect(page).toHaveURL(/\/new/);
+  await expect(page.getByRole("textbox", { name: "Название" })).toBeVisible();
 });
 
 test("the quick note opens one focused field over the graph and gives the focus back on Escape", async ({

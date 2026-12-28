@@ -25,11 +25,11 @@
   border-radius: 0;
 }
 .home--empty {
-  grid-template-rows: 1fr;
-  place-items: center;
+  grid-template-rows: auto minmax(0, 1fr);
   background: radial-gradient(120% 90% at 30% 20%, var(--map-bg-2), var(--map-bg));
 }
 .home--empty .region-msg {
+  place-self: center;
   color: var(--map-ink);
   text-align: center;
   justify-items: center;
@@ -149,8 +149,5 @@
   .home {
     min-height: min-content;
     grid-template-rows: auto minmax(12rem, 1fr) auto;
-  }
-  .home--empty {
-    grid-template-rows: 1fr;
   }
 }

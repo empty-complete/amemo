@@ -21,7 +21,6 @@ import type { AuthorScope } from "../map/roles";
 import { crystalShapes } from "../map/shapes";
 import type { MapView } from "../map/view";
 import { SCOPE_CHOICES } from "../search/scope";
-import { placeStore } from "../write/place";
 import "./home.css";
 import { useKindVocab } from "../crystals/kindVocab";
 import { legacyMap } from "./entry";
@@ -82,6 +81,7 @@ export function HomeMap({
   const group = useMoleculeHighlight();
   const kinds = useKindVocab();
   const tree = useQuery(q.folders());
+  const { data: session } = useQuery(q.session());
   // без фильтров в адресе — последний выбор на этом устройстве
   const scoped = hasScope(scope);
   // the whole map: the number of its records is the one of the library, from the same answer
@@ -171,10 +171,17 @@ export function HomeMap({
   if (graph.data && graph.data.nodes.length === 0 && !center && !scoped && !crystal) {
     return (
       <div ref={home} className="home home--empty">
+        <header className="home__head sheet-head">
+          <h1>{t("map.name")}</h1>
+        </header>
         <RegionState
           state="empty"
           text={t("home.empty")}
-          action={{ label: t("home.write"), onPress: placeStore.openCapture }}
+          action={
+            session?.can_write && !session.off?.includes("write")
+              ? { label: t("menu.new_record"), onPress: () => void navigate({ to: "/new" }) }
+              : undefined
+          }
         />
       </div>
     );
