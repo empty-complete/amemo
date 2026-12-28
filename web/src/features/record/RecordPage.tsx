@@ -3,7 +3,7 @@
 // own; here is only which of them stands and what opens what.
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
@@ -67,18 +67,25 @@ function Note({ view: saved, address }: { view: View; address: Asked }) {
   const phone = room === "phone";
   const rights = useRights(saved);
   const { session, team } = rights;
-  const writing = useWriting(saved, rights, lang);
-  const { view, waiting, links, own, editing, joining } = writing;
+  // what the history says of the middle (versions/Desk.tsx): an old version, or the present text with its last step
+  const [stand, setStand] = useState<Stand | null>(null);
+  const joins = !!stand?.joins;
+  const writing = useWriting(saved, rights, lang, joins);
+  const { view, waiting, links, own, editing, joining, stepAside } = writing;
   const { ref } = view;
   const card = useCard(saved, rights, writing.writing);
   const context = useNoteContext(view, { lang, editing, over: writing.over });
   const takesValues = usePlaceAbout(view.crystal?.id)("parameter")?.id === view.crystal?.id;
 
-  // what the history says of the middle (versions/Desk.tsx): an old version, or the present text with its last step
   const slots = useSlots();
   const [column, setColumn] = useState<HTMLDivElement | null>(null);
-  const [stand, setStand] = useState<Stand | null>(null);
-  const joins = !!stand?.joins;
+  const onStand = useCallback(
+    (next: Stand | null) => {
+      if (next?.joins) stepAside();
+      setStand(next);
+    },
+    [stepAside],
+  );
   const past = stand?.old && !editing ? stand : null;
   const step = stand && !stand.old && !joins && !editing ? stand : null;
   const base = (past ?? step)?.base;
@@ -433,7 +440,7 @@ function Note({ view: saved, address }: { view: View; address: Asked }) {
             covered={!!panel.over}
             draft={waiting.key}
             toNow={toNow}
-            onStand={setStand}
+            onStand={onStand}
             onStep={() => {
               leave();
               panel.step();

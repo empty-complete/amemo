@@ -228,6 +228,23 @@ test("«5 версий»: the column is the chosen version with its changes mark
   await expect(page.getByRole("button", { name: /^5 версий/ })).toBeVisible();
 });
 
+test("«Отмена» of a joining from the history: the pencil opens the editor again", async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto(`./atom/${A3}`);
+  await page.getByRole("button", { name: /^5 версий/ }).click();
+  if (isMobile) await page.getByRole("button", { name: /^История/ }).click();
+  const anna = page.getByRole("list", { name: "Версии, новые сверху" }).locator("li", { hasText: /^Анна/ });
+  await anna.getByRole("button", { name: /^Ещё: / }).click();
+  await page.getByRole("menuitem", { name: "Объединить с моей…" }).click();
+  await page.getByRole("button", { name: "Отмена", exact: true }).click();
+  await expect(page.locator(".rec__text")).toBeVisible();
+  await pencil(page).click();
+  await expect(page.getByRole("textbox", { name: "Текст записи" })).toBeVisible();
+  await expect(page.locator(".rec__page--still")).toHaveCount(0);
+});
+
 test("запись по шаблону пакета с источником-таблицей", async ({ page, isMobile }) => {
   test.skip(isMobile, "протяжка по ячейкам — мышью");
   await page.goto(`./new?about=${encodeURIComponent(E3)}&kind=sensor_reading`);

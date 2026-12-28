@@ -332,6 +332,27 @@ test("«Отмена» of a joining goes back to the version, «Вернутьс
   expect(writes()).toEqual([]);
 });
 
+test("«Отмена» of a joining from the history gives the page back: the pencil opens its editor", async () => {
+  versionsMock.state = "newer";
+  await open("");
+  await press(/^5 версий/);
+  await press(say(V.menu_of, { code: R.lab3.slice(-7) }));
+  await pick(merge_mine);
+  await press(mainRu.versions.cancel);
+  const text = await waitFor(() => {
+    const read = document.querySelector<HTMLElement>(".rec__text > .prose[data-body]");
+    expect(read?.querySelector("[data-block]")).toBeInTheDocument();
+    return read as HTMLElement;
+  });
+  // the picture of the page that holds it still is taken only of a text that has a width
+  Object.defineProperty(text, "clientWidth", { value: 390 });
+  await press(P.edit);
+  const still = () => document.querySelector(".rec__page--still, .rec__page[data-turn]");
+  await waitFor(() => expect(still()).not.toBeNull());
+  await screen.findByRole("textbox", { name: mainRu.edit.body });
+  await waitFor(() => expect(still()).toBeNull());
+});
+
 test("«Вернуться» after the panel was folded opens the joining again, from the same text", async () => {
   Object.assign(versionsMock, { state: "apart_same", places: 1 });
   const { router } = await open(`?view=versions&at=${R.lab3}&step=merge&base=taken`);
