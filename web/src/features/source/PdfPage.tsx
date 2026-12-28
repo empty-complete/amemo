@@ -5,13 +5,21 @@
 import { Button } from "@heroui/react";
 import { GlobalWorkerOptions, getDocument, type PDFDocumentProxy, TextLayer } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
-import { type MouseEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import {
+  type MouseEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { authHeaders } from "../../api/auth";
 import { IconButton } from "../../ui/IconButton";
 
 import { markRange, scrollWithin } from "./mark";
-import { pdfFit } from "./pdfFit";
+import { addPage, type Layout, MIN_READ, type PageSize, pdfFit } from "./pdfFit";
 import { findQuote } from "./quote";
 import { type Picked, picked, Selection } from "./Selection";
 import "../record/i18n/load";
@@ -41,7 +49,9 @@ function Sheet({
   doc,
   n,
   scale,
-  est,
+  drawWidth,
+  size,
+  onSize,
   root,
   quotes,
   onMarked,
@@ -50,19 +60,21 @@ function Sheet({
   doc: PDFDocumentProxy;
   n: number;
   scale: number;
-  est: { w: number; h: number };
+  drawWidth: number;
+  size: { w: number; h: number };
+  onSize: (n: number, size: PageSize) => void;
   root: HTMLElement | null;
   quotes: string[];
   onMarked?: Mark;
   onText: (n: number, hasText: boolean) => void;
 }) {
+  const sheet = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const [near, setNear] = useState(false);
-  const [size, setSize] = useState(est);
   const [spans, setSpans] = useState<HTMLElement[]>();
 
   useEffect(() => {
-    const el = host.current;
+    const el = sheet.current;
     if (!el || !root) return;
     const io = new IntersectionObserver((es) => setNear(es.some((e) => e.isIntersecting)), {
       root,
@@ -75,19 +87,21 @@ function Sheet({
   useEffect(() => {
     const el = host.current;
     if (!el) return;
-    if (!near) {
-      setSpans(undefined);
-      return;
-    }
+    setSpans(undefined);
+    if (!near) return;
     let cancelled = false;
     let task: { cancel: () => void } | null = null;
     (async () => {
       const p = await doc.getPage(n);
-      const viewport = p.getViewport({ scale });
       if (cancelled) return;
-      setSize({ w: viewport.width, h: viewport.height });
+      const v = p.getViewport({ scale: 1 });
       const content = await p.getTextContent();
       if (cancelled) return;
+      const area = pdfFit(v.width, v.rotation ? [] : content.items, v.viewBox[0], v.userUnit);
+      onSize(n, { w: v.width, h: v.height, ...area });
+      // Рисуем с запасом на поля. Позже ширина текста меняет только масштаб готового слоя.
+      const draw = drawWidth / v.width;
+      const viewport = p.getViewport({ scale: draw });
       const ratio = globalThis.devicePixelRatio || 1;
       const canvas = document.createElement("canvas");
       canvas.width = Math.floor(viewport.width * ratio);
@@ -96,12 +110,9 @@ function Sheet({
       canvas.style.height = `${viewport.height}px`;
       const layer = document.createElement("div");
       layer.className = "textLayer";
-      layer.style.setProperty("--scale-factor", String(scale));
-      layer.style.setProperty("--total-scale-factor", String(scale));
-      const inner = document.createElement("div");
-      inner.className = "pdf__inner";
-      inner.append(canvas, layer);
-      el.replaceChildren(inner);
+      layer.style.setProperty("--scale-factor", String(draw));
+      layer.style.setProperty("--total-scale-factor", String(draw));
+      el.replaceChildren(canvas, layer);
       const render = p.render({
         canvas,
         viewport,
@@ -126,7 +137,7 @@ function Sheet({
       // далеко от видимой области холст освобождается, место под страницу остаётся
       el.replaceChildren();
     };
-  }, [near, doc, n, scale, onText]);
+  }, [near, doc, n, drawWidth, onSize, onText]);
 
   // Выделение меняет только разметку текста. Прокрутка не трогает ни текст, ни холст.
   const key = quotes.join("\n");
@@ -151,11 +162,21 @@ function Sheet({
 
   return (
     <div
-      ref={host}
+      ref={sheet}
       className="pdf__sheet"
       data-page={n}
-      style={{ width: `${size.w}px`, height: `${size.h}px` }}
-    />
+      style={{ width: size.w * scale, height: size.h * scale }}
+    >
+      <div
+        ref={host}
+        className="pdf__inner"
+        style={{
+          width: drawWidth,
+          height: (drawWidth * size.h) / size.w,
+          transform: `scale(${(size.w * scale) / drawWidth})`,
+        }}
+      />
+    </div>
   );
 }
 
@@ -170,7 +191,6 @@ export default function PdfPage({
   onQuote,
   tools,
   onOpen,
-  panel,
   whenMarked,
 }: {
   url: string;
@@ -190,15 +210,15 @@ export default function PdfPage({
   /** Страница рядом с записью: только «Стр. 14 из 62» и ‹ ›, нажатие на страницу открывает сам документ (behind —
    * вкладкой позади). */
   onOpen?: (behind: boolean) => void;
-  panel?: boolean;
   whenMarked?: ReactNode;
 }) {
   const { t } = useTranslation();
   const view = useRef<HTMLElement>(null);
   const [root, setRoot] = useState<HTMLElement | null>(null);
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
-  const [base, setBase] = useState<{ w: number; h: number; read: number; left: number } | null>(null);
-  const compact = !!onOpen || !!panel || !!onPage;
+  const [base, setBase] = useState<{ w: number; h: number } | null>(null);
+  const [layout, setLayout] = useState<Layout>({ widest: 0, sizes: new Map() });
+  const position = useRef<{ n: number; top: number; height: number; scroll: number } | null>(null);
   const [width, setWidth] = useState(0);
   const [state, setState] = useState<"loading" | "ok" | "missing" | "error">("loading");
   const [selectable, setSelectable] = useState<Set<number>>(() => new Set());
@@ -229,26 +249,23 @@ export default function PdfPage({
     setState("loading");
     setSelectable(new Set());
     opened.current = false;
+    position.current = null;
+    setLayout({ widest: 0, sizes: new Map() });
     setDoc(null);
     open(url)
       .then(async (d) => {
         const p = await d.getPage(Math.min(Math.max(page, 1), d.numPages));
         const v = p.getViewport({ scale: 1 });
-        let area = { read: v.width, left: 0 };
-        if (compact && !v.rotation) {
-          const content = await p.getTextContent();
-          area = pdfFit(v.width, content.items, v.viewBox[0], v.userUnit);
-        }
         if (!alive) return;
         setCurrent(Math.min(Math.max(page, 1), d.numPages));
-        setBase({ w: v.width, h: v.height, ...area });
+        setBase({ w: v.width, h: v.height });
         setDoc(d);
       })
       .catch(() => alive && setState("error"));
     return () => {
       alive = false;
     };
-  }, [url, page, compact]);
+  }, [url, page]);
 
   // ширина панели — под неё масштаб страницы
   useEffect(() => {
@@ -264,22 +281,39 @@ export default function PdfPage({
   const pages = doc?.numPages ?? 0;
   const initial = Math.min(Math.max(page, 1), Math.max(pages, 1));
   const target = quotePage ?? initial;
-  const fit = base && width ? Math.max(0.2, (width - 16) / base.read) : 1;
-  const scale = zoom ? fit * 1.5 : fit;
-  const est = base ? { w: base.w * scale, h: base.h * scale } : { w: 0, h: 0 };
+  const room = Math.max(1, width - 16) * (zoom ? 1.5 : 1);
+  const read = Math.max(layout.widest, (base?.w ?? 1) * MIN_READ);
+  const scale = room / read;
+  const onSize = useCallback((n: number, size: PageSize) => {
+    setLayout((seen) => addPage(seen, n, size));
+  }, []);
 
   const toPage = useCallback((n: number) => {
     const el = view.current?.querySelector<HTMLElement>(`[data-page="${n}"]`);
     if (el && view.current) view.current.scrollTop = el.offsetTop - 8;
   }, []);
-  useEffect(() => {
-    if (!doc || !base) return;
-    const frame = requestAnimationFrame(() => toPage(initial));
-    return () => cancelAnimationFrame(frame);
-  }, [doc, base, initial, toPage]);
-  useEffect(() => {
-    if (view.current && base && !zoom) view.current.scrollLeft = Math.max(0, base.left * scale - 4);
-  }, [base, scale, zoom]);
+  useLayoutEffect(() => {
+    if (doc) toPage(initial);
+  }, [doc, initial, toPage]);
+
+  useLayoutEffect(() => {
+    const el = view.current;
+    const sheet = el?.querySelector<HTMLElement>(`[data-page="${current}"]`);
+    if (!el || !sheet) return;
+    const { offsetTop: top, offsetHeight: height } = sheet;
+    // Широкий лист сдвигает всю колонку. Остаёмся на том же месте текущей страницы.
+    const prev = position.current;
+    if (prev?.n === current && prev.height && (top !== prev.top || height !== prev.height)) {
+      // У конца книги браузер уже мог обрезать scrollTop по новой высоте.
+      el.scrollTop = top + ((prev.scroll - prev.top) * height) / prev.height;
+    }
+    position.current = { n: current, top, height, scroll: el.scrollTop };
+    const size = layout.sizes.get(current);
+    if (size && !zoom) {
+      const center = sheet.offsetLeft + (size.left + size.read / 2) * scale;
+      el.scrollLeft = center - el.clientWidth / 2;
+    }
+  }, [current, layout, scale, zoom]);
 
   const onText = useCallback((n: number, hasText: boolean) => {
     setSelectable((seen) => {
@@ -298,6 +332,7 @@ export default function PdfPage({
       if (picker || opened.current || !found) return;
       opened.current = true;
       scrollWithin(found);
+      if (position.current && view.current) position.current.scroll = view.current.scrollTop;
       if (zoom && view.current)
         view.current.scrollLeft +=
           found.getBoundingClientRect().left - view.current.getBoundingClientRect().left - 24;
@@ -308,6 +343,7 @@ export default function PdfPage({
   const onScroll = () => {
     const el = view.current;
     if (!el || el.scrollHeight <= el.clientHeight) return;
+    if (position.current) position.current.scroll = el.scrollTop;
     const mid = el.scrollTop + el.clientHeight / 2;
     const sheets = el.querySelectorAll<HTMLElement>("[data-page]");
     let at = 1;
@@ -447,11 +483,13 @@ export default function PdfPage({
             base &&
             Array.from({ length: pages }, (_, i) => i + 1).map((n) => (
               <Sheet
-                key={`${n}-${scale}`}
+                key={n}
                 doc={doc}
                 n={n}
                 scale={scale}
-                est={est}
+                drawWidth={room / MIN_READ}
+                size={layout.sizes.get(n) ?? base}
+                onSize={onSize}
                 root={root}
                 quotes={n === target ? quotes : []}
                 onText={onText}

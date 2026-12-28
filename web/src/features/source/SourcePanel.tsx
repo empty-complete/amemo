@@ -136,7 +136,7 @@ function Viewer({
   const url = at ?? contentUrl(s.object, s.object_version);
   const sheet = (
     <Suspense fallback={<RegionState state="loading" />}>
-      <PdfPage panel url={url} page={page ?? 1} quotes={quotes} onOpen={onOpen} whenMarked={whenMarked} />
+      <PdfPage url={url} page={page ?? 1} quotes={quotes} onOpen={onOpen} whenMarked={whenMarked} />
     </Suspense>
   );
   if (kind === "image" && !away)
@@ -281,7 +281,7 @@ function OtherFile({ other, quote }: { other: NonNullable<Around["other"]>; quot
       </p>
       {pdf ? (
         <Suspense fallback={<RegionState state="loading" />}>
-          <PdfPage panel url={contentUrl(other.object, other.version)} page={other.page} quotes={quotes} />
+          <PdfPage url={contentUrl(other.object, other.version)} page={other.page} quotes={quotes} />
         </Suspense>
       ) : (
         <TextFragment id={other.object} version={other.version} page={other.page} quotes={quotes} />

@@ -149,6 +149,15 @@ test("PDF целиком: открыт на странице цитаты, ли�
   await expect(pdf.locator(".textLayer mark.q").first()).toBeAttached({ timeout: 15_000 });
   await expect(pdf.locator(".pdf__pages")).toHaveText("Стр. из 2");
   await expect(pdf.locator(".pdf__sheet")).toHaveCount(2);
+  // Поля листа выходят за край панели, строка помещается целиком.
+  const sheet = pdf.locator('.pdf__sheet[data-page="2"]');
+  const doc = pdf.locator(".pdf__doc");
+  const width = await doc.evaluate((el) => el.clientWidth);
+  expect(await sheet.evaluate((el) => el.clientWidth)).toBeGreaterThan(width);
+  const box = await doc.boundingBox();
+  const line = await sheet.locator(".textLayer mark.q").first().boundingBox();
+  expect(line?.x ?? 0).toBeGreaterThanOrEqual(box?.x ?? 0);
+  expect((line?.x ?? 0) + (line?.width ?? 0)).toBeLessThanOrEqual((box?.x ?? 0) + (box?.width ?? 0));
   const go = pdf.getByRole("textbox", { name: "Перейти к странице" });
   await go.fill("1");
   await go.press("Enter");
@@ -184,7 +193,7 @@ test("beside a record a PDF scrolls inside its place, also in a low window; a pr
   await beside.getByRole("button", { name: "Предыдущая страница" }).click();
   await expect(go).toHaveValue("1");
   await expect(beside.locator('.pdf__sheet[data-page="1"]')).toBeInViewport();
-  await beside.locator('.pdf__sheet[data-page="1"]').click({ position: { x: 8, y: 8 } });
+  await beside.locator('[data-page="1"] .textLayer span', { hasText: "Комплект" }).first().click();
   await expect(page).toHaveURL(/\/object\//);
 });
 

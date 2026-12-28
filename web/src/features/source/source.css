@@ -149,6 +149,7 @@
 }
 .pdf__inner {
   position: absolute;
+  transform-origin: top left;
 }
 .pdf__inner canvas {
   display: block;
@@ -205,6 +206,7 @@
   position: relative;
   min-height: 0;
   overflow: auto;
+  overflow-anchor: none;
   overscroll-behavior: contain;
 }
 /* «В запись» под выделением на странице (lit-19) */
