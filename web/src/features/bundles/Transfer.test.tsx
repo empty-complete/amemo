@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import * as auth from "../../api/auth";
@@ -108,7 +108,8 @@ test("a repeat import offers Done and a failed trial never offers Add", async ()
   await renderWithApp(<ImportPage />);
   const file = new File(["zip"], "a.zip", { type: "application/zip" });
   const pick = () => user.upload(screen.getByLabelText("Выбрать файл", { selector: "input" }), file);
-  await pick();
+  const drop = screen.getByRole("region", { name: "Перетащите файл сюда" });
+  fireEvent.drop(drop, { dataTransfer: { files: [file] } });
   await screen.findByText("Уже есть все записи: 3");
   await user.click(screen.getByRole("button", { name: "Готово" }));
   await pick();

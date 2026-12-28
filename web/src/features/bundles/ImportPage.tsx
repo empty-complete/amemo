@@ -60,8 +60,9 @@ export default function ImportPage() {
   if (picked)
     return <Preview key={picked.key} file={picked.file} choose={choose} reset={() => setPicked(null)} />;
   return (
-    <div
+    <section
       className="transfer__drop"
+      aria-label={t("transfer.drop")}
       onDragOver={(event) => event.preventDefault()}
       onDrop={(event) => {
         event.preventDefault();
@@ -71,7 +72,7 @@ export default function ImportPage() {
       <span>{t("transfer.drop")}</span>
       <small>amemo, Obsidian, Notion, Evernote</small>
       <Pick choose={choose} />
-    </div>
+    </section>
   );
 }
 
@@ -84,15 +85,7 @@ function Pick({ choose, other }: { choose: (file?: File) => void; other?: boolea
   );
 }
 
-function Preview({
-  file,
-  choose,
-  reset,
-}: {
-  file: File;
-  choose: (file?: File) => void;
-  reset: () => void;
-}) {
+function Preview({ file, choose, reset }: { file: File; choose: (file?: File) => void; reset: () => void }) {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
   const switcher = useCrystal();

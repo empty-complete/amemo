@@ -513,7 +513,11 @@ function DeviceFor({
   const title = t("team.section.add_device");
   const add = useMutation({
     gcTime: 0,
-    mutationFn: () => api.inviteDevice(member.uid, tokens.filter((tk) => !off.has(tk.id)).map((tk) => tk.id)),
+    mutationFn: () =>
+      api.inviteDevice(
+        member.uid,
+        tokens.filter((tk) => !off.has(tk.id)).map((tk) => tk.id),
+      ),
     onSuccess: onMade,
   });
   if (add.data)

@@ -220,13 +220,11 @@ export function RemoteRow({
           value={
             <>
               <StateIcon state={state} />
-              {state === "detached" ? (
-                t("team.not_connected")
-              ) : state === "exchanging" ? (
-                t("team.state.exchanging")
-              ) : (
-                remote.synced_at && <RelativeTime at={remote.synced_at} />
-              )}
+              {state === "detached"
+                ? t("team.not_connected")
+                : state === "exchanging"
+                  ? t("team.state.exchanging")
+                  : remote.synced_at && <RelativeTime at={remote.synced_at} />}
             </>
           }
         >

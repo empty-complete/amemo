@@ -189,7 +189,9 @@ function Crystals({ page, go, become }: PageProps) {
                   />
                 );
               })}
-              {list.data.unfinished?.map((u) => <UnfinishedRow key={u.name} item={u} person={person} />)}
+              {list.data.unfinished?.map((u) => (
+                <UnfinishedRow key={u.name} item={u} person={person} />
+              ))}
             </ul>
             {canMove && crystals.length === 1 && !main?.atoms && (
               <Row label="Obsidian, Notion, Evernote" long>
@@ -368,15 +370,7 @@ function AgentTarget({ own }: { own: Crystal[] }) {
   );
 }
 
-function Name({
-  crystals,
-  current,
-  close,
-}: {
-  crystals: Crystal[];
-  current?: Crystal;
-  close?: () => void;
-}) {
+function Name({ crystals, current, close }: { crystals: Crystal[]; current?: Crystal; close?: () => void }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const [draft, setDraft] = useState<string | null>(null);
