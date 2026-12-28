@@ -163,6 +163,8 @@ test.describe("the program", () => {
         .evaluate((el) => el.scrollWidth - el.clientWidth);
       expect(cut).toBeLessThanOrEqual(0);
       expect(window.x - (all.x + all.width)).toBeGreaterThanOrEqual(95);
+      const edge = await bar.locator(".winctl").evaluate((e) => innerWidth - e.getBoundingClientRect().right);
+      expect(Math.abs(edge)).toBeLessThan(1);
     };
     await page.goto("./#setup-lang=ru");
     await expect(tabs(page)).toHaveCount(30);

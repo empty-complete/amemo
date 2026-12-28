@@ -13,14 +13,11 @@ import { useSaid } from "./said";
 import { isHome, type Tab, tabs, useTabs } from "./store";
 import { TabList } from "./TabList";
 import { useTroubled } from "./troubled";
-import { share, wanted } from "./widths";
+import { share, tabRoom, wanted } from "./widths";
 import "./tabs.css";
 
 /** px at the usual size of letters, as in widths.ts. */
 const GAP = 4;
-/** What the head holds beside the strip: up to its left edge; the buttons of the window; the empty place by which the
- * window is dragged; «+». */
-const BESIDE = 260 + 146 + 96 + 36;
 const LIST = 36;
 /** A tab of which less is seen at the end of the strip is not drawn. */
 const SLIVER = 32;
@@ -116,7 +113,7 @@ function Strip() {
   const [held, setHeld] = useState<ReadonlyMap<string, number> | null>(null);
   const keeps = held && all.every((tab) => held.has(tab.id)) ? held : null;
   const gaps = GAP * (all.length - 1);
-  const room = wide - BESIDE - gaps;
+  const room = tabRoom(wide, unit()) - gaps;
   const wants = all.map((tab, i) => wanted(tab.name ? widthOf(tab.name) : 0, i === at));
   const widths = keeps ? all.map((tab) => keeps.get(tab.id) ?? 0) : share(wants, at, room);
   const lefts = widths.map((_, i) => widths.slice(0, i).reduce((sum, width) => sum + width + GAP, 0));

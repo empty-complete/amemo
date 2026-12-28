@@ -110,7 +110,8 @@
 }
 /* the empty place by which the window is dragged */
 .bar > .bar__gap {
-  flex: 1 0 6rem;
+  flex: 1 1 6rem;
+  min-width: 0;
   align-self: stretch;
 }
 [data-w="mid"] .bar > .bar__gap {
@@ -122,6 +123,7 @@
 /* в окне приложения для Windows (без системной рамки) — кнопки окна в правом конце панели, вплотную к краю */
 .winctl {
   display: flex;
+  flex: none;
   align-self: stretch;
   margin-left: var(--s-xs);
 }
