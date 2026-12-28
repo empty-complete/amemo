@@ -85,8 +85,10 @@ async def agents(request: Request) -> JSONResponse:
     effort = body.get("effort")
 
     def change(conn):
-        with spending.journal(conn, asked=True):            # an alias may take one minimal run to become exact
-            profile = chat.resolve(body["profile"], accounts.effective(conn, env), effort)
+        profile = body["profile"]
+        if not chat.managed_profile(body["slot"], env):
+            with spending.journal(conn, asked=True):        # never start a client for a locked choice
+                profile = chat.resolve(profile, accounts.effective(conn, env), effort)
         with conn.transaction():
             chat.configure(conn, body["slot"], profile, env, effort)
             if "process_new" in body and runs.state(conn)["enabled"] != body["process_new"]:

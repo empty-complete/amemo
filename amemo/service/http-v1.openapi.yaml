@@ -4966,7 +4966,7 @@ paths:
               required: [slot, profile]
               properties:
                 slot: { $ref: "#/components/schemas/ChatSlot" }
-                profile: { type: [string, "null"], description: "client:model from the provider's list, own:name for the saved panel model in the linker slot only, or null to disconnect" }
+                profile: { type: [string, "null"], description: "client:model from the provider's list, own:name for the saved panel model in the linker slot only, or null to disconnect. With an environment linker, its profile or null returns the panel to that linker and keeps the saved model. Other changes return 409 agent_managed." }
                 effort: { type: [string, "null"], description: "One level from the model's efforts, or null (omitted) for the client's default" }
                 process_new: { type: boolean, description: "Turn the background work on or off. Omitting this keeps the existing choice; the first agent turns the work on, unless the person turned it off." }
       responses:

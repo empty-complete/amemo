@@ -407,6 +407,10 @@ def resolve(spec, env, effort=None):
         raise ChatError(e.status, e.code, str(e), **e.extra) from e
 
 
+def managed_profile(slot, env):
+    return env.get(runner.ENV[slot], "").strip() if slot in SLOTS else ""
+
+
 def configure(conn, slot, spec, env, effort=None):
     """Сохранить выбор слота: client:точная-модель и уровень усилия (None — по умолчанию клиента). Уровень
     проверяется по списку модели, если список провайдера уже прочитан."""
@@ -418,7 +422,11 @@ def configure(conn, slot, spec, env, effort=None):
         with conn.transaction():
             own_model.choose(conn, spec[4:])
         return
-    if env.get(runner.ENV[slot], "").strip():
+    managed = managed_profile(slot, env)
+    if managed:
+        if slot == "linker" and spec in (None, managed):
+            if conn.execute("UPDATE own_model SET active=false WHERE active RETURNING 1").fetchone():
+                return
         raise ChatError(409, "agent_managed", "the service environment configures this agent")
     if effort is not None and (spec is None or not isinstance(effort, str) or not providers.EFFORT.fullmatch(effort)):
         raise ChatError(400, "bad_request", "effort: one level from the model's list, or null")

@@ -354,6 +354,8 @@ only the amemo tools. If OpenCode goes on without them, amemo starts it once mor
 `amemo install opencode` connects an interactive OpenCode globally or with `--project DIR`.
 
 **Own model** answers questions in the panel only. Background work and reviews keep their previous agent.
+If the service sets the background agent through `AMEMO_MAINTAIN_LINKER`, you can return to it in the panel
+without deleting the saved model or its key.
 Enter an OpenAI-compatible address with its path, the model name and a key if needed. Use HTTPS except on
 `localhost`, `127.0.0.1` or `::1`. **Check** requests the model list and sends a sample question without your data.
 When you ask a question, that address receives it, recent messages, text from attached files and any relevant

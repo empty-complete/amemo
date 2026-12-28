@@ -260,6 +260,35 @@ def test_own_answers_do_not_change_the_saved_background_or_reviewer(site, pg, mo
     assert chat.connections(pg, {})["agents"][0]["client"] == "codex"
 
 
+def test_return_to_the_environment_client_keeps_the_saved_panel_model(site, serve, pg, monkeypatch):
+    managed = "codex:gpt-5.4"
+    monkeypatch.setenv(runner.ENV["linker"], managed)
+    monkeypatch.setattr(executors, "available", lambda *_, **kw: None)
+    monkeypatch.setattr(providers, "exact", lambda *_: pytest.fail("environment choice cannot probe aliases"))
+    s, client = site(), serve(page=True)
+    assert client.get(V1 + "/session").json()["owner"]
+    before = runs.state(pg)
+    body = {"address": s.url, "key": KEY, "name": NAME}
+    assert client.post(V1 + OWN + "/check", json=body).json()["result"] == "answers"
+    saved = client.put(V1 + OWN, json=body).json()["model"]
+
+    def select(profile, status=200):
+        response = client.put(V1 + "/chat/agents", json={"slot": "linker", "profile": profile})
+        assert response.status_code == status
+        return response.json()
+
+    for profile in (managed, None):
+        assert select("claude-code:opus", 409)["code"] == "agent_managed"
+        assert client.get(V1 + OWN).json()["model"] == saved
+        linker = select(profile)["agents"][0]
+        assert linker["source"] == "env" and linker["client"] + ":" + linker["model"] == managed
+        assert client.get(V1 + OWN).json()["model"] == {**saved, "active": False}
+        assert select(profile, 409)["code"] == "agent_managed"
+        assert select("own:" + NAME)["agents"][0]["client"] == "own"
+        assert own_model.selected(pg).key == KEY and runs.state(pg) == before
+    assert len(s.calls) == 2
+
+
 def test_panel_activity_tracks_the_own_conversation_and_the_background_client(site, pg, monkeypatch):
     db.prepare(pg)
     monkeypatch.setattr(executors, "available", lambda *_, **kw: None)

@@ -24304,7 +24304,7 @@ export interface operations {
             content: {
                 "application/json": {
                     slot: components["schemas"]["ChatSlot"];
-                    /** @description client:model from the provider's list, own:name for the saved panel model in the linker slot only, or null to disconnect */
+                    /** @description client:model from the provider's list, own:name for the saved panel model in the linker slot only, or null to disconnect. With an environment linker, its profile or null returns the panel to that linker and keeps the saved model. Other changes return 409 agent_managed. */
                     profile: string | null;
                     /** @description One level from the model's efforts, or null (omitted) for the client's default */
                     effort?: string | null;
