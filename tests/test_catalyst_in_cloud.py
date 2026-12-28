@@ -133,6 +133,25 @@ def test_what_he_did_there_is_in_the_list_and_goes_back_with_a_connection(two):
     assert e.value.code == "vetoed"
 
 
+def test_a_whole_day_goes_back_and_what_is_there_waits_for_a_connection(two):
+    a, server = two["a"], two["server"]
+    mine, theirs = shared(two)
+    let(a)
+    own = [rid(a.write(note(text), crystal=None)) for text in ("Тихое место для чтения", "Кресло и место у окна")]
+    there, here = linked(a.conn, theirs, mine), linked(a.conn, *own)
+    a.exchange()
+    [day] = done.view(a.conn)["days"]
+    assert [(g["group"], g["n"]) for g in day["groups"]] == [("linked", 2)]
+    a.transport.cut = True
+    out = done.undo(a.conn, agent=a.agent, day=day["day"], group="linked")
+    assert out["undone"] == 1
+    assert [(s["ref"], s["code"]) for s in out["skipped"]] == [(f"atm:{theirs}", "needs_connection")]
+    assert ended(a.conn, here) and not ended(a.conn, there)
+    a.transport.cut = False
+    assert done.undo(a.conn, agent=a.agent, day=day["day"], group="linked") == {"undone": 1, "skipped": []}
+    assert ended(server, there) and ended(a.conn, there)
+
+
 def test_the_server_lets_him_take_back_his_own_links_and_nothing_else(two):
     a, b, server = two["a"], two["b"], two["server"]
     mine, theirs = shared(two)

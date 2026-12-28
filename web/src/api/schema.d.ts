@@ -3560,7 +3560,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Вернуть» one thing (key) or a group of a day (day and group). What was changed since stays as it is now. 409 already_undone; needs_connection — the thing is in a cloud crystal and its server does not answer */
+        /** «Вернуть» one thing (key) or a group of a day (day and group). What was changed since stays as it is now. A thing of a cloud crystal whose server does not answer stays: in a group it is named in skipped (needs_connection) and the others go back, one thing alone is 409 needs_connection. 409 already_undone */
         post: operations["undoCatalystDone"];
         delete?: never;
         options?: never;
@@ -11627,13 +11627,16 @@ export interface components {
         NeedUndone: {
             /** @description Questions asked again, of an import its records; things taken back */
             undone: number;
-            /** @description Changed since: left as they are now */
+            /** @description Left as they are now */
             skipped: {
                 key: string;
-                /** @description The record that was changed */
+                /** @description The record that stays */
                 ref: string | null;
-                /** @enum {string} */
-                code: "changed_since";
+                /**
+                 * @description needs_connection — in a cloud crystal whose server does not answer; refused — its server did not take it back; both only in a group of a day of CatalystDone
+                 * @enum {string}
+                 */
+                code: "changed_since" | "needs_connection" | "refused";
             }[];
         };
         CatalystDone: {
