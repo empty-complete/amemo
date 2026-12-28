@@ -7,6 +7,17 @@ import { Leaving } from "./Leaving";
 import { Select } from "./Select";
 import { Window, WindowFoot } from "./Window";
 
+test("only the drawn heading keeps a number with its unit", () => {
+  const title = "Change at −30 °C";
+  render(
+    <Window title={title}>
+      <input aria-label="Name" defaultValue={title} />
+    </Window>,
+  );
+  expect(screen.getByRole("heading").textContent).toBe("Change at −30\u00a0°C");
+  expect(screen.getByRole("textbox")).toHaveValue(title);
+});
+
 /** A window that stays mounted; its text goes together with the state that opened it. */
 function Ask() {
   const [asked, setAsked] = useState<string | null>(null);

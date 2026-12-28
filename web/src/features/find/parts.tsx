@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { CatalystCrystal } from "../../ui/crystal/CatalystCrystal";
 import { Icon } from "../../ui/icons";
 import { MOD_KEY } from "../../ui/platform";
+import { drawTitle } from "../../ui/textMarks";
 import type { Answer } from "./answer";
 import { Lit, marksOf } from "./lit";
 import type { Row } from "./rows";
@@ -47,7 +48,9 @@ export function Line({
       </span>
       <Sign icon={row.icon} />
       <span className="frow__name" aria-hidden="true">
-        <span>{letters ? <Lit text={name} marks={marksOf(name, letters)} /> : name}</span>
+        <span>
+          <Lit text={drawTitle(name)} marks={letters ? marksOf(name, letters) : []} />
+        </span>
         {line && (
           <span>
             <Lit text={line.text} marks={line.marks} />

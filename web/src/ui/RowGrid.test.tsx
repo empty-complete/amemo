@@ -11,6 +11,13 @@ import { type GridRow, RowGrid } from "./RowGrid";
 const names = ["Как мерить прогиб", "Завод", "Прогиб стойки", "Старая станция"];
 const rows: GridRow[] = names.map((title, i) => ({ id: `atm:${i + 1}`, title }));
 
+test("the unit stays with its number on screen and the row keeps its original title", async () => {
+  const row = { id: "atm:1", title: "Длина 1 800 мм, ±2 %" };
+  await renderWithApp(<List given={[row]} seen={vi.fn()} />);
+  expect(screen.getByRole("link").textContent).toBe("Длина 1\u00a0800\u00a0мм, ±2\u00a0%");
+  expect(row.title).toBe("Длина 1 800 мм, ±2 %");
+});
+
 function List({ given = rows, seen }: { given?: GridRow[]; seen: (ids: string[]) => void }) {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   return (

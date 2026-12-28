@@ -15,6 +15,7 @@ import type { components } from "../api/schema";
 import { recordMark } from "../app/tabs/names";
 import { dayText } from "./format";
 import { Icon, type IconName } from "./icons";
+import { drawTitle } from "./textMarks";
 import { useFamily } from "./useFamily";
 import "./i18n/load";
 import "./ui.css";
@@ -298,7 +299,7 @@ function Row<R extends GridRow>({
             {row.lead && <span className="rowgrid__lead">{row.lead}</span>}
             <span className="rowgrid__head">
               <span className="rowgrid__title" data-tip="">
-                {row.heading ?? row.title}
+                {row.heading ?? drawTitle(row.title)}
               </span>
               {away ? (
                 <span className="rowgrid__away">{t(merged ? "grid.merged" : "grid.away")}</span>

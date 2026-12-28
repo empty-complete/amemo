@@ -11,6 +11,7 @@ import { moveMode } from "../../ui/motion/effects";
 import { MOD } from "../../ui/platform";
 import { Radios } from "../../ui/Radios";
 import { RegionState } from "../../ui/RegionState";
+import { drawTitle } from "../../ui/textMarks";
 import { ownDescription } from "../../ui/textOf";
 import { useKindVocab } from "../crystals/kindVocab";
 import { DATES, dateText, fieldKey, NAMES, names, nameText, plainText } from "../documents/card/bib";
@@ -441,7 +442,7 @@ export function Joining({
     >
       <div ref={column} className="join" data-into={aim.into ? true : undefined}>
         <h1 ref={focus} id="rec-title" className="rec__title" tabIndex={-1} data-long={longTitle(now)}>
-          <Change was={at ? undefined : was} now={now} />
+          <Change was={at || was === undefined ? undefined : drawTitle(was)} now={drawTitle(now)} />
         </h1>
         <Line join={join} words={t("versions.merge.names", aim.names)} onNext={next} />
         {join.asking && (
