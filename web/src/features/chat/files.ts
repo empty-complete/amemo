@@ -123,6 +123,8 @@ export function useAttachments(pictures: boolean, room = "") {
       previews: new Map<string, Chip>(),
       retries: new Set<string>(),
       last: [] as Chip[],
+      batch: [] as string[],
+      client: undefined as { fingerprint: string; id: string } | undefined,
     }),
     [room],
   );
@@ -176,6 +178,26 @@ export function useAttachments(pictures: boolean, room = "") {
     return files?.map((file) => session.previews.get(file.id) ?? file);
   }
 
+  function clientKey(question: unknown[], saved?: string) {
+    // Chip ids survive re-uploading a picture. Upload ids belong to one attempt only.
+    const fingerprint = JSON.stringify([question, session.batch]);
+    if (saved || session.client?.fingerprint !== fingerprint) {
+      session.client = { fingerprint, id: saved ?? crypto.randomUUID() };
+    }
+    return session.client.id;
+  }
+
+  function received(ids: string[], files?: Receipt[]) {
+    // A replay of an answer lost on the way back carries the original picture ids.
+    files?.forEach((file, i) => {
+      const id = ids[i];
+      if (!id || id === file.id || file.kind !== "image") return;
+      const preview = session.previews.get(id);
+      if (preview) session.previews.set(file.id, { ...preview, id: file.id });
+      session.previews.delete(id);
+    });
+  }
+
   async function send(text: string, scoped: boolean, request: Request, repeat?: Chip[]) {
     if (session.sending) return;
     const selected = repeat ?? chips;
@@ -184,6 +206,7 @@ export function useAttachments(pictures: boolean, room = "") {
     const repeated = implicit || chosen.every((chip) => chip.repeated);
     if (!chosen.length) return request([]).catch(() => undefined);
     if (chosen.some((c) => c.checking || refusal(c, scoped, pictures, false)) || chosen.length > MAX) return;
+    session.batch = chosen.map((chip) => chip.id);
     session.sending = true;
     const identity = auth.generation();
     if (!repeat) set([]);
@@ -221,6 +244,7 @@ export function useAttachments(pictures: boolean, room = "") {
         posting = true;
         if (repeated) await request(ids, true);
         else await request(ids);
+        session.client = undefined;
         for (const id of ids) session.retries.delete(id);
         const images = batch.filter((c) => c.kind === "image");
         if (session.live && images.length) session.last = images;
@@ -281,6 +305,8 @@ export function useAttachments(pictures: boolean, room = "") {
 
   return {
     isCurrent: () => session.live,
+    clientKey,
+    received,
     chips: checked(chips),
     pictures,
     pending,

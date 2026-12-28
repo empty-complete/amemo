@@ -281,6 +281,48 @@ test("pictures reach the minimum edge before reducing quality", async () => {
   expect(bitmap.close).toHaveBeenCalled();
 });
 
+test("restaging the same picture reuses the question key and restores the original preview", async () => {
+  const user = userEvent.setup();
+  const ids = [crypto.randomUUID(), crypto.randomUUID()];
+  let sent = 0;
+  const keys: string[] = [];
+  const sentFiles: string[][] = [];
+  vi.spyOn(auth, "apiFetch").mockImplementation(async (_path, init) =>
+    init?.method === "DELETE"
+      ? new HttpResponse(null, { status: 204 })
+      : HttpResponse.json({ id: ids[sent++], kind: "image" }),
+  );
+  server.use(
+    http.post("/api/v1/chat/conversations/linker", async ({ request }) => {
+      const { client_key, files } = (await request.json()) as { client_key: string; files: string[] };
+      keys.push(client_key);
+      sentFiles.push(files);
+      if (keys.length === 1) return HttpResponse.json({ code: "timeout" }, { status: 503 });
+      return HttpResponse.json({
+        id: client_key,
+        thread: sampleTalk().thread.id,
+        question: "Read it",
+        task: "ask",
+        answer: "Saved answer",
+        files: [{ id: ids[0], kind: "image" }],
+        sources: [],
+        followups: [],
+        created_at: new Date().toISOString(),
+      });
+    }),
+  );
+  await renderWithApp(<AgentChat />);
+  const field = await screen.findByRole("textbox");
+  fireEvent.paste(field, { clipboardData: { files: [picture()] } });
+  await screen.findByRole("img", { name: "Picture" });
+  await user.type(field, "Read it{Enter}");
+  await user.click(await screen.findByRole("button", { name: "Try again" }));
+  await screen.findByText("Saved answer");
+  expect(keys).toEqual([keys[0], keys[0]]);
+  expect(sentFiles).toEqual(ids.map((id) => [id]));
+  expect(within(screen.getByRole("log")).getByRole("img", { name: "Picture" })).toBeVisible();
+});
+
 test("a reply lost after upload retries with the original text id", async () => {
   const id = crypto.randomUUID();
   const meta = { id, name: "test.txt", kind: "text", type: "text/plain", pages: 1, size: 4 };

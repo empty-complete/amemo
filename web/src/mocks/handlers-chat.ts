@@ -554,11 +554,19 @@ export function chatHandlers(sample?: Talk) {
       const { message, client_key, thread, task, files = [], repeat_pictures } = body;
       const replay = threads.flatMap((x) => x.turns).find((t) => t.id === client_key);
       if (replay) {
-        const sent = replay.files?.map((f) => f.id) ?? [];
-        const repeated = !!replay.files?.some((f) => f.repeated);
-        return repeated === !!repeat_pictures && JSON.stringify(sent) === JSON.stringify(files)
-          ? HttpResponse.json(replay)
-          : problem(409, "key_reused");
+        const sent = replay.files ?? [];
+        const same =
+          replay.question === message &&
+          replay.task === (task ?? "ask") &&
+          (!thread || thread === replay.thread) &&
+          sent.some((f) => f.repeated) === !!repeat_pictures &&
+          sent.length === files.length &&
+          files.every((id, i) => {
+            const item = sent[i];
+            return item?.id === id || (item?.kind === "image" && uploads.get(id)?.meta.kind === "image");
+          });
+        for (const id of files) if (uploads.get(id)?.meta.kind === "image") uploads.delete(id);
+        return same ? HttpResponse.json(replay) : problem(409, "key_reused");
       }
       if (files.length > 5) return problem(409, "too_many_files");
       const attached = receipts(files);

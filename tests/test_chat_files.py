@@ -245,6 +245,39 @@ def test_new_and_carried_pictures_can_search_but_only_the_question_can_act(conne
     assert calls == [True, True, False, True, False, True]
 
 
+def test_restaged_picture_retries_one_thread_and_replays_a_lost_reply(connected, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(providers, "pictures", lambda *_: True)
+    calls = []
+
+    def answer(*_args, **_kwargs):
+        calls.append(True)
+        if len(calls) == 1:
+            raise chat.ChatError(503, "timeout", "timeout")
+        return "reply"
+
+    monkeypatch.setattr(chat, "completion", answer)
+    body = {"profile": PROFILE, "message": "Read it", "client_key": str(uuid.uuid4())}
+    document = upload(connected, b"notes").json()["id"]
+
+    def ask():
+        picture = upload(connected, PNG).json()["id"]
+        result = connected.post(SLOT, json={**body, "files": [document, picture]})
+        assert connected.get(FILES + "/" + picture).status_code == 404
+        return result
+
+    assert ask().status_code == 503
+    first, = connected.get(THREADS).json()["threads"]
+    turn = ask().json()
+    assert turn["thread"] == first["id"]
+    assert ask().json() == turn and len(calls) == 3
+    assert len(connected.get(THREADS).json()["threads"]) == 1
+    history = connected.get(SLOT, params={"profile": PROFILE, "thread": turn["thread"]}).json()
+    assert history["turns"] == [turn] and not history["unanswered"]
+    another = upload(connected, b"notes").json()["id"]
+    assert connected.post(SLOT, json={**body, "files": [document, another]}).json()["code"] == "key_reused"
+    assert connected.post(SLOT, json={**body, "files": [another, turn["files"][1]["id"]]}).status_code == 409
+
+
 def test_combined_picture_limit_precedes_the_client_and_consumes_both(connected, monkeypatch):  # noqa: F811
     monkeypatch.setattr(providers, "pictures", lambda *_: True)
     monkeypatch.setattr(chat, "completion", lambda *_a, **_kw: pytest.fail("oversized input reached the client"))

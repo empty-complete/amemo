@@ -212,6 +212,18 @@ def remove(conn, root, login, key):
         shutil.rmtree(folder)
 
 
+def same_files(root, login, receipts, keys):
+    """Pictures are consumed on each attempt. A retry may replace only those ids, in place."""
+    if len(receipts) != len(keys):
+        return False
+    for receipt, key in zip(receipts, keys, strict=True):
+        if receipt["id"] == key:
+            continue
+        if receipt["kind"] != "image" or not root or _meta(root / key, login)["kind"] != "image":
+            return False
+    return True
+
+
 def forget_pictures(root, login, raw):
     """Even a rejected question consumes its staged pictures. Never act on another login's ids."""
     if root is None or not isinstance(raw, list):

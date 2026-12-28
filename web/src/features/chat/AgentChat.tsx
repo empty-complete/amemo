@@ -233,6 +233,7 @@ function Conversation({
     onError: (_, ask) => rememberRetry(owner, profile, (): Promise<unknown> => send.mutateAsync(ask)),
     onSettled: () => qc.invalidateQueries({ queryKey: ["chat-agents", ...scope] }),
     onSuccess: (turn, ask) => {
+      if (ask.files) files.received(ask.files, turn.files);
       qc.setQueryData<History>(keyOf(turn.thread), (old) => ({
         thread: null,
         ...old,
@@ -257,16 +258,22 @@ function Conversation({
     if (thread !== send.variables?.thread && !send.isPending) reset();
   }, [thread, reset, send.variables?.thread, send.isPending]);
   const busy = !!pending || send.isPending || !agent.available || !history.data;
-  const submit = (message: string, task: Task = "ask", fromField = false, repeat?: Chip[]) => {
+  const submit = (
+    message: string,
+    task: Task = "ask",
+    fromField = false,
+    repeat?: Chip[],
+    savedKey?: string,
+  ) => {
     if (!message.trim() || busy) return;
     const ask = (ids: string[], repeated = false) => {
       const same =
-        last?.text === message &&
-        last.task === task &&
-        last.thread === thread &&
-        last.repeated === repeated &&
-        JSON.stringify(last.files) === JSON.stringify(ids);
-      const id = same && last ? last.id : crypto.randomUUID();
+        last?.text === message && last.task === task && last.thread === thread && !last.files?.length;
+      const id = ids.length
+        ? files.clientKey([message, task, thread, repeated], savedKey)
+        : same && last
+          ? last.id
+          : crypto.randomUUID();
       const value = { id, text: message, task, thread, fromField, files: ids, repeated };
       setLast({ ...value, repeat });
       return send.mutateAsync(value);
@@ -290,7 +297,14 @@ function Conversation({
         )
       : undefined;
   const failed: Ask | null = saved
-    ? { id: saved.id, text: saved.question, task: saved.task, thread: saved.thread, fromField: false }
+    ? {
+        id: saved.id,
+        text: saved.question,
+        task: saved.task,
+        thread: saved.thread,
+        fromField: false,
+        repeat: files.show(saved.files),
+      }
     : send.isError && last && last.thread === thread
       ? last
       : null;
@@ -380,7 +394,10 @@ function Conversation({
         )}
         {failed && (
           <div className="chat-turn">
-            <p className="chat-q">{failed.text}</p>
+            <div className="chat-q">
+              <Attachments files={failed.repeat} />
+              {failed.text}
+            </div>
           </div>
         )}
         {!send.isPending && !pending && (
@@ -399,10 +416,12 @@ function Conversation({
               type="button"
               className="chat-textbtn"
               disabled={
-                busy || (!saved && (retryChanged || (!failed.repeat && files.chips.some((c) => !!c.problem))))
+                busy ||
+                failed.repeat?.some((f) => f.missing || (f.kind === "image" && !f.blob)) ||
+                (!saved && (retryChanged || (!failed.repeat && files.chips.some((c) => !!c.problem))))
               }
               onClick={() => {
-                if (failed.repeat) submit(failed.text, failed.task, false, failed.repeat);
+                if (failed.repeat) submit(failed.text, failed.task, false, failed.repeat, failed.id);
                 else if (failed.files?.length) submit(failed.text, failed.task, true);
                 else {
                   setLast(failed);

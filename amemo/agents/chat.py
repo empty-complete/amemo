@@ -1338,8 +1338,9 @@ def _respond(conn, *, login, owner, slot, profile, key, question, env, search_pr
                 if answered and not _exchange_available(conn, previous, slot):
                     raise ChatError(409, "policy_changed", "the previous exchange is unavailable")
                 if previous and (previous[1] != question or previous[6] != task
-                                 or [f["id"] for f in previous[15] or ()] != files
-                                 or any(f.get("repeated") for f in previous[15] or ()) != repeat_pictures):
+                                 or (thread is not None and _uuid(thread, "thread") != previous[9])
+                                 or any(f.get("repeated") for f in previous[15] or ()) != repeat_pictures
+                                 or not chat_files.same_files(root, login, previous[15] or (), files)):
                     raise ChatError(409, "key_reused", "this message key already names another question")
                 if answered:
                     return _turn_now(conn, previous, owner, asks)
