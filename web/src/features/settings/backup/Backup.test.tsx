@@ -11,6 +11,7 @@ import { openSettings } from "../../news/NeedRow";
 import { SettingsView } from "../SettingsView";
 import SettingsWindow from "../SettingsWindow";
 import { settingsWindow } from "../store";
+import { Backup } from "./Backup";
 import { backupFault } from "./words";
 
 test("every folder refusal and every failed copy has its own words in both languages", () => {
@@ -71,6 +72,26 @@ test("cancel stays off, Enter tries the folder, manual copies work with the swit
   await user.click(group.getByRole("button", { name: "Сделать сейчас" }));
   expect(await group.findByText("Только что", {}, { timeout: 4000 })).toBeVisible();
   expect(button).not.toBeChecked();
+});
+
+test("cancelling the desktop picker leaves backups off until a folder is chosen", async () => {
+  const invoke = vi.fn(async (): Promise<string | null> => "C:\\Copies").mockResolvedValueOnce(null);
+  vi.stubGlobal("__TAURI__", { core: { invoke } });
+  try {
+    const user = userEvent.setup();
+    await renderWithApp(<Backup shown={false} />);
+    const button = await screen.findByRole("switch", { name: "Автобэкап" });
+    await user.click(button);
+    expect(invoke).toHaveBeenCalledWith("pick_folder", { initial: null });
+    expect(button).not.toBeChecked();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    await user.click(button);
+    expect(await screen.findByText("Делаем…")).toBeVisible();
+    expect(autobackupMock.view.folder).toBe("C:\\Copies");
+    expect(button).toBeChecked();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 test("a new folder gets a first copy even while the schedule stays off", async () => {
