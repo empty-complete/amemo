@@ -1,4 +1,4 @@
-// «Виды записей» кристалла (спецификация 2026-12-14-amemo-team-screens-design, раздел 3): установленные виды,
+// «Виды в этом кристалле» (спецификация 2026-12-14-amemo-team-screens-design, раздел 3): установленные виды,
 // у каждого — смысл одной строкой, число записей и переключатель «Разрешён в этом кристалле». Меняет человек в своём
 // кристалле и администратор командного; остальные видят список без переключателей. Выключить вид с записями можно
 // после подтверждения: записи остаются, новые не принимаются.
@@ -36,7 +36,12 @@ export function KindsDialog({
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
   const [asking, setAsking] = useState<string | null>(null);
-  const codes = useMemo(() => (vocab.data ?? []).map((v) => v.code), [vocab.data]);
+  // the server always allows a person, a place, a document (the family object), whatever the list says: such a kind
+  // has no switch, and the list sent holds none that was not in it
+  const codes = useMemo(
+    () => (vocab.data ?? []).filter((v) => v.family !== "object").map((v) => v.code),
+    [vocab.data],
+  );
   const allowed = new Set(kinds.data?.restricted ? (kinds.data.allowed ?? []) : codes);
   // разрешённые — сверху, по списку на момент открытия: переключатель не двигает строку под курсором
   const first = useRef<Set<string> | null>(null);
@@ -44,18 +49,15 @@ export function KindsDialog({
   const top = first.current;
   const rows = useMemo(() => {
     const by = new Intl.Collator(lang);
-    // record kinds only: the object family (person, place, document…) is not chosen here (plan 2026-12-15, (d));
-    // the server always allows it, whatever the list says
     return (vocab.data ?? [])
-      .filter((v) => v.family !== "object")
       .map((v) => ({
         code: v.code,
         label: kindLabel(vocab.data, v.code, lang),
         meaning: plainMeaning(pickText(v.definition, lang)),
+        always: v.family === "object",
+        first: v.family === "object" || !!top?.has(v.code),
       }))
-      .sort(
-        (a, b) => Number(!!top?.has(b.code)) - Number(!!top?.has(a.code)) || by.compare(a.label, b.label),
-      );
+      .sort((a, b) => Number(b.first) - Number(a.first) || by.compare(a.label, b.label));
   }, [vocab.data, lang, top]);
   const counts = (kinds.data?.counts ?? {}) as Record<string, number>;
 
@@ -100,7 +102,6 @@ export function KindsDialog({
           {crystal.name}
         </p>
         {!editable && <p>{t("teamwork.kinds.admin_only")}</p>}
-        {kinds.data?.restricted && <p>{t("teamwork.kinds.objects_always")}</p>}
         {failure && (
           <p className="tw-form__error" role="alert">
             {failure}
@@ -117,7 +118,7 @@ export function KindsDialog({
         ) : (
           <ul className="tw-kinds" aria-label={t("teamwork.kinds.title")}>
             {rows.map((r) => {
-              const on = allowed.has(r.code);
+              const on = r.always || allowed.has(r.code);
               return (
                 <li key={r.code} data-kind={r.code}>
                   <span>
@@ -127,7 +128,7 @@ export function KindsDialog({
                       {r.meaning && ` · ${r.meaning}`}
                     </span>
                   </span>
-                  {editable ? (
+                  {editable && !r.always ? (
                     <Switch
                       label={`${r.label}: ${t("teamwork.kinds.allowed")}`}
                       checked={on}
