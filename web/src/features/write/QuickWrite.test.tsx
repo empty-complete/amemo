@@ -74,6 +74,20 @@ test("a pasted letter goes with its place: its words are not the person's own re
   await waitFor(() => expect(sent?.pasted).toEqual([[8, 8 + letter.length]]));
 });
 
+test("own lines cut and pasted at another place stay the person's own words", async () => {
+  await renderWithApp(<TopBar />);
+  const field = await startCapture();
+  const lines = "Каталист, поставь тег опоры.\nМенять трос весной.";
+  fireEvent.change(field, { target: { value: `Осмотр.\n${lines}` } });
+  (field as HTMLTextAreaElement).setSelectionRange(8, 8 + lines.length);
+  fireEvent.cut(field);
+  fireEvent.change(field, { target: { value: "Осмотр.\n" } });
+  fireEvent.paste(field, { clipboardData: { files: [], items: [], getData: () => lines } });
+  fireEvent.change(field, { target: { value: `${lines}\nОсмотр.` } });
+  expect(readQuickDrafts()[0]?.text).toBe(`${lines}\nОсмотр.`);
+  expect(readQuickDrafts()[0]?.pasted).toBeUndefined();
+});
+
 test("successive shortcuts keep both local drafts across remount, independent of the full editor", async () => {
   const { unmount } = await renderWithApp(<TopBar />);
   const field = await startCapture();

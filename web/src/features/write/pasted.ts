@@ -4,11 +4,18 @@
 /** letters: a longer piece, or one of several lines, is remembered. places: the service takes no more of them. */
 const LIMIT = { letters: 200, places: 200 };
 
-/** The pieces of a draft with one more. Words that already stand in the text are the person's own, moved or copied. */
-export function withPasted(pieces: string[] | undefined, text: string, piece: string): string[] | undefined {
+/** The pieces of a draft with one more. Words that stand in the text already, or were the last ones cut out of it
+ * (cut), are the person's own: copied or moved. */
+export function withPasted(
+  pieces: string[] | undefined,
+  text: string,
+  piece: string,
+  cut = "",
+): string[] | undefined {
   const words = piece.replace(/\r\n?/gu, "\n");
   const small = words.length <= LIMIT.letters && !words.trim().includes("\n");
-  if (small || text.includes(words) || pieces?.includes(words)) return pieces;
+  const own = [text, cut].some((mine) => mine.includes(words.trim()));
+  if (small || own || pieces?.includes(words)) return pieces;
   return [...(pieces ?? []), words];
 }
 

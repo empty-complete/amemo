@@ -11,6 +11,9 @@ test("a long piece or one of several lines is remembered, a short one is the per
   // own words copied to another place, and the same piece a second time
   expect(withPasted(undefined, `Моё\n${page}`, page)).toBeUndefined();
   expect(withPasted([page], "", page)).toEqual([page]);
+  // cut out of the text and pasted at another place of it; another piece is still a foreign one
+  expect(withPasted(undefined, "Моё", page.replace("\n", "\r\n"), `${page}\n`)).toBeUndefined();
+  expect(withPasted(undefined, "Моё", page, "Счёт")).toEqual([page]);
 });
 
 test("the places are counted in characters, and a changed piece keeps the lines that still stand", () => {

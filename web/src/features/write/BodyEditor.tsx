@@ -141,8 +141,9 @@ const BodyEditor = forwardRef<
   {
     value: string;
     onChange: (v: string) => void;
-    /** Text came from outside, by a paste or a drop: called before onChange, with the text it came into. */
-    onPasted?: (piece: string, into: string) => void;
+    /** Text came by a paste or a drop: called before onChange, with the text it came into and the last words that
+     * were cut out here. */
+    onPasted?: (piece: string, into: string, cut: string) => void;
     label: string;
     placeholder: string;
     suggest: Suggest;
@@ -169,6 +170,7 @@ const BodyEditor = forwardRef<
   const [hint] = useState(() => new Compartment());
   const live = useRef(p);
   live.current = p;
+  const cut = useRef("");
 
   // редактор создаётся один раз; внешние смены значения — эффектом ниже
   // biome-ignore lint/correctness/useExhaustiveDependencies: создаём один раз на монтирование
@@ -252,9 +254,16 @@ const BodyEditor = forwardRef<
               live.current.onSelection(u.state.doc.toString(), from, to);
             }
             for (const tr of u.transactions) {
+              if (tr.isUserEvent("delete.cut")) {
+                const out: string[] = [];
+                tr.changes.iterChanges((from, to) => out.push(tr.startState.sliceDoc(from, to)));
+                cut.current = out.join("\n");
+              }
               if (!tr.isUserEvent("input.paste") && !tr.isUserEvent("input.drop")) continue;
               const into = tr.startState.doc.toString();
-              tr.changes.iterChanges((_a, _b, _c, _d, piece) => live.current.onPasted?.(`${piece}`, into));
+              tr.changes.iterChanges((_a, _b, _c, _d, piece) =>
+                live.current.onPasted?.(`${piece}`, into, cut.current),
+              );
             }
             if (u.docChanged) live.current.onChange(u.state.doc.toString());
           }),
@@ -299,7 +308,7 @@ const BodyEditor = forwardRef<
         return;
       }
       if (view.current === v && v.state.doc === state.doc && v.state.selection === state.selection) {
-        v.dispatch(v.state.replaceSelection(""));
+        v.dispatch(v.state.replaceSelection(""), { userEvent: "delete.cut" });
       }
     },
     insert: (text, pasted) => {

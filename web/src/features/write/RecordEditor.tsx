@@ -541,8 +541,8 @@ export function RecordEditor(p: RecordEditorProps) {
     setSource(true);
   };
   /** A long piece came from elsewhere: it is the text of the record, but not the person's own word to Catalyst. */
-  const notePasted = (piece: string, into: string) => {
-    const pasted = withPasted(latest.current.pasted, into, piece);
+  const notePasted = (piece: string, into: string, cut: string) => {
+    const pasted = withPasted(latest.current.pasted, into, piece, cut);
     if (pasted === latest.current.pasted) return;
     latest.current = { ...latest.current, pasted };
     setD(latest.current);

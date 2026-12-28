@@ -286,9 +286,14 @@ export function QuickWrite({
   }
   // what the field takes in with its next change came from the clipboard or was dropped there
   const pasting = useRef("");
+  // the last words that were cut out of a draft: pasted into it again, they are only moved
+  const cut = useRef({ id: "", words: "" });
   function edit(text: string, picked = draft?.picked) {
     if (!draft) return;
-    const pasted = pasting.current ? withPasted(draft.pasted, draft.text, pasting.current) : draft.pasted;
+    const moved = cut.current.id === draft.id ? cut.current.words : "";
+    const pasted = pasting.current
+      ? withPasted(draft.pasted, draft.text, pasting.current, moved)
+      : draft.pasted;
     pasting.current = "";
     // a picked record is remembered only while its token is still in the text
     const inText = picked?.length ? parseTokens(text) : [];
@@ -714,6 +719,11 @@ export function QuickWrite({
             rows={1}
             value={draft.text}
             readOnly={busy || addingFiles || speech.phase === "transcribing"}
+            onCut={(e) => {
+              const { value, selectionStart, selectionEnd } = e.currentTarget;
+              const words = value.slice(selectionStart, selectionEnd);
+              if (words) cut.current = { id: draft.id, words };
+            }}
             onPaste={(e) => {
               const files = noFiles ? [] : pastedFiles(e.clipboardData);
               if (!files.length) {
