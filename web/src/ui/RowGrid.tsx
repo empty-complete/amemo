@@ -26,6 +26,10 @@ export type GridRow = {
   kind?: { code: string; word: string };
   about?: string;
   value?: string;
+  /** Stands before the title in a column of its own, in every row of the list (the state of a draft). */
+  lead?: ReactNode;
+  /** The whole row is grey: its lead says why. */
+  grey?: boolean;
   need?: ReactNode;
   merged?: boolean;
   canDrag?: boolean;
@@ -119,6 +123,7 @@ export function RowGrid<R extends GridRow>({
       data-kind={rows.some((r) => r.kind || r.value) || undefined}
       data-time={rows.some((r) => r.at) || undefined}
       data-menu={menu ? "" : undefined}
+      data-lead={rows.some((r) => r.lead) || undefined}
     >
       {rows.map((row, i) => (
         <Row
@@ -207,7 +212,7 @@ function Row<R extends GridRow>({
       ref={item}
       className="rowgrid__row"
       data-row={row.id}
-      data-away={away || undefined}
+      data-away={away || row.grey || undefined}
       data-dragging={isDragging || undefined}
       data-selected={selected || undefined}
     >
@@ -290,6 +295,7 @@ function Row<R extends GridRow>({
         },
         children: (
           <>
+            {row.lead && <span className="rowgrid__lead">{row.lead}</span>}
             <span className="rowgrid__head">
               <span className="rowgrid__title" data-tip="">
                 {row.heading ?? row.title}
