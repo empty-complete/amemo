@@ -522,6 +522,13 @@ html[data-w="slim"] .news-over:has(+ .rec) {
     row-gap: 0;
     width: 100%;
   }
+  /* The 44px target reaches 12px into a neighbouring plain line. Two links keep separate targets. */
+  .need-fact:not(:has(.news-cite)) + .need-fact:has(.news-cite) {
+    margin-block-start: calc(-1 * var(--s-sm));
+  }
+  .need-fact:has(.news-cite):has(+ .need-fact):not(:has(+ .need-fact .news-cite)) {
+    margin-block-end: calc(-1 * var(--s-sm));
+  }
   .need-child,
   .news-thing {
     grid-template-columns: minmax(0, 1fr) auto;

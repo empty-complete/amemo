@@ -52,7 +52,9 @@ const MARK: Record<string, IconName> = {
 function Sign({ row }: { row: Need }) {
   const who = row.who;
   const agent = who?.agent || (who?.client && `model:${who.client}`);
-  const his = ["login", "paid", "tidy"].includes(row.kind) || (row.kind !== "versions" && isCatalyst(agent));
+  const his =
+    ["login", "paid", "tidy", "refuted", "two_values"].includes(row.kind) ||
+    (row.kind !== "versions" && isCatalyst(agent));
   if (agent && !his && row.kind !== "versions") return <ProviderMark id={providerOfAgent(agent) ?? ""} />;
   return (
     <span className="need-sign" aria-hidden="true">

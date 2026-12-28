@@ -297,6 +297,13 @@ test("a link taken back keeps its undo on return even when the day has disappear
   expect(needsMock.gone.size).toBe(0);
 });
 
+test.each(["refuted", "two_values"] as const)("Catalyst stands by his own find: %s", async (kind) => {
+  needsMock.show(kind);
+  const { container } = await renderWithApp(<NewsPage />);
+  const sign = () => container.querySelector(`[data-question^="${kind}:"] .need-sign [data-catalyst]`);
+  await waitFor(() => expect(sign()).toHaveAttribute("aria-hidden", "true"));
+});
+
 test("a repeat Catalyst found names both records, and one press takes the merge back", async () => {
   needsMock.show("double");
   const user = userEvent.setup();
