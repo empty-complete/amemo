@@ -133,14 +133,13 @@ export function TopBar() {
           onPress={findWindow.open}
         />
       )}
-      {(width === "mid" || (slim && !inApp)) && !off.has("write") && (
+      {(width === "mid" || (slim && !inApp)) && !off.has("write") && !capturing && (
         <HeadButton
           icon="note"
           label={t("nav.quick")}
           keys="Control+N Meta+N"
           className="bar__write"
-          // its place stays: on «Запись» and beside the open column nothing in the head moves
-          hidden={capturing || over}
+          hidden={over}
           onPress={placeStore.openCapture}
         />
       )}
