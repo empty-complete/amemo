@@ -54,6 +54,33 @@ test("only an enabled manager offers to send selected cards to Zotero", async ()
   expect(screen.queryByRole("menuitem", { name: "Верно" })).toBeNull();
 });
 
+test("export counts only cards and reports excluded rows and missing paths", async () => {
+  localStorage.clear();
+  URL.createObjectURL = () => "blob:export";
+  URL.revokeObjectURL = () => {};
+  const rows = [row(1), row(2, { card: null }), row(3)];
+  const requests: unknown[] = [];
+  server.use(
+    http.post("*/api/v1/references/export", async ({ request }) => {
+      requests.push(await request.json());
+      return HttpResponse.json({ count: 1, mime: "text/plain", text: "one", left: ["gone"], no_path: 1 });
+    }),
+  );
+  await renderWithApp(
+    <>
+      <SelectionBar rows={rows} done={() => {}} clear={() => {}} />
+      <UndoToasts />
+    </>,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Ещё" }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Экспорт…" }));
+  expect(await screen.findByText("Выбранные, 2")).toBeVisible();
+  await userEvent.click(screen.getByRole("switch", { name: "Пути к файлам" }));
+  await userEvent.click(screen.getByRole("button", { name: "Сохранить" }));
+  expect(await screen.findByText(/Сохранён documents\.bib · Не вошли 2 · Без пути 1/)).toBeVisible();
+  expect(requests).toMatchObject([{ source: { refs: [`atm:${row(1).id}`, `atm:${row(3).id}`] } }]);
+});
+
 test("a cloud card stays and does not block removing another card", async () => {
   const calls: unknown[] = [];
   const rows = [row(1, { cloud: true }), row(2)];

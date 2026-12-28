@@ -370,7 +370,9 @@
       "cloud_stay": "В облачном кристалле осталось {{count}}",
       "read_failed": "Не удалось прочитать",
       "disconnected": "Нет связи с amemo",
-      "busy": "Сервис занят"
+      "busy": "Сервис занят",
+      "left_out": "Не вошли {{count}}",
+      "no_paths": "Без пути {{count}}"
     },
     "care": {
       "clear": "Всё в порядке",

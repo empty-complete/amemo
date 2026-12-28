@@ -370,7 +370,9 @@
       "cloud_stay": "{{count}} left in the cloud crystal",
       "read_failed": "Could not load",
       "disconnected": "No connection to amemo",
-      "busy": "Service is busy"
+      "busy": "Service is busy",
+      "left_out": "{{count}} left out",
+      "no_paths": "{{count}} without a path"
     },
     "care": {
       "clear": "All is well",

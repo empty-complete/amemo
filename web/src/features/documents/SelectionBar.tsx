@@ -196,7 +196,12 @@ export function SelectionBar({
       {list.window}
       {dialog === "export" && (
         <Suspense fallback={null}>
-          <Export source={{ refs }} count={rows.length} onClose={() => setDialog(undefined)} />
+          <Export
+            source={{ refs }}
+            count={refs.length}
+            left={left.length}
+            onClose={() => setDialog(undefined)}
+          />
         </Suspense>
       )}
       {(dialog === "fill" || dialog === "send") && (
