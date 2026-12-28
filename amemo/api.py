@@ -831,7 +831,7 @@ def record(conn: psycopg.Connection, ref, *, revision=None, agent: str | None = 
         **_signature_check(conn, shown["id"]),
         "crystal": crystals.of_records(conn, [canonical]).get(canonical),
         "folder": shown["folder"], "about": [labels[r] for r in about], "ancestors": [labels[r] for r in chain],
-        "sources": _sources(conn, target, shown["id"]),
+        "sources": _sources(conn, target, shown["id"], current=n is None),
         "attachments": attachments.views(conn, payload.get("attachments") or []),
         "open_items": [_review_item(row, labels) for row in sorted(items, key=lambda r: (r["created_at"], r["id"]))],
         "usefulness": score,
@@ -966,10 +966,24 @@ def _held(conn: psycopg.Connection, rows: list[dict]) -> dict[tuple[str, int], s
         if (str(oid), n) in cited and sync_docs.stored(conn, crystal, digest)}
 
 
-def _sources(conn: psycopg.Connection, target: str, revision_id) -> list[dict]:
+def _sources(conn: psycopg.Connection, target: str, revision_id, *, current=False) -> list[dict]:
     """SourceView источников ревизии: объект (голый UUID), его имя, вид и тип, место, роль, итог сверки (или null);
     на сервере облачного кристалла — и digest файла, который он держит (_held)."""
     rows = lookup.revision_sources(conn, target, revision_id)
+    if current and rows:
+        places = {pos: (version, page) for pos, version, page in conn.execute(
+            "SELECT s.position, l.version, l.page FROM source s JOIN doc_quote_location l ON l.source_id = s.id "
+            "WHERE s.atom_revision_id = %s AND l.version = (SELECT max(v.n) FROM object_version v "
+            "WHERE v.object_id = s.object_id)", (revision_id,))}
+        for row in rows:
+            if row["position"] in places:
+                version, page = places[row["position"]]
+                if review.cited_page(row) == page or not any(s["type"] == "page" for s in row.get("selectors") or []):
+                    continue
+                row.update(object_version=version, page=page, anchor=row["quote"], verdict="moved")
+                row["selectors"] = [{**s, "value": str(page)} if s["type"] == "page" else s for s in row["selectors"]]
+                row.pop("prefix", None)
+                row.pop("suffix", None)
     ids = list(dict.fromkeys(row["object"].split(":", 1)[1] for row in rows))
     known = {}
     if ids:
@@ -3471,7 +3485,9 @@ def review_item(conn: psycopg.Connection, item_id, *, owner=True) -> dict:
             objects_.append({**entry, "from": o.get("from", []), "to": o.get("to")})
         view["versions"] = {"objects": objects_}
         if owner:
-            view["changed_quotes"] = _changed_quotes(conn, objects_, view["record"]["sources"])
+            cited = lookup.revision_sources(conn, t, row["revision_id"])
+            files = [{"object": oid} for oid in dict.fromkeys(s["object"].removeprefix("obj:") for s in cited)]
+            view["changed_quotes"] = _changed_quotes(conn, files, cited)
     return view
 
 
@@ -3488,22 +3504,24 @@ def _changed_quotes(conn, changed, cited):
             continue
         n, digest = latest
         doc = review._version_text(conn, oid, n)
-        for source in cited:
-            if source["object"].removeprefix("obj:") != oid or source["object_version"] >= n:
+        previous = [{**s, "position": s.get("position", i)} for i, s in enumerate(cited)
+                    if s["object"].removeprefix("obj:") == oid and s["object_version"] < n and s.get("quote")]
+        found = review.exact_pages(doc, previous)
+        for source in previous:
+            if source["position"] in found:
                 continue
-            quote = source.get("quote")
-            if not quote:
-                continue
-            match = sources.find_quote(doc, quote, source.get("page")) if doc else None
-            if match and match.verdict in ("ok", "moved"):
-                continue
+            quote = source["quote"]
+            page = review.cited_page(source)
+            match = sources.find_quote(doc, quote, page) if doc else None
+            if match and match.verdict == "moved":
+                match = None  # эту страницу занимает другая цитата
             anchor = (match.anchor or None) if match else None
-            if not anchor and doc and source.get("page") and re.fullmatch(r"\d+(?:[.,/]\d+)?", quote):
+            if not anchor and doc and page and re.fullmatch(r"\d+(?:[.,/]\d+)?", quote):
                 old = review._version_text(conn, oid, source["object_version"])
                 if old:
-                    anchor = _changed_number(old, doc, source["page"], quote)
+                    anchor = _changed_number(old, doc, page, quote)
             out.append({"object": oid, "version": n, "digest": digest, "quote": quote,
-                        "page": (match.page if match else None) or source.get("page"),
+                        "position": source["position"], "page": (match.page if match else None) or page,
                         "anchor": anchor})
     return out
 

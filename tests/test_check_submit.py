@@ -342,7 +342,7 @@ def test_source_on_old_object_version_is_queued(kb, store, docs):
     note.write_text("# Узел\n\n## Кронштейн\n\nКронштейн КБ-16 крепится двумя анкерами.\n", encoding="utf-8")
     v2 = objects.ingest(kb, store, docs, "Заметки/версии.md", agent=AGENT)
     assert (v1.n, v2.n) == (1, 2)
-    src = {"object": v1.ref, "object_version": 1, "digest": v1.digest,
+    src = {"object": v1.ref, "object_version": 1, "digest": v1.digest, "quote": "Кронштейн КБ-14",
            "selectors": [{"type": "heading", "value": "Кронштейн"}]}
     result = send(kb, store, docs, atom("@a", sources=[src]))
     assert result.state == "approved", result.report["issues"]

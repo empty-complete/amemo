@@ -44,12 +44,12 @@ def send(conn, store, docs, body, record_id=None, agent=AUTHOR) -> check.Submitt
 
 
 def note_atom(label="@a", **kw) -> dict:
-    return atom(label, sources=[source_md(NOTE)], **kw)
+    return atom(label, sources=[source_md(NOTE, "Кронштейн КБ-14 крепится анкером")], **kw)
 
 
 def note_entity(label="@e") -> dict:
-    """Объект другого вида, чем документ: источник без цитаты у карточки документа — её собственный файл."""
-    return entity(label, cls="project", sources=[source_md(NOTE)])
+    """Бывший объект тоже может цитировать файл."""
+    return entity(label, cls="project", sources=[source_md(NOTE, "Кронштейн КБ-14 крепится анкером")])
 
 
 def changed(kb, revision_id) -> list[tuple]:
@@ -82,6 +82,42 @@ def test_changed_quotes_leave_out_a_quote_that_still_stands(kb, store, docs, mon
     cited = [{**one, "quote": "Кронштейн"}, {**one, "quote": "КБ-14"}]
     changes = api._changed_quotes(kb, [{"object": str(note.object_id)}], cited)
     assert [(q["quote"], q["version"]) for q in changes] == [("КБ-14", 2)]
+
+
+def test_moved_quote_and_unquoted_source_need_no_question(kb, store, docs, monkeypatch):
+    from amemo import api, care, document_list, sources
+
+    v1 = new_version(kb, store, docs, V1)
+    bare = send(kb, store, docs, atom("@a", sources=[source_md(NOTE)])).records[0]
+    quote = "Кронштейн КБ-14 крепится анкером."
+    pin = {"object": v1.ref, "object_version": 1, "digest": v1.digest, "quote": quote,
+           "selectors": [{"type": "page", "value": "1"}]}
+    rec = records.commit(kb, [records.Item("atom", {"kind": "note", "label": {"ru": "Анкер"}, "sources": [pin]})],
+                         agent=PERSON).revisions[0]
+    new_version(kb, store, docs, V2)
+    assert changed(kb, bare["revision_id"]) == []
+    monkeypatch.setattr(review, "_version_text", lambda *args: sources.DocText.of(["Предисловие", V1]))
+    assert review.settle_changed(kb, v1.object_id, 2) == 1
+    assert changed(kb, rec.revision_id)[0][0] == "obsolete"
+    assert not any(line["code"] == "changed" for line in care.lines(kb))
+    assert not any(row.get("changed") for row in document_list.rows(kb, store)["items"])
+    [moved] = api._sources(kb, "atom", rec.revision_id, current=True)
+    assert (moved["object_version"], moved["page"], moved["selectors"][0]["value"]) == (2, 2, "2")
+    assert api._sources(kb, "atom", rec.revision_id)[0]["object_version"] == 1
+
+
+def test_a_repeated_quote_on_another_cited_page_cannot_cover_a_change(kb, store, docs, monkeypatch):
+    from amemo import api, sources
+
+    note = new_version(kb, store, docs, V1)
+    new_version(kb, store, docs, V2)
+    before, after = "Span 1/200.", "Span 1/250."
+    monkeypatch.setattr(review, "_version_text",
+                        lambda _, oid, n: sources.DocText.of([before, after if n == 2 else before]))
+    cited = [{"object": note.ref, "object_version": 1, "page": p, "position": p + 1, "quote": "1/200"}
+             for p in (1, 2)]
+    [change] = api._changed_quotes(kb, [{"object": str(note.object_id)}], cited)
+    assert (change["position"], change["page"], change["anchor"]) == (3, 2, "1/250")
 
 
 def test_a_short_number_needs_the_same_words_on_the_same_page():
@@ -174,7 +210,7 @@ def test_revision_on_new_version_makes_item_obsolete(kb, store, docs):
     new_version(kb, store, docs, V2)
     [(item_id,)] = kb.execute("SELECT id FROM review_item WHERE atom_revision_id = %s AND reason = 'source_changed'",
                               (rec["revision_id"],)).fetchall()
-    new = send(kb, store, docs, note_atom(summary_plain={"ru": "Кронштейн держится на двух анкерах."}),
+    new = send(kb, store, docs, atom("@a", sources=[source_md(NOTE, "Кронштейн КБ-16 крепится двумя анкерами")]),
                rec["record_id"]).records[0]
     assert kb.execute("SELECT object_version FROM source WHERE atom_revision_id = %s",
                       (new["revision_id"],)).fetchone()[0] == 2
@@ -189,6 +225,7 @@ def test_several_sources_on_old_versions(kb, store, docs):
     v2 = new_version(kb, store, docs, V2)
     srcs = [{"object": v.ref, "object_version": v.n, "digest": v.digest,
              "selectors": [{"type": "heading", "value": "Кронштейн"}]} for v in (v2, v1, v1)]
+    srcs[0]["quote"] = "Кронштейн КБ-16 крепится двумя анкерами."
     srcs[2]["quote"] = "Кронштейн КБ-14 крепится анкером."
     rec = send(kb, store, docs, atom("@a", sources=srcs)).records[0]
     v3 = new_version(kb, store, docs, V3)
@@ -196,7 +233,7 @@ def test_several_sources_on_old_versions(kb, store, docs):
     # submit поставил пункт сам (ссылка на v1 при последней v2) в той же форме; v3 его не дублирует и не меняет
     assert details == [{"objects": [{"object": v1.ref, "from": [1], "to": 2}]}]
     review.resolve(kb, review.items(kb, reason="source_changed")[0]["id"], "confirmed", agent=PERSON)
-    write(docs, V1 + "\nДобавлено.\n")
+    write(docs, V3 + "\nДобавлено.\n")
     v4 = objects.ingest(kb, store, docs, NOTE, agent=PERSON)
     [last] = [d for st, d, _, _ in changed(kb, rec["revision_id"]) if st == "queued"]
     assert last == {"objects": [{"object": v3.ref, "from": [1, 2], "to": v4.n}]}

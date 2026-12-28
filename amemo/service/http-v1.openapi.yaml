@@ -12829,8 +12829,9 @@ components:
           type: array
           items:
             type: object
-            required: [object, version, digest, quote, page, anchor]
+            required: [position, object, version, digest, quote, page, anchor]
             properties:
+              position: { type: integer }
               object: { type: string, format: uuid }
               version: { type: integer }
               digest: { type: [string, "null"] }

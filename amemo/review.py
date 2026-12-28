@@ -135,9 +135,13 @@ def close_stale(conn, target: str, record_id: uuid.UUID, *, at: datetime) -> int
          "n": current_n}).rowcount
 
 
-# SQL: the source of a card or an edition that names its own file (no quote). It says «this is my file» and goes on
-# with the file (cards.present), so a new version asks nothing about it (5.7), as same_text.decide leaves it out
-OWN_SOURCE = "(s.quote IS NULL AND {atom}.kind IN ('document', 'edition'))"
+# One revision can cite several files, including one that changed after the question was opened.
+CHANGED_FILES = (
+    "SELECT DISTINCT s.object_id FROM source s "
+    "JOIN LATERAL (SELECT max(n) AS n FROM object_version v WHERE v.object_id = s.object_id) newest ON true "
+    "LEFT JOIN doc_quote_location l ON l.source_id = s.id AND l.version = newest.n "
+    "WHERE s.atom_revision_id = ri.atom_revision_id AND s.object_version < newest.n "
+    "AND nullif(btrim(s.quote), '') IS NOT NULL AND l.source_id IS NULL")
 
 
 def source_changed_details(rows) -> dict:
@@ -159,22 +163,57 @@ def _version_text(conn, object_id, n: int):
     return sources.DocText.of([pages.get(i, "") for i in range(1, max(pages) + 1)]) if pages else None
 
 
-def _stands(conn, doc, revision_id: uuid.UUID, object_id, n: int) -> bool:
-    """Все цитаты ревизии из версий файла старше n стоят в тексте версии n (doc) на своих страницах: то же «ok», что у
-    sources.find_quote, без нечёткого поиска. Источник без цитаты не сравнить — False."""
+def cited_page(source: dict) -> int | None:
+    for selector in source.get("selectors") or []:
+        if selector.get("type") == "page" and str(selector.get("value")).isdigit():
+            return int(selector["value"])
+    return source.get("page")
+
+
+def exact_pages(doc, cited: list[dict]) -> dict[int, int]:
+    """Позиция источника → страница. Две одинаковые цитаты с разных страниц не занимают одно место."""
     from . import sources
     if doc is None:
-        return False
-    cited = conn.execute(
-        "SELECT s.quote, s.page FROM source s JOIN atom_revision v ON v.id = s.atom_revision_id "
-        "JOIN atom r ON r.id = v.atom_id WHERE v.id = %s AND s.object_id = %s AND s.object_version < %s "
-        f"AND NOT {OWN_SOURCE.format(atom='r')}", (revision_id, object_id, n)).fetchall()
-    for quote, page in cited:
-        text = sources.normalize(quote or "")[0]
-        where = doc.norm[page - 1:page] if page else doc.norm
-        if not text or not any(text in on_page for on_page, _ in where):
-            return False
-    return bool(cited)
+        return {}
+    groups: dict[str, dict] = {}
+    for source in cited:
+        text = sources.normalize(source.get("quote") or "")[0]
+        if text:
+            groups.setdefault(text, {}).setdefault(cited_page(source), []).append(source["position"])
+    found = {}
+    for text, places in groups.items():
+        hits = {i for i, (page, _) in enumerate(doc.norm, 1) if text in page}
+        free = hits.difference(places)
+        for page, positions in places.items():
+            if page in hits:
+                target = page
+            elif page is None and hits:
+                target = min(hits)
+            elif free:
+                target = min(free, key=lambda n: (abs(n - page), n))
+                free.remove(target)
+            else:
+                continue
+            found.update(dict.fromkeys(positions, target))
+    return found
+
+
+def _stands(conn, doc, revision_id: uuid.UUID, object_id, n: int, *, remember=False) -> bool:
+    """Все цитаты стоят в новом тексте. Новую страницу запоминаем отдельно от исходной версии записи."""
+    rows = conn.execute(
+        "SELECT id, position, quote, page, selectors FROM source WHERE atom_revision_id = %s AND object_id = %s "
+        "AND object_version < %s AND nullif(btrim(quote), '') IS NOT NULL ORDER BY position",
+        (revision_id, object_id, n)).fetchall()
+    cited = [{"position": pos, "quote": quote, "page": page, "selectors": selectors}
+             for _, pos, quote, page, selectors in rows]
+    found = exact_pages(doc, cited)
+    if remember:
+        for key, pos, *_ in rows:
+            if pos in found:
+                conn.execute("INSERT INTO doc_quote_location (source_id, version, page) VALUES (%s, %s, %s) "
+                             "ON CONFLICT (source_id) DO UPDATE SET version = excluded.version, page = excluded.page "
+                             "WHERE doc_quote_location.version <= excluded.version", (key, n, found[pos]))
+    return len(found) == len(rows)
 
 
 def settle_changed(conn, object_id: uuid.UUID, n: int) -> int:
@@ -186,7 +225,7 @@ def settle_changed(conn, object_id: uuid.UUID, n: int) -> int:
             "WHERE ri.reason = 'source_changed' AND ri.state = ANY(%s) AND EXISTS (SELECT 1 FROM source s "
             "WHERE s.atom_revision_id = ri.atom_revision_id AND s.object_id = %s AND s.object_version < %s) "
             f"AND {access.own_sql('a')}", (list(OPEN), object_id, n)).fetchall():
-        if not _stale_sources(conn, "atom", revision_id, texts):
+        if not _stale_sources(conn, "atom", revision_id, texts, remember=True):
             closed += conn.execute("UPDATE review_item SET state = 'obsolete', closed_at = now() WHERE id = %s "
                                    "AND state = ANY(%s)", (item_id, list(OPEN))).rowcount
     return closed
@@ -200,7 +239,7 @@ def on_new_version(conn, object_id: uuid.UUID, n: int, *, agent: str, at: dateti
     Решается по каждой записи: чьи цитаты стоят в тексте новой версии (_stands), той и спрашивать не о чем. Текст
     ещё не прочитан — пункт ставится, а прочитают — закроется (moved.arrived, settle_changed).
 
-    Записи rejected, deprecated, superseded пропускаются, и собственный источник карточки тоже (OWN_SOURCE).
+    Записи rejected, deprecated, superseded пропускаются, как и источники без цитат.
     details — source_changed_details. Открытый
     пункт ревизии не дублируется (ON CONFLICT): его вопрос — «файл изменился», и он ещё не решён. Вызывается
     из objects.ingest в его транзакции, под исключительной блокировкой объектов, агент уже записан: пакеты
@@ -217,12 +256,12 @@ def on_new_version(conn, object_id: uuid.UUID, n: int, *, agent: str, at: dateti
         # a record of a crystal synchronised with a server cites the server's file: a new version of the file here
         # is not that file, and the review of the server's records is the server's (the guard refuses it here)
         "AND NOT EXISTS (SELECT 1 FROM remote rm WHERE rm.crystal = r.crystal AND rm.sync) "
-        f"AND NOT {OWN_SOURCE.format(atom='r')} "
+        "AND nullif(btrim(s.quote), '') IS NOT NULL "
         "GROUP BY v.atom_id, v.id ORDER BY v.id",
         {"obj": object_id, "n": n, "closing": list(CLOSING_STATUSES)}).fetchall()
     doc = _version_text(conn, object_id, n) if rows else None
     for record_id, revision_id, old in rows:
-        if _stands(conn, doc, revision_id, object_id, n):
+        if _stands(conn, doc, revision_id, object_id, n, remember=True):
             continue
         item = insert_item(conn, "atom", record_id, revision_id, "source_changed", changeset_id=None,
                            details=source_changed_details([(object_id, old, n)]),
@@ -971,11 +1010,11 @@ def _removes(own: dict, exact: dict) -> list[str]:
     return sorted(k for k in {*own, *exact} if k not in ("ref", *_OWN_FIELDS) and own.get(k) != exact.get(k))
 
 
-def _stale_sources(conn, t: str, revision_id: uuid.UUID, texts: dict | None = None) -> list[tuple]:
+def _stale_sources(conn, t: str, revision_id: uuid.UUID, texts: dict | None = None, *, remember=False) -> list[tuple]:
     """Источники ревизии на устаревших версиях файлов — строки для source_changed_details (и check._reasons).
     Версия с тем же текстом, что у новейшей (object_text_equal, 6.6), не устарела: вопроса нет (moved-select-5). Нет
-    его и у файла, в чьём новейшем тексте стоят все цитаты ревизии (_stands). Собственный источник карточки не
-    спрашивается (OWN_SOURCE). texts — уже прочитанные тексты новейших версий: один документ — одно чтение."""
+    его и у файла, в чьём новейшем тексте стоят все цитаты ревизии (_stands). Источники без цитат не
+    спрашиваются. texts — уже прочитанные тексты новейших версий: один документ — одно чтение."""
     texts = {} if texts is None else texts
     root = "coalesce((SELECT e.same_as FROM object_text_equal e WHERE e.digest = {v}.digest), {v}.digest)"
     rows = conn.execute(
@@ -984,13 +1023,14 @@ def _stale_sources(conn, t: str, revision_id: uuid.UUID, texts: dict | None = No
         "JOIN object_version sv ON sv.object_id = s.object_id AND sv.n = s.object_version "
         "JOIN object_version lv ON lv.object_id = s.object_id AND lv.n = latest.n "
         f"JOIN {t}_revision r ON r.id = s.{t}_revision_id JOIN {t} a ON a.id = r.{t}_id "
-        f"WHERE s.{t}_revision_id = %s AND s.object_version < latest.n AND NOT {OWN_SOURCE.format(atom='a')} "
+        f"WHERE s.{t}_revision_id = %s AND s.object_version < latest.n "
+        "AND nullif(btrim(s.quote), '') IS NOT NULL "
         f"AND {root.format(v='sv')} IS DISTINCT FROM {root.format(v='lv')} "
         "GROUP BY s.object_id, latest.n ORDER BY s.object_id", (revision_id,)).fetchall()
     for object_id, _, n in rows:
         if (object_id, n) not in texts:
             texts[object_id, n] = _version_text(conn, object_id, n)
-    return [row for row in rows if not _stands(conn, texts[row[0], row[2]], revision_id, row[0], row[2])]
+    return [r for r in rows if not _stands(conn, texts[r[0], r[2]], revision_id, r[0], r[2], remember=remember)]
 
 
 def _carry(conn, t: str, record_id: uuid.UUID, main_id, proposal_id, merged_id, *, agent: str, at) -> None:

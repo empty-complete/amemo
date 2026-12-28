@@ -22,7 +22,7 @@ from pathlib import Path, PurePosixPath
 
 from psycopg.types.json import Jsonb
 
-from . import authorship, cards, lang as lang_, page_text, places, search, visibility
+from . import authorship, cards, lang as lang_, page_text, places, review, search, visibility
 from .catalyst.dispatch import Refused
 
 PAGE, MAX_PAGE = 50, 200
@@ -162,7 +162,7 @@ SELECT x.id, x.card, x.object, x.version, x.label, x.name, x.bib, x.status, x.is
   x.digest, x.state, x.proposals, {merge} AS merged,
   EXISTS (SELECT 1 {scan} AND o.id = x.object) AS scan,
   EXISTS (SELECT 1 FROM review_item ri WHERE ri.reason = 'source_changed' AND ri.state = ANY(%(open)s)
-    AND ri.details->'objects' @> jsonb_build_array(jsonb_build_object('object', 'obj:' || x.object::text))
+    AND x.object IN (""" + review.CHANGED_FILES + """)
     AND {visible}) AS changed,
   """ + RECORDS.replace("d.", "x.") + """ AS records,
   (SELECT coalesce(jsonb_agg(jsonb_build_array(p.host, p.value)), '[]'::jsonb) FROM object_place p
@@ -358,7 +358,7 @@ def _matches(q: str, args: dict) -> str:
 
 def rows(conn, store, *, filter_: str = "all", q: str = "", cursor: str | None = None, limit=None) -> dict:
     """Одна страница строк «Документов» одним запросом («Не найдены» — _lost); no_card — только на первой странице."""
-    from . import care, review, scans
+    from . import care, scans
     from .zotero.files import LINK_FILES
 
     if visibility.current() is None:

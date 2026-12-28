@@ -50,9 +50,8 @@ COPIES = (
     "FROM object_version v WHERE v.digest = c.digest ORDER BY v.object_id, v.n LIMIT 1) own ON true ORDER BY 2, 3")
 
 CHANGED = (
-    "SELECT count(DISTINCT x->>'object'), count(DISTINCT ri.record_id) FROM review_item ri CROSS JOIN LATERAL "
-    "jsonb_array_elements(CASE WHEN jsonb_typeof(ri.details->'objects') = 'array' THEN ri.details->'objects' "
-    "ELSE '[]'::jsonb END) x WHERE ri.reason = 'source_changed' AND ri.state = ANY(%s) AND ")
+    "SELECT count(DISTINCT x.object_id), count(DISTINCT ri.record_id) FROM review_item ri CROSS JOIN LATERAL ("
+    + review.CHANGED_FILES + ") x WHERE ri.reason = 'source_changed' AND ri.state = ANY(%s) AND ")
 
 DUPLICATES = (
     "SELECT count(*) FROM review_item ri JOIN atom da ON da.id = ri.record_id WHERE ri.reason = 'duplicate' "

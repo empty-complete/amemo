@@ -13084,6 +13084,7 @@ export interface components {
             /** @description for duplicate — the other record of the pair and the proposed merged text */
             pair?: components["schemas"]["DuplicatePair"] | null;
             changed_quotes?: {
+                position: number;
                 /** Format: uuid */
                 object: string;
                 version: number;
