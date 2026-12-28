@@ -295,7 +295,7 @@ const BodyEditor = forwardRef<
       pictures();
     }
     const first = p.shared ? undefined : (line: number) => paragraphEnd(v, line);
-    const leave = p.record ? editorReady(v, first) : undefined;
+    const leave = p.live ? editorReady(v, first) : undefined;
     if (landed?.focused) v.focus();
     live.current.onReady?.();
     return () => {

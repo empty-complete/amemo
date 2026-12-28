@@ -91,13 +91,18 @@ test("«Готово»: the text is read in the same place, and the address beco
   await waitFor(() => expect(texts()).toEqual([]));
 });
 
-test("«Отменить» gives the filled form back, and nothing is sent", async () => {
+test("«Отменить» gives the filled form back with its caret, and nothing is sent", async () => {
   const seen = service();
   await renderWithApp(<Page />, "/new");
   await type("Обход мачты");
+  const body = async () =>
+    EditorView.findFromDOM(await screen.findByRole("textbox", { name: "Текст записи" }));
+  const view = await body();
+  act(() => view?.dispatch({ changes: { from: 0, insert: "Растяжка ослабла." }, selection: { anchor: 3 } }));
   await done();
   await userEvent.click(await screen.findByRole("button", { name: "Отменить" }));
   expect(await title()).toHaveValue("Обход мачты");
+  expect((await body())?.state.selection.main.head).toBe(3);
   act(flushAll);
   expect(seen.sent).toHaveLength(0);
 });
@@ -122,6 +127,7 @@ test("in a crystal others see, leaving sends nothing: the text waits for a press
   await type("Обход мачты");
   await act(() => router.navigate({ to: "/" }));
   await waitFor(() => expect(loadDraft(PLAIN)?.session?.state).toBe("held"));
+  act(() => rememberTarget(null)); // new records go elsewhere by now
   await act(() => router.navigate({ to: "/new" }));
   // read in its place, with the one deed that sends it
   expect(await screen.findByRole("heading", { name: "Обход мачты" })).toBeVisible();

@@ -38,6 +38,7 @@ import { flushAll, landing, resetQueue, say } from "../write/submitQueue";
 import { UndoToasts } from "../write/UndoToast";
 import * as markdown from "./markdown";
 import { RecordPage } from "./RecordPage";
+import { forgetPlaces } from "./turn";
 
 const KEY = draftKey("edit", N1);
 const OLD = "Проверить крепление мачты после ветра";
@@ -375,6 +376,23 @@ test("where others see the crystal Esc keeps the text here, and a press sends it
   await waitFor(() => expect(seen.sent).toHaveLength(1));
 });
 
+test("a window closed over a text that waits: the next one has it, and the caret where it was", async () => {
+  sharedNote();
+  const { user } = await typing();
+  const body = async () =>
+    EditorView.findFromDOM(await screen.findByRole("textbox", { name: "Текст записи" }));
+  const view = await body();
+  act(() => view?.dispatch({ selection: { anchor: 7 } }));
+  fireEvent(window, new Event("pagehide"));
+  cleanup();
+  forgetPlaces();
+  await openPage();
+  await line(HIDDEN);
+  await user.click(await pencil());
+  expect(await title()).toHaveValue(TYPED);
+  expect((await body())?.state.selection.main.head).toBe(7);
+});
+
 test("a text kept back by another page is named in a toast, which leads to it", async () => {
   const seen = sharedNote();
   const opened = vi.fn();
@@ -537,6 +555,18 @@ test("two windows over a record: a text put aside by the other goes once it is t
   await user.type(await title(), "!");
   expect(loadDraft(KEY)?.label).toBe(`${TYPED}!!`);
   expect(aside()).toEqual(["Растяжки"]);
+});
+
+test("without a connection there is one line: what became of the text, else how old the record is", async () => {
+  sharedNote();
+  connectTeam({ state: "offline" });
+  leave({ session: { ...HELD.session, state: "ended", silent: { times: 1, at: Date.now(), away: true } } });
+  await openPage();
+  const left = await line("Нет сети, не отправлено");
+  expect(left.closest(".rec__meta")).not.toHaveTextContent(/данные от/);
+  act(() => dropDraft(KEY));
+  expect(await screen.findByText(/^Нет сети, данные от/)).toBeInTheDocument();
+  expect(document.querySelector(".sessline")).toBeNull();
 });
 
 /** N1 in a crystal where the person may write no more. made: the own records asked for; ill: none is made. */

@@ -18,6 +18,7 @@ import { SessionLine } from "../record/SessionLine";
 import { SourcePage } from "../record/SourcePage";
 import { sourceName } from "../record/Sources";
 import { Tools } from "../record/Tools";
+import { useTurn } from "../record/turn";
 import { sourceView, useFresh } from "../record/typed";
 import { recordPath } from "../records/RecordLinks";
 import { usePlaceAbout } from "../team-work/allowed";
@@ -93,6 +94,9 @@ function NewPlace({
     </nav>
   );
 }
+
+/** Reading and writing follow each other by the state of the text. */
+const nothing = () => {};
 
 /** The text of a new record as its record will show it, until there is one. */
 function Fresh({
@@ -189,7 +193,9 @@ export function NewRecord({
   const opens = useMemo(() => kind ?? loadDraft(key)?.kind ?? "note", [kind, key]);
   const place = usePlaceAbout(begun.data?.crystal?.id);
   const writeTo = answers ? begun.data?.crystal?.id : place(opens)?.id;
-  const crystal = writeTo || writeId || inbox?.id;
+  // a text that is read goes where it was typed for, whatever crystal is chosen by now
+  const goes = reads ? loadDraft(key)?.session : undefined;
+  const crystal = goes ? (goes.crystal ?? inbox?.id) : writeTo || writeId || inbox?.id;
   const waiting = useFresh(reads ? key : null, crystal ?? null);
   // the editor stays while the forms of the crystal, known a moment later, are asked
   const templates = useQuery({ ...q.templates("atom", crystal), placeholderData: keepPreviousData });
@@ -272,8 +278,12 @@ export function NewRecord({
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
 
-  if ((about && aboutRec.isPending) || (stored && begun.isPending) || templates.isPending || session.isPending)
-    return <RegionState state="loading" />;
+  const asked = (!!about && aboutRec.isPending) || (stored && begun.isPending);
+  const loading = asked || templates.isPending || session.isPending;
+  // the caret and the scroll of a text one comes back to
+  const page = useTurn(`${step}/${key}`, key, !reads, nothing, false, loading).ref;
+
+  if (loading) return <RegionState state="loading" />;
   const saved = loadDraft(key);
   // a text of its own is found again by its place (draftsBeside)
   const initial = saved ?? { ...emptyDraft(kind ?? "note"), ...(own && { beside: plain }) };
@@ -311,7 +321,7 @@ export function NewRecord({
     <div className="rec__meta">
       <NewPlace
         folder={root ?? newNoteFolder()}
-        crystal={writeTo ?? writeId}
+        crystal={goes ? goes.crystal : (writeTo ?? writeId)}
         place={crystals.length > 1 ? crystals.find((c) => c.id === (crystal ?? main?.id))?.name : undefined}
       />
       {reads && waiting.waits && (
@@ -323,6 +333,7 @@ export function NewRecord({
   );
   return (
     <Frame
+      page={page}
       called={t(departs ? "teamwork.deviation.title" : "edit.new_title")}
       beside={
         beside.place && (
