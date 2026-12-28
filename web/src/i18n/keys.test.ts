@@ -22,6 +22,8 @@ import keeperEn from "../features/keeper/i18n/en.json";
 import keeperRu from "../features/keeper/i18n/ru.json";
 import builderEn from "../features/keeper/team-i18n/en.json";
 import builderRu from "../features/keeper/team-i18n/ru.json";
+import kindsEn from "../features/kinds/i18n/en.json";
+import kindsRu from "../features/kinds/i18n/ru.json";
 import liveEn from "../features/live/i18n/en.json";
 import liveRu from "../features/live/i18n/ru.json";
 import newsEn from "../features/news/i18n/en.json";
@@ -90,6 +92,7 @@ test("ru и en имеют одинаковые ключи", () => {
   expect(flat(passEn).sort()).toEqual(flat(passRu).sort());
   expect(flat(identityEn).sort()).toEqual(flat(identityRu).sort());
   expect(flat(talkEn).sort()).toEqual(flat(talkRu).sort());
+  expect(flat(kindsEn).sort()).toEqual(flat(kindsRu).sort());
   const keys = [
     en,
     keeperEn,
@@ -119,6 +122,7 @@ test("ru и en имеют одинаковые ключи", () => {
     passEn,
     identityEn,
     talkEn,
+    kindsEn,
   ].flatMap((bundle) => flat(bundle));
   expect(new Set(keys).size).toBe(keys.length);
 });

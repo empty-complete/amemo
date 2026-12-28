@@ -43,7 +43,7 @@
   },
   "settings": {
     "s_atoms": "Atoms",
-    "s_kinds": "Kinds",
+    "s_kinds": "Record kinds",
     "s_documents": "Documents",
     "s_library": "Bibliography",
     "s_apps": "Apps",

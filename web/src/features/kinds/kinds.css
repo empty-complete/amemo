@@ -1,19 +1,4 @@
-.drawer__body {
-  display: grid;
-  align-content: start;
-  gap: var(--s-sm);
-  /* длинные подписи видов и свойств переносятся, а не раздвигают страницу */
-  overflow-wrap: anywhere;
-}
-.drawer__body > * {
-  min-width: 0;
-}
-.drawer__body h3 {
-  margin: var(--s-xs) 0 0;
-  font-size: var(--t-label);
-  font-weight: 500;
-  color: var(--muted);
-}
+/* Rows of a plain form: the export of records and the import. */
 .fl {
   display: grid;
   gap: var(--s-3xs);
@@ -38,67 +23,4 @@
   gap: var(--s-2xs);
   color: var(--foreground);
   font-size: var(--t-label);
-}
-.frow2 {
-  display: grid;
-  gap: var(--s-2xs);
-  padding: var(--s-xs);
-  border-radius: 8px;
-  background: var(--surface-secondary);
-}
-.frow2[data-invalid] {
-  outline: 2px solid var(--danger);
-  outline-offset: -2px;
-}
-.frow2__main {
-  display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto auto;
-  gap: var(--s-xs);
-  align-items: center;
-}
-.frow2__acts {
-  display: inline-flex;
-}
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-xs);
-}
-.kinds {
-  display: grid;
-  gap: var(--s-3xs);
-}
-.kinds:empty {
-  display: none;
-}
-.kinds__acts {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-xs);
-}
-.kinds .cite {
-  width: 100%;
-  border: 0;
-  background: transparent;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.kinds__preview {
-  display: grid;
-  gap: var(--s-2xs);
-  padding: var(--s-sm);
-  border-radius: 8px;
-  border: 1px dashed var(--separator);
-}
-.danger {
-  color: var(--danger);
-}
-
-/* «Мои виды» страницей: форма шириной страницы настроек */
-.kindspage {
-  display: grid;
-  gap: var(--s-md);
-  max-width: 720px;
 }

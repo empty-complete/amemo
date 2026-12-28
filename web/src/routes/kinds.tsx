@@ -1,32 +1,12 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { lazy, Suspense } from "react";
-import { useTranslation } from "react-i18next";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 import { z } from "zod";
-import { usePageName } from "../app/tabs/names";
-import { KindCatalogue } from "../features/kinds/KindCatalogue";
-import { RegionState } from "../ui/RegionState";
+import { settingsWindow } from "../features/settings/store";
 
-const KindDrawer = lazy(() =>
-  import("../features/kinds/KindDrawer").then((m) => ({ default: m.KindDrawer })),
-);
-
+/** The kinds have no page of their own: an old address opens them in the settings, over the first page. */
 export const Route = createFileRoute("/kinds")({
   validateSearch: z.object({ view: z.literal("templates").optional().catch(undefined) }),
-  component: Kinds,
+  beforeLoad: ({ preload }) => {
+    if (!preload) settingsWindow.open("kinds");
+    throw redirect({ to: "/", replace: true });
+  },
 });
-
-function Kinds() {
-  const { t } = useTranslation();
-  const templates = Route.useSearch().view === "templates";
-  usePageName(t(templates ? "kinds.title" : "catalogue.title"), "stack");
-  return templates ? (
-    <Suspense fallback={<RegionState state="loading" />}>
-      <Link to="/kinds" search={{}}>
-        {t("catalogue.title")}
-      </Link>
-      <KindDrawer page />
-    </Suspense>
-  ) : (
-    <KindCatalogue />
-  );
-}

@@ -440,7 +440,6 @@ html:where(:not([data-w="wide"]))
     .docs-page__head,
     .note__bar,
     .about__head,
-    .catalogue__head,
     .far__head,
     .sres__head
   ) {

@@ -32,10 +32,10 @@ export const settingsWindow = {
   },
 };
 
-/** The page «Атомы › Виды › Мои виды»: settingsWindow.open(MY_KINDS). */
-export const MY_KINDS = "kinds/mine";
+/** «Атомы › Виды записей»: settingsWindow.open(kindPlace(code)) opens the page of a kind, without a code the list. */
+export const kindPlace = (code?: string) => (code ? `atoms/kinds/${code}` : "kinds");
 
-/** «Кристаллы» with the ontology wizard of the main crystal open on «Мои виды»: own kinds go into a crystal there. */
+/** «Кристаллы» with the ontology wizard of the main crystal open on the own set: own kinds go into a crystal there. */
 export const ONTOLOGY_LIBRARY = "storage/library";
 
 /** «Кристаллы» with «Команда» of one cloud crystal open: settingsWindow.open(teamOf(id)). */
@@ -52,7 +52,7 @@ export const CLOUD_CHATS = "connections/cloud";
 if (typeof window !== "undefined") {
   const url = new URL(window.location.href);
   const asked = url.searchParams.get("settings");
-  if (asked && /^[a-z/]{1,40}$/.test(asked)) {
+  if (asked && /^[a-z0-9_/]{1,80}$/.test(asked)) {
     open = asked;
     url.searchParams.delete("settings");
     window.history.replaceState(window.history.state, "", url);

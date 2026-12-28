@@ -1,0 +1,87 @@
+/* The page of a kind in the column of the settings: the title, the lines and the text of a record. A line has a name
+   and no value, so the name takes the whole of it. */
+.kindpage {
+  gap: var(--s-lg);
+  padding-top: var(--s-xs);
+}
+.kindpage > .fielderr {
+  margin: 0;
+}
+.kindpage .title--edit {
+  border-bottom-color: transparent;
+}
+.kindpage .title--edit:is(textarea):hover {
+  border-bottom-color: var(--separator);
+}
+.kindpage .title--edit:focus-visible {
+  border-bottom-color: var(--focus);
+}
+.kindpage__title {
+  overflow-wrap: anywhere;
+}
+.kindpage__props {
+  display: grid;
+  gap: var(--s-2xs);
+}
+.kindpage__props ul {
+  display: grid;
+  gap: var(--s-3xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kindpage__props ul:empty {
+  display: none;
+}
+/* the ground of a line reaches past the column, its words stand under the title */
+.kindpage .prop {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 var(--s-xs);
+  margin-inline: calc(-1 * var(--s-xs));
+  font-size: var(--t-label);
+}
+.kindpage .prop > :is(span, .fielderr) {
+  overflow-wrap: anywhere;
+}
+.kindpage .prop > .fielderr {
+  grid-column: 1 / -1;
+  padding-bottom: var(--s-2xs);
+}
+.kindpage .prop > .fld {
+  width: 100%;
+  margin-inline-start: calc(-1 * var(--s-xs) - 1px);
+}
+/* a name looks like a text until it is pointed at or written in */
+.kindpage .prop:not(:hover, :focus-within, [data-invalid]) > .fld {
+  border-color: transparent;
+  background: transparent;
+}
+.kindpage .prop > .iconbtn {
+  color: var(--muted);
+}
+.kindpage__gone,
+.kindpage__empty {
+  color: var(--muted);
+}
+.kindpage__empty {
+  margin: 0;
+  font-size: var(--t-text);
+  line-height: var(--t-text-line);
+}
+.kindpage .addprop {
+  margin-inline-start: calc(-1 * var(--s-xs));
+}
+@media (pointer: coarse), (max-width: 40rem) {
+  .kindpage .prop,
+  .kindpage .prop > .fld,
+  .kindpage .addprop {
+    min-height: 2.75rem;
+  }
+  .kindpage .prop > .iconbtn {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+  .kindpage__gone .linkbtn {
+    min-height: 2.75rem;
+  }
+}
