@@ -84,6 +84,17 @@ def test_changed_quotes_leave_out_a_quote_that_still_stands(kb, store, docs, mon
     assert [(q["quote"], q["version"]) for q in changes] == [("КБ-14", 2)]
 
 
+def test_an_edit_of_the_label_preserves_a_decomposed_quote(kb, store, docs):
+    quote = "Кронштеи\u0306н КБ-14 крепится анкером."
+    write(docs, V1)
+    body = atom("@a", sources=[source_md(NOTE, quote)])
+    first = send(kb, store, docs, body, agent=PERSON).records[0]
+    edited = {**body, "label": {"ru": "Крепление кронштейна"}}
+    result = send(kb, store, docs, edited, first["record_id"], agent=PERSON)
+    assert result.records[0]["status"] == "verified"
+    assert not any(q["reason"] == "semantic" for q in result.queued)
+
+
 @pytest.mark.parametrize("author", [PERSON, AUTHOR])
 def test_correcting_a_quote_requires_a_fresh_comparison(kb, store, docs, author):
     write(docs, V1)

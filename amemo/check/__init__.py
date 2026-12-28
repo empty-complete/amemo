@@ -28,6 +28,7 @@ needs_review — только запись, о которой есть вопр�
 from __future__ import annotations
 
 import logging
+import unicodedata
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -541,7 +542,8 @@ def _decide(plan: _Plan, status: str | None) -> None:
 
 def _changed_citation(before: list, after: list) -> bool:
     def quotes(sources):
-        return sorted((str(s.get("object")), str(s.get("object_version")), s["quote"])
+        return sorted((str(s.get("object")), str(s.get("object_version")),
+                       unicodedata.normalize("NFC", s["quote"]))
                       for s in sources if s.get("quote"))
 
     return bool(quotes(before)) and quotes(before) != quotes(after)
