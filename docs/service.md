@@ -133,7 +133,8 @@ Installed with pipx, `uv tool install` or pip in a venv, amemo updates itself by
 installed into a temporary venv and checked against your database (migrations run in a transaction that is rolled
 back). If there are new migrations but no PostgreSQL 18 client for a backup, the update is not installed. Then the
 exact version is installed in place. After 2 minutes without requests the service makes a backup, if migrations are
-needed, and restarts.
+needed, and restarts. **Restart** in Settings → General skips the two-minute wait. The service still waits for
+requests and backups to finish.
 
 The service does not retry a version that failed. The reason and the **Retry** button are in Settings → General →
 Version. A running `amemo mcp` process answers the next call, adds "amemo was updated … — restart the
@@ -142,7 +143,7 @@ agent" to the answer and exits. Restart the agent after that.
 ```bash
 amemo update             # check now: current version, latest release, what happens next (--json)
 amemo update install     # install the available version now (a person only)
-amemo update auto off    # stop updating by itself; the same in the web: Settings → General → Update automatically
+amemo update auto off    # stop updating by itself; the same in the web: Settings → General → Update by itself
 ```
 
 - **The Windows app** updates itself and the service: it checks releases at start and every 6 hours. The switch is

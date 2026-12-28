@@ -1744,6 +1744,12 @@ def install_update(request: Request) -> JSONResponse:
     return JSONResponse(request.app.state.updates.start_install(), status_code=202)
 
 
+def restart_update(request: Request) -> JSONResponse:
+    _person_writer(request, "restarts after an update")
+    return JSONResponse(request.app.state.updates.request_restart())
+
+
+
 async def retry_update(request: Request) -> JSONResponse:
     _person_writer(request, "tries a rolled back update again")
     return JSONResponse(await run_in_threadpool(request.app.state.updates.retry))
@@ -1862,6 +1868,7 @@ ROUTES = [
     Route(f"{API}/updates", put_updates, methods=["PUT"]),
     Route(f"{API}/updates/check", check_updates, methods=["POST"]),
     Route(f"{API}/updates/install", install_update, methods=["POST"]),
+    Route(f"{API}/updates/restart", restart_update, methods=["POST"]),
     Route(f"{API}/updates/retry", retry_update, methods=["POST"]),
     Route(f"{API}/bundles/export", export_bundle, methods=["POST"]),
     Route(f"{API}/bundles/count", count_bundle, methods=["POST"]),

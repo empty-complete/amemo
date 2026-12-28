@@ -5071,6 +5071,17 @@ paths:
         "409": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /updates/restart:
+    post:
+      tags: [updates]
+      operationId: restartUpdate
+      summary: "Перезапустить после обновления, когда служба освободится (без тела). Только человек с правом записи"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/UpdateStatus" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /updates/retry:
     post:
       tags: [updates]
@@ -13720,6 +13731,7 @@ components:
         install: { type: string, enum: [pipx, pip, uv, docker, source], description: "Вид установки; docker и source сами не обновляются" }
         auto: { type: boolean, description: "Автообновление включено" }
         auto_locked: { type: boolean, description: "auto_update = false в настройках службы: переключатель здесь не действует — обновления ставит тот, кто ставил amemo (приложение для Windows — пункт значка «Обновлять автоматически»)" }
+        can_restart: { type: boolean, description: "Можно попросить о перезапуске после обновления. Служба дождётся конца запросов и бэкапа." }
         state: { type: string, enum: [idle, checking, available, installing, ready, restarting, failed] }
         checked_at: { type: [string, "null"], format: date-time, description: "Последняя проверка релизов; null — ещё не было" }
         message: { type: string, description: "Словами: что произошло и что делать" }

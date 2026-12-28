@@ -230,6 +230,7 @@ ANY_PERSON_BEFORE = [
     ("DELETE", f"{V1}/packs/mine/templates/sensor", None),
     ("POST", f"{V1}/bundles/import", {"upload_id": "nope", "dry_run": False}),
     ("POST", f"{V1}/migrations", {"upload_id": "nope"}), ("PUT", f"{V1}/updates", {"auto": False}),
+    ("POST", f"{V1}/updates/restart", None),
     ("POST", f"{V1}/updates/install", None), ("POST", f"{V1}/updates/check", None),
 ]
 

@@ -987,6 +987,7 @@ def test_http_toggle_and_install_are_person_only(http):
     updater.check()
     problem(client.put(f"{V1}/updates", json={"auto": False}), 403, "forbidden", "/updates", "put")
     problem(client.post(f"{V1}/updates/install"), 403, "forbidden", "/updates/install", "post")
+    problem(client.post(f"{V1}/updates/restart"), 403, "forbidden", "/updates/restart", "post")
     problem(client.post(f"{V1}/updates/retry"), 403, "forbidden", "/updates/retry", "post")
     assert updater.run.calls == []
 
@@ -1004,6 +1005,17 @@ def test_http_person_toggles_and_installs(http):
     contract.check(accepted, "/updates/install", "post")
     updater._thread.join(10)
     assert contract.check(client.get(f"{V1}/updates"), "/updates")["state"] == "ready"
+
+
+def test_http_restart_drops_only_the_quiet_period(http):
+    client, updater = http(person=True, windows=False)
+    problem(client.post(f"{V1}/updates/restart"), 409, "no_update", "/updates/restart", "post")
+    updater.check()
+    assert updater.install()["can_restart"]
+    requested = contract.check(client.post(f"{V1}/updates/restart"), "/updates/restart", "post")
+    assert not requested["can_restart"] and requested["state"] == "ready"
+    assert not updater.watch(lambda: False, lambda: False) and not updater.restarts
+    assert updater.watch(lambda: False, lambda: True) and updater.restarts
 
 
 def test_http_person_retries_a_rolled_back_update(http, tmp_path):

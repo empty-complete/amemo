@@ -4818,6 +4818,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/updates/restart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Перезапустить после обновления, когда служба освободится (без тела). Только человек с правом записи */
+        post: operations["restartUpdate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/updates/retry": {
         parameters: {
             query?: never;
@@ -14154,6 +14171,8 @@ export interface components {
             auto: boolean;
             /** @description auto_update = false в настройках службы: переключатель здесь не действует — обновления ставит тот, кто ставил amemo (приложение для Windows — пункт значка «Обновлять автоматически») */
             auto_locked?: boolean;
+            /** @description Можно попросить о перезапуске после обновления. Служба дождётся конца запросов и бэкапа. */
+            can_restart?: boolean;
             /** @enum {string} */
             state: "idle" | "checking" | "available" | "installing" | "ready" | "restarting" | "failed";
             /**
@@ -24829,6 +24848,29 @@ export interface operations {
         responses: {
             /** @description Принято */
             202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdateStatus"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    restartUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
