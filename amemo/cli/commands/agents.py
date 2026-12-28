@@ -47,8 +47,8 @@ def register(sub, shared) -> None:
             p.add_argument("--replace", action="store_true",
                            help="replace an amemo entry that you wrote yourself; a dated copy is kept")
             p.add_argument("--unless-synced", action="store_true",
-                           help="use a direct Claude Code installation until the claude.ai account plugin syncs, "
-                                "then remove the direct installation")
+                           help="keep the direct installation for editors until Claude Code can use the plugin "
+                                "outside the Claude app")
 
 
     p = add(sub, shared, "connect", "Show the programs on this computer and connect them to amemo.", run_connect)

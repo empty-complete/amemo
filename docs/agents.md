@@ -200,8 +200,9 @@ computers, and an old plugin keeps working with a new amemo.
   has its own list. A copy synced to it appears as `amemo@synced` in `claude plugin list`.
   The amemo app for Windows runs `amemo install claude-code --unless-synced` at startup and hourly. It removes the
   direct installation when Claude Code can load the plugin outside the app and restores it when the plugin goes away.
-  With only the app’s plugin and no `claude` command, it leaves the direct installation alone. An editor may still
-  need it. You can remove it with **Disconnect**. An amemo entry you wrote yourself stays.
+  With only the app’s plugin and no `claude` command, the direct installation can serve an editor. **Connect all**
+  and the wizard leave it in place. To remove it, choose **Disconnect** in the Claude Code menu.
+  An amemo entry you wrote yourself stays.
 - **Updates and removal.** Moving amemo does not need a new plugin. To replace an old plugin of your Claude account,
   delete it in **Customize → Plugins** first: amemo cannot change your account, and a new file beside the old one makes
   two plugins. Then run `amemo install cowork` and upload the file.

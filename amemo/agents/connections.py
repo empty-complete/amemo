@@ -12,9 +12,9 @@ not_installed — программы на машине нет; unavailable — �
 address_wait); manual_entry — человек добавляет запись сам: в файле настроек комментарии, и amemo его не правит, или у
 VS Code нет команды code; paste — эта запись. Чатов, которые свой сервер MCP не принимают, в списке нет.
 
-Особые случаи (problems): several_plugins — у Claude Code несколько плагинов amemo; plugin_and_direct — плагин и прямая
-установка сразу; two_servers — в config.toml Codex второе описание amemo вне блока; desktop_and_app — в приложении
-Claude amemo и в настройках, и плагином из аккаунта: плагин amemo больше не предлагает, а убирает его человек.
+Особые случаи (problems): several_plugins — у Claude Code несколько плагинов amemo. plugin_and_direct — прямая
+установка и плагин, доступный вне приложения Claude. two_servers — в config.toml Codex второе описание amemo вне блока.
+desktop_and_app — в приложении Claude amemo и в настройках, и плагином из аккаунта. Плагин убирает человек.
 
 connect(program) — подключить лучшим способом (таблица в docs/superpowers/plans/2026-12-15-amemo-connections.md):
 Claude Code — плагин amemo@amemo из каталога в репозитории amemo с автообновлением (`claude plugin marketplace add`,
@@ -586,8 +586,8 @@ def _claude_code_row(out: Row, env: Mapping[str, str]) -> Row:
         direct, own = None, False
     if len({p.get("id") for p in loaded_plugins(plugins)}) > 1:
         out.problems.append("several_plugins")
-    # the person's own description: no «Исправить», so «Подключить всё» never replaces it
-    if plugins and direct is not None and not own:
+    # Своё описание человек меняет сам. Плагин только для вкладки Code не дублирует установку в редакторе.
+    if direct is not None and not own and any(p.get("source") != "rpm" for p in plugins):
         out.problems.append("plugin_and_direct")
         out.actions.append("fix")
     judged = _judged(plugins)
@@ -806,8 +806,6 @@ def connect_claude_code(env: Mapping[str, str], *, dry_run: bool = False, replac
         if plugin and plugin.get("source") == "rpm":
             if install.own_server(env):
                 return Result("claude-code", True, notes=[install.OWN_ENTRY])
-            if install.inspect("claude-code", env) is not None:
-                return Result("claude-code", False, left="decide", error=install.APP_PLUGIN_ONLY)
             return Result("claude-code", True)
         there = plugin is not None
         report = install.uninstall("claude-code", env, dry_run=dry_run, replace=replace) if there else \

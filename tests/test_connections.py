@@ -336,20 +336,32 @@ def test_only_the_code_tab_can_use_rpm_when_the_command_is_absent(env, claude_da
 
 
 def test_an_app_only_plugin_preserves_the_direct_install_on_reconcile_and_connect(env, home, claude_data):
+    from amemo.agents import families
+
     rpm_plugin(claude_data)
     assert not install.prefer_plugin(env)[0].changes and install.inspect("claude-code", env) is None
     install.install("claude-code", env)
     files = [home / ".claude.json", home / ".claude/settings.json"]
     before = [file.read_bytes() for file in files]
     report, found = install.prefer_plugin(env)                 # at startup and every hour
-    assert found and not report.changes and not report.commands
-    row = connections.row(connections.BY_ID["claude-code"], env)
-    assert "plugin_and_direct" in row.problems and "fix" in row.actions
-    for result in (connections.connect("claude-code", env), *connections.connect_all(env)):
-        assert result.program == "claude-code" and result.left == "decide" and not result.changed
+    assert found and not report.changes and not report.commands and not report.notes
+    rows = connections.rows(env)
+    row = by_id(rows)["claude-code"]
+    assert row.problems == [] and row.actions == ["check", "disconnect"]
+    listed = families.build(rows, env, None)
+    place, = [p for f in listed["families"] for p in f["places"] if p["id"] == row.id]
+    assert place["action"] is place["reason"] is None and "disconnect" in place["menu"]
+    assert listed["connect_all"] == [] and connections.connect_all(env) == []
+    assert cli.main(["connect", "all"], env=env) == 0
+    result = connections.connect(row.id, env)
+    assert result.ok and not result.changed and result.left is None
     assert [file.read_bytes() for file in files] == before
     assert install.inspect("claude-code", env).status == "ok"
+    assert connections.disconnect(row.id, env).changed and install.inspect(row.id, env) is None
+    assert connections.row(connections.BY_ID[row.id], env).way == "plugin"
+    install.install(row.id, env)
     plugin_dir(home / ".claude/plugins/synced/account/amemo", cowork.PLUGIN_API)
+    assert "plugin_and_direct" in connections.row(connections.BY_ID[row.id], env).problems
     assert install.prefer_plugin(env)[1] and install.inspect("claude-code", env) is None
 
 

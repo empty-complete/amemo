@@ -1164,8 +1164,6 @@ def synced_plugin(env: Mapping[str, str]) -> dict | None:
 
 
 OWN_ENTRY = "the amemo entry you wrote yourself stays"
-APP_PLUGIN_ONLY = ("The plugin works only in the Claude app. Keep the direct installation for editors "
-                   "or disconnect Claude Code to remove it.")
 
 
 def own_server(env: Mapping[str, str]) -> bool:
@@ -1190,8 +1188,7 @@ def prefer_plugin(env: Mapping[str, str], *, dry_run: bool = False) -> tuple[Rep
         return Report("claude-code", platforms.layout("claude-code", env).format, None, dry_run,
                       notes=[OWN_ENTRY]), synced
     if plugin and plugin.get("source") == "rpm":
-        notes = [APP_PLUGIN_ONLY] if inspect("claude-code", env) is not None else []
-        return Report("claude-code", platforms.layout("claude-code", env).format, None, dry_run, notes=notes), True
+        return Report("claude-code", platforms.layout("claude-code", env).format, None, dry_run), True
     report = uninstall("claude-code", env, dry_run=dry_run) if synced else install("claude-code", env,
                                                                                     dry_run=dry_run)
     if synced:
