@@ -1,7 +1,7 @@
 // Versions of one record in the mocks (contract: /records/{ref}/versions…, /versions/undo, /crystals/{id}/versions).
 // One sample record (VERSIONED) has a version in the cloud crystal «Лаборатория». Tests choose what the service would
-// answer through versionsMock: the state of the pair, the role, the connection, an old server, «Оставить мою», a
-// failure of the next action, and the crystal summary. Every state the contract names can be served.
+// answer through versionsMock: the state of the pair, the role, the connection, an old server, an answer «keep» of an
+// earlier release, a failure of the next action, and the crystal summary. Every state the contract names can be served.
 import { HttpResponse, http } from "msw";
 import type { components } from "../api/schema";
 
@@ -69,23 +69,23 @@ export const versionsMock = {
   dot: false,
   /** the next action answers with this problem code (version_moved, needs_connection, digest_mismatch, …) */
   fail: null as string | null,
-  /** one revision only: «Других версий нет» */
+  /** one revision only */
   single: false,
   /** an update of amemo wrote my newest text anew in a new form: the true head, no version for a reader */
   technical: false,
   /** somebody wrote in the crystal after the suggestion began: it is merged, not accepted at once */
   since: false,
-  /** the suggestion was not accepted («Оставить веткой»); the answer reopen makes it wait again */
+  /** the suggestion was not accepted; the answer reopen makes it wait again */
   declined: false,
   /** the review item of the suggestion: a new one each time it waits again */
   item: ITEM,
-  /** the cloud record (CLOUD_REF) has no own version yet: «Вести свою версию» */
+  /** the cloud record (CLOUD_REF) has no own version yet: its text may be copied into a personal crystal */
   ownMissing: false,
   places: 2,
   /** state "retired": why the cloud record is out of use there and what took its place */
   retired: { status: "rejected" } as Pick<NonNullable<S["RecordVersions"]["other"]>, "status" | "into">,
   /** who would read a cloud text in the main personal crystal: RecordView.versions of my record, and of a cloud
-   * record without an own version («Вести свою»); a cloud record with an own version carries none, as the service */
+   * record without an own version; a cloud record with an own version carries none, as the service */
   exposes: { chats: [] as { id: string; name: string }[], catalyst: false },
   /** the same for the cloud and branch lines of the graph, a value of its own (the line, not the opened record) */
   lineExposes: { chats: [] as { id: string; name: string }[], catalyst: false },
@@ -324,7 +324,7 @@ function graph(ref: string, revision: string | null = null): S["VersionGraph"] {
       who: PETR,
       at: "2026-12-20T12:00:00Z",
       kept: m.kept,
-      // an older accepted cloud revision: the service offers «Вернуть» too to a member
+      // an older accepted cloud revision: a member may write it again there
       can: m.role === "reader" ? take : [...take, "restore"],
     }),
     node(R.mine2, "mine", 2, {
@@ -383,7 +383,7 @@ function graph(ref: string, revision: string | null = null): S["VersionGraph"] {
     nodes.splice(
       2,
       0,
-      node(R.proposal, "branch", 1, {
+      node(R.proposal, "branch", 4, {
         parents: [R.lab2],
         who: mineProposal ? ME_PERSON : PETR,
         sent: mineProposal,
@@ -408,6 +408,29 @@ function graph(ref: string, revision: string | null = null): S["VersionGraph"] {
 /** RecordView.version_count: the rows of «Версии» without the technical ones; revision — a record alone. */
 export function versionCount(ref: string, revision: number): number {
   return recordVersions(ref) ? graph(ref).nodes.filter((n) => !n.technical).length : revision;
+}
+
+/** What a version of the sample says in the place of these words of my present text. */
+const PRESENT = "часто выше 90 %";
+const WORDS: Record<string, string> = {
+  [R.shared]: "иногда выше 80 %",
+  [R.mine2]: "иногда выше 90 %",
+  [R.lab2]: "часто выше 85 %",
+  [R.lab3]: "почти всегда выше 90 %",
+  [R.proposal]: "часто выше 85 %, а весной и 95 %",
+};
+
+/** The text of GET /records/{ref}?revision=n; without n — the present one of that record. */
+export function versionPayload<T>(ref: string, n: number | null, payload: T): T {
+  if (versionsMock.state === null || versionsMock.single) return payload;
+  const { versions, nodes } = graph(ref);
+  const lines = versions.filter((l) => l.ref === ref);
+  const node =
+    n === null
+      ? nodes.find((x) => x.id === lines[0]?.head)
+      : nodes.find((x) => x.n === n && lines.some((l) => l.id === x.line));
+  const words = node && WORDS[node.id];
+  return words ? JSON.parse(JSON.stringify(payload).replace(PRESENT, words)) : payload;
 }
 
 const point = (id: string): S["VersionPoint"] => {
@@ -583,15 +606,6 @@ export const handlersVersions = [
   http.post(`${BASE}/take`, async ({ params, request }) => {
     await record("take", request);
     return refused("local") ?? HttpResponse.json(done(String(params.ref)));
-  }),
-  http.post(`${BASE}/keep`, async ({ params, request }) => {
-    await record("keep", request);
-    const fail = refused("local");
-    if (fail) return fail;
-    versionsMock.kept = true;
-    return HttpResponse.json(
-      done(String(params.ref), { revision: null, revision_id: null, changeset_id: null, status: null }),
-    );
   }),
   http.post(`${BASE}/own`, async ({ request }) => {
     await record("own", request);

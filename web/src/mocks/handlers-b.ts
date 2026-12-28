@@ -10,7 +10,15 @@ import sheet from "./fixtures/sheet-v2.json";
 import similar from "./fixtures/similar-a3.json";
 import textManual from "./fixtures/text-manual.json";
 import { filterSummaries } from "./handlers";
-import { recordVersions, versionCount } from "./versions";
+import {
+  CLOUD_REF,
+  LAB,
+  recordVersions,
+  VERSIONED,
+  versionCount,
+  versionPayload,
+  versionsMock,
+} from "./versions";
 
 export const problem = (status: number, title: string, detail?: string) =>
   HttpResponse.json(
@@ -123,13 +131,28 @@ export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
   }),
   http.get("/api/v1/records/:ref", async ({ params, request }) => {
     await delay(100);
-    const v = db.views[String(params.ref)] ?? listed(String(params.ref));
-    if (!v) return problem(404, `Записи ${params.ref} нет`);
+    const ref = String(params.ref);
+    const versions = recordVersions(ref);
+    // облачная запись образца — та же запись со своим текстом
+    const cloud = ref === CLOUD_REF && !!versions;
+    const found = db.views[cloud ? VERSIONED : ref] ?? listed(ref);
+    if (!found) return problem(404, `Записи ${ref} нет`);
+    const asked = new URL(request.url).searchParams.get("revision");
+    const crystal = cloud ? LAB : crystalOf(ref);
+    const v = cloud
+      ? { ...found, ref, revision: 3, payload: versionPayload(ref, null, found.payload) }
+      : found;
     // прежняя ревизия: её тело, остальное — записи (как у службы)
-    const n = Number(new URL(request.url).searchParams.get("revision") ?? v.revision);
-    const crystal = crystalOf(String(params.ref));
-    const versions = recordVersions(String(params.ref));
-    const count = versionCount(String(params.ref), v.revision);
+    const n = Number(asked ?? v.revision);
+    const count = versionCount(ref, v.revision);
+    if (versions && asked !== null && versionsMock.state !== null && !versionsMock.single)
+      return HttpResponse.json({
+        ...v,
+        crystal,
+        version_count: count,
+        revision: n,
+        payload: versionPayload(ref, n, found.payload),
+      });
     if (n === v.revision)
       return HttpResponse.json({
         ...v,
@@ -137,7 +160,7 @@ export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
         version_count: count,
         ...(versions ? { versions: { ...versions, count } } : {}),
       });
-    const old = db.revisions[String(params.ref)]?.[n];
+    const old = db.revisions[ref]?.[n];
     return old
       ? HttpResponse.json({ ...v, crystal, version_count: count, revision: n, payload: old })
       : problem(404, `Ревизии ${n} нет`);
