@@ -209,6 +209,7 @@ function Keys() {
         [`${MOD}E`, t("settings.key_edit")],
         ...(speech ? ([[`${MOD}R`, t("settings.key_voice")]] as KeyRow[]) : []),
         [`${MOD}Enter`, t("settings.key_save")],
+        [`${MOD}\\`, t("settings.key_source")],
       ],
     ],
     [

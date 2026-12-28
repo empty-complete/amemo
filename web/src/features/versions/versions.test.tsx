@@ -574,7 +574,7 @@ test("a refused save of mine stops the merge: nothing is written, the choices st
   await user.click(await screen.findByRole("radio", { name: /^Анна/ }));
   const sent = waitingSave(VERSIONED, true);
   await user.click(await saveButton());
-  expect(await screen.findByText("Не записалось, текст у вас")).toBeVisible();
+  expect(await screen.findByText("Не записалось")).toBeVisible();
   expect(sent).toHaveLength(1);
   expect(calls("merge")).toEqual([]);
   expect(onDone).not.toHaveBeenCalled();

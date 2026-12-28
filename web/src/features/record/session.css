@@ -1,17 +1,20 @@
-/* «Правки видны только вам · Отправить»: a text that is not in the record yet, in the grey line */
+/* «Правки видны только вам · Отправить»: one state in the grey line, and in the bar once that line has gone */
 .sessline {
   display: inline-flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 0 var(--s-xs);
+  gap: var(--s-xs);
   min-width: 0;
+  color: var(--foreground);
   animation: sessline-in 120ms;
 }
-.sessline[role="alert"] {
+.sessline[data-warn] :is(.why__words, .sessline__words) {
   color: var(--warn);
 }
-.sessline > svg {
-  flex-shrink: 0;
+.sessline__words {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 @keyframes sessline-in {
   from {
@@ -22,4 +25,43 @@
   .sessline {
     animation: none;
   }
+}
+/* the state in the bar begins at the left edge of the text */
+.rec__state {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  margin-right: var(--s-md);
+  pointer-events: auto;
+}
+/* a phone: the words take two lines in the bar where they must, and the mark goes after the last of them */
+.rec[data-room="phone"] .sessline .smallbtn {
+  position: relative;
+  height: 2rem;
+  margin-block: -0.125rem;
+  padding-inline: 0.625rem;
+}
+.rec[data-room="phone"] .sessline .smallbtn::after {
+  content: "";
+  position: absolute;
+  inset: -0.375rem 0;
+}
+.rec[data-room="phone"] .rec__state {
+  margin-right: var(--s-xs);
+}
+.rec[data-room="phone"] .rec__state :is(.why, .why__words) {
+  display: inline;
+  line-height: 1.125rem;
+  white-space: normal;
+}
+.rec[data-room="phone"] .rec__state .sessline__words {
+  line-height: 1.125rem;
+  white-space: normal;
+}
+/* the last word keeps the place of the mark beside it: the mark never begins a line alone */
+.rec[data-room="phone"] .rec__state .why__words {
+  padding-right: 1.5rem;
+}
+.rec[data-room="phone"] .rec__state .infotip {
+  margin: -0.25rem 0 -0.25rem -1.5rem;
 }

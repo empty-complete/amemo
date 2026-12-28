@@ -40,8 +40,8 @@ test("a pointer that only lay where the line came does not stop its time", async
   vi.useFakeTimers();
   render(<UndoToasts />);
   vi.spyOn(screen.getByRole("status"), "matches").mockReturnValue(true);
-  act(() => failed("Не сохранилось: «Мачта»."));
-  expect(screen.getByRole("alert")).toHaveTextContent("Не сохранилось: «Мачта».");
+  act(() => failed("Не записалось: «Мачта»."));
+  expect(screen.getByRole("alert")).toHaveTextContent("Не записалось: «Мачта».");
   await pass(UNDO_MS + 500);
   expect(screen.queryByRole("alert")).toBeNull();
 });
@@ -50,11 +50,11 @@ test("a line that is gone fades where it stood: no press and no reader finds it 
   const user = userEvent.setup();
   const played = watchPlays();
   render(<UndoToasts />);
-  act(() => failed("Не сохранилось: «Мачта»."));
+  act(() => failed("Не записалось: «Мачта»."));
   await user.click(screen.getByRole("button", { name: "Закрыть" }));
   expect(played.map((p) => [p.from, p.ms])).toEqual([[{ opacity: 1 }, 150]]);
   const copy = played[0]?.el as HTMLElement;
-  expect(copy).toHaveTextContent("Не сохранилось: «Мачта».");
+  expect(copy).toHaveTextContent("Не записалось: «Мачта».");
   expect(screen.queryByRole("alert", { hidden: true })).toBeNull();
   expect(screen.queryByRole("button", { name: "Закрыть" })).toBeNull();
   copy.remove();
@@ -64,7 +64,7 @@ test("a line that leads somewhere has one button, and one that stays can be clos
   const user = userEvent.setup();
   render(<UndoToasts />);
   const open = vi.fn();
-  act(() => failed("Не сохранилось: «Мачта».", { word: "Открыть", press: open }));
+  act(() => failed("Не записалось: «Мачта».", { word: "Открыть", press: open }));
   await user.click(screen.getByRole("button", { name: "Открыть" }));
   expect(open).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole("alert")).toBeNull();

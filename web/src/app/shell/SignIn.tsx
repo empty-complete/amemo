@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { auth, useAuthNeeded } from "../../api/auth";
-import { draftFile, editorUnsaved, type LeftDraft, leftDrafts } from "../../features/write/drafts";
+import { editorUnsaved, type LeftDraft, leftDrafts, saveTextFile } from "../../features/write/drafts";
 import { Check } from "../../ui/Check";
 import { Field, type Wrong } from "../../ui/Field";
 import { Icon } from "../../ui/icons";
@@ -91,16 +91,6 @@ export function SignIn() {
   );
 }
 
-/** A file in the downloads, made in the browser: the draft needs no service. */
-function download(name: string, text: string) {
-  const href = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));
-  const a = document.createElement("a");
-  a.href = href;
-  a.download = draftFile(name);
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(href), 1000);
-}
-
 /** Drafts still in this browser (unsaved text): copied without signing in, a file of one is under ⋯. Nothing is
  * removed. */
 function LeftDrafts() {
@@ -149,7 +139,7 @@ function LeftDrafts() {
           {
             id: "download",
             label: t("signin.download"),
-            run: () => menu && download(menu.draft.name, menu.draft.text),
+            run: () => menu && saveTextFile(menu.draft.name, menu.draft.text),
           },
         ]}
         onClose={() => show(null)}

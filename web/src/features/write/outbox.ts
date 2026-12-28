@@ -59,7 +59,7 @@ function waiting(scope: string) {
   try {
     // A foreground request still owns its copy until it finishes or the page goes away.
     return readQuickDrafts().filter(
-      (d) => d.homeScope === scope && !isOpen(d.id) && (d.delivery === "queued" || d.refused),
+      (d) => d.homeScope === scope && !d.away && !isOpen(d.id) && (d.delivery === "queued" || d.refused),
     );
   } catch {
     return [];

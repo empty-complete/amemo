@@ -3,7 +3,7 @@
 import { type ReactNode, type RefObject, useCallback, useEffect, useId, useRef } from "react";
 import { Button } from "react-aria-components";
 import { useTranslation } from "react-i18next";
-import type { VersionActionResult, VersionPlace } from "../../api/queries/versions";
+import type { VersionPlace } from "../../api/queries/versions";
 import { Tip } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { type LangString, pickText, slotOf } from "../../ui/lang";
@@ -27,7 +27,7 @@ import { longTitle } from "../write/title";
 import { Exposure } from "./Exposure";
 import type { Picked, Take } from "./kept";
 import { fragment, laidOut } from "./laid";
-import { type JoinAim, useJoin } from "./useJoin";
+import { type JoinAim, type OnJoined, useJoin } from "./useJoin";
 import "../documents/i18n/load";
 import "./i18n/load";
 import "./versions.css";
@@ -394,7 +394,7 @@ export function Joining({
   /** The crystal the other text lies in, for the question who else will read it. */
   crystal?: string;
   /** Written. made: what a joining of two versions has made. */
-  onDone: (made?: VersionActionResult) => void;
+  onDone: OnJoined;
   /** «Отмена» and Esc. */
   onCancel: () => void;
   /** «Вернуться»: the joining opens again, with what was chosen. */
@@ -473,7 +473,7 @@ export function JoinRows({
   aim: JoinAim;
   /** The button that writes the joined text. */
   label: string;
-  onDone: (made?: VersionActionResult) => void;
+  onDone: OnJoined;
   /** The other deeds of the place. */
   children?: ReactNode;
 }) {

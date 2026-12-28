@@ -1,44 +1,11 @@
-/* The state and its mark stand beside the title, or below it on a phone; the words of the mark may leave the row. */
-.drafts .rowgrid__need {
-  overflow: visible;
-  color: var(--muted);
+.drafts .why[data-warn] .why__words {
+  color: var(--warn);
+}
+/* the mark takes no height of its row */
+.drafts .why .infotip__btn {
+  margin-block: -0.125rem;
 }
 /* the keyboard stands on the row: it shows what the mouse finds under the mark */
 .drafts .rowgrid__open:focus-visible .infotip__text {
   display: block;
-}
-.drafts__failed {
-  color: var(--warning);
-  font-weight: 500;
-}
-/* where the drafts go, said once for all of them */
-.drafts__target {
-  display: flex;
-  align-items: center;
-  gap: var(--s-xs);
-  margin: 0 0 var(--s-sm);
-  font-size: var(--t-meta);
-  color: var(--muted);
-}
-/* a status line: it takes no place until it says something */
-.drafts__notice {
-  margin: 0;
-  font-size: var(--t-meta);
-  color: var(--muted);
-}
-.drafts__notice:not(:empty) {
-  margin-bottom: var(--s-xs);
-}
-.drafts__notice[data-error] {
-  color: var(--danger);
-}
-@container rowgrid (width < 40rem) {
-  .drafts .rowgrid__head {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 0;
-  }
-  .drafts .rowgrid__need {
-    max-width: none;
-  }
 }

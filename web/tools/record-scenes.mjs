@@ -1,10 +1,11 @@
 // Scenes of tools/ui-review.mjs for the page of a record in all it may hold, read and written in the same places
 // (src/features/record, src/features/write): a thing with many values and links, the same thing empty, a title of
 // 200 letters, a value with a quote that does not match, a decision, a deviation, a method, the states in which
-// a record is not written, a long text, a new record. The records are invented and the base has none of them: the
+// a record is not written, a long text, a new record, and what the grey line says of writing with somebody (the rest
+// of its words: scenes 112-117 of ui-review.mjs). The records are invented and the base has none of them: the
 // scene answers for the service, and what a press would write is stopped. The ids are hand-made
-// (…-0000-7000-8000-…): tools/time_requests.py takes no 404 for them as a fault. The numbers begin at 180; the panel
-// beside a record and its versions go on from 192 (beside-scenes.mjs).
+// (…-0000-7000-8000-…): tools/time_requests.py takes no 404 for them as a fault. The numbers are 180 to 191 and 196 to
+// 200; between them are the panel beside a record and its versions (beside-scenes.mjs).
 import besideScenes from "./beside-scenes.mjs";
 
 const made = (n) => `0193b7c2-0000-7000-8000-0000000f5${String(n).padStart(3, "0")}`;
@@ -149,6 +150,7 @@ export default ({ base, t, open, shot, box, find, json, phone, versionRows, vers
     const record = async (route, of) => {
       if (route.request().method() !== "GET") return route.fallback();
       if (now.fails) return json(route, { code: "internal", title: "internal", status: 500 }, 500);
+      if (now.gone) return json(route, { code: "not_found", title: "not found", status: 404 }, 404);
       const real = await route.fetch({ url: `${base}/api/v1/records/${encodeURIComponent(note)}` });
       const view = await real.json();
       for (const key of ["versions", "version_count", "merge", "catalyst", "marks", "about", "ancestors"])
@@ -271,7 +273,7 @@ export default ({ base, t, open, shot, box, find, json, phone, versionRows, vers
     await page.waitForTimeout(400);
   };
   const done = (page) => box(page.locator(".rec__done"));
-  /** «Готово» is inside the window, however far the text is scrolled. */
+  /** «Готово», or «Сохранить у себя» in its place, is inside the window, however far the text is scrolled. */
   const inWindow = async (page, scene) => {
     const it = await page.locator(".rec__done").boundingBox();
     const { width, height } = page.viewportSize();
@@ -572,7 +574,8 @@ export default ({ base, t, open, shot, box, find, json, phone, versionRows, vers
       await shot(page, "189-record-failed");
     },
 
-    // 190. a text of 600 lines, the caret at its end: «Готово» is in the window; on a phone also over its keyboard
+    // 190. a text of 600 lines, the caret at its end: «Готово» is in the window, also in a narrow one; on a phone also
+    // over its keyboard
     async "190-record-long"(page) {
       const payload = { kind: "note", label: ru("Журнал пробных рейсов"), body: ru(LONG) };
       await serve(page, atom(15), { payload });
@@ -581,7 +584,12 @@ export default ({ base, t, open, shot, box, find, json, phone, versionRows, vers
       await page.locator(".cm--edit .cm-content").press("ControlOrMeta+End");
       await page.waitForTimeout(600);
       await shot(page, "190-record-long-edit", { done: await inWindow(page, "190-record-long-edit") });
-      if (!phone) return;
+      if (!phone) {
+        await page.setViewportSize({ width: 1024, height: 768 });
+        await page.waitForTimeout(600);
+        await shot(page, "190-record-narrow-edit", { done: await inWindow(page, "190-record-narrow-edit") });
+        return;
+      }
       await page.setViewportSize({ width: 390, height: 430 });
       await page.waitForTimeout(600);
       await shot(page, "190-record-keyboard", { done: await inWindow(page, "190-record-keyboard") });
@@ -609,5 +617,161 @@ export default ({ base, t, open, shot, box, find, json, phone, versionRows, vers
       await shot(page, "191-record-new-undone");
     },
     ...besideScenes({ base, t, shot, box, json, phone, open, versionRows, versions, page: kit }),
+
+    // 196. a record that is not there any more when its page is opened anew: the text typed over it stands on the page
+    // with the reason, and goes home by one press
+    async "196-record-gone"(page) {
+      const ref = atom(18);
+      const now = {
+        payload: {
+          kind: "note",
+          label: ru("Связь на трассе"),
+          body: ru("Рация слышна до опоры 11, дальше связи нет."),
+        },
+        view: { crystal: team.crystal },
+      };
+      await team.fake(page, { states: [{ state: "in_sync", role: "member" }] });
+      await serve(page, ref, now);
+      await team.editors(page, ref, { people: [], events: [], refuses: null });
+      await show(page, ref);
+      await write(page);
+      await page.getByRole("textbox", { name: t("edit.title") }).fill("Связь на трассе и у опор");
+      await page.keyboard.press("Escape");
+      await page.locator(".title--edit").waitFor({ state: "detached" });
+      now.gone = true;
+      await show(page, ref);
+      const line = page.locator(".rec__meta .sessline");
+      await line.getByText(t("session.lost"), { exact: true }).waitFor();
+      const own = page.locator(".rec__done").filter({ hasText: t("session.own") });
+      await shot(page, "196-record-gone", { line: await box(line), own: await box(own) });
+    },
+
+    // 197. 600 lines with somebody: once the title has gone, the bar says the question, who writes there too, and that
+    // one may write there no more; on a phone also over its keyboard
+    async "197-line-far"(page) {
+      const ref = atom(16);
+      const payload = { kind: "note", label: ru("Журнал пробных рейсов"), body: ru(LONG) };
+      await serve(page, ref, { payload, view: { crystal: team.crystal } });
+      const name = "Борис Петров";
+      const far = async (scene, words) => {
+        await page.locator(".cm-content").first().press("ControlOrMeta+End");
+        const said = page.locator(".rec__state .sessline");
+        await said.getByText(words, { exact: true }).waitFor();
+        await page.waitForTimeout(400);
+        await shot(page, scene, { said: await box(said), done: await inWindow(page, scene) });
+      };
+      const { room } = await team.room(page, {
+        of: { ref, payload },
+        asked: () => far("197-line-ask-far", t("live.ask", { name })),
+      });
+      await far("197-line-with-far", t("live.with", { names: name }));
+      if (phone) await page.setViewportSize({ width: 390, height: 430 });
+      await team.lost(page, room, { status: 401, code: "revoked" });
+      await far(phone ? "197-line-closed-keyboard" : "197-line-closed-far", t("session.closed"));
+    },
+
+    // 198. one asks to write together: «Вместе» at the name, «Ждём ответа», the one who has gone, a yes to a room that
+    // is full, a no
+    async "198-line-ask"(page) {
+      const ref = atom(17);
+      const payload = {
+        kind: "note",
+        label: ru("Связь на трассе"),
+        body: ru("Рация слышна до опоры 11, дальше связи нет."),
+      };
+      const name = "Анна Смирнова";
+      const anna = { uid: "u-anna", name, since: at(14) };
+      const now = { people: [anna], events: [], refuses: null };
+      await team.fake(page, { states: [{ state: "in_sync", role: "member" }] });
+      await serve(page, ref, { payload, view: { crystal: team.crystal } });
+      await team.editors(page, ref, now);
+      const line = page.locator(".rec__meta .sessline");
+      const says = async (state, words) => {
+        await line.getByText(words, { exact: true }).waitFor();
+        await page.waitForTimeout(200);
+        await shot(page, `198-line-${state}`, { line: await box(line) });
+      };
+      await show(page, ref);
+      await write(page);
+      await says("too", t("live.too", { name }));
+      await press(line, t("live.together"));
+      await says("waiting", t("live.waiting", { name }));
+      now.people = [];
+      await says("nobody", t("live.gone", { name }));
+      now.people = [anna];
+      await press(line, t("live.together"));
+      now.events.push(["answer", { yes: true, room: "room-1", key: "key-1", from: { name } }]);
+      await says("agreed", t("live.agreed", { name }));
+      now.refuses = { status: 409, code: "room_full" };
+      await line.getByText(t("live.alone"), { exact: true }).waitFor();
+      await line.locator(".infotip__btn").click();
+      await line.locator(".infotip__text").waitFor();
+      await says("alone", t("live.alone"));
+      await show(page, ref);
+      await write(page);
+      await press(line, t("live.together"));
+      now.events.push(["answer", { yes: false, from: { name } }]);
+      await says("apart", t("live.apart", { name }));
+    },
+
+    // 199. what comes in the shared text, one word at a time: two variants, an edit of another, the text made anew,
+    // «Записано», a piece that does not go in, and no network
+    async "199-line-news"(page) {
+      const { line, room } = await team.room(page);
+      const says = async (state, words) => {
+        await line.getByText(words).first().waitFor({ timeout: 45_000 });
+        await shot(page, `199-line-${state}`, { line: await box(line) });
+      };
+      const next = { version: 1, revision: 2, base_id: "revision-2", places: [] };
+      room.events.push(["room.revision", { ...next, by: { uid: "u-me", name: "Я" }, variants: 2 }]);
+      await says("variants", t("live.variants", { count: 2 }));
+      room.events.push(["room.revision", { ...next, by: { uid: "u-vera", name: "Вера" } }]);
+      await says("edit", t("live.new_edit", { name: "Вера" }));
+      room.events.push(["room.open", { ...room.opening, origin: "origin-2", moved: true }]);
+      await says("rebuilt", t("live.rebuilt"));
+      const by = "Борис Петров";
+      room.events.push(["room.saved", { revision: 3, version: 1, base_id: "revision-3", by }]);
+      await says("saved", /^Записано: Борис Петров, /);
+      const text = page.locator(".cm-content").first();
+      await text.press("ControlOrMeta+End");
+      await page.keyboard.type(" <private>");
+      await line.getByText(t("live.not_in"), { exact: true }).waitFor();
+      await line.locator(".infotip__btn").click();
+      await line.locator(".infotip__text").waitFor();
+      await says("not-in", t("live.not_in"));
+      room.refuses = { status: 503, code: "unavailable" };
+      await text.press("ControlOrMeta+End");
+      await page.keyboard.type(" и ещё");
+      await says("offline", t("session.offline"));
+    },
+
+    // 200. a new record for a crystal that takes nothing of this person any more: its text stands whole, and goes home
+    // by one press
+    async "200-record-new-lost"(page) {
+      await page.route(
+        (url) => url.pathname === "/api/v1/submit",
+        (route) => route.abort(),
+      );
+      await open(page, "/ui/new?kind=note", 600);
+      await page.getByRole("textbox", { name: t("edit.title") }).fill("Связь на трассе");
+      await page.locator(".cm--edit .cm-content").click();
+      await page.keyboard.type("Рация слышна до опоры 11, дальше связи нет.");
+      await page.keyboard.press("Escape");
+      await page.locator(".title--edit").waitFor({ state: "detached" });
+      await page.evaluate((crystal) => {
+        for (const key of Object.keys(localStorage)) {
+          if (!key.startsWith("amemo.draft:new:")) continue;
+          const { session, ...draft } = JSON.parse(localStorage.getItem(key));
+          const its = { ...session, crystal, state: "held" };
+          localStorage.setItem(key, JSON.stringify({ ...draft, session: its }));
+        }
+      }, team.crystal.id);
+      await team.fake(page, { states: [{ state: "revoked" }] });
+      await open(page, "/ui/new?kind=note", 600);
+      const line = page.locator(".rec__meta .sessline");
+      await line.getByText(t("session.lost"), { exact: true }).waitFor();
+      const own = page.locator(".rec__done").filter({ hasText: t("session.own") });
+      await shot(page, "200-record-new-lost", { line: await box(line), own: await box(own) });
+    },
   };
 };

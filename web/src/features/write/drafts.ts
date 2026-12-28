@@ -10,15 +10,16 @@ export const EDIT = `${PREFIX}edit:`;
 export const NEW = `${PREFIX}new:`;
 /** Texts that no record shows and nothing sends (session.setAside). */
 export const ASIDE = "amemo.aside:";
-/** What was chosen in a joining that is not saved (versions/kept.ts). */
+/** What was chosen in a joining that is not saved (versions/kept.ts), and the one put away in «Черновики». */
 export const JOINING = "amemo.joining:";
+export const LAID_JOINING = "amemo.joining.away:";
 /** The address of a record begun from a field of another text, until that one takes it (asked.ts). */
 export const MADE = "amemo.made:";
 
 export const draftKey = (mode: "new" | "edit", id: string | null) => `${PREFIX}${mode}:${id ?? "none"}`;
-/** The record of a text typed over it, or put aside from it. */
+/** The record of a text typed over it or put aside from it, or of its joining. */
 export const refOf = (key: string) =>
-  key.replace(/^amemo\.(draft:edit|aside):/, "").match(/^\w+:[^:]+/)?.[0] ?? "";
+  key.replace(/^amemo\.(draft:edit|aside|joining(\.away)?):/, "").match(/^\w+:[^:]+/)?.[0] ?? "";
 
 /** The id the queue knows the record of a text by; a new one has none yet, and goes by its key. */
 export const idOf = (key: string) => (key.startsWith(NEW) ? key : refOf(key).replace(/^(atm|ent):/, ""));
@@ -64,7 +65,7 @@ const emit = () => {
 export const onTexts = (fn: () => void) => {
   const elsewhere = (e: StorageEvent) => {
     const { key } = e;
-    if (key === null || [PREFIX, ASIDE, JOINING, MADE].some((of) => key.startsWith(of))) fn();
+    if (key === null || [PREFIX, ASIDE, JOINING, LAID_JOINING, MADE].some((of) => key.startsWith(of))) fn();
   };
   subs.add(fn);
   window.addEventListener("storage", elsewhere);
@@ -107,6 +108,13 @@ export function useWaiting(key: string | null): boolean {
 
 export const saveDraft = (key: string, d: Draft) => saveText(key, JSON.stringify(d));
 
+/** A second new text of one place lies under a key of its own, which is the answer; the place stands in the text. */
+export function saveBeside(key: string, d: Draft): string {
+  const own = ownDraftKey(newDraftId());
+  saveDraft(own, { ...d, kept: undefined, beside: d.beside ?? (key.startsWith(OWN) ? undefined : key) });
+  return own;
+}
+
 export function saveText(key: string, text: string) {
   try {
     window.localStorage.setItem(key, text);
@@ -129,10 +137,11 @@ export function keysOf(prefix: string): string[] {
 }
 
 /** The browser did not take this text: it lies in this window alone. */
+export const inWindow = (key: string | null) => !!key && held.has(key);
 export const useInWindow = (key: string | null) =>
   useSyncExternalStore(
     onTexts,
-    () => !!key && held.has(key),
+    () => inWindow(key),
     () => false,
   );
 
@@ -297,7 +306,7 @@ const CAPTURE = "amemo.capture:";
 const SHARED = "amemo.live.kept:";
 
 /** The name and the live text of a shared one; no text: nothing to offer. */
-function sharedText(raw: string): { name: string; text: string } {
+export function sharedText(raw: string): { name: string; text: string } {
   try {
     const kept = JSON.parse(raw) as { payload?: Record<string, unknown>; slot?: unknown } | null;
     const filled = (v: unknown) => {
@@ -331,14 +340,14 @@ export function leftDrafts(): LeftDraft[] {
     for (let i = 0; i < store.length; i++) {
       const key = store.key(i);
       if (key?.startsWith(CAPTURE)) {
-        let c: { text?: unknown; delivery?: unknown; updated?: unknown } = {};
+        let c: { text?: unknown; delivery?: unknown; updated?: unknown; away?: unknown } = {};
         try {
           c = JSON.parse(store.getItem(key) ?? "{}") ?? {};
         } catch {
           // an unreadable copy has no text to offer
         }
         const text = str(c.text);
-        if (!text || c.delivery === "published") continue;
+        if (!text || c.delivery === "published" || c.away) continue;
         captures.push({ key, name: text.split("\n")[0]?.trim() ?? "", text, updated: str(c.updated) });
       } else if (key?.startsWith(PREFIX)) {
         if (!held.has(key)) own(key, store.getItem(key) ?? "");
@@ -361,3 +370,13 @@ export const draftFile = (name: string) =>
       .slice(0, 60)
       .trim() || "amemo-draft"
   }.md`;
+
+/** A file in the downloads, made in the browser: a draft needs no service. */
+export function saveTextFile(name: string, text: string) {
+  const href = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = href;
+  a.download = draftFile(name);
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(href), 1000);
+}

@@ -10,7 +10,8 @@ import { inApp } from "../../app/shell/WindowControls";
 import { onTabs } from "../../app/tabs/ownDraft";
 import { tabs } from "../../app/tabs/store";
 import { tellTroubled } from "../../app/tabs/troubled";
-import { goOn, useWaitingTexts } from "../drafts/waiting";
+import { sweepDrafts } from "../drafts/deeds";
+import { goOn, useWaitingTexts, type WaitingText } from "../drafts/waiting";
 import { recordPath } from "../record/ref";
 import { linkState, writeGate } from "../team/state";
 import { nameOf } from "../team-work/deviation";
@@ -39,7 +40,7 @@ import { notice, usePending, wayOf } from "./submitQueue";
 
 /** How often texts of windows that are gone are looked for. */
 const SWEEP_MS = 120_000;
-/** How long a text the person took back is kept, and the address of a record nobody took. */
+/** How long a text the person put away is kept, and the address of a record nobody took. */
 const ASIDE_MS = 7 * 24 * 3600_000;
 /** The texts of 0.1.0a19 were looked for. */
 const FOUND = "amemo.session.found";
@@ -84,13 +85,10 @@ async function leftovers(qc: QueryClient, by: string): Promise<{ ref: string; ti
 function sweepAside() {
   for (const key of keysOf(ASIDE)) {
     const kept = loadDraft(key)?.kept;
-    // nobody took the others back: words of <private>, a text typed in two windows. They go only by hand
-    if (kept && ["undone", "removed"].includes(kept.as) && Date.now() - kept.at > ASIDE_MS) dropDraft(key);
+    // nobody put the others away: one that «Отменить» took back, words of <private>, a text typed in two windows
+    if (kept?.as === "removed" && Date.now() - kept.at > ASIDE_MS) dropDraft(key);
   }
 }
-
-/** Why a text waits for the person and not for the network (drafts/waiting.ts). */
-const TROUBLES = ["session.refused", "session.failed", "session.changed"];
 
 /** True once in this browser: at the first start after 0.1.0a19. */
 function firstStart(): boolean {
@@ -122,7 +120,10 @@ export default function Sessions() {
   useEffect(() => {
     const closed = (id?: string | null) =>
       !!writeGate(crystals.data?.crystals.find((c) => c.id === id)?.remote).create;
-    const bad = waiting.filter((x) => TROUBLES.includes(x.says) || closed(x.crystal));
+    // it waits for the person and not for the network
+    const stands = ({ reason, lost, crystal }: WaitingText) =>
+      reason === "rejected" || reason === "apart" || lost || closed(crystal);
+    const bad = waiting.filter(stands);
     tellTroubled(bad.filter((x) => !x.key.startsWith(ASIDE)).map((x) => refOf(x.key) || x.key));
   }, [waiting, crystals.data]);
   useEffect(
@@ -190,6 +191,7 @@ export default function Sessions() {
       alone(async () => {
         sweepAside();
         sweepMade(ASIDE_MS);
+        await sweepDrafts(ASIDE_MS);
         const saved = await leftovers(qc, by);
         const [one] = saved;
         if (!one) return;

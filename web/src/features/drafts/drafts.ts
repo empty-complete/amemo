@@ -1,7 +1,7 @@
 // Drafts in one place (the library's «Черновики»): the browser's quick-capture drafts of this vault and login, the
 // half-typed texts only the device still has, the thoughts the service kept there (held/) after a delivery it could
 // not finish, and the texts of records that wait (waiting.ts). The draft being typed in a capture field stays out: it
-// is kept automatically and shown only where it is typed.
+// is kept automatically and shown only where it is typed. What is done with a row: deeds.ts.
 import { type QueryClient, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { auth } from "../../api/auth";
@@ -10,9 +10,8 @@ import { ApiError } from "../../api/errors";
 import { q } from "../../api/queries";
 import { newNoteFolder } from "../../app/shell/folderTree";
 import { langOf, pickText, textLang } from "../../ui/lang";
-import { clearCaptureFiles } from "../write/captureFileStore";
 import { submitCapture } from "../write/captureSubmission";
-import { authorOf, dropDraft, EDIT, loadDraft, refOf } from "../write/drafts";
+import { authorOf, EDIT, refOf } from "../write/drafts";
 import { pastedPieces } from "../write/pasted";
 import {
   captureScope,
@@ -39,34 +38,18 @@ import {
 import { resolveDraft } from "../write/resolve";
 import { notFiled } from "../write/submitQueue";
 import { titleOf } from "../write/title";
-import { useWaitingTexts, type WaitingText } from "./waiting";
+import { type DraftReason, type Saying, useWaitingTexts, type WaitingText } from "./waiting";
 
 export { captureScope };
-
-/** Why a draft is still a draft, when there is a reason: an i18n key under drafts.reason. */
-export type Reason =
-  | "unconfirmed"
-  | "private"
-  | "public_saved"
-  | "conflict"
-  | "rejected"
-  | "changed"
-  | "held"
-  | "together";
 
 /** An unsaved shared text kept by the own amemo (GET /live/drafts): it continues on the record's page. */
 export type SharedDraftRow = { ref: string; crystal: string | null; label: unknown; at: string | null };
 
-export type DraftRow = {
+export type DraftRow = Saying & {
   key: string;
   /** The first line, the first file's name, or null for a private text (the list names it). */
   title: string | null;
   updated: string | null;
-  reason: Reason | null;
-  /** Opens in the home capture field. */
-  canContinue: boolean;
-  /** Can be sent from the list: a public text without files. */
-  canRemember: boolean;
   /** The generation of the browser draft's copy on the device, as the list read it. */
   copy?: string | null;
 } & (
@@ -76,30 +59,25 @@ export type DraftRow = {
   | { typed: WaitingText; local?: never; held?: never; shared?: never }
 );
 
-const HELD: Reason[] = ["conflict", "rejected", "changed"];
+const HELD: DraftReason[] = ["conflict", "rejected", "changed"];
 
 function localRow(d: QuickDraft, copy?: string | null): DraftRow {
-  const published = d.delivery === "published";
   const hidden = !!d.privateRemoved || publicText(d.text) !== d.text;
+  const saying = (): Saying => {
+    if (d.away) return { state: "gone" };
+    if (hidden || d.delivery === "published") return { state: "here" };
+    if (d.delivery === "unconfirmed") return { state: "no", reason: "silent" };
+    return d.refused ? { state: "no", reason: "rejected" } : { state: "half" };
+  };
   const title =
     publicDraftText(d).trim().split("\n")[0]?.slice(0, 120) || (!hidden && d.files?.[0]?.name) || null;
   return {
-    // A held thought keeps its tick if a lost reply leaves a local copy for retry.
+    // A held thought stays the same row when a lost reply leaves a local copy for retry.
     key: d.recover ? `held:${d.recover}` : `local:${d.id}`,
     local: d,
     title,
-    updated: d.updated ?? null,
-    reason: published
-      ? "public_saved"
-      : hidden
-        ? "private"
-        : d.delivery === "unconfirmed"
-          ? "unconfirmed"
-          : d.refused
-            ? "rejected"
-            : null,
-    canContinue: true,
-    canRemember: !published && !hidden && !d.files?.length && !!d.text.trim(),
+    updated: d.away ? new Date(d.away.at).toISOString() : (d.updated ?? null),
+    ...saying(),
     copy,
   };
 }
@@ -110,9 +88,8 @@ function heldRow(h: HeldDraft): DraftRow {
     held: h,
     title: h.text.trim().split("\n")[0]?.slice(0, 120) || null,
     updated: h.updated,
-    reason: HELD.includes(h.state as Reason) ? (h.state as Reason) : "held",
-    canContinue: true,
-    canRemember: !!h.text.trim(),
+    state: "no",
+    reason: HELD.find((x) => x === h.state) ?? "silent",
   };
 }
 
@@ -124,9 +101,7 @@ function sharedRow(d: SharedDraftRow, lang: string): DraftRow {
     shared: d,
     title: pickText(d.label as never, lang) || null,
     updated: d.at,
-    reason: "together",
-    canContinue: true,
-    canRemember: false,
+    state: "half",
   };
 }
 
@@ -135,12 +110,14 @@ const typedRow = (d: WaitingText): DraftRow => ({
   typed: d,
   title: d.title.slice(0, 120) || null,
   updated: d.at ? new Date(d.at).toISOString() : null,
-  reason: null, // its own sentence (WaitingText.says)
-  canContinue: true,
-  canRemember: false,
+  state: d.state,
+  reason: d.reason,
+  why: d.why,
 });
 
-const byUpdated = (a: DraftRow, b: DraftRow) => (b.updated ?? "").localeCompare(a.updated ?? "");
+/** Newest first; what the person put away after all the others. */
+const inOrder = (a: DraftRow, b: DraftRow) =>
+  Number(a.state === "gone") - Number(b.state === "gone") || (b.updated ?? "").localeCompare(a.updated ?? "");
 
 /** This vault's browser drafts not open in a capture field. */
 function readLocal(scope: string): QuickDraft[] {
@@ -151,7 +128,7 @@ function readLocal(scope: string): QuickDraft[] {
         d.delivery !== "queued" &&
         inCaptureScope(d, scope, true) &&
         !isOpen(d.id) &&
-        !(d.id === current && d.delivery !== "published" && !d.refused) &&
+        !(d.id === current && !d.away && d.delivery !== "published" && !d.refused) &&
         (d.text.length > 0 || !!d.files?.length),
     );
   } catch {
@@ -216,15 +193,17 @@ export function useDrafts(lang = "ru") {
     const together = left.map((d) => sharedRow(d, lang));
     const copies = new Map<string, string | null>();
     for (const d of device.data ?? []) if (d.file === `${d.id}.json`) copies.set(d.id, d.updated);
-    const own = scope ? withDevice(local, device.data ?? [], scope) : [];
+    const all = scope ? withDevice(local, device.data ?? [], scope) : [];
+    // one that was deleted hides the thought it recovers until both are gone
+    const own = all.filter((d) => !d.away?.over);
     const mine = own.map((d) => localRow(d, copies.get(d.id)));
-    return [...mine, ...held.map(heldRow), ...together, ...waiting.map(typedRow)].sort(byUpdated);
+    return [...mine, ...held.map(heldRow), ...together, ...waiting.map(typedRow)].sort(inOrder);
   }, [local, device.data, shared.data, lang, scope, waiting]);
   return { rows, scope, ready: !!session.data && !device.isPending };
 }
 
 /** The draft as a browser draft of this scope: a held thought goes again under a new ID (its own key is taken). */
-function asLocal(row: DraftRow, scope: string, lang: string): QuickDraft {
+export function asLocal(row: DraftRow, scope: string, lang: string): QuickDraft {
   if (row.local) return { ...row.local, homeScope: row.local.homeScope ?? scope };
   return {
     ...newQuickDraft(null, langOf(lang)),
@@ -244,34 +223,13 @@ export function continueDraft(row: DraftRow, scope: string, lang: string) {
 
 /** Forget the copy of this draft on the device, the generation that stands there now: a list read earlier may not
  * know it, and a copy left behind would bring the draft back. */
-async function forgetDeviceCopy(id: string) {
+export async function forgetDeviceCopy(id: string) {
   try {
     const copy = (await readDevice()).find((d) => d.file === `${id}.json`);
     if (copy?.updated) await forgetOnDevice(id, copy.updated);
   } catch {
     // the service is away: the copy stays a draft
   }
-}
-
-/** Delete for good: the browser copy, its files, its device copy and the held thought it recovers. */
-export async function deleteDraft(row: DraftRow, qc: QueryClient) {
-  // a text left in the room of a shared one has a copy with the own amemo too
-  const room = row.typed && loadDraft(row.typed.key)?.session?.room;
-  if (row.typed) dropDraft(row.typed.key);
-  if (row.typed && !room) return;
-  const shared = row.typed ? refOf(row.typed.key) : row.shared?.ref;
-  if (shared) {
-    await api.DELETE("/live/drafts/{ref}", { params: { path: { ref: shared } } });
-  } else if (row.held) {
-    await dropHeld(row.held.file);
-  } else if (row.local) {
-    const d = row.local;
-    dropQuickDraft(d.id);
-    if (d.files?.length) void clearCaptureFiles(d.id, d.files).catch(() => {});
-    await forgetDeviceCopy(d.id);
-    if (d.recover) await dropHeld(d.recover).catch(() => {});
-  }
-  await qc.invalidateQueries({ queryKey: ["drafts"] });
 }
 
 /** Send the draft now as the capture field does: the same note, the same key, the same crystal rule. */

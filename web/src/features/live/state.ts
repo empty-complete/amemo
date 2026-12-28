@@ -1,4 +1,4 @@
-// What the strip of a record says about who edits it (spec «Сейчас», «Запись, чтение» and «Обычный редактор»): one
+// What the grey line of a record says about who edits it (spec «Сейчас», «Запись, чтение» and «Обычный редактор»): one
 // line, the first that fits. Pure functions: the stream (stream.ts) gives the people, the page draws the line.
 
 export interface LivePerson {
@@ -42,12 +42,4 @@ export function liveLine(
   if (rest.length === 1) return { key: editing ? "too" : "one", a: name(first), since: first.since };
   if (rest.length <= 3) return { key: "few", names: rest.map(name).join(", ") };
   return { key: "many", a: name(first), count: rest.length - 1 };
-}
-
-/** «с 14:05»: the time of day the first editor began, in the person's own clock. */
-export function sinceTime(since: string | undefined, lang: string): string | null {
-  if (!since) return null;
-  const at = new Date(since);
-  if (Number.isNaN(at.getTime())) return null;
-  return at.toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" });
 }

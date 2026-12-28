@@ -80,7 +80,7 @@ test("a refused save of the text of the card stops «Принять»: nothing i
   const sent = waitingSave(`atm:${CARD}`, true);
   await renderWithApp(<Proposals card={CARD} code="book" />);
   await userEvent.click(await screen.findByRole("button", { name: "Принять все" }));
-  expect(await screen.findByText("Не записалось, текст у вас")).toBeInTheDocument();
+  expect(await screen.findByText("Не записалось")).toBeInTheDocument();
   expect(sent).toHaveLength(1);
   expect(asked).toEqual([]);
 });

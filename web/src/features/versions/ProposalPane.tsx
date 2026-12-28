@@ -9,10 +9,14 @@ import { useTranslation } from "react-i18next";
 import { LocalError } from "../../api/errors";
 import { refreshVersions, type VersionUndo, versionsApi } from "../../api/queries/versions";
 import { JoinRows } from "./Joining";
+import type { Settle } from "./kept";
 import { versionError } from "./words";
 import "../record/i18n/load";
 import "./i18n/load";
 import "./versions.css";
+
+/** What was decided, and the way back. settle: that of the joining it was accepted with. */
+type Done = { text: string; undo?: VersionUndo; settle?: Settle };
 
 export function ProposalPane({
   recordRef,
@@ -28,10 +32,10 @@ export function ProposalPane({
 }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
-  const [done, setDone] = useState<{ text: string; undo?: VersionUndo } | null>(null);
+  const [done, setDone] = useState<Done | null>(null);
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState(false);
-  const run = async (work: () => Promise<{ text: string; undo?: VersionUndo }>) => {
+  const run = async (work: () => Promise<Done>) => {
     setBusy(true);
     setFailure("");
     try {
@@ -65,6 +69,7 @@ export function ProposalPane({
                   const { undone } = done.undo ? await versionsApi.undo(done.undo) : { undone: 0 };
                   // somebody has written since: nothing was taken back, and the line does not say it was
                   if (!undone) throw new LocalError(t("versions.done.not_undone"));
+                  done.settle?.(false);
                   return { text: t("session.undone") };
                 })
               }
@@ -96,10 +101,11 @@ export function ProposalPane({
           names: { mine: crystal, other: who },
         }}
         label={t("versions.act.accept")}
-        onDone={(made) =>
+        onDone={(made, settle) =>
           setDone({
             text: t("versions.done.accept", { crystal }),
             undo: made?.changeset_id ? { accepted: made.changeset_id } : undefined,
+            settle,
           })
         }
       >

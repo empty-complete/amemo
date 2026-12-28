@@ -351,8 +351,8 @@ The server is installed from a ready Docker image. One person with several compu
   or do not accept it. The previous text stays in the versions, and an action can be undone. A reader compares and
   merges at home; a member can send a version.
 - **Who edits.** When a member presses the pencil in a record of a cloud crystal, the others see **Anna is
-  editing**; reading is told to nobody. **Together** opens one text with everyone's cursors; **Own version** makes
-  your own record.
+  editing**; reading is told to nobody. **Together** opens one text with everyone's cursors; **Copy to “Main”** under
+  **⋯** makes your own record.
 - **Network of crystals.** Crystals live on several servers; a record two servers hold is one row while the texts are
   equal. The icon at the crystal switcher opens **About**: topics and neighbours. An administrator can make a link to
   the crystal: with it a person from outside presses **Ask**, and the request waits for an administrator.

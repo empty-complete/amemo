@@ -1,4 +1,4 @@
-// useTogether: from «Вместе?» to the saved text. Nothing typed goes out before the room opened; then it goes in once
+// useTogether: from «Вместе» to the saved text. Nothing typed goes out before the room opened; then it goes in once
 // as this person's typing, and the ordinary draft keeps the body it was opened with. A closed or lost text is kept
 // on this computer and offered again.
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
@@ -92,7 +92,7 @@ function mount(over: Partial<TogetherInput> = {}, answer?: (body: Body) => RoomA
   };
   const hook = renderHook((p: TogetherInput) => useTogether(p), { initialProps: input });
   const emit = (event: string, data: Body = {}) => act(() => listener(event, { record: "r", ...data }));
-  /** «Борис: вместе?» · «Вместе», up to the entry; the room is not open yet. */
+  /** «Борис хочет писать вместе» · «Да», up to the entry; the room is not open yet. */
   const agree = async () => {
     emit("ask", { conn: "boris", from: { name: "Борис" } });
     act(() => hook.result.current.answer(true));
@@ -427,24 +427,17 @@ it("another wrote the text with everything typed here: the copy of this computer
   expect(result.current.showing).toBe(true);
 });
 
-it("«Своя версия» takes the text on the screen with the own fields; its copy goes once it is made (spec-28 live-6)", async () => {
-  const rev5 = { kind: "note", label: { ru: "Старое" }, tags: ["ветер"], body: { ru: "строка" } };
-  const { result, sent, emit, agree, open } = mount({
-    base: { id: "rev5", n: 5, payload: rev5 },
-    draft: () => ({ ...rev5, body: { ru: "строка моя" } }),
+it("an ended text keeps its copy until the whole of it lies in the ordinary draft (FINAL 21)", async () => {
+  const { result, sent, agree, open } = mount({
+    base: { id: "rev5", n: 5, payload: { body: { ru: "строка" } } },
+    draft: () => ({ body: { ru: "строка моя" } }),
   });
-  expect(result.current.ownText(rev5)).toBeNull(); // no shared text here
   await agree();
-  open("строка", { fields: { kind: "note", label: { ru: "Старое" }, tags: ["ветер"] } });
-  emit("room.set", { key: "label", value: { ru: "Борино" }, version: 2 });
+  open("строка");
   await waitFor(() => expect(kept.length).toBeGreaterThan(0));
   act(() => result.current.shared?.end("closed"));
-  const own = { ...rev5, label: { ru: "Аннино" }, body: { ru: "строка моя" } };
-  expect(result.current.ownText(own)).toEqual({
-    payload: { kind: "note", label: { ru: "Аннино" }, tags: ["ветер"], body: { ru: "строка моя" } },
-    base: "rev5",
-  });
-  expect(deleted).toEqual([]); // not made yet: the text is safe here
+  expect(result.current.shared?.text.toString()).toBe("строка моя");
+  expect(deleted).toEqual([]);
   act(() => result.current.dropCopy());
   await waitFor(() => expect(deleted).toEqual(["O"]));
   expect(result.current.shared).toBeNull();
@@ -826,7 +819,7 @@ it("two ask: one question with both names, and one «Нет» goes to each (spec
   emit("ask", { conn: "boris", from: { name: "Борис" } });
   emit("ask", { conn: "vera", from: { name: "Вера" } });
   emit("ask", { conn: "boris", from: { name: "Борис" } }); // asked again: still one of two
-  expect(result.current.question).toBe("Вера, Борис");
+  expect(result.current.question).toEqual(["Вера", "Борис"]);
   act(() => result.current.answer(false));
   expect(result.current.question).toBeNull();
   expect(sent).toEqual([
@@ -870,7 +863,7 @@ it("a question goes after five minutes: the server takes no answer to it (spec-2
     act(() => void vi.advanceTimersByTime(4 * 60_000));
     emit("ask", { conn: "vera", from: { name: "Вера" } });
     act(() => void vi.advanceTimersByTime(60_000));
-    expect(result.current.question).toBe("Вера");
+    expect(result.current.question).toEqual(["Вера"]);
     act(() => void vi.advanceTimersByTime(4 * 60_000));
     expect(result.current.question).toBeNull();
   } finally {
@@ -1029,7 +1022,7 @@ it("«Вместе» in reading: Борис stopped before the editor opened; a 
   act(() => result.current.join?.());
   edits();
   rerender({ ...input, ...editor });
-  expect(result.current).toMatchObject({ failed: "nobody", waiting: false });
+  expect(result.current).toMatchObject({ failed: "nobody", asked: "Борис", waiting: false });
   expect(sent).toEqual([]);
   edits(BORIS);
   rerender({ ...input, ...reading, onOpen: undefined });

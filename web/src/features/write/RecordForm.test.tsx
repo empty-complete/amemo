@@ -14,8 +14,9 @@ const formOf = (kind: string) => (templates as Template[]).find((t) => t.code ==
 
 type Out = { payload: () => Payload };
 
+type Given = { base: Payload; out: Out; onSource: () => void; lost?: boolean };
 /** The form over a stored record; out: what would go out of it now. */
-function Page({ base, out, onSource }: { base: Payload; out: Out; onSource: () => void }) {
+function Page({ base, out, onSource, lost }: Given) {
   const template = formOf(String(base.kind));
   const [d, setD] = useState<Draft>(() => fromPayload(base, template, "atom"));
   const [wide, setWide] = useState<boolean | null>(null);
@@ -29,7 +30,7 @@ function Page({ base, out, onSource }: { base: Payload; out: Out; onSource: () =
       onChange={setD}
       body={<p>текст</p>}
       kind={<button type="button">Вид записи</button>}
-      source={null}
+      lost={lost}
       wide={wide}
       onWide={setWide}
       onSource={onSource}
@@ -37,11 +38,11 @@ function Page({ base, out, onSource }: { base: Payload; out: Out; onSource: () =
     />
   );
 }
-async function form(base: Payload) {
+async function form(base: Payload, lost?: boolean) {
   const out: Out = { payload: () => ({}) };
   const onSource = vi.fn();
   const user = userEvent.setup();
-  await renderWithApp(<Page base={base} out={out} onSource={onSource} />);
+  await renderWithApp(<Page base={base} out={out} onSource={onSource} lost={lost} />);
   return { user, out, onSource };
 }
 const words = () => [...document.querySelectorAll(".facts--edit dt")].map((x) => x.textContent);
@@ -135,6 +136,18 @@ test("a source in writing opens its page, and is taken away by its cross", async
   expect(onSource).toHaveBeenCalledWith(expect.objectContaining({ object: "obj:pass" }));
   await user.click(within(row).getByRole("button", { name: /^Убрать Паспорт/ }));
   expect(out.payload().sources ?? []).toEqual([]);
+});
+
+test("where one may not write any more the rows are only read, and a source still opens", async () => {
+  const source = { object: "obj:pass", object_name: "Паспорт", selectors: [{ type: "page", value: "3" }] };
+  const { user, out, onSource } = await form({ ...NOTE, sources: [source] }, true);
+  const row = (await screen.findByText("Источник")).closest(".facts__row") as HTMLElement;
+  await user.click(within(row).getByRole("button", { name: /^Паспорт/ }));
+  expect(onSource).toHaveBeenCalled();
+  expect(within(row).getAllByRole("button")).toHaveLength(1);
+  expect(screen.queryByRole("button", { name: "Все поля" })).toBeNull();
+  expect(screen.getByText("ОБ-7").closest("[inert]")).not.toBeNull();
+  expect(out.payload()).toMatchObject({ codes: ["ОБ-7"], tags: ["опора"] });
 });
 
 test("a source without a name goes by the name of its document, never by its id", async () => {

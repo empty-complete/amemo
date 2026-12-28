@@ -18,6 +18,8 @@ import { answerOf } from "../team-work/answer";
 import type { Asked } from "../versions/Desk";
 import { Desk, Joining } from "../versions/lazy";
 import { Blanks } from "../write/Blanks";
+import { authorOf, draftMark, editKeyOf, useWaiting } from "../write/drafts";
+import type { Lost } from "../write/session";
 import { arriveOwn } from "./arrival";
 import { useValues, ValueRows } from "./Facts";
 import { Failed } from "./Failed";
@@ -30,10 +32,10 @@ import { needOf, otherText } from "./need";
 import { idOf, neighboursOf } from "./neighbours";
 import { firstPaper, PanelBeside } from "./Places";
 import { RecordBody, RecordTitle, titleOf } from "./RecordBody";
-import { recordPath, samePage } from "./ref";
+import { atomRef, recordPath, samePage } from "./ref";
 import { useRights } from "./rights";
 import { useRoom } from "./room";
-import { SessionLine } from "./SessionLine";
+import { StateLine } from "./StateLine";
 import { Still } from "./Still";
 import { type Stand, useSlots } from "./slots";
 import { TitleOffer, useTitleOffer } from "./Titles";
@@ -50,6 +52,8 @@ import "./record.css";
 
 /** What Catalyst did at a record and what he asks there: only for a person, and only where he said something. */
 const CatalystNotes = lazy(() => import("./CatalystNotes"));
+/** Only the text typed over a record is here, and the record is not. */
+const LeftText = lazy(() => import("./LeftText"));
 
 type View = components["schemas"]["RecordView"];
 
@@ -60,7 +64,16 @@ const gone = (e: unknown) => e instanceof ApiError && [403, 404, 410].includes(e
 /** Everything of a version but its title and the line under it. */
 const TEXT = ":scope > :not(.rec__title, .rec__meta, .rec__under)";
 
-function Note({ view: saved, address }: { view: View; address: Asked }) {
+function Note({
+  view: saved,
+  gone,
+  address,
+}: {
+  view: View;
+  /** The service has the record no more for this person, and what was typed over it lies here. */
+  gone: Lost | null;
+  address: Asked;
+}) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const navigate = useNavigate();
@@ -71,8 +84,8 @@ function Note({ view: saved, address }: { view: View; address: Asked }) {
   // what the history says of the middle (versions/Desk.tsx): an old version, or the present text with its last step
   const [stand, setStand] = useState<Stand | null>(null);
   const joins = !!stand?.joins;
-  const writing = useWriting(saved, rights, lang, joins);
-  const { view, waiting, links, own, editing, joining, stepAside } = writing;
+  const writing = useWriting(saved, rights, lang, joins, gone);
+  const { view, waiting, links, own, editing, joining, stepAside, lost } = writing;
   const { ref } = view;
   const card = useCard(saved, rights, writing.writing);
   const context = useNoteContext(view, { lang, editing, over: writing.over });
@@ -206,29 +219,27 @@ function Note({ view: saved, address }: { view: View; address: Asked }) {
   const out = !!view.merge?.into || !!view.away_at;
   // over an old version the voice is silent: it changes the present text alone
   const voice = useVoice(writing, rights, out, !!past || joins);
-  const may = rights.may && !out;
+  const may = rights.may && !out && !lost;
   // what the server refused or lost has its own lines and deeds: then the grey line asks for nothing
   const stuck = team.rec?.state === "rejected" || team.rec?.state === "lost";
   const now = {
     offline: team.change === "needs_server" ? { since: team.remote?.synced_at ?? null } : null,
-    answers: rights.canAnswer && !!links && !answerOf(links),
+    answers: rights.canAnswer && !!links && !editing && !answerOf(links),
     brings: rights.canBring,
   };
   const need = stuck ? null : needOf(view, now);
   // Catalyst offers titles only for one's own records, and nothing is offered over a text that is not saved yet
   const offer = useTitleOffer(ref, may && !!session?.owner && !rights.serverPage && !team.remote);
   const answer = () => void navigate({ to: "/new", search: { kind: "decision", answers: ref } as never });
-  // the open editor holds the text itself: a word is needed only when this browser cannot keep it
-  const says = editing ? waiting.waits === "full" : !writing.goesOn && !stuck;
-  const said = says && waiting.key && waiting.waits && (
-    <SessionLine
-      typed={waiting}
-      onOpen={writing.openEditor}
-      onJoin={() => void writing.openJoin()}
-      onOwn={writing.takeOwnText}
-      onGo={editing ? writing.toggle : undefined}
-    />
-  );
+  const said = stuck && !editing ? null : writing.said;
+  const { takeHome } = writing;
+  const home = {
+    word: t("session.own"),
+    hint: own.main && t("session.own_hint", { crystal: own.main }),
+    busy: own.busy,
+  };
+  // on a page of a server nobody has a crystal of their own
+  const way = takeHome ? { ...home, run: takeHome } : { word: t("session.copy"), run: writing.copy };
   // an answer stays in the place of its question for a moment, when nothing else is left there
   const noted = useRef(false);
   noted.current ||= !!saved.catalyst || !!saved.marks?.length;
@@ -266,7 +277,8 @@ function Note({ view: saved, address }: { view: View; address: Asked }) {
       other={otherText(view)}
       offer={offer && !stand && writing.idle() && <TitleOffer recordRef={ref} offer={offer} />}
       readOnly={rights.readOnly}
-      said={said || undefined}
+      said={said && <StateLine said={said} />}
+      live={writing.live && <StateLine said={writing.live} />}
       rows={rows}
       tail={step ? put.tail : undefined}
       onVersions={(at, to) => (at || to ? openVersion({ at, step: to }) : toVersions())}
@@ -275,7 +287,6 @@ function Note({ view: saved, address }: { view: View; address: Asked }) {
   );
   const under = (
     <div ref={put.under} className="rec__under">
-      {!past && writing.strips}
       {!past && stuck && view.crystal && (
         <RecordSyncBanner recordRef={ref} crystal={view.crystal} rec={team.rec} onEdit={writing.openEditor} />
       )}
@@ -332,6 +343,7 @@ function Note({ view: saved, address }: { view: View; address: Asked }) {
           empty={
             rights.writes &&
             !out &&
+            !lost &&
             !past && (
               <button type="button" className="morebtn rec__add" onClick={writing.openEditor}>
                 <Icon name="plus" />
@@ -366,6 +378,8 @@ function Note({ view: saved, address }: { view: View; address: Asked }) {
           into={setColumn}
           beside={beside}
           gives={panel.gives}
+          // the line of an old version is not about the typed text
+          state={said && !past && <StateLine said={said} again />}
           deeds={
             <>
               {!said && !past && <NeedDeed view={view} need={need} onAnswer={answer} />}
@@ -379,10 +393,12 @@ function Note({ view: saved, address }: { view: View; address: Asked }) {
               editing={editing}
               finishing={writing.finishing}
               opening={writing.opening}
+              way={lost && !past ? way : null}
               onToggle={writing.toggle}
             >
               <span ref={put.tools} className="rec__slot" />
-              {!past && (
+              {/* on a phone the button stands alone while one writes */}
+              {!past && !(lost && writing.writing && phone) && (
                 <RecordMenu
                   view={view}
                   saved={saved}
@@ -417,7 +433,7 @@ function Note({ view: saved, address }: { view: View; address: Asked }) {
                     />
                   ),
                   card: card?.fields(text),
-                  blanks: takesValues && (
+                  blanks: takesValues && !lost && (
                     <Blanks blanks={values.blanks} draft={text.draft} onChange={text.change} />
                   ),
                   links: (
@@ -425,7 +441,7 @@ function Note({ view: saved, address }: { view: View; address: Asked }) {
                       view={view}
                       place={thing?.ref}
                       values={values.refs}
-                      canTie={rights.writes && !out}
+                      canTie={rights.writes && !out && !lost}
                       writing={text}
                     />
                   ),
@@ -483,11 +499,17 @@ export function RecordPage({
   const session = useQuery(q.session());
   // the panel goes along from record to record, and not over another page
   useEffect(() => forgetPanel, []);
+  const ref = rec.data?.ref ?? atomRef(recordRef);
+  const own = session.data ? editKeyOf(ref, authorOf(session.data) || null) : null;
+  const waits = useWaiting(own);
+  const typed = waits || (!!own && draftMark(own) !== null);
   if (rec.isPending || session.isPending) return <RegionState state="loading" />;
   const record = rec.data;
   const lost = rec.isError && gone(rec.error);
-  if (!record || lost)
-    return (
+  const { status, code } = rec.error instanceof ApiError ? rec.error : { status: 0, code: "" };
+  // what was typed over it is not lost with it
+  if (!record || (lost && !typed)) {
+    const failed = (
       <Frame>
         <Failed
           text={lost ? errorText(rec.error, t("region.offline")) : t("page.text_failed")}
@@ -495,8 +517,17 @@ export function RecordPage({
         />
       </Frame>
     );
+    // a window out of date says nothing of the record: it opens anew first
+    if (!lost || !own || !waits || code === "session_old") return failed;
+    return (
+      <Suspense fallback={<RegionState state="loading" />}>
+        <LeftText key={own} recordRef={ref} at={own} closed={status === 403} otherwise={failed} />
+      </Suspense>
+    );
+  }
+  const why = status === 403 ? "closed" : "record_closed";
   const asked = view === "versions" || !!revision;
   const address: Asked = { page: recordRef, asked, at, atN: revision, step, base };
   // another record is another page: nothing of the one before stays
-  return <Note key={record.ref} view={record} address={address} />;
+  return <Note key={record.ref} view={record} gone={lost ? why : null} address={address} />;
 }

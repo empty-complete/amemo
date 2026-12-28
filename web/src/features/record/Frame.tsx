@@ -22,7 +22,7 @@ function useBar() {
       const top = bar.current?.getBoundingClientRect();
       const text = column.current?.getBoundingClientRect();
       if (!top || !text) return;
-      const title = column.current?.querySelector("h1")?.getBoundingClientRect();
+      const title = column.current?.querySelector("h1, .title--edit")?.getBoundingClientRect();
       const stuck = top.top - text.top > 10;
       const past = stuck && !!title && title.bottom <= top.bottom;
       setAt((was) => (was.stuck === stuck && was.past === past ? was : { stuck, past }));
@@ -42,6 +42,7 @@ export function Frame({
   label,
   called,
   tools,
+  state,
   deeds,
   beside,
   gives = true,
@@ -61,6 +62,8 @@ export function Frame({
   /** What the page is, while it has no title of its own. */
   called?: string;
   tools?: ReactNode;
+  /** What the line under the title says of the text (StateLine): in the bar, for the name, when the title has gone. */
+  state?: ReactNode;
   /** The named deeds of the line under the title: they stand in the bar when the title has gone. */
   deeds?: ReactNode;
   beside?: ReactNode;
@@ -112,9 +115,13 @@ export function Frame({
         {top && <div className="rec__top">{top}</div>}
         <div ref={bar} className="rec__bar" data-stuck={stuck || undefined}>
           <div className="rec__row">
-            <span className="rec__name" aria-hidden="true">
-              {past && !named && name}
-            </span>
+            {past && state ? (
+              <span className="rec__state">{state}</span>
+            ) : (
+              <span className="rec__name" aria-hidden="true">
+                {past && !named && name}
+              </span>
+            )}
             <span className="rec__tools">
               {past && deeds}
               {tools}

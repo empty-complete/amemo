@@ -56,7 +56,7 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean, past = 
   const walk = useRef<((by: number) => void) | null>(null);
   const marked = useRef<Target | null | undefined>(undefined);
   const enabled = hasSpeech(rights.session);
-  const writable = rights.writes && !out && !writing.joining;
+  const writable = rights.writes && !out && !writing.joining && !writing.waiting.lost;
   const textless = writing.writing ? editor === "none" : !writing.waiting.draft && tpl?.body === "none";
   const { query } = useConnections();
   const access = useRights(CATALYST).query;
@@ -146,13 +146,8 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean, past = 
     close();
   };
   const readOnly = () => {
-    if (turn?.mode === "insert") {
-      if (!turn.words) speech.keepSound();
-      else if (field?.view.dom.isConnected && !writing.sharedUndo && !lockOf(field)) {
-        const { changes, anchor } = dictated(field, turn.source, turn.words);
-        field.apply(changes, anchor);
-      } else if (!writing.keepDictation(turn.words)) speech.keepSound();
-    }
+    // the words wait in a text of their own: nothing is typed over a record that is closed
+    if (turn?.mode === "insert" && !(turn.words && writing.keepDictation(turn.words))) speech.keepSound();
     close();
     failed(t("error.code.record_read_only"));
   };

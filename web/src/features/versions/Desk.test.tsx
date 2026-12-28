@@ -16,6 +16,7 @@ import { RecordPage } from "../record/RecordPage";
 import { flushAll, resetQueue } from "../write/submitQueue";
 import { UndoToasts } from "../write/UndoToast";
 import ru from "./i18n/ru.json";
+import { joinKey } from "./kept";
 import { Who } from "./Who";
 
 const V = ru.versions;
@@ -315,9 +316,14 @@ test("the joined text can be taken back and brought again", async () => {
   await press(V.merge.save);
   await back(V.done.merge, mainRu.write.undo);
   await waitFor(() => expect(calls("undo")).toHaveLength(1));
+  // taken back, it is begun and not finished: a row of «Черновики», until it is written again
+  const begun = () => JSON.parse(window.localStorage.getItem(joinKey(VERSIONED, "")) ?? "{}");
+  await waitFor(() => expect(begun().choices).toMatchObject({ p1: { take: "other" } }));
+  expect(begun()).not.toHaveProperty("over");
   await back(mainRu.session.undone, mainRu.session.back);
   // the choices are not asked twice: the joined text itself is taken
   await waitFor(() => expect(calls("take")).toHaveLength(1));
+  await waitFor(() => expect(begun().over).toBe(true));
   expect(calls("merge")).toHaveLength(1);
 });
 
@@ -465,7 +471,7 @@ test("a refused save of mine stops the deed: nothing is written past it", async 
   const sent = waitingSave(VERSIONED, true);
   await open(`?view=versions&at=${R.lab3}`);
   await press(take);
-  expect(await screen.findByText("Не записалось, текст у вас")).toBeVisible();
+  expect(await screen.findByText("Не записалось")).toBeVisible();
   expect(sent).toHaveLength(1);
   expect(calls("take")).toEqual([]);
 });
