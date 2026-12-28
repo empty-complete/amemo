@@ -463,6 +463,25 @@ it.each(["note", "deviation"])("a decision moved into the other language is save
   expect(bodies[0]?.payload).toEqual({ kind, body: { ...own.body, ru: "Течь\n\nЗаменили" } });
 });
 
+// the second time another has taken those words into the text already
+it.each([
+  [{ ru: "Закрыли", en: "Closed" }, "Течь"],
+  [{ en: "Closed" }, "Течь\n\nЗакрыли"],
+])("a decision moved before «Вместе» is once in a live text in another slot", async (description, text) => {
+  const body = { ru: "Течь", en: "Leak" };
+  const payload = { kind: "deviation", body, description: { ru: "Закрыли", en: "Closed" } };
+  const moved = { ru: "Течь\n\nЗакрыли", en: "Leak\n\nClosed" };
+  const { result, agree, open } = mount({
+    slot: "en",
+    base: { id: "rev5", n: 5, payload },
+    draft: () => ({ kind: "note", body: moved }),
+  });
+  await agree();
+  open(text, { fields: { kind: "deviation", body: { en: "Leak" }, description } });
+  expect(result.current.shared?.text.toString()).toBe(moved.ru);
+  expect(result.current.shared?.beside).toEqual({ slot: "en", text: moved.en });
+});
+
 it("a screen in another language writes the room's slot and keeps the own one (read-8 live-witness-0)", async () => {
   const bodies = submits();
   // Boris reads in English and typed a word there; the room was made by Anna in Russian
@@ -1077,9 +1096,13 @@ it("a room of 0.1.0a19 has description beside its text: untouched it stays, chan
   expect(same.result.current.showing).toBe(true);
   expect(same.result.current.shared?.text.toString()).toBe("");
   same.unmount();
-  const changed = mount({ base, draft: () => ({ body: { ru: "Резистивный" } }) });
-  await changed.agree();
-  changed.open("", room);
-  await waitFor(() => expect(changed.result.current.failed).toBe("failed"));
-  expect(changed.result.current.showing).toBe(false); // the ordinary editor stays, with what was typed
+  // another kind would take the words beside the text for its own «Решили»
+  for (const typed of [{ body: { ru: "Резистивный" } }, { kind: "deviation", body: { ru: "Ёмкостный" } }]) {
+    const changed = mount({ base, draft: () => typed });
+    await changed.agree();
+    changed.open("", room);
+    await waitFor(() => expect(changed.result.current.failed).toBe("failed"));
+    expect(changed.result.current.showing).toBe(false); // the ordinary editor stays, with what was typed
+    changed.unmount();
+  }
 });

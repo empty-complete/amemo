@@ -180,9 +180,13 @@ export function withoutSlot(payload: Record<string, unknown>, slot: string): Rec
   return out;
 }
 
-/** The text of a body in one language; "" when there is none. */
-export function slotText(payload: Record<string, unknown> | null | undefined, slot: string): string {
-  const text = (payload?.body as Record<string, unknown> | null | undefined)?.[slot];
+/** The text of a body, or of another field, in one language; "" when there is none. */
+export function slotText(
+  payload: Record<string, unknown> | null | undefined,
+  slot: string,
+  field = "body",
+): string {
+  const text = (payload?.[field] as Record<string, unknown> | null | undefined)?.[slot];
   return typeof text === "string" ? text : "";
 }
 

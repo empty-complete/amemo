@@ -9,7 +9,7 @@ import { q } from "../../api/queries";
 import { refreshTeam } from "../../api/queries/team";
 import type { components } from "../../api/schema";
 import { usePagePlace } from "../../app/tabs/memory";
-import { type LangLike, langOf, slotOf } from "../../ui/lang";
+import { type Lang, type LangLike, langOf, slotOf } from "../../ui/lang";
 import { oneText } from "../../ui/textOf";
 import { useOnline } from "../../ui/useOnline";
 import type { Ended } from "../live/collab";
@@ -36,6 +36,7 @@ import {
 import { endText, type From, landText, type Page, showPage } from "../write/land";
 import {
   type Draft,
+  draftTexts,
   type FieldIssues,
   fromPayload,
   toProposal,
@@ -351,8 +352,7 @@ export function useWriting(
       const typed = typedDraft();
       const payload = oneText((from?.payload ?? saved.payload) as Record<string, unknown>);
       if (!typed) return payload;
-      const old = (payload.body as Record<string, string> | undefined) ?? {};
-      return { ...payload, body: { ...old, [bodySlot]: typed.body } };
+      return { ...payload, kind: typed.kind, body: draftTexts(typed, payload, bodySlot as Lang) };
     },
     // the typed text is in the shared one: a draft that says nothing more than the record goes, or the next opening
     // of the editor would ask to merge it
