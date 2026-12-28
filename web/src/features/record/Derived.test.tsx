@@ -111,9 +111,10 @@ test("split refused: 403 for a non-owner and 409 for a stale revision are explai
 test("group: create from linked records, membership and reasoning, map link, stale version, dissolve", async () => {
   const dialog = await opened("group");
   await userEvent.type(within(dialog).getByRole("textbox", { name: "Название" }), "Обогрев");
-  await userEvent.type(within(dialog).getByRole("textbox", { name: "Почему вместе" }), "Вопрос и ответ");
+  expect(dialog).toHaveAccessibleName("Новая группа");
+  expect(within(dialog).getAllByRole("textbox")).toHaveLength(1);
   await userEvent.click(within(dialog).getByRole("checkbox", { name: "Нужен ли обогрев В-2 зимой?" }));
-  await userEvent.click(within(dialog).getByRole("button", { name: "Создать группу" }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Создать" }));
   const group = await screen.findByRole("dialog", { name: "Обогрев" });
   expect(within(group).queryByRole("textbox")).toBeNull();
   expect(within(group).getByRole("link", { name: "Показать на карте" })).toHaveAttribute(

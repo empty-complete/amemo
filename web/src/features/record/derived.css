@@ -35,7 +35,7 @@
 }
 .derived__field {
   display: grid;
-  gap: var(--s-3xs);
+  gap: var(--s-xs);
   font-size: var(--t-label);
 }
 .derived__field .fld {
@@ -48,6 +48,10 @@
   display: flex;
   align-items: center;
   gap: var(--s-2xs);
+  font-size: var(--t-label);
+}
+.derived__pick legend {
+  margin-bottom: var(--s-xs);
   font-size: var(--t-label);
 }
 .derived__pick {

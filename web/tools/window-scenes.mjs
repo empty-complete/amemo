@@ -398,9 +398,8 @@ export default ({ t, open, openMenu, shot, box, find, json, phone, team }) => {
       const parts = line(page, "rel_in.part_of").locator("dt");
       await menuOf(parts);
       await row(page, t("page.group")).click();
-      const making = page.getByRole("dialog", { name: t("derived.group_title") });
+      const making = page.getByRole("dialog", { name: t("page.new_group") });
       await making.getByRole("textbox", { name: t("derived.name"), exact: true }).fill("Датчики зимой");
-      await making.getByRole("textbox", { name: t("derived.rationale") }).fill("Всё о морозе и инее.");
       await making.locator(".uicheck").first().click();
       await shot(page, "144-group", { dialog: await box(making) });
       await making.getByRole("button", { name: t("edit.cancel"), exact: true }).click();

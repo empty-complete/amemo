@@ -98,6 +98,8 @@
     "split_done_other": "Split into {{count}} records",
     "split": "Split into parts…",
     "dissolved": "Group dissolved",
+    "new_group": "New group",
+    "create_group": "Create",
     "group": "Make a group…",
     "map": "On the map",
     "details": "Details",

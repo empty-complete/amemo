@@ -482,10 +482,12 @@ def molecules_of(conn: psycopg.Connection, ref: str) -> list[dict]:
              "members": [_ref(a) for a in _members(conn, mid)]} for mid, name, version in rows]
 
 
-def molecule_create(conn: psycopg.Connection, *, agent: str, name, rationale, members,
+def molecule_create(conn: psycopg.Connection, *, agent: str, name, members, rationale=None,
                     client_key: str | None = None) -> dict:
     agent = _person(agent)
-    name, rationale = _text(name, "name"), _text(rationale, "rationale")
+    name = _text(name, "name")
+    # Earlier stores and bundles require a non-empty rationale.
+    rationale = _text(rationale, "rationale", required=False) or name
     client_key = _client_key(client_key)
     if not isinstance(members, list):
         raise Invalid("too_few_members", "members: a list of atom references is required")

@@ -188,7 +188,7 @@ test("server refuses: the model gets 403 and a stale revision gets 409 in the ca
 });
 
 for (const lang of ["ru", "en"] as const) {
-  test(`group (${lang}${lang === "en" ? ", narrow" : ""}): create from linked records, reasoning, map link and Back, stale version, dissolve and restore`, async ({
+  test(`group (${lang}${lang === "en" ? ", narrow" : ""}): create from linked records, map link and Back, stale version, dissolve and restore`, async ({
     page,
   }, info) => {
     const en = lang === "en";
@@ -199,9 +199,9 @@ for (const lang of ["ru", "en"] as const) {
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     const dialog = await more(page, en ? /Make a group/ : /Собрать группу/);
     await dialog.getByRole("textbox", { name: en ? "Name" : "Название" }).fill(en ? "Coating" : "Покрытие");
-    await dialog.getByRole("textbox", { name: en ? "Why together" : "Почему вместе" }).fill("Q + A");
+    await expect(dialog).toHaveAccessibleName(en ? "New group" : "Новая группа");
     await tick(dialog.getByRole("checkbox", { name: /Второе покрытие/ }));
-    await dialog.getByRole("button", { name: en ? "Create group" : "Создать группу" }).click();
+    await dialog.getByRole("button", { name: en ? "Create" : "Создать" }).click();
     const group = page.getByRole("dialog", { name: en ? "Coating" : "Покрытие" });
     await expect(group.getByRole("textbox")).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

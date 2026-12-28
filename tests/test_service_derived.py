@@ -129,6 +129,7 @@ def test_molecule_journey_and_versions(serve, kb, pg):
     assert [link["rel"] for link in group["links"]] == ["answers"]
     links_before = pg.execute("SELECT count(*) FROM link").fetchone()[0]
     mid, v = group["id"], group["version"]
+    assert group["rationale"] == body["rationale"]
     add = {"ref": kb["b"], "version": v, "reason": "наблюдение уточняет вопрос", "client_key": "mol:add:0001"}
     added = contract.check(client.post(f"{V1}/molecules/{mid}/members/add", json=add),
                            "/molecules/{id}/members/add", "post")
@@ -156,6 +157,17 @@ def test_molecule_journey_and_versions(serve, kb, pg):
     view = contract.check(client.get(f"{V1}/molecules/{mid}"), "/molecules/{id}")
     assert [h["action"] for h in view["history"]] == ["create", "add", "remove", "dissolve", "restore", "update"]
     assert pg.execute("SELECT count(*) FROM link").fetchone()[0] == links_before          # no edges invented
+
+
+def test_group_needs_only_a_name_and_linked_members(serve, kb):
+    client = person(serve())
+    body = {"name": "Пара", "members": [kb["a"], kb["c"]]}
+    made = contract.check(client.post(f"{V1}/molecules", json=body), "/molecules", "post")
+    assert made["rationale"] == body["name"]
+    add = {"version": made["version"], "ref": kb["b"], "client_key": "mol:add:0002"}
+    path = f"{V1}/molecules/{made['id']}/members/add"
+    assert client.post(path, json=add).json()["version"] == 2
+    assert client.post(path, json=add).json()["replayed"] is True
 
 
 def test_a_group_leaves_out_a_machine_link_that_rests(serve, kb, pg):

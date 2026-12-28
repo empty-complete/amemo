@@ -159,11 +159,11 @@ export const handlersDerived = [
     } satisfies S["SplitUndo"]);
   }),
   http.post("/api/v1/molecules", async ({ request }) => {
-    const body = (await request.json()) as { name: string; rationale: string; members: string[] };
+    const body = (await request.json()) as { name: string; rationale?: string; members: string[] };
     const m: S["Molecule"] = {
       id: MOL,
       name: body.name,
-      rationale: body.rationale,
+      rationale: body.rationale ?? body.name,
       state: "active",
       version: 1,
       agent: "person:anna",

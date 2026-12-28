@@ -6009,7 +6009,7 @@ paths:
           application/json:
             schema:
               type: object
-              required: [name, rationale, members]
+              required: [name, members]
               properties:
                 name: { type: string, minLength: 1 }
                 rationale: { type: string, minLength: 1 }

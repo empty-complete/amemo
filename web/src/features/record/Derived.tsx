@@ -300,7 +300,6 @@ function GroupDialog({
   const candidates = useCandidates(recordRef, [recordRef]);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [name, setName] = useState("");
-  const [why, setWhy] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [salt] = useState(() => crypto.randomUUID());
@@ -308,7 +307,7 @@ function GroupDialog({
   const create = async () => {
     setBusy(true);
     setError("");
-    const payload = { name: name.trim(), rationale: why.trim(), members };
+    const payload = { name: name.trim(), members };
     try {
       const made = data(
         await api.POST("/molecules", {
@@ -323,15 +322,10 @@ function GroupDialog({
     }
   };
   return (
-    <Window title={t("derived.group_title")} onOpenChange={(o) => !o && onClose()}>
-      <p className="muted">{t("derived.group_hint")}</p>
+    <Window title={t("page.new_group")} onOpenChange={(o) => !o && onClose()}>
       <label className="derived__field">
         <span>{t("derived.name")}</span>
         <input className="fld" value={name} onChange={(e) => setName(e.target.value)} />
-      </label>
-      <label className="derived__field">
-        <span>{t("derived.rationale")}</span>
-        <textarea className="fld" rows={2} value={why} onChange={(e) => setWhy(e.target.value)} />
       </label>
       <fieldset className="derived__pick">
         <legend>{t("derived.pick")}</legend>
@@ -359,12 +353,8 @@ function GroupDialog({
         <Button variant="ghost" onPress={onClose}>
           {t("edit.cancel")}
         </Button>
-        <Button
-          className="pillbtn"
-          isDisabled={busy || !name.trim() || !why.trim() || picked.size < 1}
-          onPress={create}
-        >
-          {t("derived.create")}
+        <Button className="pillbtn" isDisabled={busy || !name.trim() || picked.size < 1} onPress={create}>
+          {t("page.create_group")}
         </Button>
       </WindowFoot>
     </Window>

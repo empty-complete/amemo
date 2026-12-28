@@ -26531,7 +26531,7 @@ export interface operations {
             content: {
                 "application/json": {
                     name: string;
-                    rationale: string;
+                    rationale?: string;
                     members: string[];
                     client_key?: components["schemas"]["ClientKey"];
                 };
