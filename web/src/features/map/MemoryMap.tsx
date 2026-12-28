@@ -18,7 +18,7 @@ import {
 import { SelectionIndicator } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
-import { errorText } from "../../api/errors";
+import { errorText, readError } from "../../api/errors";
 import { q } from "../../api/queries";
 import { useWidth } from "../../app/shell/width";
 import { Icon } from "../../ui/icons";
@@ -493,11 +493,7 @@ export function MemoryMap(props: MemoryMapProps) {
     <div className="memory-map__skeleton" role="status" aria-label={t("region.loading")} />
   ) : graph.isError ? (
     <div className="memory-map__msg">
-      <RegionState
-        state="error"
-        message={errorText(graph.error, t("region.offline"))}
-        retry={() => graph.refetch()}
-      />
+      <RegionState state="error" message={readError(graph.error)} retry={() => graph.refetch()} />
     </div>
   ) : !model?.nodes.length ? (
     <p className="memory-map__msg memory-map__empty">{t("map.empty")}</p>

@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { type MouseEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { errorText } from "../../api/errors";
+import { readError } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { tabs } from "../../app/tabs/store";
 import { FilterChip } from "../../ui/FilterPill";
@@ -258,7 +258,7 @@ function Results({ params }: { params: SearchParams }) {
       ) : res.isError ? (
         <RegionState
           state="error"
-          message={errorText(res.error, t("region.offline"))}
+          message={readError(res.error, t("region.search"))}
           retry={() => res.refetch()}
         />
       ) : shown.length ? (

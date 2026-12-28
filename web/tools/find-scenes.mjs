@@ -112,7 +112,7 @@ export default ({ t, open, shot, box, idle, find, catalyst, problemJson, phone }
       await input.fill("датчик");
       await page
         .getByRole("alert")
-        .filter({ hasText: t("find.failed") })
+        .filter({ hasText: t("region.search") })
         .waitFor();
       await look(page, "find-failed");
       await page

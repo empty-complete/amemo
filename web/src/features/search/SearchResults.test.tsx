@@ -216,6 +216,6 @@ test("without words, open search over all records with the same filters", async 
 
 test("a failure says what broke and asks again", async () => {
   await open("ошибка");
-  expect(await screen.findByRole("alert")).toHaveTextContent("База не отвечает");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Не получилось найти");
   expect(screen.getByRole("button", { name: "Повторить" })).toBeInTheDocument();
 });

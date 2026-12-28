@@ -68,7 +68,7 @@ test("клавиша / открывает поиск", async ({ page, isMobile }
 
 test("ошибка службы: что сломалось и «Повторить»", async ({ page }) => {
   await page.goto("./search?q=ошибка");
-  await expect(page.getByRole("alert")).toContainText("База не отвечает");
+  await expect(page.getByRole("alert")).toContainText("Не получилось найти");
   await expect(page.getByRole("button", { name: "Повторить" })).toBeVisible();
 });
 

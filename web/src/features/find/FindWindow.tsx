@@ -67,7 +67,7 @@ const markOf = (row: Row) => (row.icon === "catalyst" ? undefined : row.icon);
 /** What the reader hears, and what stands there when nothing was found. */
 const told = (answer: Answer, t: TFunction) => {
   if (answer.fail === "offline") return t("find.offline");
-  if (answer.fail) return t(answer.again ? "find.again" : "find.failed");
+  if (answer.fail) return t(answer.again ? "find.again" : "region.search");
   return answer.say ?? t("find.found", { n: answer.count });
 };
 /** The next section, after the last the first one. */

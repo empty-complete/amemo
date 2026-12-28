@@ -80,7 +80,7 @@
   display: grid;
   gap: var(--s-sm);
   justify-items: start;
-  padding: var(--s-xl) var(--s-lg);
+  padding: var(--s-xl) 0;
   color: var(--muted);
   font-size: var(--t-label);
   max-width: 60ch;

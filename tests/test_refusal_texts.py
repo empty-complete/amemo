@@ -156,15 +156,9 @@ def test_spoken_refusals_and_usage_have_words_in_both_languages():
         assert "purpose_spoken" in _texts(lang, "features/keeper/i18n", "keeper")
 
 
-def test_a_text_that_stands_alone_is_a_sentence_and_one_before_a_detail_is_not():
-    """problemText of web/src/api/errors.ts puts the detail of the service after the texts of DETAILED only."""
-    source = (ROOT / "web/src/api/errors.ts").read_text(encoding="utf-8")
-    detailed = set(re.findall(r'"([a-z_]+)"', source.split("const DETAILED = new Set([")[1].split("])")[0]))
-    assert "bundle_invalid" in detailed and "bad_request" not in detailed
+def test_refusals_are_complete_sentences_without_service_detail():
     for lang in ("ru", "en"):
-        texts = _texts(lang)
-        assert not detailed - set(texts)
-        wrong = {c: t for c, t in texts.items() if (t[-1] in ".!?…") == (c in detailed)}
+        wrong = {c: t for c, t in _texts(lang).items() if t[-1] not in ".!?…"}
         assert not wrong, f"{lang}: {wrong}"
 
 
