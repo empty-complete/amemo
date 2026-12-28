@@ -21,7 +21,7 @@ one program that is the installer wizard, the amemo window and the tray icon.
   before the thin plugin does not count), is shown as connected. `amemo setup --agents …` connects the ticked ones and
   leaves an entry the person wrote as it is; one that refuses does not stop the setup, the last screen names it.
 - **Claude** uses its existing account plugin or gets a command in its current settings file. The wizard recognises
-  the Store app’s move to `Claude-Data`. A plugin listed under `rpm` works in the app and its Code tab. The
+  the Store app’s move to `Claude-Data`. Only the newest `rpm` list confirms a plugin in the app and its Code tab. The
   standalone `claude` command has its own plugin list. `amemo install cowork` still builds the zip on request.
   Claude Code is connected directly. If it has an amemo plugin (from the account, `amemo@synced`, or from the
   marketplace), the app removes the direct install there, and puts it back when the plugin goes away — at start and

@@ -140,16 +140,21 @@ impl Machine<'_> {
         })
     }
 
-    /// `_rpm_plugins` в connections.py. Для отметки достаточно любого годного плагина из списка.
+    /// `_rpm_plugins` в connections.py. Учитываем только последний список, даже если в нём нет amemo.
     fn rpm_plugin(&self) -> bool {
-        entries(&self.claude_data().join("rpm")).iter().flat_map(|account| entries(account)).any(|folder| {
-            let Some(manifest) = plugin_json(&folder.join("manifest.json")) else { return false };
-            let Some(plugins) = manifest.get("plugins").and_then(Value::as_array) else { return false };
-            plugins.iter().any(|entry| {
-                let Some(id) = entry.get("id").and_then(Value::as_str) else { return false };
-                entry.get("name").and_then(Value::as_str) == Some("amemo") && rpm_id(id)
-                    && plugin_api(&folder.join(id)) >= Some(MIN_PLUGIN_API)
+        let latest = entries(&self.claude_data().join("rpm")).iter().flat_map(|account| entries(account))
+            .filter_map(|folder| {
+                let manifest = plugin_json(&folder.join("manifest.json"))?;
+                let updated = manifest.get("lastUpdated")?.as_u64()?;
+                Some(((updated, folder), manifest))
             })
+            .max_by(|a, b| a.0.cmp(&b.0));
+        let Some(((_, folder), manifest)) = latest else { return false };
+        let Some(plugins) = manifest.get("plugins").and_then(Value::as_array) else { return false };
+        plugins.iter().any(|entry| {
+            let Some(id) = entry.get("id").and_then(Value::as_str) else { return false };
+            entry.get("name").and_then(Value::as_str) == Some("amemo") && rpm_id(id)
+                && plugin_api(&folder.join(id)) >= Some(MIN_PLUGIN_API)
         })
     }
 
@@ -349,13 +354,24 @@ mod tests {
             assert_eq!(seen(&home, &[]), neither);
         }
         write(manifest, listed);
-        write(rpm.join("bb112233/04030201/manifest.json"), r#"{"lastUpdated":10,"plugins":[]}"#);
+        let other = rpm.join("bb112233/04030201");
+        write(other.join("manifest.json"), r#"{"lastUpdated":10,"plugins":[]}"#);
         let both = [("claude-code", true), ("claude-desktop", true)];
         assert_eq!(seen(&home, &[]), both);
         assert_eq!(seen(&home, &["claude"]), [("claude-code", false), ("claude-desktop", true)]);
         fs::remove_dir_all(home.join(".claude")).unwrap();
         assert_eq!(seen(&home, &[]), both);          // только вкладка Code в приложении
         write(home.join(".claude/settings.json"), r#"{"enabledPlugins":{"amemo@synced":false}}"#);
+        assert_eq!(seen(&home, &[]), both);
+        // Из прежнего аккаунта осталась годная копия. В новом amemo нет или он устарел.
+        write(other.join("manifest.json"), r#"{"lastUpdated":30,"plugins":[]}"#);
+        assert_eq!(seen(&home, &[]), neither);
+        write(other.join("manifest.json"), &listed.replace("20", "30"));
+        let old = other.join("plugin_Aa00Bb11");
+        write(old.join(".claude-plugin/plugin.json"), r#"{"name":"amemo"}"#);
+        write(old.join(".mcp.json"), r#"{"mcpServers":{"amemo":{"headers":{"X-Amemo-Plugin":"1"}}}}"#);
+        assert_eq!(seen(&home, &[]), neither);
+        write(other.join("manifest.json"), "{");
         assert_eq!(seen(&home, &[]), both);
         write(plugin.join(".mcp.json"), r#"{"mcpServers":{"amemo":{"headers":{"X-Amemo-Plugin":"1"}}}}"#);
         assert_eq!(seen(&home, &[]), neither);

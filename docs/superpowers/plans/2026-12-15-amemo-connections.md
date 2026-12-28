@@ -75,8 +75,9 @@ Not verified here: whether Cowork in the Claude app loads skills over MCP. The o
   Windows `%APPDATA%\Claude` or the existing `LocalCache\Roaming\Claude` copy of the Store package.
   Use `%LOCALAPPDATA%\Claude-Data\claude_pzs8sxrjxfjjc` instead when it contains the settings file or the previous
   folder has `.user-data-left.claude_pzs8sxrjxfjjc`. Disconnect also removes amemo’s own entries from older copies.
-  A compatible plugin listed in `rpm\*\*\manifest.json` confirms the app connection without a call. It also works
-  in the Code tab. The separate `claude` command has its own list. Linux has no official app.
+  Only the `rpm\*\*\manifest.json` with the highest `lastUpdated` can confirm the app connection without a call.
+  A compatible plugin there also works in the Code tab. The separate `claude` command has its own list.
+  Linux has no official app.
 - `gemini`, `cursor`, `kimi`: JSON `mcpServers.amemo` with the local address.
 - Every JSON or TOML write: backup next to the file, atomic write, parse again; on a parse error the backup comes
   back. Other content is kept byte for byte where the format allows (TOML: text block; JSON: re-dump with the

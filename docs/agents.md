@@ -151,8 +151,9 @@ call. A program usually counts as connected after it has called amemo itself.
 
 **Claude from the Microsoft Store.** After Claude moves its settings to `%LOCALAPPDATA%\Claude-Data\claude_pzs8sxrjxfjjc`,
 amemo uses the file there. **Disconnect** also removes entries amemo wrote in the old copies. A compatible plugin
-listed by the app in `rpm` counts as connected immediately. If only a synced copy is present, amemo waits for the
-app’s first call. Until then only **Connect** in the app’s row adds a command.
+in the most recently updated `rpm` manifest counts as connected immediately. An older account’s copy alone
+leaves **Connect** available. A synced copy needs the app’s first call. In either case only **Connect** in the
+app’s row can add a command while the connection is unconfirmed.
 
 **WSL.** Each distribution has its own settings. Opening Apps reads the names from the Windows registry and leaves
 distributions asleep. **Check**, **Connect** and **Disconnect** can wake a distribution. **Connect all** for Claude

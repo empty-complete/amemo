@@ -231,17 +231,40 @@ def test_account_plugins_read_the_newest_manifest_first_and_keep_synced_separate
     plugin_dir(home / ".claude/plugins/synced/account/amemo~g2", cowork.PLUGIN_API, "shared")
     copies = connections.account_plugins(env)
     assert [(p["source"], p["version"]) for p in copies] == [
-        ("rpm", "newer"), ("rpm", "older"), ("synced", "shared")]
+        ("rpm", "newer"), ("older_rpm", "older"), ("synced", "shared")]
     assert [Path(p["path"]).parent for p in copies[:2]] == [second.parent, first.parent]
     rows = by_id(connections.rows(env))
     assert rows["claude-desktop"].plugin_version == rows["claude-code"].plugin_version == "newer"
+
+
+def test_an_older_rpm_copy_only_leaves_an_account_note(env, home, claude_data):
+    from amemo.agents import families
+
+    rpm_plugin(claude_data, updated=10)
+    newest = rpm_plugin(claude_data, account="bb112233", updated=20)
+    newest.write_text('{"lastUpdated":20,"plugins":[]}')
+    assert not connections.row(connections.BY_ID["claude-code"], env).installed
+    (home / ".claude").mkdir()
+    rows = connections.rows(env)
+    app = by_id(rows)["claude-desktop"]
+    assert app.state == by_id(rows)["claude-code"].state == "not_connected"
+    assert app.actions == ["connect"] and install.synced_plugin(env) is None
+    assert connections.check(app.id, env).reason == "not_configured"
+    listed = families.build(rows, env, None)
+    place, = [p for f in listed["families"] for p in f["places"] if p["id"] == app.id]
+    assert (place["action"], place["note"]) == ("connect", "account_copy")
+    assert app.id not in listed["connect_all"]
+    assert connections.connect(app.id, env).changed
+    assert "desktop_and_app" not in connections.row(connections.BY_ID[app.id], env).problems
+    newest.write_text("{")
+    assert connections.row(connections.BY_ID["claude-code"], env).way == "plugin"
 
 
 def test_manifest_ids_are_checked_before_they_become_paths(env, claude_data, monkeypatch):
     manifest = rpm_plugin(claude_data)
     names = [r"..\x", "plugin_../x", "plugin_short", "plugin_" + "x" * 65, "plugin_aabbccdd\n",
              "plugin_пппппппп", "plugin_0000000-", None, {}]
-    manifest.write_text(json.dumps({"plugins": [{"name": "amemo", "id": name} for name in names]}))
+    manifest.write_text(json.dumps({"lastUpdated": 1, "plugins": [{"name": "amemo", "id": n} for n in names]}))
     monkeypatch.setattr(connections, "_plugin_info", lambda path: pytest.fail(f"unexpected path {path}"))
     assert connections.account_plugins(env) == []
 
@@ -323,6 +346,7 @@ def test_an_old_rpm_plugin_needs_a_person_to_update_it(env, home, claude_data):
     from amemo.agents import families
 
     (home / ".claude").mkdir()
+    rpm_plugin(claude_data, account="bb112233", updated=10)     # the previous account has a good copy
     rpm_plugin(claude_data, api=cowork.MIN_PLUGIN_API - 1)
     rows = connections.rows(env)
     app = by_id(rows)["claude-desktop"]

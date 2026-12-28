@@ -10164,7 +10164,7 @@ components:
         checked_at: { type: string }
         programs: { type: array, items: { $ref: "#/components/schemas/ConnectionRow" } }
         families: { type: array, items: { $ref: "#/components/schemas/ConnectionFamily" }, description: "The page «Приложения»: places grouped by family, only what is found; a family without places is left out" }
-        connect_all: { type: array, items: { type: string }, description: "Unconnected local and known WSL places eligible for all. A synced Claude plugin awaiting its first app call (note account_copy) leaves connection to the app button" }
+        connect_all: { type: array, items: { type: string }, description: "Unconnected local and known WSL places eligible for all. An unconfirmed Claude account copy (note account_copy) leaves connection to the app button" }
     ConnectionsDone:
       type: object
       description: "Connections after an action, with what each connection did"
@@ -10239,7 +10239,7 @@ components:
           oneOf:
             - { type: "null" }
             - { type: object, required: [kind, text, file], properties: { kind: { type: string, enum: [command, paste, link] }, text: { type: string }, file: { type: [string, "null"] } } }
-        note: { type: [string, "null"], enum: [account_copy, several_plugins, unverified, null], description: "account_copy — the Claude app also has the amemo plugin of the account: beside its own entry, or a synced copy awaiting its first app call; several_plugins — Claude Code loads more than one amemo plugin; unverified — the name of the sign-in is not checked" }
+        note: { type: [string, "null"], enum: [account_copy, several_plugins, unverified, null], description: "account_copy — a Claude account plugin beside the app entry, a synced copy awaiting a call, or a copy in an older app manifest; several_plugins — Claude Code loads more than one amemo plugin; unverified — the name of the sign-in is not checked" }
     ConnectionRow:
       type: object
       required: [id, name, kind, installed, state, way, problems, detail, plugin_version, plugin_api, amemo_version, last_seen, actions, reason, conflict, paste, write]

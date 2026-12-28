@@ -130,7 +130,7 @@ def _found(program: Program, env: Mapping[str, str]) -> bool:
         return vscode.user_dir(env).parent.is_dir() or vscode.command(env, _which) is not None
     if any(_which(c, env) for c in program.commands) or any((home / d).is_dir() for d in program.dirs):
         return True
-    return program.id == "claude-code" and any(not _old(p) for p in _rpm_plugins(env))
+    return program.id == "claude-code" and any(p["source"] == "rpm" and not _old(p) for p in _rpm_plugins(env))
 
 
 PLUGIN_JSON_LIMIT = 4 * 1024 * 1024
@@ -170,7 +170,7 @@ def _plugin_info(root: Path) -> dict | None:
 
 
 def _rpm_plugins(env: Mapping[str, str]) -> list[dict]:
-    """Плагины приложения Claude, сначала из последнего списка. Папки без строки в списке уже не работают."""
+    """Действует только последний список приложения, даже если в нём нет amemo. Прежние копии — для account_copy."""
     data = platforms.desktop_data(env)
     if data is None:
         return []
@@ -178,10 +178,17 @@ def _rpm_plugins(env: Mapping[str, str]) -> list[dict]:
         manifests = sorted((data / "rpm").glob("*/*/manifest.json"))
     except OSError:
         return []
+    latest = None
     found = []
     for path in manifests:
         manifest = _plugin_json(path)
-        plugins, updated = manifest.get("plugins"), manifest.get("lastUpdated")
+        updated = manifest.get("lastUpdated")
+        if type(updated) is not int or not 0 <= updated < 2**64:
+            continue
+        stamp = updated, path
+        if latest is None or stamp > latest:
+            latest = stamp
+        plugins = manifest.get("plugins")
         if not isinstance(plugins, list):
             continue
         for plugin in plugins:
@@ -192,12 +199,13 @@ def _rpm_plugins(env: Mapping[str, str]) -> list[dict]:
                 continue
             info = _plugin_info(path.parent / name)
             if info is not None:
-                found.append((updated if isinstance(updated, int) else 0, {**info, "source": "rpm"}))
-    return [info for _, info in sorted(found, key=lambda pair: pair[0], reverse=True)]
+                found.append((stamp, info))
+    return [{**info, "source": "rpm" if stamp == latest else "older_rpm"}
+            for stamp, info in sorted(found, key=lambda pair: pair[0], reverse=True)]
 
 
 def account_plugins(env: Mapping[str, str]) -> list[dict]:
-    """Плагины аккаунта Claude: rpm — внутри приложения, synced — также у команды claude."""
+    """Плагины аккаунта Claude: rpm — внутри приложения, synced — также у команды claude, older_rpm — прежняя копия."""
     found = _rpm_plugins(env)
     base = home_(env) / ".claude" / "plugins" / "synced"
     try:
@@ -258,8 +266,8 @@ def plugins_by_files(env: Mapping[str, str]) -> list[dict]:
     found: list[dict] = []
     if switched.get(cowork.MARKETPLACE_ID) is True:
         found.append({"id": cowork.MARKETPLACE_ID, "version": None, "api": cowork.MIN_PLUGIN_API})
-    found += [{**p, "id": SYNCED} for p in account_plugins(env)
-              if not _old(p) and (p["source"] == "rpm" or switched.get(SYNCED) is not False)]
+    found += [{**p, "id": SYNCED} for p in account_plugins(env) if not _old(p)
+              and (p["source"] == "rpm" or (p["source"] == "synced" and switched.get(SYNCED) is not False))]
     return found
 
 
@@ -466,18 +474,19 @@ def _installer_row(out: Row, agent: str, env: Mapping[str, str]) -> Row:
 def _app_plugin(copies: list[dict], *, reached: bool) -> dict | None:
     """Список самого приложения подтверждает установку. Для общей копии нужно обращение из приложения."""
     app = [p for p in copies if p["source"] == "rpm"]
-    good = next((p for p in app if not _old(p)), None)
-    if good is None and reached:
-        good = max((p for p in copies if not _old(p)), default=None,
+    if app:
+        return next((p for p in app if not _old(p)), app[0])
+    if reached:
+        return max((p for p in copies if p["source"] == "synced" and not _old(p)), default=None,
                    key=lambda p: (p["api"], str(p.get("version") or "")))
-    return good or next(iter(app), None)
+    return None
 
 
 def _desktop_row(out: Row, env: Mapping[str, str], log: dict[str, dict]) -> Row:
     """Приложение Claude: сервер amemo в его файле настроек. Плагин из аккаунта, который человек загрузил раньше,
     работает и без него: приложение, которое через него обращается, второй записи не получает. Плагин и запись вместе
     дали бы чату два сервера amemo — об этом говорит desktop_and_app."""
-    copies = account_plugins(env)
+    copies = [p for p in account_plugins(env) if p["source"] != "older_rpm"]
     out = _installer_row(out, "claude-desktop", env)
     if not copies or out.state == "broken":
         return out
@@ -500,11 +509,11 @@ OLD_PLUGIN = "the amemo plugin is older than this amemo"
 
 
 def own_button_only(current: Row, env: Mapping[str, str]) -> bool:
-    """Приложение Claude не подключено, но годный плагин amemo в аккаунте уже есть, только ещё не обращался (до
+    """Приложение Claude не подключено, но осталась прежняя копия или общий плагин ещё не обращался (до
     0.1.0a20 загрузить его предлагал мастер установки для Windows). Запись в настройках рядом с ним — два сервера amemo
     в чате, поэтому её делает только кнопка самой строки, а не «Подключить всё» и не `amemo setup`."""
     return current.id == "claude-desktop" and "connect" in current.actions and \
-        any(not _old(p) for p in account_plugins(env))
+        any(p["source"] == "older_rpm" or not _old(p) for p in account_plugins(env))
 
 
 def _vscode_row(out: Row, env: Mapping[str, str]) -> Row:
