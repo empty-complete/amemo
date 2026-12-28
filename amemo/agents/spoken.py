@@ -146,6 +146,12 @@ def _negation(old, new):
 
 
 def _places(d: Draft, reply):
+    if not isinstance(reply, str):
+        return None
+    # As in chat._reply_object, allow a single fence around the whole JSON object.
+    lines = reply.strip().splitlines()
+    if len(lines) > 2 and lines[0].lower() in ("```json", "```") and lines[-1] == "```":
+        reply = "\n".join(lines[1:-1])
     try:
         answer = executors._strict_json(reply)
     except (TypeError, ValueError, RecursionError):

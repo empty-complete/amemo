@@ -52,6 +52,17 @@ def test_only_the_requested_json_object(reply):
     assert spoken.suggest(spoken.draft(BODY), lambda prompt: reply) == EMPTY
 
 
+def test_one_markdown_fence_is_allowed_but_prose_and_nested_fences_are_not():
+    d = spoken.draft(BODY)
+    edits = [{"before": "12", "after": "14"}]
+    reply = json.dumps({"edits": edits})
+    for language in ("json", ""):
+        fenced = f"```{language}\n{reply}\n```"
+        assert spoken.suggest(d, lambda prompt: fenced)["edits"] == edits
+        for bad in ("Here:\n" + fenced, fenced + "\nDone", f"```\n{fenced}\n```"):
+            assert spoken.suggest(d, lambda prompt: bad) == EMPTY
+
+
 def test_ten_changes_at_most():
     text = "abcdefghijk"
     pairs = [(letter, letter.upper()) for letter in text]
