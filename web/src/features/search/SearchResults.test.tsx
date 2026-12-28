@@ -101,7 +101,7 @@ test("putting a hit away removes it from this person's recent things and the res
   expect(recent.of("other")).toEqual([seen]);
 });
 
-test("only older addresses ask for put-away records, the only rows with a state", async () => {
+test("old status filters are ignored and only put-away records have a state", async () => {
   const asked: string[][] = [];
   const states = [
     "draft",
@@ -128,8 +128,9 @@ test("only older addresses ask for put-away records, the only rows with a state"
   expect(asked).toEqual([["draft", "needs_review", "auto_verified", "verified"]]);
   unmount();
   await open("запись", "&status=deprecated");
-  await screen.findByRole("button", { name: "Убрать фильтр «Устарело»" });
-  await waitFor(() => expect(asked.at(-1)).toEqual(["deprecated"]));
+  await screen.findAllByRole("link");
+  expect(screen.queryByRole("button", { name: "Убрать фильтр «Устарело»" })).toBeNull();
+  expect(asked[1]).toEqual(["draft", "needs_review", "auto_verified", "verified"]);
 });
 
 test("the number stands there only when all were found; «Показать ещё» asks for twenty more", async () => {
