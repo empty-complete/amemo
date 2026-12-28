@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from amemo import api, check, model_v1, packs, records, textform, verbatim
+from amemo import api, check, model_v1, records, textform, verbatim
 from amemo.agents import install
 from amemo.check import Proposal, level1, writing
 from amemo.check.report import Report
@@ -22,7 +22,6 @@ from amemo.records import Item
 pytest_plugins = ["test_service_write"]          # фикстура kb
 
 MODEL, PERSON = "model:claude", "person:ann"
-FAMILIES = {c.code: c.family for c in packs.load_pack(packs.CORE_PACK).concepts if c.scheme == "kind"}
 WORDS = Path(__file__).resolve().parents[1] / "web" / "src" / "i18n"
 SKILL = install.skill_text("amemo-remember")
 WALL = "The deck is made of larch planks. " * 25
@@ -41,7 +40,7 @@ def quoted(quote: str, **fields) -> dict:
 
 def judged(payload: dict, before: dict | None = None, fields=()) -> dict[str, str]:
     """Замечания к телу: код → важность."""
-    found = writing.judge(payload, families=FAMILIES, fields=fields, before=before)
+    found = writing.judge(payload, fields=fields, before=before)
     return {f.code: f.severity for f in found}
 
 
@@ -77,8 +76,6 @@ CASES = {
     "text_place": ("violation", claim(body={"en": "Planks of larch."}, description={"en": "Laid in two layers."})),
     "label_long": ("violation", claim(label={"en": "D" * 81})),
     "text_wall": ("violation", claim(body={"en": WALL})),
-    "facts_packed": ("violation", {"kind": "artifact", "label": {"en": "Pump"}, "summary_plain": {"en": "A pump."},
-                                   "body": {"en": "It weighs 12 kg, is 3 m high and 220 mm wide."}}),
     "numbers_unquoted": ("violation", claim(body={"en": SIZES}, sources=[quoted("The deck is described overleaf")])),
     "code_value": ("violation", claim(codes=["MLB-04", "+8.36"])),
     "quote_beside": ("info", claim(body={"en": "Planks of larch lie across the steel beams."},
@@ -107,7 +104,7 @@ def test_one_remark_per_case(code):
 
 def test_a_refusal_says_what_to_do_and_names_the_skill():
     for severity, payload in CASES.values():
-        [f] = writing.judge(payload, families=FAMILIES)
+        [f] = writing.judge(payload)
         assert f.message.endswith(".") and f.message.count(". ") <= 2
         assert (f.details.get("skill") == writing.SKILL) is (severity == "violation")
 
@@ -130,7 +127,7 @@ def test_a_dense_paragraph_goes_back():
     """Больше 400 знаков и шесть предложений или шесть величин в одном абзаце; ссылка считается за свои слова."""
     dense = " ".join(CREW)
     assert 400 < len(dense) < writing.PARAGRAPH_MAX
-    [f] = writing.judge(claim(body={"en": dense}), families=FAMILIES)
+    [f] = writing.judge(claim(body={"en": dense}))
     assert (f.code, f.severity) == ("text_wall", "violation")
     assert (f.details["length"], f.details["sentences"], f.details["values"]) == (len(dense), 6, 0)
     assert judged(claim(body={"en": dense.replace(". Section 6", ", and section 6")})) == {}        # пять
@@ -156,18 +153,20 @@ def test_places_of_a_law_are_not_its_numbers():
     assert judged(claim(body=law, sources=[quoted("Проход не загораживают")])) == {}
 
 
-def test_a_thing_without_a_word_about_it_is_noticed():
-    assert judged({"kind": "project", "label": {"en": "Mill Lane footbridge"}}) == {"about_missing": "info"}
+def test_a_project_needs_no_summary_and_gets_the_same_advice_as_a_decision():
+    project = {"kind": "project", "label": {"en": "Mill Lane footbridge"}}
+    assert judged(project) == {}
+    loads = CASES["facts_many"][1]["body"]
+    for kind in ("decision", "project"):
+        assert judged({**project, "kind": kind, "body": loads}) == {"facts_many": "info"}
 
 
-def test_a_part_is_of_the_same_sort_as_the_whole():
-    def sort(kind):
-        return writing.sort_of(kind, FAMILIES.get(kind))
-
+def test_only_documents_are_parts_of_documents():
+    sort = writing.sort_of
     refused = writing.link_sort("part_of", sort("document"), sort("project"))
     assert (refused.code, refused.severity) == ("link_sort", "violation")
-    assert writing.link_sort("part_of", sort("fact"), sort("project")).code == "link_sort"
-    for src, dst in (("artifact", "project"), ("document", "document"), ("fact", "requirement")):
+    assert writing.link_sort("part_of", sort("fact"), sort("edition")).code == "link_sort"
+    for src, dst in (("artifact", "project"), ("document", "edition"), ("fact", "project"), ("fact", "requirement")):
         assert writing.link_sort("part_of", sort(src), sort(dst)) is None
     assert writing.link_sort("used_in", sort("document"), sort("project")) is None
 
@@ -211,12 +210,12 @@ def test_quotes_of_an_old_record_can_be_corrected():
     assert judged({**held, "sources": [quoted("The deck is 42 m long")]}, held) == {"numbers_partly": "info"}
 
 
-def test_an_old_thing_takes_no_new_facts():
+def test_a_pump_can_have_five_values_at_creation_or_on_edit():
     old = {"kind": "artifact", "label": {"en": "Pump"}, "summary_plain": {"en": "A pump."},
            "body": {"en": "It weighs 12 kg, is 3 m high and 220 mm wide."}}
     assert judged({**old, "body": {"en": "It weighs 13 kg, is 3 m high and 220 mm wide."}}, old) == {}
-    more = {**old, "body": {"en": "It weighs 12 kg, is 3 m high, 220 mm wide and draws 5 kW."}}
-    assert judged(more, old) == {"facts_packed": "violation"}
+    more = {**old, "body": {"en": "It weighs 12 kg, is 3 m high, 220 mm wide and draws 5 kW at 230 V."}}
+    assert judged(more) == judged(more, old) == {}
 
 
 def test_text_of_description_moves_to_an_empty_body():
@@ -273,7 +272,7 @@ BAD = [
       "summary_plain": {"en": "A footbridge."},
       "body": {"en": "The span is 42 m, the deck carries 5 kN and weighs 48 t, the contractor is North Works."},
       "codes": ["MLB-04", "class B"], "sources": [quoted("Paint the railings green before winter")]},
-     {"label_long", "facts_packed", "numbers_unquoted"}, {"label_facts", "quote_beside"}),
+     {"label_long", "numbers_unquoted"}, {"label_facts", "quote_beside"}),
     ({"kind": "fact", "label": {"en": "Footbridge (15.12): 3 spans, +8.36, width 3.2"},
       "summary_plain": {"en": "The beams."}, "body": {"en": "; ".join(f"{n}: {n}.5 kN" for n in range(1, 26))},
       "sources": [quoted(LETTER)]},
@@ -295,7 +294,7 @@ def test_every_bad_example_of_the_skill_is_refused_or_noticed(payload, refused, 
 
 def test_the_bad_example_of_a_document_is_refused():
     assert "a link `part_of` to the bridge" in SKILL
-    assert writing.link_sort("part_of", "document", "thing").severity == "violation"
+    assert writing.link_sort("part_of", "document", "claim").severity == "violation"
 
 
 # --- кого судят ---
@@ -407,6 +406,9 @@ def test_a_thought_of_the_talk_does_not_go_to_the_person(kb, store, docs):
     outside = submit(kb, store, docs, note("Настил кладём в два слоя"), outside=True)
     assert outside["records"][0]["status"] == "draft"
     assert [q["reason"] for q in outside["queued"]] == ["semantic"]
+    project = submit(kb, store, docs, note("Подъём мачты", kind="project"), outside=True)
+    assert [(i["code"], i["severity"]) for i in project["report"]["issues"]
+            if i["code"] == "basis_without_rule"] == [("basis_without_rule", "info")]
     inside = submit(kb, store, docs, note("Перила красим весной"))
     # у утверждения из документа правило по-прежнему спрашивают
     fact = submit(kb, store, docs, note("Ширина настила", kind="fact", about=[]), outside=True)

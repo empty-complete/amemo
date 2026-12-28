@@ -1340,7 +1340,7 @@
       "facts_packed": "The record of a thing holds its facts. Write them apart, with this thing in About",
       "quote_beside": "The quote is not about this record. Quote the place that proves it",
       "numbers_unquoted": "No number of the text is in the quotes. Quote the place they come from",
-      "link_sort": "A document about a thing is not a part of it. Put the thing into About",
+      "link_sort": "A document is a part only of a document. Put the record it speaks of into About",
       "code_value": "A value is not a code. Put it into the values",
       "label_facts": "The label holds a value or a date. Keep the subject in it",
       "facts_many": "Many numbers in the text. Make a table or several records",

@@ -350,8 +350,8 @@ class _Level1:
             return
         if deprecated:
             self.add("info", "deprecated_target", f"{label}: target",
-                     "target entity is deprecated: an object is an atom of a preset kind (kind instead of "
-                     "entity_class); the proposal was read as an atom", target="entity")
+                     "target entity is deprecated: write target atom, with kind instead of "
+                     "entity_class; the proposal was read as an atom", target="entity")
         if named:
             if ref in self.names:
                 self.schema(f"{label}: ref", ["ref"],
@@ -565,7 +565,7 @@ class _Level1:
                 self.add("info", "text_form", f"{item.label}: {path}",
                          "The layout was tidied: lists, spaces, minus signs. Start the next edit from amemo_get.")
         self.text_links(item, before)
-        found = writing.judge(item.payload, families=self.families, fields=fields, before=before) if judge else []
+        found = writing.judge(item.payload, fields=fields, before=before) if judge else []
         for f in found:
             self.add(f.severity, f.code, f"{item.label}: {f.path}", f.message, **f.details)
         return frozenset((f.code, f.path) for f in found)
@@ -767,7 +767,7 @@ class _Level1:
         if basis in ("default", "assumed") and not body.get("derived_from"):
             # a program writes down a decision or a lesson of a talk: there is no rule to name, and a warning would
             # send every such record to the person
-            talk = self.outside and self.families.get(body.get("kind")) == "work"
+            talk = self.outside and self.families.get(body.get("kind")) != "source"
             self.add("info" if talk else "warning", "basis_without_rule", f"{label}: basis",
                      f"basis {basis} without derived_from: the rule of the method it rests on is not named.",
                      basis=basis)
@@ -828,15 +828,10 @@ class _Level1:
                      f"review (amemo_link_propose) with a quote from each revision.", rel=rel, agent=self.agent)
             return None
         if self.outside:
-            finding = writing.link_sort(rel, self.sort(src), self.sort(dst))
+            finding = writing.link_sort(rel, writing.sort_of(src.code), writing.sort_of(dst.code))
             if finding is not None:
                 self.add(finding.severity, finding.code, label, finding.message, **finding.details)
         return _Link(label, rel, src, dst, bool(concept.get("symmetric")))
-
-    def sort(self, node: _Node) -> str:
-        """Сорт записи на конце связи (writing.sort_of) — по видам её кристалла."""
-        self.select(self.home_of(node))
-        return writing.sort_of(node.code, self.families.get(node.code))
 
     def node_rules(self, node: _Node) -> Rules | None:
         if node.identity[0] == "item":
