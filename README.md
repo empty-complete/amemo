@@ -308,8 +308,9 @@ only. Your question and matching records go to the address you choose. Larger jo
   access**. By default Catalyst writes in your own crystals and only reads cloud ones. Only you can delete or
   publish. **Personal profile**, that is conclusions about you, is off until you allow it. By default what you
   wrote changes only after your decision.
-- **Background work** starts with the first agent you connect and runs once a day; **Work in the background** in
-  Settings → Catalyst turns it off. Catalyst looks for links between new records and for duplicates. It checks every
+- **Background work** starts when you connect the first agent for background tasks and runs once a day.
+  Choosing **Own model** in the panel leaves it unchanged. To turn it off, clear **Work in the background**
+  in Settings → Catalyst. Catalyst looks for links between new records and for duplicates. It checks every
   proposal in a separate run; to have another model check, turn on **Check with another model**. By default
   it also compares records written by programs with their sources and merges clear duplicates; you can take back
   either and turn it off.

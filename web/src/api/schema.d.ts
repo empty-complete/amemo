@@ -4758,7 +4758,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read the keeper, the optional second model, and live keeper activity. */
+        /** Read the panel agent, the optional reviewer and the activity of the panel and background passes. */
         get: operations["getChatAgents"];
         /**
          * Choose the keeper or, with checking by another model on, the second model.
@@ -24308,7 +24308,7 @@ export interface operations {
                     profile: string | null;
                     /** @description One level from the model's efforts, or null (omitted) for the client's default */
                     effort?: string | null;
-                    /** @description Turn the background work on or off. Omitting this keeps the existing choice; the first agent turns the work on, unless the person turned it off. */
+                    /** @description Turn background work on or off. Omit for own:name, which leaves it unchanged. The first background agent enables it unless the person turned it off. */
                     process_new?: boolean;
                 };
             };
