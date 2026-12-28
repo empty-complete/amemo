@@ -315,6 +315,41 @@ test("where others see the crystal Esc keeps the text here, and a press sends it
   await waitFor(() => expect(seen.sent).toHaveLength(1));
 });
 
+test("nested callouts in a single block keep their separate folds in the editor", async () => {
+  const text = "> [!note]+ Утро\n>\n> > [!tip]- Тропа\n> > К реке";
+  typedService({}, [{ ...views[N1].payload, body: { ru: text } }]);
+  const { user } = await openPage();
+  const body = (await screen.findByText("Утро")).closest(".prose");
+  if (!body) throw new Error("Missing reading text");
+  Object.defineProperty(body, "clientWidth", { value: 390 });
+  const [outer, inner] = body.querySelectorAll("details");
+  if (!outer || !inner) throw new Error("Missing callouts");
+  inner.open = true;
+  outer.open = false;
+  await user.click(await pencil());
+  const editor = await screen.findByRole("textbox", { name: "Текст записи" });
+  const folds = () => [...editor.querySelectorAll("details")].map((el) => el.open);
+  await waitFor(() => expect(folds()).toEqual([false, true]));
+});
+
+test("Done keeps both callout signs when the first callout holds the caret", async () => {
+  const text = "> [!note]+ Утро\n> Тропа\n\n> [!note]- День\n> Река";
+  typedService({}, [{ ...views[N1].payload, body: { ru: text } }]);
+  const { user } = await openPage();
+  await user.click(await pencil());
+  const body = await screen.findByRole("textbox", { name: "Текст записи" });
+  Object.defineProperty(body, "clientWidth", { value: 390 });
+  const view = EditorView.findFromDOM(body);
+  if (!view) throw new Error("Missing editor");
+  const selection = { anchor: text.indexOf("Утро") };
+  act(() => view.dispatch({ selection, userEvent: "select.pointer" }));
+  expect(body.querySelectorAll("details")).toHaveLength(1);
+  expect(body.querySelector("details")).toHaveTextContent("День");
+  await user.click(await pencil());
+  const folds = () => [...document.querySelectorAll<HTMLDetailsElement>(".note > .prose details")];
+  await waitFor(() => expect(folds().map((el) => el.open)).toEqual([true, false]));
+});
+
 const source = () => screen.findByRole("textbox", { name: "Исходник записи" });
 
 test("Done releases the note and shows the typed words if Markdown fails", async () => {

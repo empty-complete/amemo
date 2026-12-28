@@ -19,7 +19,7 @@ type Frame = {
   scroll: number;
   rows: Map<number, { y: number; height: number }>;
   caret?: Caret;
-  folds: boolean[];
+  folds: Map<string, boolean>;
   sizes: Map<string, number>;
 };
 type Turn = {
@@ -65,6 +65,19 @@ function bodyOf(outer: HTMLElement) {
 
 function blocks(text: HTMLElement) {
   return [...text.querySelectorAll<HTMLElement>(":scope > [data-block]")];
+}
+
+// A callout can itself be the reading block. In the editor some blocks have only source lines or no DOM.
+function* callouts(text: HTMLElement) {
+  let previous: HTMLElement | undefined;
+  let index = 0;
+  for (const el of text.querySelectorAll("details")) {
+    const block = el.closest<HTMLElement>("[data-block]");
+    if (block?.parentElement !== text) continue;
+    if (block !== previous) index = 0;
+    previous = block;
+    yield { el, key: `${block.dataset.block}:${index++}` };
+  }
 }
 
 function words(block: HTMLElement) {
@@ -158,7 +171,7 @@ function snapshot(note: HTMLElement, turn: Turn, writing: boolean) {
     line: block ? Number(block.dataset.block) : undefined,
     scroll: box.scrollTop,
     rows,
-    folds: [...text.querySelectorAll("details")].map((el) => el.open),
+    folds: new Map([...callouts(text)].map(({ el, key }) => [key, el.open])),
     sizes,
   };
 }
@@ -195,9 +208,10 @@ function show(note: HTMLElement, turn: Turn, text: HTMLElement) {
     return;
   }
   const { writing, folds, sizes } = frame;
-  [...text.querySelectorAll("details")].forEach((el, i) => {
-    if (folds[i] !== undefined) el.open = folds[i];
-  });
+  for (const { el, key } of callouts(text)) {
+    const open = folds.get(key);
+    if (open !== undefined) el.open = open;
+  }
   // Pictures are portals. Leave their measured room for them until the portal has mounted.
   for (const pic of text.querySelectorAll<HTMLElement>(".pic")) {
     const height = sizes.get(pic.dataset.src ?? "");
