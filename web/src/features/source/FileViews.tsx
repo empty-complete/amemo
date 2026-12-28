@@ -7,7 +7,7 @@ import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { RegionState } from "../../ui/RegionState";
-import { selectedWords } from "../../ui/textMarks";
+import { selectedWords, writtenWords } from "../../ui/textMarks";
 import { renderMarkdown } from "../record/markdown";
 import { reachWide } from "../record/wide";
 import { markQuote, scrollWithin } from "./mark";
@@ -66,12 +66,14 @@ export function MarkdownView({
     let live = true;
     let end = () => {};
     // [[ссылки]] файла — просто текст: это не записи базы
-    renderMarkdown(src, () => "#", false).then((frag) => {
+    const draw = (md: string) => renderMarkdown(md, () => "#", false);
+    Promise.all([draw(src), Promise.all(quotes.map(draw))]).then(([frag, pieces]) => {
       if (!live || !box.current) return;
       box.current.replaceChildren(frag);
       setSelectable(box.current.textContent?.trim() ? src : "");
       end = reachWide(box.current);
-      const first = quotes.map((x) => (box.current ? markQuote(box.current, x) : null)).find(Boolean);
+      const root = box.current;
+      const first = pieces.map((piece) => markQuote(root, writtenWords(piece))).find(Boolean);
       // цитата в свёрнутой выноске раскрывает её
       for (const fold of box.current.querySelectorAll("details"))
         if (fold.querySelector(".docx__quote")) fold.open = true;
