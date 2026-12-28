@@ -371,6 +371,17 @@ def test_records_list_filters_and_about(serve, wind):
     assert listed(project="atm:no_such")["items"] == []
 
 
+def test_a_deprecated_project_stays_a_subject_of_live_records(wind):
+    note = Item("atom", {"kind": "note", "label": {"ru": "Отчёт"}, "about": [wind.area]})
+    row = records.commit(wind.conn, [note], agent=PERSON).revisions[0]
+    records.set_status(wind.conn, "atom", records.resolve(wind.conn, wind.area)[1], "deprecated", agent=PERSON)
+    page = api.record_list(wind.conn, subject=wind.area)
+    assert [r["ref"] for r in page["items"]] == [f"atm:{row.record_id}"]
+    counts = api.record_counts(wind.conn, by="subject,project", words="Отчёт")
+    assert counts["subject"]["items"] == [{"id": wind.area, "name": "Площадка", "n": page["total"]}]
+    assert counts["project"]["items"] == []
+
+
 def test_subject_choices_apply_within_about_and_do_not_clear_it(wind):
     rows = [Item("atom", {"kind": "note", "label": {"ru": "Осмотр"}, "about": [wind.station, wind.sensor]}),
             Item("atom", {"kind": "note", "label": {"ru": "Станция"}, "about": [wind.station]})]

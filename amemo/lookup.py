@@ -423,7 +423,11 @@ def _count_field(conn, field: str, params: dict, scope: dict) -> dict:
         label = lang_.sql("label_row.payload->'label'", scope["lang"])
 
         def eligible(alias: str) -> str:
-            return in_use_sql(alias) + (f" AND {alias}.kind = 'project'" if field == "project" else "")
+            if field == "project":
+                return f"{in_use_sql(alias)} AND {alias}.kind = 'project'"
+            # Упоминания убранной записи остаются у неё, а объединённой — у той, которая осталась.
+            return (f"NOT EXISTS (SELECT 1 FROM link m WHERE m.src_atom = {alias}.id AND m.rel = 'merged_into' "
+                    f"AND m.retired_at IS NULL AND {visibility.record_sql('m.dst_atom')})")
 
         # Кристалл ограничивает список, но не выбор имени и ссылки для общей темы.
         roots = (f"SELECT a.id FROM atom a WHERE {visibility.sql('a')} AND {eligible('a')} "

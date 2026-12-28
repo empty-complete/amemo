@@ -57,6 +57,8 @@ def test_records_about_the_retired_record_are_about_the_survivor(kb):
     merges.merge(kb, a, b, agent=PERSON)
     found = lookup.list_records(kb, about=f"atm:{a}")
     assert f"atm:{note}" in [r["ref"] for r in found["items"]]
+    subjects = api.record_counts(kb, by="subject")["subject"]["items"]
+    assert [(r["id"], r["n"]) for r in subjects] == [(f"atm:{a}", 1)]
     body = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (note,)).fetchone()[0]
     assert body["about"] == [f"atm:{b}"]                                  # тело ревизии не переписано
 
