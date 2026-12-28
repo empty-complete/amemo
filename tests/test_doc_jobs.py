@@ -69,6 +69,10 @@ def test_p6_6_p2_3_forty_files_by_one_folder_path_are_all_in_place_and_ask_no_ne
     assert got.status_code == 200, got.text
     job = _wait(client, got.json()["job"])
     assert (job["total"], job["done"], job["failed"], job["folder"]) == (40, 40, 0, folder.name)
+    assert job["added"] == 40
+    again = _wait(client, client.post(ADD, json={"paths": [str(folder)]}).json()["job"])
+    assert (again["done"], again["added"]) == (40, 0)
+    assert pg.execute("SELECT cursor FROM doc_job WHERE id = %s", (job["id"],)).fetchone()[0] == 40
     states = [d["state"] for d in client.get("/api/v1/documents").json()["items"]]
     assert len(states) >= 30 and set(states) == {"in_place"}        # the first page of the list
     assert pg.execute("SELECT count(DISTINCT object_id) FROM object_place WHERE gone_at IS NULL").fetchone()[0] == 40
@@ -79,7 +83,30 @@ def test_p6_6_p2_3_forty_files_by_one_folder_path_are_all_in_place_and_ask_no_ne
     assert len(list(folder.glob("*.pdf"))) == 40
 
 
-def test_p6_7_a_folder_with_subfolders_is_one_job_and_stop_and_continue_add_every_file(pg, store, tmp_path):
+def test_folder_skips_a_broken_file_and_counts_only_new_cards(pg, store, tmp_path, monkeypatch):
+    db.prepare(pg)
+    folder = tmp_path / "folder"
+    for i in range(3):
+        _pdf(folder / f"{i}.pdf", 1, f"page {i}")
+    real = objects.add_file
+
+    def add(conn, store, file, **kwargs):
+        if file.name == "1.pdf":
+            raise RuntimeError("broken")
+        return real(conn, store, file, **kwargs)
+
+    monkeypatch.setattr(objects, "add_file", add)
+    ctx = SimpleNamespace(store=store, forbidden=())
+    params = {"files": doc_jobs.folder_files(folder), "agent": "person:ann"}
+    job = doc_jobs.start(pg, "folder", params=params, total=3, by="person:ann")
+    while (done := doc_jobs.view(pg)[0])["state"] == "running":
+        doc_jobs.tick(pg, ctx, budget=0.5)
+    assert (done["state"], done["done"], done["failed"], done["added"]) == ("done", 2, 1, 2)
+    doc_jobs.undo(pg, store, job["id"], agent="person:ann")
+    assert doc_jobs.view(pg)[0]["added"] == 0
+
+
+def test_p6_7_a_folder_with_subfolders_continues_after_interruption(pg, store, tmp_path):
     db.prepare(pg)                                  # every added file gets its card: the kinds of the packs
     folder = tmp_path / "Архив"
     for i in range(30):
@@ -95,17 +122,33 @@ def test_p6_7_a_folder_with_subfolders_is_one_job_and_stop_and_continue_add_ever
     with psycopg.connect(make_conninfo(pg.info.dsn, password=pg.info.password), autocommit=True) as other:
         other.execute("SELECT pg_advisory_lock(%s)", (doc_jobs.JOBS_LOCK,))
         assert doc_jobs.tick(pg, ctx, budget=0.2) is False
-    assert doc_jobs.stop(pg, job["id"])["state"] == "stopped"
+    assert doc_jobs.interrupted(pg) == 1
     middle = doc_jobs.view(pg)[0]
     assert doc_jobs.tick(pg, ctx, budget=0.2) is False                 # nothing goes on after «Стоп»
     assert doc_jobs.view(pg)[0]["done"] == middle["done"] < 30
-    assert doc_jobs.interrupted(pg) == 0                               # a restart leaves a stopped job stopped
+    assert middle["finished_at"] is None
     assert doc_jobs.resume(pg, job["id"])["state"] == "running"
     while doc_jobs.view(pg)[0]["state"] == "running":
         doc_jobs.tick(pg, ctx, budget=0.5)
     done = doc_jobs.view(pg)[0]
     assert (done["state"], done["total"], done["done"], done["failed"]) == ("done", 30, 30, 0)
     assert pg.execute("SELECT count(DISTINCT object_id) FROM object_place WHERE gone_at IS NULL").fetchone()[0] == 30
+
+
+def test_stopping_a_folder_finishes_it_with_an_undo(pg, store, tmp_path, monkeypatch):
+    db.prepare(pg)
+    for i in range(2):
+        _pdf(tmp_path / f"{i}.pdf", 1, f"page {i}")
+    params = {"files": doc_jobs.folder_files(tmp_path), "agent": "person:ann"}
+    job = doc_jobs.start(pg, "folder", params=params, total=2, by="person:ann")
+    ticks = iter([0.0, 2.0])
+    monkeypatch.setattr(doc_jobs, "time", SimpleNamespace(monotonic=lambda: next(ticks, 2.0)))
+    doc_jobs._steps(pg, SimpleNamespace(store=store, forbidden=()), deadline=1.0)
+    assert doc_jobs.stop(pg, job["id"])["finished_at"]
+    assert doc_jobs.view(pg)[0]["added"] == 1
+    assert doc_jobs.resume(pg, job["id"])["state"] == "stopped"
+    doc_jobs.undo(pg, store, job["id"], agent="person:ann")
+    assert doc_jobs.view(pg)[0]["added"] == 0
 
 
 def test_p6_34_a_quote_on_page_5_of_a_pdf_added_by_folder_is_ok_with_page_5(serve, pg, store, tmp_path):

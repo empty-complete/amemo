@@ -85,7 +85,7 @@ TABLES: dict[str, tuple[str, str | None]] = {
     # object_text is no longer a cache that is built again: it is kept here and guarded (amemo_text_guard)
     "object_place": (LOCAL, None), "object_copy": (LOCAL, None), "object_facts": (LOCAL, None),
     "object_held": (LOCAL, None), "object_text_equal": (LOCAL, None), "object_agents": (LOCAL, None),
-    "file_request": (LOCAL, None), "doc_job": (LOCAL, None),
+    "file_request": (LOCAL, None), "doc_job": (LOCAL, None), "doc_job_card": (LOCAL, None),
     # Каталист разбирает очередь (0043): его вердикты, групповые решения, служебная память, найденные заметки
     "catalyst_verdict": (LOCAL, None), "review_batch": (LOCAL, None), "review_batch_item": (LOCAL, None),
     "catalyst_destination": (LOCAL, None), "catalyst_consent": (LOCAL, None),

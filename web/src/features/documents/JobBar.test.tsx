@@ -35,8 +35,8 @@ test("a finished look up of a set opens its answers from the bar and goes away b
   expect(asked).toContainEqual({ job: JOB, close: true });
 });
 
-test("a small folder can finish before the first poll and still offer undo", async () => {
-  const item = { ...job("done", 2), kind: "folder" };
+test.each(["done", "stopped"])("a %s folder offers undo for only the new cards", async (state) => {
+  const item = { ...job(state, 2), kind: "folder", added: 1 };
   const undo = vi.fn();
   server.use(
     http.get("/api/v1/documents/jobs", () => HttpResponse.json({ items: [item] })),
@@ -51,8 +51,23 @@ test("a small folder can finish before the first poll and still offer undo", asy
       <UndoToasts />
     </>,
   );
+  expect(await screen.findByText("Добавлено 1 документ")).toBeInTheDocument();
+  expect(screen.queryByText("Продолжить")).toBeNull();
   await userEvent.click(await screen.findByRole("button", { name: "Отменить" }));
   await waitFor(() => expect(undo).toHaveBeenCalledOnce());
+});
+
+test("adding the same folder again offers no undo", async () => {
+  const item = { ...job("done", 48), kind: "folder", added: 0 };
+  server.use(http.get("/api/v1/documents/jobs", () => HttpResponse.json({ items: [item] })));
+  await renderWithApp(
+    <>
+      <JobBar folder={JOB} />
+      <UndoToasts />
+    </>,
+  );
+  expect(await screen.findByText("Уже есть")).toBeInTheDocument();
+  expect(screen.queryByText("Отменить")).toBeNull();
 });
 
 test("a finished look up of one card is not in the bar", async () => {

@@ -10,6 +10,7 @@ import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import { Icon } from "../../ui/icons";
+import { remark } from "../write/submitQueue";
 import { jobUndo } from "./jobUndo";
 import { Lookup } from "./Lookup";
 import "./i18n/load";
@@ -32,8 +33,11 @@ export function JobBar({ folder }: { folder?: string }) {
     for (const job of jobs.data?.items ?? []) {
       if (job.kind !== "folder") continue;
       if (job.state === "running") folders.current.add(job.id);
-      if (job.state === "done" && folders.current.delete(job.id) && job.done)
-        jobUndo(job.id, t("docs.page.added", { count: job.done }), t, client);
+      if (job.finished_at && job.state !== "failed" && folders.current.delete(job.id)) {
+        if (job.added) jobUndo(job.id, t("docs.page.added", { count: job.added }), t, client);
+        else if (job.done) remark(t("docs.page.known"));
+        else if (!job.failed) remark(t("docs.page.added", { count: 0 }));
+      }
     }
   }, [jobs.data, client, t]);
   const running = items.filter((j) => j.state === "running").length;
@@ -65,7 +69,7 @@ export function JobBar({ folder }: { folder?: string }) {
     (j) => j.kind === "lookup" && (j.state === "done" || j.state === "failed") && (j.total ?? 0) > 1,
   );
   const shown = [
-    ...items.filter((j) => j.state === "running" || j.state === "stopped"),
+    ...items.filter((j) => j.state === "running" || (j.state === "stopped" && !j.finished_at)),
     ...(answered ? [answered] : []),
   ];
   // the last finished job that could not read some files says how many, until the next job

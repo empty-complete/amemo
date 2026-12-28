@@ -8880,6 +8880,7 @@ export interface components {
         };
         DocJob: {
             folder?: string;
+            added?: number;
             /** Format: uuid */
             id: string;
             kind: string;
