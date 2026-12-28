@@ -24,7 +24,7 @@ import { useReducedMotion } from "../../ui/motion/effects";
 import { RegionState } from "../../ui/RegionState";
 import { launchContext, ownerKey, previewEntries } from "../chat/context";
 import { linkKey, MoleculeBadge, type MoleculeHighlight } from "../home/moleculeHighlight";
-import { kindLabel, recordPath } from "../records/RecordList";
+import { kindLabel, recordPath } from "../records/RecordLinks";
 import { placeStore } from "../write/place";
 import { mapBus } from "./bus";
 import { CrystalLegend } from "./CrystalLegend";

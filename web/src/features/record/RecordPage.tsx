@@ -42,7 +42,7 @@ import type { OwnTextNow } from "../live/fields";
 import { ChangedLine, LiveElsewhere, LiveStrip } from "../live/LiveStrip";
 import { useEditingMark } from "../live/stream";
 import { SHOWN, UnsavedBar, useTogether } from "../live/Together";
-import { kindLabel, recordPath } from "../records/RecordList";
+import { kindLabel, recordPath } from "../records/RecordLinks";
 import { DiffFields } from "../review/DiffFields";
 import { fieldDiff } from "../review/diff";
 import { PublishDialog } from "../team/lazy";

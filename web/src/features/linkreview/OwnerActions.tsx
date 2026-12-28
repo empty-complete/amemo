@@ -13,7 +13,7 @@ import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { formatDate } from "../../ui/format";
 import { pickText } from "../../ui/lang";
-import { recordPath } from "../records/RecordList";
+import { recordPath } from "../records/RecordLinks";
 import { atomId, historyKey, type Veto } from "./api";
 
 type LinkView = components["schemas"]["LinkView"];

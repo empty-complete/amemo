@@ -8,7 +8,7 @@ import type { components } from "../../api/schema";
 import { Fold } from "../../ui/Fold";
 import { Icon } from "../../ui/icons";
 import { type LangString, pickText } from "../../ui/lang";
-import { kindLabel } from "../records/RecordList";
+import { kindLabel } from "../records/RecordLinks";
 import { readable } from "../review/diff";
 
 type Out = components["schemas"]["OutgoingRecord"];

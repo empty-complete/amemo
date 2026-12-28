@@ -12,7 +12,7 @@ import type { components } from "../../api/schema";
 import { AUTHOR_SLOT, WithAuthor } from "../../ui/Author";
 import { IconButton } from "../../ui/IconButton";
 import { Icon, type IconName } from "../../ui/icons";
-import { recordPath } from "../records/RecordList";
+import { recordPath } from "../records/RecordLinks";
 import { landOwnSaves } from "../write/afterOwnSaves";
 import { Exposure, needsExposure } from "./Exposure";
 import { SendVersion } from "./SendVersion";

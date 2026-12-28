@@ -12,17 +12,16 @@ import { tabs } from "../../app/tabs/store";
 import { ChoiceBar, type Deed } from "../../ui/ChoiceBar";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
-import { pickText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { RowGrid, RowsWait } from "../../ui/RowGrid";
 import { CrystalSelect } from "../crystals/CrystalSelect";
 import { rememberCrystal, useCrystal } from "../crystals/choice";
 import { useKindVocab } from "../crystals/kindVocab";
-import { recordPath } from "../record/ref";
 import { useReferenceWindow } from "../references/open";
 import { linkState } from "../team/state";
 import { asRow, away, places, type Summary, subjects, useListRows, useRowNeeds } from "./listRows";
 import { hasFilter, RecordFilters } from "./RecordFilters";
+import { kindLabel, recordPath } from "./RecordLinks";
 import { useRecordMenu } from "./RecordMenu";
 import "./records.css";
 
@@ -30,16 +29,6 @@ const RecordListWindow = lazy(() => import("./RecordListWindow"));
 const About = lazy(() => import("../crystals/about/About").then((m) => ({ default: m.About })));
 
 type Vocab = components["schemas"]["VocabEntry"][];
-
-export { recordPath };
-
-/** Подпись вида или класса словами, с заглавной буквы: в словарях ядра подписи строчные («факт»).
- * На языке интерфейса, иначе на другом (pickText); нет в словаре — код как есть. */
-export function kindLabel(vocab: Vocab | undefined, code: string, lang: string) {
-  const v = vocab?.find((x) => x.code === code);
-  const text = pickText(v?.label, lang).trim();
-  return text ? text.charAt(0).toLocaleUpperCase(lang) + text.slice(1) : code;
-}
 
 export function SummaryRows({ items, vocab }: { items: Summary[]; vocab?: Vocab }) {
   const { t, i18n } = useTranslation();

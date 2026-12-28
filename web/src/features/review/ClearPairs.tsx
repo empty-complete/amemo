@@ -12,7 +12,7 @@ import { Unfold } from "../../ui/Fold";
 import { formatDate } from "../../ui/format";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
-import { kindLabel } from "../records/RecordList";
+import { kindLabel } from "../records/RecordLinks";
 import "./duplicate.css";
 import { useKindVocab } from "../crystals/kindVocab";
 

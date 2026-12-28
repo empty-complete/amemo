@@ -9,7 +9,7 @@ import { FilterChip, FilterPill, FilterRow } from "../../ui/FilterPill";
 import { RegionState } from "../../ui/RegionState";
 import { Select } from "../../ui/Select";
 import { TagFilter } from "../records/RecordFilters";
-import { kindLabel } from "../records/RecordList";
+import { kindLabel } from "../records/RecordLinks";
 import "../records/records.css";
 import { CrystalSelect } from "../crystals/CrystalSelect";
 import { rememberCrystal, sortCrystals, useCrystal } from "../crystals/choice";

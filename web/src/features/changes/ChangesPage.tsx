@@ -9,7 +9,7 @@ import { q } from "../../api/queries";
 import { AUTHOR_SLOT, Author, WithAuthor } from "../../ui/Author";
 import { formatTime } from "../../ui/format";
 import { RegionState } from "../../ui/RegionState";
-import { recordPath } from "../records/RecordList";
+import { recordPath } from "../records/RecordLinks";
 import { type ChangeEvent, eventAuthor, eventText, isMerge } from "./event";
 import { groupByDay } from "./group";
 import "./changes.css";

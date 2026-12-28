@@ -9,7 +9,7 @@ import { type LangString, pickText } from "../../ui/lang";
 import { StatusText } from "../../ui/StatusText";
 import { summaryOf, textOf, wholeText } from "../../ui/textOf";
 import { DistinctMark } from "../record/DistinctMarks";
-import { recordPath } from "../records/RecordList";
+import { recordPath } from "../records/RecordLinks";
 import "./duplicate.css";
 import "../documents/i18n/load";
 import { CreditAuthor } from "../../ui/Author";

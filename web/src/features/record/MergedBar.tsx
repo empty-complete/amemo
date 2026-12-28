@@ -10,7 +10,7 @@ import type { components } from "../../api/schema";
 import { formatDate } from "../../ui/format";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
-import { recordPath } from "../records/RecordList";
+import { recordPath } from "../records/RecordLinks";
 import "./merge.css";
 
 type Merges = components["schemas"]["RecordMerges"];

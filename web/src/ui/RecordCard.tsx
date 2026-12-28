@@ -9,7 +9,7 @@ import { useTranslation } from "react-i18next";
 import { ApiError } from "../api/errors";
 import { q } from "../api/queries";
 import { atomRef } from "../features/record/ref";
-import { kindLabel } from "../features/records/RecordList";
+import { kindLabel } from "../features/records/RecordLinks";
 import { CrystalLabel } from "./CrystalLabel";
 import { plainPreview } from "./format";
 import { KindChip } from "./KindChip";

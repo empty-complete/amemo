@@ -9,7 +9,7 @@ import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { formatDate } from "../../ui/format";
 import { kindChoice } from "../records/kindChoice";
-import { kindLabel } from "../records/RecordList";
+import { kindLabel } from "../records/RecordLinks";
 import "./kind.css";
 import { Fold } from "../../ui/Fold";
 import { Select } from "../../ui/Select";

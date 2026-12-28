@@ -12,7 +12,7 @@ import { Link } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Icon } from "../../ui/icons";
-import { recordPath } from "../records/RecordList";
+import { recordPath } from "../records/RecordLinks";
 import { type LiveLine, liveLine, sinceTime } from "./state";
 import { useLive } from "./stream";
 import "./i18n/load";

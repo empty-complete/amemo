@@ -8,7 +8,7 @@ import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { formatDate } from "../../ui/format";
-import { recordPath } from "../records/RecordList";
+import { recordPath } from "../records/RecordLinks";
 import { parts as makeParts, type Part, requestKey, segments } from "./segments";
 import "./derived.css";
 import { Check } from "../../ui/Check";

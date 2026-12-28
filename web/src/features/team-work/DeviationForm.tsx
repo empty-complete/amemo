@@ -12,7 +12,7 @@ import { q } from "../../api/queries";
 import { Field, type Wrong } from "../../ui/Field";
 import { type LangString, pickText, typedString } from "../../ui/lang";
 import { useCrystal } from "../crystals/choice";
-import { recordPath } from "../records/RecordList";
+import { recordPath } from "../records/RecordLinks";
 import { useRemoteOf, writeGate } from "../team/state";
 import type { LinkProposal, Proposal } from "../write/proposal";
 import { useAutoGrow } from "../write/useAutoGrow";

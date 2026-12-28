@@ -23,7 +23,7 @@ import { Body } from "../record/Body";
 import { wikiTarget } from "../record/ref";
 import { DocumentActions } from "./DocumentActions";
 import "../record/record.css";
-import { kindLabel, recordPath } from "../records/RecordList";
+import { kindLabel, recordPath } from "../records/RecordLinks";
 import { FileState } from "./FileState";
 import { MarkdownView, SlidesView } from "./FileViews";
 import { fileKind, useSheetNames } from "./kind";

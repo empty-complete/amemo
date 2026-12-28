@@ -10,7 +10,7 @@ import { KindChip } from "../../ui/KindChip";
 import { pickText } from "../../ui/lang";
 import { summaryOf, textOf } from "../../ui/textOf";
 import { useKindVocab } from "../crystals/kindVocab";
-import { kindLabel, recordPath } from "../records/RecordList";
+import { kindLabel, recordPath } from "../records/RecordLinks";
 import { MapVersionLine } from "../versions/marks";
 import type { MapModel, MapNode } from "./model";
 import { RoleBlock } from "./RoleBlock";

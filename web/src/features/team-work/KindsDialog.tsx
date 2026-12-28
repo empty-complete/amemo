@@ -14,7 +14,7 @@ import { RegionState } from "../../ui/RegionState";
 import { Window, WindowFoot } from "../../ui/Window";
 import type { Crystal } from "../crystals/choice";
 import { plainMeaning } from "../kinds/shown";
-import { kindLabel } from "../records/RecordList";
+import { kindLabel } from "../records/RecordLinks";
 import { Switch } from "../settings/Row";
 import "./parts.css";
 import "./team-work.css";

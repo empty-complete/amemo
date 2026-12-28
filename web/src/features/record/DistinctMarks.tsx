@@ -10,7 +10,7 @@ import type { components } from "../../api/schema";
 import { Author } from "../../ui/Author";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
-import { recordPath } from "../records/RecordList";
+import { recordPath } from "../records/RecordLinks";
 import "./merge.css";
 
 type Mark = NonNullable<components["schemas"]["RecordView"]["distinct"]>[number];

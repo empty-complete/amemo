@@ -17,7 +17,7 @@ import { RegionState } from "../../ui/RegionState";
 import { groupByDay } from "../changes/group";
 import { CrystalSelect } from "../crystals/CrystalSelect";
 import { useCrystal } from "../crystals/choice";
-import { kindLabel, recordPath } from "../records/RecordList";
+import { kindLabel, recordPath } from "../records/RecordLinks";
 import { RightsNotice } from "../rights/RightsNotice";
 import { useRightsNotice } from "../rights/rights";
 import {

@@ -14,7 +14,7 @@ import { RegionState } from "../../ui/RegionState";
 import { useKindVocab } from "../crystals/kindVocab";
 import { LinkEvidence } from "../linkreview/LinkEvidence";
 import { WithdrawLink, WithdrawnLinks } from "../linkreview/OwnerActions";
-import { kindLabel, recordPath } from "../records/RecordList";
+import { kindLabel, recordPath } from "../records/RecordLinks";
 import { fileType, placeText, VerdictText } from "../source/SourcePanel";
 
 type Source = components["schemas"]["SourceView"];

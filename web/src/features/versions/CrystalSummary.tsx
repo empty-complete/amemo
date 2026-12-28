@@ -17,7 +17,7 @@ import {
 } from "../../api/queries/versions";
 import { Icon } from "../../ui/icons";
 import { type LangString, pickText } from "../../ui/lang";
-import { recordPath } from "../records/RecordList";
+import { recordPath } from "../records/RecordLinks";
 import { DocumentLines } from "./DocumentLines";
 import { Exposure, needsExposure } from "./Exposure";
 import { codeOf, versionError } from "./words";
