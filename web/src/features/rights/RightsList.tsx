@@ -163,7 +163,7 @@ function Lists({
                   save({ sort, mode: mode as Mode });
                 }}
               >
-                {rightOptions(t, "service", sort === "cloud" && who === CATALYST)}
+                {rightOptions(t, "service")}
               </Select>
             </Row>
           );
@@ -227,7 +227,7 @@ function Lists({
                     }}
                     onChange={(mode) => choose(c, mode as Mode)}
                   >
-                    {rightOptions(t, c.server, c.sort === "cloud" && who === CATALYST)}
+                    {rightOptions(t, c.server)}
                   </Select>
                 </Row>
               ),

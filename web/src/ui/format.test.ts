@@ -1,5 +1,6 @@
 import {
   agentName,
+  creditName,
   dayText,
   effortTitle,
   formatSize,
@@ -47,6 +48,17 @@ test("агент и человек ревизии", () => {
   expect(agentName("model:codex", "en", anna, "gpt-5.2-codex")).toBe("Анна, GPT-5.2 Codex");
   expect(agentName("model:claude", "ru", null)).toBe("Claude");
   expect(agentName("person:anna", "ru", { uid: anna.uid, name: null })).toBe("anna");
+});
+
+test("a program of a server is named without the member at its end", () => {
+  expect(agentName("model:claude-code.anna")).toBe("Claude Code");
+  expect(agentName("model:gpt-5.2-codex.anna-k.2")).toBe("GPT 5.2 Codex");
+  expect(agentName("model:gpt-5.2")).toBe("GPT 5.2");
+  expect(agentName("model:keeper.anna")).toBe("Каталист");
+  expect(agentName("person:anna.k")).toBe("anna.k");
+  expect(creditName({ writer: "model:keeper.anna" } as never, ((key: string) => key) as never)).toBe(
+    "search.writerRole.catalyst",
+  );
 });
 
 test("model ids and efforts as people say them", () => {

@@ -39,11 +39,14 @@ FORMAT = "amem.sync/1"
 # people — визитки: GET и PUT /people/cards, DELETE /people/cards/me, номер people в состоянии (net-12)
 FEATURES = ("propose", "withdraw", "branches", "merge", "name", "agent_token", "pass_on", "keys",
             "same", "about", "neighbours", "cards", "signatures", "live", "together", "people", "ask",
-            "files_optional", "join_key", "together_alone", "reopen", "batch_text_links", "card_home")
+            "files_optional", "join_key", "together_alone", "reopen", "batch_text_links", "card_home", "catalyst")
 # batch_text_links — POST /submit resolves [[@name|words]] alongside @name in about
 # card_home — a card edit from a copy keeps the fields a card never sends (cards.filled: abstract, note, a closed
 # address, …) unless home_removed of the proposal or of the pushed record names them (literature 10.3); a client that
 # named it also gets the signatures of a revision whose text here holds such fields (they sign the wire form)
+# catalyst — Catalyst of a member (model:keeper.anna) changes a word or the kind of a record and leaves its basis
+# «author» as it was, a new kind keeps the author of the text, and he takes back the links he made. A client leaves the
+# texts and the old links to a person where a server does not name it (0.1.0a19)
 # reopen — a decision «do not accept» about a proposed version is taken back: answer reopen of
 # POST /records/{ref}/versions/proposals/{id}, the version waits again
 # together_alone — a shared text saved alone names the room version it was taken from (room, room_version): the server

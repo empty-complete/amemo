@@ -21,7 +21,10 @@ People have one of three roles:
 
 Catalyst (the keeper chat, its accounts, maintenance passes), dictation, drafts on a device, splits, groups and other
 owner-only features of a personal crystal are **off** on a team server for everyone. Members use Catalyst in their own
-amemo. Each refused route answers `403 off_in_team` with the reason.
+amemo. There he only reads a cloud crystal until the member lets him write in it (Settings → Catalyst → Crystals); then
+he comes to the server as `model:keeper.<member's name>`, with the role of that member and the checks of any model. He
+may revert only his own batches of links. On a server of 0.1.0a19 he makes links and leaves the texts alone. Each
+refused route answers `403 off_in_team` with the reason.
 
 ## Requirements
 
@@ -246,9 +249,11 @@ member's access until the device is revoked (Компьютер участник
 A member's agents use the same token with the header `X-Amemo-Agent: model:<name>` (`/mcp` always runs as a model;
 without the header it is `model:member.<member's name>`, a name no other member's model gets). Their batches record
 both the model and the member, and stay drafts until a person reviews them. The names `model:amemo-…` (the program)
-and `model:member.…` cannot be sent in the header. A reader's token cannot write through HTTP or MCP. Two members
-cannot share an explicit name: it belongs to the first member whose agent used it (for example `model:claude`), and
-another member's agent gets `409 model_taken`.
+and `model:member.…` cannot be sent in the header. A reader's token cannot write through HTTP or MCP. The same program
+works for every member: the server puts the member at the end of its name (`model:claude-code` of `person:anna` is
+`model:claude-code.anna`), and the screens show «Claude Code». amemo 0.1.0a20 sends this name itself, so it works with a
+server of 0.1.0a19 too. A name an agent used before without the member stays that member's. A name that already belongs
+to another member's agent gets `409 model_taken`.
 
 Folders: members move records into existing folders; only an administrator creates, renames or deletes folders,
 including by moving a record into a path that does not exist yet.
@@ -586,7 +591,8 @@ you signed in to the app: no command or MCP tool grants it, because a model with
 can. `amemo project bind` writes the file and records the request; `amemo project trust` only says where to confirm
 (`--open` opens the page); `amemo project untrust` withdraws the trust of the repository's crystal on this device.
 Agents on a member's computer only read a cloud crystal by default; a trusted folder opens its crystal to them for
-writing, unless the member chose another right for that crystal. Catalyst keeps to reading whatever folders are trusted.
+writing, unless the member chose another right for that crystal. Trusted folders open nothing to Catalyst: only the
+member's choice does.
 Trust is kept for the repository root exactly as the agent's hook reported it and for the crystal: a renamed folder,
 another path through a symbolic link, or another crystal in the file asks again (with the service on Windows and the
 agent in WSL, the path is the one the service sees, as listed in the app). Only an agent with its own MCP session gets

@@ -7,7 +7,7 @@ import { issueText } from "../../api/issues";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { AUTHOR_SLOT, Author, AuthorCheck, CreditAuthor, WithAuthor } from "../../ui/Author";
-import { agentName, KEEPER_AGENT } from "../../ui/format";
+import { agentName, isKeeper } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { type LangString, pickText, useText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
@@ -244,7 +244,7 @@ export function ReviewItemPane({
         />
       </p>
 
-      {item.reason === "semantic_doubt" && item.created_by === KEEPER_AGENT && d.note && (
+      {item.reason === "semantic_doubt" && isKeeper(item.created_by) && d.note && (
         <section className="widget recpanel" aria-label={t("review.catalyst_question")}>
           <h2>
             <Icon name="crystal" />
