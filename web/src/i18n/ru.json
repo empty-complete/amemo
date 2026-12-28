@@ -900,8 +900,6 @@
     }
   },
   "review": {
-    "diff": "Что изменится",
-    "diff_by": "Предлагает {{who}}",
     "field": {
       "label": "Заголовок",
       "summary_plain": "Суть",

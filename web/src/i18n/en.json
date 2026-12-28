@@ -900,8 +900,6 @@
     }
   },
   "review": {
-    "diff": "What will change",
-    "diff_by": "Proposed by {{who}}",
     "field": {
       "label": "Title",
       "summary_plain": "Gist",
