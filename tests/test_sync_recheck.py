@@ -882,6 +882,47 @@ def test_a_lost_proposal_over_the_main_text_goes_as_a_proposal_and_puts_no_newer
     assert a.conn.execute("SELECT review_state FROM atom_revision WHERE id = %s", (older,)).fetchone() == ("pending",)
 
 
+def test_a_version_made_from_a_lost_text_goes_after_it_when_the_server_moved_on(two):
+    """Потерянный текст возвращается с сервера новой ревизией: версия, сделанная от него, стоит теперь на ней."""
+    a, b, server = two["a"], two["b"], two["server"]
+    record_id = rid(a.write(doc("Общая")))
+    a.exchange()
+    b.exchange()
+    accepted = _lost_revision(a, record_id, "Принятая правка")
+    _lost_waiting(a, record_id, "Моя версия", proposal=True, base_revision=2, base_revision_id=str(accepted))
+    b.write(records=[(record_id, 1, doc("Правка после восстановления"))])
+    done = sync.resend_lost(a.conn, "team", agent=a.agent, transport=a.transport)
+    assert (done["resent"], done["skipped"], done["failed"]) == ([f"atm:{record_id}"], [], [])
+    assert _texts(server, record_id) == [("Общая", "none"), ("Правка после восстановления", "none"),
+                                         ("Принятая правка", "pending"), ("Моя версия", "pending")]
+    assert server.execute("SELECT i.details->>'base_revision' FROM review_item i JOIN atom_revision r "
+                          "ON r.id = i.atom_revision_id WHERE i.record_id = %s AND r.n = 4",
+                          (record_id,)).fetchall() == [("3",)]
+    summary = sync.summary(a.conn, a.crystal)
+    assert summary["parked"] == 0 and summary["lost"] == 0
+
+
+def test_a_version_the_server_took_without_an_answer_is_not_sent_twice(two):
+    from amemo.versions import store
+    a, server = two["a"], two["server"]
+    record_id, own = rid(a.write(doc("Общая"))), rid(a.write(doc("Своя"), crystal=None))
+    a.exchange()
+    first = server.execute("SELECT id FROM atom_revision WHERE atom_id = %s", (record_id,)).fetchone()[0]
+    lost = _lost_waiting(a, record_id, "Моя версия", proposal=True, base_revision=1, base_revision_id=str(first))
+    pair = store.make_pair(a.conn, own, a.crystal, record_id, record_id, "person")
+    store.answer(a.conn, pair, "send", agent=a.agent, proposal=lost)
+    a.transport.drop_answer = 1                              # сервер принял, ответ потерян
+    with pytest.raises(sync.SyncError):
+        sync.resend_lost(a.conn, "team", agent=a.agent, transport=a.transport)
+    done = sync.resend_lost(a.conn, "team", agent=a.agent, transport=a.transport)
+    assert (done["resent"], done["skipped"], done["failed"]) == ([f"atm:{record_id}"], [], [])
+    assert _texts(server, record_id) == _texts(a.conn, record_id) == [("Общая", "none"), ("Моя версия", "pending")]
+    assert sync.summary(a.conn, a.crystal)["lost"] == 0
+    # мой ответ «отправить» называет версию, которая ждёт на сервере
+    waits = server.execute("SELECT id FROM atom_revision WHERE atom_id = %s AND n = 2", (record_id,)).fetchone()[0]
+    assert store.answers(a.conn, [pair.id])[pair.id][-1].proposal == waits != lost
+
+
 def test_a_waiting_text_of_a_program_goes_again_only_where_it_waits(two):
     """Поверх текста человека сервер снова оставит её ждать, поверх текста программы — сделал бы основной."""
     a, server = two["a"], two["server"]

@@ -3584,6 +3584,9 @@ def _resend(conn, remote: Remote, transport, atom_id, rev_id, *, agent: str,
         "WHERE r.id = %s", (rev_id,)).fetchone()
     if not moved and state in ("pending", "declined"):
         return False, None
+    # the server took this text after it had lost it: the answer did not arrive, or another member sent it
+    if moved and _drop_if_held(conn, remote, atom_id, rev_id, later=True):
+        return True, None
     # the server's numbers (origin_n when renumbered here): its newest revision, and the one the lost revision
     # was made from (the newest confirmed revision before it here). The lost text goes out from its own base, so
     # a server that moved on meanwhile sees a divergence, never a silent overwrite
@@ -3694,7 +3697,6 @@ def _waiting_again(conn: psycopg.Connection, remote: Remote, transport, atom_id,
     proposal, which a member decides about — an edit would replace the main text without a word. An open proposal of
     this person there would be put away for it: then it stays here."""
     from .sync_ids import Ids
-    from .versions import store
     there = _state(conn, remote, transport)
     if "propose" not in (there.get("features") or []) or conn.execute(
             "SELECT 1 FROM review_item i JOIN sync_known k ON k.ref = i.atom_revision_id AND k.confirmed "
@@ -3715,18 +3717,25 @@ def _waiting_again(conn: psycopg.Connection, remote: Remote, transport, atom_id,
         issue = ((got.get("report") or {}).get("issues") or [{}])[0]
         return False, {"code": issue.get("code") or "not_sent",
                        "message": issue.get("message") or "the server did not take the version"}
-    # my last answer about a pair of versions, «send», names the proposal that waits now: its outcome moves my base
-    # (versions.store.settle_sent)
-    pairs = [r[0] for r in conn.execute("SELECT DISTINCT pair FROM version_answer WHERE proposal = %s",
-                                        (ids.revision_wire(rev_id),)).fetchall()]
-    for pair_id, said in store.answers(conn, pairs).items():
-        last, pair = next((x for x in reversed(said) if x.undone_at is None), None), store.pair_by_id(conn, pair_id)
-        if last is not None and last.proposal == ids.revision_wire(rev_id) and pair is not None:
-            store.answer(conn, pair, "send", agent=agent, mine_before=last.mine_before, mine_after=last.mine_after,
-                         proposal=again)
+    _sent_as(conn, remote, rev_id, again)
     pull(conn, remote.name, transport)
     _drop_if_held(conn, remote, atom_id, rev_id)
     return True, None
+
+
+def _sent_as(conn: psycopg.Connection, remote: Remote, rev_id, again: uuid.UUID) -> None:
+    """My last answer about a pair of versions, «send», that names the lost version rev_id names the one that waits in
+    its place from now on (again, its id on the server): its outcome moves my base (versions.store.settle_sent)."""
+    from .sync_ids import Ids
+    from .versions import store
+    was = Ids(conn, remote.id, remote.crystal).revision_wire(rev_id)
+    pairs = [r[0] for r in conn.execute("SELECT DISTINCT pair FROM version_answer WHERE proposal = %s",
+                                        (was,)).fetchall()]
+    for pair_id, said in store.answers(conn, pairs).items():
+        last, pair = next((x for x in reversed(said) if x.undone_at is None), None), store.pair_by_id(conn, pair_id)
+        if last is not None and last.proposal == was and pair is not None:
+            store.answer(conn, pair, "send", agent=last.agent, mine_before=last.mine_before,
+                         mine_after=last.mine_after, proposal=again)
 
 
 def _waits_there(conn: psycopg.Connection, atom_id, base: int, payload: dict) -> bool:
@@ -3857,23 +3866,37 @@ def _sign_lost(conn, remote: Remote, signing: dict, rev_id, atom_id, base: int, 
                                          wire_body=record_out["payload"], ids=ids, crystal=remote.crystal)
 
 
-def _drop_if_held(conn, remote: Remote, atom_id, rev_id) -> bool:
+def _drop_if_held(conn, remote: Remote, atom_id, rev_id, *, later: bool = False) -> bool:
     """Снять местную ревизию rev_id, если сервер держит её текст (ревизия записи с тем же content_hash, другим id,
     подтверждённая сервером), и применить отложенное заново. Текст не теряется: он на сервере и в копии — ревизией
-    сервера. Триггеры неизменяемости выключаются только на эту транзакцию, как у purge."""
+    сервера; её называют и вопросы версий, сделанных от rev_id (_began_from), и мой ответ «send» (_sent_as). later —
+    только если ревизия сервера пришла после rev_id: прежняя с тем же текстом не значит, что сервер получил эту.
+    Триггеры неизменяемости выключаются только на эту транзакцию, как у purge."""
     # only the very same text: a revision whose fields did not leave (import path, outgoing.wire) is never dropped
-    row = conn.execute("SELECT r.content_hash FROM atom_revision r JOIN atom a ON a.id = r.atom_id "
-                       "WHERE r.id = %s AND r.atom_id = %s AND a.crystal = %s", (rev_id, atom_id, remote.crystal)).fetchone()
-    if row is None or conn.execute(
-            "SELECT 1 FROM atom_revision r JOIN sync_known k ON k.ref = r.id AND k.confirmed WHERE r.atom_id = %s "
-            "AND r.content_hash = %s AND r.id <> %s", (atom_id, row[0], rev_id)).fetchone() is None:
+    row = conn.execute("SELECT r.content_hash, r.n, coalesce(r.origin, r.id) FROM atom_revision r "
+                       "JOIN atom a ON a.id = r.atom_id WHERE r.id = %s AND r.atom_id = %s AND a.crystal = %s",
+                       (rev_id, atom_id, remote.crystal)).fetchone()
+    held = conn.execute(
+        "SELECT r.id, r.n, coalesce(r.origin, r.id) FROM atom_revision r JOIN sync_known k ON k.ref = r.id "
+        "AND k.confirmed WHERE r.atom_id = %s AND r.content_hash = %s AND r.id <> %s AND r.n > %s "
+        "ORDER BY r.n DESC LIMIT 1", (atom_id, row[0], rev_id, row[1] if later else 0)).fetchone() if row else None
+    if held is None:
         return False
     tables = ("atom_revision", "source", "revision_verbatim", "atom_about", "atom_derived", "review_item",
               "verification")
     from . import search
     with conn.transaction():
+        _sent_as(conn, remote, rev_id, held[2])
         for table in tables:
             conn.execute(f"ALTER TABLE {table} DISABLE TRIGGER USER")
+        conn.execute(
+            "UPDATE review_item SET details = details || CASE WHEN details ? 'base_revision_id' "
+            "THEN jsonb_build_object('base_revision_id', %(held)s::text, 'base_revision', %(held_n)s::int) "
+            "ELSE jsonb_build_object('base_revision', %(held_n)s::int) END "
+            "WHERE record_id = %(a)s AND reason = 'divergence' AND CASE WHEN details ? 'base_revision_id' "
+            "THEN details->>'base_revision_id' IN (%(rev)s::text, %(wire)s::text) "
+            "ELSE details->>'base_revision' = %(n)s::text END",
+            {"held": held[0], "held_n": held[1], "a": atom_id, "rev": rev_id, "wire": row[2], "n": row[1]})
         conn.execute("DELETE FROM verification WHERE review_item_id IN (SELECT id FROM review_item "
                      "WHERE atom_revision_id = %s)", (rev_id,))
         conn.execute("DELETE FROM review_item WHERE atom_revision_id = %s", (rev_id,))
