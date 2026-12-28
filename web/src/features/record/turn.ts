@@ -283,7 +283,8 @@ export function editorReady(view: EditorView, firstParagraph?: (line: number) =>
   const line = frame?.line;
   const row = line && frame?.rows.get(line);
   let again = 0;
-  let left = 5;
+  let left = 20;
+  let steady = false;
   let done = false;
   const waiting = () => !done && view.dom.isConnected && turn.editor === view && turn.frame === frame;
   const finish = (align: boolean) => {
@@ -322,6 +323,14 @@ export function editorReady(view: EditorView, firstParagraph?: (line: number) =>
           const old = box.scrollTop;
           box.scrollTop += at.by;
           if (!at.here || box.scrollTop !== old) return;
+        }
+        if (!at && frame && left && !steady) {
+          // With no common line the pane keeps its place, also after CodeMirror has measured the lines above.
+          const box = scrollBox(note);
+          const to = Math.min(frame.scroll, box.scrollHeight - box.clientHeight);
+          steady = Math.abs(box.scrollTop - to) <= 1;
+          if (!steady) box.scrollTop = to;
+          return;
         }
         finish(!at || at.drawn);
       },
