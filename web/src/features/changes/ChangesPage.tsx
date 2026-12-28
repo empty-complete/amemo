@@ -13,7 +13,7 @@ import { refresh } from "../news/actions";
 import { Batch, type Restored, Skipped } from "../news/Batch";
 import { Back, Failed, Loading, More, Word } from "../news/parts";
 import { recordPath } from "../records/RecordLinks";
-import { type ChangeEvent, eventAuthor, eventText, visibleEvent } from "./event";
+import { type ChangeEvent, eventAuthor, isMerge, visibleEvent } from "./event";
 import { groupByDay } from "./group";
 import "./changes.css";
 
@@ -49,13 +49,26 @@ export function pieces(events: ChangeEvent[], filtered: ChangeEvent[]): Piece[] 
   return out;
 }
 
-function what(e: ChangeEvent, t: TFunction, lang: string) {
-  if (e.type !== "revision" || e.merge) return eventText(e, t, lang, actor(e));
+export function what(e: ChangeEvent, t: TFunction, lang: string) {
+  if (isMerge(e)) return t("news.mergeOne");
+  if (e.type === "status") return t(e.returned ? "news.backRecord" : "news.awayRecord");
+  if (e.type === "review") return t(e.review_state === "accepted" ? "news.acceptedEdit" : "news.refusedEdit");
+  if (e.type === "link_created") return t("news.newLink");
+  if (e.type === "link_retired") return t("news.oldLink");
+  if (e.type === "folder") return t("news.newFolder");
   if (e.revision === 1) return t("news.oneNew");
-  const val = e.changes?.find((c) => c.path.includes("/values") && c.before != null && c.after != null);
-  const number = (v: unknown) =>
-    typeof v === "number" ? v.toLocaleString(lang) : formatValue(v as ValueLike, lang);
-  if (val && number(val.before) && number(val.after)) return `${number(val.before)} → ${number(val.after)}`;
+  // A JSON diff carries the whole array even when just one measurement changed.
+  const val = e.changes?.find((c) => c.path === "/content/values");
+  const before = val?.before;
+  const after = val?.after;
+  if (Array.isArray(before) && Array.isArray(after) && before.length === after.length) {
+    const changed = before.flatMap((v: ValueLike, i) => {
+      const was = formatValue(v, lang);
+      const now = formatValue(after[i], lang);
+      return was && now && was !== now ? [was + " → " + now] : [];
+    });
+    if (changed.length === 1 && changed[0]) return changed[0];
+  }
   const fields = e.changes?.map((c) => c.path.split("/")[1]).filter(Boolean) ?? [];
   const names = fields.map((f) => t(`news.${f}`, { defaultValue: t("news.edited") }));
   return [...new Set(names)].join(", ") || t("news.edited");
@@ -141,7 +154,7 @@ export function ChangesPage({ who, since, crystal, from }: Filters) {
     if (since === "ever") return;
     return new Date(Date.now() - Number(since) * 86_400_000).toISOString().slice(0, 13).concat(":00:00Z");
   }, [since]);
-  const list = useQuery(q.changes({ who: "all", since: after }));
+  const list = useQuery(q.changes({ who: "all", since: after, crystal }));
   const me = useQuery(q.session()).data;
   const places = useQuery(q.crystals()).data?.crystals ?? [];
   const events = (list.data?.events ?? []).filter((e) => visibleEvent(e) && !isCatalyst(actor(e)));

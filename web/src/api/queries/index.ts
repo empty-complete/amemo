@@ -531,11 +531,10 @@ export const q = {
       queryFn: async () => data(await api.GET("/crystals")),
       staleTime: 30_000,
     }),
-  changes: (p: { who: "all" | "person" | "model"; since?: string }) =>
+  changes: (p: { who: "all" | "person" | "model"; since?: string; crystal?: string }) =>
     queryOptions({
       queryKey: ["changes", p],
-      queryFn: async () =>
-        data(await api.GET("/changes", { params: { query: { who: p.who, since: p.since } } })),
+      queryFn: async () => data(await api.GET("/changes", { params: { query: { ...p, limit: 500 } } })),
     }),
 };
 

@@ -1,8 +1,9 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { i18n } from "../../app/i18n";
 import { renderWithApp } from "../../test/render";
 import { HOLD } from "../news/guard";
-import { ChangesPage, pieces } from "./ChangesPage";
+import { ChangesPage, pieces, what } from "./ChangesPage";
 import { type ChangeEvent, visibleEvent } from "./event";
 
 test("the day shows the person, the record and the crystal, without queue events", async () => {
@@ -12,6 +13,19 @@ test("the day shows the person, the record and the crystal, without queue events
   expect(within(today).getAllByRole("link").length).toBeGreaterThan(0);
   expect(screen.queryByText(/Ждёт проверки/)).toBeNull();
   expect(screen.queryByText("Checker")).toBeNull();
+});
+
+test("the summary names a single changed value and leaves the author in the author column", () => {
+  const values = (amount: number) => [{ amount, unit: "kN" }, { amount: 45, unit: "m" }];
+  const event: ChangeEvent = {
+    id: "1",
+    at: "2026-03-16T13:00:00Z",
+    type: "revision",
+    agent: "person:anna",
+    changes: [{ path: "/content/values", before: values(41), after: values(46) }],
+  };
+  expect(what(event, i18n.t, "ru")).toBe("41 кН → 46 кН");
+  expect(what({ ...event, type: "link_created" }, i18n.t, "ru")).toBe("новая связь");
 });
 
 test("only changes that put a record away or bring it back are visible", () => {
