@@ -8,6 +8,7 @@ import {
   useMatch,
 } from "@tanstack/react-router";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { watchPlays } from "../../test/played";
 import { openHistory, watchBack } from "./history";
 import { usePageMemory, useShownTab, watchPages } from "./memory";
 import { usePageName } from "./names";
@@ -47,7 +48,7 @@ function Shell() {
 /** The program with a pane that scrolls no further than its page is high; high sets that. */
 async function start() {
   const root = createRootRoute({ component: Shell });
-  const routes = ["/", "/news", "/drafts"].map((path) =>
+  const routes = ["/", "/news", "/drafts", "/atom/1"].map((path) =>
     createRoute({ getParentRoute: () => root, path, component: Page }),
   );
   const long = createRoute({ getParentRoute: () => root, path: "/long", component: Long });
@@ -154,6 +155,16 @@ test("a place that is still looked for gives way to the hand", async () => {
   await go("/ui/drafts");
   await back("/");
   await waitFor(() => expect(main.scrollTop).toBe(40));
+});
+
+test("a record comes from the side it lies on; the first page and a list after a list just stand", async () => {
+  const played = watchPlays();
+  const { go, back } = await start();
+  await go("/ui/news");
+  expect(played).toEqual([]);
+  await go("/ui/atom/1");
+  await back("/news");
+  await waitFor(() => expect(played.map((p) => p.from.translate)).toEqual(["14px 0", "-14px 0"]));
 });
 
 test("closing the window keeps the scroll of the open page", async () => {

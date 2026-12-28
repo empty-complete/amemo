@@ -8,6 +8,7 @@ import mainRu from "../../i18n/ru.json";
 import { db } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { CLOUD_REF, ITEM, LAB, R, VERSIONED, versionsMock } from "../../mocks/versions";
+import { watchPlays } from "../../test/played";
 import { renderWithApp } from "../../test/render";
 import { type Sent, waitingSave } from "../../test/waitingSave";
 import pageRu from "../record/i18n/ru.json";
@@ -412,6 +413,24 @@ test("one stop of Tab: the arrows choose at once; V, D, N work by the place of t
   await keys.keyboard("{Escape}");
   await waitFor(() => expect(router.state.location.search).toEqual({}));
   await waitFor(() => expect(screen.getByRole("button", { name: /^5 версий/ })).toHaveFocus());
+});
+
+test("another version comes by its text alone, the title and the line stand; the arrows bring it at once", async () => {
+  versionsMock.state = "newer";
+  await open();
+  await chosen(R.mine3);
+  const played = watchPlays();
+  await userEvent.click(await row(R.lab3));
+  await chosen(R.lab3);
+  await waitFor(() => expect(played.length).toBeGreaterThan(0));
+  for (const { el, from, ms } of played) {
+    expect([from, ms]).toEqual([{ opacity: 0 }, 120]);
+    expect(el.closest(".rec__title, .rec__meta")).toBeNull();
+  }
+  played.length = 0;
+  await userEvent.keyboard("{End}");
+  await waitFor(() => expect(document.querySelector(".rec__col")).toHaveTextContent("иногда выше 80 %"));
+  expect(played).toEqual([]);
 });
 
 test("a narrow page: the rows stand in a card over the title; a choice shuts it, the arrows do not", async () => {

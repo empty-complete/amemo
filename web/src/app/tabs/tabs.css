@@ -58,7 +58,7 @@
     opacity 120ms ease-out,
     background-color 240ms ease-out,
     translate 300ms var(--sp-size),
-    scale 320ms var(--sp-pop);
+    scale 300ms var(--sp-pop);
 }
 @starting-style {
   .strip__row[data-live] > .ftab {

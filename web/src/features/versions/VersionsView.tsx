@@ -3,7 +3,7 @@
 // what can be done with the version. The address: /atom/<ref>?view=versions&at=<version>.
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
@@ -11,6 +11,7 @@ import type { VersionGraph, VersionNode } from "../../api/queries/versions";
 import type { components } from "../../api/schema";
 import { IconButton, Tip } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
+import { fadeIn } from "../../ui/motion/slide";
 import { type MenuRow, StepMenu } from "../../ui/StepMenu";
 import { wholeText } from "../../ui/textOf";
 import { type Arrival, arriveOwn } from "../record/arrival";
@@ -45,6 +46,9 @@ import "./i18n/load";
 import "./versions.css";
 
 type View = components["schemas"]["RecordView"];
+
+/** Everything of a version but its title and the line under it. */
+const TEXT = ":scope > :not(.rec__title, .rec__meta, .rec__under)";
 
 /** The text of a version: the same parts as those of the record, and what changed in each of them. */
 function VersionText({
@@ -153,6 +157,8 @@ function Shown({
   const list = useRef<HTMLDivElement>(null);
   // the row of the version takes the focus when the versions open and after a deed, unless something else has it
   const moved = useRef(!!fromPage);
+  // the arrow keys go through the versions without a motion
+  const byKeys = useRef(false);
   const { node: chosen, drawn, now } = versions;
   const deeds = useDeeds({
     recordRef,
@@ -161,6 +167,7 @@ function Shown({
     legacy: versions.legacy,
     onShow: (id) => {
       moved.current = true;
+      byKeys.current = false;
       if (id) versions.pick(id);
       else versions.toNow();
     },
@@ -215,6 +222,13 @@ function Shown({
   const was = marks ? drawn?.was : undefined;
   const compared = !!node && !!drawn?.base;
   const changes = useChanges(column, `${node?.id} ${drawn?.base?.id} ${marks} ${!!joining}`);
+  // another version comes in the place of this one by its text alone
+  const last = useRef(node?.id);
+  useLayoutEffect(() => {
+    if (last.current && node && last.current !== node.id && !byKeys.current)
+      for (const part of column.current?.querySelectorAll<HTMLElement>(TEXT) ?? []) fadeIn(part);
+    last.current = node?.id;
+  }, [node]);
   useLetters({
     KeyV: joining ? undefined : versions.toNow,
     KeyD: compared && !joining ? () => setMarks(!marks) : undefined,
@@ -255,6 +269,7 @@ function Shown({
         shown={versions.shown}
         menu={(n) => menuOf(n, true)}
         onChoose={(id, keys) => {
+          byKeys.current = !!keys;
           deeds.forget();
           versions.pick(id);
           if (!keys) setRowsOpen(false);
@@ -403,6 +418,7 @@ function Shown({
   );
   return (
     <Frame
+      of={recordRef}
       name={title}
       label="rec-title"
       top={card}

@@ -12,6 +12,7 @@ import { recordMark } from "../../app/tabs/names";
 import { Unfold } from "../../ui/Fold";
 import { formatValue } from "../../ui/format";
 import { Icon } from "../../ui/icons";
+import { fadeIn } from "../../ui/motion/slide";
 import { RowGrid } from "../../ui/RowGrid";
 import { type MenuRow, StepMenu } from "../../ui/StepMenu";
 import { useFamily } from "../../ui/useFamily";
@@ -232,7 +233,10 @@ function ClosedLine({
   const focus = useRef<number | null>(null);
   useEffect(() => {
     if (focus.current === null || seen.length <= focus.current) return;
-    list.current?.querySelectorAll<HTMLElement>(".rowgrid__open")[focus.current]?.focus();
+    const drawn = [...(list.current?.querySelectorAll<HTMLElement>(".rowgrid__row") ?? [])];
+    const more = drawn.slice(focus.current);
+    more[0]?.querySelector<HTMLElement>(".rowgrid__open")?.focus();
+    for (const row of more) fadeIn(row, 220);
     focus.current = null;
   }, [seen.length]);
   return (
@@ -369,7 +373,9 @@ function RestLine({
   const box = useRef<HTMLDivElement>(null);
   const pressed = useRef(false);
   useEffect(() => {
-    if (open && pressed.current) box.current?.querySelector<HTMLElement>("h2 > button")?.focus();
+    if (!open || !pressed.current) return;
+    box.current?.querySelector<HTMLElement>("h2 > button")?.focus();
+    fadeIn(box.current, 200);
   }, [open]);
   if (open) return <div ref={box}>{children}</div>;
   const low = (word: string) => word.charAt(0).toLocaleLowerCase(i18n.language) + word.slice(1);

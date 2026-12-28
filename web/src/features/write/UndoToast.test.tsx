@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { watchPlays } from "../../test/played";
 import { enqueue, failed, notice, resetQueue, UNDO_MS } from "./submitQueue";
 import { UndoToasts } from "./UndoToast";
 
@@ -43,6 +44,20 @@ test("a pointer that only lay where the line came does not stop its time", async
   expect(screen.getByRole("alert")).toHaveTextContent("Не сохранилось: «Мачта».");
   await pass(UNDO_MS + 500);
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("a line that is gone fades where it stood: no press and no reader finds it there", async () => {
+  const user = userEvent.setup();
+  const played = watchPlays();
+  render(<UndoToasts />);
+  act(() => failed("Не сохранилось: «Мачта»."));
+  await user.click(screen.getByRole("button", { name: "Закрыть" }));
+  expect(played.map((p) => [p.from, p.ms])).toEqual([[{ opacity: 1 }, 150]]);
+  const copy = played[0]?.el as HTMLElement;
+  expect(copy).toHaveTextContent("Не сохранилось: «Мачта».");
+  expect(screen.queryByRole("alert", { hidden: true })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Закрыть" })).toBeNull();
+  copy.remove();
 });
 
 test("a line that leads somewhere has one button, and one that stays can be closed", async () => {

@@ -218,7 +218,22 @@ html[data-keyboard] .shell > .keeper-status {
   cursor: default;
 }
 .turns {
-  transition: rotate 320ms var(--sp-pop);
+  transition: rotate 300ms var(--sp-pop);
+}
+/* the rows of a line come once it has opened a little, and are gone when it has closed (styles/move.css) */
+.rec .unfold {
+  transition:
+    opacity 200ms ease-out 50ms,
+    grid-template-rows 300ms var(--sp-size);
+}
+.rec .unfold[data-exiting] {
+  transition:
+    opacity 200ms var(--mv-out),
+    grid-template-rows 200ms var(--mv-out);
+}
+:root[data-move="fade"] .rec .unfold {
+  transition-delay: 0s;
+  transition-duration: var(--dur-micro);
 }
 [aria-expanded="true"] > .turns {
   rotate: 180deg;

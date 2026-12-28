@@ -189,6 +189,7 @@ function Note({ view: saved }: { view: View }) {
   return (
     <Frame
       page={writing.page}
+      of={ref}
       name={title}
       label={writing.writing ? undefined : "rec-title"}
       gone={out || view.status === "superseded"}

@@ -3,7 +3,7 @@
 // it leaves.
 import { type AnyRouter, type ParsedLocation, useRouter, useRouterState } from "@tanstack/react-router";
 import { useCallback, useState, useSyncExternalStore } from "react";
-import { motion, play } from "../../ui/motion/chips";
+import { comeFrom, fadeIn } from "../../ui/motion/slide";
 import { covered } from "../covered";
 import { inApp } from "../shell/WindowControls";
 import { type PlaceState, tabs } from "./store";
@@ -180,10 +180,10 @@ export function watchPages(router: AnyRouter) {
     // the same page under a rewritten address stays where it is
     if (was?.pathname === toLocation.pathname && tabs.stays(was.state, toLocation.state)) return;
     putBack(key);
-    if (turned) arrive(key);
+    if (turned) return arrive(key);
+    comes(was, toLocation);
     // ← in this tab: the row that was pressed, unless something else has the focus
-    else if (inApp && document.activeElement === document.body && tabs.entry(key)?.memory?.[FOCUS])
-      putFocus(key);
+    if (inApp && document.activeElement === document.body && tabs.entry(key)?.memory?.[FOCUS]) putFocus(key);
   });
   window.addEventListener("pagehide", () => {
     keepScroll(page?.state.__TSR_key);
@@ -191,11 +191,28 @@ export function watchPages(router: AnyRouter) {
   });
 }
 
+const isRecord = (at: ParsedLocation) => at.pathname.includes("/atom/");
+
+/** In one tab a record comes from the side it lies on: the next page from the right, the one before from the left. */
+function comes(was: ParsedLocation | undefined, to: ParsedLocation) {
+  if (!was || was.pathname === to.pathname || !(isRecord(was) || isRecord(to))) return;
+  const way = Math.sign(to.state.__TSR_index - was.state.__TSR_index);
+  const main = document.getElementById("main");
+  const here = main?.querySelector<HTMLElement>(":scope > *");
+  const run = way && here ? comeFrom(here, way * 14, 300) : null;
+  if (!main || !run) return;
+  // no bar to scroll comes for the few pixels past the edge
+  main.style.overflowX = "clip";
+  const end = () => {
+    main.style.overflowX = "";
+  };
+  run.onfinish = end;
+  run.oncancel = end;
+}
+
 /** Another tab is in front. What lies over the page (a window, the list of tabs) keeps the focus. */
 function arrive(key: string | undefined) {
-  const here = document.querySelector<HTMLElement>("#main > *");
-  if (here && motion() !== "still" && !document.hidden && typeof here.animate === "function")
-    play(here, [{ opacity: 0 }, { opacity: 1 }], 140, "--ease");
+  fadeIn(document.querySelector<HTMLElement>("#main > *"), 140);
   const held = stays || covered() || !!document.activeElement?.closest('[role="menu"]');
   stays = false;
   if (!held) putFocus(key);

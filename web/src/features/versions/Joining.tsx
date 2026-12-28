@@ -394,6 +394,7 @@ export function Joining({
   const save = aim.into ? t("versions.merge.save_into", { crystal: aim.into }) : t("versions.merge.save");
   return (
     <Frame
+      of={aim.page}
       name={now}
       label="rec-title"
       tools={

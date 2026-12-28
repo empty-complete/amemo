@@ -3,6 +3,7 @@
 import { type ReactNode, type Ref, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { sidebarStore } from "../../app/shell/sidebarRail";
 import { useTabs } from "../../app/tabs/store";
+import { useGiveRoom } from "./giveRoom";
 import { useKeyboard } from "./keyboard";
 import { useRoom } from "./room";
 import "./record.css";
@@ -36,6 +37,7 @@ function useBar() {
 
 export function Frame({
   page,
+  of,
   name,
   label,
   called,
@@ -48,6 +50,8 @@ export function Frame({
 }: {
   /** The page itself: the turn from reading to writing holds it in place (turn.ts). */
   page?: Ref<HTMLElement>;
+  /** The record: its text, its versions and their joining are faces of one page. */
+  of?: string;
   /** The name of the record: in the bar, when the title has gone and no tab says it. */
   name?: string;
   /** The id of the title. */
@@ -68,6 +72,7 @@ export function Frame({
   useKeyboard();
   const { bar, column, stuck, past } = useBar();
   const open = !!beside;
+  const rec = useGiveRoom(of, open);
   useLayoutEffect(() => {
     if (!open || window.innerWidth < FOLDS.from || window.innerWidth > FOLDS.to) return;
     sidebarStore.fold(true);
@@ -75,7 +80,14 @@ export function Frame({
   }, [open]);
   const named = useTabs().tabs.length > 1 && room !== "phone";
   return (
-    <div className="rec" data-room={room} data-beside={open || undefined} data-stuck={stuck || undefined}>
+    <div
+      ref={rec}
+      className="rec"
+      data-of={of}
+      data-room={room}
+      data-beside={open || undefined}
+      data-stuck={stuck || undefined}
+    >
       <article
         ref={page}
         className="rec__page"
