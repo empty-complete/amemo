@@ -24,6 +24,13 @@ test("the scene chooses a checked panel model and keeps the background client", 
     body: { profile: "own:local:8b", client_key: crypto.randomUUID(), message: "Hello" },
   });
   expect(ask.data?.without_search).toBe(true);
+  const reviewer = { slot: "reviewer", profile: "codex:gpt-5.4" } as const;
+  await api.PUT("/chat/agents", { body: reviewer });
+  const review = await api.POST("/chat/conversations/{slot}", {
+    params: { path: { slot: reviewer.slot } },
+    body: { profile: reviewer.profile, client_key: crypto.randomUUID(), message: "Hello" },
+  });
+  expect(review.data).not.toHaveProperty("without_search");
   scene.result = "silent";
   expect((await api.POST(check, { body })).data?.result).toBe("silent");
   await expect(api.PUT(path, { body })).rejects.toMatchObject({ code: "own_not_checked" });

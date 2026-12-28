@@ -614,7 +614,7 @@ export function chatHandlers(sample?: Talk, scene: OwnModelScene = {}) {
         ? HttpResponse.json({ thread: found.meta, turns: found.turns, unanswered: found.unanswered })
         : problem(404, "no_thread");
     }),
-    http.post(path, async ({ request }) => {
+    http.post(path, async ({ request, params }) => {
       const body = (await request.json()) as {
         message: string;
         client_key: string;
@@ -673,7 +673,7 @@ export function chatHandlers(sample?: Talk, scene: OwnModelScene = {}) {
       target.meta = { ...target.meta, updated_at: now };
       const turn: Turn = {
         id: client_key,
-        ...(chosen()?.result === "no_search" ? { without_search: true } : {}),
+        ...(params.slot === "linker" && chosen()?.result === "no_search" ? { without_search: true } : {}),
         question: message,
         files: attached,
         answer: "Sample reply / Ответ на примере",
