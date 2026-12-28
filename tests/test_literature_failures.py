@@ -126,7 +126,7 @@ TABLE: list[tuple[str, list[str]]] = [
         "tests/test_held.py::test_p10_36_the_snapshot_carries_the_held_bytes"]),
     ("бэкап восстановлен на другом компьютере", [
         "tests/test_places.py::test_locate_finds_a_file_by_its_place_outside_the_documents_folder",
-        "web/tools/literature-scenes/lit-09.mjs::lit09-not-found"]),
+        "web/tools/ui-review-documents.mjs::list-missing"]),
     ("облачный файл только в сети (диск не скачал)", [
         "tests/test_online_only.py::test_a_file_only_online_is_refused_by_name_and_counted_in_a_folder",
         "tests/test_online_only.py::test_a_known_file_freed_by_the_drive_is_read_only_when_the_person_opens_it"]),
@@ -182,6 +182,8 @@ def _exists(check: str) -> bool:
     if path.endswith(".py"):
         return name in _python_tests(path)
     text = (ROOT / path).read_text(encoding="utf-8")
+    if path == "web/tools/ui-review-documents.mjs":
+        return name in text.partition("const states = `")[2].partition("`")[0].split()
     if path.endswith(".mjs"):
         return f'"{name}"(page)' in text
     return f'test("{name}"' in text or f'it("{name}"' in text

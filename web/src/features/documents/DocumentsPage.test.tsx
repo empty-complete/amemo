@@ -112,6 +112,24 @@ test("the desktop file chooser sends only its ticket", async () => {
   expect(screen.queryByLabelText("Путь")).toBeNull();
 });
 
+test("приложение без команды выбора: «Обновите приложение.», поля пути нет", async () => {
+  const asked: unknown[] = [];
+  mock(asked);
+  const invoke = vi.fn().mockRejectedValue("Command pick_documents not found");
+  (window as { __TAURI__?: unknown }).__TAURI__ = { core: { invoke } };
+  await renderWithApp(
+    <>
+      <DocumentsPage />
+      <UndoToasts />
+    </>,
+  );
+  await userEvent.click(await screen.findByRole("button", { name: "Добавить" }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Файлы…" }));
+  expect(await screen.findByText("Обновите приложение.")).toBeVisible();
+  expect(screen.queryByLabelText("Путь")).toBeNull();
+  expect(asked).toEqual([]);
+});
+
 test("the DOI window finds before adding and never adds an existing card", async () => {
   mock([]);
   const asked: unknown[] = [];
