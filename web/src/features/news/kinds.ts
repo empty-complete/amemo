@@ -34,7 +34,8 @@ export const together = (text: string) =>
   text
     .replace(/(\d) (?=\p{L})/gu, "$1\u00a0")
     .replace(/(^|\s)(в|к|с|у|о|из|на|по|от|до|за|для) (?=\p{L})/giu, "$1$2\u00a0")
-    .replace(/(\p{L})\/(?=\p{L})/gu, "$1/\u2060");
+    .replace(/(\p{L})\/(?=\p{L})/gu, "$1/\u2060")
+    .replace(/: (?=\d+$)/, ":\u00a0");
 
 const today = (at: string) => new Date(at).toDateString() === new Date().toDateString();
 
@@ -245,17 +246,21 @@ export function describeNeed(row: Need, t: TFunction, lang: string, inside = fal
     case "edit":
       target = "record";
       if (group) {
-        question = t("news.groupEdit", { who, n });
+        const doubles = items.every(joins);
+        question = t(doubles ? "news.groupDouble" : "news.groupEdit", { who, n });
         names((one) => titleOf(one), 2);
-        pair("keepAll", "acceptAll", "stayAll", "acceptedAll");
+        if (doubles) pair("keepDoubles", "mergeAll", "keptDoubles", "joinedAll");
+        else pair("keepAll", "acceptAll", "stayAll", "acceptedAll");
       } else if (joins(row)) {
         const other = titleOf(row, 1);
+        // in a group the line over them has said what they are
+        const key = first === other ? (inside ? "one" : "doubleOne") : inside ? "two" : "double";
         const found = (shown: (text: string) => string) =>
-          t(first === other ? "news.doubleOne" : "news.double", { name: shown(first), other: shown(other) });
+          t(`news.${key}`, { name: shown(first), other: shown(other) });
         question = found(cut);
         name = found(String);
         fact(changeText(row, t, lang));
-        pair("keepMine", "merge", "stays", "joined");
+        pair("keepBoth", "merge", "keptBoth", "joined");
       } else {
         question = t("news.edit", { who, name: cut(first) });
         fact(changeText(row, t, lang));

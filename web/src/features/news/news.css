@@ -104,6 +104,15 @@ a.need-title {
 .news-cite > svg {
   margin-inline-start: var(--s-2xs);
 }
+/* the sign takes no room in its line, which keeps some free at the end: it never stands on the next one alone */
+.need-title:has(> svg) {
+  --sign: calc(14px + var(--s-2xs));
+  box-sizing: border-box;
+  padding-inline-end: var(--sign);
+}
+.need-title > svg {
+  margin-inline-end: calc(-1 * var(--sign));
+}
 :is(.news-line, .need-title)[aria-expanded="true"] > svg {
   transform: rotate(180deg);
 }
@@ -431,6 +440,18 @@ html[data-w="slim"] .news-over:has(+ .rec) {
     flex-wrap: wrap;
     row-gap: 0;
   }
+  /* a dot between two facts; where the next one begins a line, its dot is cut off with the edge */
+  .need-facts:not([data-failed]) {
+    column-gap: 0;
+    margin-inline-start: -1rem;
+    clip-path: inset(0 0 0 1rem);
+  }
+  .need-facts:not([data-failed]) > .need-fact::before {
+    content: "·";
+    flex: 0 0 1rem;
+    margin-inline-end: calc(-1 * var(--s-2xs));
+    text-align: center;
+  }
   .need-fact {
     max-width: 100%;
   }
@@ -442,8 +463,11 @@ html[data-w="slim"] .news-over:has(+ .rec) {
   .news-short {
     display: inline;
   }
-  .need-fact:has(.news-cite)::before {
-    display: none;
+  .need-facts > .need-fact:has(.news-cite)::before {
+    content: "";
+  }
+  .need-facts[data-failed] > .need-fact:has(.news-cite)::before {
+    content: none;
   }
   .news-thing {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 10.5rem;
@@ -488,6 +512,8 @@ html[data-w="slim"] .news-over:has(+ .rec) {
     min-height: 2rem;
   }
   .need-fact:has(.news-cite) {
+    flex-wrap: wrap;
+    row-gap: 0;
     width: 100%;
   }
   .need-child,
