@@ -271,9 +271,27 @@ test("3D: перетаскивание тянет соседа, карта ус�
 });
 
 test("старый адрес открывает всю карту без выделения", async ({ page }) => {
+  // Observe the opacity of each batch painted by the real 2D canvas.
+  const families = ["source", "work", "object"];
+  await page.addInitScript((names: string[]) => {
+    const proto = CanvasRenderingContext2D.prototype;
+    proto.fill = new Proxy(proto.fill, {
+      apply(fill, ctx: CanvasRenderingContext2D, args) {
+        const { canvas, fillStyle, globalAlpha } = ctx;
+        if (canvas.closest(".memory-map__canvas")) {
+          const css = getComputedStyle(canvas);
+          for (const family of names) {
+            if (fillStyle === css.getPropertyValue(`--fam-${family}`).trim())
+              canvas.dataset[family] = String(globalAlpha);
+          }
+        }
+        return Reflect.apply(fill, ctx, args);
+      },
+    });
+  }, families);
   await page.goto("./?f=object");
-  await placedNode(page, E3);
-  await placedNode(page, A3);
+  const canvas = page.locator(".memory-map__canvas canvas").first();
+  for (const family of families) await expect(canvas).toHaveAttribute(`data-${family}`, "1");
   await expect(page.getByRole("button", { name: "Фильтры", exact: true })).toBeVisible();
   await expect(page.locator(".home__chosen")).toHaveCount(0);
   await expect(page.locator(".home__line")).toHaveText("30 записей · 35 связей");
