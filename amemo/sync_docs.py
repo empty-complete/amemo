@@ -184,7 +184,7 @@ def _keys_state(conn: psycopg.Connection, crystal, role: str | None, person) -> 
 def _team_state(conn: psycopg.Connection, role: str | None) -> dict:
     """«Кто приглашает» в состоянии: pass_on всем; администратору — team.joined, номер последней строки журнала
     «вошёл по приглашению не-администратора», и имя вошедшего (точка «Новый участник»), и team.asks — сколько
-    заявок ждут ответа (точка «Заявки: N»)."""
+    заявок ждут ответа."""
     from . import team
     if not team.initialised(conn):
         return {}
@@ -193,7 +193,7 @@ def _team_state(conn: psycopg.Connection, role: str | None) -> dict:
         out["team"] = team.joined(conn)
         if conn.execute("SELECT to_regclass('access_ask')").fetchone()[0] is not None:
             from . import asks
-            out["team"]["asks"] = asks.waiting_count(conn)       # net-14: the point «Заявки: N»
+            out["team"]["asks"] = asks.waiting_count(conn)       # net-14
     return out
 
 

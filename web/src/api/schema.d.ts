@@ -10048,7 +10048,7 @@ export interface components {
             people?: number;
             /** @description 16 characters of sha256 of the statements of the signed-in person, their states and the computers not vouched yet (feature keys): the same — nothing to present */
             keys_mark?: string;
-            /** @description Administrator only (feature keys): how many ids wait for the administrator, the last one and its name (the point «Новый id») */
+            /** @description Administrator only (feature keys): how many ids wait for the administrator, the last one and its name */
             team_ids?: {
                 waiting?: number;
                 /** Format: date-time */
@@ -10062,7 +10062,7 @@ export interface components {
                 /** @description The number of that log row */
                 joined: number | null;
                 name: string | null;
-                /** @description Requests for access that wait for an answer (feature ask, net-14; the point «Заявки: N») */
+                /** @description Requests for access that wait for an answer (feature ask, net-14) */
                 asks?: number;
             };
         };
@@ -11117,7 +11117,7 @@ export interface components {
                 saved: string | null;
                 /**
                  * Format: date-time
-                 * @description When the private key was made here (net-6: the point «Сохраните личный ключ» waits until the next day)
+                 * @description When the private key was made here (net-6: «Новое» asks to save it from the next day on)
                  */
                 made?: string | null;
             };
@@ -11317,9 +11317,9 @@ export interface components {
                 joined: number | null;
                 /** @description The name of that person */
                 name: string | null;
-                /** @description Administrator only (feature ask, net-14): requests for access that wait for an answer (the point «Заявки: N») */
+                /** @description Administrator only (feature ask, net-14): requests for access that wait for an answer */
                 asks?: number;
-                /** @description Administrator only (feature keys): ids that wait for the administrator (the point «Новый id») */
+                /** @description Administrator only (feature keys): ids that wait for the administrator */
                 ids?: {
                     waiting?: number;
                     /** Format: date-time */

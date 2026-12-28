@@ -10387,7 +10387,7 @@ components:
         keys_mark: { type: string, description: "16 characters of sha256 of the statements of the signed-in person, their states and the computers not vouched yet (feature keys): the same — nothing to present" }
         team_ids:
           type: object
-          description: "Administrator only (feature keys): how many ids wait for the administrator, the last one and its name (the point «Новый id»)"
+          description: "Administrator only (feature keys): how many ids wait for the administrator, the last one and its name"
           properties:
             waiting: { type: integer }
             last: { type: [string, "null"], format: date-time }
@@ -10400,7 +10400,7 @@ components:
           properties:
             joined: { type: [integer, "null"], description: "The number of that log row" }
             name: { type: [string, "null"] }
-            asks: { type: integer, minimum: 0, description: "Requests for access that wait for an answer (feature ask, net-14; the point «Заявки: N»)" }
+            asks: { type: integer, minimum: 0, description: "Requests for access that wait for an answer (feature ask, net-14)" }
     SyncDocument:
       type: object
       required: [type]
@@ -11323,7 +11323,7 @@ components:
           properties:
             state: { type: string, enum: [none, open, locked, absent, missing, no_work], description: "none — no key; open — not saved; locked — saved under a password; absent — not on this computer; missing — the key of the base is not here; no_work — signatures do not work on this computer" }
             saved: { type: [string, "null"], format: date-time }
-            made: { type: [string, "null"], format: date-time, description: "When the private key was made here (net-6: the point «Сохраните личный ключ» waits until the next day)" }
+            made: { type: [string, "null"], format: date-time, description: "When the private key was made here (net-6: «Новое» asks to save it from the next day on)" }
         was:
           type: array
           description: "Former ids of this person here"
@@ -11465,10 +11465,10 @@ components:
             pass_on: { type: boolean, description: "«Приглашают: все» on the server" }
             joined: { type: [integer, "null"], description: "Administrator only: the number of the last log row of a person who joined by a member's invitation (the point «Новый участник»); the app remembers the one it saw" }
             name: { type: [string, "null"], description: "The name of that person" }
-            asks: { type: integer, minimum: 0, description: "Administrator only (feature ask, net-14): requests for access that wait for an answer (the point «Заявки: N»)" }
+            asks: { type: integer, minimum: 0, description: "Administrator only (feature ask, net-14): requests for access that wait for an answer" }
             ids:
               type: ["object", "null"]
-              description: "Administrator only (feature keys): ids that wait for the administrator (the point «Новый id»)"
+              description: "Administrator only (feature keys): ids that wait for the administrator"
               properties:
                 waiting: { type: integer }
                 last: { type: [string, "null"], format: date-time }
