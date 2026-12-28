@@ -305,6 +305,24 @@ def test_p9_29_zotero_without_the_minus_filter_still_gives_no_note_cards(kb, sto
     assert "Список на лето: две книги о стекле." not in str(cards(kb))
 
 
+def test_stop_between_batches_leaves_the_first_card_matched(kb, store, docs, monkeypatch):
+    monkeypatch.setattr(read, "BATCH", 1)
+    bib = {"title": "Waves", "type": "article-journal", "DOI": "10.5555/waves"}
+    plan = {"body": read._body(bib, "Waves", None, "@one")}
+    read._write_cards(kb, store, docs, [plan], agent=PERSON)
+    kept = []
+
+    def step():
+        if kept:
+            raise read._Stopped
+
+    with pytest.raises(read._Stopped):
+        read._write_cards(kb, store, docs, [plan, plan], agent=PERSON,
+                          keep=lambda p, atom: kept.append(atom), step=step)
+    assert len(kept) == 1
+    assert kb.execute("SELECT status FROM atom WHERE id = %s", (kept[0],)).fetchone()[0] == "superseded"
+
+
 def test_an_interrupted_reading_leaves_no_card_without_its_key(kb, store, docs, zotero, monkeypatch):
     """zotero-5: cards were committed package by package and their zotero_item rows only at the end, so a reading
     that broke off left orphan cards and the next «Прочитать» wrote every one of them again."""

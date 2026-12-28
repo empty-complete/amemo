@@ -333,6 +333,8 @@ def _write_cards(conn, store, docs, plans: list[dict], *, agent: str, keep=None,
     """Карточки пакетами: пакет отклонён — каждую карточку пакета отдельно, чтобы одна не держала другие. keep(plan) —
     ключи Zotero карточки в той же транзакции, что сама карточка: прерванное чтение не оставляет карточек без ключей,
     и следующее «Прочитать» их узнаёт, а не пишет второй раз."""
+    from .. import card_pairs
+
     out: list[uuid.UUID | None] = []
     for start in range(0, len(plans), BATCH):
         if step:
@@ -347,25 +349,22 @@ def _write_cards(conn, store, docs, plans: list[dict], *, agent: str, keep=None,
                     keep(p, atom)
         if ids:
             out.extend(ids)
-            continue
-        for p in chunk:
-            with conn.transaction():
-                one = check.submit(conn, store, docs, [check.Proposal("atom", p["body"])], agent=agent,
-                                   card_origin="zotero", reason="Zotero", meet=False)
-                atom = uuid.UUID(str(one.records[0]["record_id"])) if one.state == "approved" else None
-                if atom is not None and keep is not None:
-                    keep(p, atom)
-            out.append(atom)
-    from .. import card_pairs
-
-    # the cards meet the others only now: the meeting reads their Zotero attachments (keep), which a join without a
-    # question must see (read-4 same-work-1)
-    for atom in out:
-        if atom is not None:
-            try:
-                card_pairs.meet(conn, atom, agent=agent)
-            except Exception:                         # noqa: BLE001 — встреча не валит запись
-                log.warning("a card did not meet the others", exc_info=True)
+        else:
+            for p in chunk:
+                with conn.transaction():
+                    one = check.submit(conn, store, docs, [check.Proposal("atom", p["body"])], agent=agent,
+                                       card_origin="zotero", reason="Zotero", meet=False)
+                    atom = uuid.UUID(str(one.records[0]["record_id"])) if one.state == "approved" else None
+                    if atom is not None and keep is not None:
+                        keep(p, atom)
+                out.append(atom)
+        # Вложения уже видны. До проверки «Остановить» все карточки пакета встречают другие.
+        for atom in out[start:]:
+            if atom is not None:
+                try:
+                    card_pairs.meet(conn, atom, agent=agent)
+                except Exception:  # noqa: BLE001 — встреча не валит запись
+                    log.warning("a card did not meet the others", exc_info=True)
     return out
 
 
