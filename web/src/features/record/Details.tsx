@@ -14,8 +14,8 @@ import type { components } from "../../api/schema";
 import { Writer } from "../../ui/Author";
 import { formatDate, formatValue } from "../../ui/format";
 import { Icon } from "../../ui/icons";
-import { pickText, useText } from "../../ui/lang";
 import { Leaving } from "../../ui/Leaving";
+import { pickText, useText } from "../../ui/lang";
 import { type MenuRow, StepMenu } from "../../ui/StepMenu";
 import { useKindVocab } from "../crystals/kindVocab";
 import { useGoneLinks } from "../linkreview/unlink";
@@ -24,7 +24,7 @@ import { ownLine } from "../versions/tree";
 import { shortDate } from "../versions/words";
 import { afterOwnSaves } from "../write/afterOwnSaves";
 import { deed } from "../write/deed";
-import { MoveDialog, useMoveRecord } from "../write/move";
+import { MoveDialog, movedTo } from "../write/move";
 import { WRITTEN } from "../write/useSubmit";
 import type { Value } from "./Facts";
 import { groundOf } from "./ground";
@@ -138,12 +138,29 @@ function Kind({ view, blocked }: { view: View; blocked: boolean }) {
 function Folder({ view, blocked }: { view: View; blocked: boolean }) {
   const { t, i18n } = useTranslation();
   const [open, show] = useState(false);
-  const move = useMoveRecord();
-  if (blocked) return <>{view.folder}</>;
+  const qc = useQueryClient();
+  const now = view.folder ?? null;
+  if (blocked) return <>{now}</>;
+  const put = (folder: string | null) => async () => {
+    data(await api.PATCH("/records/{ref}/folder", { params: { path: { ref: view.ref } }, body: { folder } }));
+  };
+  const move = (to: string | null) => {
+    if (to === now) return;
+    deed({
+      ref: view.ref,
+      toast: movedTo(qc, { records: [view] }, to),
+      run: put(to),
+      back: put(now),
+      onDone: () => {
+        for (const key of ["record", "records", "records-about", "folders", "changes"])
+          void qc.invalidateQueries({ queryKey: [key] });
+      },
+    });
+  };
   return (
     <>
       <Button className="details__choice" aria-haspopup="dialog" onPress={() => show(true)}>
-        <span>{view.folder ?? t("page.folder_none")}</span>
+        <span>{now ?? t("page.folder_none")}</span>
         <Icon name="down" size={14} />
       </Button>
       <Suspense fallback={null}>
@@ -152,7 +169,7 @@ function Folder({ view, blocked }: { view: View; blocked: boolean }) {
             <MoveDialog
               of={{ records: [{ ...view, label: titleOf(view, i18n.language) }] }}
               onClose={() => show(false)}
-              onMove={(to) => move(view, to)}
+              onMove={move}
             />
           )}
         </Leaving>

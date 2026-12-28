@@ -173,7 +173,9 @@ test("папку выбирают в дереве, прежняя возвращ
   expect(await screen.findByText("Перенесено в «Метеоплощадка»")).toBeVisible();
   expect(await beside.findByRole("button", { name: "Проекты/Метеоплощадка" })).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Отменить" }));
-  await user.click(await beside.findByRole("button", { name: "Области/Приборы" }));
+  expect(await beside.findByRole("button", { name: "Области/Приборы" })).toBeVisible();
+  await user.click(await screen.findByRole("button", { name: "Вернуть" }));
+  await user.click(await beside.findByRole("button", { name: "Проекты/Метеоплощадка" }));
   const second = within(await screen.findByRole("dialog"));
   await user.click(await second.findByRole("row", { name: "Основной" }));
   await user.click(second.getByRole("button", { name: "Перенести" }));
