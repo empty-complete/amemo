@@ -61,7 +61,7 @@ test("a whole mixed batch asks once about the new records and the edits", async 
   );
   await renderWithApp(<ChangesPage who="model" since="ever" />, "/changes");
   expect(await screen.findByRole("button", { name: "Новые записи и правки 4" })).toBeVisible();
-  await userEvent.click(screen.getByRole("button", { name: "Вернуть всё" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Вернуть всё" }));
   expect(screen.getByText("Убрать 3 записи и вернуть 1?")).toBeVisible();
 });
 
