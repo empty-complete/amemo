@@ -108,7 +108,8 @@ REMINDER = (
     "Search amemo for sourced records before searching the web or files. Use amemo_search to find records and "
     "amemo_get to read a full record.",
     "At the end of the task, use the amemo-remember skill and amemo_submit to record durable findings: one record, "
-    "one claim. Mark records that helped with amemo_helpful. Never save text the user encloses in <private>…</private>.",
+    "one claim. Mark records that helped with amemo_helpful. Never save text the user "
+    "encloses in <private>…</private>.",
 )
 SEMANTIC_OFF = "Semantic search is off. Search by one to three keywords, a code, or a clause number."
 TOPIC = ("amemo has records on this topic. Search amemo with amemo_search before searching the web or files. "
