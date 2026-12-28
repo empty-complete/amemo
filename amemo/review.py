@@ -1013,7 +1013,8 @@ def _stale_sources(conn, t: str, revision_id: uuid.UUID, texts: dict | None = No
     """Источники ревизии на устаревших версиях файлов — строки для source_changed_details (и check._reasons).
     Версия с тем же текстом, что у новейшей (object_text_equal, 6.6), не устарела: вопроса нет (moved-select-5). Нет
     его и у файла, в чьём новейшем тексте стоят все цитаты ревизии (_stands). Источники без цитат не
-    спрашиваются. Новые страницы неизменных цитат сохраняются. texts — уже прочитанные тексты новейших версий: один документ — одно чтение."""
+    спрашиваются. Новые страницы неизменных цитат сохраняются. texts — уже прочитанные тексты новейших версий:
+    один документ — одно чтение."""
     texts = {} if texts is None else texts
     root = "coalesce((SELECT e.same_as FROM object_text_equal e WHERE e.digest = {v}.digest), {v}.digest)"
     rows = conn.execute(

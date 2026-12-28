@@ -69,9 +69,7 @@ export async function readZotero(page: Page) {
   await expect(section.getByText("Вся библиотека", { exact: true })).toBeVisible();
   const read = section.getByRole("button", { name: /^(Прочитать|Обновить|Повторить)$/ });
   await expect(read).toBeEnabled();
-  const started = page.waitForResponse((response) =>
-    response.url().includes("/api/v1/zotero/read?files=1"),
-  );
+  const started = page.waitForResponse((response) => response.url().includes("/api/v1/zotero/read?files=1"));
   await read.click();
   const id = (await (await started).json()).job.id;
   await expect
