@@ -5,6 +5,8 @@ import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { newNoteFolder } from "../../app/shell/folderTree";
+import { inApp } from "../../app/shell/WindowControls";
+import { closeTab } from "../../app/tabs/deeds";
 import { usePagePlace } from "../../app/tabs/memory";
 import { CrystalLabel } from "../../ui/CrystalLabel";
 import { type LangString, useText } from "../../ui/lang";
@@ -194,7 +196,9 @@ export function NewRecord({
   // it opens with decides, not one chosen later: the crystal in the crumbs does not change under the text
   const opens = useMemo(() => kind ?? loadDraft(key)?.kind ?? "note", [kind, key]);
   const place = usePlaceAbout(begun.data?.crystal?.id);
-  const writeTo = answers ? begun.data?.crystal?.id : place(opens)?.id;
+  // begun from a field of another text: it goes into the crystal of that one, whatever the address says
+  const wanted = useMemo(() => loadDraft(key)?.wanted, [key]);
+  const writeTo = wanted?.crystal ?? (answers ? begun.data?.crystal?.id : place(opens)?.id);
   // a text that is read goes where it was typed for, whatever crystal is chosen by now
   const goes = reads ? loadDraft(key)?.session : undefined;
   const crystal = goes ? (goes.crystal ?? inbox?.id) : writeTo || writeId || inbox?.id;
@@ -223,6 +227,8 @@ export function NewRecord({
   useEffect(() => holdSignIn(() => ["ended", "held"].includes(stageOf(key))), [key]);
 
   const back = () => {
+    // the text it was begun from stands on the tab before
+    if (wanted && inApp) return closeTab();
     if (fromMap && canGoBack) return router.history.back();
     if (was && isFile(was)) return void navigate({ to: "/object/$id", params: { id: was.slice(4) } });
     const ref = answers ?? was ?? about ?? related;
@@ -320,7 +326,8 @@ export function NewRecord({
     rests,
   };
   const onQueued = () => {
-    if (fromMap) back();
+    // begun from a field, it lands by itself, and that text comes back; one that waits for a press is still shown here
+    if (fromMap || (wanted && inApp && stageOf(key) === "ended")) back();
   };
   const line = (
     <div className="rec__meta">
@@ -398,7 +405,12 @@ export function NewRecord({
             const id = own ?? newDraftId();
             // the starting text of the kind before is not «Что не так»
             const said = untouched(draft) ? { ...draft, body: "" } : draft;
-            const text = { ...toDeviation(said), beside: plain, session: loadDraft(key)?.session };
+            const text = {
+              ...toDeviation(said),
+              beside: plain,
+              session: loadDraft(key)?.session,
+              wanted: draft.wanted,
+            };
             if (!own) dropDraft(key);
             if (hasText(text)) saveDraft(ownDraftKey(id), text);
             const search = { kind: "deviation", was: related, about, draft: id };

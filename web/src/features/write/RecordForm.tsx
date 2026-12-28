@@ -200,6 +200,8 @@ export function RecordForm({
     sources: draft.sources.length > 0,
     // by the place in the record: another kind may have another key for it
     filled: new Set(all.filter((f) => !blank(f, draft.values[f.key])).map((f) => f.path)),
+    // a field waits for its record: one who comes back to the text sees it
+    waits: !!draft.asked?.length,
   }));
   const filled = (f: FormField) => began.filled.has(f.path);
   const main = VALUED.has(draft.kind) ? all.find((f) => isValue(f) && filled(f)) : undefined;
@@ -214,7 +216,7 @@ export function RecordForm({
   const amiss =
     [...empty.map((r) => r.f), ...rest].some((f) => p.issues[f.key]) ||
     (!draft.sources.length && Object.keys(issues?.sources ?? {}).length > 0);
-  const open = wide ?? (amiss || !!draft.facts?.length || !!parts.card?.open);
+  const open = wide ?? (amiss || began.waits || !!draft.facts?.length || !!parts.card?.open);
   const quoted = QUOTED.has(draft.kind);
   const setSources = (sources: DraftSource[]) => onChange({ ...draft, sources });
   const sourceWord = t("edit.add_source");

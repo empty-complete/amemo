@@ -1,5 +1,6 @@
 import { Button } from "@heroui/react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "@tanstack/react-router";
 import {
   lazy,
   type ReactNode,
@@ -24,9 +25,11 @@ import { ownDescription, wholePieces, wholeText } from "../../ui/textOf";
 import type { Arrival } from "../record/arrival";
 import { afterTurn, sourceOpened } from "../record/turn";
 import { crossRef, PublishOffer } from "../team/PublishOffer";
+import { useRemoteOf, writeGate } from "../team/state";
 import { useAllowedKinds, useKindsOf } from "../team-work/allowed";
 import { type TextStyle, textAttributes } from "../text/textStyle";
 import { cardBegan, goesAlone, overShared } from "./afterShared";
+import { beginText, cameOf, noLink, takeAway, withAsked, withMade } from "./asked";
 import type { BodyEditorApi, Hit, Suggest } from "./BodyEditor";
 import { putCard } from "./card";
 import {
@@ -44,11 +47,12 @@ import {
   untouched,
   withStart,
 } from "./drafts";
-import { PropertyEditor } from "./fields";
+import { type Asking, PropertyEditor } from "./fields";
 import { HAND } from "./hands";
 import { KindPicker } from "./KindPicker";
 import { endText, type From, landText, tellHeld } from "./land";
 import { fetchMentions, useMentionKind } from "./mentionKind";
+import { openText } from "./openText";
 import { pack, storedTags, tagsOf } from "./pack";
 import { withPasted } from "./pasted";
 import {
@@ -74,7 +78,7 @@ import {
   setAside,
   touch,
 } from "./session";
-import { overlay, useSharedFields, withField } from "./sharedFields";
+import { overlay, storedKeys, useSharedFields, withField } from "./sharedFields";
 import { sourceOf, withSource } from "./source";
 import { landsTogether, remark } from "./submitQueue";
 import { poolSpelling, typedFirst } from "./tagPool";
@@ -428,9 +432,10 @@ export function RecordEditor(p: RecordEditorProps) {
     keep(next, source && text !== made ? { source: text } : {});
   };
   /** After a save or a choice: the draft stays only while something typed here is not written, a value that waits in
-   * «Не вошло» too. */
+   * «Не вошло» and a field that waits for its record too. */
   const settleDraft = (text: SharedText, unwritten: boolean, mark?: string | null) => {
-    if (!unwritten && !Object.keys(text.aside).length) dropDraft(p.draftKey, mark);
+    const waits = unwritten || !!latest.current.asked?.length;
+    if (!waits && !Object.keys(text.aside).length) dropDraft(p.draftKey, mark);
     // left meanwhile: the draft may be the one of an editor opened after it
     else if (onScreen.current) keep({ ...plain.current, body: together?.body ?? "" }, { state: "shared" });
   };
@@ -491,6 +496,70 @@ export function RecordEditor(p: RecordEditorProps) {
     },
     [fieldChanged],
   );
+
+  // a record that is not there is begun from the field that needs it, and comes into that field once it is written
+  const router = useRouter();
+  const writer = useQuery(q.session()).data;
+  const { remote } = useRemoteOf(p.crystal);
+  // it goes into the crystal of this one, so that has to be known
+  const mayBegin =
+    !!writer?.can_write &&
+    writer.agent.startsWith("person:") &&
+    writeGate(remote).create === null &&
+    (!p.recordId || !!p.crystal);
+  const setAsked = (asked: NonNullable<Draft["asked"]>) => change(withAsked(latest.current, asked));
+  const asking = (at: string): Asking => {
+    const others = (key: string) => (latest.current.asked ?? []).filter((a) => a.key !== key);
+    return {
+      waits: (d.asked ?? []).filter((a) => a.at === at),
+      begin: mayBegin
+        ? (label, kinds) => {
+            const key = beginText(label, kinds, p.crystal);
+            setAsked([...others(key), { key, label, at }]);
+            openText(router, key);
+          }
+        : undefined,
+      open: ({ key }) => {
+        if (!openText(router, key)) setAsked(others(key));
+      },
+      drop: ({ key }) => setAsked(others(key)),
+    };
+  };
+  /** The written ones come into their fields, as if they were picked there. Not while the field waits for another
+   * person, and never into a text that went out: it may be a record already. */
+  const taking = useRef(false);
+  const take = useRef(() => {});
+  take.current = () => {
+    const s = typing.current;
+    const elsewhere = s?.state === "shared" && !sharedText;
+    if (taking.current || ended.current || !latest.current.asked || s?.sent || elsewhere) return;
+    const may = (at: string) => {
+      const f = fieldsOf(tpl).find((x) => at === `values.${x.key}`);
+      return !f || !storedKeys(f).some(fieldWaits);
+    };
+    const made = withMade(latest.current, p.session.of.by, may);
+    if (!made) return;
+    taking.current = true; // the change is told to this very listener
+    setLabels((prev) => ({ ...prev, ...made.labels }));
+    change(made.draft);
+    taking.current = false;
+    for (const key of made.taken) takeAway(key);
+  };
+  useEffect(() => onTexts(() => take.current()), []);
+  useEffect(() => take.current()); // one may lie there already, or its field be free only now
+  useEffect(() => {
+    // the text of one was thrown away meanwhile: nothing comes of it
+    const { asked = [] } = latest.current;
+    const waits = asked.filter((a) => cameOf(a.key, p.session.of.by)?.is !== "gone");
+    if (waits.length === asked.length) return;
+    latest.current = withAsked(latest.current, waits);
+    setD(latest.current);
+  }, [p.session.of.by]);
+  /** The text is left without them. */
+  const forgo = () => {
+    for (const a of latest.current.asked ?? []) remark(noLink(a));
+    latest.current = withAsked(latest.current, []);
+  };
 
   // подсказки @, # и [[: выбор запоминает, на какую запись ссылается [[подпись]] (связь при записи), а @объект
   // ещё и кладёт в «О чём», если у вида есть такое поле
@@ -753,7 +822,10 @@ export function RecordEditor(p: RecordEditorProps) {
         room: { id: o.room, others: people.some((x) => x.n !== you) },
         ...(base?.n ? { base: { id: base.id, n: base.n } } : {}),
       });
-    } else dropDraft(p.draftKey);
+    } else {
+      forgo();
+      dropDraft(p.draftKey);
+    }
     if (onScreen.current) p.onCancel();
     else tellHeld(p.draftKey);
   };
@@ -771,6 +843,7 @@ export function RecordEditor(p: RecordEditorProps) {
     if (!over || ended.current || !onScreen.current) return false;
     ended.current = true;
     dirty.current = false;
+    forgo();
     keep(over.draft, { state: "ended", room: undefined, base: over.base });
     p.together?.dropCopy();
     p.onQueued();
@@ -958,14 +1031,17 @@ export function RecordEditor(p: RecordEditorProps) {
       crystal={p.crystal}
       value={d.kind}
       onConfigure={p.onConfigure}
-      kinds={p.recordId ? undefined : allowed}
+      kinds={p.recordId ? undefined : d.wanted?.kinds.length ? d.wanted.kinds : allowed}
       onChange={(nt: Template) => {
         if (!p.recordId && p.onKind?.(nt.code, d)) return;
         // общие ключи формы переезжают в новый вид, остальное остаётся в черновике
         const keep = Object.fromEntries(
           Object.entries(d.values).filter(([k]) => fieldsOf(nt).some((f) => f.key === k)),
         );
-        const next = { ...d, kind: nt.code, values: keep };
+        const has = (at: string) =>
+          at.startsWith("links.") || fieldsOf(nt).some((f) => at === `values.${f.key}`);
+        const asked = (d.asked ?? []).filter((a) => has(a.at));
+        const next = withAsked({ ...d, kind: nt.code, values: keep }, asked);
         if (p.recordId) return change(next);
         change(started(next, nt));
         if (source && !inSourceTyped()) makeSource();
@@ -1068,6 +1144,7 @@ export function RecordEditor(p: RecordEditorProps) {
     labels,
     onChange: change,
     crystal: p.crystal,
+    asking,
     holder: fields.holder,
     shut: fields.shut,
   };

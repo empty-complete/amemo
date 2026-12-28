@@ -122,7 +122,7 @@ export function Properties({ view, kindLabel }: { view: View; kindLabel: string 
       {!!view.about?.length && (
         <Row icon="link" name={t("record.p_about")}>
           {view.about.map((a) => (
-            <Link key={a.ref} className="pill obj" data-tip="" {...recordPath(a.ref)}>
+            <Link key={a.ref} className="pill" data-tip="" {...recordPath(a.ref)}>
               <span className="pill__t" data-name>
                 {a.label}
               </span>
