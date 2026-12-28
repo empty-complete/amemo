@@ -3931,10 +3931,11 @@ def _sign_lost(conn, remote: Remote, signing: dict, rev_id, atom_id, base: int, 
 
 def _drop_if_held(conn, remote: Remote, atom_id, rev_id, *, later: bool = False) -> bool:
     """Снять местную ревизию rev_id, если сервер держит её текст (ревизия записи с тем же content_hash, другим id,
-    подтверждённая сервером), и применить отложенное заново. Текст не теряется: он на сервере и в копии — ревизией
-    сервера; её называют и вопросы версий, сделанных от rev_id (_began_from), и мой ответ «send» (_sent_as). later —
-    только если ревизия сервера пришла после rev_id: прежняя с тем же текстом не значит, что сервер получил эту.
-    Триггеры неизменяемости выключаются только на эту транзакцию, как у purge."""
+    подтверждённая сервером), и применить отложенное заново; ответ — держит ли. Текст не теряется: он на сервере и в
+    копии — ревизией сервера; её называют и вопросы версий, сделанных от rev_id (_began_from), и мой ответ «send»
+    (_sent_as), и всё, что Каталист и человек построили на этом тексте (carried.instead). later — только если ревизия
+    сервера пришла после rev_id: прежняя с тем же текстом не значит, что сервер получил эту. Триггеры неизменяемости
+    выключаются только на эту транзакцию, как у purge."""
     # only the very same text: a revision whose fields did not leave (import path, outgoing.wire) is never dropped
     row = conn.execute("SELECT r.content_hash, r.n, coalesce(r.origin, r.id) FROM atom_revision r "
                        "JOIN atom a ON a.id = r.atom_id WHERE r.id = %s AND r.atom_id = %s AND a.crystal = %s",
@@ -3947,33 +3948,40 @@ def _drop_if_held(conn, remote: Remote, atom_id, rev_id, *, later: bool = False)
         return False
     tables = ("atom_revision", "source", "revision_verbatim", "atom_about", "atom_derived", "review_item",
               "verification")
-    from . import search
-    with conn.transaction():
-        _sent_as(conn, remote, rev_id, held[2])
-        for table in tables:
-            conn.execute(f"ALTER TABLE {table} DISABLE TRIGGER USER")
-        conn.execute(
-            "UPDATE review_item SET details = details || CASE WHEN details ? 'base_revision_id' "
-            "THEN jsonb_build_object('base_revision_id', %(held)s::text, 'base_revision', %(held_n)s::int) "
-            "ELSE jsonb_build_object('base_revision', %(held_n)s::int) END "
-            "WHERE record_id = %(a)s AND reason = 'divergence' AND CASE WHEN details ? 'base_revision_id' "
-            "THEN details->>'base_revision_id' IN (%(rev)s::text, %(wire)s::text) "
-            "ELSE details->>'base_revision' = %(n)s::text END",
-            {"held": held[0], "held_n": held[1], "a": atom_id, "rev": rev_id, "wire": row[2], "n": row[1]})
-        conn.execute("DELETE FROM verification WHERE review_item_id IN (SELECT id FROM review_item "
-                     "WHERE atom_revision_id = %s)", (rev_id,))
-        conn.execute("DELETE FROM review_item WHERE atom_revision_id = %s", (rev_id,))
-        for table, column in (("source", "atom_revision_id"), ("revision_verbatim", "revision_id"),
-                              ("atom_about", "revision_id"), ("atom_derived", "revision_id"),
-                              ("atom_property", "revision_id"), ("embedding", "revision_id")):
-            conn.execute(f"DELETE FROM {table} WHERE {column} = %s", (rev_id,))
-        conn.execute("DELETE FROM sync_known WHERE ref = %s", (rev_id,))
-        conn.execute("DELETE FROM atom_revision WHERE id = %s", (rev_id,))
-        for table in tables:
-            conn.execute(f"ALTER TABLE {table} ENABLE TRIGGER USER")
-        with applying(conn, remote.crystal):
-            records._refresh(conn, "atom", atom_id)
-            search.refresh_record(conn, "atom", atom_id)
+    from . import carried, search
+    try:
+        with conn.transaction():
+            _sent_as(conn, remote, rev_id, held[2])
+            for table in tables:
+                conn.execute(f"ALTER TABLE {table} DISABLE TRIGGER USER")
+            conn.execute("SELECT 1 FROM atom WHERE id = %s FOR NO KEY UPDATE", (atom_id,))
+            carried.instead(conn, atom_id, (rev_id, row[1]), held[:2])
+            conn.execute(
+                "UPDATE review_item SET details = details || CASE WHEN details ? 'base_revision_id' "
+                "THEN jsonb_build_object('base_revision_id', %(held)s::text, 'base_revision', %(held_n)s::int) "
+                "ELSE jsonb_build_object('base_revision', %(held_n)s::int) END "
+                "WHERE record_id = %(a)s AND reason = 'divergence' AND CASE WHEN details ? 'base_revision_id' "
+                "THEN details->>'base_revision_id' IN (%(rev)s::text, %(wire)s::text) "
+                "ELSE details->>'base_revision' = %(n)s::text END",
+                {"held": held[0], "held_n": held[1], "a": atom_id, "rev": rev_id, "wire": row[2], "n": row[1]})
+            conn.execute("DELETE FROM verification WHERE review_item_id IN (SELECT id FROM review_item "
+                         "WHERE atom_revision_id = %s)", (rev_id,))
+            conn.execute("DELETE FROM review_item WHERE atom_revision_id = %s", (rev_id,))
+            for table, column in (("source", "atom_revision_id"), ("revision_verbatim", "revision_id"),
+                                  ("atom_about", "revision_id"), ("atom_derived", "revision_id"),
+                                  ("atom_property", "revision_id"), ("embedding", "revision_id")):
+                conn.execute(f"DELETE FROM {table} WHERE {column} = %s", (rev_id,))
+            conn.execute("DELETE FROM sync_known WHERE ref = %s", (rev_id,))
+            conn.execute("DELETE FROM atom_revision WHERE id = %s", (rev_id,))
+            for table in tables:
+                conn.execute(f"ALTER TABLE {table} ENABLE TRIGGER USER")
+            with applying(conn, remote.crystal):
+                records._refresh(conn, "atom", atom_id)
+                search.refresh_record(conn, "atom", atom_id)
+    except psycopg.errors.IntegrityError:
+        # what still points at it cannot point at the other one (the same text was split twice): both stay here
+        log.warning("the lost text %s of atm:%s stays beside the one of the server", rev_id, atom_id, exc_info=True)
+        return True
     retry_parked(conn, get(conn, remote.name))
     return True
 

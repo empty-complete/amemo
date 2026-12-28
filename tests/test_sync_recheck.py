@@ -757,6 +757,64 @@ def test_resend_lost_sends_a_model_text_as_the_model(two):
     assert sync.summary(a.conn, a.crystal)["lost"] == 0 and sync.get(a.conn, "team").state == "in_sync"
 
 
+def test_what_rests_on_a_lost_text_goes_to_the_one_the_server_keeps(two):
+    """Каталист связал и разобрал текст программы, пока сервер его не потерял: «Отправить снова» переносит решения на
+    тот же текст с номером сервера и идёт дальше."""
+    from amemo.ids import uuid7
+    a, server = two["a"], two["server"]
+    record_id, other, last = (rid(a.write(doc(label))) for label in ("Человек", "Другая", "Последняя"))
+    note = rid(a.write(doc("Память"), crystal=None))
+    a.exchange()
+    lost = _lost_revision(a, record_id, "Текст модели", agent="model:claude")
+    _lost_revision(a, last, "Последняя, правка")
+
+    def proposal(src, src_n, dst, dst_n):
+        return a.conn.execute(
+            "INSERT INTO link_proposal (id, rel, src_atom, src_revision, src_quote, src_start, src_end, dst_atom, "
+            "dst_revision, dst_quote, dst_start, dst_end, reason, rules_version, origin, proposer_run_id, "
+            "proposer_model_source, state) VALUES (%s, 'refines', %s, %s, 'q', 0, 1, %s, %s, 'q', 0, 1, 'об одном', "
+            "'linking/1', 'linker', %s, 'observed', 'rejected') RETURNING id",
+            (uuid7(), src, src_n, dst, dst_n, uuid7())).fetchone()[0]
+
+    def rests():
+        return [a.conn.execute(sql, (record_id,)).fetchall() for sql in (
+            "SELECT src_revision FROM link_proposal WHERE src_atom = %s",
+            "SELECT dst_revision FROM link_proposal WHERE dst_atom = %s",
+            "SELECT parent_revision FROM derived_op WHERE parent_atom = %s",
+            "SELECT revision FROM kind_pin WHERE atom_id = %s",
+            "SELECT r.n FROM catalyst_dependency d JOIN atom_revision r ON r.id = d.source_revision "
+            "WHERE r.atom_id = %s")]
+
+    proposal(record_id, 2, other, 1)
+    first = proposal(other, 1, record_id, 2)
+    a.conn.execute("INSERT INTO derived_op (id, parent_atom, parent_revision, agent, digest, changeset_id, created_at) "
+                   "SELECT %s, atom_id, n, %s, %s, changeset_id, now() FROM atom_revision WHERE id = %s",
+                   (uuid7(), a.agent, "0" * 64, lost))
+    a.conn.execute("INSERT INTO kind_pin (atom_id, kind, revision, agent, pinned_at) "
+                   "VALUES (%s, 'document', 2, %s, now())", (record_id, a.agent))
+    a.conn.execute("INSERT INTO catalyst_memory_item (atom, owner, partition, purpose, known_basis) "
+                   "VALUES (%s, %s, 'x', 'observation', true)", (note, a.agent))
+    a.conn.execute("INSERT INTO catalyst_dependency (result_id, source_revision, beside) VALUES (%s, %s, true)",
+                   (note, lost))
+    done = sync.resend_lost(a.conn, "team", agent=a.agent, transport=a.transport)
+    assert (set(done["resent"]), done["failed"]) == ({f"atm:{record_id}", f"atm:{last}"}, [])
+    assert _texts(server, record_id) == _texts(a.conn, record_id) == [("Человек", "none"), ("Текст модели", "pending")]
+    n = a.conn.execute("SELECT max(n) FROM atom_revision WHERE atom_id = %s", (record_id,)).fetchone()[0]
+    assert n > 2 and rests() == [[(n,)]] * 5
+
+    # то же решение о том же тексте уже стоит у него: остаётся одно, с приговорами обоих
+    again = _lost_revision(a, record_id, "Текст модели", agent="model:claude")
+    a.conn.execute("INSERT INTO link_review (id, proposal_id, reviewer_run_id, verdict, reason, outcome, finalized_at) "
+                   "VALUES (%s, %s, %s, 'reject', 'не о том', 'applied', now())",
+                   (uuid7(), proposal(other, 1, record_id, n + 1), uuid7()))
+    a.conn.execute("INSERT INTO catalyst_dependency (result_id, source_revision) VALUES (%s, %s)", (note, again))
+    assert sync._drop_if_held(a.conn, sync.get(a.conn, "team"), record_id, again)
+    assert a.conn.execute("SELECT 1 FROM atom_revision WHERE id = %s", (again,)).fetchone() is None
+    assert rests() == [[(n,)]] * 5
+    assert a.conn.execute("SELECT proposal_id FROM link_review").fetchall() == [(first,)]
+    assert a.conn.execute("SELECT beside FROM catalyst_dependency").fetchall() == [(False,)]
+
+
 def _of_a_program(member, label):
     """A record of the cloud crystal whose text a program wrote: an edit of a program over it waits for nobody."""
     from amemo import api
