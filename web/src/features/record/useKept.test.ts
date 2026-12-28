@@ -9,13 +9,14 @@ import { useKept } from "./useKept";
 
 afterEach(() => window.localStorage.clear());
 
-test("a bibliography typed before «Вместе» stays with the text, over the revision it began from", () => {
+test("what was typed beside «Вместе» stays with the text, over the revision it all began from", () => {
   const key = draftKey("edit", "atm:0193b7c2-5e1a-7d40-9f2e-0000000000b1");
   const of = { by: "", crystal: "c", base: { id: "rev5", n: 5 } };
   const bib = { type: "report", title: "Мачта" };
   const payload = { kind: "document", label: { ru: "Мачта" }, basis: "author", bib };
   const card = { bib: { ...bib, publisher: "Наука" }, en: {} };
-  const beside = { ...fromPayload(payload, undefined, "atom"), revision: 5, card };
+  const asked = [{ key: draftKey("new", "quote:a1"), label: "Трос М-2", at: "values.about" }];
+  const beside = { ...fromPayload(payload, undefined, "atom"), revision: 5, card, asked };
   saveDraft(key, { ...beside, session: touch(undefined, of, "shared") });
   const unsaved: Kept = {
     ref: "r",
@@ -40,5 +41,5 @@ test("a bibliography typed before «Вместе» stays with the text, over the
     }),
   );
   const session = { state: "held", room: { id: "R" }, base: { id: "rev5", n: 5 } };
-  expect(loadDraft(key)).toMatchObject({ body: "общий", card, revision: 5, session });
+  expect(loadDraft(key)).toMatchObject({ body: "общий", card, asked, revision: 5, session });
 });
