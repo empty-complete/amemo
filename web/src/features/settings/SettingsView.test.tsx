@@ -110,22 +110,23 @@ test("the search finds a setting by its old name and says where it is now", asyn
   const user = userEvent.setup();
   await renderWithApp(<SettingsView />);
   await menu().findByRole("button", { name: "Приложения" });
-  const field = menu().getByRole("searchbox", { name: "Поиск по настройкам" });
-  const found = () => within(screen.getByRole("region", { name: "Поиск по настройкам" }));
-  for (const [old, path] of [
-    ["стили", "Документы › Библиография"],
-    ["zotero", "Документы › Библиография"],
-    ["подключения", "Приложения"],
-    ["хэштег", "Атомы › Теги"],
-    ["объединить", "Атомы › Теги"],
-    ["виды записей", "Атомы › Виды записей"],
-    ["мои виды", "Атомы › Виды записей"],
-    ["смысловой", "Общие › Поиск по смыслу"],
-    ["версия и", "Общие › Версия"],
+  const field = menu().getByRole("searchbox", { name: "Найти настройку" });
+  const found = () => within(screen.getByRole("region", { name: "Поиск" }));
+  for (const [old, name, way] of [
+    ["стили", "Библиография", "Документы"],
+    ["zotero", "Библиография", "Документы"],
+    ["подключения", "Приложения", ""],
+    ["хэштег", "Теги", "Атомы"],
+    ["объединить", "Теги", "Атомы"],
+    ["виды записей", "Виды записей", "Атомы"],
+    ["мои виды", "Виды записей", "Атомы"],
+    ["смысловой", "Поиск по смыслу", "Общие"],
+    ["версия и", "Версия", "Общие"],
   ] as const) {
     await user.clear(field);
     await user.type(field, old);
-    expect(found().getByRole("button", { name: path }), old).toBeInTheDocument();
+    const hit = found().getByRole("button", { name });
+    expect(hit, old).toHaveAccessibleDescription(way);
   }
   // a short setting is changed in place
   await user.clear(field);
@@ -133,13 +134,67 @@ test("the search finds a setting by its old name and says where it is now", asyn
   expect(selectTrigger("Тема")).toBeInTheDocument();
   await user.clear(field);
   await user.type(field, "нет такой");
-  expect(screen.getByRole("status")).toHaveTextContent("Такой настройки нет");
+  expect(found().getByRole("status")).toHaveTextContent("Ничего не нашлось");
+  // the cross of the field empties it, and the place is back
+  await user.click(menu().getByRole("button", { name: "Очистить" }));
+  expect(field).toHaveFocus();
+  expect(screen.getByRole("region", { name: "Профиль" })).toBeInTheDocument();
   // the way there opens the page and empties the search
-  await user.clear(field);
   await user.type(field, "хэштег");
-  await user.click(found().getByRole("button", { name: "Атомы › Теги" }));
+  await user.click(found().getByRole("button", { name: "Теги" }));
   expect(screen.getByRole("region", { name: "Теги" })).toBeInTheDocument();
   expect(field).toHaveValue("");
+});
+
+test("Esc and Alt+← lead from a page to its row, the next Esc closes the window", async () => {
+  const user = userEvent.setup();
+  await renderWithApp(<SettingsWindow />);
+  act(() => settingsWindow.open("atoms"));
+  for (const keys of ["{Escape}", "{Alt>}{ArrowLeft}{/Alt}"]) {
+    await user.click(await screen.findByRole("button", { name: /^Теги/ }));
+    expect(screen.getByRole("region", { name: "Теги" })).toBeInTheDocument();
+    await user.keyboard(keys);
+    expect(screen.getByRole("region", { name: "Атомы" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Теги/ })).toHaveFocus();
+  }
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+test("Esc out of a field closes the window and keeps what was typed", async () => {
+  const sent: unknown[] = [];
+  server.use(
+    http.put("*/api/v1/settings/documents", async ({ request }) => {
+      sent.push(await request.json());
+      return new HttpResponse(null, { status: 500 });
+    }),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<SettingsWindow />);
+  act(() => settingsWindow.open("documents"));
+  await user.type(await screen.findByRole("textbox", { name: "Папка документов" }), "D:/docs{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(sent).toEqual([{ docs: "D:/docs" }]));
+});
+
+test("nobody answers: one line says so, the page is read and not changed, «‹» and × are alive", async () => {
+  const user = userEvent.setup();
+  const { client } = await renderWithApp(<SettingsView initial="keys" close={() => {}} />);
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  expect(screen.queryByText("Нет связи с amemo")).toBeNull();
+  server.use(http.get("*/api/v1/session", () => HttpResponse.error()));
+  await act(() => client.refetchQueries({ queryKey: ["session"] }));
+  const line = (await screen.findByText("Нет связи с amemo")) as HTMLElement;
+  const rows = screen.getByRole("group", { name: "Везде" });
+  expect(rows.closest("[inert]")).not.toBeNull();
+  for (const name of ["Общие", "Закрыть"])
+    for (const button of screen.getAllByRole("button", { name }))
+      expect(button.closest("[inert]")).toBeNull();
+  // it answers again: the line goes by itself
+  server.use(http.get("*/api/v1/session", () => HttpResponse.json(session)));
+  await user.click(within(line).getByRole("button", { name: "Повторить" }));
+  await waitFor(() => expect(line).not.toBeInTheDocument());
+  expect(rows.closest("[inert]")).toBeNull();
 });
 
 test("«Люди» is a page of «Профиль», for the person of their own amemo", async () => {
@@ -154,7 +209,7 @@ test("the window: the search has the focus, Esc empties it first and closes the 
   const user = userEvent.setup();
   await renderWithApp(<SettingsWindow />);
   act(() => settingsWindow.open());
-  const field = await screen.findByRole("searchbox", { name: "Поиск по настройкам" });
+  const field = await screen.findByRole("searchbox", { name: "Найти настройку" });
   await waitFor(() => expect(field).toHaveFocus());
   await user.keyboard("теги{Escape}");
   expect(field).toHaveValue("");

@@ -13,7 +13,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { createPortal, flushSync } from "react-dom";
+import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
@@ -38,7 +38,7 @@ import "./kindpage.css";
 const BodyEditor = lazy(() => import("../write/BodyEditor"));
 
 const none: Suggest = { records: async () => [], objects: async () => [], tags: async () => [] };
-type Ways = Pick<PageProps, "go" | "back" | "become" | "acts">;
+type Ways = Pick<PageProps, "go" | "back" | "become">;
 
 export function KindPage({ code, go, ...ways }: { code: string } & Ways) {
   const { t } = useTranslation();
@@ -64,7 +64,7 @@ export function KindPage({ code, go, ...ways }: { code: string } & Ways) {
   );
 }
 
-function Open({ code, view, back, become, acts }: { code: string; view?: Template } & Omit<Ways, "go">) {
+function Open({ code, view, back, become }: { code: string; view?: Template } & Omit<Ways, "go">) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const { met } = useNeeds();
@@ -140,16 +140,6 @@ function Open({ code, view, back, become, acts }: { code: string; view?: Templat
 
   return (
     <div ref={box} className="kindpage editor" onBlurCapture={left}>
-      {acts &&
-        createPortal(
-          <>
-            {count > 0 && <Records words={t("kindpage.records", { count })} code={sheet.code} />}
-            {own && kind && (
-              <More deeds={[{ id: "delete", label: t("kindpage.delete"), run: () => void page.ask() }]} />
-            )}
-          </>,
-          acts,
-        )}
       {typeof asks === "object" && (
         <p className="fielderr" role="alert">
           {asks.records ? (
@@ -160,32 +150,44 @@ function Open({ code, view, back, become, acts }: { code: string; view?: Templat
         </p>
       )}
       {under(TOP)}
-      {own ? (
-        <div data-at={NAME}>
-          <textarea
-            ref={title}
-            className="title title--edit"
-            rows={1}
-            aria-label={t("kindpage.name")}
-            placeholder={t("kindpage.name")}
-            value={name}
-            aria-invalid={at === NAME || undefined}
-            onKeyDown={(e) => {
-              if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
-              e.preventDefault();
-              if (editor.current) editor.current.focus();
-              else e.currentTarget.blur();
-            }}
-            onChange={(e) => page.call(e.target.value.replace(/\n+/g, " "))}
-          />
-          {under(NAME)}
+      <div className="kindpage__head">
+        {own ? (
+          <div data-at={NAME}>
+            <textarea
+              ref={title}
+              className="title title--edit"
+              rows={1}
+              aria-label={t("kindpage.name")}
+              placeholder={t("kindpage.name")}
+              value={name}
+              aria-invalid={at === NAME || undefined}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+                e.preventDefault();
+                if (editor.current) editor.current.focus();
+                else e.currentTarget.blur();
+              }}
+              onChange={(e) => page.call(e.target.value.replace(/\n+/g, " "))}
+            />
+            {under(NAME)}
+          </div>
+        ) : (
+          // the heading over the page says it to a reader
+          <div className="title title--edit kindpage__title" aria-hidden="true">
+            {name}
+          </div>
+        )}
+        <div className="setpage__acts">
+          {count > 0 && (
+            <span>
+              <Records words={t("kindpage.records", { count })} code={sheet.code} />
+            </span>
+          )}
+          {own && kind && (
+            <More deeds={[{ id: "delete", label: t("kindpage.delete"), run: () => void page.ask() }]} />
+          )}
         </div>
-      ) : (
-        // the heading over the page says it to a reader
-        <div className="title title--edit kindpage__title" aria-hidden="true">
-          {name}
-        </div>
-      )}
+      </div>
       <div className="kindpage__props">
         <ul>
           {lines.map((line) => (

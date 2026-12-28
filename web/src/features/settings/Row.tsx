@@ -235,13 +235,21 @@ export function Item({
   /** a block under the row: a question, an outcome */
   children?: ReactNode;
 }) {
+  const id = useId();
   return (
     <li className={onOpen ? "setitem setitem--page" : "setitem"}>
       {mark && <span className="setitem__mark">{mark}</span>}
       <span className="setitem__text">
         <span className="setitem__name">
           {onOpen ? (
-            <button type="button" className="setreach" data-tip="" data-to={to} onClick={onOpen}>
+            <button
+              type="button"
+              className="setreach"
+              data-tip=""
+              data-to={to}
+              aria-describedby={state && !fault ? id : undefined}
+              onClick={onOpen}
+            >
               {name}
             </button>
           ) : (
@@ -256,7 +264,7 @@ export function Item({
           </Fault>
         ) : (
           (state || done) && (
-            <small className="setitem__sub" data-tip="">
+            <small id={id} className="setitem__sub" data-tip="">
               {state}
               {done && (
                 // on a phone there is no cell for the tick: the same word stands in this line
@@ -297,13 +305,16 @@ export const Gray = ({ of }: { of?: "line" | "switch" | "text" }) => (
   <span className="setgray" data-of={of} aria-hidden="true" />
 );
 
-/** Rows of a list that is still read. */
+/** Rows of a list that is still read: two lines each. */
 export const GrayRows = ({ count = 3 }: { count?: number }) => (
   <ul className="setlist" aria-hidden="true">
     {Array.from({ length: count }, (_, i) => (
       // biome-ignore lint/suspicious/noArrayIndexKey: equal places without a content
       <li key={i} className="setitem">
-        <Gray of="text" />
+        <span className="setitem__text setitem__text--gray">
+          <Gray of="text" />
+          <Gray of="text" />
+        </span>
       </li>
     ))}
   </ul>

@@ -1,6 +1,5 @@
-// A phone shows the list of places and the chosen place by turns, a wide window shows both. Whose turn it is belongs to
-// the window or to the page /settings: they draw «‹ Настройки» in place of the title.
-import { useState } from "react";
+// A phone shows the list of places and the chosen place by turns, a wide window shows both: whose turn it is.
+import { useState, useSyncExternalStore } from "react";
 import { MENU } from "./store";
 
 export interface Turn {
@@ -22,7 +21,15 @@ export function useTurn(initial: string): Turn {
   };
 }
 
-export const onPhone = () => !!window.matchMedia?.("(max-width: 40rem)").matches;
+const PHONE = "(max-width: 40rem)";
+export const onPhone = () => !!window.matchMedia?.(PHONE).matches;
+const watch = (changed: () => void) => {
+  const query = window.matchMedia?.(PHONE);
+  query?.addEventListener?.("change", changed);
+  return () => query?.removeEventListener?.("change", changed);
+};
+/** The window is as narrow as a phone; it turns with the window. */
+export const usePhone = () => useSyncExternalStore(watch, onPhone);
 
 /** ref of the row the person came for: once it is drawn, it is in view. */
 export const intoView = (row: HTMLElement | null) => row?.scrollIntoView?.({ block: "center" });

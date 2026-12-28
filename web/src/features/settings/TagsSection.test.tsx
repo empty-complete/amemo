@@ -53,7 +53,7 @@ test("every tag by name with its count; the search narrows by any part, # and ca
   await user.type(search, "олог");
   expect(rows()).toHaveLength(1);
   await user.type(search, "x");
-  expect(screen.getByText("Такого тега нет")).toBeInTheDocument();
+  expect(screen.getByText("Ничего не нашлось")).toBeInTheDocument();
 });
 
 test("no tags at all says how to make one", async () => {

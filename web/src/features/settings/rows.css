@@ -469,8 +469,11 @@
 .setitem__act:empty {
   display: none;
 }
-.setitem__act > .button:not(.button--icon-only) {
+.setitem__act > :is(.button:not(.button--icon-only), .uisel) {
   width: var(--set-btn);
+}
+.setitem__act .fld {
+  height: var(--set-h);
 }
 /* what is already so: a tick with a word in the place of the button */
 .setitem__state {
@@ -554,6 +557,14 @@
   max-width: 100%;
   height: 0.75rem;
   border-radius: 0.375rem;
+}
+.setitem__text--gray {
+  display: grid;
+  gap: var(--s-xs);
+}
+.setitem__text--gray > .setgray:last-child {
+  width: 14rem;
+  max-width: 80%;
 }
 @keyframes set-gray {
   from {

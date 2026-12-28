@@ -42,6 +42,11 @@
     "text_clear": "Clear"
   },
   "settings": {
+    "find": "Find a setting",
+    "found": "Search",
+    "clear": "Clear",
+    "none": "Nothing found",
+    "lost": "No connection to amemo",
     "s_atoms": "Atoms",
     "s_kinds": "Record kinds",
     "s_documents": "Documents",

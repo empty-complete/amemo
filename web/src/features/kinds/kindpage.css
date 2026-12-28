@@ -2,10 +2,23 @@
    and no value, so the name takes the whole of it. */
 .kindpage {
   gap: var(--s-lg);
-  padding-top: var(--s-xs);
 }
 .kindpage > .fielderr {
   margin: 0;
+}
+/* the title, and beside it what the page can do; a long title keeps the line for itself */
+.kindpage__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0 var(--s-md);
+}
+.kindpage__head > :first-child {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+.kindpage__head > .setpage__acts {
+  min-height: calc(1.25 * var(--t-title) + 2 * var(--s-2xs));
 }
 .kindpage .title--edit {
   border-bottom-color: transparent;

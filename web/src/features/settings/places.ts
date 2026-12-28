@@ -140,8 +140,6 @@ export interface PageProps {
   back: () => void;
   /** the open page goes on under another address: nothing on it moves, the cursor stays */
   become: (page: string) => void;
-  /** where the buttons of the page stand: in the line of its title or of «‹» */
-  acts: HTMLElement | null;
 }
 
 /** Where an id leads. An id nobody knows leads to «Профиль». */

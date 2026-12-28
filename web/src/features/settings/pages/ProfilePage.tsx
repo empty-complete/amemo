@@ -68,7 +68,13 @@ function Me({ go }: Pick<PageProps, "go">) {
           </>
         ) : (
           // a token the service does not take: the way out stays
-          token && <Leave onServer={false} />
+          token && (
+            <div className="settings__row">
+              <span className="settings__ctl">
+                <Leave onServer={false} />
+              </span>
+            </div>
+          )
         )}
       </Group>
     </>
@@ -101,7 +107,7 @@ function PeopleRow({ go }: Pick<PageProps, "go">) {
 /** «Имя»: the name that signs the person's records (PATCH /identity), or the name of this browser where the service
  * does not keep it. Saved on Enter and on leaving an edited field; a name of this browser not yet saved is shown with
  * a hint and becomes the signature only on Enter. Esc cancels the edit and leaves the window open. */
-export function DisplayName() {
+function DisplayName() {
   const { t } = useTranslation();
   const profile = useProfileName();
   const [text, setText] = useState<string | null>(null);

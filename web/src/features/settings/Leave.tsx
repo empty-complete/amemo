@@ -45,7 +45,7 @@ export function Leave({ onServer }: { onServer: boolean }) {
     }
   };
   return (
-    <div className="settings__leave">
+    <>
       <Button variant="outline" onPress={() => (onServer ? setAsking(true) : forget())}>
         {t("signin.leave")}
       </Button>
@@ -70,6 +70,6 @@ export function Leave({ onServer }: { onServer: boolean }) {
           </Button>
         </WindowFoot>
       </Window>
-    </div>
+    </>
   );
 }

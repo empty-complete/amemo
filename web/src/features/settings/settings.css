@@ -1,27 +1,81 @@
 /* Настройки: слева поиск и места, справа открытое место. Сетка самих строк — в rows.css. */
+/* the page /settings has the same body as the window */
 .settings {
-  display: grid;
-  gap: var(--s-lg);
-  /* the same body as in the window */
   max-width: 60rem;
+}
+.settings .setview {
+  column-gap: var(--s-lg);
 }
 .setview {
   display: grid;
   grid-template-columns: 13rem minmax(0, 1fr);
-  gap: var(--s-lg);
   min-height: 0;
 }
+
+/* ---------- the column: the search and the places ---------- */
 .setview__nav {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.setview__top {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 2rem;
+  margin-bottom: var(--s-xs);
+  padding-inline-start: var(--s-sm);
+}
+.setview__top > h1 {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+}
+.setview__find {
+  position: relative;
+  flex: none;
+}
+.setview__find > svg {
+  position: absolute;
+  inset: calc(50% - 0.5rem) auto auto 0.75rem;
+  color: var(--muted);
+  pointer-events: none;
+}
+.setview__find > .fld {
+  width: 100%;
+  height: var(--set-h);
+  padding: 0 var(--set-h) 0 2.25rem;
+}
+/* the field has one cross, ours */
+.setview__find > .fld::-webkit-search-cancel-button {
+  display: none;
+}
+.setview__find > button {
+  position: absolute;
+  inset: 0 0 0 auto;
   display: grid;
-  align-content: start;
-  gap: var(--s-sm);
+  place-items: center;
+  width: var(--set-h);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.setview__find > button:hover {
+  color: var(--foreground);
 }
 .setview__menu {
   position: relative;
+  margin-top: var(--s-xs);
 }
 .setview__menu ul {
   display: grid;
-  gap: var(--s-3xs);
+  gap: 2px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -30,42 +84,47 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: var(--s-xs);
+  gap: 0.625rem;
   width: 100%;
-  padding: var(--s-xs) var(--s-sm);
+  min-height: 2.375rem;
+  padding: 0 var(--s-sm);
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius);
   background: none;
   color: var(--ink-2);
   font: inherit;
-  font-size: var(--t-label);
+  font-size: 0.9375rem;
   text-align: start;
+  white-space: nowrap;
   cursor: pointer;
 }
 .setview__sec > span {
   flex: 1;
   min-width: 0;
 }
-.setview__sec svg {
+.setview__sec > svg {
   color: var(--muted);
 }
-.setview__chev {
+.setview__sec > .setview__chev {
   display: none;
 }
 @media (hover: hover) {
+  .setview__sec:hover {
+    color: var(--foreground);
+  }
   .setview__sec:not([aria-current]):hover {
-    background: var(--surface-secondary);
+    background: var(--quiet);
   }
 }
-.setview__sec[aria-current="page"] {
+.setview__sec[aria-current="page"],
+.setview__sec[aria-current="page"] > svg {
   color: var(--foreground);
-  font-weight: 500;
 }
 /* the mark of the open place slides to the new one (SelectionPill sets its place and size) */
 .setview__menu > .setview__mark {
   position: absolute;
   inset: 0 auto auto 0;
-  border-radius: 8px;
+  border-radius: var(--radius);
   background: var(--select);
   pointer-events: none;
 }
@@ -74,30 +133,183 @@
   transition-duration: 420ms;
   transition-timing-function: var(--sp-move, var(--ease));
 }
-.setview__body {
+
+/* ---------- the sheet: the line of × and the open place under it ---------- */
+.setview__sheet {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
   min-width: 0;
+  min-height: 0;
+}
+.setview__bar {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  min-width: 0;
+  min-height: 2rem;
+}
+:is(.setview__bar, .setpage__head) > h2 {
+  margin: 0;
+  color: var(--foreground);
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.75rem;
+}
+/* the heading takes the focus of a new place, it is not a control */
+:is(.setview__bar, .setpage__head) > h2:focus {
+  outline: none;
+}
+/* the way back to the page above, on a phone also to the list of places */
+.setpage__back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2xs);
+  min-width: 0;
+  height: var(--set-h);
+  margin-inline-start: -0.5rem;
+  padding: 0 0.625rem 0 var(--s-2xs);
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--t-label);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.setpage__back:hover {
+  background: var(--select);
+  color: var(--foreground);
+}
+/* the lines of × end where the rows end, the place to press hangs out */
+.setview__close {
+  flex: none;
+  margin-inline-start: auto;
+  translate: 0.1875rem 0;
+}
+.setview__body {
+  min-width: 0;
   /* the rows fold by the width of this column */
   container: settings / inline-size;
 }
-.settings__group {
+.setview__rows {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
 }
-.settings__group > h2 {
-  margin: 0 0 var(--s-xs);
-  font-size: var(--t-section);
-  font-weight: 600;
+
+/* what a page says and does at its top (PageHead.tsx). On a top page the title stands in the line of ×, and the button
+   under × beside the quiet line; elsewhere (data-named) the title and the button share a line, the quiet line is under
+   both. The lines have one height with a button, with «…» and with nothing */
+.setpage__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2xs) var(--s-md);
+  min-height: 2rem;
+  margin-bottom: var(--s-2xs);
+  color: var(--ink-2);
+  font-size: var(--t-label);
+  line-height: 1.25rem;
 }
-/* the heading takes the focus of a new place, it is not a control */
-.settings__group > h2:focus {
-  outline: none;
+.setpage__head:is(:empty, :has(> .sr-only:only-child)) {
+  display: contents;
 }
-.settings__group > h2 + .setgroup {
+.setpage__head[data-named] {
+  margin-block: -0.125rem 0.125rem;
+}
+.setpage__head > h2:not(.sr-only) {
+  display: flex;
+  flex: 1000 1 auto;
+  align-items: center;
+  min-width: 0;
+  min-height: 2rem;
+}
+.setpage__lead {
+  flex: 1 1 12rem;
+  margin: 0;
+  text-wrap: balance;
+}
+.setpage__head[data-named] > .setpage__lead {
+  flex: 1 0 100%;
+  order: 1;
+}
+/* a button too long for the line of the title goes under it over the whole width */
+.setpage__acts {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s-xs);
+  min-height: 2rem;
+  margin-inline-start: auto;
+  color: var(--ink-2);
+  font-size: var(--t-label);
+  white-space: nowrap;
+}
+.setpage__head[data-named] > .setpage__acts {
+  flex-grow: 1;
+}
+/* the first group stands close to what is over it */
+.setview__rows > .setgroup:first-child,
+.setview__rows > :first-child > .setgroup:first-child {
   margin-top: 0;
 }
+.setview__rows > .setgroup:first-child:has(> .setgroup__head) {
+  margin-top: var(--s-xs);
+}
+.setpage__head[data-named]:not(:has(> .setpage__lead))
+  ~ .setview__rows
+  > .setgroup:first-child:has(> .setgroup__head) {
+  margin-top: var(--s-md);
+}
+
+/* nobody answers: one line over a page that is still read and not changed */
+.setlost {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-xs);
+  min-height: 2.5rem;
+  margin-bottom: var(--s-sm);
+  padding: 0 0.25rem 0 var(--s-sm);
+  border-radius: var(--radius);
+  background: var(--quiet);
+  font-size: var(--t-label);
+}
+.setview__page[data-lost] :is(.setpage__acts, .setgroup__act, .setgroup__rows),
+.setview__page[data-lost] > .setview__rows > :not(.setgroup, :has(.setgroup__rows)) {
+  opacity: 0.5;
+}
+/* the line says it already */
+.setview__page[data-lost] .region-msg[data-offline] {
+  display: none;
+}
+
+/* what is not there, what could not be read: a few words and one button in the middle of the free place */
+.setview__page .region-msg:not([data-inline]) {
+  justify-items: center;
+  align-content: center;
+  gap: var(--s-md);
+  min-height: 14rem;
+  max-width: none;
+  padding: var(--s-lg);
+  color: var(--ink-2);
+  text-align: center;
+  text-wrap: balance;
+}
+.setview__page .region-msg > p {
+  margin: 0;
+}
+/* the places of rows that are still read come after a moment, and a quick answer shows none */
+.setview__page .skeleton-row {
+  height: 2.5rem;
+  border-radius: var(--radius);
+  background: var(--select);
+  animation: set-gray 120ms 300ms both;
+}
+
 /* another place comes from below, the page of a row from the right, the way back from the left; the old one goes at
    once. «Уменьшить движение» снимает это общим правилом app.css */
 .setview__page[data-way] {
@@ -121,52 +333,8 @@
     translate: var(--set-from, 0 8px);
   }
 }
-/* the way back over the heading of a page */
-.setpage__back {
-  display: inline-flex;
-  align-items: center;
-  justify-self: start;
-  gap: var(--s-2xs);
-  margin: 0 0 var(--s-xs) calc(-1 * var(--s-xs));
-  padding: var(--s-2xs) var(--s-xs);
-  border: 0;
-  border-radius: 8px;
-  background: none;
-  color: var(--muted);
-  font: inherit;
-  font-size: var(--t-label);
-  cursor: pointer;
-}
-.setpage__back:hover {
-  background: var(--surface-secondary);
-  color: var(--foreground);
-}
-/* what a page can do stands in the line of its title or of «‹», at the right edge */
-.settings__group:has(> .setpage__acts) {
-  grid-template-columns: minmax(0, 1fr) auto;
-}
-.settings__group:has(> .setpage__acts) > :not(.setpage__back, .setpage__acts, h2, .sr-only) {
-  grid-column: 1 / -1;
-}
-.settings__group:has(> .setpage__acts) > :is(.setpage__back, h2) {
-  grid-column: 1;
-  align-self: center;
-}
-.setpage__acts {
-  display: flex;
-  grid-column: 2;
-  align-items: center;
-  gap: var(--s-xs);
-  min-height: var(--set-h);
-  margin: 0 0 var(--s-xs) var(--s-md);
-  color: var(--muted);
-  font-size: var(--t-label);
-  white-space: nowrap;
-}
-/* the way back to the list of places: only a phone has it */
-.setview__up {
-  display: none;
-}
+
+/* ---------- parts of the places ---------- */
 /* подзаголовок внутри места (Каталист) */
 .settings__sub {
   margin: 0 0 var(--s-sm);
@@ -175,10 +343,6 @@
 }
 .settings__note:empty {
   display: none;
-}
-.settings__leave > .button {
-  min-width: var(--set-btn);
-  height: var(--set-h);
 }
 .settings__buttons {
   display: flex;
@@ -189,14 +353,17 @@
   display: grid;
   gap: var(--s-3xs);
 }
+/* a table one only reads: rows of 40 px */
 .settings__keys {
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
-  font-size: var(--t-label);
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
 }
 .settings__keys td {
-  padding: var(--s-xs) 0;
+  height: 2.5rem;
+  padding: 0.375rem 0;
 }
 .settings__keys tr + tr td {
   border-top: 1px solid var(--separator);
@@ -217,62 +384,64 @@
   gap: var(--s-2xs);
 }
 .settings__keys kbd {
-  display: inline-block;
-  min-width: 1.75em;
-  padding: 1px 6px;
-  border: 1px solid var(--separator);
-  border-bottom-width: 2px;
-  border-radius: 5px;
-  background: var(--surface);
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.625rem;
+  height: 1.625rem;
+  padding: 0 0.375rem;
+  border: 1px solid var(--border);
+  border-radius: 0.375rem;
+  background: var(--field-background);
   color: var(--ink-2);
   box-shadow: none;
-  font-family: var(--mono);
+  font-family: inherit;
   font-size: var(--t-meta);
-  line-height: 1.5;
-  text-align: center;
+  line-height: 1.125rem;
 }
 
-/* окно настроек: крупное, места слева, прокрутка справа */
+/* ---------- the window: large, the places at the left, the scroll at the right ---------- */
 .modal.setwin {
   overflow: hidden;
-  width: min(960px, calc(100% - 2 * var(--s-md)));
-  height: min(700px, calc(100dvh - 2 * var(--s-lg)));
+  width: min(60rem, calc(100vw - 3rem));
+  height: min(43.75rem, calc(100dvh - 3rem));
+  border-radius: 0.875rem;
 }
 .setwin__in {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
   height: 100%;
   outline: none;
 }
-.setwin__bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--s-sm) var(--s-md);
-  border-bottom: 1px solid var(--separator);
-}
-.setwin__title {
-  margin: 0;
-  font-size: var(--t-section);
-  font-weight: 600;
-}
 .setwin .setview {
   height: 100%;
-  gap: 0;
-  overflow: hidden;
 }
 .setwin .setview__nav {
   overflow-y: auto;
-  padding: var(--s-md);
+  padding: var(--s-sm);
   border-inline-end: 1px solid var(--separator);
   background: var(--sidebar);
 }
+/* 50 px and the 6 over the page: a button in the line of the title and its ring need them */
+.setwin .setview__sheet {
+  grid-template-rows: 3.125rem minmax(0, 1fr);
+  align-content: stretch;
+}
+.setwin .setview__bar {
+  padding: 0.375rem 1.25rem 0 1.75rem;
+  border-bottom: 1px solid transparent;
+  transition: border-color var(--dur-micro) var(--ease);
+}
+.setwin .setview__sheet[data-scrolled] > .setview__bar {
+  border-color: var(--separator);
+}
+/* 28 at the left, 20 and the 8 of the bar at the right; at the end the room of a message that covers nothing */
 .setwin .setview__body {
+  --pad-top: 0.375rem;
+  --pad-end: 4.5rem;
   overflow: auto;
   scrollbar-gutter: stable;
-  padding: var(--s-lg);
+  padding: var(--pad-top) 1.25rem var(--pad-end) 1.75rem;
 }
-/* a phone: the whole screen, the list of places, then the place; «‹ Настройки» stands for the title */
+
+/* ---------- a phone: the whole screen, the list of places, then the place ---------- */
 @media (max-width: 40rem) {
   .modal-overlay > .modal.setwin {
     width: 100%;
@@ -280,72 +449,77 @@
     max-height: none;
     border-radius: 0;
   }
-  .setview,
-  .setwin .setview {
+  .setview {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
   }
   .setview:not([data-menu]) .setview__nav,
-  .setview[data-menu]:not([data-find]) .setview__body,
-  .setview[data-find] .setview__menu,
+  .setview[data-menu]:not([data-find]) .setview__sheet,
+  .setview[data-find] :is(.setview__menu, .setview__bar),
   .setview__mark {
     display: none;
   }
   .setview[data-find] {
     grid-template-rows: auto minmax(0, 1fr);
   }
+  .setwin .setview[data-find] .setview__sheet {
+    grid-template-rows: minmax(0, 1fr);
+  }
   .setwin .setview__nav {
-    min-width: 0;
     border-inline-end: 0;
+    padding: 0.375rem var(--s-md) var(--s-md);
     background: none;
   }
-  .setwin .setview__body {
-    padding: var(--s-md);
+  .setview__top {
+    min-height: 2.75rem;
+    padding: 0;
   }
-  .setview__nav .fld {
-    height: var(--set-h);
+  .setview__top > h1 {
+    font-size: 1.25rem;
+    line-height: 1.75rem;
   }
   .setview__menu ul {
     gap: 0;
   }
   .setview__sec {
-    min-height: 3rem;
-    padding-inline: 0;
+    min-height: 3.5rem;
+    padding: 0;
     border-radius: 0;
     color: var(--foreground);
-  }
-  .setview__sec[aria-current="page"] {
-    font-weight: inherit;
   }
   .setview__menu li + li {
     border-top: 1px solid var(--separator);
   }
-  .setview__chev {
+  .setview__sec > .setview__chev {
     display: block;
   }
-  .setview__up {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--s-2xs);
-    min-height: var(--set-h);
-    margin-inline-start: calc(-1 * var(--s-2xs));
-    padding: 0 var(--s-xs) 0 0;
-    border: 0;
-    border-radius: 8px;
-    background: none;
-    color: var(--foreground);
-    font: inherit;
-    font-size: var(--t-section);
-    font-weight: 600;
-    cursor: pointer;
+  .setview__bar {
+    min-height: 2.75rem;
   }
-  .setwin__bar > .setview__up ~ .setwin__title,
-  .settings__head > .setview__up ~ h1 {
-    display: none;
+  .setwin .setview__bar {
+    padding: 0.375rem var(--s-2xs) 0 var(--s-md);
   }
-  .setpage__acts .button {
-    min-width: 2.75rem;
+  .setview__close {
+    width: 2.75rem;
     height: 2.75rem;
+    translate: 0.3125rem 0;
+  }
+  .setview__top > .setview__close {
+    margin-inline-end: -0.75rem;
+    translate: none;
+  }
+  .setwin .setview__body {
+    padding-inline: var(--s-md);
+  }
+  .setpage__head[data-named] {
+    margin-block: -0.375rem var(--s-2xs);
+  }
+  .setpage__head > h2:not(.sr-only),
+  .setpage__acts {
+    min-height: 2.75rem;
+  }
+  .setpage__acts > .button:not(.button--icon-only) {
+    flex: 1 1 auto;
   }
   .setview__page[data-way="beside"] {
     --set-from: 8px 0;
@@ -415,13 +589,8 @@
 }
 /* in the window the pane scrolls inside its padding: the head sticks to the pane's edge, over that padding */
 .setwin .tags-set__head {
-  --pad: var(--s-lg);
+  --pad: var(--pad-top);
   background: var(--overlay);
-}
-@media (max-width: 40rem) {
-  .setwin .tags-set__head {
-    --pad: var(--s-md);
-  }
 }
 .tags-set__outcome {
   display: grid;
@@ -451,22 +620,22 @@
 .docset__progress progress {
   display: block;
   width: 100%;
-  height: 4px;
+  height: 0.5rem;
   border: 0;
-  border-radius: 999px;
+  border-radius: 0.25rem;
   background: var(--surface-tertiary);
   appearance: none;
 }
 .docset__progress progress::-webkit-progress-bar {
-  border-radius: 999px;
+  border-radius: 0.25rem;
   background: var(--surface-tertiary);
 }
 .docset__progress progress::-webkit-progress-value {
-  border-radius: 999px;
+  border-radius: 0.25rem;
   background: var(--press);
 }
 .docset__progress progress::-moz-progress-bar {
-  border-radius: 999px;
+  border-radius: 0.25rem;
   background: var(--press);
 }
 /* «Убрать копии»: what goes, then «Отмена» and «Убрать» side by side */
@@ -479,10 +648,4 @@
 .docset__do {
   display: flex;
   gap: var(--s-xs);
-}
-/* phone: the field of chips takes its own line, like a text field */
-@media (max-width: 40rem) {
-  .settings__row > .settings__ctl:has(.chipfield) {
-    flex-basis: 100%;
-  }
 }

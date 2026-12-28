@@ -40,7 +40,7 @@ test("a row that opens a page is one button; with a mark in it the mark is a but
   expect(document.querySelector("button button")).toBeNull();
 });
 
-test("an entry of a list: what is so already has a tick in the place of the button, a fault has no state", () => {
+test("an entry of a list: what is so already has a tick in the place of its button", () => {
   render(
     <ul className="setlist">
       <Item name="Малая" state="1,2 ГБ" action={<button type="button">Выбрать</button>} />

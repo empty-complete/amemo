@@ -328,7 +328,7 @@ export default ({
       );
       await openPlace(page, "profile");
       await page
-        .locator(".settings__leave")
+        .locator(".setwin .settings__ctl")
         .getByRole("button", { name: t("signin.leave") })
         .click();
       const dialog = page.getByRole("dialog", { name: t("signin.leave"), exact: true });
