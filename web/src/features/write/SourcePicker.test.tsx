@@ -64,16 +64,19 @@ test("PDF: найти файл, выделить цитату на страни�
   );
 });
 
-test("прокрутка не меняет страницу уже выделенной цитаты", async () => {
+test.each([false, true])("страница выделения сохраняется до ручной замены цитаты (%s)", async (replace) => {
   const user = userEvent.setup();
   const pick = vi.fn();
   await renderWithApp(<SourcePicker open onClose={() => {}} onPick={pick} />);
   await user.click(await screen.findByRole("button", { name: /Руководство_МС-1.pdf/ }));
   await user.click(await screen.findByRole("button", { name: "выделить на странице 1" }));
   await user.click(screen.getByRole("button", { name: "Следующая страница" }));
+  const quote = replace ? "Другие слова" : "Первая цитата";
+  const field = screen.getByRole("textbox", { name: "Цитата" });
+  if (replace) fireEvent.change(field, { target: { value: quote } });
   await user.click(screen.getByRole("button", { name: "Добавить" }));
   expect(pick).toHaveBeenCalledWith(
-    expect.objectContaining({ selectors: [{ type: "page", value: "1" }], quote: "Первая цитата" }),
+    expect.objectContaining({ selectors: [{ type: "page", value: replace ? "2" : "1" }], quote }),
   );
 });
 

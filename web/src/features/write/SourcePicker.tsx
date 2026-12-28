@@ -424,7 +424,8 @@ export function SourcePicker({
                 value={quote}
                 onChange={(e) => {
                   setQuote(e.target.value);
-                  if (kind === "pdf" && !e.target.value) setPlace([]);
+                  if (kind === "pdf")
+                    setPlace(e.target.value ? [{ type: "page", value: String(page) }] : []);
                 }}
               />
             </label>
