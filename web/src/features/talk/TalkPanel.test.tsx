@@ -144,6 +144,20 @@ test("an empty talk is he, two lines and three questions; a question stands ther
   expect(panel.queryByText(/^0:0\d$/)).toBeNull();
 });
 
+test("the first words of the answer give the clock's place back to the time of sending", async () => {
+  const unanswered = sampleTalk().unanswered.filter((q) => q.state === "working");
+  const { panel } = await start(
+    usual({ unanswered }),
+    http.get(`${TALK}/turns/:id/events`, () =>
+      HttpResponse.json({ stage: "answering", text: "Начало ответа" }),
+    ),
+  );
+  expect(await panel.findByText("Начало ответа")).toBeInTheDocument();
+  const mine = panel.getAllByRole("article", { name: "Вы" }).at(-1);
+  expect(mine?.querySelector(".tbub__hand")).toBeNull();
+  expect(mine?.querySelector("time")).toHaveClass("tbub__time");
+});
+
 test("he answers on while the panel is folded, and the words of the field wait for him", async () => {
   const late = gate();
   const { panel, user } = await start(usual(), late.post);

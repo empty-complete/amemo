@@ -265,9 +265,14 @@
   white-space: pre-wrap;
 }
 /* the time stands in the last line, or on one of its own when there is no room */
-.talk:lang(en),
-.tbub__mine[data-timed] {
+.talk:lang(en) {
   --time: 4rem;
+}
+.tbub__mine:not(:lang(en)) {
+  --time: 3rem;
+}
+.tbub__mine:not(:lang(en)):has(+ .tbub__time[data-long]) {
+  --time: 3.625rem;
 }
 .tbub__text[data-stopped] {
   --time: 5.75rem;
@@ -301,7 +306,7 @@
 /* the fonts of the systems that have all four signs of the clock */
 .tbub__hand {
   margin-right: 0.25em;
-  font-family: "Segoe UI Symbol", "Apple Symbols", "Noto Sans Symbols 2", var(--font);
+  font-family: "Segoe UI Symbol", "Apple Symbols", "Noto Sans Symbols 2", "DejaVu Sans", var(--font);
 }
 .tmsg[data-mine] .tbub__time {
   right: 13px;
