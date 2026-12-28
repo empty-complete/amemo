@@ -3,7 +3,10 @@
 // 200 letters, a value with a quote that does not match, a decision, a deviation, a method, the states in which
 // a record is not written, a long text, a new record. The records are invented and the base has none of them: the
 // scene answers for the service, and what a press would write is stopped. The ids are hand-made
-// (…-0000-7000-8000-…): tools/time_requests.py takes no 404 for them as a fault. The numbers begin at 180.
+// (…-0000-7000-8000-…): tools/time_requests.py takes no 404 for them as a fault. The numbers begin at 180; the panel
+// beside a record and its versions go on from 192 (beside-scenes.mjs).
+import besideScenes from "./beside-scenes.mjs";
+
 const made = (n) => `0193b7c2-0000-7000-8000-0000000f5${String(n).padStart(3, "0")}`;
 const atom = (n) => `atm:${made(n)}`;
 const at = (day) => `2026-12-${String(day).padStart(2, "0")}T09:30:00Z`;
@@ -142,33 +145,43 @@ export default ({ base, t, open, shot, box, find, json, phone, versionRows, vers
   /** The page of an invented record, as `now` holds it: a scene changes `now` between its pictures. */
   const serve = async (page, ref, now) => {
     const note = await find(now.like ?? NOTE);
+    /** An earlier version by its number (now.texts) is the record with the text of that one, on its line (of). */
+    const record = async (route, of) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      if (now.fails) return json(route, { code: "internal", title: "internal", status: 500 }, 500);
+      const real = await route.fetch({ url: `${base}/api/v1/records/${encodeURIComponent(note)}` });
+      const view = await real.json();
+      for (const key of ["versions", "version_count", "merge", "catalyst", "marks", "about", "ancestors"])
+        delete view[key];
+      const own = typeof now.view === "function" ? now.view(view) : now.view;
+      const revision = Number(new URL(route.request().url()).searchParams.get("revision"));
+      const version = revision && now.texts && { revision, payload: now.texts(of, revision) };
+      return json(route, {
+        ...view,
+        ref,
+        revision: 1,
+        revision_id: made(1),
+        status: "auto_verified",
+        review_state: "none",
+        recorded_at: at(10),
+        folder: "Объекты",
+        sources: [],
+        attachments: [],
+        open_items: [],
+        payload: now.payload,
+        ...own,
+        ...(version || {}),
+      });
+    };
     await page.route(
       (url) => under(url, ref),
-      async (route) => {
-        if (route.request().method() !== "GET") return route.fallback();
-        if (now.fails) return json(route, { code: "internal", title: "internal", status: 500 }, 500);
-        const real = await route.fetch({ url: `${base}/api/v1/records/${encodeURIComponent(note)}` });
-        const view = await real.json();
-        for (const key of ["versions", "version_count", "merge", "catalyst", "marks", "about", "ancestors"])
-          delete view[key];
-        const own = typeof now.view === "function" ? now.view(view) : now.view;
-        return json(route, {
-          ...view,
-          ref,
-          revision: 1,
-          revision_id: made(1),
-          status: "auto_verified",
-          review_state: "none",
-          recorded_at: at(10),
-          folder: "Объекты",
-          sources: [],
-          attachments: [],
-          open_items: [],
-          payload: now.payload,
-          ...own,
-        });
-      },
+      (route) => record(route, "mine"),
     );
+    if (now.texts)
+      await page.route(
+        (url) => url.searchParams.has("revision") && !!versions.place(url),
+        (route) => record(route, versions.place(new URL(route.request().url()))),
+      );
     const answer = (match, body) =>
       page.route(match, (route) =>
         route.request().method() === "GET" ? json(route, body(route)) : route.fallback(),
@@ -275,6 +288,8 @@ export default ({ base, t, open, shot, box, find, json, phone, versionRows, vers
     await write(page);
     await shot(page, `${scene}-edit`, { done: await done(page) });
   };
+  /** The records of the panel are made and answered as these are. */
+  const kit = { made, atom, ru, link, serve, show, write, WAY, ABOUT_WAY, LINKS, KINDS };
   const line = (page, word) => page.locator("section.line").filter({ hasText: word }).first();
   const unfold = (at) => at.locator("h2 > button").click();
 
@@ -585,5 +600,6 @@ export default ({ base, t, open, shot, box, find, json, phone, versionRows, vers
       await page.waitForTimeout(400);
       await shot(page, "191-record-new-undone");
     },
+    ...besideScenes({ base, t, shot, box, json, phone, open, versionRows, versions, page: kit }),
   };
 };

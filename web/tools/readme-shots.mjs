@@ -278,6 +278,8 @@ for (const theme of ["light", "dark"]) {
   if (!seen.ok) throw new Error(`connection wizard: ${seen.status} ${seen.text}`);
   for (const [name, path, settle, open, before] of screens) {
     if (before) await before(page);
+    // the panel of a record goes along to the next one: each picture begins with it folded
+    await page.evaluate(() => localStorage.removeItem("amemo.record.panel"));
     await page.goto(base + path);
     await page.waitForLoadState("networkidle");
     // a dialog that opened by itself would lie over the picture and make the page under it inert
