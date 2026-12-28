@@ -6,8 +6,9 @@
 /* --- форма отклонения --- */
 .tw-form {
   display: grid;
-  gap: var(--am-space-16);
-  max-width: 44rem;
+  gap: var(--s-md);
+  margin-top: var(--s-lg);
+  min-width: 0;
 }
 .tw-form__field {
   display: grid;
@@ -26,15 +27,9 @@
   align-items: center;
   gap: var(--am-space-8);
 }
-.tw-form__chip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--am-space-4);
-  max-width: 100%;
-  padding: 4px var(--am-space-4) 4px var(--am-space-12);
-  border-radius: var(--am-radius-full);
-  background: var(--am-surface-container-high);
-  overflow-wrap: anywhere;
+.tw-form__switch {
+  justify-self: start;
+  padding-inline-start: 0;
 }
 /* the rows of ui/Radios without the circle: a press on one is the choice */
 .tw-form__options {

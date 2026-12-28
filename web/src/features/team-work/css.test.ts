@@ -18,3 +18,9 @@ test("стили «Нового», формы и видов — в ленивы�
   const css = here("team-work.css");
   expect(css).not.toMatch(/\.tw-band\b/);
 });
+
+test("после места до формы 24, кнопка «Вписать текстом» у левого края", () => {
+  const css = here("team-work.css");
+  expect(css).toMatch(/\.tw-form \{[^}]*margin-top: var\(--s-lg\)/);
+  expect(css).toMatch(/\.tw-form__switch \{[^}]*justify-self: start;[^}]*padding-inline-start: 0/);
+});

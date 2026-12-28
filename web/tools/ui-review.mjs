@@ -6013,7 +6013,7 @@ const scenes = {
   async "65-deviation-filled"(page) {
     const was = await find("Ставим мачту");
     await open(page, `/ui/new?kind=deviation&was=${encodeURIComponent(was)}`);
-    await page.locator(".tw-form__chip").first().waitFor();
+    await page.locator(".tw-form__picked .pill").first().waitFor();
     await page
       .getByLabel(t("teamwork.deviation.failed"), { exact: true })
       .fill("Грунт на площадке не держит анкер мачты: пробное вытягивание дало 40 % от расчёта.");
@@ -6032,7 +6032,7 @@ const scenes = {
     });
     await open(page, `/ui/object/${id}`);
     await page.getByRole("button", { name: t("teamwork.deviation.menu") }).click();
-    await page.locator(".tw-form__chip").first().waitFor();
+    await page.locator(".tw-form__picked .pill").first().waitFor();
     await shot(page, "65-deviation-from-file");
   },
   async "66-deviation-page"(page) {

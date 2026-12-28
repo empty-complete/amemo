@@ -7,7 +7,7 @@ export function brokenLines({ scene, theme }: { scene: string; theme: string }) 
       ".rowgrid__title,.rowgrid__snippet,.firstline,.row .ttl,.thought-suggestions__title,.around__name," +
       ".near__title,.tnote__t,.tbub__text,.diff,.textfrag,.docxview__doc,.derived__seg,.props .gist," +
       'a[href*="/atom/"] [data-name],.news-cite,.vault-details__body tbody th,.src .name,' +
-      '.tw-form__options [role="option"],.tw-form__chip,' +
+      '.tw-form__options [role="option"],.tw-form__picked .pill,' +
       "blockquote,q,.quote,.lev__quote,.uifile__name,.capture-file-name,.srcpanel__name,.srcpage__doc," +
       ".docs-export__name,.docs-row__name,.docs-row__label,.docs-import__title,.tfile bdi," +
       '.file-block__same .uicheck__text,[data-testid="publish-files"] .settings__label,' +

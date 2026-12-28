@@ -211,7 +211,8 @@ test("отклонение пишется в кристалл «было», а �
     }),
   );
   await renderWithApp(<Deviation was="atm:team-was" />, "/new");
-  await screen.findByText("Анкер М10");
+  expect((await screen.findByText("Анкер М10")).closest("output")).toHaveClass("pill");
+  expect(screen.getByLabelText("Название")).toHaveClass("fld");
   await user.type(screen.getByLabelText("Что не так"), "Не держит.");
   await user.type(screen.getByLabelText("Решили"), "Поставили М12.");
   await user.click(await done());
