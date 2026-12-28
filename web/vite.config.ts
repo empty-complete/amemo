@@ -6,6 +6,7 @@ import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
 import { msw } from "msw/vite";
 import { defineConfig } from "vite";
+import { ourLocales } from "./vite.locales";
 
 /** CSP, с которой служба отдаёт /ui (amemo/service/ui.py). Та же — у `vite preview`, чтобы нарушения ловились
  * до службы. В `vite dev` её нет: горячая замена модулей вставляет встроенные скрипты. */
@@ -22,6 +23,7 @@ export default defineConfig({
     react(),
     tailwindcss(),
     msw({ mode: "worker-only" }),
+    ourLocales,
   ],
   server: {
     host: "127.0.0.1",
