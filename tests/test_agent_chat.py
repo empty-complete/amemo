@@ -664,6 +664,37 @@ def test_only_a_clear_request_goes_straight_to_the_duplicate_search(question, wa
     assert chat.wants_duplicates(question) is wanted
 
 
+def test_what_is_new_begins_with_what_waits_for_the_person_and_tells_what_catalyst_did(client, pg, monkeypatch):
+    """The starter «Что нового?»: the questions of the page and his own work, in numbers and without a text of a record;
+    a question on a topic is about the records of that topic only."""
+    from amemo import review
+    from amemo.catalyst import done
+
+    start(client)
+    note = {"kind": "note", "label": {"ru": "Кровля"}, "body": {"ru": "Кровля"}, "summary_plain": {"ru": "Кровля"},
+            "basis": "author"}
+    made = records.commit(pg, [Item("atom", note)], agent="person:ann")
+    monkeypatch.setattr(done, "counts", lambda *_: {"compared": 3})
+    seen = []
+    question = chat.GLOSSARY["starters"]["news"]["ru"]
+    review.enqueue(pg, f"atm:{made.revisions[0].record_id}", "audit", agent="person:ann")
+    assert client.get(V1 + "/chat/starters").json()["starters"][0] == "news"
+    assert _respond(pg, question, seen, "Один вопрос ждёт вас.")["answer"] == "Один вопрос ждёт вас."
+    assert seen[0]["waiting"] == [{"what": chat.NEWS_WAITING["rule"], "count": 1}]
+    assert seen[0]["done"] == [{"what": chat.NEWS_DONE["compared"], "count": 3}]
+    assert "Кровля" not in json.dumps(seen[0], ensure_ascii=False)
+    _respond(pg, "Что нового по теме фасады?", seen)
+    assert "waiting" not in seen[-1]
+
+
+def test_the_talk_has_words_for_every_kind_of_question_and_of_work():
+    from amemo import needs
+    from amemo.catalyst import done
+
+    assert set(chat.NEWS_WAITING) == set(needs.CASES) - {"mine", "made_on", "key"}
+    assert set(chat.NEWS_DONE) == set(done.GROUPS)
+
+
 def test_catalyst_answers_what_is_new_over_http_and_never_moves_the_read_mark(client, pg):
     """4.7: «что нового (по теме)» в чате — «Новое» видимых кристаллов карточками, без поиска по словам; отметка
     «прочитано» остаётся, где была; пустой ответ — одна короткая фраза."""

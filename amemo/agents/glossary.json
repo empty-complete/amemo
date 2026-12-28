@@ -357,7 +357,7 @@
     "kinds": { "task": "ask", "ru": "Какие бывают записи?", "en": "What kinds of records are there?" },
     "import": { "task": "ask", "ru": "Как перенести заметки из другой программы?", "en": "How do I bring notes from another app?" },
     "can": { "task": "ask", "ru": "Что ты умеешь?", "en": "What can you do?" },
-    "review": { "task": "statistics", "ru": "Что ждёт моей проверки?", "en": "What waits for my review?" },
+    "news": { "task": "ask", "ru": "Что нового?", "en": "What's new?" },
     "unlinked": { "task": "ask", "ru": "Как связать записи, у которых нет связей?", "en": "How do I link records that have no links?" },
     "group": { "task": "organize", "ru": "Как сгруппировать мои недавние записи?", "en": "How can I group my recent records?" },
     "recent": { "task": "ask", "ru": "О чём мои последние записи?", "en": "What are my latest records about?" },

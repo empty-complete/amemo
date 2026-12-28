@@ -71,11 +71,22 @@ def _things(conn, *, since: datetime, until: datetime | None = None, group: str 
                                "catalyst": merges.CATALYST, "sure": review.SEMANTIC_MIN_CONFIDENCE}).fetchall()
 
 
+def _fresh(conn, person: uuid.UUID) -> tuple[list[tuple], list[tuple]]:
+    """The things since the line was last opened, and all of them."""
+    seen = conn.execute("SELECT seen_at FROM need_mark WHERE person = %s AND key = %s", (person, MARK)).fetchone()
+    things = _things(conn, since=_since())
+    return [t for t in things if t[2] > seen[0]] if seen and seen[0] else things, things
+
+
 def summary(conn: psycopg.Connection, person: uuid.UUID) -> dict:
     """{fresh, any}: how many things since the line was last opened, and whether there is anything in 30 days."""
-    seen = conn.execute("SELECT seen_at FROM need_mark WHERE person = %s AND key = %s", (person, MARK)).fetchone()
-    times = [at for _, _, at, _ in _things(conn, since=_since())]
-    return {"fresh": sum(at > seen[0] for at in times) if seen and seen[0] else len(times), "any": bool(times)}
+    fresh, things = _fresh(conn, person)
+    return {"fresh": len(fresh), "any": bool(things)}
+
+
+def counts(conn: psycopg.Connection, person: uuid.UUID) -> dict[str, int]:
+    """{group: how many} since the line was last opened: what he tells of himself in the talk. The mark stays."""
+    return dict(Counter(t[0] for t in _fresh(conn, person)[0]))
 
 
 def seen(conn: psycopg.Connection, person: uuid.UUID) -> None:

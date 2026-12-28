@@ -5100,7 +5100,7 @@ paths:
     get:
       operationId: getAgentStarters
       summary: Starter questions for an empty chat, chosen by the state of the crystal without a model call.
-      description: Ids of the starters in amemo/agents/glossary.json (start, kinds, import, can, review, unlinked, group, recent, stats); the interface shows their text in its language.
+      description: Ids of the starters in amemo/agents/glossary.json (start, kinds, import, can, news, unlinked, group, recent, stats); the interface shows their text in its language.
       responses:
         "200": { description: Starter ids, content: { application/json: { schema: { $ref: "#/components/schemas/ChatStarters" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -12926,7 +12926,7 @@ components:
           type: array
           minItems: 4
           maxItems: 6
-          items: { type: string, enum: [start, kinds, import, can, review, unlinked, group, recent, stats] }
+          items: { type: string, enum: [start, kinds, import, can, news, unlinked, group, recent, stats] }
 
     MaintenanceProgress:
       type: object

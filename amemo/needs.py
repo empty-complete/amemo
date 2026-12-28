@@ -29,7 +29,7 @@ from psycopg.types.json import Jsonb
 
 from . import (asks, authorship, binding, canon, cards, crystals, file_requests, keyfile, keys, lang, legacy_entities,
                lookup, news, oauth, person_keys, private, records, review, review_batch, sync, team_kinds, verbatim,
-               vocab)
+               visibility, vocab)
 from .catalyst import credits
 from .catalyst.dispatch import Refused
 from .check import level3
@@ -871,6 +871,16 @@ def page(call: Call) -> dict:
             "failed": [{"id": str(r.crystal), "name": r.title} for r in _connected(call)
                        if not r.read and r.state not in (None, "partial", "in_sync")],
             "done": None if call.server else done.summary(call.conn, call.person)}
+
+
+def waiting(call: Call) -> dict[str, int]:
+    """{kind: how many} of the page, for the talk with Catalyst: numbers only, and none of a crystal closed to him."""
+    seen, out = visibility.current(), Counter()
+    for row in _shown(call):
+        for one in row.items or [row]:
+            if seen is None or one.crystal is None or uuid.UUID(str(one.crystal["id"])) in seen:
+                out[one.kind] += one.n
+    return dict(out)
 
 
 # --- the question of a key ---

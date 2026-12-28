@@ -4925,7 +4925,7 @@ export interface paths {
         };
         /**
          * Starter questions for an empty chat, chosen by the state of the crystal without a model call.
-         * @description Ids of the starters in amemo/agents/glossary.json (start, kinds, import, can, review, unlinked, group, recent, stats); the interface shows their text in its language.
+         * @description Ids of the starters in amemo/agents/glossary.json (start, kinds, import, can, news, unlinked, group, recent, stats); the interface shows their text in its language.
          */
         get: operations["getAgentStarters"];
         put?: never;
@@ -13291,7 +13291,7 @@ export interface components {
             questions: string[];
         };
         ChatStarters: {
-            starters: ("start" | "kinds" | "import" | "can" | "review" | "unlinked" | "group" | "recent" | "stats")[];
+            starters: ("start" | "kinds" | "import" | "can" | "news" | "unlinked" | "group" | "recent" | "stats")[];
         };
         MaintenanceProgress: {
             running: boolean;

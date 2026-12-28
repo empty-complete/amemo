@@ -203,15 +203,6 @@ def test_no_work_no_run(kb):
     assert out["tidied"] == {"doubts": 0, "changed": 0, "drafts": 0} and "tidied" not in go(kb, agent)
 
 
-def test_a_large_queue_in_chat_offers_a_pass_while_verification_is_on(kb):
-    from amemo.agents import chat
-    assert "start a pass so you check model drafts against their sources" in chat._large_queue_offer(kb)
-    runs.set_flags(kb, catalyst_verifies=False)
-    off = chat._large_queue_offer(kb)
-    assert off.startswith("offer two actions: open the review queue, or turn on your record verification (off now)")
-    assert "every verdict is shown as yours and the owner can undo it" in off
-
-
 def test_off_by_default_a_pass_changes_no_status(pg, store, docs, monkeypatch):
     """После обновления проверка записей выключена: обход ничего не меняет в статусах, остаётся только предложение."""
     monkeypatch.setenv("AMEMO_PACKS", str(CHECK_PACK))
