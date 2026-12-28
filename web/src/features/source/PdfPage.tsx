@@ -43,6 +43,7 @@ const open = (url: string) => {
 const KEEP = 1600;
 
 type Mark = (found: HTMLElement | null | undefined) => void;
+type Position = { n: number; top: number; height: number; scroll: number; viewport: number };
 
 /** Одна страница: место нужной высоты сразу, холст и слой текста — когда страница рядом с видимой областью. */
 function Sheet({
@@ -218,7 +219,7 @@ export default function PdfPage({
   const [doc, setDoc] = useState<PDFDocumentProxy | null>(null);
   const [base, setBase] = useState<{ w: number; h: number } | null>(null);
   const [layout, setLayout] = useState<Layout>({ widest: 0, sizes: new Map() });
-  const position = useRef<{ n: number; top: number; height: number; scroll: number } | null>(null);
+  const position = useRef<Position | null>(null);
   const [width, setWidth] = useState(0);
   const [state, setState] = useState<"loading" | "ok" | "missing" | "error">("loading");
   const [selectable, setSelectable] = useState<Set<number>>(() => new Set());
@@ -304,13 +305,14 @@ export default function PdfPage({
     const sheet = el?.querySelector<HTMLElement>(`[data-page="${current}"]`);
     if (!el || !sheet) return;
     const { offsetTop: top, offsetHeight: height } = sheet;
-    // Широкий лист сдвигает всю колонку. Остаёмся на том же месте текущей страницы.
+    // При смене масштаба сохраняем место в середине окна.
     const prev = position.current;
     if (prev?.n === current && prev.height && (top !== prev.top || height !== prev.height)) {
       // У конца книги браузер уже мог обрезать scrollTop по новой высоте.
-      el.scrollTop = top + ((prev.scroll - prev.top) * height) / prev.height;
+      const middle = (prev.scroll + prev.viewport / 2 - prev.top) / prev.height;
+      el.scrollTop = top + middle * height - el.clientHeight / 2;
     }
-    position.current = { n: current, top, height, scroll: el.scrollTop };
+    position.current = { n: current, top, height, scroll: el.scrollTop, viewport: el.clientHeight };
     const size = layout.sizes.get(current);
     if (size && !zoom) {
       const center = sheet.offsetLeft + (size.left + size.read / 2) * scale;

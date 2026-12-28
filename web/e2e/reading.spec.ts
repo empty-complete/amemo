@@ -176,6 +176,7 @@ test("страница PDF в тёмной теме: перекрашена по
 
 test("PDF целиком: открыт на странице цитаты, листается и переходит к странице; на весь экран", async ({
   page,
+  isMobile,
 }) => {
   await page.goto(FILE);
   await page.getByRole("button", { name: "Руководство_МС-1.pdf" }).click();
@@ -193,6 +194,17 @@ test("PDF целиком: открыт на странице цитаты, ли�
   expect(line?.x ?? 0).toBeGreaterThanOrEqual(box?.x ?? 0);
   expect((line?.x ?? 0) + (line?.width ?? 0)).toBeLessThanOrEqual((box?.x ?? 0) + (box?.width ?? 0));
   const go = pdf.getByRole("textbox", { name: "Перейти к странице" });
+  const sheetWidth = () => sheet.evaluate((el) => el.clientWidth);
+  const narrow = await sheetWidth();
+  await pdf.getByRole("button", { name: "На весь экран" }).click();
+  await expect(page.locator(".pdf[data-full]")).toBeVisible();
+  if (!isMobile) await expect.poll(sheetWidth).toBeGreaterThan(narrow);
+  await expect(sheet.locator(".textLayer mark.q").first()).toBeInViewport();
+  await expect(go).toHaveValue("2");
+  await pdf.getByRole("button", { name: "Свернуть", exact: true }).click();
+  await expect(page.locator(".pdf[data-full]")).toHaveCount(0);
+  await expect.poll(sheetWidth).toBe(narrow);
+  await expect(sheet.locator(".textLayer mark.q").first()).toBeInViewport();
   await go.fill("1");
   await go.press("Enter");
   await expect(go).toHaveValue("1");
@@ -201,10 +213,6 @@ test("PDF целиком: открыт на странице цитаты, ли�
   await go.press("Enter");
   await expect(go).toHaveValue("2");
   await expect(pdf.locator('.pdf__sheet[data-page="2"]')).toBeInViewport();
-  await pdf.getByRole("button", { name: "На весь экран" }).click();
-  await expect(page.locator(".pdf[data-full]")).toBeVisible();
-  await pdf.getByRole("button", { name: "Свернуть", exact: true }).click();
-  await expect(page.locator(".pdf[data-full]")).toHaveCount(0);
 });
 
 test("beside a record a PDF scrolls inside its place, also in a low window; a press on it opens the document", async ({
