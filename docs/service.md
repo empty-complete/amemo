@@ -119,8 +119,9 @@ conversation is deleted. Pictures expire after the exchange. A sweep removes unu
 Backups omit these files. If a restored database has no reference to a sent document, the service waits 24 hours
 from the first sweep that found it missing before removing the document. Restoring the reference resets that timer.
 
-A thought you saved while the service was stopped becomes a record when the service starts or the app opens. A text you
-did not finish is kept there too, but it does not become a record by itself: it stays a draft until you save it.
+A thought you saved while the service was stopped becomes a record when the service starts or the app opens. A thought
+you did not finish is kept there too, but it does not become a record by itself: it stays a draft until you save it. A
+text on the page of a record, old or new, is saved when you finish writing or leave the page.
 
 ## Updates
 
