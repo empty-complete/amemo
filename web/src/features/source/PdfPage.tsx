@@ -5,15 +5,7 @@
 import { Button } from "@heroui/react";
 import { GlobalWorkerOptions, getDocument, type PDFDocumentProxy, TextLayer } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
-import {
-  type KeyboardEvent,
-  type MouseEvent,
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { type MouseEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { authHeaders } from "../../api/auth";
 import { IconButton } from "../../ui/IconButton";
@@ -197,7 +189,7 @@ export default function PdfPage({
   const [zoom, setZoom] = useState(false);
   const [full, setFull] = useState(false);
   const [current, setCurrent] = useState(page);
-  const [goto, setGoto] = useState("");
+  const [goto, setGoto] = useState<string>();
   // «Как в файле» — выбор человека, запоминается: по умолчанию в тёмной теме страница перекрашена под палитру
   // (как в читалках); кнопка видна только в тёмной теме (source.css)
   const [original, setOriginal] = useState(() => {
@@ -297,16 +289,6 @@ export default function PdfPage({
     onPage?.(at);
   };
 
-  const onGoto = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key !== "Enter") return;
-    const n = Number(goto);
-    if (Number.isInteger(n) && n >= 1 && n <= pages) {
-      toPage(n);
-      setCurrent(n);
-    }
-    setGoto("");
-  };
-
   useEffect(() => {
     if (!full) return;
     const onKey = (e: globalThis.KeyboardEvent) => {
@@ -323,6 +305,12 @@ export default function PdfPage({
     toPage(n);
     setCurrent(n);
     onPage?.(n);
+  };
+  const [before, after] = t("source.page_of", { n: "#", total: pages }).split("#");
+  const go = () => {
+    const n = Number(goto);
+    if (Number.isInteger(n) && n >= 1 && n <= pages) leaf(n);
+    setGoto(undefined);
   };
   const press = (e: MouseEvent) => {
     // выделенные слова — не нажатие
@@ -343,7 +331,7 @@ export default function PdfPage({
           {t("page.failed")}
         </p>
       )}
-      {compact && pages > 0 && (
+      {pages > 0 && (
         <div className="pdf__leaf">
           <IconButton
             icon="back"
@@ -351,7 +339,24 @@ export default function PdfPage({
             isDisabled={current <= 1}
             onPress={() => leaf(current - 1)}
           />
-          <span aria-live="polite">{t("source.page_of", { n: current, total: pages })}</span>
+          <span className="pdf__pages" aria-live="polite">
+            {before}
+            <input
+              className="fld pdf__goto"
+              inputMode="numeric"
+              aria-label={t("source.goto_page")}
+              value={goto ?? current}
+              onFocus={(e) => e.currentTarget.select()}
+              onChange={(e) => setGoto(e.target.value.replace(/\D/g, ""))}
+              onBlur={go}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter") return;
+                e.preventDefault();
+                go();
+              }}
+            />
+            {after}
+          </span>
           <IconButton
             icon="chev"
             label={t("source.page_next")}
@@ -362,20 +367,6 @@ export default function PdfPage({
       )}
       {!onOpen && (
         <div className="pdf__tools">
-          {!compact && pages > 0 && (
-            <span className="pdf__pages">
-              <span aria-live="polite">{t("source.page_of", { n: current, total: pages })}</span>
-              <input
-                className="fld pdf__goto"
-                inputMode="numeric"
-                aria-label={t("source.goto_page")}
-                placeholder={t("source.goto_ph")}
-                value={goto}
-                onChange={(e) => setGoto(e.target.value.replace(/\D/g, ""))}
-                onKeyDown={onGoto}
-              />
-            </span>
-          )}
           {selectable === target && (state === "ok" || state === "missing") && hint}
           <span className="spacer" />
           {tools}
