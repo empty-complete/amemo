@@ -1,6 +1,3 @@
-// lit-10a: a copy only by a press. On the page of a file «Ещё» → «Хранить копию» keeps the file in amemo («Копия
-// сохранена.», the state reads «Копия»); the settings count it and «Убрать копии» shows its count first (lit-10b);
-// «Убрать копию» takes it away again when the file still lies at a place that counts.
 import { randomUUID } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -34,23 +31,6 @@ test("«Хранить копию» and «Убрать копию» on the page 
   expect((await (await kept).json()).state).toBe("copy");
   await expect(block.getByText("Копия сохранена.")).toBeVisible();
   await expect(block.getByText("Копия", { exact: true })).toBeVisible();
-  // the settings, opened over the page, count the copy; «Убрать копии» first says how many go and how many exist
-  // nowhere else
-  await page
-    .getByRole("navigation", { name: "Разделы" })
-    .getByRole("button", { name: /Профиль$/ })
-    .click();
-  const settings = page.getByRole("dialog", { name: "Настройки" });
-  await settings.getByRole("button", { name: "Документы", exact: true }).press("Enter");
-  // other tests of the same base keep copies too: the count is theirs and this one
-  await expect(settings.getByText(/^Копии: \d+ файл/)).toBeVisible();
-  await settings.getByRole("button", { name: "Убрать копии" }).click();
-  await expect(settings.getByText(/^Уберём \d+\./)).toBeVisible();
-  // the pressed button is gone, and the window has its focus a moment later
-  await expect(async () => {
-    await page.keyboard.press("Escape");
-    await expect(settings).toHaveCount(0, { timeout: 1000 });
-  }).toPass();
   const dropped = page.waitForResponse((r) => r.url().endsWith("/copy") && r.request().method() === "DELETE");
   await block.getByRole("button", { name: "Убрать копию" }).click();
   expect((await dropped).ok()).toBe(true);

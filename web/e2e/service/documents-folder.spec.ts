@@ -1,4 +1,4 @@
-// lit-7: «Папка» adds a folder with its subfolders as one job with a count; «Стоп» stops it after the current file and
+// lit-7: «Папка» adds a folder with its subfolders as one job with a count; «Остановить» stops it after the current file and
 // «Продолжить» goes on until every file is added. The desktop dialog is stood in for by the page's bridge: it writes
 // a ticket of kind "folder" as the app does (desktop/src-tauri/src/main.rs, write_add_ticket).
 import { randomUUID } from "node:crypto";
@@ -24,7 +24,7 @@ function folderTicket(folder: string): string {
   return id;
 }
 
-test("«Папка» is one job: «Стоп» stops it, «Продолжить» adds every file", async ({ page }) => {
+test("«Папка» is one job: «Остановить» stops it, «Продолжить» adds every file", async ({ page }) => {
   test.setTimeout(120_000);
   const folder = mkdtempSync(join(tmpdir(), "amemo-folder-"));
   const total = 400;
@@ -48,9 +48,10 @@ test("«Папка» is one job: «Стоп» stops it, «Продолжить»
     });
   });
   await page.goto("./documents");
-  await page.getByRole("button", { name: "Папка" }).click();
+  await page.getByRole("button", { name: "Добавить" }).click();
+  await page.getByRole("menuitem", { name: "Папку…" }).click();
   const bar = page.locator(".job-bar");
-  await bar.getByRole("button", { name: "Стоп" }).click();
+  await bar.getByRole("button", { name: "Остановить" }).click();
   await expect(bar.getByRole("button", { name: "Продолжить" })).toBeVisible();
   await expect(bar).toContainText(`из ${total.toLocaleString("ru")}`);
   await bar.getByRole("button", { name: "Продолжить" }).click();

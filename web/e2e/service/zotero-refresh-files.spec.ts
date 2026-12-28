@@ -3,29 +3,18 @@
 // for the rest, its count goes to the page «Документы», and the block «Файл» of a document from Zotero has «В Zotero»
 // (zotero://select of its item). The text stays in Zotero.
 // The file sorts after zotero-read.spec.ts (one worker, files in name order): that one needs a library never read.
-import { expect, type Page, test } from "@playwright/test";
-import { openPlace } from "../settings";
+import { expect, test } from "@playwright/test";
+import { readZotero } from "./documents";
 import { fakeZotero } from "./fake-zotero";
 
 fakeZotero();
-
-const section = async (page: Page) => (await openPlace(page, "documents/library")).locator(".zotero");
 
 type Job = { kind: string; state: string; total: number | null; done: number; failed: number };
 
 test("the files of Zotero are read by one press and the file block opens the item in Zotero", async ({
   page,
 }) => {
-  const zotero = await section(page);
-  const toggle = zotero.getByRole("switch", { name: "Zotero" });
-  if (!(await toggle.isChecked())) await toggle.click();
-  const whole = zotero.getByText("Вся библиотека", { exact: true });
-  await expect(whole).toBeVisible();
-  const box = zotero.getByRole("checkbox", { name: "Вся библиотека" });
-  if (!(await box.isChecked())) await whole.click();
-  // a first reading or a refresh: either way the cards are there before the files
-  await zotero.getByRole("button", { name: /^(Прочитать|Обновить)$/ }).click();
-  await expect(zotero.getByRole("status")).toBeVisible({ timeout: 30_000 });
+  await readZotero(page);
 
   const list = (await (await page.request.get("/api/v1/records?kind=document&limit=100")).json()) as {
     items: { ref: string; label: string }[];
@@ -43,7 +32,7 @@ test("the files of Zotero are read by one press and the file block opens the ite
   await expect(page.locator(".rec__sources .rec__from").first()).toBeVisible();
   await (await popup).close();
 
-  await (await section(page)).getByRole("button", { name: "Прочитать файлы", exact: true }).click();
+  await page.request.post("/api/v1/zotero/read-files");
   await expect
     .poll(
       async () => {

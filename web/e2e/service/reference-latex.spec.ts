@@ -101,9 +101,7 @@ test("a pasted text gives the list of its labels, in Latin script and for LaTeX"
   // «Стили…» opens the settings on the page of the styles
   await dialog.getByRole("button", { name: /Стиль$/ }).click();
   await page.getByRole("option", { name: "Стили…" }).click();
-  await expect(
-    page.getByRole("region", { name: "Библиография" }).getByRole("group", { name: "Стили" }),
-  ).toBeVisible();
+  await expect(page.locator(".setwin .style-example").first()).toBeVisible();
 });
 
 test("a long list shows its count and «Стоп» stops it", async ({ page }) => {

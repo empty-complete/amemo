@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
-import { tick } from "../check";
+import { chooseValue, selectButton } from "../select";
+import { openPlace } from "../settings";
 
 /** A new folder for the files a test adds by their path. Never under the temporary folder: amemo holds the bytes of a
  * file that lies in a temporary folder or in the trash (held.settle, spec 6.3), and its row then reads «Без места»,
@@ -39,12 +40,44 @@ export async function openFile(page: Page, name: string | RegExp) {
 
 /** Puts the row named name into the choice of the bar (on) or takes it out, by its box as a person presses it. */
 export async function chooseRow(page: Page, name: string, on = true) {
-  await tick(docRow(page, name).getByRole("checkbox", { name, exact: true }), on);
+  const box = docRow(page, name).getByRole("checkbox", { name, exact: true });
+  await box.setChecked(on);
 }
 
 /** «Путь» and «Добавить» on «Документы» (the page is open), for one file. */
 export async function addByPath(page: Page, file: string) {
-  await page.getByLabel("Путь").fill(file);
-  await page.getByRole("button", { name: "Добавить" }).click();
-  await expect(page.getByText("Добавлено: 1")).toBeVisible();
+  await page.getByRole("button", { name: "Добавить", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Папку…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Добавить документ" });
+  await dialog.getByLabel("Путь").fill(file);
+  await dialog.getByRole("button", { name: "Добавить" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText("Добавлено 1 документ").first()).toBeVisible();
+}
+
+export async function expandCare(page: Page) {
+  const button = page.locator(".docs-care > button[aria-expanded=false]");
+  await page.locator(".docs-care").waitFor({ state: "attached" });
+  if (await button.isVisible()) await button.click();
+}
+
+export async function readZotero(page: Page) {
+  const section = await openPlace(page, "documents/library");
+  const manager = selectButton(section, "Менеджер");
+  await expect(manager).toBeVisible();
+  if (!(await manager.innerText()).includes("Zotero")) await chooseValue(page, manager, "zotero");
+  await expect(section.getByText("Вся библиотека", { exact: true })).toBeVisible();
+  const read = section.getByRole("button", { name: /^(Прочитать|Обновить)$/ });
+  await expect(read).toBeEnabled();
+  if ((await read.innerText()).trim() === "Прочитать")
+    await section.getByRole("button", { name: "Прочитать", exact: true }).click();
+  else await section.getByRole("button", { name: "Обновить", exact: true }).click();
+  await expect
+    .poll(
+      async () => (await (await page.request.get("/api/v1/zotero")).json()).job?.state,
+      { timeout: 30_000 },
+    )
+    .toBe("done");
+  await expect(section.getByRole("button", { name: "Обновить", exact: true })).toBeEnabled();
+  return section;
 }

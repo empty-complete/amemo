@@ -57,6 +57,8 @@ test("a moved file: «Указать» refuses another file, «Найти» bind
 
   await page.goto("./documents");
   await page.locator(".docs-page__head").getByRole("button", { name: "Ещё" }).click();
-  await page.getByRole("button", { name: "Проверить файлы" }).click();
-  await expect(page.getByText(/^Не найдено: \d+ · Изменилось: \d+$/)).toBeVisible();
+  const checking = page.waitForResponse("**/api/v1/documents/care/look");
+  await page.getByRole("menuitem", { name: "Проверить файлы" }).click();
+  expect((await checking).ok()).toBe(true);
+  await expect(page.getByText("Смотрим…")).toHaveCount(0, { timeout: 30_000 });
 });

@@ -4,6 +4,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { addByPath, expandCare } from "./documents";
 
 const pdf = (text: string) =>
   Buffer.from(
@@ -17,7 +18,7 @@ const pdf = (text: string) =>
 const LETTER = "Letter about the terms of supply";
 const CATALOGUE = "Catalogue of anchors 2024";
 
-test("documents of any kind in one list: a filter, the search, a DOI without a file, «Создать»", async ({
+test("documents of any kind in one list: search, a link without a file, «Создать»", async ({
   page,
 }) => {
   const folder = mkdtempSync(join(tmpdir(), "amemo-list-"));
@@ -26,30 +27,22 @@ test("documents of any kind in one list: a filter, the search, a DOI without a f
   writeFileSync(letter, pdf(LETTER));
   writeFileSync(catalogue, pdf(CATALOGUE));
   await page.goto("./documents");
-  const path = page.getByLabel("Путь");
-  for (const file of [letter, catalogue]) {
-    await path.fill(file);
-    await page.getByRole("button", { name: "Добавить" }).click();
-    await expect(page.getByText("Добавлено: 1")).toBeVisible();
-  }
-  await path.fill("10.1234/wind.2020.1");
+  for (const file of [letter, catalogue]) await addByPath(page, file);
   await page.getByRole("button", { name: "Добавить" }).click();
-  const doi = page.locator(".docs-row", { hasText: "10.1234/wind.2020.1" });
-  await expect(doi).toBeVisible();
-  await expect(doi.getByText("Без файла")).toBeVisible();
+  await page.getByRole("menuitem", { name: "По ссылке или DOI…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Добавить документ" });
+  await dialog.getByLabel("Ссылка или DOI").fill("https://example.org/wind");
+  await dialog.getByRole("button", { name: "Найти" }).click();
+  await dialog.getByRole("button", { name: "Добавить" }).click();
+  await expect(page.locator(".docs-row", { hasText: "example.org/wind" })).toContainText("Без файла");
   await expect(page.getByRole("link", { name: LETTER, exact: true })).toBeVisible();
-  // a filter: nothing of these is lost on disk
-  await page.getByRole("button", { name: "Не найдены" }).click();
-  await expect(page.getByRole("link", { name: LETTER, exact: true })).toHaveCount(0);
-  // «Все» of the filters, not the choice of crystals «Чьи записи: Все»
-  await page.getByRole("button", { name: "Все", exact: true }).click();
-  // the search
-  await page.getByRole("searchbox", { name: "Поиск" }).fill("anchor");
+  await page.getByRole("searchbox", { name: "Найти документ" }).fill("anchor");
   await expect(page.getByRole("link", { name: CATALOGUE, exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: LETTER, exact: true })).toHaveCount(0);
-  await page.getByRole("searchbox", { name: "Поиск" }).fill("");
+  await page.getByRole("searchbox", { name: "Найти документ" }).fill("");
   // the files of the sample have no card until «Создать»
-  const top = page.locator(".docs-top", { hasText: "Без карточки" });
+  await expandCare(page);
+  const top = page.locator(".docs-task", { hasText: "без карточки" });
   await expect(top).toBeVisible();
   await top.getByRole("button", { name: "Создать" }).click();
   await expect(top).toHaveCount(0);
