@@ -73,6 +73,8 @@ export function SelectionBar({
   const cards = refs.map((ref) => ref.slice(4));
   const zotero = useZoteroOn();
   const ids = rows.filter((r) => !r.records && !r.cloud).map((r) => r.id);
+  const cloud = rows.filter((r) => r.cloud).length;
+  const cited = rows.length - ids.length - cloud;
   const error = (e: unknown) =>
     failed(
       e instanceof ApiError && e.code === "document_cited"
@@ -85,13 +87,12 @@ export function SelectionBar({
     },
     onSuccess: () => {
       const count = ids.length;
-      if (!count) return remark(t("docs.page.cited"));
-      const text =
-        count < rows.length
-          ? t("docs.page.partial", { count, left: rows.length - count })
-          : count === 1
-            ? t("docs.page.removed")
-            : t("docs.page.removed_many_docs", { count });
+      const removed = cited
+        ? t("docs.page.partial", { count, left: cited })
+        : count === 1
+          ? t("docs.page.removed")
+          : t("docs.page.removed_many_docs", { count });
+      const text = cloud ? `${removed}. ${t("docs.page.cloud_stay", { count: cloud })}` : removed;
       say("documents", text, t("docs.page.back"), async () => {
         try {
           data(await api.POST("/documents/restore", { body: { ids } }));
@@ -151,7 +152,7 @@ export function SelectionBar({
       <Button
         size="sm"
         variant="outline"
-        isDisabled={!rows.length || every?.busy || rows.some((r) => r.cloud)}
+        isDisabled={!ids.length || every?.busy}
         isPending={remove.isPending}
         onPress={() => remove.mutate()}
       >

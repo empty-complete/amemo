@@ -57,11 +57,16 @@ export function DocumentRow({
   const icon = doc.kind === "web" ? "link" : (TYPE_ICONS[doc.type ?? ""] ?? "file");
   const by = [doc.author, doc.year].filter(Boolean).join(", ");
   const state = rowState(doc);
-  const label = <span className="docs-row__label" data-tip="">{doc.label}</span>;
+  const label = (
+    <span className="docs-row__label" data-tip="">
+      {doc.label}
+    </span>
+  );
   return (
     <li
       className="docs-row"
       data-card={doc.card ? "yes" : "no"}
+      data-removed={!!onRestore || undefined}
       data-chosen={chosen || undefined}
       data-selecting={selecting || undefined}
       onPointerDown={(e) => {
@@ -119,28 +124,37 @@ export function DocumentRow({
           {label}
         </Link>
       )}
-      <span className="docs-row__by muted" data-tip="">{by}</span>
-      {onRestore ? (
-        <>
+      <span className="docs-row__meta">
+        <span className="docs-row__by muted" data-tip="">
+          {doc.cloud && (
+            <span role="img" aria-label={t("source.state.in_cloud")} title={t("source.state.in_cloud")}>
+              <Icon name="cloud" size={14} />
+            </span>
+          )}
+          {by}
+        </span>
+        {onRestore ? (
           <span className="docs-row__state" data-tip="">
             {doc.merged
               ? t("docs.page.joined", { label: doc.merged.label })
               : doc.object && t("docs.page.safe")}
           </span>
-          <Button size="sm" variant="outline" onPress={onRestore}>
-            {t("docs.page.back")}
-          </Button>
-        </>
-      ) : (
-        <>
-          <span className="docs-row__state" data-state={state}>
-            {state === "retracted" && <Sign />}
-            {state && t(`docs.page.${state}`)}
-          </span>
-          <span className="muted docs-row__records">
-            {doc.records > 0 && t("docs.page.records", { count: doc.records })}
-          </span>
-        </>
+        ) : (
+          <>
+            <span className="docs-row__state" data-state={state}>
+              {state === "retracted" && <Sign />}
+              {state && t(`docs.page.${state}`)}
+            </span>
+            <span className="muted docs-row__records">
+              {doc.records > 0 && t("docs.page.records", { count: doc.records })}
+            </span>
+          </>
+        )}
+      </span>
+      {onRestore && (
+        <Button size="sm" variant="outline" onPress={onRestore}>
+          {t("docs.page.back")}
+        </Button>
       )}
     </li>
   );

@@ -54,6 +54,28 @@ test("only an enabled manager offers to send selected cards to Zotero", async ()
   expect(screen.queryByRole("menuitem", { name: "Верно" })).toBeNull();
 });
 
+test("a cloud card stays and does not block removing another card", async () => {
+  const calls: unknown[] = [];
+  const rows = [row(1, { cloud: true }), row(2)];
+  server.use(
+    http.post("*/api/v1/documents/remove", async ({ request }) => {
+      calls.push(await request.json());
+      return HttpResponse.json({ removed: 1 });
+    }),
+  );
+  await renderWithApp(
+    <>
+      <DocumentRow doc={row(1, { cloud: true })} chosen selecting onChoose={() => {}} />
+      <SelectionBar rows={rows} done={() => {}} clear={() => {}} />
+      <UndoToasts />
+    </>,
+  );
+  expect(screen.getByRole("img", { name: "В облачном кристалле" })).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Убрать из списка" }));
+  expect(await screen.findByText(/В облачном кристалле осталось 1/)).toBeInTheDocument();
+  expect(calls).toEqual([{ ids: [row(2).id] }]);
+});
+
 test("undo skips held and Zotero files and continues after a path disappears", async () => {
   const tried: string[] = [];
   const rows = ["in_place", "no_place", "in_zotero", "in_place"].map((state, i) =>

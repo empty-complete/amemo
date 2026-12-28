@@ -366,7 +366,8 @@
       "pages_one": "The first and last pages of {{count}} file go to the model.",
       "pages_few": "The first and last pages of {{count}} files go to the model.",
       "pages_many": "The first and last pages of {{count}} files go to the model.",
-      "pages_other": "The first and last pages of {{count}} files go to the model."
+      "pages_other": "The first and last pages of {{count}} files go to the model.",
+      "cloud_stay": "{{count}} left in the cloud crystal"
     },
     "care": {
       "clear": "Everything is fine",
