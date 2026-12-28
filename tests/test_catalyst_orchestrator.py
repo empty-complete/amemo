@@ -164,6 +164,47 @@ def test_http_review_replays_without_new_payment_and_preserves_credit(dialogue_r
     assert stale["message"] and stale["job"]["steps"] and src["atom"] in stale["stale_atoms"]
 
 
+def test_a_reverted_finding_returns_to_the_same_record_and_history(dialogue_run, pg):
+    from amemo.catalyst import dialogue
+
+    client, state, body, _, _ = dialogue_run
+    started = client.post(URL, json=body).json()
+    endpoint = URL + "/" + started["id"]
+    while tick(state):
+        pass
+
+    def save():
+        proposal = client.post(endpoint + "/proposal", json={"mode": "create", "finding": 0}).json()
+        decision = {k: proposal[k] for k in ("id", "fingerprint")}
+        result = client.post(endpoint + "/confirm", json={**decision, "confirm": True})
+        assert result.status_code == 200, result.text
+        return result.json()
+
+    def written():
+        history = client.get(URL + "/threads/" + started["thread"]).json()["items"]
+        write, = history[0]["job"]["writes"]
+        assert write["mode"] == "create" and write["atom"] == first["atom"] and write["finding"] == 0
+        return not write["gone"]
+
+    first = save()
+    assert written()
+    login, = pg.execute("SELECT login FROM agent_chat_thread WHERE id=%s", (started["thread"],)).fetchone()
+    visible = rights.of(pg, "person:ann").visible
+    revert = "/api/v1/changesets/" + first["changeset"] + "/revert"
+    for _ in range(2):
+        assert client.post(revert, json={}).json()["retired"] == ["atm:" + first["atom"]]
+        assert not written()
+        write, = client.get("/api/v1/catalyst/jobs/" + started["id"]).json()["writes"]
+        answer = {"id": write["id"], "fingerprint": write["fingerprint"], "confirm": True}
+        with rights.using(pg, rights.Rights(("program",), visible, frozenset())):
+            with pytest.raises(Refused, match="destination_unavailable"):
+                dialogue.confirm(pg, state.catalyst_registry, state.catalyst_owner, login, started["id"], answer,
+                                 state.store, state.settings.docs)
+        assert not written()
+        assert save() == first and written()
+        assert pg.execute("SELECT status FROM atom WHERE id=%s", (first["atom"],)).fetchone()[0] != "deprecated"
+
+
 def test_ontology_command_is_scoped_and_only_previews(serve, pg):
     client = serve()
     client.get("/api/v1/session", headers={"Sec-Fetch-Site": "same-origin"})
@@ -477,6 +518,14 @@ def test_an_offer_for_a_cloud_record_asks_what_the_person_may_there(dialogue_run
     text, agent = pg.execute("SELECT r.payload->'body'->>'en', c.agent FROM atom_revision r JOIN changeset c "
                              "ON c.id=r.changeset_id WHERE r.id=%s", (saved.json()["revision"],)).fetchone()
     assert "replacement" in text and agent == "person:ann"
+    # This cloud batch has not left yet. Undo and return must keep the original record and proposal.
+    revert = "/api/v1/changesets/" + saved.json()["changeset"] + "/revert"
+    assert client.post(revert, json={}).json()["restored"] == ["atm:" + saved.json()["atom"]]
+    history = "/api/v1/catalyst/jobs/" + job.rsplit("/", 1)[1]
+    write, = client.get(history).json()["writes"]
+    assert write["gone"] and write["id"] == chosen["id"]
+    assert client.post(revert + "/undo").json()["undone"] == 1
+    assert client.get(history).json()["writes"] == [{**write, "gone": False}]
 
 
 def test_preview_is_explicit_and_never_activates_a_schema(dialogue_run):

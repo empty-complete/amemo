@@ -9282,6 +9282,21 @@ export interface components {
         CatalystJob: {
             /** Format: uuid */
             report?: string;
+            /** @description The latest visible save of each finding, including a reverted save */
+            writes?: {
+                finding: number;
+                /** Format: uuid */
+                id: string;
+                fingerprint: string;
+                /** @enum {string} */
+                mode: "create" | "edit";
+                /** Format: uuid */
+                atom: string;
+                name: string;
+                /** Format: uuid */
+                changeset?: string;
+                gone: boolean;
+            }[];
             /** Format: uuid */
             id: string;
             intent?: string;

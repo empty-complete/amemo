@@ -9482,6 +9482,22 @@ components:
       - proposal
       properties:
         report: {type: string, format: uuid}
+        writes:
+          type: array
+          description: The latest visible save of each finding, including a reverted save
+          items:
+            type: object
+            additionalProperties: false
+            required: [finding, id, fingerprint, mode, atom, name, gone]
+            properties:
+              finding: {type: integer, minimum: 0}
+              id: {type: string, format: uuid}
+              fingerprint: {type: string}
+              mode: {type: string, enum: [create, edit]}
+              atom: {type: string, format: uuid}
+              name: {type: string}
+              changeset: {type: string, format: uuid}
+              gone: {type: boolean}
         id:
           type: string
           format: uuid

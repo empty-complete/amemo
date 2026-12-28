@@ -419,7 +419,9 @@ def inspect(conn, registry, owner, job):
                                    else "input_changed")
             return {**receipt(row), **about(row), "held": held,
                     "steps": [] if edited else _steps(conn, row), "proposal": None}
-        return {**receipt(row), **about(row), "steps": _steps(conn, row), "proposal": row["proposal"]}
+        from . import dialogue
+        return {**receipt(row), **about(row), **dialogue.saved(conn, row),
+                "steps": _steps(conn, row), "proposal": row["proposal"]}
 
 
 def _steps(conn, row):

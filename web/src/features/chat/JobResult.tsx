@@ -59,7 +59,7 @@ function Sources({ items }: { items: Source[] }) {
   );
 }
 type Offer = components["schemas"]["DialogueOffer"];
-type Saved = { atom: string; changeset?: string; name?: string; gone?: boolean; settled?: boolean };
+type Saved = NonNullable<DialogueJob["writes"]>[number] & { settled?: boolean };
 
 function FindingCard({
   job,
@@ -68,6 +68,7 @@ function FindingCard({
   index,
   refresh,
   saving = true,
+  written,
   again,
 }: {
   job: string;
@@ -77,12 +78,15 @@ function FindingCard({
   refresh: () => void;
   /** Only a reviewed finding may be saved. */
   saving?: boolean;
+  written?: Saved;
   again?: ReactNode;
 }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const [edit, setEdit] = useState<Offer | null>(null);
-  const [saved, setSaved] = useState<Saved | null>(null);
+  // Show the receipt at once. A new answer from the service takes precedence over it.
+  const [local, setLocal] = useState<{ before: Saved | undefined; now: Saved }>();
+  const saved = local && local.before === written ? local.now : written;
   const sources = item.evidence.flatMap((src, i) => (src.field === "body" ? [i] : []));
   const [source, setSource] = useState(sources[0] ?? 0);
   const params = { path: { job } };
@@ -100,21 +104,31 @@ function FindingCard({
       setEdit(offer);
     },
   });
+  const confirm = async ({ id, fingerprint }: Pick<Offer, "id" | "fingerprint">) =>
+    data(
+      await api.POST("/catalyst/dialogue/{job}/confirm", {
+        params,
+        body: { id, fingerprint, confirm: true },
+      }),
+    );
   const save = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (): Promise<Saved> => {
       const offer = edit ?? (await proposal("create", 0));
       if (!edit && (offer.before || offer.after !== item.claim))
         throw new ApiError(409, problemTitle("proposal_changed", 409), undefined, "proposal_changed");
-      const receipt = data(
-        await api.POST("/catalyst/dialogue/{job}/confirm", {
-          params,
-          body: { id: offer.id, fingerprint: offer.fingerprint, confirm: true },
-        }),
-      );
-      return { ...receipt, name: offer.destination_name };
+      const receipt = await confirm(offer);
+      return {
+        ...receipt,
+        id: offer.id,
+        fingerprint: offer.fingerprint,
+        finding: index,
+        mode: edit ? "edit" : "create",
+        name: offer.destination_name ?? "",
+        gone: false,
+      };
     },
     onSuccess: (receipt) => {
-      setSaved(receipt);
+      setLocal({ before: written, now: receipt });
       setEdit(null);
       wrote(qc);
       refresh();
@@ -123,17 +137,21 @@ function FindingCard({
   const undo = useMutation({
     mutationFn: async (id: string) => {
       const params = { path: { id } };
+      if (saved?.gone && saved.mode === "create") {
+        await confirm(saved);
+        return { gone: false };
+      }
       if (saved?.gone) {
         const r = data(await api.POST("/changesets/{id}/revert/undo", { params }));
         return r.undone ? { gone: false } : null;
       }
       const r = data(await api.POST("/changesets/{id}/revert", { params, body: {} }));
       return r.retired.length || r.restored.length || r.declined.length
-        ? { gone: true, settled: !r.undoable }
+        ? { gone: true, settled: saved?.mode === "edit" && !r.undoable }
         : null;
     },
     onSuccess: (next) => {
-      if (next && saved) setSaved({ ...saved, ...next });
+      if (next && saved) setLocal({ before: written, now: { ...saved, ...next } });
       wrote(qc);
       refresh();
     },
@@ -413,6 +431,7 @@ export function Result({
           key={JSON.stringify([i, item])}
           item={reviewed || single ? item : { ...item, unverified: true, confirmed: false }}
           saving={reviewed && over}
+          written={job.writes?.find((w) => w.finding === i)}
           again={
             over && !asked && job.intent !== "research" && i === (result.findings?.length ?? 0) - 1 ? (
               <>
