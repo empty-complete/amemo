@@ -16,6 +16,7 @@ POST /asks/look at most once in five minutes for the first day, then once an hou
 """
 from __future__ import annotations
 
+import json
 import re
 import secrets
 import uuid
@@ -23,7 +24,7 @@ from datetime import datetime, timedelta, timezone
 
 import psycopg
 
-from . import about, limits, names, team
+from . import about, keys, limits, names, team
 from .ids import uuid7
 
 HASH = re.compile(r"^sha256:[0-9a-f]{64}$")
@@ -98,7 +99,7 @@ def ask(conn: psycopg.Connection, body, *, address: str | None = None, server: s
             # another id proves nothing (a server made again from a bundle has only ids of the bundle), but the author
             # it names is the question for the administrator: «Это автор» at once, not after a refused join. A member
             # and a removed one stay unnamed, and the asker hears the same as anybody
-            uid = signed["uid"]
+            uid, kept = signed["uid"], _shown(signed)
         lid = found[0]
         waiting = conn.execute("SELECT id FROM access_ask WHERE link = %s AND state = 'waiting' "
                                "AND expires_at > now() ORDER BY (person_id IS NOT NULL), created_at", (lid,)).fetchall()
@@ -110,6 +111,12 @@ def ask(conn: psycopg.Connection, body, *, address: str | None = None, server: s
                      (aid, code_hash, lid, name, note, key, uid, person_id, kept, timedelta(days=DAYS)))
         # no row in access_log: rows of a request without a sign-in could never be pruned (the trigger of 0034)
     return {"state": "waiting"}
+
+
+def _shown(signed: dict | None) -> str | None:
+    """The join kept with a request: its id is shown beside the accepted one. An id the asker did not prove to hold is
+    only a name anybody can give, so nothing of it is kept."""
+    return signed["join"] if signed is not None and signed["proved"] else None
 
 
 def _public(address: str) -> bool:
@@ -151,8 +158,9 @@ def listing(conn: psycopg.Connection) -> dict:
     invitation a refused join came with. A request that names a uid the server knows says what the server knows of it:
     known author (with the number of records) or removed (with the date), and its name here (known_name: the signature
     proves the uid, never the name the asker typed); proven — the request is signed by an id that is accepted here now,
-    else nothing of it is proved. An accepted request by a link holds an invitation too: its role is named, its date is
-    not (read-13 people-0)."""
+    else nothing of it is proved. The administrator compares two whole ids: person_id — the one that signed the
+    request, accepted_id — the one accepted here for that uid; null — there is none. An accepted request by a link
+    holds an invitation too: its role is named, its date is not (read-13 people-0)."""
     from . import key_join
     rows = conn.execute(
         "SELECT a.id, a.name, a.note, a.created_at, l.label, a.address IS NULL, a.uid, "
@@ -165,7 +173,8 @@ def listing(conn: psycopg.Connection) -> dict:
         item = {"id": str(i), "name": n, "note": note, "created_at": at.isoformat(), "link": label,
                 "no_address": hidden, "invited_at": invited.isoformat() if invited else None}
         if uid is not None:
-            item.update(_known(conn, uid), proven=key_join.still_accepted(conn, uid, person_id, proof))
+            item.update(_known(conn, uid), proven=key_join.still_accepted(conn, uid, person_id, proof),
+                        person_id=(keys.parse_signed(json.loads(proof or "{}").get("signed")) or {}).get("id"))
             if has_invitation:
                 # the role «Это автор» and «Вернуть» give: the window names it before the click. A signed request by
                 # a link holds no invitation yet: the administrator chooses the role
@@ -181,32 +190,36 @@ def _held_role(conn, role, maker, device) -> str | None:
 
 
 def _known(conn, uid) -> dict:
-    """What the server knows of the uid of a request: its name here, removed (the date) or an author (the number of
-    records)."""
-    name = conn.execute("SELECT name FROM person WHERE uid = %s", (uid,)).fetchone()
+    """What the server knows of the uid of a request: its name and its accepted id here, removed (the date) or an
+    author (the number of records)."""
+    name, accepted = conn.execute(
+        "SELECT (SELECT name FROM person WHERE uid = %(uid)s), (SELECT id FROM person_key WHERE person = %(uid)s "
+        "AND crystal = amemo_main_crystal() AND state = 'bound' AND by <> 'import')", {"uid": uid}).fetchone()
     removed = conn.execute("SELECT removed_at FROM member WHERE person = %s AND removed_at IS NOT NULL", (uid,)
                            ).fetchone()
     return {"uid": str(uid), "known": "removed" if removed else "author", "records": team._authored(conn, uid),
-            "removed_at": removed[0].isoformat() if removed else None, "known_name": name[0] if name else None}
+            "removed_at": removed[0].isoformat() if removed else None, "known_name": name, "accepted_id": accepted}
 
 
 def from_refusal(conn: psycopg.Connection, code_hash: str, uid, name, signed: dict | None = None) -> bool:
     """A join refused for a uid the server knows (an author, a removed member) waits as a request: the link is empty,
     the hash is the one of the invitation, whose code the asker keeps (spec «Доступ», «Заявки», the second road). An
     accepted request without a uid comes back to waiting with it. A declined or closed one stays so: False, and the
-    refusal keeps its old line. signed — the join was signed by the id accepted here for this uid (team._signed): the
-    row says so, and a later try without a signature does not take it back."""
-    person_id, proof = (signed["id"], signed["join"]) if signed is not None else (None, None)
+    refusal keeps its old line. signed — who signed the join (team._signed). By the id accepted here for this uid: the
+    row says so, and a later try without such a signature does not take it back."""
+    person_id = signed["id"] if signed is not None and signed["accepted"] else None
+    proof = _shown(signed)
     try:
         name = _text(name, "name", NAME_MAX, required=True)
     except AskError:
         name = str(uid)[:8]
     with conn.transaction():
         team._lock(conn)
-        row = conn.execute("SELECT state, uid FROM access_ask WHERE code_hash = %s FOR UPDATE", (code_hash,)).fetchone()
+        row = conn.execute("SELECT state, uid, person_id FROM access_ask WHERE code_hash = %s FOR UPDATE",
+                           (code_hash,)).fetchone()
         if row is not None:
             if row[0] == "waiting":
-                if row[1] == uid and person_id is not None:
+                if row[1] == uid and proof is not None and (person_id is not None or row[2] is None):
                     conn.execute("UPDATE access_ask SET name = %s, person_id = %s, proof = %s WHERE code_hash = %s",
                                  (name, person_id, proof, code_hash))
                 return row[1] is None or row[1] == uid

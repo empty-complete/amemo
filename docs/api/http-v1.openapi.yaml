@@ -10032,6 +10032,8 @@ components:
               removed_at: { type: [string, "null"], format: date-time }
               proven: { type: boolean, description: "The request is signed by an id of that uid that is accepted here now; false — the uid is only named" }
               known_name: { type: [string, "null"], description: "The name the server holds for that uid. name is only what the asker typed: a signature proves the uid, not that name" }
+              person_id: { type: [string, "null"], description: "The whole id of the one who asks: they signed the request with it. With a known uid; null — the request is not signed, or it does not prove the id" }
+              accepted_id: { type: [string, "null"], description: "The whole id accepted here for that uid; null — none yet" }
 
     MovedStatement:
       type: object

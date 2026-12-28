@@ -9739,6 +9739,10 @@ export interface components {
                 proven?: boolean;
                 /** @description The name the server holds for that uid. name is only what the asker typed: a signature proves the uid, not that name */
                 known_name?: string | null;
+                /** @description The whole id of the one who asks: they signed the request with it. With a known uid; null — the request is not signed, or it does not prove the id */
+                person_id?: string | null;
+                /** @description The whole id accepted here for that uid; null — none yet */
+                accepted_id?: string | null;
             }[];
         };
         MovedStatement: {
