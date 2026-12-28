@@ -387,22 +387,6 @@ blockquote.quote {
   background: var(--mark-2);
   box-shadow: inset 0 0 0 1px var(--fam-source);
 }
-.sheet__cap {
-  display: flex;
-  align-items: center;
-  gap: var(--s-xs);
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--t-meta);
-}
-.sheet__cap i {
-  width: 12px;
-  height: 12px;
-  border-radius: 3px;
-  background: var(--mark-2);
-  box-shadow: inset 0 0 0 1px var(--fam-source);
-}
-
 .sheet td[data-picked] {
   background: color-mix(in oklab, var(--focus) 22%, transparent);
   box-shadow: inset 0 0 0 1px var(--focus);

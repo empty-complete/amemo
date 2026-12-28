@@ -5,7 +5,7 @@ test("saving, comparing and restoring a thought keeps every version", async ({ p
   const old = "Заказать красный чехол.";
   const next = "Заказать синий чехол.";
   await page.goto("./new");
-  await page.getByRole("textbox", { name: "Заголовок" }).fill("Цвет чехла");
+  await page.getByRole("textbox", { name: "Название" }).fill("Цвет чехла");
   const editor = page.getByRole("textbox", { name: "Текст записи" });
   await editor.fill(old);
   const submitted = () =>
@@ -103,7 +103,7 @@ test("saving, comparing and restoring a thought keeps every version", async ({ p
   // the title here, the text by another: no place is disputed, and one press writes both (spec-27 live-5)
   await page.goto(`./atom/${ref}`);
   await page.getByRole("button", { name: "Править", exact: true }).click();
-  await page.getByRole("textbox", { name: "Заголовок" }).fill("Цвет нового чехла");
+  await page.getByRole("textbox", { name: "Название" }).fill("Цвет нового чехла");
   await meanwhile("Заказать белый чехол.");
   await save();
   expect(await version()).toMatchObject({
@@ -115,7 +115,7 @@ test("saving, comparing and restoring a thought keeps every version", async ({ p
 test("a typed text outlives its window, and is written once", async ({ page, context }) => {
   test.setTimeout(60_000);
   await page.goto("./new");
-  await page.getByRole("textbox", { name: "Заголовок" }).fill("Крышка бака");
+  await page.getByRole("textbox", { name: "Название" }).fill("Крышка бака");
   await page.getByRole("textbox", { name: "Текст записи" }).fill("Проверить зимой.");
   const made = page.waitForResponse(
     (r) => r.request().method() === "POST" && r.url().endsWith("/api/v1/submit"),
@@ -133,7 +133,7 @@ test("a typed text outlives its window, and is written once", async ({ page, con
     const title = `Крышка бака, осмотр ${revision}`;
     await tab.goto(`./atom/${ref}`);
     await tab.getByRole("button", { name: "Править", exact: true }).click();
-    await tab.getByRole("textbox", { name: "Заголовок" }).fill(title);
+    await tab.getByRole("textbox", { name: "Название" }).fill(title);
     if (ended) await tab.getByRole("button", { name: "Готово", exact: true }).click();
     await tab.close();
     tab = await context.newPage();

@@ -54,7 +54,7 @@ test("an open question is answered by a new decision and by one that is already 
   await expect(page).toHaveURL(/\/new\?.*answers=/);
   const link = page.locator(".prop").filter({ hasText: "отвечает на" });
   await expect(link.locator(".pill")).toContainText("Какой клей для фасада?");
-  await page.getByRole("textbox", { name: "Заголовок" }).fill("Клей на полиуретане");
+  await page.getByRole("textbox", { name: "Название" }).fill("Клей на полиуретане");
   const sent = submitted(page);
   await page.getByRole("main").getByRole("button", { name: "Готово" }).click();
   const reply = await sent;
@@ -125,7 +125,7 @@ test("a crystal with «Исследование» shows its own kinds and asks f
   await page.getByRole("option", { name: "Клей держит на морозе" }).click();
   // the empty list closes after a pick: the next field is reachable with nothing pressed
   await expect(page.getByRole("listbox")).toHaveCount(0);
-  await page.getByRole("textbox", { name: "Заголовок" }).fill("Опыт при −20 °C");
+  await page.getByRole("textbox", { name: "Название" }).fill("Опыт при −20 °C");
   await page.screenshot({ path: testInfo.outputPath("ru-experiment-link.png") });
   const sent = submitted(page);
   await page.getByRole("main").getByRole("button", { name: "Готово" }).click();

@@ -25,7 +25,7 @@ test("write a note about a record of the map and return to the same selection", 
   await expect(page).toHaveURL(
     (url) => url.searchParams.get("about") === source && !url.searchParams.has("related"),
   );
-  await page.getByRole("textbox", { name: "Заголовок" }).fill("Связанная мысль о точности");
+  await page.getByRole("textbox", { name: "Название" }).fill("Связанная мысль о точности");
   await page.getByRole("textbox", { name: "Текст записи" }).fill("Сравнить показания при той же влажности.");
   const submitted = page.waitForResponse((response) => response.url().endsWith("/api/v1/submit"));
   await page.getByRole("main").getByRole("button", { name: "Готово" }).click();
@@ -62,7 +62,7 @@ test("an object remains a subject and an atom is a subject too", async ({ page }
   await expect(page).toHaveURL(
     (url) => url.searchParams.get("about") === object && !url.searchParams.has("related"),
   );
-  await page.getByRole("textbox", { name: "Заголовок" }).press("Escape");
+  await page.getByRole("textbox", { name: "Название" }).press("Escape");
   await expect(action).toBeFocused();
 
   await page.evaluate(

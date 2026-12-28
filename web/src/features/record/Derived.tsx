@@ -384,7 +384,6 @@ function GroupDialog({
   };
   return (
     <Window title={t("derived.group_title")} onOpenChange={(o) => !o && onClose()}>
-      <p className="muted">{t("derived.group_hint")}</p>
       <label className="derived__field">
         <span>{t("derived.name")}</span>
         <input className="fld" value={name} onChange={(e) => setName(e.target.value)} />
@@ -507,7 +506,6 @@ function MoleculeDialog({ id, recordRef, onClose }: { id: string; recordRef: str
               </li>
             ))}
           </ul>
-          <h3 className="derived__h3">{t("derived.why_connected")}</h3>
           <ul className="derived__links">
             {[...v.links, ...v.provenance].map((l) => (
               <li key={`${l.src}-${l.rel}-${l.dst}`}>

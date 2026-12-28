@@ -52,7 +52,7 @@ function Page() {
   );
 }
 
-const title = () => screen.findByRole("textbox", { name: "Заголовок" });
+const title = () => screen.findByRole("textbox", { name: "Название" });
 const texts = () => Object.keys(window.localStorage).filter((key) => key.startsWith("amemo.draft:"));
 const type = async (value: string) => fireEvent.change(await title(), { target: { value } });
 
@@ -100,7 +100,7 @@ test("«Готово»: the text is read in the same place, and the address beco
   await type("Обход мачты");
   await done();
   expect(await screen.findByRole("heading", { name: "Обход мачты" })).toBeVisible();
-  expect(screen.queryByRole("textbox", { name: "Заголовок" })).toBeNull();
+  expect(screen.queryByRole("textbox", { name: "Название" })).toBeNull();
   await goes();
   await waitFor(() => expect(decodeURIComponent(router.state.location.pathname)).toBe(`/atom/${MADE}`));
   expect(seen.sent).toHaveLength(1);

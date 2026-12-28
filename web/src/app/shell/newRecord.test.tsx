@@ -82,7 +82,7 @@ async function written() {
     }),
   );
   const note = within(await screen.findByRole("article", { name: "Новая запись" }));
-  fireEvent.change(await note.findByRole("textbox", { name: "Заголовок" }), { target: { value: "Обход" } });
+  fireEvent.change(await note.findByRole("textbox", { name: "Название" }), { target: { value: "Обход" } });
   await userEvent.click(note.getByRole("button", { name: "Готово" }));
   await waitFor(() => {
     act(flushAll);

@@ -78,7 +78,8 @@ function PairCard({ pair }: { pair: Pair }) {
       {side(pair.a)}
       {side(pair.b)}
       <span className="muted">
-        {kindLabel(vocab.data, pair.a.kind, i18n.language)} · {t(`dup.rule.${pair.rule}`)}
+        {kindLabel(vocab.data, pair.a.kind, i18n.language)}
+        {pair.rule !== "same_name" && ` · ${t(`dup.rule.${pair.rule}`)}`}
       </span>
       {error && (
         <p className="fielderr" role="alert">

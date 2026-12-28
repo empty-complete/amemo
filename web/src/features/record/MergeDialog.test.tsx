@@ -149,7 +149,7 @@ test("nothing is typed over a proposal that has not come yet", async () => {
   await waitFor(() => expect(text).toHaveValue("Держит 5 кН."));
 });
 
-test("the older record stands first; the one that goes says what becomes of it, for either choice", async () => {
+test("both choices keep their names and the older record stands first", async () => {
   const user = userEvent.setup();
   server.use(
     record("project"),
@@ -180,13 +180,13 @@ test("the older record stands first; the one that goes says what becomes of it, 
   const [first, second] = within(which).getAllByRole("radio");
   expect(first).toBeChecked();
   expect(first).toHaveAttribute("value", OLDER);
-  expect(which).toHaveTextContent("станет ссылкой на первую");
   await user.click(await screen.findByRole("radio", { name: /Кровля/ }));
   await user.type(screen.getByLabelText("Название"), " М10");
+  const choices = which.textContent;
   await user.click(second as HTMLElement);
   expect(within(which).getAllByRole("radio")[0]).toBe(first);
-  expect(which).toHaveTextContent("станет ссылкой на вторую");
-  expect(which).not.toHaveTextContent("станет ссылкой на первую");
+  expect(second).toBeChecked();
+  expect(which.textContent).toBe(choices);
   // what was typed and what was chosen stand: only the side of the value is another
   expect(await screen.findByRole("radio", { name: /^Кровля\s*у остающейся$/ })).toBeChecked();
   expect(screen.getByLabelText("Название")).toHaveValue("Анкер М10");

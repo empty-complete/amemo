@@ -38,7 +38,7 @@ test("a document is read, written in place and takes proposals; its DOI opens on
 
   // the title of the page, and an author and the DOI under «Все поля»; an empty second author goes by «Убрать»
   await page.getByRole("button", { name: "Править" }).click();
-  await page.getByRole("textbox", { name: "Заголовок" }).fill("Wind loads on facades");
+  await page.getByRole("textbox", { name: "Название" }).fill("Wind loads on facades");
   await page.getByRole("button", { name: "Все поля" }).click();
   const authors = page.getByRole("group", { name: "Авторы", exact: true });
   await authors.getByRole("button", { name: "Добавить" }).click();

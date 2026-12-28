@@ -260,7 +260,7 @@ async function typeBoth() {
   const user = userEvent.setup();
   await open();
   await user.click(await pencil());
-  const heading = await screen.findByRole("textbox", { name: "Заголовок" });
+  const heading = await screen.findByRole("textbox", { name: "Название" });
   await user.clear(heading);
   await user.type(heading, "Отчёт за год");
   // a filled field stands where it was read, an empty one under «Все поля»
@@ -297,7 +297,7 @@ test("a refused bibliography stays on the page with the reason, and «Испра
   flushAll();
   await user.click(await screen.findByRole("button", { name: "Исправить" }));
   expect(sent).toHaveLength(1);
-  expect(await screen.findByRole("textbox", { name: "Заголовок" })).toHaveValue("Отчёт за год");
+  expect(await screen.findByRole("textbox", { name: "Название" })).toHaveValue("Отчёт за год");
   expect(await year()).toHaveValue("2024");
   expect(screen.getByText(REASON)).toBeVisible();
 });

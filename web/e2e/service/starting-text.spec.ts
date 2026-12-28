@@ -26,7 +26,7 @@ test("a kind with a starting text: left untouched it makes no record, a typed on
   page.on("request", (request) => {
     if (request.url().endsWith("/api/v1/submit")) sent++;
   });
-  const title = page.getByRole("textbox", { name: "Заголовок" });
+  const title = page.getByRole("textbox", { name: "Название" });
   const body = page.getByRole("textbox", { name: "Текст записи" });
 
   await page.goto("./new?kind=mast_round");

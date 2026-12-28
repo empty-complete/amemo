@@ -208,7 +208,7 @@ export default function Sessions() {
     // the service may answer after the person has begun to type: that text is no find
     const n = oldTexts().filter((key) => !keyInUse(key)).length;
     const go = { word: i18n.t("session.show"), press: () => void navigate({ to: "/drafts" }) };
-    if (n) notice(i18n.t("session.found", { n }), go, true);
+    if (n) notice(i18n.t(n === 1 ? "session.one_found" : "session.found", { n }), go, true);
   }, [ready, navigate]);
   return null;
 }

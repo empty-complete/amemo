@@ -136,7 +136,7 @@ type User = ReturnType<typeof userEvent.setup>;
 
 /** The page in front has this title in its form. */
 const titled = (words: string) =>
-  waitFor(() => expect(screen.getByRole("textbox", { name: "Заголовок" })).toHaveValue(words));
+  waitFor(() => expect(screen.getByRole("textbox", { name: "Название" })).toHaveValue(words));
 const done = (user: User) => user.click(screen.getByRole("button", { name: "Готово" }));
 /** The time to undo is over. */
 const goes = async (key: string) => {
@@ -154,7 +154,7 @@ test("a missing record is typed in a tab in front; «Готово» leads back, 
   const seen = typedService();
   const { user, mine, row } = await program("/new");
   await titled("");
-  await user.type(screen.getByRole("textbox", { name: "Заголовок" }), "Обход");
+  await user.type(screen.getByRole("textbox", { name: "Название" }), "Обход");
   const key = await begin(user);
   await titled(NAME);
   expect(row()).toBe(2);
@@ -200,7 +200,7 @@ test("«Отменить» of the new record: its text is typed again beside, an
 test("«Готово» leads back to the text that asks, not to a page looked at meanwhile", async () => {
   typedService();
   const { user, mine, row } = await program("/new");
-  await user.type(await screen.findByRole("textbox", { name: "Заголовок" }), "Обход");
+  await user.type(await screen.findByRole("textbox", { name: "Название" }), "Обход");
   await begin(user);
   await titled(NAME);
   const { front } = tabs.get();

@@ -137,7 +137,7 @@ test("on «Запись» Ctrl+N goes to its field, from the search too; over th
 
 test("Ctrl+N in the full editor leaves its draft and route intact", async ({ page }) => {
   await page.goto("./new");
-  const title = page.getByRole("textbox", { name: "Заголовок" });
+  const title = page.getByRole("textbox", { name: "Название" });
   await title.fill("Отдельная заметка");
   // every new record has a draft of its own, and the address names it
   await expect(page).toHaveURL(/\/new\?draft=[0-9a-f]+$/);
@@ -168,6 +168,6 @@ test("the search opens the full editor by its name and does not come over the qu
   await expect(capture).toHaveCount(0);
   await (await openSearch(page)).fill("Новая запись");
   await page.getByRole("option", { name: /^Новая запись/ }).click();
-  await expect(page.getByRole("textbox", { name: "Заголовок" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Название" })).toBeVisible();
   await expect(page).toHaveURL(/\/new/);
 });

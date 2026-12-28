@@ -126,11 +126,6 @@ function Sheet({
           </tbody>
         </table>
       </section>
-      {ranges.map((c) => (
-        <p key={`${c.range}-${c.label}`} className="sheet__cap">
-          <i aria-hidden="true" /> {t("source.cited_cell", { range: c.range, label: c.label })}
-        </p>
-      ))}
     </div>
   );
 }

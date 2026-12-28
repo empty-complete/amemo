@@ -4160,7 +4160,7 @@ const scenes = {
     await lay(null);
     await page.evaluate(() => localStorage.removeItem("amemo.session.found"));
     await open(page, "/ui/records", 600);
-    await page.getByText(t("session.found", { n: 1 })).waitFor();
+    await page.getByText(t("session.one_found")).waitFor();
     await shot(page, "116-typed-found");
   },
   // 116. Борис saved the record while the text waited: «Объединить…» in the line lays the two along their common text;
@@ -5499,20 +5499,15 @@ const scenes = {
     await page.waitForTimeout(300);
     await shot(page, "53-documents-model-downloading");
   },
-  // 48. the full editor names what @ marks: the kind chosen in Settings, a person by default (as the quick capture)
+  // 48. The empty editor has only the short name of its field.
   async "48-editor-mention"(page) {
     await open(page, "/ui/new");
     await page.getByRole("textbox", { name: t("edit.title") }).waitFor();
-    // the names of kinds come with the vocabulary, a moment after the editor
     const hint = page.locator(".cm-placeholder").first();
-    const named = await hint
-      .filter({ hasText: /@ — человек|@ person/ })
-      .waitFor({ timeout: 15_000 })
-      .then(() => true)
-      .catch(() => false);
-    const placeholder = await hint.textContent().catch(() => null);
+    await hint.waitFor();
+    const placeholder = await hint.textContent();
     await shot(page, "48-editor-mention", { placeholder });
-    if (!named) throw new Error(`the editor placeholder does not name the @ kind: ${placeholder}`);
+    if (placeholder !== t("edit.body_ph")) throw new Error(placeholder);
   },
 
   // 41–43. эффекты: сцена диктовки, волна сохранения, Каталист думает — при «Эффекты: все» и «выключены»

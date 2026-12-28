@@ -49,7 +49,7 @@ import { type Asking, PropertyEditor } from "./fields";
 import { HAND } from "./hands";
 import { KindPicker } from "./KindPicker";
 import { endText, type From, landText, tellHeld } from "./land";
-import { fetchMentions, useMentionKind } from "./mentionKind";
+import { fetchMentions } from "./mentionKind";
 import { openText } from "./openText";
 import { pack, storedTags, tagsOf } from "./pack";
 import { withPasted } from "./pasted";
@@ -91,7 +91,6 @@ import { bodyTags } from "./tokens";
 import { WRITTEN } from "./useSubmit";
 import "./write.css";
 import { useCrystal } from "../crystals/choice";
-import { useKindVocab } from "../crystals/kindVocab";
 import type { Ended, SharedText } from "../live/collab";
 import { same, slotText } from "../live/fields";
 import { HeldBy } from "../live/HeldBy";
@@ -329,13 +328,8 @@ export function RecordEditor(p: RecordEditorProps) {
   const qc = useQueryClient();
   // the crystal is known a moment after the page opens: the fields stay, with what is typed and open in them
   const templates = useQuery({ ...q.templates("atom", p.crystal), placeholderData: keepPreviousData });
-  // what @ marks in the text: the kind chosen in Settings (person by default), named in the placeholder
-  const [markKind] = useMentionKind();
-  const kindNames = useKindVocab(p.crystal);
   // the crystal the record is written to (useSubmit): «Уже есть» looks there; none chosen — everywhere
   const { writeId } = useCrystal();
-  const markLabel = pickText(kindNames.data?.find((v) => v.code === markKind)?.label, lang) || markKind;
-  const markName = markLabel.charAt(0).toLocaleLowerCase(lang) + markLabel.slice(1);
   const [d, setD] = useState<Draft>(() => {
     // An older draft has no decision of its own. Take the words and their language from the stored record.
     const { initial, base } = p;
@@ -1191,9 +1185,7 @@ export function RecordEditor(p: RecordEditorProps) {
             onVoice={p.voice?.onEditor}
             onChange={typeBody}
             label={t("edit.body")}
-            placeholder={
-              tpl?.body === "required" ? t("edit.body_required") : t("edit.body_ph", { kind: markName })
-            }
+            placeholder={tpl?.body === "required" ? t("edit.body_required") : t("edit.body_ph")}
             suggest={suggest}
             onSubmit={press}
             onMenu={setMenu}

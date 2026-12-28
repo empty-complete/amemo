@@ -46,7 +46,7 @@ test("N на странице объекта — новая заметка в п
   await page.locator("main h1").click();
   await page.keyboard.press("n");
   await expect(page).toHaveURL(/\/new\?about=/);
-  await page.getByRole("textbox", { name: "Заголовок" }).fill("Нужен ли козырёк над В-2?");
+  await page.getByRole("textbox", { name: "Название" }).fill("Нужен ли козырёк над В-2?");
   await ready(page).click();
   // read at once where it was typed; after the time to undo the page is that of the record
   await expect(page.getByRole("heading", { level: 1, name: "Нужен ли козырёк над В-2?" })).toBeVisible();
@@ -68,7 +68,7 @@ test("«Готово» ends the writing: the typed text is there at once, and in
 }) => {
   await page.goto(`./atom/${N1}`);
   await pencil(page).click();
-  await page.getByRole("textbox", { name: "Заголовок" }).fill("Проверить мачту после бури");
+  await page.getByRole("textbox", { name: "Название" }).fill("Проверить мачту после бури");
   await ready(page).click();
   const title = page.getByRole("heading", { level: 1, name: "Проверить мачту после бури" });
   await expect(title).toBeVisible();
@@ -85,7 +85,7 @@ for (const ended of [false, true])
   }) => {
     await page.goto(`./atom/${N1}`);
     await pencil(page).click();
-    await page.getByRole("textbox", { name: "Заголовок" }).fill("Проверить мачту после бури");
+    await page.getByRole("textbox", { name: "Название" }).fill("Проверить мачту после бури");
     if (ended) await ready(page).click();
     await page.reload();
     await expect(page.getByRole("heading", { level: 1, name: "Проверить мачту после бури" })).toBeVisible();
@@ -213,7 +213,7 @@ test("живой предпросмотр: разметка скрыта вне 
   await pencil(page).click();
   const body = page.getByRole("textbox", { name: "Текст записи" });
   await setEditorText(body, "## Растяжки\n\n**жирный** и [[Мачта]]");
-  await page.getByRole("textbox", { name: "Заголовок" }).click();
+  await page.getByRole("textbox", { name: "Название" }).click();
   await expect(body).toContainText("жирный и Мачта");
   await expect(body).not.toContainText("**");
   await expect(body).not.toContainText("## ");
@@ -275,7 +275,7 @@ test("«Отмена» of a joining from the history: the pencil opens the edito
 test("запись по шаблону пакета с источником-таблицей", async ({ page, isMobile }) => {
   test.skip(isMobile, "протяжка по ячейкам — мышью");
   await page.goto(`./new?about=${encodeURIComponent(E3)}&kind=sensor_reading`);
-  await page.getByRole("textbox", { name: "Заголовок" }).fill("Влажность 7 ноября: 87 %");
+  await page.getByRole("textbox", { name: "Название" }).fill("Влажность 7 ноября: 87 %");
   await page.getByRole("textbox", { name: "Влажность" }).fill("87");
   await page.getByLabel("Когда").fill("2026-11-07");
   await page.getByRole("button", { name: "Добавить источник" }).click();
@@ -300,7 +300,7 @@ test("запись по шаблону пакета с источником-та
 
 test("неверная цитата — замечание уровня 2 у источника и «Взять это»", async ({ page }) => {
   await page.goto(`./new?about=${encodeURIComponent(E3)}&kind=fact`);
-  await page.getByRole("textbox", { name: "Заголовок" }).fill("Погрешность В-2 — 2 %");
+  await page.getByRole("textbox", { name: "Название" }).fill("Погрешность В-2 — 2 %");
   await page.getByRole("button", { name: "Добавить источник" }).click();
   const dlg = page.getByRole("dialog", { name: "Источник" });
   await dlg.getByRole("button", { name: /Руководство_МС-1.pdf/ }).click();
@@ -407,7 +407,7 @@ test("подсказки в тексте: @ — вид из настроек в 
   // @ marks the kind chosen in Settings (a person by default), as in the quick capture; here a device (artifact)
   await page.addInitScript(() => localStorage.setItem("amemo.capture.mention-kind", "artifact"));
   await page.goto("./new");
-  await page.getByRole("textbox", { name: "Заголовок" }).fill("Заметка со ссылками");
+  await page.getByRole("textbox", { name: "Название" }).fill("Заметка со ссылками");
   const body = page.getByRole("textbox", { name: "Текст записи" });
   await body.click();
   // @ — атомы этого вида: подсказка видна сразу и сужается по набранному
@@ -449,7 +449,7 @@ test("a [[link]] to one of two records with the same name keeps the picked one a
   const twin = "Двойник у мачты";
   for (let i = 0; i < 2; i++) {
     await page.goto("./new");
-    await page.getByRole("textbox", { name: "Заголовок" }).fill(twin);
+    await page.getByRole("textbox", { name: "Название" }).fill(twin);
     await ready(page).click();
     await page.waitForURL(/\/atom\//);
   }
@@ -462,7 +462,7 @@ test("a [[link]] to one of two records with the same name keeps the picked one a
   }, twin);
   expect(twins).toHaveLength(2);
   await page.goto("./new");
-  await page.getByRole("textbox", { name: "Заголовок" }).fill("Ссылка на второго");
+  await page.getByRole("textbox", { name: "Название" }).fill("Ссылка на второго");
   const body = page.getByRole("textbox", { name: "Текст записи" });
   await body.click();
   await page.keyboard.type("См. [[Двойник у ма");
@@ -471,7 +471,7 @@ test("a [[link]] to one of two records with the same name keeps the picked one a
   await options.nth(1).click();
   // the draft lies in this browser; reopened, it keeps the record picked, not the first of that name
   await page.reload();
-  await expect(page.getByRole("textbox", { name: "Заголовок" })).toHaveValue("Ссылка на второго");
+  await expect(page.getByRole("textbox", { name: "Название" })).toHaveValue("Ссылка на второго");
   const sent = page.waitForRequest((r) => r.url().endsWith("/api/v1/submit") && r.method() === "POST");
   await ready(page).click();
   const links = ((await sent).postDataJSON() as { links: { dst: string; rel: string }[] }).links;

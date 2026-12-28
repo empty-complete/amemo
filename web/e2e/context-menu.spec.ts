@@ -80,7 +80,7 @@ for (const desktopShell of [true, false]) {
     await expect(page.getByRole("menuitem", { name: "Перенести в папку" })).toBeVisible();
 
     await page.goto("./new");
-    expect(await allowsNativeMenu(page.getByRole("textbox", { name: "Заголовок" }))).toBe(true);
+    expect(await allowsNativeMenu(page.getByRole("textbox", { name: "Название" }))).toBe(true);
     expect(await allowsNativeMenu(page.locator(".cm-editor").first())).toBe(true);
     await page.getByRole("textbox", { name: "Текст записи" }).click({ button: "right" });
     await expect(page.getByRole("menu", { name: "Оформление" })).toBeVisible();

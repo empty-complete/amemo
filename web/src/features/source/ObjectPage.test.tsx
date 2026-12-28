@@ -71,7 +71,6 @@ test("источник-таблица: свойства, превью листа
     .filter((c) => c.hasAttribute("data-cited"));
   expect(cited).toHaveLength(12);
   expect(cited[0]).toHaveTextContent("99");
-  expect(screen.getByText(/B4:C9 цитирует «В-2 завышает влажность при обмерзании»/)).toBeInTheDocument();
   const citing = screen.getByRole("region", { name: "Ссылаются на этот файл" });
   expect(citing).toHaveTextContent("лист В-2, B4:C9");
   // the kind in words, not its code

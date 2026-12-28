@@ -117,7 +117,7 @@ test("своя заметка правится: заголовок → нова�
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
   await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
   await user.click(await screen.findByRole("button", { name: "Править" }));
-  const title = await screen.findByRole("textbox", { name: "Заголовок" });
+  const title = await screen.findByRole("textbox", { name: "Название" });
   await user.clear(title);
   await user.type(title, "Проверить мачту после бури");
   await user.click(screen.getByRole("button", { name: "Готово" }));
@@ -172,13 +172,13 @@ test("пустой заголовок — строка говорит, чего 
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
   await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
   await user.click(await screen.findByRole("button", { name: "Править" }));
-  await user.clear(await screen.findByRole("textbox", { name: "Заголовок" }));
+  await user.clear(await screen.findByRole("textbox", { name: "Название" }));
   await user.click(screen.getByRole("button", { name: "Готово" }));
   await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 50));
   expect(await screen.findByText("Не записалось: нет названия")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Исправить" }));
   expect(await screen.findByText("Нужен заголовок")).toBeInTheDocument();
-  const title = screen.getByRole("textbox", { name: "Заголовок" });
+  const title = screen.getByRole("textbox", { name: "Название" });
   expect(title).toHaveAttribute("aria-invalid", "true");
   await waitFor(() => expect(title).toHaveFocus());
 });
@@ -394,7 +394,7 @@ async function codeEditor(sent: { proposals: { payload: { tags?: string[] } }[] 
 test("saving a record with code, colours and nested tags in the body adds no tags", async () => {
   const sent: { proposals: { payload: { tags?: string[] } }[] }[] = [];
   const { user, done } = await codeEditor(sent);
-  await user.type(await screen.findByRole("textbox", { name: "Заголовок" }), " о цвете");
+  await user.type(await screen.findByRole("textbox", { name: "Название" }), " о цвете");
   done();
   await goes();
   await waitFor(() => expect(sent).toHaveLength(1));
@@ -677,7 +677,7 @@ test("«Готово» writes a shared text, reads the record again and closes i
       onCancel={onCancel}
     />,
   );
-  await screen.findByRole("textbox", { name: "Заголовок" });
+  await screen.findByRole("textbox", { name: "Название" });
   stale.mockClear();
   done();
   await waitFor(() => expect(together.save).toHaveBeenCalled());
@@ -707,7 +707,7 @@ test("a room that has not opened holds nothing up: «Готово» ends the ord
     />,
   );
   expect(await screen.findByRole("textbox", { name: "Текст записи" })).toHaveTextContent("свой текст");
-  await userEvent.setup().type(screen.getByRole("textbox", { name: "Заголовок" }), " М-2");
+  await userEvent.setup().type(screen.getByRole("textbox", { name: "Название" }), " М-2");
   done();
   expect(onQueued).toHaveBeenCalledTimes(1);
   expect(loadDraft(key)).toMatchObject({ label: "Мачта М-2", session: { state: "ended" } });
@@ -763,7 +763,7 @@ test("beside a shared text the ordinary draft keeps the body of before, and «И
   await waitFor(() => expect(settle).toHaveBeenCalled());
   toggleSource();
   expect(screen.queryByLabelText("Исходник записи")).toBeNull();
-  await userEvent.setup().type(screen.getByRole("textbox", { name: "Заголовок" }), "Мачта");
+  await userEvent.setup().type(screen.getByRole("textbox", { name: "Название" }), "Мачта");
   await waitFor(() => expect(loadDraft("shared-draft")).toMatchObject({ label: "Мачта", body: "до общего" }));
   shared.leave();
 });
@@ -819,7 +819,7 @@ test("a shared text that leaves an open editor gives back the text of before (re
   await waitFor(() =>
     expect(screen.getByRole("textbox", { name: "Текст записи" })).toHaveTextContent("до общего"),
   );
-  await userEvent.setup().type(screen.getByRole("textbox", { name: "Заголовок" }), "Мачта");
+  await userEvent.setup().type(screen.getByRole("textbox", { name: "Название" }), "Мачта");
   await waitFor(() => expect(loadDraft("shared-away")).toMatchObject({ label: "Мачта", body: "до общего" }));
   shared.leave();
 });
@@ -939,7 +939,7 @@ test("nothing can be typed while a shared text is saved (read-9 live-screens-3)"
       onCancel={vi.fn()}
     />,
   );
-  const title = await screen.findByRole("textbox", { name: "Заголовок" });
+  const title = await screen.findByRole("textbox", { name: "Название" });
   expect(title.closest("[inert]")).toBeNull();
   done();
   await waitFor(() => expect(title.closest("[inert]")).not.toBeNull());
@@ -963,7 +963,7 @@ test("a shared text of a card an older server would cut: the page is told why", 
       onCancel={vi.fn()}
     />,
   );
-  await screen.findByRole("textbox", { name: "Заголовок" });
+  await screen.findByRole("textbox", { name: "Название" });
   done();
   await waitFor(() => expect(together.save).toHaveBeenCalled());
   await act(async () => save.finish("old_server"));
@@ -985,7 +985,7 @@ test("the answer to a shared save closes no other editor and drops no newer draf
       onCancel={vi.fn()}
     />,
   );
-  await screen.findByRole("textbox", { name: "Заголовок" });
+  await screen.findByRole("textbox", { name: "Название" });
   done();
   await waitFor(() => expect(together.save).toHaveBeenCalled());
   unmount();
@@ -1070,7 +1070,7 @@ async function besideBoris(
     ...props,
   };
   await renderWithApp(<Drawn again={again} editor={editor} />);
-  const title = await screen.findByRole("textbox", { name: "Заголовок" });
+  const title = await screen.findByRole("textbox", { name: "Название" });
   const fold = await screen.findByRole("button", { name: /^(Все поля|Свернуть)$/ });
   if (fold.getAttribute("aria-expanded") === "false") fireEvent.click(fold);
   const room = (event: string, data: Record<string, unknown>) =>
@@ -1563,7 +1563,7 @@ test.each(["Ctrl+Enter", "Esc", "a link"])(
         onCancel={vi.fn()}
       />,
     );
-    await user.type(await screen.findByRole("textbox", { name: "Заголовок" }), " М-2");
+    await user.type(await screen.findByRole("textbox", { name: "Название" }), " М-2");
     const view = EditorView.findFromDOM(await screen.findByRole("textbox", { name: "Текст записи" }));
     act(() => view?.dispatch({ changes: { from: 5, insert: " «ё» — ½" }, userEvent: "input.type" }));
     if (way === "Ctrl+Enter") fireEvent.keyDown(window, { key: "Enter", ctrlKey: true });
@@ -1590,7 +1590,7 @@ test("the title over a bibliography is typed like any other, and only read in a 
       onCancel={vi.fn()}
     />,
   );
-  expect(await screen.findByRole("textbox", { name: "Заголовок" })).not.toHaveAttribute("readonly");
+  expect(await screen.findByRole("textbox", { name: "Название" })).not.toHaveAttribute("readonly");
   alone.unmount();
   // a server of 0.1.0a19 names the document by its bibliography again
   const { shared, title } = await besideBoris({}, { base });
