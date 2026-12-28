@@ -117,7 +117,13 @@
 :root[data-move="fade"] *::before,
 :root[data-move="fade"] *::after {
   transition-property: opacity, color, background-color, border-color !important;
-  animation-duration: 0ms !important;
+  animation-duration: var(--fades) !important;
+}
+/* under «fade» an animation has no length; one of the opacity alone says its own here (.shows below) */
+@property --fades {
+  syntax: "<time>";
+  inherits: false;
+  initial-value: 0ms;
 }
 /* the crystal of the Catalyst has its own switch for a still frame (amemo.effects.still) and keeps its pose by an
    animation that stands */
@@ -262,6 +268,7 @@
 .wz__backup,
 .car__img {
   animation: shows var(--dur-micro) ease-out;
+  --fades: var(--dur-micro);
 }
 
 /* ---- a number or a word that changes (ui/motion/Swap.tsx): the old one fades over the new one ---- */

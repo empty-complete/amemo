@@ -180,6 +180,17 @@ test("an animation names keyframes that are there: one without them has no delay
   expect(bad).toEqual([]);
 });
 
+test("without motion a line that only shows still fades in, and no other animation has a length", () => {
+  const sheet = rules.filter((r) => r.file === "styles/move.css");
+  const all = sheet.find((r) => r.name.startsWith(':root[data-move="fade"] *,'));
+  expect(all?.body).toContain("animation-duration: var(--fades) !important");
+  const property = sheet.find((r) => r.name === "@property --fades");
+  expect(property?.body).toContain("inherits: false");
+  expect(property?.body).toContain("initial-value: 0ms");
+  const own = rules.filter((r) => /--fades:/.test(r.body));
+  expect(own.map((r) => r.name.split(",")[0])).toEqual([".shows"]);
+});
+
 test("issue lists and filter rows work without opening a review", () => {
   const common = rules.filter((r) => r.file === "styles/app.css");
   expect(common.find((r) => r.name === ".issues")?.body).toContain("display: grid");

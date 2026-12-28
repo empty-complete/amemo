@@ -190,6 +190,9 @@ test("a tick opens in its box, and the mark of the chosen name slides to lie und
   const calm = await look();
   expect(calm).toMatchObject({ tick: ["opacity"], mark: [] });
   expect(calm.apart).toBeLessThanOrEqual(1);
+  // what only shows does so here too
+  await page.locator(".fwin__filter").click();
+  await expect.poll(() => plays(page, ".fwin__rows")).toEqual(["opacity"]);
 });
 
 test("a page rises; another theme fades over all of it, and a press finds its button", async ({ page }) => {
