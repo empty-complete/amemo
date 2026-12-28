@@ -24,6 +24,7 @@ import {
   cut,
   describeNeed,
   type Fact,
+  joins,
   minutes,
   type Need,
   outcome,
@@ -306,8 +307,10 @@ export function NeedRow({ row, visit, id, inside, atRecord }: RowProps) {
     return [outcome(row, a.action, t, lang, a.wait), a.who].filter(Boolean).join(" · ");
   };
   const ask = code ? t("news.code", { host: code.host }) : said?.when ? t("news.copiedAt") : v.question;
-  const full = v.name.length > 60 && (inside || ask.includes(cut(v.name))) ? v.name : "";
-  const question = inside ? cut(v.name) : ask;
+  const both = joins(row);
+  const long = both ? ask !== v.name : v.name.length > 60 && (inside || ask.includes(cut(v.name)));
+  const full = long ? v.name : "";
+  const question = inside && !both ? cut(v.name) : ask;
   const error = again || (guard.error && t(guard.error)) || (save.error && dialog ? t("news.failed") : "");
   let facts = v.facts;
   if (open && group && !["import", "versions", "declined"].includes(kind)) facts = [];
@@ -374,7 +377,8 @@ export function NeedRow({ row, visit, id, inside, atRecord }: RowProps) {
       className: "need-title",
       "data-tip": full || "",
       "data-whole": full || question,
-      "aria-label": full ? question.replace(cut(full), full) : undefined,
+      "data-both": both || undefined,
+      "aria-label": full ? (both ? full : question.replace(cut(full), full)) : undefined,
     };
     if (group)
       return (

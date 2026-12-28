@@ -160,6 +160,16 @@ def fitting(name: str, crystal, known: list[Person]) -> list[uuid.UUID]:
     return [p.id for p in fit if p.crystal == crystal] or [p.id for p in fit]
 
 
+def named(conn, name: str, crystal, record) -> Person | None:
+    """The one person of this whole name whom «a new one» at this record means, when nobody was shown: of the crystal
+    of the note, without them of the other own ones. Several, or one the person took away from here — None."""
+    never, clouds = never_here(conn, record), {row[0] for row in conn.execute("SELECT crystal FROM remote")}
+    fit = [p for p in people(conn) if p.id not in never and (p.crystal == crystal or p.crystal not in clouds)
+           and names.norm(name) in map(names.norm, p.names)]
+    fit = [p for p in fit if p.crystal == crystal] or fit
+    return fit[0] if len(fit) == 1 else None
+
+
 def said(conn, crystal, name_key: str) -> list[tuple[uuid.UUID | None, bool]]:
     """The answers about a word in this crystal, the newest first."""
     return conn.execute("SELECT person, yes FROM name_word WHERE crystal = %s AND key = %s AND record IS NULL "

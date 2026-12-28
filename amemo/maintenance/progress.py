@@ -17,7 +17,7 @@ from datetime import datetime
 
 from .. import enrichment, lang, link_review, private, review
 from ..catalyst import scope
-from . import access, runs
+from . import access, doubles, runs
 from .scan import TEXT_TIME, window_args, window_sql
 
 RECENT = 12
@@ -89,15 +89,17 @@ def _verified(conn, run: dict, binding: str) -> dict:
     """The verify stage of this pass, over every chunk: its size (the stage:N flag; a run without it counts its own
     batch from maintenance_run.scan_cursor), how many items its runs have answered and the titles of the latest
     records they answered. The stage's runs are the verifier runs with the mark of this pass; without a mark (0.1.0a19)
-    those since the latest linker run."""
+    those since the latest linker run. The runs over pairs are a stage of their own (doubles.FLAG)."""
     stage, mark = _stage(run["flags"]), runs.pass_mark(run["flags"])
+    pairs = doubles.flagged(run["flags"])
     if stage is None:
         issued = json.loads(run["scan_cursor"]) if run["scan_cursor"] else None
         ids = [run["id"]]
         total = len(issued) if issued is not None else None
     elif mark:
-        ids = [r[0] for r in conn.execute(f"SELECT id FROM maintenance_run r WHERE {binding} AND role = 'verifier' "
-                                          "AND %s = ANY(flags)", (mark,)).fetchall()] or [run["id"]]
+        ids = [r[0] for r in conn.execute(
+            f"SELECT id FROM maintenance_run r WHERE {binding} AND role = 'verifier' AND %s = ANY(flags) "
+            "AND (%s = ANY(flags)) = %s", (mark, doubles.FLAG, pairs)).fetchall()] or [run["id"]]
         total = stage
     else:
         ids = [r[0] for r in conn.execute(

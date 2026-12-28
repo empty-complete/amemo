@@ -1,10 +1,10 @@
 """Признак 4: пару по смыслу предлагает Каталист своим прогоном (план 2026-12-15-amemo-duplicates, задача 14) —
-пункт duplicate с фразой почему; объединяет только человек."""
+пункт duplicate с фразой почему; решает Каталист в другом прогоне."""
 import pytest
 
 from amemo import api, db, duplicates
 from maintenance_support import run_id
-from merge_support import PERSON, put
+from merge_support import PERSON, edit, put
 
 
 @pytest.fixture
@@ -20,10 +20,19 @@ class Run:
 
 
 def test_a_pair_by_meaning_becomes_an_item_with_why(kb):
-    a = put(kb, {"kind": "organization", "label": {"ru": "Газпромнефть"}})
-    b = put(kb, {"kind": "organization", "label": {"ru": "ПАО «Газпром нефть»"}})
+    first, second = ({"kind": "organization", "label": {"ru": name}}
+                     for name in ("Газпромнефть", "ПАО «Газпром нефть»"))
+    a, b = put(kb, first), put(kb, second)
     why = "Both are the oil branch of Gazprom: one written as one word, one as two."
-    done = api.duplicate_propose(kb, principal=Run(kb, "linker"), a=f"atm:{a}", b=f"atm:{b}", why=why)
+
+    def propose():
+        return api.duplicate_propose(kb, principal=Run(kb, "linker"), a=f"atm:{a}", b=f"atm:{b}", why=why)
+
+    assert propose()["item"] is None                     # his word alone: nothing the service sees joins the two
+    about = [f"atm:{put(kb, {'kind': 'project', 'label': {'ru': 'Мост'}})}"]
+    edit(kb, a, {**first, "about": about})
+    edit(kb, b, {**second, "about": about})
+    done = propose()
     details = kb.execute("SELECT details FROM review_item WHERE id = %s", (done["item"],)).fetchone()[0]
     assert details["rule"] == "meaning" and details["why"] == why and details["pair"] == f"atm:{a}"
 

@@ -59,6 +59,14 @@ def test_p5_1_every_added_file_has_a_card_also_when_only_its_name_is_known(start
     assert card["files"][0]["name"] == "wind.pdf"
 
 
+def test_one_address_one_card(kb, store):
+    """An address has no key of a card: the card of this crystal with the same address is given, not a second one."""
+    address = "https://example.org/wind/loads"
+    first = cards_fill.from_identifier(kb, store, address, agent=PERSON)
+    assert cards_fill.from_identifier(kb, store, f" {address} ", agent=PERSON) == first
+    assert cards_fill.from_identifier(kb, store, address + "/2", agent=PERSON) != first and cards_count(kb) == 2
+
+
 def test_p4_9_the_service_makes_no_card_for_old_files_and_create_makes_them_all(kb, store, docs, tmp_path):
     for i in range(3):
         objects.add_file(kb, store, pdf(tmp_path / f"old{i}.pdf", text=f"Старый файл номер {i}."), agent=PERSON)

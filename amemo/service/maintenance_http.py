@@ -193,7 +193,7 @@ async def put_maintenance(request: Request) -> JSONResponse:
     if (body.keys() - {"enabled", "paused"}
             and request.state.agent != request.app.state.settings.agent):
         raise api.Forbidden("only the crystal owner changes agent connections, checking by another model, the "
-                            "wording-edit permission, Catalyst's own notes, merging of obvious duplicates, "
+                            "wording-edit permission, Catalyst's own notes, merging of duplicates, "
                             "Catalyst's verification, tidying of records, or when and how much he works by himself")
     for key in SWITCHES:
         if key in body and not isinstance(body[key], bool):

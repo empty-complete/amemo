@@ -16,6 +16,8 @@ export const SCENES = [
   "many",
   "known",
   "documents",
+  "double",
+  "doubles",
 ] as const;
 export type NeedsState = NeedKind | (typeof SCENES)[number];
 
@@ -199,6 +201,17 @@ function need(kind: NeedKind, n = 0, title?: string): Need {
 /** An edit of the text alone. */
 const TEXT: NonNullable<S["NeedValues"]["edit"]> = { fields: ["body"], value: null };
 
+/** Catalyst offers one text for two records: the second one stands in refs too. */
+const doubled = (n: number, title: string, other = title): Need => {
+  const row = need("edit", 10 + n, title);
+  return {
+    ...row,
+    who: { uid: null, name: null, agent: "model:amemo-catalyst", client: null },
+    refs: [...row.refs, record(other, 411 + n)],
+    values: { ...TEXT, fields: ["body", "sources"] },
+  };
+};
+
 const group = (items: Need[]): Need => ({
   ...(items[0] ?? need("file")),
   key: `${items[0]?.kind}:g:cab1e`,
@@ -315,6 +328,17 @@ export function samples(state: NeedsState): Need[] {
       }));
       return [{ ...row, values: { ...data, sides } }];
     }
+    case "double":
+      return [doubled(0, "Опора 4", "Опора № 4"), doubled(1, "Уход за кабинами")];
+    case "doubles":
+      return [
+        group([
+          doubled(0, "Опора 4", "Опора № 4"),
+          doubled(1, "Уход за кабинами"),
+          doubled(2, "Расстояние от первой опоры до верхней станции по проекту дороги", "Длина трассы"),
+          doubled(3, "Мороз для остановки", "Остановка в мороз"),
+        ]),
+      ];
     case "many":
       return [pair("Ветер для остановки", [12, 15, 18], "m/s", 0)];
     case "offline":

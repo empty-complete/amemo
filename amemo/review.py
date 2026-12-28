@@ -41,6 +41,7 @@ REASONS = ("semantic", "warning", "high_risk", "semantic_doubt", "edit", "source
 MODEL_REASONS = frozenset({"semantic"})                         # модели решают только смысл (уровень 5)
 # что сравнивает с источником Каталист — и только в своём запуске проверки (keeper_run), другим программам закрыто
 KEEPER_REASONS = frozenset({"semantic", "warning", "high_risk", "source_changed", "imported"})
+DOUBLE = "duplicate"                                            # пару он читает отдельным запуском (duplicates)
 HUMAN_REASONS = frozenset(REASONS)                              # человек — всё, semantic тоже
 MANUAL_REASONS = ("calibration", "audit")                       # что человек ставит вручную (разд. 8.6)
 MODEL_OUTCOMES = frozenset({"confirmed", "partial", "refuted", "uncertain"})
@@ -317,12 +318,14 @@ def visible_item(alias="ri") -> str:
 def lane_sql(ri: str = "ri", *, copies: bool = False) -> str:
     """SQL-выражение: дорожка открытого пункта ri (строка review_item) — person, catalyst или quiet.
 
-    person — открытый вопрос человеку: чужая правка, расхождение, ждущая загрузка, опровергнутое, противоречие,
-    отклонение от записи человека, «всегда» его собственного шаблона и то, что он отложил себе сам (enqueue; выборка
-    аудита из пакета или от модели и пункт, который программа поставила за него, — quiet). catalyst — чужую запись
-    можно сравнить: у неё есть цитата, которую нашли в файле (сверка или свидетель), а у source_changed — ещё и текст
-    новейшей версии файла. Остальное — quiet: своё Каталист не проверяет, закрытое владельцем и карточки не трогает, а
-    пока открыт source_changed, подтвердить запись по прежней версии файла нельзя (verify.unverifiable).
+    person — открытый вопрос человеку: чужая правка, расхождение, ждущая загрузка, противоречие, опровергнутый текст
+    человека (чужой помечается молча: refutation_sql), отклонение от записи человека, «всегда» его собственного шаблона,
+    отложенное себе им самим (enqueue; выборка аудита из пакета или от модели и пункт, который программа поставила за
+    него, — quiet). catalyst — чужую запись можно сравнить: у неё есть цитата, которую нашли в файле (сверка или
+    свидетель), а у source_changed — ещё и текст новейшей версии файла. Остальное — quiet: своё Каталист не проверяет,
+    закрытое владельцем и карточки не трогает, а пока открыт source_changed, подтвердить запись по прежней версии файла
+    нельзя (verify.unverifiable). Пара повторов (duplicate) — тоже его: её ставит поиск, и только ту, что можно
+    объединить (duplicates.judge_blocker); пункт проверки пачки (с changeset_id) — quiet.
 
     О копии облачного кристалла спрашивает его сервер, поэтому здесь она quiet; copies — считать вопросами и их
     (экран очереди, где такой пункт решают). Кристалл, который программе только читать (rights), вопросов человека не
@@ -360,16 +363,72 @@ def lane_sql(ri: str = "ri", *, copies: bool = False) -> str:
         f"OR (la.kind = '{team_kinds.DEVIATION}' AND {team_kinds.departs_sql('la.id')})) THEN 'person' "
         f"WHEN NOT {access.writable_sql('la')} THEN 'quiet' "
         f"WHEN la.kind = '{team_kinds.DEVIATION}' OR rv.review_state = 'pending' "
-        f"OR {ri}.reason IN ('duplicate', 'audit', 'calibration') OR {ri}.details ? 'undo_of' THEN 'quiet' "
+        f"OR {ri}.reason IN ('audit', 'calibration') OR {ri}.details ? 'undo_of' THEN 'quiet' "
         "WHEN rv.payload #>> '{scope,visibility}' = 'private' OR (la.kind = 'document' AND rv.payload ? 'bib') "
         # пункт прежней ревизии: он уже устарел и закроется при захвате (_stale)
         "OR EXISTS (SELECT 1 FROM atom_revision lr WHERE lr.atom_id = la.id AND lr.n > rv.n "
         "AND lr.review_state IN ('none', 'accepted')) THEN 'quiet' "
+        f"WHEN {ri}.reason = '{DOUBLE}' THEN CASE WHEN {ri}.changeset_id IS NULL THEN 'catalyst' ELSE 'quiet' END "
         f"WHEN {ri}.reason <> 'source_changed' AND EXISTS (SELECT 1 FROM review_item lo WHERE lo.record_id = la.id "
         "AND lo.reason = 'source_changed' AND lo.state IN ('queued', 'claimed')) THEN 'quiet' "
         f"WHEN NOT {comparable} THEN 'quiet' WHEN {own_text} THEN 'quiet' ELSE 'catalyst' END "
         f"FROM atom la JOIN atom_revision rv ON rv.atom_id = la.id "
         f"WHERE la.id = {ri}.record_id AND rv.id = {ri}.atom_revision_id)")
+
+
+def sure_sql(answer: str) -> str:
+    """SQL-условие: ответ (строка verification) — ответ, а не «не решено»: его дал человек или уверенная программа.
+    _apply пишет неуверенный как uncertain, а 0.1.0a19 писала и «подтверждено», и «опровергнуто» с любой
+    уверенностью."""
+    return f"({answer}.method = 'human' OR {answer}.confidence >= {SEMANTIC_MIN_CONFIDENCE})"
+
+
+def _answer_sql(record: str, n: str, column: str) -> str:
+    """SQL-выражение: column последнего ответа (rf) «подтверждено» или «опровергнуто» о самом тексте записи (её ревизия
+    с номером n) или NULL. Переименованный тег, новое оформление и текст, возвращённый слово в слово, — тот же текст
+    (authorship.same_text_sql). Не в счёт неуверенный ответ, ответ о паре повторов и снятый (undo_of; anew_of — список
+    снятых у пункта, по которому запись сравнят заново: maintenance.old_queue)."""
+    return (f"(SELECT {column} FROM verification rf "
+            "JOIN review_item ro ON ro.id = rf.review_item_id JOIN atom_revision rr ON rr.id = ro.atom_revision_id "
+            f"WHERE ro.record_id = {record} AND ro.reason <> '{DOUBLE}' AND rf.outcome IN ('confirmed', 'refuted') "
+            f"AND {sure_sql('rf')} "
+            f"AND {authorship.same_text_sql(record, n, 'rr.n')} "
+            "AND NOT EXISTS (SELECT 1 FROM review_item ru WHERE ru.record_id = ro.record_id "
+            "AND (ru.details->>'undo_of' = rf.id::text OR ru.details->'anew_of' ? rf.id::text)) "
+            "ORDER BY rf.created_at DESC, rf.id DESC LIMIT 1)")
+
+
+def refutation_sql(record: str, n: str) -> str:
+    """SQL-выражение: пометка «документ говорит другое» у текста записи (её ревизия с номером n) — место источника
+    {source, quote} — или NULL. Стоит, пока последний ответ об этом тексте (_answer_sql) — опровержение с найденной
+    цитатой; новый текст её снимает. Снимает её и решение человека, которое записано только в журнале статусов: верной
+    он назвал эту запись в вопросе о другой (needs._choose); «Вернуть» её возвращает. record и n — выражения из
+    кода."""
+    return _answer_sql(record, n, "CASE WHEN rf.outcome = 'refuted' AND coalesce(rf.place->>'quote', '') <> '' "
+                                  "AND NOT rf.place ? 'unverified' AND NOT coalesce((SELECT rs.status = 'verified' "
+                                  "AND rs.reason <> 'review:undo' AND rs.changed_at >= rf.created_at "
+                                  "FROM status_log rs WHERE rs.record_id = ro.record_id "
+                                  "AND starts_with(rs.agent, 'person:') AND starts_with(rs.reason, 'review:') "
+                                  "ORDER BY rs.changed_at DESC, rs.id DESC LIMIT 1), false) THEN rf.place END")
+
+
+def proof_sql(record: str, n: str) -> str:
+    """SQL-выражение: на чём стоит текст записи (её ревизия с номером n) — 'compared' (последний ответ о нём — модель
+    сравнила его с источником и подтвердила), 'person' (его написал человек: сам собой такой текст не сравнивается) или
+    NULL. Статус auto_verified переживает правку, поэтому «сравнено с источником» говорят по этому ответу, а не по
+    статусу (agents.hooks, anthology). Слова программы, которые человек только вернул, отменив объединение или ответ,
+    его словами не становятся: автор — тот, кто подписан под текстом (credits). record и n — выражения из кода."""
+    agreed = _answer_sql(record, n, "rf.outcome = 'confirmed' AND rf.method = 'llm_judge'")
+    writer = (f"(SELECT {credits.writer_sql('pr.id', revision=True)} FROM atom_revision pr "
+              f"WHERE pr.atom_id = {record} AND pr.n = {n})")
+    return f"(CASE WHEN {agreed} THEN 'compared' WHEN starts_with({writer}, 'person:') THEN 'person' END)"
+
+
+def refutations(conn, revisions: Sequence) -> dict[uuid.UUID, tuple[int, str]]:
+    """Помеченные из этих ревизий (refutation_sql): ревизия → (номер источника, слова документа, что говорят другое)."""
+    return {revision: (place.get("source"), place["quote"]) for revision, place in conn.execute(
+        f"SELECT v.id, {refutation_sql('v.atom_id', 'v.n')} FROM atom_revision v WHERE v.id = ANY(%s::uuid[])",
+        (list(revisions),)).fetchall() if place is not None}
 
 
 def lane(conn, item_id: uuid.UUID) -> str | None:
@@ -385,12 +444,14 @@ def claim(conn: psycopg.Connection, *, agent: str, reasons: Sequence[str] | None
 
     Модель получает только semantic и не свой: модель не подтверждает свой же текст — ни пакет, который написала, ни
     запись, исходный автор которой она сама (Каталист не проверяет свои заметки, даже правленные потом другими);
-    человек свои пункты получает (разд. 8.2). reasons — список причин из ReviewReason; недоступные агенту просто не выдаются. FOR UPDATE SKIP
-    LOCKED: параллельные проверяющие не берут один пункт и не ждут друг друга. Записи не блокируются. Устаревший
+    человек свои пункты получает (разд. 8.2). На сервере команды модель не получает и текст другой программы того же
+    человека (_person_here). reasons — список причин из ReviewReason; недоступные агенту просто не выдаются. FOR UPDATE
+    SKIP LOCKED: параллельные проверяющие не берут один пункт и не ждут друг друга. Записи не блокируются. Устаревший
     пункт закрывается obsolete и не выдаётся — вместо него берётся следующий. Пункт подключённого облачного кристалла
     не выдаётся никому: захват меняет строку, а её меняет только сервер; человек решает такой пункт на своём экране.
 
-    run_id — запуск проверки Каталиста (keeper_run): он берёт все KEEPER_REASONS, но только с дорожки catalyst.
+    run_id — запуск проверки Каталиста (keeper_run): он берёт все KEEPER_REASONS, но только с дорожки catalyst. Пары
+    повторов получает только запуск, который назвал их сам, и свои записи в них тоже его: он их не подтверждает.
     item — только этот пункт («Перепроверить» одной записи)."""
     _require_autocommit(conn)
     if run_id is not None and not keeper_run(conn, agent, run_id):
@@ -404,6 +465,8 @@ def claim(conn: psycopg.Connection, *, agent: str, reasons: Sequence[str] | None
         if unknown:
             raise ReviewError(f"claim: unknown reasons {', '.join(map(str, unknown))}; "
                               f"allowed are {', '.join(REASONS)}", code="invalid")
+        if run_id is not None and DOUBLE in reasons:
+            allowed |= {DOUBLE}
     wanted = sorted(allowed if reasons is None else allowed & set(reasons))
     if limit < 1:
         raise ReviewError(f"claim: limit {limit} — at least 1 is required", code="invalid")
@@ -411,6 +474,8 @@ def claim(conn: psycopg.Connection, *, agent: str, reasons: Sequence[str] | None
     if not wanted:
         return []
     out: list[dict] = []
+    person = _person_here(conn, agent)
+    judges = f"%(model)s AND ri.reason <> '{DOUBLE}'"
     with conn.transaction():
         records._ensure_agent(conn, agent)
         while len(out) < limit:
@@ -419,16 +484,17 @@ def claim(conn: psycopg.Connection, *, agent: str, reasons: Sequence[str] | None
                 f"AND {visible_item()} AND ri.reason = ANY(%(reasons)s) "
                 "AND NOT (ri.reason = 'semantic' AND %(model)s AND cs.agent IS NOT DISTINCT FROM %(agent)s) "
                 # модель не проверяет и запись, которую написала сама (исходный автор — ревизия 1), даже правленную
-                f"AND NOT (%(model)s AND {authorship.origin_sql('atom', 'ri.record_id')} "
+                f"AND NOT ({judges} AND {authorship.origin_sql('atom', 'ri.record_id')} "
                 "IS NOT DISTINCT FROM %(agent)s) "
-                f"AND NOT (%(model)s AND {credits.writer_sql('ri.atom_revision_id', revision=True)} "
+                f"AND NOT ({judges} AND {credits.writer_sql('ri.atom_revision_id', revision=True)} "
                 "IS NOT DISTINCT FROM %(agent)s) "
+                + (f"AND NOT {_program_of_sql('ri.record_id', 'ri.atom_revision_id')} " if person else "") +
                 f"AND NOT ri.id = ANY(%(taken)s) AND {access.writable_record_sql('ri.record_id')} "
                 "AND (%(item)s::uuid IS NULL OR ri.id = %(item)s) "
                 + (f"AND {lane_sql()} = 'catalyst' " if run_id is not None else "") +
                 "ORDER BY ri.created_at, ri.id LIMIT %(limit)s FOR UPDATE OF ri SKIP LOCKED",
                 {"now": now, "reasons": wanted, "agent": agent, "model": _kind(agent) == "llm_judge",
-                 "taken": [o["id"] for o in out], "limit": limit - len(out), "item": item}).fetchall()
+                 "taken": [o["id"] for o in out], "limit": limit - len(out), "item": item, "person": person}).fetchall()
             if not rows:
                 break
             for row in rows:
@@ -442,6 +508,23 @@ def claim(conn: psycopg.Connection, *, agent: str, reasons: Sequence[str] | None
                 out.append({**got, "state": "claimed", "claimed_by": agent, "claimed_until": until,
                             **_body(conn, got)})
     return out
+
+
+def _person_here(conn, agent: str) -> uuid.UUID | None:
+    """Чья программа спрашивает на сервере команды (identity.current): там сравнивают люди друг у друга, и второе имя
+    программы того же человека ей не помогает. None — свой amemo или человек не известен: решают имена."""
+    from . import identity, team
+    if _kind(agent) != "llm_judge" or not team.initialised(conn):
+        return None
+    found = identity.find(conn, identity.current())
+    return uuid.UUID(found["uid"]) if found else None
+
+
+def _program_of_sql(record: str, revision: str) -> str:
+    """SQL-условие: текст этой ревизии написала программа человека %(person)s."""
+    n = f"(SELECT pr.n FROM atom_revision pr WHERE pr.id = {revision})"
+    return (f"EXISTS (SELECT 1 FROM changeset pc WHERE pc.id = {authorship.text_changeset_sql(record, n)} "
+            "AND starts_with(pc.agent, 'model:') AND pc.person = %(person)s)")
 
 
 def release(conn: psycopg.Connection, item_id: uuid.UUID | str, *, agent: str) -> None:
@@ -491,7 +574,8 @@ def resolve(conn: psycopg.Connection, item_id: uuid.UUID | str, outcome: str, *,
 
     run_id, model, place — кто проверял и по какому месту источника (проход Каталиста, maintenance.verify):
     запуск, модель и {source, quote} пишутся в verification и видны в истории записи. Модель записи не отклоняет и не
-    проверяет за человека (_apply): её опровержение уходит человеку пунктом semantic_doubt, сомнение — никуда.
+    проверяет за человека (_apply): опровергнутый текст человека (на сервере команды — любой) уходит ему пунктом
+    semantic_doubt, текст программы помечается молча (refutation_sql), сомнение не спрашивает никого.
 
     Принять расхождение (divergence, confirmed) — объединить, а не заменить (_take_divergent): choices — выбор в
     спорных местах ({путь места: own | cloud | both | {"write": значение}}), whole — «Взять целиком»: текст
@@ -523,13 +607,16 @@ def resolve(conn: psycopg.Connection, item_id: uuid.UUID | str, outcome: str, *,
     if place is not None and not isinstance(place, dict):
         raise ReviewError("place: an object {source, quote} is required", code="invalid")
     now = _now(now)
-    head = conn.execute(f"SELECT target, record_id FROM review_item ri WHERE id = %s AND {visible_item()}", (item_id,)).fetchone()
+    head = conn.execute(f"SELECT target, record_id, details FROM review_item ri WHERE id = %s AND {visible_item()}",
+                        (item_id,)).fetchone()
     if head is None:
         raise ReviewError(f"no queue item {item_id}", code="not_found")
-    target, record_id = head
+    target, record_id, details = head
     try:
         with conn.transaction():
             records._ensure_agent(conn, agent)
+            if double := _double(details):               # принятая правка объединит обе: блокировки — по порядку id
+                records._lock_many(conn, [(target, x) for x in sorted([record_id, double])])
             last = records._lock(conn, target, record_id)
             at = max(now, last)
             row = conn.execute(f"{_ITEM} WHERE ri.id = %s AND {visible_item()} FOR UPDATE OF ri", (item_id,)).fetchone()
@@ -585,6 +672,11 @@ def _check(conn, item: dict, agent: str, method: str, now: datetime, run_id=None
             {"agent": agent, "record": item["record_id"], "revision": item["revision_id"]}).fetchone()[0]:
         raise ReviewError(f"item {item['id']}: the model is the author of the record and does not verify its own text",
                           code="forbidden")
+    person = _person_here(conn, agent)
+    if person and conn.execute(f"SELECT {_program_of_sql('%(record)s', '%(revision)s')}",
+                               {"record": item["record_id"], "revision": item["revision_id"],
+                                "person": person}).fetchone()[0]:
+        raise ReviewError(f"item {item['id']}: a program of the same person wrote this text", code="forbidden")
     if keeper and lane(conn, item["id"]) != "catalyst":
         raise ReviewError(f"item {item['id']}: Catalyst has nothing to compare here, or the question is a person's",
                           code="forbidden")
@@ -617,18 +709,24 @@ def _apply(conn, item: dict, outcome: str, method: str, *, agent: str, confidenc
     def set_status(value: str) -> None:
         records.set_status_locked(conn, t, record_id, value, agent=agent, reason=f"review:{reason}", at=at)
 
-    final = False
+    final, joins = False, None                       # joins — (номер прежнего текста, вопросы об обеих карточках)
     if method == "llm_judge":
-        # программа сравнила запись с источником: «сравнено» — подтверждённой, вопрос человеку — об опровергнутой,
-        # остальное остаётся черновиком и никого не спрашивает. «Проверено» и «отклонено» ставит только человек, и
-        # статус, который поставил он, программа не меняет
+        # программа сравнила запись с источником: «сравнено» — подтверждённой, «спорно» — опровергнутой, остальное
+        # остаётся черновиком. Об опровергнутом спрашивают, только если это слова человека или статус поставил он (на
+        # сервере команды — всегда); чужая запись остаётся, как есть, с пометкой (refutation_sql), и сомнение её не
+        # снимает. «Проверено» и «отклонено» ставит только человек, и статус, который поставил он, программа не меняет
+        by_hand = _persons_status(conn, item, status)
         if _review_state(conn, t, revision_id) != "pending":
             if outcome == "refuted":
+                from . import team
+                asks = by_hand or authorship.is_persons(conn, record_id, status) or team.initialised(conn)
                 if status != "verified":
                     set_status("needs_review")
-                put("semantic_doubt", {**item["details"], "verification": str(verification_id),
-                                       "outcome": outcome, "confidence": confidence, "note": note})
-            elif status != "verified" and not _persons_status(conn, item, status) and not _asked(conn, record_id):
+                if asks:
+                    put("semantic_doubt", {**item["details"], "verification": str(verification_id),
+                                           "outcome": outcome, "confidence": confidence, "note": note})
+            elif (status != "verified" and not by_hand and not _asked(conn, record_id)
+                    and (outcome == "confirmed" or not refutations(conn, [revision_id]))):
                 set_status("auto_verified" if outcome == "confirmed" else "draft")
                 if outcome == "confirmed" and status != "auto_verified" and audited(conn, revision_id):
                     put("audit", {"verification": str(verification_id)})
@@ -649,6 +747,10 @@ def _apply(conn, item: dict, outcome: str, method: str, *, agent: str, confidenc
         # ревизии) решается так же: подтверждение делает чужую ревизию текущей
         if _review_state(conn, t, revision_id) == "pending":
             # records.decide — в нашей транзакции: его transaction() становится точкой сохранения
+            if outcome == "confirmed" and (double := _double(item["details"])):
+                from . import merges
+                [was] = conn.execute("SELECT n FROM atom_current WHERE atom_id = %s", (record_id,)).fetchone()
+                joins = was, merges._open_items(conn, record_id, double)
             records.decide(conn, t, revision_id, outcome == "confirmed", agent=agent)
             final = True
     elif _review_state(conn, t, revision_id) == "pending":
@@ -672,8 +774,30 @@ def _apply(conn, item: dict, outcome: str, method: str, *, agent: str, confidenc
                      f"AND {t}_revision_id = %s AND id <> %s AND reason <> 'source_changed' AND NOT %s",
                      (at, list(OPEN), revision_id, item["id"], "tidied" in item["details"]))
         close_stale(conn, t, record_id, at=at)
+    merged = _join(conn, item, *joins, agent=agent) if joins else None
     status = conn.execute(f"SELECT status FROM {t} WHERE id = %s", (record_id,)).fetchone()[0]
-    return {"verification_id": verification_id, "status": status, "queued": new}
+    return {"verification_id": verification_id, "status": status, "queued": new,
+            **({"merge": merged} if merged else {})}
+
+
+def _double(details: dict | None) -> uuid.UUID | None:
+    """Вторая карточка правки, в которой Каталист предложил общий текст двух (merges.offer); None — обычная правка."""
+    try:
+        return uuid.UUID(str((details or {}).get("double")).removeprefix("atm:"))
+    except ValueError:
+        return None
+
+
+def _join(conn, item: dict, was: int, asked: list[dict], *, agent: str) -> str | None:
+    """Человек принял общий текст двух карточек: они объединяются в этой же транзакции, и отмена объединения вернёт и
+    текст с номером was, и вторую карточку, и вопросы об обеих, что были до ответа (asked). Если с тех пор этому что-то
+    помешало, принята только правка. Ответ — id объединения."""
+    from . import merges
+    try:
+        return merges.merge(conn, item["record_id"], _double(item["details"]), agent=agent,
+                            rule=item["details"].get("rule"), accepted=was, asked=asked)["id"]
+    except merges.MergeError:
+        return None
 
 
 def _persons_status(conn, item: dict, status: str) -> bool:
@@ -1290,7 +1414,7 @@ def stats(conn: psycopg.Connection, *, days: int = 7, now: datetime | None = Non
         "JOIN changeset cs ON cs.id = coalesce(ri.changeset_id, ar.changeset_id) "
         f"WHERE {visible_item()} AND ri.reason = 'audit' GROUP BY cs.agent ORDER BY cs.agent")}
 
-    # проверяющая модель (навык amemo-verify): когда решала последний раз и сколько решила за окно
+    # проверяющая модель: когда решала последний раз и сколько решила за окно
     last, decided = conn.execute(
         "SELECT max(created_at), count(*) FILTER (WHERE created_at > %s AND created_at <= %s) "
         "FROM verification v WHERE method = 'llm_judge' AND created_at <= %s "

@@ -106,6 +106,39 @@ test("an @name with no atom of that kind is shown as not found and is neither cr
   expect(db.records.some((r) => r.label === "Незнакомец")).toBe(false);
 });
 
+test("a full list of 200 people is not all of them: the 201st name is asked from the service", async () => {
+  const first = db.records[0];
+  if (!first) throw new Error("no sample records");
+  db.records.push(
+    ...Array.from({ length: 200 }, (_, i) => ({
+      ...first,
+      ref: `atm:0193b7c2-0000-7000-8000-${String(900000000000 + i)}`,
+      label: `Человек ${i}`,
+      kind_or_class: "person",
+      about: [],
+      tags: [],
+    })),
+  );
+  server.use(
+    http.get("/api/v1/duplicates/candidates", ({ request }) => {
+      const query = new URL(request.url).searchParams;
+      const there = query.get("kind") === "person" && query.get("label") === "сидоров";
+      return HttpResponse.json({
+        items: there ? [{ ref: GLEB, label: "Сидоров", kind: "person", rule: "same_name" }] : [],
+      });
+    }),
+  );
+  const sent = watchSubmits();
+  await renderWithApp(<TopBar />);
+  const field = await startCapture();
+  await userEvent.type(field, "Спросить @Сидоров и @Незнакомец");
+  expect(await within(await found()).findByText("О чём: Сидоров")).toBeVisible();
+  expect(await within(await found()).findByText("Не найдено: Незнакомец")).toBeVisible();
+  await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Запомнить" }));
+  await waitFor(() => expect(sent).toHaveLength(1), { timeout: SAVED });
+  expect(sent[0]?.proposals?.[0]?.payload?.about).toEqual([GLEB]);
+});
+
 test("the kind @ marks is chosen in Settings: person by default", async () => {
   expect(mentionKind()).toBe("person");
   await renderWithApp(<SettingsView initial="files" />);

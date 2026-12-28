@@ -978,6 +978,8 @@ def _sources(conn: psycopg.Connection, target: str, revision_id) -> list[dict]:
                 "SELECT id, kind, original_name, url, media_type FROM object WHERE id = ANY(%s::uuid[])", (ids,))}
     out = []
     checked = cloud_file.witnesses(conn, revision_id) if rows else {}
+    disputed = review.refutations(conn, [records.as_uuid(revision_id, "revision")]) if rows else {}
+    at, words = next(iter(disputed.values()), (None, None))
     held = _held(conn, rows)
     for i, row in enumerate(rows):
         object_id = row["object"].split(":", 1)[1]
@@ -998,6 +1000,8 @@ def _sources(conn: psycopg.Connection, target: str, revision_id) -> list[dict]:
             if key in row:
                 view[key] = row[key]
         view["verdict"] = row.get("verdict")
+        if row.get("position", i) == at and (said := private.strip(words)):
+            view["refuted"] = said                 # what the document says instead (review.refutation_sql)
         out.append(view)
     return out
 
@@ -1919,8 +1923,8 @@ def template_delete(conn: psycopg.Connection, code, *, agent: str) -> None:
 def base(conn: psycopg.Connection, *, crystal=None, owner: str | None = None) -> dict:
     """Base: id и имя базы, загруженные пакеты (последняя версия каждого), счётчики и очередь: review_open — вопросы
     человеку о записях, to_compare — сколько записей Каталисту осталось сравнить с источником (review.lane_sql). Это то
-    же число, что «Осталось сравнить» обхода (verify.open_count): без взятых запуском и, если назван человек базы
-    (owner), без кристаллов, в которые он не дал Каталисту писать.
+    же число, что «Осталось сравнить» обхода (verify.open_count): без пар повторов, без взятых запуском и, если назван
+    человек базы (owner), без кристаллов, в которые он не дал Каталисту писать.
     crystal — счётчики и пункты очереди одного кристалла, и имя — его имя (страница «О кристалле»); без него —
     все кристаллы под именем базы. Документ входит в кристалл, когда на него ссылается или прикрепляет его запись
     кристалла; связь — когда оба её конца в кристалле."""
@@ -1947,12 +1951,13 @@ def base(conn: psycopg.Connection, *, crystal=None, owner: str | None = None) ->
             f"AND {of.format('l.src_atom')} AND {of.format('l.dst_atom')}) AS links", {"c": crystal}).fetchone()
         queue = cur.execute(
             "SELECT count(*) FILTER (WHERE lane = 'person') AS review_open, "
-            "count(*) FILTER (WHERE lane = 'catalyst' AND free AND (%(writes)s::uuid[] IS NULL "
-            "OR crystal = ANY(%(writes)s::uuid[]))) AS to_compare "
-            f"FROM (SELECT {review.lane_sql()} AS lane, i.crystal, ri.state = 'queued' OR ri.claimed_until < now() "
-            "AS free FROM review_item ri JOIN atom i ON i.id = ri.record_id WHERE ri.state = ANY(%(open)s) "
+            "count(*) FILTER (WHERE lane = 'catalyst' AND reason <> %(double)s AND free "
+            "AND (%(writes)s::uuid[] IS NULL OR crystal = ANY(%(writes)s::uuid[]))) AS to_compare "
+            f"FROM (SELECT {review.lane_sql()} AS lane, ri.reason, i.crystal, "
+            "ri.state = 'queued' OR ri.claimed_until < now() AS free "
+            "FROM review_item ri JOIN atom i ON i.id = ri.record_id WHERE ri.state = ANY(%(open)s) "
             f"AND {visibility.record_sql('ri.record_id')} AND {mine.format('i')}) q",
-            {"c": crystal, "open": list(REVIEW_OPEN), "writes": writes}).fetchone()
+            {"c": crystal, "open": list(REVIEW_OPEN), "writes": writes, "double": review.DOUBLE}).fetchone()
     name = _base_name(conn)
     if crystal is not None:
         name = conn.execute("SELECT name FROM crystal WHERE id = %s", (crystal,)).fetchone()[0]
@@ -3186,7 +3191,7 @@ def merge_records(conn: psycopg.Connection, *, survivor, retired, text=None, rev
 
 
 def merge_undo(conn: psycopg.Connection, merge_id, *, agent: str) -> dict:
-    """Отменить объединение, пока остающуюся запись не правили (человек)."""
+    """Отменить объединение (человек): позднейшие правки остающейся записи остаются."""
     _merge_person(agent, "undoes a merge")
     return merges.undo(conn, _str(merge_id, "id"), agent=agent)
 
@@ -3280,8 +3285,8 @@ def withdraw_distinct(conn: psycopg.Connection, mark_id, *, agent: str) -> dict:
 
 
 def duplicates_scan(conn: psycopg.Connection, *, agent: str, merge: bool = True) -> dict:
-    """Обход дубликатов по команде владельца: пары встают в очередь (явные — в группу); Каталист объединяет явные
-    сам, только если это включено и это не сервер команды."""
+    """Обход дубликатов по команде владельца: явные пары объединяются, если это включено и это не сервер команды;
+    остальные отмечаются для Каталиста (на сервере команды — пункты очереди)."""
     _merge_person(agent, "starts the duplicate scan")
     return duplicates.scan(conn, auto=None if merge else False)
 
@@ -3360,12 +3365,20 @@ def _review_rows(conn, rows, *, hide_private_about=False):
             for row in rows]
 
 
+def _outside_program(conn: psycopg.Connection, agent: str) -> bool:
+    """Программа в своём amemo человека: записи здесь сравнивает Каталист (maintenance.verify зовёт review прямо), а
+    подтверждает только он и сам человек. Имени программы не верят: одна и та же приходит и под вторым."""
+    return agent.startswith("model:") and not team.initialised(conn)
+
+
 def review_claim(conn: psycopg.Connection, *, agent: str, reasons=None, limit=None) -> list[dict]:
-    """Захватить самые старые пункты, которые агент вправе решать (review.claim; модель — только semantic и не свой
-    пакет): ReviewItem и то, что нужно для решения, — revision (номер ревизии пункта), payload и sources с итогами
-    сверки. Пусто — решать нечего."""
-    rows = review.claim(conn, agent=agent, reasons=_codes(reasons, "reason"),
-                        limit=_int(limit, "limit", low=1, high=REVIEW_LIMIT, default=1))
+    """Захватить самые старые пункты, которые агент вправе решать (review.claim; модель — только semantic, не свой
+    пакет и только на сервере команды: _outside_program): ReviewItem и то, что нужно для решения, — revision (номер
+    ревизии пункта), payload и sources с итогами сверки. Пусто — решать нечего."""
+    reasons, limit = _codes(reasons, "reason"), _int(limit, "limit", low=1, high=REVIEW_LIMIT, default=1)
+    if _outside_program(conn, agent):
+        return []
+    rows = review.claim(conn, agent=agent, reasons=reasons, limit=limit)
     labels = _labels(conn, [row["ref"] for row in rows])
     return [{**_review_item(row, labels), "revision": row["n"], "payload": row["payload"],
              "sources": _jsonable(row["sources"])} for row in rows]
@@ -3571,8 +3584,8 @@ def _revert_merge(conn: psycopg.Connection, cs: uuid.UUID, merge: dict, *, agent
                                 why="already_undone")
     with conn.transaction():
         undone = merges.undo(conn, live, agent=agent)
-        kept = None if merges.made_editions(conn, live) else way_back.keep(
-            conn, cs, {"merge": str(live), "ref": ref}, agent=agent)
+        kept = way_back.keep(conn, cs, {"merge": str(live), "ref": ref}, agent=agent) \
+            if merges.may_repeat(conn, live) else None
         links = conn.execute("SELECT count(*) FROM link WHERE changeset_id = (SELECT changeset_id FROM record_merge "
                              "WHERE id = %s) AND retired_by = %s", (live, undone["changeset_id"])).fetchone()[0]
     return {"changeset_id": str(undone["changeset_id"]), "reverted": str(cs), "retired": [],
@@ -3630,7 +3643,8 @@ def _catch_up(conn: psycopg.Connection, remote, store) -> None:
 def review_resolve(conn: psycopg.Connection, item_id, *, agent: str, outcome, note=None, confidence=None,
                    store=None, choices=None, whole=None, shown=None) -> dict:
     """Решить пункт: verification_id, статус записи после решения и id новых пунктов (queued). Права — библиотека:
-    человек решает всё (confirmed, refuted), модель — только semantic, не свой пакет и с уверенностью confidence.
+    человек решает всё (confirmed, refuted), модель — только на сервере команды (_outside_program), только semantic, не
+    свой пакет и с уверенностью confidence.
     Пункт записи подключённого командного кристалла решается на сервере (нужна связь); копия догоняет сразу.
 
     Текст, написанный в месте спора (choices {write}), — как любая правка: <private>…</private> вырезается до
@@ -3681,6 +3695,9 @@ def review_resolve(conn: psycopg.Connection, item_id, *, agent: str, outcome, no
         raise BadRequest(f"outcome: an outcome is required — {', '.join(OUTCOMES)}")
     if whole is not None and not isinstance(whole, bool):
         raise BadRequest("whole: true or false")
+    if _outside_program(conn, agent):
+        raise review.ReviewError("in the person's own amemo Catalyst compares records with their sources and the "
+                                 "person confirms: a program decides nothing here", code="forbidden")
     result = review.resolve(conn, iid, _enum(outcome, "outcome", OUTCOMES), agent=agent,
                             confidence=_number(confidence, "confidence", low=0, high=1),
                             note=_note(note), choices=choices, whole=bool(whole), shown=shown)
@@ -3953,8 +3970,8 @@ def enrich_propose(conn: psycopg.Connection, *, principal, op, body) -> dict:
 
 
 def duplicate_propose(conn: psycopg.Connection, *, principal, a, b, why) -> dict:
-    """amemo_duplicate_propose: a pair of records of one thing found by meaning (sign 4) — a review item for the
-    owner; linker runs only. Catalyst merges nothing this way."""
+    """amemo_duplicate_propose: a pair of records of one thing found by meaning (sign 4) — a mark for another run of
+    Catalyst, which reads both and decides (maintenance/doubles.py); linker runs only. Nothing is merged here."""
     run = _run(principal)
     if getattr(run, "role", None) != "linker":
         raise Forbidden(f"this operation needs a linker run, not a {getattr(run, 'role', None)} run")

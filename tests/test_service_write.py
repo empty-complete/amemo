@@ -737,38 +737,17 @@ def test_person_decides_the_edit(start, queue, kb):
     assert current == 2
 
 
-def test_model_resolves_only_semantic_with_confidence(start, queue, kb):
-    """Модель решает только semantic, не свой пакет и с уверенностью; остальное — 403 или 400 (библиотека)."""
+def test_a_program_gets_nothing_to_confirm_in_the_own_amemo(start, queue, kb):
+    """Записи сравнивает Каталист, подтверждают он и человек: программа не решает ничего, и ничего не записано."""
     model = start()
-    problem(resolve(model, queue["semantic"], outcome="confirmed"), 400, "review_bad", "/review/items/{id}/resolve",
-            "post")                                                       # без confidence
-    problem(resolve(model, queue["audit"], outcome="confirmed", confidence=0.9), 403, "review_forbidden",
-            "/review/items/{id}/resolve", "post")
-    problem(resolve(model, queue["edit"], outcome="confirmed", confidence=0.9), 403, "review_forbidden",
-            "/review/items/{id}/resolve", "post")
-    # пока человек сам спрашивает об этой записи, статус ставит он: его вопрос здесь закрыт
-    kb.execute("UPDATE review_item SET state = 'obsolete', closed_at = now() WHERE id = %s", (queue["audit"],))
-    body = contract.check(resolve(model, queue["semantic"], outcome="confirmed", confidence=0.95),
-                          "/review/items/{id}/resolve", "post")
-    assert body["status"] == "auto_verified"
-    method = kb.execute("SELECT method, agent, confidence FROM verification WHERE id = %s",
-                        (body["verification_id"],)).fetchone()
-    assert method == ("llm_judge", MODEL, 0.95)
-    # свой пакет модель не подтверждает
-    own = contract.check(model.post(f"{V1}/submit", json=batch(fact("@o", label="Шаг анкеров 200 мм"))), "/submit",
-                         "post")
-    item = next(q["id"] for q in own["queued"] if q["reason"] == "semantic")
-    problem(resolve(model, item, outcome="confirmed", confidence=0.95), 403, "review_forbidden",
-            "/review/items/{id}/resolve", "post")
-
-
-@pytest.mark.parametrize("verdict, status, questions", [
-    ({"outcome": "uncertain", "confidence": 0.4}, "draft", 0),
-    ({"outcome": "refuted", "confidence": 0.9}, "needs_review", 1),
-])
-def test_only_a_refutation_of_a_model_asks_the_person(start, queue, verdict, status, questions):
-    body = contract.check(resolve(start(), queue["semantic"], **verdict), "/review/items/{id}/resolve", "post")
-    assert body["status"] == status and len(body["queued"]) == questions
+    for item in (queue["semantic"], queue["audit"], queue["edit"]):
+        body = problem(resolve(model, item, outcome="confirmed", confidence=0.95), 403, "review_forbidden",
+                       "/review/items/{id}/resolve", "post")
+        assert "Catalyst" in body["detail"]
+    problem(resolve(model, queue["semantic"]), 400, "bad_request", "/review/items/{id}/resolve", "post")
+    assert kb.execute("SELECT count(*) FROM verification").fetchone() == (0,)
+    assert kb.execute("SELECT DISTINCT state FROM review_item WHERE id = ANY(%s::uuid[])",
+                      ([queue["semantic"], queue["audit"], queue["edit"]],)).fetchall() == [("queued",)]
 
 
 def test_item_claimed_by_another_is_403(start, queue, kb):

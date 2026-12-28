@@ -115,7 +115,7 @@ When the checks reject nothing, each record gets a status:
 | Status | Meaning |
 |---|---|
 | `draft` | Passed levels 1–4; waits for the comparison with its source (level 5) |
-| `needs_review` | A person is asked about it, or it was imported and its source is not confirmed here |
+| `needs_review` | A person is asked about it, its document says otherwise, or it was imported and its source is not confirmed here |
 | `auto_verified` | Passed all five levels with low risk |
 | `verified` | Confirmed by a person against the source. A person's own record is verified at once |
 | `rejected` | Rejected by a person |
@@ -211,26 +211,28 @@ review by another model or a human) is reported as `queued`. Numbers recomputed 
 `high_risk: [always]`; such a record is `needs_review`. Any other remark or risk leaves a draft that waits
 for the comparison with its source.
 
-The review queue lives in `amemo.review`. `lane(conn, item_id)` says whose an open item is: `person` (a
-question, or a record a person put into the queue by hand), `catalyst` (Catalyst can compare the record with
-its source) or `quiet` (there is nothing to compare yet, or the program put the item there itself: a copy of a
-cloud record nobody checked, a record brought back that is no longer checked); it is computed, so an item moves
-by itself when its file comes. `claim(conn, agent=…)` hands out the oldest items the agent
-may decide, with a lease (15 minutes by default) so that parallel reviewers never take the same
-item; `release` gives an item back, `items` lists items for interfaces. `resolve(conn, item_id,
-outcome, agent=…)` records a verdict and applies it, also without a prior claim. A model (`model:…`)
-decides only `semantic` (Catalyst in its own pass takes the whole `catalyst` lane), never for its own batch,
-and gives a `confidence`: `confirmed` at 0.8 or more makes an atom `auto_verified`, `refuted` at 0.8 or
-more makes it `needs_review` and asks a human with a `semantic_doubt` item, anything else is not decided and
-leaves a draft; a status a person set stays, then just the verdict is recorded. A human
-(`person:…`) decides everything with `confirmed` or `refuted`: the record becomes `verified` or
-`rejected` and its other open items (except `source_changed`) are closed; for `edit` the edit is
-accepted or declined and the record stays `verified`. `enqueue` lets a human put a record into the
-queue by hand (`calibration`, `audit`), `stats` reports queue sizes, decision times, rejected
-batches and audit results. When a file gets a new version (`objects.ingest`), the current and
-pending revisions citing an older version get a `source_changed` item, unless all their quotes stand in the
-new text; `rejected`, `deprecated` and `superseded` records are skipped. A record written before its file
-came is checked against the file when it comes (`moved.arrived`).
+The review queue lives in `amemo.review`. `lane(conn, item_id)` says whose an open item is: `person` (a question, or a
+record a person put into the queue by hand), `catalyst` (Catalyst can compare the record with its source) or `quiet`
+(there is nothing to compare yet, or the program put the item there itself: a copy of a cloud record nobody checked, a
+record brought back that is no longer checked); it is computed, so an item moves by itself when its file comes.
+`claim(conn, agent=…)` hands out the oldest items the agent may decide, with a lease (15 minutes by default) so that
+parallel reviewers never take the same item; `release` gives an item back, `items` lists items for interfaces.
+`resolve(conn, item_id, outcome, agent=…)` records a verdict and applies it, also without a prior claim. A model
+(`model:…`) decides only `semantic` (Catalyst in its own pass takes the whole `catalyst` lane), never for its own
+batch, and gives a `confidence`: `confirmed` at 0.8 or more makes an atom `auto_verified`, `refuted` at 0.8 or more
+makes it `needs_review`, anything else is not decided and leaves a draft. A refuted text of a program stays as it is
+and is marked: `refutations(conn, revisions)` gives the source and the words of the document, and `api.record` puts
+them on that source as `refuted`. The mark goes with a new text, a confirmation or an undo. About a text or a status of
+a person, and always on a team server, a human is asked with a `semantic_doubt` item. A status a person set stays, then
+just the verdict is recorded. In a personal database the service, the MCP tools and the commands give a model nothing
+to decide (`api.review_claim`, `api.review_resolve`): there Catalyst compares. On a team server a model gets no text
+that another program of the same person wrote. A human (`person:…`) decides everything with `confirmed` or `refuted`:
+the record becomes `verified` or `rejected` and its other open items (except `source_changed`) are closed; for `edit`
+the edit is accepted or declined and the record stays `verified`. `enqueue` lets a human put a record into the queue by
+hand (`calibration`, `audit`), `stats` reports queue sizes, decision times, rejected batches and audit results. When a
+file gets a new version (`objects.ingest`), the current and pending revisions citing an older version get a
+`source_changed` item, unless all their quotes stand in the new text; `rejected`, `deprecated` and `superseded` records
+are skipped. A record written before its file came is checked against the file when it comes (`moved.arrived`).
 
 A record written by a person (`person:…`) is `verified` at once, with no risk and no queue
 (only `source_changed` can still queue it); levels 1 to 4 run as usual and their remarks stay in

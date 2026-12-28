@@ -28,7 +28,7 @@ amemo get REF...                          full records, step 3
 amemo card REF                            properties of a record
 amemo submit FILE.json                    write a batch: proposals, links, reason ("-" reads stdin)
 amemo revert CHANGESET                    revert a whole batch (person only)
-amemo review list|claim|release|resolve|stats   review queue
+amemo review list|claim|release|resolve|stats   review queue (a program claims and resolves only on a team server)
 amemo duplicates scan|clear|undo|auto     find duplicates, merge clear ones, undo a merge
 amemo folders tree|create|delete|rename|move    folders
 amemo export|inspect|import FILE.zip      bundles (import is a dry run without --apply)

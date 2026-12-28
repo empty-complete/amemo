@@ -72,6 +72,15 @@ def same_person(a: str, b: str) -> bool:
     return False
 
 
+def unlike(a: str, b: str) -> bool:
+    """Два приведённых имени с общим словом, которые не могут быть именами одного человека («Иванов Пётр» и «Иванов
+    Сергей»). Одно имя целиком внутри другого («Пётр Сергеевич») ему не мешает; длинная подпись — не имя."""
+    wa, wb = a.split(), b.split()
+    if len(wa) > NAME_WORDS or len(wb) > NAME_WORDS or not any(len(w) >= 2 for w in set(wa) & set(wb)):
+        return False
+    return not (set(wa) <= set(wb) or set(wb) <= set(wa) or same_person(a, b))
+
+
 def rule(a: dict, b: dict, naming: str) -> str | None:
     """Самый сильный признак пары тел одного вида: same_name, other_name, initials или None (не дубликат)."""
     if naming not in ("thing", "person"):

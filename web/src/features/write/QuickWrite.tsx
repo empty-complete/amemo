@@ -16,6 +16,7 @@ import { auth } from "../../api/auth";
 import { api } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
+import { dup } from "../../api/queries/duplicates";
 import { useOutdated } from "../../api/renew";
 import { primaryModifier } from "../../app/keys";
 import { newNoteFolder } from "../../app/shell/folderTree";
@@ -63,7 +64,7 @@ import {
   saveOnDevice,
   storeQuickDraft,
 } from "./quickDrafts";
-import { pickedFor, resolveToken, sameLabel } from "./resolve";
+import { beyondPage, pickedFor, resolveToken, sameLabel } from "./resolve";
 import { type Option, useDebounced, useSuggest } from "./Suggest";
 import { notFiled } from "./submitQueue";
 import { useTagPool } from "./tagPool";
@@ -450,9 +451,32 @@ export function QuickWrite({
   );
   const linkQueries = useQueries({ queries: linkLabels.map((label) => q.pick("atom", label)) });
   const linkHits = (label: string) => linkQueries[linkLabels.indexOf(label.toLocaleLowerCase())]?.data?.items;
+  // An @name a full page of its kind does not have is asked from the service before it counts as missing.
+  const marked = ofKind.data;
+  const olderNames = useMemo(
+    () => [
+      ...new Set(
+        settled
+          .filter(
+            (tk) =>
+              tk.trigger === "mention" &&
+              !!marked &&
+              !pickedFor(draft?.picked, tk) &&
+              beyondPage(marked, tk.value),
+          )
+          .map((tk) => tk.value.toLocaleLowerCase()),
+      ),
+    ],
+    [settled, draft?.picked, marked],
+  );
+  const olderQueries = useQueries({ queries: olderNames.map((name) => dup.candidates(markKind, name)) });
+  const mentionHits = (label: string) =>
+    marked && beyondPage(marked, label)
+      ? olderQueries[olderNames.indexOf(label.toLocaleLowerCase())]?.data?.items
+      : marked;
   const resolved = tokens.map((tk) => ({
     token: tk,
-    ...resolveToken(tk, draft?.picked, ofKind.data, linkHits),
+    ...resolveToken(tk, draft?.picked, mentionHits, linkHits),
   }));
   // the token being typed is not judged while its list is open
   const settledTokens = resolved.filter((r) => !(suggest.open && typing && r.token.start === typing.from));

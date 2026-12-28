@@ -297,6 +297,39 @@ test("a link taken back keeps its undo on return even when the day has disappear
   expect(needsMock.gone.size).toBe(0);
 });
 
+test("a repeat Catalyst found names both records, and one press takes the merge back", async () => {
+  needsMock.show("double");
+  const user = userEvent.setup();
+  await renderWithApp(<NewsPage />);
+  const found = "Каталист нашёл повтор: «Опора 4» и «Опора № 4»";
+  const merge = await screen.findByRole("button", { name: `Объединить, ${found}` });
+  const row = within(merge.closest("li") as HTMLElement);
+  expect(row.getByText(found)).toBeVisible();
+  expect(row.getByText("текст, источники")).toBeVisible();
+  // one name for both stands once
+  expect(screen.getByText("Каталист нашёл повтор: «Уход за кабинами»")).toBeVisible();
+  await user.click(merge);
+  expect(await row.findByText("Объединено")).toBeVisible();
+  await ready();
+  await user.click(row.getByRole("button", { name: "Отменить" }));
+  await ready();
+  await user.click(await row.findByRole("button", { name: `Оставить мою, ${found}` }));
+  expect(await row.findByText("Осталась ваша")).toBeVisible();
+});
+
+test("a repeat in a group says the same words, with whole names for a reader", async () => {
+  needsMock.show("doubles");
+  const user = userEvent.setup();
+  await renderWithApp(<NewsPage />);
+  await user.click(await screen.findByRole("button", { name: /^Каталист предлагает правки: 4/ }));
+  const first = "Расстояние от первой опоры до верхней станции по проекту дороги";
+  const link = await screen.findByRole("link", {
+    name: `Каталист нашёл повтор: «${first}» и «Длина трассы»`,
+  });
+  expect(link).toHaveTextContent(/^Каталист нашёл повтор: «Расстояние .*…» и «Длина трассы»$/);
+  expect(screen.getAllByRole("button", { name: /^Объединить, Каталист нашёл повтор/ })).toHaveLength(4);
+});
+
 const ready = () => new Promise((resolve) => setTimeout(resolve, HOLD + 20));
 
 test("a partial undo of three leaves only the changed row without a button", async () => {

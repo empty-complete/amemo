@@ -141,6 +141,16 @@ def text_revision_sql(record: str, n: str, *, service: bool = True) -> str:
     return _text_revision(record, n, "t_r.id", service)
 
 
+def same_text_sql(record: str, n: str, other: str) -> str:
+    """SQL condition: the revision n of the record holds the text of its revision other. A tag rename under either of
+    them is not an edit of the text (text_revision_sql), and neither is that text put back word for word, as it was or
+    with the new tag: an undo writes the former text as a new revision."""
+    return (f"EXISTS (SELECT 1 FROM atom_revision s_r WHERE s_r.atom_id = {record} "
+            f"AND s_r.content_hash = {_text_revision(record, n, 't_r.content_hash')} "
+            f"AND (s_r.n = {other} OR s_r.review_state IN ('none', 'accepted')) "
+            f"AND {text_revision_sql('s_r.atom_id', 's_r.n')} = {text_revision_sql(record, other)})")
+
+
 def text_agent_sql(record: str, n: str) -> str:
     """SQL expression: the agent of the changeset that wrote the text revision (text_revision_sql), or NULL. Where
     Catalyst only took the words of a request out, the text is of the person who wrote the note: titles and typos go on
@@ -163,16 +173,25 @@ def text_head(conn: psycopg.Connection, record_id) -> tuple | None:
         f"WHERE r.id = {text_revision_sql('%(id)s', '%(n)s')}", {"id": record_id, "n": current[0]}).fetchone()
 
 
+def text_owner(conn: psycopg.Connection, record_id) -> str | None:
+    """The agent whose text the record holds now; a tag rename is looked through (text_agent_sql). None — no current
+    revision. Under the lock of the record no newer one appears."""
+    row = conn.execute(f"SELECT coalesce({text_agent_sql('r.atom_id', 'r.n')}, c.agent) FROM atom_current r "
+                       "JOIN changeset c ON c.id = r.changeset_id WHERE r.atom_id = %s", (record_id,)).fetchone()
+    return None if row is None else row[0]
+
+
+def is_persons(conn: psycopg.Connection, record_id, status: str) -> bool:
+    """The text belongs to a person, or a person checked it: a program does not write into it and does not mark it in
+    silence, it asks (check._decide, maintenance.tidy, review._apply)."""
+    owner = text_owner(conn, record_id)
+    return status == "verified" or owner is None or owner.startswith("person:")
+
+
 def text_stands(conn: psycopg.Connection, record_id, n: int) -> bool:
-    """Does the record still hold the text it had at its revision n. A tag rename, before that revision or after it, is
-    not an edit of the text (text_revision_sql), and neither is that text put back word for word: an undo writes the
-    former text as a new revision."""
-    head = text_head(conn, record_id)
-    return head is not None and conn.execute(
-        "SELECT 1 FROM atom_revision r JOIN atom_revision h ON h.content_hash = r.content_hash "
-        "WHERE h.id = %(head)s AND r.atom_id = %(id)s AND (r.id = h.id OR r.review_state IN ('none', 'accepted')) "
-        f"AND {text_revision_sql('r.atom_id', 'r.n')} = {text_revision_sql('%(id)s', '%(n)s')} LIMIT 1",
-        {"head": head[0], "id": record_id, "n": n}).fetchone() is not None
+    """Does the record still hold the text it had at its revision n (same_text_sql)."""
+    return conn.execute(f"SELECT {same_text_sql('c.atom_id', 'c.n', '%(n)s')} FROM atom_current c "
+                        "WHERE c.atom_id = %(id)s", {"id": record_id, "n": n}).fetchone() == (True,)
 
 
 def origin_sql(table: str, record: str) -> str:

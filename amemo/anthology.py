@@ -1,9 +1,9 @@
 """Антология — подборка проверенного и предпочтительного с читаемым отчётом (подпроект 5, часть F).
 
-Отбор: действующие записи со статусом verified (условия отбора — как у bundle.Selection, статусы заменяются
-на verified). Атомы с rank deprecated не входят. Если у одного объекта одна величина (параметр) записана
-несколькими атомами и среди них есть preferred, в антологию идут только preferred — у получателя не будет
-двух значений там, где база уже выбрала одно.
+Отбор: действующие записи со статусом verified и те auto_verified, чей нынешний текст сравнили с источником или
+последним писал человек (условия отбора — как у bundle.Selection, статусы заменяются на эти). Атомы с rank deprecated
+не входят. Если у одного объекта одна величина (параметр) записана несколькими атомами и среди них есть preferred, в
+антологию идут только preferred — у получателя не будет двух значений там, где база уже выбрала одно.
 
 Подборка пишется тем же bundle.export (формат amem.bundle/1, импорт — bundle.import_). Отчёт — самодостаточная
 HTML-страница: записи по объектам, значения, суть, источники с местом и цитатой.
@@ -20,16 +20,18 @@ from pathlib import Path
 
 import psycopg
 
-from . import bundle, lang, lookup, vocab
+from . import bundle, lang, lookup, review, vocab
 from .bundle import BundleError, Selection
 
-ANTHOLOGY_STATUSES = ("verified",)
+ANTHOLOGY_STATUSES = ("verified", "auto_verified")
+# auto_verified сам по себе — только пройденная автопроверка или сравнение прежнего текста
+_STANDS = f"rec.status = 'verified' OR {review.proof_sql('rec.id', 'r.n')} IS NOT NULL"
 
 
 # что нужно отбору от записи: тел тысяч записей ради ранга он не читает
 _COLUMNS = ("rec.id, coalesce(rec.origin, rec.id), rec.kind, r.payload->>'rank', "
             "CASE WHEN rec.kind = 'parameter' THEN r.payload->'about' END, "
-            "CASE WHEN rec.kind = 'parameter' THEN r.payload#>>'{content,values,0,property}' END")
+            f"CASE WHEN rec.kind = 'parameter' THEN r.payload#>>'{{content,values,0,property}}' END, {_STANDS}")
 
 
 def _chosen(conn: psycopg.Connection, selection: Selection, owner: str | None) -> dict[uuid.UUID, uuid.UUID]:
@@ -40,8 +42,8 @@ def _chosen(conn: psycopg.Connection, selection: Selection, owner: str | None) -
     objects = set(vocab.object_kinds(conn))         # объекты (виды семьи object) — группы отчёта, а не его записи
     kept: dict[uuid.UUID, uuid.UUID] = {}
     groups: dict[tuple, dict[bool, list[uuid.UUID]]] = defaultdict(lambda: {True: [], False: []})
-    for aid, record, kind, rank, about, prop in rows:
-        if rank == "deprecated" or kind in objects:
+    for aid, record, kind, rank, about, prop, stands in rows:
+        if rank == "deprecated" or kind in objects or not stands:
             continue
         kept[aid] = record
         if about and prop:
@@ -54,8 +56,8 @@ def _chosen(conn: psycopg.Connection, selection: Selection, owner: str | None) -
 
 
 def select(conn: psycopg.Connection, selection: Selection = Selection(), owner: str | None = None) -> list[str]:
-    """Ссылки atm: атомов антологии по отбору selection (статусы заменяются на verified), упорядоченные; owner — чьи
-    записи «mine» в selection.authors."""
+    """Ссылки atm: атомов антологии по отбору selection (статусы заменяются на ANTHOLOGY_STATUSES), упорядоченные;
+    owner — чьи записи «mine» в selection.authors."""
     return [f"atm:{aid}" for aid in sorted(_chosen(conn, selection, owner), key=str)]
 
 
@@ -197,10 +199,13 @@ def export(conn: psycopg.Connection, *, store, folder: Path, agent: str, selecti
     owner и leave_out — как у bundle.export; оставленных дома записей нет и в отчёте."""
     refs = select(conn, selection, owner)
     if not refs:
-        raise BundleError("the anthology is empty: the selection has no verified records", code="bundle_empty")
+        raise BundleError("the anthology is empty: the selection has no records of yours and none compared with a "
+                          "source", code="bundle_empty")
+    ids = [ref.split(":", 1)[1] for ref in refs]
+    found = {r[0] for r in conn.execute("SELECT DISTINCT status FROM atom WHERE id = ANY(%s::uuid[])", (ids,))}
     manifest = bundle.export(conn, store=store, folder=folder, agent=agent, with_files=with_files, leave_out=leave_out,
-                             selection=Selection(refs=tuple(refs), statuses=ANTHOLOGY_STATUSES,
-                                                 include_private=selection.include_private))
+                             selection=Selection(refs=tuple(refs), include_private=selection.include_private,
+                                                 statuses=tuple(s for s in ANTHOLOGY_STATUSES if s in found)))
     left = {item["ref"] for item in manifest.get("left") or ()}
     refs = [ref for ref in refs if ref not in left]
     return {"manifest": manifest, "refs": refs, "report": report(conn, refs, title=title)}

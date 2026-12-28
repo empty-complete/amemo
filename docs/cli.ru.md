@@ -28,7 +28,7 @@ amemo get REF...                          полные записи, шаг 3
 amemo card REF                            свойства записи
 amemo submit FILE.json                    записать пакет: proposals, links, reason («-» — stdin)
 amemo revert CHANGESET                    отменить пакет целиком (только человек)
-amemo review list|claim|release|resolve|stats   очередь проверки
+amemo review list|claim|release|resolve|stats   очередь проверки (программа берёт и решает только на сервере команды)
 amemo duplicates scan|clear|undo|auto     найти дубликаты, объединить явные, отменить объединение
 amemo folders tree|create|delete|rename|move    папки
 amemo export|inspect|import FILE.zip      подборки (import без --apply — пробный)

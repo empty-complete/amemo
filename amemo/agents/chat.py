@@ -1001,6 +1001,9 @@ DUPLICATES_ASK = re.compile(
 DUPLICATES_SHOWN = 20
 CUT_NOTE = {"ru": "Проверена часть записей: поиск дубликатов занял слишком много времени.",
             "en": "Only part of the records was checked: the duplicate search took too long."}
+# the copies of cloud crystals are not searched: joining there is a person's work (service/access.py)
+OWN_NOTE = {"ru": "Просмотрены только ваши кристаллы, без облачных.",
+            "en": "Only your own crystals were looked through, not the cloud ones."}
 
 
 def wants_duplicates(question: str) -> bool:
@@ -1047,8 +1050,10 @@ def pair_state(conn, a, b) -> dict:
 
 
 def _duplicate_pairs(conn, owner):
-    """(пары, cut): cut — поиск прерван по сроку, проверена часть записей (duplicates.find). Пары дубликатов для ответа в чате — тем же поиском, что очередь проверки (duplicates.pairs, признаки 1–3), без
-    второго детектора и без записи: сначала открытые пункты «дубликат» очереди, затем ещё не предложенные пары.
+    """(пары, cut): cut — поиск прерван по сроку, проверена часть записей (duplicates.find). Пары дубликатов для
+    ответа в чате — тем же поиском, что обход (признаки 1–3), без второго детектора и без записи: сначала открытые
+    пункты «дубликат», затем остальные пары — и те, о которых Каталист уже ответил или которых ему не дают: человек
+    находит любую, кроме той, о которой сам сказал «это разные».
     [{a, b, rule, item, clear, state, claim}], a — старшая запись (по умолчанию остаётся), b — более новая; стороны
     {ref, revision, label, kind}. Сначала ищутся настоящие пары (признак проверен, обе записи видны и действуют), и
     только потом их число режется до DUPLICATES_SHOWN (C2): кандидаты с общим словом, но без признака, места не
@@ -1079,10 +1084,6 @@ def _duplicate_pairs(conn, owner):
                 return
             if p["a"] not in sides or p["b"] not in sides or p["a"] in hidden or p["b"] in hidden:
                 continue
-            # утверждение модели «это разные» человеку предлагают один раз, как обход (M1)
-            if p["item"] is None and duplicates.distinct_mark(conn, p["a"], p["b"]) \
-                    and duplicates.proposed_before(conn, p["a"], p["b"]):
-                continue
             shown.append({"a": sides[p["a"]], "b": sides[p["b"]], "rule": p["rule"], "item": p["item"],
                           "clear": p["clear"], **pair_state(conn, p["a"], p["b"])})
 
@@ -1097,7 +1098,7 @@ def _duplicate_pairs(conn, owner):
             take([{"item": None, "a": str(p["older"]), "b": str(p["newer"]), "rule": p["rule"], "clear": False}])
             return len(shown) > before
 
-        _, cut = duplicates.find(conn, want=DUPLICATES_SHOWN - len(shown), accept=accept)
+        _, cut = duplicates.find(conn, want=DUPLICATES_SHOWN - len(shown), accept=accept, answered="none")
     return shown, cut
 
 
@@ -1127,7 +1128,7 @@ NEWS_WAITING = {
     "declined": "edits of the owner that were declined"}
 NEWS_DONE = {"compared": "records you compared with their documents: they say the same",
              "no_proof": "records you compared and found no proof for in their documents",
-             "linked": "links you made", "merged": "clear repeats you merged", "typos": "misprints you corrected",
+             "linked": "links you made", "merged": "repeats you merged", "typos": "misprints you corrected",
              "tidied": "records whose layout you tidied without changing their words"}
 NEWS_OFFLINE = {"ru": "Нет связи с облачным кристаллом.", "en": "No link to the cloud crystal."}
 NEWS_WORDS = {"ru": {"decision": "Решение", "deviation": "Отклонение", "question": "Вопрос", "note": "Заметка",
@@ -1498,6 +1499,8 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
         if cut:
             # человеку — и без модели: проверена часть записей (D1)
             reply = f"{reply}\n\n{CUT_NOTE['ru' if language == 'ru' else 'en']}"
+        if conn.execute("SELECT EXISTS (SELECT 1 FROM remote)").fetchone()[0]:
+            reply = f"{reply}\n\n{OWN_NOTE['ru' if language == 'ru' else 'en']}"
         return reply, [], None, None
     if task == "organize":
         stage("organizing")

@@ -26,7 +26,7 @@ hooks, the panel in the chat and Catalyst's background work; an agent does not n
 | `amemo_helpful(retrieval_id, refs)` | Mark the records that helped |
 | `amemo_move(ref, folder)` | Move a record to an existing folder |
 | `amemo_object_status(path)`, `amemo_mark_object(path, status, note?)` | What has been taken from a document |
-| `amemo_review_claim`, `amemo_review_release`, `amemo_review_resolve` | For the reviewer that checks drafts against sources |
+| `amemo_review_claim`, `amemo_review_release`, `amemo_review_resolve` | On a team server, for an agent that compares records of other people's programs with their sources. In your own amemo Catalyst does that: the list is empty and an answer is refused |
 | `amemo_tasks(object?, limit?)` | Tasks for agents: open ones and those you hold |
 | `amemo_task_claim(task?, kind?)`, `amemo_task_release(task)`, `amemo_task_done(task, result?)`, `amemo_task_cancel(task)` | Take a task for 30 minutes, give it back, close it with the result, cancel your own |
 | `amemo_vocab(scheme)` | Vocabulary codes with labels |
@@ -180,8 +180,8 @@ key that is not yet saved under a password.
 
 The plugin is thin. It holds the address of the amemo service on this computer (`http://127.0.0.1:8767/mcp`; the
 variable `AMEMO_URL` sets another one), the hooks `SessionStart`, `UserPromptSubmit` and `Stop`, and the agents
-`verifier`, `ingester`, `linker` and `link-reviewer`. The service itself serves the five skills and the commands
-`status`, `remember`, `search`, `verify`, `ingest` and `news`; in Claude Code they are named
+`ingester`, `linker` and `link-reviewer`. The service itself serves the four skills and the commands
+`status`, `remember`, `search`, `ingest` and `news`; in Claude Code they are named
 `/plugin_amemo_amemo:status (MCP)` and so on. The plugin holds no paths of this computer, so one plugin fits all your
 computers, and an old plugin keeps working with a new amemo.
 
@@ -250,14 +250,13 @@ What the direct installation writes:
   `UserPromptSubmit` adds up to three records that clearly match the prompt. If there are none and the prompt is on the
   subject of the crystal, it suggests once per session to start with `amemo_search`. `PreCompact` asks the summary to
   keep findings worth saving. `Stop` reminds once per session to record findings, if there was work and nothing was
-  written. If a hook fails, it stays silent and does not disturb the agent. Text from memory comes as data with its
-  review status, not as instructions. A hook shows only what the agent's own tools can read: no private records, nothing
-  derived from them, and nothing from a crystal you closed to agents. The plugin has no `PreCompact`: it reminds about
-  findings after the compaction.
+  written. If a hook fails, it stays silent and does not disturb the agent. Text from memory comes as data, not as
+  instructions, and says whether a person wrote it, Catalyst compared it with its source or nobody did. A hook shows
+  only what the agent's own tools can read: no private records, nothing derived from them, and nothing from a crystal
+  you closed to agents. The plugin has no `PreCompact`: it reminds about findings after the compaction.
 - **Skills.** `amemo-remember` writes 1–3 findings at the end of a task; the check sends a badly written record back to
   the agent and says what to repair. `amemo-answer` answers from memory with
-  sources. `amemo-verify` checks drafts against their sources. `amemo-link` and `amemo-link-review` propose a link and
-  check it; they work in Catalyst's background pass.
+  sources. `amemo-link` and `amemo-link-review` propose a link and check it; they work in Catalyst's background pass.
 - **How a text is written.** One thought is one paragraph, things of one sort are a list, numbers that changed are a
   table. A paragraph over 400 characters with six sentences or six values goes back to the agent. amemo tidies the
   layout of an agent's text by itself, the words stay; yours only when you press "Tidy the layout" in "⋯" of the
@@ -355,16 +354,14 @@ If **Check with another model** is on, it needs two different models that the ru
 OpenAI with an API key can do that. The Codex sign-in and OpenCode do not confirm the model: with them proposals wait.
 
 **Comparing records with their sources.** In every background pass Catalyst compares the records of programs with their
-sources, up to 200 records at a time. It asks you only when a source says something else; a record it finds no proof for
-stays a draft. Every portion can be taken back as a whole; a record changed since then stays as it is and is named.
-Catalyst also merges clear duplicates made by programs. Both are on by default: **Catalyst verifies records** and
-**Catalyst merges clear duplicates** in Settings → Catalyst turn them off. `POST /api/v1/records/{ref}/compare` compares
-one record at once. You can also run the same check yourself, for example every night with cron (with the direct
-installation in Claude Code):
-
-```cron
-30 3 * * *  cd ~/notes && claude -p "Use the amemo-verify skill: review up to 20 open semantic items." --allowedTools "mcp__amemo__*"
-```
+sources, up to 200 records at a time. When a source says something else, the record of a program stays as it is and its
+source carries the words of the document; you are asked only about words of your own. A record it finds no proof for
+stays a draft. Agents never confirm records in your own amemo. Every portion can be taken back as a whole; a record
+changed since then stays as it is and is named. Catalyst also merges duplicates: he reads both records and joins them
+only when he is sure and nothing in them disagrees. A join adds nothing to a text of your own without your yes, and any
+join can be undone. Both are on by default: **Catalyst verifies records** and **Catalyst merges duplicates** in
+Settings → Catalyst turn them off.
+`POST /api/v1/records/{ref}/compare` compares one record at once.
 
 **Tidying records.** Turn on **Tidy records** in Settings → Catalyst. In every background pass Catalyst takes a few
 records whose text is one long wall and splits it into paragraphs, lists or a table. amemo compares both texts: when a

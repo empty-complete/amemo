@@ -249,10 +249,12 @@ def question(kb, record, reason: str, *, text: dict | None = None, details: dict
 
 
 def refuted(kb, store, docs):
+    """The record of a program in which the person wrote a line: only about such words Catalyst asks."""
     made = written(kb, store, docs, distinct(0, content={"values": [value("pressure", 0.3, "kPa")]}))
-    review.resolve(kb, queued(made, "semantic"), "refuted", agent=KEEPER, confidence=0.9,
-                   place={"source": 0, "quote": "w0 = 0,30 кПа"})
-    return [made.records[0]["record_id"]]
+    record = made.records[0]["record_id"]
+    my_edit(kb, record, {"body": {"ru": "Проверить по расчёту."}})
+    contradicted(kb, record, "w0 = 0,30 кПа")
+    return [record]
 
 
 def contradicted(kb, record, quote: str) -> None:
@@ -404,6 +406,8 @@ def test_the_offer_to_tidy_counts_the_same_walls_as_the_pass_and_can_be_refused_
     for name in ("Bridge", "Quay"):
         write(kb, {**body(name), "body": {"en": "It stands over the canal. " * 40}})
     write(kb, {**body("Deck"), "body": {"en": "It stands over the canal.\n\n" * 40}})
+    # a text of the person that is asked about already is not laid out on top of that, and not counted
+    question(kb, write(kb, {**body("Pier"), "body": {"en": "It stands over the canal. " * 40}}), "audit")
     monkeypatch.delenv("AMEMO_MAINTAIN_LINKER", raising=False)
     runs.set_executor(kb, "linker", "codex:gpt-5.5")
     runs.set_flags(kb, enabled=True)
@@ -615,6 +619,26 @@ def test_a_question_that_is_another_one_by_now_is_not_answered(own):
         needs.answer(own(), row["key"], "right")
     assert e.value.code == "already" and e.value.extra["who"]["uid"] == str(own().person)
     assert e.value.extra["answer"] == f"atm:{first}"
+
+
+def test_the_value_the_person_chose_is_not_disputed_any_more(own, store, docs):
+    """Catalyst marked the record, and the question is of the other one: the choice of the person is an answer too."""
+    kb = own().conn
+    made = written(kb, store, docs, distinct(0, content={"values": [value("pressure", 0.3, "kPa")]}))
+    marked = made.records[0]["record_id"]
+    review.resolve(kb, queued(made, "semantic"), "refuted", agent=KEEPER, confidence=0.9,
+                   place={"source": 0, "quote": "w0 = 0,30 кПа"})
+    other = write(kb, body("Давление по расчёту", value("pressure", 15, "kPa")), agent=BOT, status="needs_review")
+    question(kb, other, "high_risk", details={"risk": ["conflict"], "candidates": [
+        {"code": "conflict", "ref": f"atm:{marked}", "suggest": "contradicts"}]})
+
+    def disputed() -> bool:
+        return "refuted" in api.record(kb, f"atm:{marked}")["sources"][0]
+    assert disputed()
+    [row] = page(own())["items"]
+    undo = uuid.UUID(needs.answer(own(), row["key"], f"atm:{marked}")["undo"])
+    assert [s for s, _ in standing(kb, [marked, other])] == ["verified", "deprecated"] and not disputed()
+    assert needs.undo(own(), undo) == {"undone": 1, "skipped": []} and disputed()
 
 
 def test_a_question_settled_in_another_place_says_how(own, store, docs):

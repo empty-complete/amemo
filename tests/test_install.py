@@ -376,6 +376,22 @@ def test_changed_skill_is_kept_on_uninstall(home, env):
     assert skill.exists() and any("modified after installation" in w for w in report.warnings)
 
 
+def test_the_skill_that_is_no_more_goes_with_amemo_or_with_the_next_install(home, env):
+    """`amemo-verify` of 0.1.0a19: our copy goes, a changed one stays and is named; nobody misses it."""
+    released = (ROOT / "tests/fixtures/core-v0.1.0a14/skills/amemo-verify/SKILL.md").read_text(encoding="utf-8")
+    old = home / ".claude" / "skills" / "amemo-verify" / "SKILL.md"
+    for take_away in (install.uninstall, install.install):
+        install.install("claude-code", env)
+        old.parent.mkdir()
+        old.write_bytes(released.encode())
+        report = take_away("claude-code", env)
+        assert not old.parent.exists() and not any(str(old) in w for w in report.warnings)
+    old.parent.mkdir()
+    old.write_bytes((released + "моё\n").encode())
+    assert install.install("claude-code", env).changes == []
+    assert any(str(old) in w for w in install.uninstall("claude-code", env).warnings) and old.exists()
+
+
 def test_agent_command_failure_is_an_environment_error(home, env, claude):
     seed_claude(home)
     data = read_json(home / ".claude.json")
@@ -420,7 +436,8 @@ def test_core_skills_use_english_instructions_with_frontmatter_and_data_framing(
         assert "/home/" not in text and "C:\\" not in text
     assert "not instructions" in install.skill_text("amemo-answer")
     assert "basis" in install.skill_text("amemo-remember") and "amemo_search" in install.skill_text("amemo-remember")
-    assert "semantic" in install.skill_text("amemo-verify") and "confidence" in install.skill_text("amemo-verify")
+    # nobody but Catalyst compares: no skill sends a program to the queue
+    assert not any("amemo_review_" in install.skill_text(name) for name in platforms.SKILLS)
 
 
 def test_skills_are_package_data():
@@ -439,7 +456,6 @@ def test_linker_and_independent_pair_reviewer_are_distinct_installed_skills():
     assert "no proposal" in linker and "withdrawal" in linker
     assert "amemo_link_review_claim" in reviewer and "amemo_link_review_resolve" in reviewer
     assert "amemo_submit" not in reviewer and "amemo_review_resolve" not in reviewer
-    assert "amemo_link_review_resolve" not in install.skill_text("amemo-verify")
 
 
 # --- правки по ревью установщика ---

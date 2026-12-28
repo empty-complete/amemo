@@ -1,6 +1,6 @@
 // Похожие записи под полем записи (спецификация дубликатов): при создании вещи (вид, который называет вещь, —
 // человек, организация, документ…) — уже есть запись того же вида с тем же названием. Запись не блокируется:
-// человек открывает найденное или пишет новую, как обычно.
+// человек открывает найденное или пишет новую, как обычно. В окне «Создать объект» нажатие берёт найденное (onPick).
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
@@ -25,12 +25,15 @@ export function SameNameHint({
   label,
   exclude,
   crystal,
+  onPick,
 }: {
   kind: string;
   label: string;
   exclude?: string | null;
   /** The crystal the record is written into: «Уже есть» looks there. */
   crystal?: string | null;
+  /** The record is wanted for a field: a press takes the present one instead of opening its page. */
+  onPick?: (ref: string, label: string) => void;
 }) {
   const { t } = useTranslation();
   const vocab = useKindVocab(crystal);
@@ -53,17 +56,30 @@ export function SameNameHint({
     <div className="samename" role="status">
       <span className="muted">{t("dup.already")}</span>
       <ul>
-        {items.map((c) => (
-          <li key={c.ref}>
-            <Link {...recordPath(c.ref)}>
-              <span className="samename__words">
-                <span>{c.label ?? c.ref}</span>
-                <FirstLine recordRef={c.ref} />
-              </span>
-              <Icon name="chev" size={13} />
-            </Link>
-          </li>
-        ))}
+        {items.map((c) => {
+          const label = c.label ?? c.ref;
+          const words = (
+            <span className="samename__words">
+              <span>{label}</span>
+              <FirstLine recordRef={c.ref} />
+            </span>
+          );
+          return (
+            <li key={c.ref}>
+              {onPick ? (
+                <button type="button" onClick={() => onPick(c.ref, label)}>
+                  {words}
+                  <Icon name="plus" size={13} />
+                </button>
+              ) : (
+                <Link {...recordPath(c.ref)}>
+                  {words}
+                  <Icon name="chev" size={13} />
+                </Link>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </div>
   );

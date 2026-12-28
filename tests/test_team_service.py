@@ -758,6 +758,43 @@ def test_one_program_writes_for_every_member_under_a_name_of_its_own(server_, wo
     assert not claim.get("isError"), claim
 
 
+def _sent(client, world, **fields) -> str:
+    """Пункт semantic записи, которую прислала программа участника."""
+    headers = auth(world, "member", **{"X-Amemo-Agent": "model:claude"})
+    made = client.post(f"{V1}/submit", json=batch(fact(**fields)), headers=headers)
+    assert made.status_code == 200, made.text
+    return next(q["id"] for q in made.json()["queued"] if q["reason"] == "semantic")
+
+
+def test_a_member_does_not_confirm_through_another_name(server_, world):
+    """Сравнивают люди друг у друга: вторая программа автора не получает его текст и не решает о нём, чужая — решает."""
+    client = server_()
+    item = _sent(client, world)
+    second, theirs = (auth(world, role, **{"X-Amemo-Agent": "model:codex"}) for role in ("member", "admin"))
+
+    def claimed(headers):
+        answer = _call_tool(client, headers, _mcp_session(client, headers), "amemo_review_claim", {}).json()["result"]
+        return [i["id"] for i in answer["structuredContent"]["items"]]
+
+    def confirm(headers):
+        return client.post(f"{V1}/review/items/{item}/resolve", json={"outcome": "confirmed", "confidence": 0.95},
+                           headers=headers)
+    assert claimed(second) == []
+    assert code(confirm(second)) == "review_forbidden"
+    assert claimed(theirs) == [item]
+    assert confirm(theirs).json()["status"] == "auto_verified"
+
+
+@pytest.mark.parametrize("outcome, confidence, status, questions", [("uncertain", 0.4, "draft", 0),
+                                                                    ("refuted", 0.9, "needs_review", 1)])
+def test_on_a_server_a_refutation_still_asks(server_, world, outcome, confidence, status, questions):
+    client = server_()
+    answer = client.post(f"{V1}/review/items/{_sent(client, world)}/resolve",
+                         json={"outcome": outcome, "confidence": confidence},
+                         headers=auth(world, "admin", **{"X-Amemo-Agent": "model:codex"})).json()
+    assert answer["status"] == status and len(answer["queued"]) == questions
+
+
 def test_a_name_that_belongs_to_another_member_is_refused(server_, world, kb):
     """Имя, которым уже пользуется другой участник, не выдаётся никогда: захваты привязаны к имени агента."""
     client = server_()

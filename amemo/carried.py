@@ -1,6 +1,7 @@
 """What rests on the text of a record follows it to a new revision that the program made out of the same text: a renamed
 tag and a tidied layout (amemo/tags.py, also one the person agreed to: records.decide), and a note whose request was
-carried out (amemo/catalyst/requests_write.py), where only the words of the request are gone.
+carried out (amemo/catalyst/requests_write.py), where only the words of the request are gone. The joined text of two
+cards takes all of it over, and the text an undo leaves takes the questions and links (amemo/merges.py).
 
 Without this the verdicts of the sources, the open items of the review, the links and proposals of Catalyst and what he
 remembers about the note would be lost or stay on a text nobody sees any more."""
@@ -32,7 +33,6 @@ def follow(conn, atom_id, old: tuple, new_id, at, *, same_words: bool = True) ->
     revision new_id: source verdicts, the vector (only of the same words), open questions, pins, proposals and links."""
     old_id, old_n, payload = old
     new_n, written = conn.execute("SELECT n, payload FROM atom_revision WHERE id = %s", (new_id,)).fetchone()
-    old_texts = [link_review.revision_text(p) for p in verbatim.payloads(conn, "atom", old_id, payload)]
     conn.execute("UPDATE source n SET verdict = o.verdict, page = o.page, anchor = o.anchor, checked_at = o.checked_at "
                  "FROM source o WHERE n.atom_revision_id = %(new)s AND o.atom_revision_id = %(old)s "
                  "AND o.position = n.position AND o.verdict IS NOT NULL", {"new": new_id, "old": old_id})
@@ -41,11 +41,23 @@ def follow(conn, atom_id, old: tuple, new_id, at, *, same_words: bool = True) ->
                      "SELECT target, %(new)s, model_id, dims, text_hash, vec, %(at)s FROM embedding "
                      "WHERE target = 'atom' AND revision_id = %(old)s ON CONFLICT DO NOTHING",
                      {"new": new_id, "old": old_id, "at": at})
-    for item_id, reason_, details, changeset_id, created_by, created_at in conn.execute(
+    questions(conn, atom_id, old_id, new_id)
+    review.close_stale(conn, "atom", atom_id, at=at)
+    pins(conn, atom_id, old_id, old_n, new_id, new_n)
+    enrichment.carry(conn, atom_id, old_n=old_n, new_n=new_n, old=payload, new=written)
+    links(conn, atom_id, old, new_id)
+
+
+def questions(conn, atom_id, old_id, new_id, *, since=None, skip: tuple[str, ...] = ()) -> None:
+    """The open questions about the text old_id of a locked record are asked about its text new_id: the same reason,
+    details, author and time. since — only what was asked after that moment; skip — the reasons that do not go. The old
+    questions are closed by review.close_stale."""
+    for item_id, reason, details, changeset_id, created_by, created_at in conn.execute(
             "SELECT id, reason, details, changeset_id, created_by, created_at FROM review_item "
-            "WHERE atom_revision_id = %s AND state IN ('queued', 'claimed') ORDER BY created_at, id",
-            (old_id,)).fetchall():
-        made = review.insert_item(conn, "atom", atom_id, new_id, reason_, changeset_id=changeset_id,
+            "WHERE atom_revision_id = %s AND state IN ('queued', 'claimed') AND reason <> ALL(%s::text[]) "
+            "AND created_at > coalesce(%s::timestamptz, '-infinity') ORDER BY created_at, id",
+            (old_id, list(skip), since)).fetchall():
+        made = review.insert_item(conn, "atom", atom_id, new_id, reason, changeset_id=changeset_id,
                                   details=details or {}, agent=created_by, at=created_at)
         if made:
             # Catalyst's published advice on the item stays with it (a review item cannot change its revision); a
@@ -54,12 +66,15 @@ def follow(conn, atom_id, old: tuple, new_id, at, *, same_words: bool = True) ->
                          "WHERE review_item_id = %s AND state = 'published'", (made["id"], new_id, item_id))
             conn.execute("UPDATE catalyst_verdict SET state = 'void' WHERE review_item_id = %s AND state = 'staged'",
                          (item_id,))
-    review.close_stale(conn, "atom", atom_id, at=at)
-    pins(conn, atom_id, old_id, old_n, new_id, new_n)
-    enrichment.carry(conn, atom_id, old_n=old_n, new_n=new_n, old=payload, new=written)
-    link_review.carry(conn, atom_id, old_n=old_n, old_texts=old_texts, new_n=new_n,
-                      new_texts=[link_review.revision_text(p) for p in verbatim.payloads(conn, "atom", new_id,
-                                                                                        written)])
+
+
+def links(conn, atom_id, old: tuple, new_id) -> None:
+    """The proposals and links of Catalyst whose quote stands in the new text go on with it."""
+    old_id, old_n, payload = old
+    new_n, written = conn.execute("SELECT n, payload FROM atom_revision WHERE id = %s", (new_id,)).fetchone()
+    old_texts, new_texts = ([link_review.revision_text(p) for p in verbatim.payloads(conn, "atom", revision, body)]
+                            for revision, body in ((old_id, payload), (new_id, written)))
+    link_review.carry(conn, atom_id, old_n=old_n, old_texts=old_texts, new_n=new_n, new_texts=new_texts)
 
 
 def pins(conn, atom_id, old_id, old_n, new_id, new_n) -> None:

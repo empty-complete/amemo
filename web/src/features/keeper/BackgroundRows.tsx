@@ -122,7 +122,7 @@ export function BackgroundRows({ shown }: { shown?: boolean } = {}) {
             onChange={(v) => act.change.mutate({ enabled: v })}
           />
         </Row>
-        {/* дубликаты: явные пары Каталист объединяет сам, пока человек это не выключил */}
+        {/* дубликаты: Каталист объединяет их сам, пока человек это не выключил */}
         <Row label={t("keeper.merges")} info={t("keeper.merges_info")}>
           <Switch
             label={t("keeper.merges")}

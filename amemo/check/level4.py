@@ -12,7 +12,8 @@
 кристалла (признаки 1–3, amemo/names.py; кандидаты — duplicates.candidates по record_name), — same_thing. Новая запись
 агента при same_thing="refuse" — violation (пакет отклонён, векторный канал не считается); иначе, и у правки, —
 warning. Записи, объявленные другой вещью (distinct_from), и пары из distinct_pair не предлагаются; объявление —
-info с declared. Записи видов, которые вещь не называют, запросов канала имён не делают.
+info с declared. Записи видов, которые вещь не называют, запросов канала имён не делают. Новую запись агента сверяют со
+всеми своими кристаллами, которые он видит (_homes): карточка той же вещи часто живёт в другом.
 
 Итог по кандидату: duplicate (warning) — выше порога дубля в любом канале, related (info) — выше порога связи,
 не больше RELATED. Подсказка дубля одна для всех записей — merge (спецификация objects-as-atoms, разд. 2.6). Без вектора работает только текст, причина — в возвращаемом degraded. База только читается;
@@ -27,7 +28,7 @@ import uuid
 
 from rapidfuzz import fuzz
 
-from .. import cards, duplicates, embed, lang, names, records, recipes, search, vocab
+from .. import cards, duplicates, embed, lang, names, records, recipes, rights, search, visibility, vocab
 from ..records import PREFIX
 from .level1 import CODE_FIELD, Batch, Prepared
 from .report import Report
@@ -134,14 +135,31 @@ class _BadDeclaration(Exception):
         self.where = where
 
 
-def _message(kind: str, found: list[dict], *, refuse: bool) -> str:
-    """Текст замечания same_thing: для агента — что сделать (план, решение 3; проверяется дословно в тестах)."""
+def _homes(conn, home, *, refuse: bool) -> list:
+    """Кристаллы, где искать ту же вещь. У новой записи агента — её кристалл и остальные свои, которые он видит; копии
+    облачных не смотрят: своё знание повисло бы на доступе, который может кончиться. Иначе (правка, запись человека,
+    загрузка, сервер команды, запись в облачный кристалл) — только её кристалл."""
+    from .. import crystals, team
+    if not refuse or team.initialised(conn):
+        return [home]
+    own = [r[0] for r in conn.execute(
+        "SELECT c.id FROM crystal c WHERE c.retired_at IS NULL "
+        "AND NOT EXISTS (SELECT 1 FROM remote r WHERE r.crystal = c.id) ORDER BY c.created_at, c.id").fetchall()]
+    here, seen = crystals.main_id(conn) if home is None else crystals.as_id(home), visibility.current()
+    return [home, *(c for c in own if c != here and (seen is None or c in seen))] if here in own else [home]
+
+
+def _message(kind: str, found: list[dict], *, refuse: bool, closed: frozenset = frozenset()) -> str:
+    """Текст замечания same_thing: для агента — что сделать (план, решение 3; проверяется дословно в тестах). closed —
+    найденные в кристаллах, куда этот агент не пишет: на такую можно только сослаться."""
     named = "; ".join(f'{c["ref"]} "{c["label"]}" ({WHY[c["rule"]]})' for c in found)
     if not refuse:
         return f"Looks like the same {kind} as {named}: a candidate for a merge."
     first = found[0]
     if first.get("revision") is None:            # запись этой же пачки
         fix = f'write one proposal for one thing instead of two (keep {first["ref"]})'
+    elif first["ref"] in closed:
+        fix = f'refer to {first["ref"]} in about or a link'
     else:
         fix = (f'add what is new to {first["ref"]} (an edit with "record_id": "{first["ref"]}" and '
                f'"base_revision": {first["revision"]}) or refer to it in about or a link')
@@ -156,6 +174,7 @@ def _names_channel(conn, items: list[Prepared], report: Report, *, mode: str, cr
     earlier: list[tuple[Prepared, object, str]] = []
     in_batch = [it.record_id for it in items if it.record_id is not None]
     labels = {it.label for it in items}
+    allowed = rights.writable()                          # None — без ограничений
     for item in items:
         home = _home(conn, item, crystal)
         naming = vocab.naming(conn, item.code, crystal=home) if item.code else "none"
@@ -171,8 +190,15 @@ def _names_channel(conn, items: list[Prepared], report: Report, *, mode: str, cr
             report.add(LEVEL, "violation", "schema", e.where, f"Does not match the schema: {e}", msg=str(e))
             refused = True
             continue
-        found, truncated = duplicates.search_candidates(conn, item.payload, crystal=home, exclude=in_batch,
-                                                        of=item.record_id)
+        refuse = mode == "refuse" and item.record_id is None
+        found, closed, truncated = [], set(), False
+        for where in _homes(conn, home, refuse=refuse):
+            more, cut = duplicates.search_candidates(conn, item.payload, crystal=where, exclude=in_batch,
+                                                     of=item.record_id)
+            found += more
+            truncated = truncated or cut
+            if where != home and allowed is not None and where not in allowed:
+                closed.update(c["ref"] for c in more)
         if truncated:
             report.add(LEVEL, "info", "same_thing", item.label,
                        f"Names with the same surname were checked up to {duplicates.ROWS_MAX} records; records with "
@@ -200,9 +226,8 @@ def _names_channel(conn, items: list[Prepared], report: Report, *, mode: str, cr
                        f"Declared a different {item.code} from " + ", ".join(c["ref"] for c in said) + ".",
                        candidates=said, declared=[{"ref": c["ref"], "reason": declared[c["ref"]]} for c in said])
         if open_:
-            refuse = mode == "refuse" and item.record_id is None
             report.add(LEVEL, "violation" if refuse else "warning", "same_thing", item.label,
-                       _message(item.code, open_, refuse=refuse), candidates=open_)
+                       _message(item.code, open_, refuse=refuse, closed=frozenset(closed)), candidates=open_)
             refused = refused or refuse
     return refused
 

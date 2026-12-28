@@ -29,8 +29,8 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 from . import (asks, authorship, autobackup, binding, canon, cards, crystals, file_requests, identity, keyfile, keys,
-               lang, legacy_entities, lookup, news, oauth, person_keys, private, records, review, review_batch, rights,
-               sync, tags, team_kinds, verbatim, visibility, vocab)
+               lang, legacy_entities, lookup, merges, news, oauth, person_keys, private, records, review, review_batch,
+               rights, sync, tags, team_kinds, verbatim, visibility, vocab)
 from .catalyst import credits
 from .catalyst.dispatch import Refused
 from .check import level3, said
@@ -493,13 +493,19 @@ def _changes(before: dict, after: dict) -> dict:
 
 def _edit(call: Call) -> list[Row]:
     """An edit of a program. The texts Catalyst laid out in parts (maintenance.tidy) are one row, however few: the
-    words are the same, there is nothing to compare."""
+    words are the same, there is nothing to compare. The union of two cards (merges.offer) names the other one too: the
+    right answer joins them."""
+    asked = _own_texts(call, _asked(call, "edit"))
+    doubles = {i.id: other for i, _ in asked if (other := review._double(i.details))}
+    others = _texts(call.conn, doubles.values())
     out = []
-    for i, now in _own_texts(call, _asked(call, "edit")):
+    for i, now in asked:
+        pair = [x for x in (doubles.get(i.id),) if x in others]
         row = Row("edit", str(i.id), i.at, _by(call, i.agent, i.person), _crystal(call, i.crystal),
-                  [_ref(i.record, now.payload)], _changes(now.payload, i.payload), stamp=_stamp(now.id),
+                  [_ref(i.record, now.payload), *(_ref(x, others[x].payload) for x in pair)],
+                  _changes(now.payload, i.payload), stamp=_stamp(now.id),
                   group=str(i.person if call.server and i.person != call.person else i.agent),
-                  held={"items": [i.id], "records": [i.record]})
+                  held={"items": [i.id], "records": [i.record, *pair]})
         if "tidied" in i.details:
             row.values, row.group, row.least = {"fields": ["layout"], "value": None}, "tidied", 2
         out.append(row)
@@ -1157,9 +1163,10 @@ def _steps(before: dict[uuid.UUID, tuple], after: dict[uuid.UUID, tuple]) -> lis
     return steps
 
 
-def _decide(call: Call, rows: list[Row], act: Callable[[Row, datetime], None]) -> list[dict]:
+def _decide(call: Call, rows: list[Row], act: Callable[[Row, datetime], str | None]) -> list[dict]:
     """act on the records of each row under their locks, oldest first; what it changed is what «Вернуть» puts back, an
-    entry for each row. In a group a row that was settled meanwhile is left out."""
+    entry for each row. The answer of act — the id of a merge it made: that one is undone whole. In a group a row that
+    was settled meanwhile is left out."""
     conn = call.conn
     out = []
     with conn.transaction():
@@ -1170,14 +1177,15 @@ def _decide(call: Call, rows: list[Row], act: Callable[[Row, datetime], None]) -
             before = _standing(conn, row.held["records"])
             try:
                 with conn.transaction():
-                    act(row, at)
+                    merge = act(row, at)
             except (review.ReviewError, records.RecordError) as e:
                 if len(rows) > 1:
                     continue
                 if isinstance(e, review.ReviewError) and e.code in ("closed", "stale", "not_found"):
                     raise _already(call, row.mark) from None
                 raise
-            out.append({"key": row.key, "records": _steps(before, _standing(conn, row.held["records"]))})
+            out.append({"key": row.key, "ref": f"atm:{row.held['records'][0]}", "merge": merge} if merge else
+                       {"key": row.key, "records": _steps(before, _standing(conn, row.held["records"]))})
         if not out:
             raise _already(call, rows[0].mark)
     return out
@@ -1188,9 +1196,11 @@ def _resolve(call: Call, rows: list[Row], choice: str) -> list[dict]:
     right = RIGHT[rows[0].kind]
     verdict = right if _two(choice) else OTHER[right]
 
-    def act(row: Row, _when) -> None:
+    def act(row: Row, _when) -> str | None:
+        merge = None
         for item in row.held["items"]:
-            review.resolve(call.conn, item, verdict, agent=call.agent)
+            merge = review.resolve(call.conn, item, verdict, agent=call.agent).get("merge")
+        return merge
     return _decide(call, rows, act)
 
 
@@ -1470,6 +1480,12 @@ def _back(call: Call, entries: list[dict]) -> tuple[bool, str | None]:
     if "done" in entry:
         from .catalyst import done
         return done.again(call, entry), entry["ref"]
+    if "merge" in entry:                    # with the text it took: the joining is not asked about again
+        try:
+            merges.undo(conn, entry["merge"], agent=call.agent)
+        except merges.MergeError:
+            return False, entry["ref"]
+        return True, None
     if "ask" in entry:
         return asks.reopen(conn, entry["ask"], actor=call.person, address=call.address), None
     if "mark" in entry:

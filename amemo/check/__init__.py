@@ -18,8 +18,10 @@ needs_review — только запись, о которой есть вопр�
 
 Дубликаты (спецификация 2026-12-15-amemo-duplicates-design): уровень 4 первым каналом ищет действующую запись того же
 вида и кристалла с тем же названием (same_thing). same_thing="refuse" — новая запись отклоняется (так пишет агент-модель
-через api.submit); "warn" — только замечание, у записи модели — пункт очереди duplicate вместо warning. Запись человека
-не отклоняется никогда. Объявленные distinct_from пары пишутся в distinct_pair в транзакции записи.
+через api.submit), и ищут её тогда во всех своих кристаллах, которые агент видит; "warn" — только замечание: пару
+повторов ставит поиск Каталиста (duplicates.scan), а на сервере команды, где его нет, — пункт duplicate вместо warning
+у записи модели. Запись человека не отклоняется никогда.
+Объявленные distinct_from пары пишутся в distinct_pair в транзакции записи.
 
 Устройство и правила — docs/superpowers/specs/2026-11-05-amemo-subproject-3-autocheck-design.md.
 """
@@ -538,6 +540,8 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
            on_stale: str = "reject", received: bool = False, origins: dict[str, str] | None = None,
            card_origin: str | None = None) -> Submitted:
     """Транзакция записи (разд. 7.5): порядок блокировок — агент, объекты, записи по возрастанию id."""
+    from .. import team
+
     conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (agent,))
     conn.execute("SELECT pg_advisory_xact_lock_shared(%s)", (objects.OBJECTS_LOCK,))
     existing = sorted((p for p in plans if p.item.record_id is not None), key=lambda p: p.item.record_id)
@@ -561,7 +565,7 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
                 if on_stale != "diverge" or now is None:
                     raise _Stale(p.item, p.item.base_revision, None if now is None else now[0])
                 p.diverged = (p.item.base_revision, now[0])
-        p.owner = _owner(conn, t, p.item.record_id)
+        p.owner = authorship.text_owner(conn, p.item.record_id)
         if p.card:
             now_body = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s",
                                     (p.item.record_id,)).fetchone()
@@ -600,6 +604,7 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
     at = conn.execute("SELECT created_at FROM changeset WHERE id = %s", (cs,)).fetchone()[0]
     queued: list[dict] = []
     out: list[dict] = []
+    there = team.initialised(conn)              # на сервере команды повторов никто не ищет: пару называет проверка
     texts: dict = {}                            # тексты новейших версий файлов: одно чтение на пачку
     # метка записи пачки (@имя или items[i] у правки без имени) → её ссылка: кандидаты уровней 3–4 внутри пачки
     # названы меткой, а в пункте очереди человеку нужна запись, которую можно открыть
@@ -615,7 +620,7 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
             if p.item.base_revision is not None:
                 _keep_author(conn, rev, p.item.base_revision, agent)
         if rev.created:
-            reasons = _reasons(conn, p, rev, _same_thing(report, p.item.label, named), texts)
+            reasons = _reasons(conn, p, rev, _same_thing(report, p.item.label, named) if there else None, texts)
             if p.item.record_id is not None:
                 review.close_stale(conn, t, rev.record_id, at=at)
             details = _details(p, report, named)
@@ -738,15 +743,6 @@ def validate(conn, target: str, record_id: uuid.UUID, payload: dict, *, agent: s
     return [{"code": i.code, "where": i.where, "message": i.message} for i in report.violations()]
 
 
-def _owner(conn, target: str, record_id: uuid.UUID) -> str | None:
-    """Агент текущей ревизии записи (под блокировкой записи: новой ревизии не появится); ревизию переименования тега
-    он не видит — агент ревизии текста (authorship.text_agent_sql)."""
-    row = conn.execute(f"SELECT coalesce({authorship.text_agent_sql(f'r.{target}_id', 'r.n')}, c.agent) "
-                       f"FROM {target}_current r JOIN changeset c ON c.id = r.changeset_id "
-                       f"WHERE r.{target}_id = %s", (record_id,)).fetchone()
-    return None if row is None else row[0]
-
-
 def _verdicts(conn, target: str, revision_id: uuid.UUID, checks: list[SourceCheck], at) -> None:
     """Итоги сверки уровня 2 — в строки source ревизии (разд. 4.7); и у ревизии с тем же телом (created = false)."""
     for c in checks:
@@ -783,7 +779,7 @@ def _distinct_pairs(conn, plans: list[_Plan], revisions, named: dict[str, str], 
 def _reasons(conn, plan: _Plan, rev: records.Revision, duplicate: dict | None = None,
              texts: dict | None = None) -> list[tuple[str, dict]]:
     """Причины пунктов созданной ревизии (разд. 7.2): по итогу статуса, аудит и ссылки на старые версии объектов.
-    duplicate — пара предупреждения same_thing: у записи модели пункт duplicate вместо warning. Кому пункт — человеку
+    duplicate — пара предупреждения same_thing на сервере команды: пункт duplicate вместо warning. Кому пункт — человеку
     или Каталисту на сверку, решает не причина, а дорожка (review.lane_sql). texts — прочитанные тексты файлов."""
     out: list[tuple[str, dict]] = []
     if plan.card and plan.diverged is None and not plan.pending:

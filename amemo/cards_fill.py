@@ -281,9 +281,18 @@ def parse_identifier(text: str) -> tuple[str, str, str] | None:
     return None
 
 
+def by_address(conn, url: str, crystal) -> uuid.UUID | None:
+    """Живая карточка этого кристалла с тем же адресом (bib.URL): у адреса нет ключа card_key."""
+    row = conn.execute(
+        "SELECT a.id FROM atom a JOIN atom_current r ON r.atom_id = a.id WHERE a.kind = 'document' "
+        "AND a.crystal = %s AND a.status <> ALL(%s) AND r.payload -> 'bib' ->> 'URL' = %s ORDER BY a.id LIMIT 1",
+        (crystal, list(cards.RETIRED), url)).fetchone()
+    return row[0] if row is not None else None
+
+
 def from_identifier(conn, store, text: str, *, agent: str) -> uuid.UUID:
     """Карточка «Без файла» по идентификатору, происхождение person (5.6); сеть не используется. Карточка с тем же
-    доверенным ключом уже есть — она и возвращается."""
+    доверенным ключом, а у адреса — карточка основного кристалла с этим адресом, уже есть — она и возвращается."""
     got = parse_identifier(text)
     if got is None:
         raise Refused("identifier_invalid", 422)
@@ -296,6 +305,8 @@ def from_identifier(conn, store, text: str, *, agent: str) -> uuid.UUID:
             (kind, key, list(cards.RETIRED))).fetchone()
         if row is not None:
             return row[0]
+    elif there := by_address(conn, value, crystals.main_id(conn)):
+        return there
     body = {"ref": "@c", "kind": "document", "label": {"ru": value}, "bib": {"type": "document", field: value}}
     result = check.submit(conn, store, None, [Proposal("atom", body)], agent=agent)
     if result.state != "approved":

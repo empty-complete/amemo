@@ -1,16 +1,16 @@
 """One background pass (plan 2026-12-04-amemo-linking-agents, section 4), first to last.
 
 lease → paused / disabled → what the old rules left (maintenance.old_queue, once after the update) → duplicates
-(amemo.duplicates.scan) → executors → reconcile → requests in notes (_requests_stage) → linker run → reviewer run →
-records compared with their sources (maintenance.verify; an old debt of them goes before the linker) → walls of text
-(_tidy_stage) → result. Notes and walls are questions without tools, not runs. Each run is one child process with its
-own one-run credential, passed only in the child's environment; OpenCode that went on without the amemo tools is
-started once more in the same run. After the process ends the
-runner records the model it observed in the client's output, closes the run (revoking the credential and, for a
-completed linker, moving the checkpoint), then seals it in the link store (link_review.complete_run). Staged
-verdicts are applied only when both runs are sealed (link_review.gate): an interrupted or expired run, or one run
-used twice, leaves proposals unpublished; with the owner's independent_review a missing, mismatched, same or unknown
-model does too.
+(amemo.duplicates.scan) → executors → reconcile → requests in notes (_requests_stage) → the pairs which that search
+left to Catalyst (maintenance.doubles; so early that nothing is spent on a card that will leave) → linker run →
+reviewer run → records compared with their sources (maintenance.verify; an old debt of them goes before the linker) →
+walls of text (_tidy_stage) → result. Notes and walls are questions without tools, not runs. Each run is one child
+process with its own one-run credential, passed only in the child's environment; OpenCode that went on without the
+amemo tools is started once more in the same run. After the process ends the runner records the model it observed in
+the client's output, closes the run (revoking the credential and, for a completed linker, moving the checkpoint), then
+seals it in the link store (link_review.complete_run). Staged verdicts are applied only when both runs are sealed
+(link_review.gate): an interrupted or expired run, or one run used twice, leaves proposals unpublished; with the
+owner's independent_review a missing, mismatched, same or unknown model does too.
 
 The person can end a pass (Wish): what is done stays, the result is partial, and the next pass begins where this one
 stood. A pass nobody asked for (scheduled) also keeps to the runs of the day and to its part of the week (_waits).
@@ -481,7 +481,8 @@ def _tidied(conn) -> dict | None:
 
 def _duplicates(conn) -> dict:
     """Задача обхода «дубликаты» (спецификация 2026-12-15-amemo-duplicates-design): пары признаков 1–3, явные
-    объединяются (настройка auto_merge), остальные — в очередь. Сбой не останавливает обход: он в итоге."""
+    объединяются (настройка auto_merge), остальные, о которых стоит спросить, — в очередь. stopped — просмотрена часть
+    записей, дальше — следующий обход. Сбой не останавливает обход: он в итоге."""
     from .. import duplicates, team
     if team.initialised(conn):                  # Каталист на сервере команды выключен; пары там ставит человек
         return {"skipped": "team"}
@@ -490,7 +491,7 @@ def _duplicates(conn) -> dict:
     except Exception as e:                       # noqa: BLE001 — итог прохода, а не падение
         return {"error": type(e).__name__}
     return {"pairs": found["pairs"], "merged": len(found["merged"]), "queued": len(found["queued"]),
-            "clear": found["clear"]}
+            "clear": found["clear"], "stopped": found["stopped"]}
 
 
 def _catch_up(conn) -> None:
@@ -578,36 +579,46 @@ def _renew(conn, holder: str) -> None:
 
 
 def _verify_stage(conn, *, st, linker: Role, flags, spawn, executors, env, amemo, holder, begin, wish,
-                  most: int | None = None) -> dict:
+                  most: int | None = None, pairs: bool = False) -> dict:
     """Стадия проверки (maintenance.verify): Каталист на модели связывателя разбирает очередь порциями по
     verify.CHUNK, самые старые пункты первыми, пока не исчерпан бюджет владельца (verify_budget), не кончилась работа,
     порция не закончилась неудачей или не разобрала ни одного пункта. Выключено владельцем — ничего не запускается.
-    most — не больше порций: старый долг не забирает у связей весь день."""
-    from . import verify
+    most — не больше порций: старый долг не забирает у связей весь день.
 
-    if not st.get("catalyst_verifies", False):
-        return {"state": "skipped", "reason": "verification_off", "runs": [], "handled": 0}
-    if linker.problem:
-        return {"state": "skipped", "reason": linker.problem, "runs": [], "handled": 0}
+    pairs — те же запуски о парах повторов (maintenance.doubles): их включает одна настройка «Каталист объединяет
+    дубликаты», порция вдвое меньше, а пара — две записи бюджета. Парам — не больше его половины; сколько взяла стадия,
+    вычитается из st, и сравнению достаётся остальное."""
+    from .. import duplicates
+    from . import doubles, verify
+
+    def off() -> str | None:
+        if pairs:
+            return None if duplicates.auto_setting(conn) else "merging_off"
+        return None if runs.state(conn)["catalyst_verifies"] else "verification_off"
+
+    if why := off() or linker.problem:
+        return {"state": "skipped", "reason": why, "runs": [], "handled": 0}
     role = Role("verifier", linker.client, linker.model, "keeper", None, linker.effort)
-    remaining, handled, done, idle = int(st.get("verify_budget") or 0), 0, [], "nothing_to_verify"
+    budget, handled, done, idle = int(st.get("verify_budget") or 0), 0, [], "nothing_to_verify"
+    cost, chunk = (doubles.SHARE, verify.CHUNK // doubles.SHARE) if pairs else (1, verify.CHUNK)
+    remaining = budget // 2 // cost if pairs else budget
     if most is not None:
-        remaining = min(remaining, most * verify.CHUNK)
+        remaining = min(remaining, most * chunk)
     # the size of the whole stage, for its progress over every chunk (maintenance.progress)
-    stage = min(remaining, verify.open_count(conn))
+    stage = min(remaining, verify.open_count(conn, doubles=pairs))
     while remaining > 0:
-        items = min(remaining, verify.CHUNK, verify.open_count(conn))
+        items = min(remaining, chunk, verify.open_count(conn, doubles=pairs))
         if items == 0:
             break
         # the switch is read again before each portion; a changed policy is met by runs.start itself
-        waits = (_waits(conn, role, flags, wish, begin) if runs.state(conn)["catalyst_verifies"]
-                 else "verification_off")
+        waits = off() or _waits(conn, role, flags, wish, begin)
         if waits:
             idle = waits
             break
         _renew(conn, holder)
-        res = _one(conn, role=role, prompt=verify.prompt(items), interval_end=None,
-                   flags=[*flags, f"items:{items}", f"stage:{stage}"], spawn=spawn,
+        st["verify_budget"] -= cost * items
+        res = _one(conn, role=role, prompt=verify.prompt(items, pairs), interval_end=None,
+                   flags=[*flags, *([doubles.FLAG] if pairs else []), f"items:{items}", f"stage:{stage}"], spawn=spawn,
                    executors=executors, store=None, env=env, amemo=amemo, begin=begin)
         seen = runs.get(conn, res["run"])["scan_seen"] or 0
         done.append(res)
@@ -839,20 +850,24 @@ def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, 
 
         compare = partial(_verify_stage, conn, st=st, linker=linker, flags=flags, spawn=spawn, executors=executors,
                           env=env, amemo=list(amemo), holder=holder, begin=begin, wish=wish)
-        if st["catalyst_verifies"] and linker.problem is None and verify.open_count(conn) > OLD_DEBT:
+        fell = out["doubles"] = compare(pairs=True)
+        _say_why(out, fell)
+        if (not _client_fell(fell) and st["catalyst_verifies"] and linker.problem is None
+                and verify.open_count(conn) > OLD_DEBT):
             # an old debt first, else a long reading of the notes puts it off from day to day; of the day nobody asked
             # for it takes half
             half = max(1, resources.background_left(conn, runs.owner()) // 2) if scheduled else None
             _compared(out, compare(most=half))
-            down = out["verifier"]["reason"]
-            if reasonless(down) in CLIENT_DOWN and reasonless(down) not in WAITS:
-                # the links go by the same program and model: it will not manage them either, no run is spent on it
-                out["result"] = "failed"
-                out["linker"] = {"state": "skipped", "reason": down}
-                out["reviewer"] = {"state": "skipped", "reason": "linker_incomplete"}
-                tidy_up()
-                return _end(conn, out, started_at=end)
-            _renew(conn, holder)
+            fell = out["verifier"]
+        if _client_fell(fell):
+            # the links go by the same program and model: it will not manage them either, no run is spent on it
+            out["result"] = "failed"
+            out["linker"] = {"state": "skipped", "reason": fell["reason"]}
+            out["reviewer"] = {"state": "skipped", "reason": "linker_incomplete"}
+            out.setdefault("verifier", {"state": "skipped", "reason": fell["reason"], "runs": [], "handled": 0})
+            tidy_up()
+            return _end(conn, out, started_at=end)
+        _renew(conn, holder)
         since = st["checkpoint"].isoformat() if st["checkpoint"] else "the beginning (backfill)"
         read = linker.problem is not None or scan.waiting(conn, st["checkpoint"], end)
         rests = read and scheduled and st["links_weekly"] and _linked_lately(conn)     # «Искать связи раз в неделю»
@@ -922,6 +937,12 @@ def _compared(out: dict, stage: dict) -> None:
     _say_why(out, stage)
 
 
+def _client_fell(stage: dict) -> bool:
+    """A run of this stage ended because its program cannot work now, not because the pass may start no more."""
+    why = reasonless(stage["reason"])
+    return bool(stage["runs"]) and why in CLIENT_DOWN and why not in WAITS
+
+
 def _say_why(out: dict, stage: dict) -> None:
     if stage.get("reason") and (stage["state"] not in ("done", "skipped") or stage["reason"] in WAITS):
         out["reasons"].append(stage["reason"])
@@ -929,7 +950,8 @@ def _say_why(out: dict, stage: dict) -> None:
 
 def _end(conn, out: dict, *, started_at) -> dict:
     """The result of a pass that began its work. The person stopped it: finished in part, whichever stage was next."""
-    if runs.STOPPED in (out[stage].get("reason") for stage in ("requests", "linker", "reviewer", "verifier", "tidy")):
+    if runs.STOPPED in (out[stage].get("reason") for stage in ("requests", "doubles", "linker", "reviewer", "verifier",
+                                                               "tidy")):
         out["result"] = "partial"
         out["reasons"].append(runs.STOPPED)
     return _finish(conn, out, started_at=started_at)

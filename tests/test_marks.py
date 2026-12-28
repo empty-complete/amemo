@@ -2,8 +2,10 @@
 about a name is kept (amemo/catalyst/marks.py)."""
 import pytest
 
-from amemo import api, db
+from amemo import api, crystals, db, duplicates
 from amemo.catalyst import marks, who
+from amemo.ids import uuid7
+from maintenance_support import cloud
 from requests_support import OWNER, Model, head, links, make, named, open_marks, read, say, settle_time, text, write
 
 
@@ -128,6 +130,43 @@ def test_a_correction_is_remembered(kb, store, by_hand):
     other = write(kb, store, "Анна прислала смету.")
     read(kb, names("Анна"))
     assert [o["label"] for o in view(kb, other)["marks"][0]["options"]] == ["Анна Ким", "Анна Белова"]
+
+
+def test_a_new_person_who_is_there_is_taken_and_one_who_was_shown_is_not(kb, store):
+    """Three roads to a second card of one person: nobody was shown, several were, the wrong one was bound."""
+    notes = [write(kb, store, text) for text in ("Тимур прислал смету.", "Звонила Анна.", "Звонил Павел.")]
+    annas = [make(kb, "person", name) for name in ("Анна Белова", "Анна Ким")]
+    pavel = make(kb, "person", "Павел Лис")
+    read(kb, names("Тимур", "Анна", "Павел"))
+    timur = make(kb, "person", "Тимур Ким", crystal=crystals.create(kb, "Дом", agent=OWNER)["id"])
+
+    done = marks.answer(kb, asked(kb, notes[0]), "new", name="Тимур Ким", agent=OWNER)
+    assert done["to"] == {"ref": f"atm:{timur}", "label": "Тимур Ким"} and about(kb, notes[0]) == [f"atm:{timur}"]
+
+    assert "to" not in marks.answer(kb, asked(kb, notes[1]), "new", name="Анна Ким", agent=OWNER)
+    marks.correct(kb, notes[2], pavel, name="Павел Лис", agent=OWNER)
+    for note, known in ((notes[1], annas), (notes[2], [pavel])):
+        [ref] = about(kb, note)
+        assert ref[4:] not in map(str, known) and all(duplicates.decided_distinct(kb, ref[4:], one) for one in known)
+
+
+def test_a_new_person_is_parted_from_no_cloud_copy_and_from_nobody_who_is_gone(kb, store):
+    """The mark would hold the copy here after its crystal is turned off, and the options of a question outlive the
+    records that go with it."""
+    copies = [make(kb, "person", name) for name in ("Анна Белова", "Анна Ким", "Павел Лис")]
+    cloud(kb, *(f"atm:{one}" for one in copies))
+    anna, pavel = [write(kb, store, text) for text in ("Звонила Анна.", "Звонил Павел.")]
+    read(kb, names("Анна", "Павел"))
+    assert {o["ref"] for o in view(kb, anna)["marks"][0]["options"]} == {f"atm:{one}" for one in copies[:2]}
+    assert about(kb, pavel) == [f"atm:{copies[2]}"]
+    kb.execute("UPDATE note_mark SET options = options || %s::uuid", (uuid7(),))
+
+    marks.answer(kb, asked(kb, anna), "new", name="Анна Лис", agent=OWNER)
+    marks.correct(kb, pavel, copies[2], name="Павел Лис", agent=OWNER)
+    for note in (anna, pavel):
+        [ref] = about(kb, note)
+        assert ref[4:] not in map(str, copies)
+    assert kb.execute("SELECT count(*) FROM distinct_pair").fetchone() == (0,)
 
 
 def test_nobody_answers_for_a_record_of_another_kind(kb, store):

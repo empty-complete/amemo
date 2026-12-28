@@ -32,7 +32,7 @@ LANES = [
     ("imported", {}, "catalyst"),
     ("semantic_doubt", {"outcome": "uncertain"}, "quiet"),                     # вопрос 0.1.0a19: «не уверен»
     ("warning", {"undo_of": "отменённое решение"}, "quiet"),
-    ("duplicate", {}, "quiet"),
+    ("duplicate", {}, "catalyst"),                                             # пару ставит только поиск
     ("audit", {}, "person"),                                                   # человек отложил запись себе
     ("calibration", {}, "person"),
     ("audit", {"verification": "сравнение Каталиста"}, "quiet"),               # выборка, поставленная заново отменой
@@ -80,6 +80,7 @@ def test_a_sample_of_the_program_asks_nobody(kb, store, docs):
     changeset = kb.execute("SELECT changeset_id FROM atom_revision WHERE id = %s", (rec["revision_id"],)).fetchone()[0]
     assert review.lane(kb, ask(kb, rec, "audit", agent=AUTHOR)) == "quiet"
     # правка человека оставила запись auto_verified: выборка пакета, хотя агент пакета — человек
+    assert review.lane(kb, ask(kb, rec, "duplicate", agent=AUTHOR, changeset=changeset)) == "quiet"    # пункт проверки
     sample = ask(kb, rec, "audit", changeset=changeset)
     assert review.lane(kb, sample) == "quiet"
     # человек спросил сам: его вопрос заменяет выборку, а не прячется за ней

@@ -215,6 +215,11 @@ html[data-w="slim"] .news-over:has(+ .rec) {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+/* both names of a repeat are read in a group too */
+.need-child .need-title[data-both] {
+  display: -webkit-box;
+  white-space: normal;
+}
 .news-cite {
   position: relative;
   color: var(--foreground);

@@ -61,8 +61,9 @@ test("Catalyst answers with a link to his source, writes a thought down, groups 
     await input.press("Enter");
   };
   await ask("Где мой камертон?");
-  await expect(panel.getByRole("article", { name: "Вы" })).toContainText("Где мой камертон?");
-  const source = panel.getByRole("article", { name: "Каталист" }).getByRole("link").first();
+  // a retry begins in the talk the first attempt left open
+  await expect(panel.getByRole("article", { name: "Вы" }).last()).toContainText("Где мой камертон?");
+  const source = panel.getByRole("article", { name: "Каталист" }).last().getByRole("link").first();
   await expect(source).toBeVisible();
   expect(decodeURIComponent((await source.getAttribute("href")) ?? "")).toContain(ref);
   await expect(panel).toContainText("Нашёл:");
@@ -152,7 +153,7 @@ test("Catalyst answers with a link to his source, writes a thought down, groups 
     await route.fulfill({ response, json: { ...json, activity: { state: "statistics", reason: null } } });
   });
   await ask("Сколько у меня записей и связей?");
-  const figure = page.locator("#status-keeper").getByRole("button");
+  const figure = bar.getByRole("button", { name: /^Каталист/ });
   await expect(figure).toHaveAccessibleName("Каталист: Думает");
   await page.unroute("**/api/v1/chat/agents");
   // the held route stays until the answer is in: unroute now would hand the waiting request over twice

@@ -9,7 +9,7 @@ import pytest
 from amemo import check, db, records, review
 from amemo.check import Proposal
 from amemo.catalyst import recovery, resources
-from amemo.maintenance import progress, runner, runs, status, verify
+from amemo.maintenance import doubles, progress, runner, runs, status, verify
 from catalyst_support import distinct
 from check_support import CHECK_PACK
 from test_maintenance_runner import FakeExecutors, FakeStore, something_new
@@ -132,6 +132,25 @@ def test_an_old_debt_is_compared_before_the_links(kb, store, docs, monkeypatch):
     assert agent.shown == [(2, 0)] and handled(kb) == 2
 
 
+def test_doubles_take_half_and_go_first(kb, store, docs):
+    """A pair is two records of the budget: pairs get half of it, records all that is left. A program that cannot work
+    is not started for the links after them."""
+    fill(kb, store, docs, warnings=0)
+    for surname in 2 * ("Абрамов", "Белов", "Волков", "Глебов", "Демин"):
+        records.commit(kb, [records.Item("atom", {"kind": "person", "label": {"ru": f"{surname} К.Н."}})],
+                       agent="model:writer")
+    runs.set_verify_budget(kb, 12)
+    agent = Agent(kb)
+    out = go(kb, agent)
+    assert [s["role"] for s in agent.seen] == ["verifier", "linker", "reviewer", "verifier"]
+    assert [s["prompt"].startswith(doubles.STAGE) for s in agent.seen] == [True, False, False, False]
+    assert agent.shown == [(3, 0), (6, 0)] and (out["doubles"]["handled"], out["verifier"]["handled"]) == (3, 6)
+    assert handled(kb) == 6 and counts(kb)["superseded"] == 3
+    agent = Agent(kb, fail_verifier="auth_required")
+    out = go(kb, agent)
+    assert ([s["role"] for s in agent.seen], out["result"], counts(kb)["superseded"]) == (["verifier"], "failed", 3)
+
+
 def test_an_old_debt_takes_half_of_the_day_and_leaves_the_rest_to_the_links(kb, store, docs, monkeypatch):
     fill(kb, store, docs, warnings=0)
     monkeypatch.setattr(runner, "OLD_DEBT", 1)
@@ -212,7 +231,8 @@ def test_no_work_no_run(kb):
     out = go(kb, agent)
     assert [s["role"] for s in agent.seen] == ["linker", "reviewer"]
     assert out["verifier"]["reason"] == "nothing_to_verify"
-    assert out["tidied"] == {"doubts": 0, "changed": 0, "drafts": 0} and "tidied" not in go(kb, agent)
+    assert out["tidied"] == {"doubts": 0, "changed": 0, "refuted": 0, "drafts": 0, "doubles": 0}
+    assert "tidied" not in go(kb, agent)
 
 
 def test_with_comparing_off_a_pass_changes_no_status(pg, store, docs, monkeypatch):

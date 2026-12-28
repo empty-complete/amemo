@@ -32,7 +32,8 @@ RESULTS = {
                "count(*) FILTER (WHERE state IN ('rejected', 'withdrawn')), count(*) FILTER (WHERE state = 'pending') "
                f"FROM enrich_proposal WHERE proposer_run_id = ANY(%(passes)s::uuid[]) AND {_COUNTED}",
     # what the pass confirmed itself, and what it refuted (its advice to the person is «reject»): followed, not
-    # followed, not answered; a decision that was undone stands again as an open item with the same advice
+    # followed, not answered; a decision that was undone stands again as an open item with the same advice. What he said
+    # of a pair (maintenance.doubles) is another work
     "records_check": """
         WITH advice AS (
             SELECT DISTINCT ON (v.review_item_id) v.review_item_id, v.recommend FROM catalyst_verdict v
@@ -45,8 +46,9 @@ RESULTS = {
             FROM advice a JOIN review_item ri ON ri.id = a.review_item_id
             LEFT JOIN verification h ON h.review_item_id = a.review_item_id)
         SELECT count(*) FILTER (WHERE followed) + (
-                   SELECT count(*) FROM catalyst_verdict v WHERE v.run_id = ANY(%(passes)s::uuid[])
-                   AND v.kind = 'verdict' AND v.state = 'applied' AND v.outcome = 'confirmed'),
+                   SELECT count(*) FROM catalyst_verdict v JOIN review_item c ON c.id = v.review_item_id
+                   WHERE v.run_id = ANY(%(passes)s::uuid[]) AND v.kind = 'verdict' AND v.state = 'applied'
+                   AND v.outcome = 'confirmed' AND c.reason <> 'duplicate'),
                count(*) FILTER (WHERE NOT followed),
                count(*) FILTER (WHERE state = 'queued' OR state = 'claimed')
         FROM told""",

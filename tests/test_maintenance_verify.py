@@ -1,9 +1,11 @@
 """Стадия проверки обхода (спецификация 2026-12-15, раздел 1; план, Р1–Р4): Каталист берёт порцию чужих записей,
-которые есть с чем сравнить, и ставит вердикты, а применяет их сервер только после конца запуска; спрашивают человека
-только об опровергнутой; своя запись и вопросы человека Каталисту не выдаются."""
+которые есть с чем сравнить, и ставит вердикты, а применяет их сервер только после конца запуска; опровергнутая
+запись программы помечается, спрашивают только о словах человека; своя запись и вопросы человека Каталисту не
+выдаются."""
 from datetime import datetime, timezone
 
 import pytest
+from psycopg.types.json import Jsonb
 
 from amemo import api, authorship, check, db, link_review, objects, records, review, review_batch
 from amemo.catalyst import done, scope
@@ -13,6 +15,7 @@ from amemo.maintenance import old_queue, progress, runs, verify
 from catalyst_support import distinct
 from check_support import CHECK_PACK, PDF, atom, source_md, source_pdf
 from maintenance_support import cloud
+from versions_support import my_edit
 
 AUTHOR = "model:writer"
 KEEPER = authorship.KEEPER_AGENT
@@ -50,13 +53,19 @@ def person_item(conn, result, reason="warning", **details) -> str:
     return str(item["id"])
 
 
-def verifier(conn, items=5, stage=None, item=None):
-    flags = [f"items:{items}"] + ([f"stage:{stage}"] if stage is not None else []) + (
+def verifier(conn, items=5, stage=None, item=None, flags=()):
+    flags = [*flags, f"items:{items}"] + ([f"stage:{stage}"] if stage is not None else []) + (
         [f"item:{item}"] if item is not None else [])
     run = runs.start(conn, role="verifier", client="claude-code", requested="claude-opus-5-5", interval_end=None,
                      flags=flags)
     return runs.RunPrincipal(run_id=run, role="verifier", agent="model:claude-code", model=None,
                              model_source="unknown")
+
+
+def mark(conn, result):
+    """Пометка записи: (номер источника, что говорит документ) или None."""
+    revision = result.records[0]["revision_id"]
+    return review.refutations(conn, [revision]).get(revision)
 
 
 def finish(conn, p, state="done"):
@@ -70,6 +79,11 @@ def status(conn, result) -> str:
     return conn.execute("SELECT status FROM atom WHERE id = %s", (result.records[0]["record_id"],)).fetchone()[0]
 
 
+def by_hand(conn, result) -> None:
+    """Статус записи поставил человек: о её опровержении спрашивают его."""
+    records.set_status(conn, "atom", result.records[0]["record_id"], "needs_review", agent="person:ann")
+
+
 def item_state(conn, item) -> str:
     return conn.execute("SELECT state FROM review_item WHERE id = %s", (item,)).fetchone()[0]
 
@@ -77,6 +91,7 @@ def item_state(conn, item) -> str:
 def test_stage_text_is_english_and_exact():
     assert verify.STAGE.startswith("Review stage. You are Catalyst, comparing records with their sources.")
     assert "Never guess: not sure is a fine answer." in verify.STAGE
+    assert "marked as disputed with your quote; the owner is asked only about words of their own" in verify.STAGE
     assert not any("Ѐ" <= c <= "ӿ" for c in verify.STAGE)
     assert verify.prompt(15).endswith("This batch: up to 15 items.")
 
@@ -108,15 +123,15 @@ def test_verdicts_wait_for_the_run_and_then_apply(kb, store, docs):
                   reason="Файл источника не читается.")
     assert status(kb, ok) == "draft" and item_state(kb, semantic(ok)) == "claimed"     # пока ничего не решено
     counts = finish(kb, p)
-    assert counts == {"verified": 1, "to_person": 1, "undecided": 2, "void": 0}
+    assert counts == {"verified": 1, "to_person": 0, "undecided": 3, "void": 0}
     assert (status(kb, ok), status(kb, bad), status(kb, unsure), status(kb, none)) == (
         "auto_verified", "needs_review", "draft", "draft")
     row = kb.execute("SELECT agent, run_id, model, place->>'quote', place->>'model_source' FROM verification "
                      "WHERE review_item_id = %s", (semantic(ok),)).fetchone()
     assert row == (KEEPER, p.run_id, "claude-opus-5-5", "w0 = 0,30 кПа", "observed")
-    # спрашивают только об опровергнутой; «не решено» остаётся в истории записи
-    asked = kb.execute("SELECT record_id, details->>'note' FROM review_item WHERE reason = 'semantic_doubt'").fetchall()
-    assert asked == [(bad.records[0]["record_id"], "В источнике другое значение.")]
+    # опровергнутая помечена словами документа, «не решено» остаётся в истории записи; не спрашивают ни о чём
+    assert mark(kb, bad) == (0, PLACE["quote"]) and mark(kb, ok) is mark(kb, unsure) is None
+    assert kb.execute("SELECT count(*) FROM review_item WHERE state = 'queued'").fetchone() == (0,)
     assert kb.execute("SELECT outcome, note FROM verification WHERE review_item_id = %s",
                       (semantic(unsure),)).fetchone() == (
         "uncertain", "Это значение для района II или для всех районов?")
@@ -144,7 +159,8 @@ def test_a_portion_is_taken_back_and_a_record_changed_since_is_left_and_named(kb
                                "code": "changed_since"}]
     assert {i["item"] for i in out["undone"]} == {semantic(ok), semantic(bad), semantic(unsure)}
     assert [status(kb, s) for s in (ok, bad, unsure, mine)] == ["draft", "draft", "draft", "verified"]
-    # вопрос об опровергнутой снят, а сами записи спрошены заново молча: сами собой они снова не сравниваются
+    # пометка опровергнутой снята, а сами записи спрошены заново молча: сами собой они снова не сравниваются
+    assert mark(kb, bad) is None
     assert kb.execute("SELECT reason, count(*) FROM review_item WHERE state = 'queued' GROUP BY 1").fetchall() == [
         ("semantic", 3)]
     assert verify.open_count(kb) == 0
@@ -267,11 +283,12 @@ def test_the_verify_progress_counts_the_whole_stage_not_one_chunk(kb, store, doc
 
 def test_a_refuted_record_counts_once_after_its_chunk_is_sealed(kb, store, docs):
     a, _b = (send(kb, store, docs, n) for n in (1, 2))
+    by_hand(kb, a)
     first = verifier(kb, 1, stage=2)
     verify.queue(kb, principal=first)
     verify.record(kb, principal=first, item=semantic(a), outcome="refuted", confidence=0.9,
                   reason="В источнике другое значение.", place=PLACE)
-    finish(kb, first)                      # the seal adds a recommendation on the new semantic_doubt item
+    assert finish(kb, first)["to_person"] == 1  # the seal adds a recommendation on the new semantic_doubt item
     verifier(kb, 1, stage=2)
     out = progress.progress(kb)
     assert (out["total"], out["seen"]) == (2, 1)
@@ -295,7 +312,7 @@ def test_the_whole_batch_is_answered_in_one_call(kb, store, docs):
     assert (out["staged"], out["remaining"]) == (1, 0)
     assert [(r["item"], r["code"]) for r in out["refused"]] == [(semantic(ok), "already_answered")]
     assert kb.execute("SELECT scan_seen FROM maintenance_run WHERE id = %s", (p.run_id,)).fetchone()[0] == 3
-    assert finish(kb, p) == {"verified": 1, "to_person": 1, "undecided": 1, "void": 0}
+    assert finish(kb, p) == {"verified": 1, "to_person": 0, "undecided": 2, "void": 0}
 
 
 def test_an_item_of_another_batch_is_refused(kb, store, docs):
@@ -430,9 +447,10 @@ def test_an_open_source_changed_item_holds_the_other_items_of_the_record(kb, sto
 
 def test_what_the_old_rules_left_is_tidied_once_and_without_a_model(kb, store, docs, monkeypatch):
     """Старое сомнение и вопрос о файле, где цитаты на месте, закрыты; запись, о которой никого не спрашивают, — снова
-    черновик. Опровергнутое, ушедшая цитата и статус, поставленный рукой человека, остаются."""
+    черновик. Опровергнутые слова человека, ушедшая цитата и статус, поставленный его рукой, остаются."""
     monkeypatch.setattr(old_queue, "PORTION", 1)
-    doubt, refuted, mine, standing = (send(kb, store, docs, n) for n in range(4))
+    doubt, mine, standing = (send(kb, store, docs, n) for n in range(3))
+    refuted = send(kb, store, docs, 3, agent="person:ann")
     changed, gone = changed_note(kb, store, docs)
     old = person_item(kb, doubt, "semantic_doubt", outcome="uncertain")
     asked = person_item(kb, refuted, "semantic_doubt", outcome="refuted")
@@ -440,13 +458,84 @@ def test_what_the_old_rules_left_is_tidied_once_and_without_a_model(kb, store, d
     for s, agent in ((doubt, KEEPER), (refuted, KEEPER), (mine, "person:ann"), (changed, AUTHOR)):
         records.set_status(kb, "atom", s.records[0]["record_id"], "needs_review", agent=agent)
     with scope.operation(kb, runs.owner(), service=True):
-        assert old_queue.once(kb) == {"doubts": 1, "changed": 1, "drafts": 2}
+        assert old_queue.once(kb) == {"doubts": 1, "changed": 1, "refuted": 0, "drafts": 2, "doubles": 0}
         assert old_queue.once(kb) is None
     assert [item_state(kb, i) for i in (old, stands, asked, gone)] == ["obsolete", "obsolete", "queued", "queued"]
     assert [status(kb, s) for s in (doubt, changed)] == ["draft", "draft"]
     assert [status(kb, s) for s in (refuted, mine)] == ["needs_review", "needs_review"]
     assert kb.execute("SELECT agent, reason FROM status_log WHERE record_id = %s ORDER BY id DESC LIMIT 1",
                       (doubt.records[0]["record_id"],)).fetchone() == (KEEPER, old_queue.REASON)
+
+
+def unsure(conn, item, outcome) -> None:
+    """Ответ с уверенностью 0,4, каким его писала 0.1.0a19: теперь он «не решено»."""
+    conn.execute("UPDATE review_item SET state = 'done', closed_at = now() WHERE id = %s", (item,))
+    conn.execute("INSERT INTO verification (id, review_item_id, method, outcome, confidence, agent, created_at, place) "
+                 "VALUES (%s, %s, 'llm_judge', %s, 0.4, %s, now(), %s)", (uuid7(), item, outcome, KEEPER, Jsonb(PLACE)))
+
+
+def test_old_refutations_of_programs_are_closed_without_a_model(kb, store, docs, monkeypatch):
+    """Вопрос прежних правил о записи программы закрыт. Цитата на месте — запись помечена, и неуверенное «подтверждено»
+    пометку не снимает. Цитаты в документе нет или ответ не был уверенным — снова черновик, и её сравнят заново. Вопрос
+    о словах человека остаётся, и о записи, которую сравнить не с чем, тоже."""
+    monkeypatch.setattr(old_queue, "PORTION", 1)
+    stands, gone, mine, lost, guessed = made = [send(kb, store, docs, n) for n in range(5)]
+    for s, quote in ((stands, PLACE["quote"]), (gone, "w0 = 0,38 кПа"), (mine, PLACE["quote"]), (lost, PLACE["quote"])):
+        review.resolve(kb, semantic(s), "refuted", confidence=0.9, agent=KEEPER, place={"source": 0, "quote": quote})
+    unsure(kb, person_item(kb, stands), "confirmed")
+    records.set_status(kb, "atom", guessed.records[0]["record_id"], "needs_review", agent=KEEPER)
+    unsure(kb, semantic(guessed), "refuted")
+    tamper(kb, lost, verdict="not_found")
+    my_edit(kb, mine.records[0]["record_id"], {"body": {"ru": "Проверить по расчёту."}})
+    asked = [person_item(kb, s, "semantic_doubt", outcome="refuted") for s in made]
+    with scope.operation(kb, runs.owner(), service=True):
+        assert old_queue.once(kb) == {"doubts": 0, "changed": 0, "refuted": 3, "drafts": 2, "doubles": 0}
+    assert [item_state(kb, i) for i in asked] == ["obsolete", "obsolete", "queued", "queued", "obsolete"]
+    assert [status(kb, s) for s in made] == ["needs_review", "draft", "needs_review", "needs_review", "draft"]
+    assert mark(kb, stands) == (0, PLACE["quote"]) and mark(kb, gone) is mark(kb, guessed) is None
+    assert verify.open_count(kb) == 2
+    assert {i["ref"] for i in verify.queue(kb, principal=verifier(kb))["items"]} == {
+        f"atm:{s.records[0]['record_id']}" for s in (gone, guessed)}
+
+
+@pytest.mark.parametrize("step", ["_refuted", "_doubles"])
+def test_a_portion_is_locked_in_the_order_of_a_save(monkeypatch, step):
+    """Вопросы идут в порядке, в каком их задали, а записи блокируются по возрастанию id, как в commit: иначе проход и
+    сохранение нескольких записей ждали бы друг друга."""
+    first, second = sorted([uuid7(), uuid7()])
+
+    class Locked(Exception):
+        pass
+
+    def lock(_conn, pairs):
+        raise Locked(pairs)
+    monkeypatch.setattr(old_queue, "_open", lambda *_: [(uuid7(), uuid7(), r) for r in (second, first, second)])
+    monkeypatch.setattr(records, "_ensure_agent", lambda *_: None)
+    monkeypatch.setattr(records, "_lock_many", lock)
+    with pytest.raises(Locked) as held:
+        getattr(old_queue, step)(None, None)
+    assert held.value.args[0] == [("atom", first), ("atom", second)]
+
+
+def test_old_rows_of_the_check_are_closed_and_compared(kb, store, docs, monkeypatch):
+    """0.1.0a19 ставила пункт пары вместо сравнения: он закрыт, и черновик сравнят. Пара, которую поставил поиск,
+    остаётся, а запись, о которой уже спрашивают, второго пункта не получает."""
+    monkeypatch.setattr(old_queue, "PORTION", 1)
+    alone, asked, sought = made = [send(kb, store, docs, n) for n in range(3)]
+    kb.execute("UPDATE review_item SET state = 'obsolete', closed_at = now() WHERE id = ANY(%s::uuid[])",
+               ([semantic(alone), semantic(sought)],))
+    refs = [f"atm:{s.records[0]['record_id']}" for s in made]
+    old = [person_item(kb, s, "duplicate", pair=refs[2], rule="same_name") for s in (alone, asked)]
+    rec = sought.records[0]
+    with kb.transaction():
+        mine = review.insert_item(kb, "atom", rec["record_id"], rec["revision_id"], "duplicate", changeset_id=None,
+                                  details={"pair": refs[0], "rule": "same_name"}, agent="person:ann",
+                                  at=datetime.now(timezone.utc))["id"]
+    with scope.operation(kb, runs.owner(), service=True):
+        assert old_queue.once(kb) == {"doubts": 0, "changed": 0, "refuted": 0, "drafts": 0, "doubles": 2}
+    assert [item_state(kb, i) for i in (*old, mine)] == ["obsolete", "obsolete", "queued"]
+    assert (verify.open_count(kb), verify.open_count(kb, doubles=True)) == (2, 1)
+    assert {i["ref"] for i in verify.queue(kb, principal=verifier(kb))["items"]} == set(refs[:2])
 
 
 @pytest.mark.parametrize("quote, verdict, after", [
@@ -475,7 +564,8 @@ def test_the_text_around_a_quote_is_given_and_may_prove_a_verdict(kb, store, doc
     assert 0 < len(source["around"]["before"] + source["around"]["after"]) <= 60
     verify.record(kb, principal=p, item=semantic(s), outcome="refuted", confidence=0.95,
                   reason="Дальше сказано про шайбу.", place={"source": 0, "quote": "Шайба под гайкой нужна всегда"})
-    assert finish(kb, p)["to_person"] == 1
+    finish(kb, p)
+    assert mark(kb, s) == (0, "Шайба под гайкой нужна всегда")
 
 
 def test_a_matched_fragment_with_its_words_is_applied(kb, store, docs):
@@ -517,11 +607,13 @@ def test_audit_of_catalysts_own_verdict_is_never_given_nor_batch_accepted(kb, st
 # --- M1: отклонение Каталиста — не итоговое решение человека ---
 
 def test_a_refutation_never_rejects_it_goes_to_the_person_as_advice(kb, store, docs):
-    """N1: Каталист записи не отклоняет. «Опровергнуто» — пункт-сомнение человеку с советом «отклонить» (не уверен,
-    группой не принимается), причиной, местом и цитатой; другие пункты записи остаются открытыми."""
+    """N1: Каталист записи не отклоняет. «Опровергнуто» о записи, статус которой поставил человек, — пункт-сомнение ему
+    с советом «отклонить» (не уверен, группой не принимается), причиной, местом и цитатой; другие пункты записи
+    остаются открытыми."""
     from amemo import review_batch
 
     s = send(kb, store, docs, 1)
+    by_hand(kb, s)
     calibration = person_item(kb, s, reason="calibration")
     assert one_verdict(kb, s, "refuted", PLACE) == ("refuted", None)
     assert status(kb, s) == "needs_review"
@@ -532,7 +624,6 @@ def test_a_refutation_never_rejects_it_goes_to_the_person_as_advice(kb, store, d
     assert (rec["recommend"], rec["sure"], rec["quote"]) == ("reject", False, PLACE["quote"])
     assert rec["reason"] == "Значение совпадает с источником."
     assert review_batch.preview(kb)["items"] == []
-    assert "it never changes the record, it asks the owner, with your reason" in verify.STAGE
 
 
 # --- N1: подтверждение — только по цитате, которая что-то доказывает ---

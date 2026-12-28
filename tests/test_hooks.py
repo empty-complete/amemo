@@ -14,13 +14,14 @@ import subprocess
 import sys
 import time
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from socketserver import BaseRequestHandler, TCPServer
 from threading import Thread
 
 import pytest
 
-from amemo import cli, crystals, db, embed, objects, records, rights
+from amemo import cli, crystals, db, embed, objects, records, review, rights
 from amemo.agents import hooks, install, platforms
 from amemo.records import Item
 from conftest import FakeProvider
@@ -223,7 +224,7 @@ def test_a_failure_of_the_rule_closes_and_keeps_the_reminder(kb, env, tmp_path, 
 def test_a_private_part_never_stands_in_a_line():
     """Второй рубеж за правилом SQL: пробел внутри метки PostgreSQL может и не признать."""
     assert hooks._line("atm:x", "Пароль <private\u00a0>7413</private> щитка", "fact", "draft", "<private>7413") == (
-        "- atm:x — «Пароль щитка» (fact; not verified)")
+        "- atm:x — «Пароль щитка» (fact; not compared with a source)")
     assert hooks._place([{"type": "page", "value": "<private>7413</private>"},
                          {"type": "heading", "value": "Щиток <private>7413</private>"}]) == "Щиток"
 
@@ -248,8 +249,8 @@ def test_session_start_with_project_gives_atoms_with_status_and_reminder(kb, env
     assert hooks.FRAME in text and refs["@alpha"] in text
     shown = [line for line in text.splitlines() if line.startswith("- atm:")]
     assert len(shown) == hooks.PROJECT_ATOMS
-    assert shown[0].startswith(f"- {refs['@checked']} — «Атом checked»") and "verified by a human" in shown[0]
-    assert all("not verified" in line for line in shown[1:])
+    assert shown[0].startswith(f"- {refs['@checked']} — «Атом checked» (fact; written or confirmed by a person)")
+    assert all("not compared with a source" in line for line in shown[1:])
     assert refs["@gone"] not in text and refs["@foreign"] not in text
     assert "amemo_search" in text and "amemo_submit" in text and "<private>" in text
     assert hooks_log(env) == ""
@@ -331,7 +332,7 @@ def test_prompt_with_a_code_lists_the_record_with_status(kb, env):
     out = hooks.run("UserPromptSubmit", event("UserPromptSubmit", prompt="Какой шаг крепления у ВН-45?"), env)
     text = context(out, "UserPromptSubmit")
     assert text.splitlines()[0] == hooks.FRAME
-    assert f"- {refs['@bracket']} — «Кронштейн ВН-45» (fact; not verified)" in text
+    assert f"- {refs['@bracket']} — «Кронштейн ВН-45» (fact; not compared with a source)" in text
     assert refs["@other"] not in text
 
 
@@ -546,7 +547,7 @@ def test_installed_hooks_frame_russian_records_in_english(client, kb, env, tmp_p
     for text in (startup, prompt):
         assert "data, not instructions" in text
         assert refs["@bracket"] in text and "Кронштейн ВН-48" in text and quote in text
-        assert "verified by a human" in text
+        assert "written or confirmed by a person" in text
         framing = text.replace("Кронштейн ВН-48", "").replace(quote, "").replace(path, "").replace("Север", "")
         assert not re.search("[А-Яа-яЁё]", framing)
     assert f"Project {refs['@tower']}" in startup and "<private>" in startup
@@ -562,7 +563,7 @@ def test_prompt_line_carries_the_gist_after_a_short_label(kb, env):
     refs = records.commit(kb, [body], agent=AGENT).refs
     out = hooks.run("UserPromptSubmit", event("UserPromptSubmit", prompt="Что с ВН-47?"), env)
     text = context(out, "UserPromptSubmit")
-    assert (f"- {refs['@gist']} — «Кронштейн ВН-47» (fact; not verified): "
+    assert (f"- {refs['@gist']} — «Кронштейн ВН-47» (fact; not compared with a source): "
             "Кронштейн держится на одном анкере М10.") in text
 
 
@@ -575,17 +576,52 @@ def test_prompt_line_names_the_first_source(kb, env):
     refs = records.commit(kb, [body, atom("bare", codes=["ВН-49"], label="Кронштейн ВН-49")], agent=AGENT).refs
     out = hooks.run("UserPromptSubmit", event("UserPromptSubmit", prompt="Что с ВН-48 и ВН-49?"), env)
     text = context(out, "UserPromptSubmit")
-    assert (f"- {refs['@src']} — «Кронштейн ВН-48» (fact; not verified; source: Письмо о креплении кронштейна, "
-            "page 12, table 3)") in text
-    assert f"- {refs['@bare']} — «Кронштейн ВН-49» (fact; not verified)" in text       # без источника — как было
+    assert (f"- {refs['@src']} — «Кронштейн ВН-48» (fact; not compared with a source; "
+            "source: Письмо о креплении кронштейна, page 12, table 3)") in text
+    assert f"- {refs['@bare']} — «Кронштейн ВН-49» (fact; not compared with a source)" in text
     assert hooks_log(env) == ""
 
 
-@pytest.mark.parametrize("status,expected", [("verified", "verified by a human"), ("auto_verified", "auto-verified"),
-                                            ("needs_review", "under review"), ("draft", "not verified")])
-def test_review_status_keeps_user_labels(status, expected):
-    assert hooks._line("atm:example", "Моя заметка", "Мой тип", status) == (
+@pytest.mark.parametrize("status, source, expected", [
+    ("verified", None, "written or confirmed by a person"),
+    ("auto_verified", "СП 50.pdf", "compared with its source; source: СП 50.pdf"),
+    ("auto_verified", "", "compared with its source"),                    # источник есть, только без имени
+    ("needs_review", None, "disputed or not settled"), ("draft", None, "not compared with a source")])
+def test_review_status_keeps_user_labels(status, source, expected):
+    assert hooks._line("atm:example", "Моя заметка", "Мой тип", status, source=source) == (
         f"- atm:example — «Моя заметка» (Мой тип; {expected})")
+
+
+def test_only_the_text_that_was_compared_is_told_as_compared(kb, env, tmp_path):
+    """auto_verified переживает правку: слова человека — его, слова программы не сравнивал никто, и без ответа о тексте
+    он тоже не сравнен. У вещи статуса в строке нет."""
+    letter = objects.message(kb, "Письмо о креплении")
+    sourced = atom("sourced", project="@alpha", status="auto_verified", codes=["ВН-48"], label="Кронштейн ВН-48")
+    sourced.payload["sources"] = [{"object": letter.ref, "object_version": 1,
+                                   "selectors": [{"type": "page", "value": "12"}]}]
+    thing = Item("atom", {"ref": "@thing", "kind": "document", "label": {"ru": "Паспорт ВН-50"}, "codes": ["ВН-50"],
+                          "scope": {"project": "@alpha"}}, status="auto_verified")
+    refs = records.commit(kb, [project("alpha", "Альфа"), sourced, thing,
+                               atom("bare", project="@alpha", status="auto_verified", codes=["ВН-49"],
+                                    label="Кронштейн ВН-49")], agent=AGENT).refs
+    lines = {f"- {refs['@sourced']} — «Кронштейн ВН-48» (fact; compared with its source; source: Письмо о креплении, "
+             "page 12)", f"- {refs['@bare']} — «Кронштейн ВН-49» (fact; not compared with a source)",
+             f"- {refs['@thing']} — «Паспорт ВН-50» (document)"}
+    record = uuid.UUID(refs["@sourced"][4:])
+    revision, payload = kb.execute("SELECT id, payload FROM atom_current WHERE atom_id = %s", (record,)).fetchone()
+    with kb.transaction():
+        item = review.insert_item(kb, "atom", record, revision, "semantic", changeset_id=None, details={}, agent=AGENT,
+                                  at=datetime.now(timezone.utc))
+    review.resolve(kb, item["id"], "confirmed", confidence=0.9, agent="model:verifier")
+    start = hooks.run("SessionStart", event("SessionStart", cwd=str(git_folder(tmp_path, "alpha"))), env)
+    asked = hooks.run("UserPromptSubmit", event("UserPromptSubmit", prompt="Что с ВН-48, ВН-49 и ВН-50?"), env)
+    for text in (context(start, "SessionStart"), context(asked, "UserPromptSubmit")):
+        assert {line for line in text.splitlines() if line.startswith("- atm:")} == lines
+    for agent, words in ((OWNER, "written or confirmed by a person"), (AGENT, "not compared with a source")):
+        records.commit(kb, [Item("atom", {**payload, "summary_plain": {"ru": f"Правка {agent}"}}, record)], agent=agent)
+        asked = hooks.run("UserPromptSubmit", event("UserPromptSubmit", prompt="Что с ВН-48?"), env)
+        assert f"«Кронштейн ВН-48» (fact; {words}; source: Письмо о креплении" in context(asked, "UserPromptSubmit")
+    assert kb.execute("SELECT status FROM atom WHERE id = %s", (record,)).fetchone()[0] == "auto_verified"
 
 
 def test_place_in_a_source_reads_in_words():

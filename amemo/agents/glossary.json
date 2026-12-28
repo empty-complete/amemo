@@ -94,22 +94,22 @@
       "id": "review",
       "ru": {
         "term": "проверка",
-        "what": "Проверка — решение человека, что запись или связь верна."
+        "what": "При проверке Каталист сравнивает запись агента с её источником."
       },
       "en": {
         "term": "review",
-        "what": "A review is a person's decision that a record or a link is correct."
+        "what": "In a review Catalyst compares an agent's record with its source."
       }
     },
     {
       "id": "draft",
       "ru": {
         "term": "черновик",
-        "what": "Черновик — сохранённая запись, которую ещё никто не проверил."
+        "what": "Черновик — запись агента, которую ещё не сравнили с источником."
       },
       "en": {
         "term": "draft",
-        "what": "A draft is a saved record that nobody has checked yet."
+        "what": "A draft is a record of an agent that is not compared with its source yet."
       }
     },
     {

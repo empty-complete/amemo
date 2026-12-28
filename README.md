@@ -320,7 +320,7 @@ Settings → Catalyst → Team.
   Choosing **Own model** in the panel leaves it unchanged. To turn it off, clear **Work in the background**
   in Settings → Catalyst. Catalyst looks for links between new records and for duplicates. It checks every
   proposal in a separate run; to have another model check, turn on **Check with another model**. By default
-  it also compares records written by programs with their sources and merges clear duplicates. You can undo a merge.
+  it also compares records written by programs with their sources and merges duplicates. You can undo a merge.
 
 Larger jobs and background work run while the amemo app for Windows is open. On Linux and macOS larger jobs do not run
 yet, and `amemo maintain now` starts a background pass.

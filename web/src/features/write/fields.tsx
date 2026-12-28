@@ -14,6 +14,7 @@ import type { RoomPerson } from "../live/collab";
 import { HeldBy } from "../live/HeldBy";
 import { KindPicker } from "./KindPicker";
 import type { Draft, FieldValue, FormField, Quantity, Template } from "./proposal";
+import { SameNameHint } from "./SameNameHint";
 import { useDebounced, useSuggest } from "./Suggest";
 import { storedKeys } from "./sharedFields";
 import { knownSpelling } from "./tagPool";
@@ -174,7 +175,7 @@ export function RefField({
           kinds={kinds}
           onClose={closeCreate}
           onCreated={(ref, label) => {
-            onChange([...value, ref], { ...labels, [ref]: label });
+            onChange(value.includes(ref) ? value : [...value, ref], { ...labels, [ref]: label });
             setText("");
             closeCreate();
           }}
@@ -185,7 +186,8 @@ export function RefField({
 }
 
 /** Новый объект прямо из поля: атом предустановленного вида с одной подписью. Виды — из правила поля kinds, без
- * правила — виды семьи object; выбор — общий KindPicker. Пишет только человек с правом записи: basis не задан. */
+ * правила — виды семьи object; выбор — общий KindPicker. Пишет только человек с правом записи: basis не задан.
+ * Запись с тем же названием уже есть в любом кристалле — она под названием, нажатие берёт её вместо новой. */
 function NewObject({
   initialName,
   kinds,
@@ -248,6 +250,7 @@ function NewObject({
         {t("edit.object_name")}
         <input className="fld" value={name} onChange={(e) => setName(e.target.value)} disabled={saving} />
       </label>
+      <SameNameHint kind={kind} label={name} onPick={(ref, said) => !busy.current && onCreated(ref, said)} />
       <fieldset className="object-field" disabled={saving}>
         <legend>{t("edit.object_class")}</legend>
         <KindPicker

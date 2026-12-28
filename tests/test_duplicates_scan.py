@@ -47,13 +47,14 @@ def clear_pair(kb):
 
 
 @pytest.mark.parametrize("merges, seen", [
-    (True, {"pairs": 2, "merged": 1, "queued": 1, "clear": 0}),
-    (False, {"pairs": 2, "merged": 0, "queued": 2, "clear": 1})])
+    (True, {"pairs": 2, "merged": 1, "queued": 1, "clear": 0, "stopped": False}),
+    (False, {"pairs": 2, "merged": 0, "queued": 2, "clear": 1, "stopped": False})])
 def test_the_pass_merges_the_clear_pair_before_the_agents_and_only_proposes_the_other(kb, merges, seen):
     runs.set_flags(kb, auto_merge=merges)
     clear_pair(kb)
-    put(kb, {"kind": "organization", "label": {"ru": "ООО Ромашка"}})
-    put(kb, {"kind": "organization", "label": {"ru": "Ромашка"}, "aliases": ["ООО «Ромашка»"]})
+    about = [f"atm:{put(kb, {'kind': 'project', 'label': {'ru': 'Мост'}})}"]
+    put(kb, {"kind": "organization", "label": {"ru": "ООО Ромашка"}, "about": about})
+    put(kb, {"kind": "organization", "label": {"ru": "Ромашка"}, "aliases": ["ООО «Ромашка»"], "about": about})
     assert runner._duplicates(kb) == seen
 
 
@@ -79,7 +80,7 @@ def test_owner_command_scans_and_merges_the_clear_group(kb, run):
 
 def test_owner_turns_catalyst_merging_on_and_off(kb, run):
     code, out, _ = run("duplicates", "auto", "on")
-    assert code == 0 and out.strip() == "Catalyst merges obvious duplicates."
+    assert code == 0 and out.strip() == "Catalyst merges duplicates."
     assert runs.state(kb)["auto_merge"] is True
     clear_pair(kb)
     code, out, _ = run("duplicates", "scan", "--json")

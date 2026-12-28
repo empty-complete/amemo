@@ -106,6 +106,21 @@ def test_catalyst_merges_a_clear_pair_only_when_turned_on_and_it_can_be_undone(k
     assert status(kb, b) == "auto_verified"
 
 
+def test_different_of_the_person_holds_through_a_third_card(kb):
+    """Two cards the person parted are both clear pairs with a third one: the first joins it, the other does not."""
+    a, b = pair(kb)
+    c = put(kb, {**OWNER, "summary_plain": {"ru": "Вёл надзор."}, "about": body(kb, b)["about"]})
+    duplicates.mark_distinct(kb, b, c, agent=PERSON, reason="Отец и сын.")
+    auto_on(kb)
+    [done] = duplicates.scan(kb)["merged"]
+    assert done["survivor"] == f"atm:{a}"
+    [left] = {f"atm:{b}", f"atm:{c}"} - {done["retired"]}
+    assert duplicates.scan(kb)["merged"] == [] and status(kb, left[4:]) == "auto_verified"
+    with pytest.raises(merges.MergeError) as e:                          # and once more under the lock
+        merges.merge(kb, a, left, agent=duplicates.CATALYST, auto=True, rule="same_name")
+    assert (e.value.code, e.value.why) == ("merge_not_clear", "person")
+
+
 def test_the_feed_names_the_merge_and_its_one_button_undoes_all_of_it(kb):
     """«Отменить пакет» of the feed on a merge of the Catalyst: the second record is live again with its text, the
     redirect is gone and its links are back (spec «Объединить»: «отменяется одной кнопкой»)."""
@@ -155,14 +170,15 @@ def test_the_records_taken_apart_are_merged_again_until_one_of_them_changes(kb):
     assert status(kb, b) != "superseded" and merged(kb) == 0
 
 
-def test_a_merge_whose_record_was_edited_since_is_not_undone_by_half(kb):
+def test_a_merge_whose_record_was_edited_since_is_undone_and_the_edit_stays(kb):
     a, b = pair(kb)
     auto_on(kb)
     cs = batch_of(kb, duplicates.scan(kb)["merged"][0])
     edit(kb, a, {**OWNER, "summary_plain": {"ru": "Новый текст."}}, agent=PERSON)
-    with pytest.raises(merges.MergeError) as e:
-        api.revert_changeset(kb, cs, agent=PERSON)
-    assert e.value.why == "edited_later" and status(kb, b) == "superseded" and records.merged_into(kb, b) == a
+    out = api.revert_changeset(kb, cs, agent=PERSON)
+    assert out["undoable"] is False                       # the text the merge had written is no more: no way forward
+    assert status(kb, b) == "auto_verified" and records.merged_into(kb, b) is None
+    assert body(kb, a)["summary_plain"] == {"ru": "Новый текст."}
 
 
 def test_a_team_server_never_merges(kb):
@@ -237,8 +253,7 @@ def test_two_notes_with_one_title_are_not_found(kb):
 
 
 def test_initials_only_are_proposed_one_by_one(kb):
-    put(kb, dict(OWNER))
-    put(kb, {"kind": "person", "label": {"ru": "В. В. Пальчиковский"}})
+    pair(kb, {}, {"label": {"ru": "В. В. Пальчиковский"}})
     out = duplicates.scan(kb)
     assert out["clear"] == 0 and [q["rule"] for q in out["queued"]] == ["initials"]
 

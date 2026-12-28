@@ -130,6 +130,29 @@ test("kind and explicit confirmation are required; double click attaches one ato
   expect(onQueued).not.toHaveBeenCalled();
 });
 
+test("a record of this name is there already: a press takes it, no second one is made", async () => {
+  const ref = "atm:019a0000-0000-7000-8000-000000000001";
+  server.use(
+    http.get("*/api/v1/duplicates/candidates", ({ request }) => {
+      const query = new URL(request.url).searchParams;
+      // no crystal is named: the record of this name often lives in another one
+      const items = query.has("crystal")
+        ? []
+        : [{ ref, label: "InchTools", kind: query.get("kind") ?? "", rule: "same_name" }];
+      return HttpResponse.json({ items });
+    }),
+  );
+  const { user, dialog, picker } = await openPicker();
+  expect(dialog.queryByText("Уже есть")).toBeNull();
+  await chooseKind(user, dialog, /^изделие/i);
+  expect(await dialog.findByText("Уже есть")).toBeVisible();
+  await user.click(dialog.getByRole("button", { name: /^InchTools/ }));
+  expect(await screen.findByRole("button", { name: "Убрать InchTools" })).toBeVisible();
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(picker).toHaveFocus());
+  expect(db.records.some((row) => row.label === "InchTools")).toBe(false);
+});
+
 test("service rejection leaves the name and note editable; Esc returns without attaching an object", async () => {
   const { user, dialog, title, picker, onQueued } = await openPicker();
   let release!: () => void;
