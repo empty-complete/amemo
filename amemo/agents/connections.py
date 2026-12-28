@@ -119,8 +119,10 @@ def _which(name: str, env: Mapping[str, str]) -> str | None:
 def _found(program: Program, env: Mapping[str, str]) -> bool:
     home = home_(env)
     if program.id == "claude-desktop":
-        plain, msix = platforms.desktop_configs(env)
-        return bool(msix is not None or (plain is not None and plain.parent.is_dir()))
+        plain, msix, moved = platforms.desktop_files(env)
+        data = platforms.desktop_data(env)
+        return msix is not None or moved is not None or (plain is not None and plain.parent.is_dir()) or \
+            (data is not None and data.is_dir())
     if program.id == "kimi":                      # its folder: KIMI_CODE_HOME, else ~/.kimi-code (platforms.layout)
         folder = (env.get("KIMI_CODE_HOME") or "").strip()
         return (Path(folder).expanduser() if folder else home / ".kimi-code").is_dir()
