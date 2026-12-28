@@ -4,7 +4,7 @@ import { useRouterState } from "@tanstack/react-router";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
-import { corner } from "../../app/shell/corner";
+import { corner, rewritten } from "../../app/shell/corner";
 import mainRu from "../../i18n/ru.json";
 import views from "../../mocks/fixtures/records-b.json";
 import { server } from "../../mocks/node";
@@ -211,6 +211,25 @@ test("one place for two: the talk comes and the panel folds; it is not forgotten
   await toSource();
   await panel(SOURCE);
   expect(corner.get()).toMatchObject({ stands: "page", last: "page" });
+});
+
+test("Catalyst comes over an old version: only the address is rewritten, the page is the same", async () => {
+  const { router } = await open();
+  await press(/^5 версий/);
+  await waitFor(() => expect(chosen()).toBe(R.mine3));
+  await userEvent.click(part(`.vs [data-version="${R.lab3}"]`));
+  await waitFor(() => expect(router.state.location.search).toEqual({ view: "versions", at: R.lab3 }));
+  const steps: boolean[] = [];
+  router.subscribe("onBeforeNavigate", ({ fromLocation, toLocation }) => {
+    steps.push(!rewritten(fromLocation, toLocation));
+  });
+  act(() => corner.stand("talk"));
+  await waitFor(() => expect(router.state.location.search).toEqual({}));
+  expect(steps).toEqual([false]);
+  // a link of the talk to a version of this very record is one
+  const search = { view: "versions", at: R.lab3 } as never;
+  await act(() => router.navigate({ to: "/atom/$ref", params: { ref: VERSIONED }, search }));
+  expect(steps).toEqual([false, true]);
 });
 
 test("«Сведения» and «Исходник» lie over the panel: ‹ and Ctrl+\\ lead back to its name", async () => {

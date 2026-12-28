@@ -3,7 +3,7 @@ import { createRootRoute, Outlet, useRouter, useRouterState } from "@tanstack/re
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../api/queries";
-import { corner, useCorner } from "../app/shell/corner";
+import { corner, rewritten, useCorner } from "../app/shell/corner";
 import { menuStore, useMenuOpen } from "../app/shell/menu";
 import { panelOut } from "../app/shell/panelOut";
 import { Sidebar } from "../app/shell/Sidebar";
@@ -148,7 +148,8 @@ function Shell() {
         if (chatEntry.current && toLocation.state.__TSR_key === chatEntry.current) {
           setPressed(false);
           setChatOpen(true);
-        } else if (fromLocation?.href !== toLocation.href) setChatOpen(false);
+        } else if (fromLocation?.href !== toLocation.href && !rewritten(fromLocation, toLocation))
+          setChatOpen(false);
       }),
     [router],
   );

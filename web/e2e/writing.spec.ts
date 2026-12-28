@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { column } from "./frame";
+import { column, openColumn } from "./frame";
 
 const E3 = "atm:0193b7c2-5e1a-7d40-9f2e-000000000003";
 const N1 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000001e";
@@ -190,6 +190,21 @@ test("the panel of a record and that of Catalyst have one place and one button",
   await button("Свернуть панель: Каталист").click();
   await expect(button("Развернуть панель: Каталист")).toBeFocused();
   expect(await where("Развернуть панель: Каталист")).toEqual(corner);
+});
+
+test("in a middle-sized window Catalyst stays when he comes over a version", async ({ page, isMobile }) => {
+  test.skip(isMobile, "on a phone a panel is a page");
+  await page.setViewportSize({ width: 900, height: 740 });
+  await page.goto(`./atom/${A3}`);
+  await page.getByRole("button", { name: /^5 версий/ }).click();
+  const rows = page.getByRole("list", { name: "Версии, новые сверху" });
+  await rows.getByRole("button", { name: /^Анна/ }).click();
+  await expect(page).toHaveURL(/at=/);
+  const nav = await openColumn(page);
+  await nav.getByRole("button", { name: "Каталист", exact: true }).click();
+  await expect(page.locator(".beside")).toHaveCount(0);
+  await expect(page).not.toHaveURL(/at=/);
+  await expect(page.getByRole("region", { name: "Каталист", exact: true })).toBeVisible();
 });
 
 test("живой предпросмотр: разметка скрыта вне строки с курсором", async ({ page }) => {

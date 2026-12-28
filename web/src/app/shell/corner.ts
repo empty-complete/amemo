@@ -1,6 +1,8 @@
 // The place at the right of the sheet belongs to two panels, Catalyst's and that of the open record: one of them stands
 // there at a time. Folded, one button in the corner brings back the one that stood last.
+import type { ParsedLocation } from "@tanstack/react-router";
 import { useSyncExternalStore } from "react";
+import { tabs } from "../tabs/store";
 
 type Which = "talk" | "page";
 /** The panel the open page has to show. name: what it opens at, for the reader. */
@@ -36,3 +38,9 @@ export const corner = {
 };
 
 export const useCorner = () => useSyncExternalStore(corner.subscribe, corner.get, corner.get);
+
+type Place = Pick<ParsedLocation, "pathname" | "state">;
+/** The page has only rewritten its own address, as the history does when no version is chosen any more. That is no
+ * step to another page. */
+export const rewritten = (from: Place | undefined, to: Place) =>
+  from?.pathname === to.pathname && tabs.stays(from.state, to.state);
