@@ -23,21 +23,26 @@ type Sound = { blob: Blob; broken: boolean };
 const interrupted = new Map<string, Sound>();
 const returning = new Map<string, (sound: Sound) => void>();
 
-export function DictationButton({
-  ref,
-  resumeKey,
-  onPhaseChange,
-  onTranscript,
-  onBusyChange,
-  disabled = false,
-}: {
+type Options = {
   ref?: Ref<DictationHandle>;
   resumeKey?: string;
   onPhaseChange?: (phase: Phase) => void;
   onTranscript: (text: string, send?: boolean) => void;
   onBusyChange?: (busy: boolean) => void;
   disabled?: boolean;
-}) {
+  /** A record offers the settings in a toast. Only an explicit finish may send an order. */
+  record?: { off: () => void };
+};
+
+export function useDictation({
+  ref,
+  resumeKey,
+  onPhaseChange,
+  onTranscript,
+  onBusyChange,
+  record,
+  disabled = false,
+}: Options) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const [phase, changePhase] = useState<Phase>("idle");
@@ -168,7 +173,7 @@ export function DictationButton({
         finish();
       } catch (error) {
         if (signal.aborted) return;
-        submit.current = false;
+        if (!record) submit.current = false;
         const code = errorCode(error);
         setNotice(code);
         if (!sound.size) {
@@ -199,7 +204,8 @@ export function DictationButton({
       if (signal.aborted) return;
       if (!settings.model || !settings.runtime) {
         finish();
-        settingsWindow.open("speech");
+        if (record) record.off();
+        else settingsWindow.open("speech");
         return;
       }
       if (
@@ -226,7 +232,7 @@ export function DictationButton({
       };
       // while the scene is up, the recording so far is transcribed every few seconds (first minute only) for
       // the line under the ring; one request at a time, dropped when dictation stops
-      const interimOn = effectsLevel() !== "off";
+      const interimOn = !!record || effectsLevel() !== "off";
       let interimRun: AbortController | null = null;
       const interimTimer = interimOn
         ? window.setInterval(() => {
@@ -306,54 +312,58 @@ export function DictationButton({
     }
   }
   const label = t(`speech.${phase === "failed" ? "idle" : phase}`);
+  const microphone = (
+    <span className="dictation__micwrap">
+      <Tip text={label} placement="top">
+        <Focusable>
+          <button
+            type="button"
+            ref={mic}
+            className="iconbtn dictation__mic"
+            aria-label={label}
+            aria-pressed={recording}
+            disabled={!recording && (phase !== "idle" || disabled)}
+            onClick={() => (recording ? stop(!!record) : void begin())}
+          >
+            {recording ? (
+              <span className="dictation__stop" aria-hidden="true" />
+            ) : (
+              <Icon name="mic" size={20} />
+            )}
+          </button>
+        </Focusable>
+      </Tip>
+      {(phase === "recording" || phase === "transcribing" || closing) && (
+        // decorative: whatever happens to the ring, dictation goes on
+        <EffectBoundary fallback={null}>
+          <DictationEffect
+            phase={phase === "recording" ? "recording" : "transcribing"}
+            closing={closing && resting}
+            stream={stream}
+            text={interim}
+            anchor={mic.current}
+            onStop={() => stop()}
+          />
+        </EffectBoundary>
+      )}
+    </span>
+  );
+  return { phase, notice, interim, microphone, begin, stop, cancel, retry: () => again.current() };
+}
+
+export function DictationButton(options: Options) {
+  const { t } = useTranslation();
+  const { phase, notice, microphone, cancel, retry } = useDictation(options);
   return (
-    <span className="dictation" data-busy={!resting || undefined}>
-      <span className="dictation__micwrap">
-        <Tip text={label} placement="top">
-          <Focusable>
-            <button
-              type="button"
-              ref={mic}
-              className="iconbtn dictation__mic"
-              aria-label={label}
-              aria-pressed={recording}
-              disabled={!recording && (phase !== "idle" || disabled)}
-              onClick={() => (recording ? stop() : void begin())}
-            >
-              {recording ? (
-                <span className="dictation__stop" aria-hidden="true" />
-              ) : (
-                <Icon name="mic" size={20} />
-              )}
-            </button>
-          </Focusable>
-        </Tip>
-        {(phase === "recording" || phase === "transcribing" || closing) && (
-          // decorative: whatever happens to the ring, dictation goes on
-          <EffectBoundary fallback={null}>
-            <DictationEffect
-              phase={phase === "recording" ? "recording" : "transcribing"}
-              closing={closing && resting}
-              stream={stream}
-              text={interim}
-              anchor={mic.current}
-              onStop={() => stop()}
-            />
-          </EffectBoundary>
-        )}
-      </span>
+    <span className="dictation" data-busy={(phase !== "idle" && phase !== "failed") || undefined}>
+      {microphone}
       {phase !== "idle" && (
         <span className="dictation__status">
           <span role="status" data-tip={phase === "failed" ? t(`speech.errors.${notice}`) : undefined}>
             {t(`speech.status_${phase}`)}
           </span>
           {phase === "failed" && (
-            <button
-              type="button"
-              className="dictation__cancel"
-              disabled={disabled}
-              onClick={() => again.current()}
-            >
+            <button type="button" className="dictation__cancel" disabled={options.disabled} onClick={retry}>
               {t("speech.retry")}
             </button>
           )}
