@@ -58,14 +58,21 @@ test("токен только для чтения: читает, запись �
 });
 
 test("a read-only token can browse record types and open the matching records", async ({ page }) => {
-  await page.goto("./kinds");
+  await page.goto("./");
   await page.getByLabel("Ключ доступа").fill(TOKENS.reader);
   await page.getByRole("button", { name: "Войти" }).click();
-  const region = page.getByRole("region", { name: "Виды записей" });
-  await region.getByRole("link", { name: /Вопрос/ }).waitFor();
-  await expect(region.getByRole("link", { name: "Настроить шаблоны" })).toHaveCount(0);
-  await region.getByRole("link", { name: /Вопрос/ }).click();
-  await expect(page.getByRole("heading", { name: "Вопрос", exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Вход", exact: true })).toBeHidden();
+  const place = await openPlace(page, "kinds");
+  const row = place.getByRole("button", { name: "Вопрос", exact: true });
+  await expect(row).toBeVisible();
+  await expect(place.getByRole("button", { name: "Новый вид" })).toHaveCount(0);
+  await row.click();
+  // the same page, only read
+  const number = place.getByRole("link", { name: /^\d+ запис/ });
+  await expect(number).toBeVisible();
+  await expect(place.getByRole("textbox")).toHaveCount(0);
+  await expect(place.getByRole("button", { name: "Свойство" })).toHaveCount(0);
+  await number.click();
   await expect(page.locator("main .page-head .count")).toBeVisible();
 });
 

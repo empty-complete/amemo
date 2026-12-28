@@ -1,5 +1,5 @@
 import { HttpResponse, http } from "msw";
-import type { operations } from "../api/schema";
+import type { components, operations } from "../api/schema";
 import { normalize } from "../features/source/quote";
 import { tidied } from "../features/text/textForm";
 import { hasText, type LangString, pickText } from "../ui/lang";
@@ -12,6 +12,7 @@ import { problem } from "./handlers-b";
 import { isObjectKind } from "./objects";
 
 type Spoken = operations["spokenChange"]["requestBody"]["content"]["application/json"];
+type Schemas = components["schemas"];
 type L = LangString;
 type Sel = { type: string; value?: unknown; label?: string };
 type Src = { object?: string; object_version?: number; selectors?: Sel[]; quote?: string | null };
@@ -33,6 +34,57 @@ type Payload = {
 type Proposal = { target: "atom" | "entity"; payload: Payload; record_id?: string | null };
 type LinkP = { src: string; dst: string; rel: string };
 type Issue = { code: string; severity: "violation"; message: string; path: string; ref: string };
+
+/** The text a new record begins with, as the service keeps it: no empty lines before it, no white space after it. */
+function startText(start: { ru?: string; en?: string } | null | undefined): L | undefined {
+  const kept = Object.entries(start ?? {}).flatMap(([slot, text]) =>
+    text?.trim() ? [[slot, text.replace(/^\s*\n/, "").trimEnd()]] : [],
+  );
+  return kept.length ? Object.fromEntries(kept) : undefined;
+}
+
+/** What a save is checked with: another state of the kind has another stamp. */
+const stampOf = ({ label, description, form, body, widgets, start, added }: Schemas["TemplateView"]) =>
+  JSON.stringify([label, description, form, body, widgets, start, added]);
+
+const kindChanged = (code: string) =>
+  problem(409, "The kind was changed meanwhile", `the kind ${code} was changed`, "kind_changed");
+
+/** Every kind of the sample. The service supplies the default atom form even when a vocabulary kind has no template;
+ * what the person added to a kind out of the box lies over it. library — with the stamp and the records put away. */
+function kindViews(library: boolean): Schemas["TemplateView"][] {
+  const stored = db.templates as unknown as Schemas["TemplateView"][];
+  const form = stored.find((t) => t.code === "fact")?.form ?? [];
+  const bare = vocabKind.filter((kind) => !stored.some((t) => t.code === kind.code));
+  const plain = bare.map(
+    (kind): Schemas["TemplateView"] => ({
+      code: kind.code,
+      label: kind.label,
+      family: kind.family as Schemas["TemplateView"]["family"],
+      pack: kind.pack,
+      target: "atom",
+      applies_to: kind.code,
+      description: null,
+      form,
+      body: "wanted",
+      widgets: ["sources", "links"],
+      editable: false,
+    }),
+  );
+  return [...stored, ...plain].map(({ start: shipped, ...kind }) => {
+    const page = db.kindPages[kind.code];
+    const start = page?.start ?? shipped;
+    const records = db.records.filter((r) => r.kind_or_class === kind.code);
+    const away = records.filter((r) => db.away[r.ref]).length;
+    const view: Schemas["TemplateView"] = {
+      ...kind,
+      ...(hasText(start) ? { start } : {}),
+      ...(kind.editable ? {} : { added: page?.added ?? [] }),
+      records: records.length - away,
+    };
+    return library ? { ...view, away, stamp: stampOf(view) } : view;
+  });
+}
 
 /** Счётчик запросов записи — e2e проверяет, что «Отменить» ничего не отправил. */
 export const writeLog: string[] = [];
@@ -373,87 +425,69 @@ export const handlersD = [
   }),
 
   http.get("/api/v1/templates", ({ request }) => {
-    const target = new URL(request.url).searchParams.get("target");
-    // The service supplies the default atom form even when a vocabulary kind has no template override.
-    const templates = [...db.templates];
-    const defaultForm = templates.find((t) => t.code === "fact")?.form ?? [];
-    for (const kind of vocabKind) {
-      if (!templates.some((t) => t.target === "atom" && t.code === kind.code)) {
-        templates.push({
-          code: kind.code,
-          label: kind.label,
-          family: kind.family,
-          pack: kind.pack,
-          target: "atom",
-          applies_to: kind.code,
-          description: null,
-          form: defaultForm,
-          body: "wanted",
-          widgets: ["sources", "links"],
-          editable: false,
-          records: 0,
-        });
-      }
-    }
-    const count = (_type: string, code: string) => db.records.filter((r) => r.kind_or_class === code).length;
+    const query = new URL(request.url).searchParams;
+    const library = query.get("view") === "library";
     return HttpResponse.json(
-      templates
-        .filter((t) => (target === "entity" ? t.family === "object" : true))
-        .map((t) => ({ ...t, records: count(t.target, t.code) })),
+      kindViews(library).filter((t) => query.get("target") !== "entity" || t.family === "object"),
     );
   }),
   http.put("/api/v1/packs/mine/templates/:code", async ({ params, request }) => {
     const code = String(params.code);
-    const d = (await request.json()) as {
-      label: L;
-      target: "atom" | "entity";
-      family: string;
-      form: { key: string; label: L; type: string }[];
-      body: string;
-      widgets: string[];
-    };
-    const clash = db.templates.find((t) => t.code === code && !t.editable);
-    if (clash) return problem(409, `Код «${code}» уже занят видом пакета ${clash.pack}`);
+    const { stamp, start, ...d } = (await request.json()) as Schemas["TemplateDraft"];
+    const was = kindViews(true).find((t) => t.code === code);
+    if (was && !was.editable)
+      return problem(409, `Код «${code}» уже занят видом пакета ${was.pack}`, undefined, "template_exists");
+    if (stamp !== undefined && stamp !== was?.stamp) return kindChanged(code);
     const issues: Issue[] = [];
-    if (!hasText(d.label))
-      issues.push({
-        code: "required",
-        severity: "violation",
-        message: "Нужно имя вида",
-        path: "label.ru",
-        ref: code,
-      });
+    const missing = (message: string, path: string) =>
+      issues.push({ code: "required", severity: "violation", message, path, ref: code });
+    if (!hasText(d.label)) missing("Нужно имя вида", "label.ru");
     d.form.forEach((f, i) => {
-      if (!hasText(f.label))
-        issues.push({
-          code: "required",
-          severity: "violation",
-          message: "Нужно имя свойства",
-          path: `form[${i}].label.ru`,
-          ref: code,
-        });
+      if (!hasText(f.label)) missing("Нужно имя свойства", `form[${i}].label.ru`);
     });
     if (issues.length)
       return HttpResponse.json(
-        { type: "about:blank", title: "Шаблон не прошёл проверку", status: 422, issues },
+        {
+          type: "about:blank",
+          title: "Шаблон не прошёл проверку",
+          status: 422,
+          code: "template_invalid",
+          issues,
+        },
         { status: 422, headers: { "content-type": "application/problem+json" } },
       );
-    const view = {
+    const text = start === undefined ? was?.start : startText(start);
+    const stored = {
+      ...d,
       code,
       pack: "mine",
       applies_to: code,
-      description: null,
+      description: d.description ?? null,
       editable: true,
-      records: 0,
-      ...d,
+      ...(text ? { start: text } : {}),
     };
-    db.templates = [...db.templates.filter((t) => t.code !== code), view as never];
+    db.templates = [...db.templates.filter((t) => t.code !== code), stored as never];
     db.save();
-    return HttpResponse.json(view);
+    return HttpResponse.json(kindViews(true).find((t) => t.code === code));
+  }),
+  http.put("/api/v1/templates/:code/page", async ({ params, request }) => {
+    const code = String(params.code);
+    const body = (await request.json()) as Schemas["TemplatePage"];
+    const was = kindViews(true).find((t) => t.code === code);
+    if (!was) return problem(404, "Такого вида нет", undefined, "not_found");
+    if (!was.added) return problem(409, "Это свой вид", undefined, "template_exists");
+    if (body.stamp !== was.stamp) return kindChanged(code);
+    db.kindPages[code] = {
+      ...db.kindPages[code],
+      ...(body.start === undefined ? {} : { start: startText(body.start) ?? {} }),
+      ...(body.added ? { added: body.added } : {}),
+    };
+    db.save();
+    return HttpResponse.json(kindViews(true).find((t) => t.code === code));
   }),
   http.delete("/api/v1/packs/mine/templates/:code", ({ params }) => {
     const n = db.records.filter((r) => r.kind_or_class === params.code).length;
-    if (n) return problem(409, `Есть записи этого вида: ${n}`, "Сначала смените им вид");
+    if (n) return problem(409, `Есть записи этого вида: ${n}`, "Сначала смените им вид", "template_in_use");
     db.templates = db.templates.filter((t) => t.code !== params.code);
     db.save();
     return new HttpResponse(null, { status: 204 });

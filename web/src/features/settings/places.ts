@@ -4,7 +4,7 @@
 // means, so every link of an older version keeps working.
 import type { components } from "../../api/schema";
 import type { IconName } from "../../ui/icons";
-import { CLOUD_CHATS, MENU, MY_KINDS, ONTOLOGY_LIBRARY, refusedOf, teamOf } from "./store";
+import { CLOUD_CHATS, MENU, ONTOLOGY_LIBRARY, refusedOf, teamOf } from "./store";
 
 export type SectionId =
   | "profile"
@@ -18,7 +18,8 @@ export type SectionId =
 
 /** What a place, a page or a row needs to be shown: own — the person of their own amemo; owner — the owner of the
  * base; server — a page of a team server; home — not a team server; connect — may connect apps; writes — a person who
- * may write; the rest are the features a team server may refuse (Session.off). */
+ * may write; kinds — a person who may change the kinds of records (on a team server its administrator); the rest are
+ * the features a team server may refuse (Session.off). */
 export type Need =
   | "own"
   | "owner"
@@ -26,13 +27,14 @@ export type Need =
   | "home"
   | "connect"
   | "writes"
+  | "kinds"
   | "documents"
   | "speech"
   | "updates"
   | "catalyst";
 
 export interface Page {
-  /** the address after the section; a page behind a page has both names: «kinds/mine» */
+  /** the address after the section; a page behind a page has both names: «kinds/note» */
   id: string;
   /** the key of its name */
   title: string;
@@ -67,8 +69,7 @@ export const PLACES: readonly Place[] = [
     aliases: ["files"],
     pages: [
       { id: "tags", title: "tags.title", aliases: ["tags"] },
-      { id: "kinds", title: "settings.s_kinds", aliases: ["kinds"] },
-      { id: "kinds/mine", title: "kinds.title", aliases: [MY_KINDS] },
+      { id: "kinds", title: "settings.s_kinds", aliases: ["kinds", "kinds/mine", "atoms/kinds/mine"] },
     ],
   },
   {
@@ -122,11 +123,25 @@ export type Spot = { section: SectionId; page?: string; anchor?: string };
 
 export const HOME: Spot = { section: "profile" };
 
-/** What a place gets from the shell: its open page, the row to show, and the way to a page of its own. */
+/** «kinds/<code>»: the page of one kind; KIND_NEW — of a kind that is not there yet. */
+const KIND = "kinds/";
+export const KIND_NEW = "new";
+export const kindPage = (code: string) => `${KIND}${code}`;
+/** The code in the address of a page of a kind; undefined — another page. */
+export const kindOf = (page?: string) => (page?.startsWith(KIND) ? page.slice(KIND.length) : undefined);
+
+/** What a place gets from the shell: its open page, the row to show, and the ways it may go. */
 export interface PageProps {
   page?: string;
   anchor?: string;
-  go: (page: string) => void;
+  /** opens a page of this place; focus — what takes the focus there, «‹» without it */
+  go: (page: string, focus?: string) => void;
+  /** the way of «‹» */
+  back: () => void;
+  /** the open page goes on under another address: nothing on it moves, the cursor stays */
+  become: (page: string) => void;
+  /** where the buttons of the page stand: in the line of its title or of «‹» */
+  acts: HTMLElement | null;
 }
 
 /** Where an id leads. An id nobody knows leads to «Профиль». */
@@ -139,15 +154,20 @@ export function resolve(raw: string): Spot {
       if (raw === `${place.id}/${page.id}` || page.aliases?.includes(raw))
         return { section: place.id, page: page.id };
   }
+  if (/^atoms\/kinds\/[a-z0-9_]+$/.test(raw)) return { section: "atoms", page: raw.slice("atoms/".length) };
   return raw.startsWith(teamOf("")) || raw.startsWith(refusedOf("")) ? { section: "storage" } : HOME;
 }
 
 const BY_ID = Object.fromEntries(PLACES.map((x) => [x.id, x])) as Record<SectionId, Place>;
 export const placeOf = (section: SectionId): Place => BY_ID[section];
-export const pageOf = (spot: Spot): Page | undefined =>
-  placeOf(spot.section).pages.find((x) => x.id === spot.page);
+/** The page of a spot. That of a kind stands in no table: it has no title, its name is the name of the kind. */
+export function pageOf(spot: Spot): (Omit<Page, "title"> & { title?: string }) | undefined {
+  const code = kindOf(spot.page);
+  if (spot.page && code) return { id: spot.page, needs: code === KIND_NEW ? ["kinds"] : [] };
+  return placeOf(spot.section).pages.find((x) => x.id === spot.page);
+}
 
-/** The full address of a spot, the one resolve() reads: «atoms/kinds/mine». */
+/** The full address of a spot, the one resolve() reads: «atoms/kinds/note». */
 export const addressOf = (spot: Spot): string => (spot.page ? `${spot.section}/${spot.page}` : spot.section);
 
 /** Where «‹» leads from a page: the page above it, or its section. */
@@ -166,6 +186,7 @@ export function metNeeds(session: Session | undefined, connect: boolean): Readon
   if (person && session?.local && !session.role) met.add("own");
   if (session?.owner) met.add("owner");
   if (person && session?.can_write) met.add("writes");
+  if (met.has("writes") && !off.has("kinds_edit")) met.add("kinds");
   if (connect) met.add("connect");
   for (const feature of ["documents", "speech", "updates", "catalyst"] as const)
     if (!off.has(feature)) met.add(feature);
@@ -249,8 +270,11 @@ export const SETTINGS: readonly Setting[] = [
     at: "atoms/tags",
     words: "хэштег хештег метка переименовать объединить hashtag label rename merge",
   },
-  { id: "kinds", at: "atoms/kinds", words: "виды записей шаблоны record types templates" },
-  { id: "my-kinds", at: "atoms/kinds/mine", words: "вид записи шаблон template", needs: ["writes"] },
+  {
+    id: "kinds",
+    at: "atoms/kinds",
+    words: "виды записей шаблоны record types templates вид записи шаблон template мои виды my kinds",
+  },
   {
     id: "new-in",
     at: "atoms",

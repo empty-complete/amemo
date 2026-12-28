@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { openPlace } from "./settings";
 
 const E3 = "atm:0193b7c2-5e1a-7d40-9f2e-000000000003";
 const N1 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000001e";
@@ -243,17 +244,21 @@ test("неверная цитата — замечание уровня 2 у и�
   await expect(sources).toContainText("Погрешность ±2 % в диапазоне");
 });
 
-test("свой вид из конструктора — сразу в /new", async ({ page }) => {
-  await page.goto("./kinds");
-  await page.getByRole("link", { name: "Настроить шаблоны" }).click();
-  const dlg = page.getByRole("region", { name: "Мои виды" });
-  await dlg.getByRole("button", { name: "Вид" }).click();
-  await dlg.getByRole("textbox", { name: "Имя вида" }).fill("Обход площадки");
-  await dlg.getByRole("button", { name: "Добавить свойство" }).click();
-  await dlg.getByRole("textbox", { name: "Имя свойства" }).fill("Что нашли");
-  await dlg.getByRole("button", { name: "Сохранить вид" }).click();
-  await expect(dlg.getByText("Вид «Обход площадки» сохранён")).toBeVisible();
-  await page.keyboard.press("Escape");
+/** The save of a kind that carries these words. */
+const kindSaved = (page: Page, words: string) =>
+  page.waitForResponse((r) => r.request().method() === "PUT" && !!r.request().postData()?.includes(words));
+
+test("свой вид со страницы в настройках — сразу в /new", async ({ page }) => {
+  const place = await openPlace(page, "kinds");
+  await place.getByRole("button", { name: "Новый вид", exact: true }).click();
+  const name = place.getByRole("textbox", { name: "Название", exact: true });
+  await expect(name).toBeFocused();
+  await name.fill("Обход площадки");
+  await place.getByRole("button", { name: "Свойство", exact: true }).click();
+  await page.keyboard.type("Что нашли");
+  const saved = kindSaved(page, "Что нашли");
+  await page.keyboard.press("Enter");
+  await saved;
   await page.goto("./new?kind=obkhod_ploshchadki");
   await expect(page.getByRole("button", { name: /Вид: Обход площадки/ })).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Что нашли" })).toBeVisible();
@@ -298,23 +303,29 @@ test("загрузка файла в «+ Источник»", async ({ page }) =
   await expect(page.getByRole("heading", { name: "Обход_ноябрь.md" })).toBeVisible();
 });
 
-test("конструктор видов на низком экране: длинная форма листается, «Сохранить вид» достижима", async ({
+test("страница вида на низком экране: до последнего свойства и до текста можно дойти", async ({
   page,
   isMobile,
 }) => {
   test.skip(isMobile, "высота окна задаётся явно");
   await page.setViewportSize({ width: 1280, height: 520 });
-  await page.goto("./kinds");
-  await page.getByRole("link", { name: "Настроить шаблоны" }).click();
-  const dlg = page.getByRole("region", { name: "Мои виды" });
-  await dlg.getByRole("button", { name: "Вид", exact: true }).click();
-  await dlg.getByRole("textbox", { name: "Имя вида" }).fill("Длинный обход");
-  for (const name of ["Что нашли", "Где", "Кто смотрел", "Что сделали"]) {
-    await dlg.getByRole("button", { name: "Добавить свойство" }).click();
-    await dlg.getByRole("textbox", { name: "Имя свойства" }).last().fill(name);
+  const place = await openPlace(page, "atoms/kinds/new");
+  const name = place.getByRole("textbox", { name: "Название", exact: true });
+  await name.fill("Длинный обход");
+  const props = ["Что нашли", "Где", "Кто смотрел", "Что сделали"];
+  for (const prop of props) {
+    await place.getByRole("button", { name: "Свойство", exact: true }).click();
+    // the kind is saved meanwhile: the cursor stays in the new line
+    await page.keyboard.type(prop);
   }
-  await dlg.getByRole("button", { name: "Сохранить вид" }).click();
-  await expect(dlg.getByText("Вид «Длинный обход» сохранён")).toBeVisible();
+  await place.getByRole("textbox", { name: "Текст новой записи" }).click();
+  await page.keyboard.type("Начало обхода:");
+  const saved = kindSaved(page, "Начало обхода:");
+  await name.click();
+  type Saved = { form: { label: { ru?: string } }[]; start?: { ru?: string } };
+  const kind = (await (await saved).json()) as Saved;
+  expect(kind.form.map((x) => x.label.ru)).toEqual(props);
+  expect(kind.start?.ru).toBe("Начало обхода:");
 });
 
 test("подсказки в тексте: @ — вид из настроек в «О чём», [[ — запись; ссылки уходят связями", async ({

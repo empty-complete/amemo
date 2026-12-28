@@ -141,12 +141,31 @@
   background: var(--surface-secondary);
   color: var(--foreground);
 }
+/* what a page can do stands in the line of its title or of «‹», at the right edge */
+.settings__group:has(> .setpage__acts) {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.settings__group:has(> .setpage__acts) > :not(.setpage__back, .setpage__acts, h2, .sr-only) {
+  grid-column: 1 / -1;
+}
+.settings__group:has(> .setpage__acts) > :is(.setpage__back, h2) {
+  grid-column: 1;
+  align-self: center;
+}
+.setpage__acts {
+  display: flex;
+  grid-column: 2;
+  align-items: center;
+  gap: var(--s-xs);
+  min-height: var(--set-h);
+  margin: 0 0 var(--s-xs) var(--s-md);
+  color: var(--muted);
+  font-size: var(--t-label);
+  white-space: nowrap;
+}
 /* the way back to the list of places: only a phone has it */
 .setview__up {
   display: none;
-}
-.setview__page .kindspage {
-  max-width: none;
 }
 /* подзаголовок внутри места (Каталист) */
 .settings__sub {
@@ -323,6 +342,10 @@
   .setwin__bar > .setview__up ~ .setwin__title,
   .settings__head > .setview__up ~ h1 {
     display: none;
+  }
+  .setpage__acts .button {
+    min-width: 2.75rem;
+    height: 2.75rem;
   }
   .setview__page[data-way="beside"] {
     --set-from: 8px 0;

@@ -1,6 +1,6 @@
 import type { components } from "../../api/schema";
-import { answers, found, HOME, metNeeds, opens, PLACES, resolve, SETTINGS } from "./places";
-import { CATALYST_TEAM, CLOUD_CHATS, MENU, MY_KINDS, ONTOLOGY_LIBRARY, teamOf } from "./store";
+import { answers, found, HOME, KIND_NEW, metNeeds, opens, PLACES, resolve, SETTINGS } from "./places";
+import { CATALYST_TEAM, CLOUD_CHATS, kindPlace, MENU, ONTOLOGY_LIBRARY, teamOf } from "./store";
 
 type Session = components["schemas"]["Session"];
 const person: Session = {
@@ -27,7 +27,11 @@ const OLD: Record<string, string> = {
   files: "atoms",
   tags: "atoms/tags",
   kinds: "atoms/kinds",
-  [MY_KINDS]: "atoms/kinds/mine",
+  "kinds/mine": "atoms/kinds",
+  "atoms/kinds/mine": "atoms/kinds",
+  [kindPlace()]: "atoms/kinds",
+  [kindPlace("zamer_2")]: "atoms/kinds/zamer_2",
+  "atoms/kinds/new": "atoms/kinds/new",
   documents: "documents",
   zotero: "documents/library",
   styles: "documents/library",
@@ -98,6 +102,16 @@ test("«Команда» of Catalyst is a page of the owner: nobody else opens o
   const finds = (met: typeof own) => SETTINGS.some((x) => x.id === "specialists" && found(met, x));
   expect([own, other].map((met) => opens(met, resolve(CATALYST_TEAM)))).toEqual([true, false]);
   expect([own, other].map(finds)).toEqual([true, false]);
+});
+
+test("the page of a new kind opens for who may change kinds, that of a kind for everybody", () => {
+  const server = { ...person, owner: false };
+  const admin = metNeeds({ ...server, role: "admin" }, false);
+  const member = metNeeds({ ...server, role: "member", off: ["kinds_edit"] }, false);
+  const reader = metNeeds({ ...server, role: "reader", can_write: false, off: ["kinds_edit"] }, false);
+  const open = (id: string) => [own, admin, member, reader].map((met) => opens(met, resolve(id)));
+  expect(open(kindPlace("note"))).toEqual([true, true, true, true]);
+  expect(open(kindPlace(KIND_NEW))).toEqual([true, true, false, false]);
 });
 
 test("what a team server refuses is not found either", () => {

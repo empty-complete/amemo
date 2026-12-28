@@ -147,10 +147,10 @@ export const corePlugin: Plugin = {
     },
     {
       id: "amemo.kinds",
-      title: { ru: "Виды записей", en: "Record types" },
+      title: { ru: "Виды записей", en: "Record kinds" },
       icon: "stack",
-      words: "факт требование kinds",
-      run: ({ navigate }) => navigate("/kinds"),
+      words: "факт требование шаблоны types templates",
+      run: () => settingsWindow.open("kinds"),
     },
     {
       id: "amemo.base",

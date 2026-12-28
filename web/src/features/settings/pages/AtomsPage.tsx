@@ -1,37 +1,42 @@
 // «Атомы»: теги, виды записей, папка для новых и вид, который отмечает «@».
+import { Button } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { lazy, Suspense, useState } from "react";
 import { ComboBox, Input, ListBox, ListBoxItem, Popover } from "react-aria-components";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../../api/errors";
 import { q } from "../../../api/queries";
 import type { components } from "../../../api/schema";
 import { useNewNoteFolder } from "../../../app/shell/folderTree";
+import { Icon } from "../../../ui/icons";
 import { useText } from "../../../ui/lang";
 import { RegionState } from "../../../ui/RegionState";
 import { Select } from "../../../ui/Select";
-import { personKinds, sentence } from "../../kinds/shown";
+import { kindRows } from "../../kinds/shown";
+import { useKindList } from "../../kinds/useKindList";
 import { useMentionKind } from "../../write/mentionKind";
 import { useNeeds } from "../needs";
-import type { PageProps } from "../places";
-import { Group, PageFace, PageRow, Row } from "../Row";
-import { settingsWindow } from "../store";
+import { KIND_NEW, kindOf, kindPage, type PageProps } from "../places";
+import { Group, PageRow, Row } from "../Row";
+import { kindPlace } from "../store";
 import { TagsSection } from "../TagsSection";
+import "../../kinds/i18n/load";
 import "../../palette/palette.css";
 
-const KindDrawer = lazy(() => import("../../kinds/KindDrawer").then((m) => ({ default: m.KindDrawer })));
+const KindPage = lazy(() => import("../../kinds/KindPage").then((m) => ({ default: m.KindPage })));
 
 type Folder = components["schemas"]["Folder"];
 const flat = (fs: Folder[]): string[] => fs.flatMap((f) => [f.path, ...flat(f.children)]);
 
-export function AtomsPage({ page, go }: PageProps) {
+export function AtomsPage({ page, go, back, become, acts }: PageProps) {
   if (page === "tags") return <TagsSection />;
-  if (page === "kinds") return <Kinds go={go} />;
-  if (page === "kinds/mine")
+  if (page === "kinds") return <Kinds go={go} acts={acts} />;
+  const kind = kindOf(page);
+  if (kind)
     return (
       <Suspense fallback={<RegionState state="loading" />}>
-        <KindDrawer />
+        <KindPage code={kind} go={go} back={back} become={become} acts={acts} />
       </Suspense>
     );
   return <Rows go={go} />;
@@ -40,13 +45,13 @@ export function AtomsPage({ page, go }: PageProps) {
 function Rows({ go }: Pick<PageProps, "go">) {
   const { t } = useTranslation();
   const tags = useQuery(q.tagsAll());
-  const kinds = useQuery(q.templates("atom"));
+  const kinds = useKindList();
   return (
     <Group>
       <PageRow label={t("tags.title")} value={tags.data?.length} to="atoms/tags" onOpen={() => go("tags")} />
       <PageRow
         label={t("settings.s_kinds")}
-        value={kinds.data && personKinds(kinds.data).length}
+        value={kinds.data?.length}
         to="atoms/kinds"
         onOpen={() => go("kinds")}
       />
@@ -60,54 +65,43 @@ function Rows({ go }: Pick<PageProps, "go">) {
   );
 }
 
-/** «Виды»: the name, the number of records and the way to them. Service kinds of the packs without records are hidden
- * (kinds/shown.ts); own kinds are made and changed in «Мои виды», the last row. */
-function Kinds({ go }: Pick<PageProps, "go">) {
+/** «Виды записей»: a list of templates, and a template opens as a page. */
+function Kinds({ go, acts }: Pick<PageProps, "go" | "acts">) {
   const { t } = useTranslation();
-  const { lang, text } = useText();
+  const { lang } = useText();
   const { met } = useNeeds();
-  const types = useQuery({ ...q.templates("atom"), staleTime: 0 });
-  if (types.error)
-    return (
+  const kinds = useKindList();
+  if (!kinds.data)
+    return kinds.error ? (
       <RegionState
         state="error"
-        message={errorText(types.error, t("region.offline"))}
-        retry={() => void types.refetch()}
+        message={errorText(kinds.error, t("region.offline"))}
+        retry={() => void kinds.refetch()}
       />
-    );
-  if (!types.data) return <RegionState state="loading" />;
-  const byName = new Intl.Collator(lang);
-  const rows = personKinds(types.data)
-    .map((type) => ({ type, label: sentence(text(type.label) || type.code, lang) }))
-    .sort(
-      (a, b) =>
-        Number(b.type.code === "note") - Number(a.type.code === "note") || byName.compare(a.label, b.label),
+    ) : (
+      <RegionState state="loading" />
     );
   return (
-    <Group>
-      <ul className="setlist" aria-label={t("settings.s_kinds")}>
-        {rows.map(({ type, label }) => (
-          <li key={type.code}>
-            <Link
-              className="settings__row settings__row--page"
-              to="/records"
-              search={{ target: "atom", kind: [type.code] }}
-              onClick={() => settingsWindow.close()}
-            >
-              <PageFace
-                label={label}
-                value={
-                  typeof type.records === "number" ? t("records.count", { count: type.records }) : undefined
-                }
-              />
-            </Link>
-          </li>
-        ))}
-      </ul>
-      {met.has("writes") && (
-        <PageRow label={t("kinds.title")} to="atoms/kinds/mine" onOpen={() => go("kinds/mine")} />
-      )}
-    </Group>
+    <>
+      {acts &&
+        met.has("kinds") &&
+        createPortal(
+          <Button size="sm" variant="secondary" onPress={() => go(kindPage(KIND_NEW), ".title--edit")}>
+            <Icon name="plus" size={14} />
+            {t("kindpage.new")}
+          </Button>,
+          acts,
+        )}
+      <Group>
+        <ul className="setlist" aria-label={t("settings.s_kinds")}>
+          {kindRows(kinds.data, lang).map(({ kind: { code }, name }) => (
+            <li key={code}>
+              <PageRow label={name} to={kindPlace(code)} onOpen={() => go(kindPage(code))} />
+            </li>
+          ))}
+        </ul>
+      </Group>
+    </>
   );
 }
 
@@ -164,16 +158,13 @@ export function NewInField() {
   );
 }
 
-/** Which kind of atom `@` marks in the quick capture (write/mentionKind.ts): the kinds a person sees. */
+/** Which kind of atom `@` marks in the quick capture (write/mentionKind.ts). */
 export function MentionKind() {
   const { t } = useTranslation();
-  const { lang, text } = useText();
+  const { lang } = useText();
   const [kind, setKind] = useMentionKind();
-  const types = useQuery(q.templates("atom"));
-  const byName = new Intl.Collator(lang);
-  const rows = personKinds(types.data ?? [])
-    .map((type) => ({ code: type.code, label: sentence(text(type.label) || type.code, lang) }))
-    .sort((a, b) => byName.compare(a.label, b.label));
+  const kinds = useKindList();
+  const rows = kindRows(kinds.data ?? [], lang).map((x) => ({ code: x.kind.code, label: x.name }));
   if (!rows.some((r) => r.code === kind)) rows.unshift({ code: kind, label: kind });
   return (
     <Select label={t("settings.mention_kind")} value={kind} onChange={(v) => setKind(v)}>

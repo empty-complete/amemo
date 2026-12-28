@@ -10,7 +10,7 @@ import { selectTrigger } from "../../test/select";
 import { keyChords } from "./pages/GeneralPage";
 import { SettingsView } from "./SettingsView";
 import SettingsWindow from "./SettingsWindow";
-import { MY_KINDS, settingsWindow, teamOf } from "./store";
+import { kindPlace, settingsWindow, teamOf } from "./store";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -82,7 +82,7 @@ test("«Атомы»: the tags and the kinds behind «›» with their numbers, 
   const { container } = await renderWithApp(<SettingsView initial="files" />);
   const place = within(screen.getByRole("region", { name: "Атомы" }));
   expect(await place.findByRole("button", { name: /^Теги\s*\d+$/ })).toBeInTheDocument();
-  expect(await place.findByRole("button", { name: /^Виды\s*\d+$/ })).toBeInTheDocument();
+  expect(await place.findByRole("button", { name: /^Виды записей\s*\d+$/ })).toBeInTheDocument();
   expect(place.getByRole("combobox", { name: "Папка для новых" })).toHaveAttribute(
     "placeholder",
     "Без папки",
@@ -118,7 +118,8 @@ test("the search finds a setting by its old name and says where it is now", asyn
     ["подключения", "Приложения"],
     ["хэштег", "Атомы › Теги"],
     ["объединить", "Атомы › Теги"],
-    ["виды записей", "Атомы › Виды"],
+    ["виды записей", "Атомы › Виды записей"],
+    ["мои виды", "Атомы › Виды записей"],
     ["смысловой", "Общие › Поиск по смыслу"],
     ["версия и", "Общие › Версия"],
   ] as const) {
@@ -205,55 +206,42 @@ test("a phone: an address of a place opens the place, not the list", async () =>
   expect(screen.getByRole("region", { name: "Клавиши" })).toBeInTheDocument();
 });
 
-test("atom kinds are listed in place: note first, no table button, no empty pack kinds", async () => {
-  for (const r of db.records)
-    if (r.target === "atom" && r.kind_or_class === "decision") r.kind_or_class = "fact";
+test("«Виды записей»: every kind is a row with its name alone, «Заметка» first", async () => {
   await renderWithApp(<SettingsView initial="kinds" />);
-  const region = screen.getByRole("region", { name: "Виды" });
-  const rows = await within(region).findAllByRole("link");
-  expect(rows[0]).toHaveAccessibleName(/^Заметка/);
-  expect(within(region).getByRole("link", { name: /^Вопрос/ })).toHaveAttribute(
-    "href",
-    expect.stringContaining("question"),
-  );
-  // core «decision» without records and the meteo pack's «sensor_reading» (0 records in the sample) are hidden
-  expect(within(region).queryByRole("link", { name: /Решение/i })).toBeNull();
-  expect(within(region).queryByRole("link", { name: /Показание датчика/i })).toBeNull();
-  expect(screen.queryByRole("button", { name: "Открыть таблицу" })).toBeNull();
+  const page = within(screen.getByRole("region", { name: "Виды записей" }));
+  const list = within(await page.findByRole("list", { name: "Виды записей" }));
+  const names = list.getAllByRole("button").map((x) => x.textContent ?? "");
+  expect(names[0]).toBe("Заметка");
+  expect(names.slice(1)).toEqual(names.slice(1).toSorted(new Intl.Collator("ru").compare));
+  // nothing is hidden or set apart: a kind without records, a kind of things, a kind of another pack
+  for (const name of ["Решение", "Проект", "Объект", "Формула", "Показание датчика"])
+    expect(names.filter((x) => x === name)).toEqual([name]);
 });
 
-test("a pack kind in use is listed in sentence case with its count", async () => {
-  const sensor = db.templates.find((x) => x.code === "sensor_reading");
-  const fact = db.records.find((r) => r.target === "atom" && r.kind_or_class === "fact");
-  if (!sensor || !fact) throw new Error("fixture");
-  sensor.label = { ru: "показание датчика", en: "sensor reading" };
-  fact.kind_or_class = "sensor_reading";
-  await renderWithApp(<SettingsView initial="kinds" />);
-  const region = screen.getByRole("region", { name: "Виды" });
-  expect(await within(region).findByRole("link", { name: /^Показание датчика/ })).toHaveTextContent(
-    "1 запись",
-  );
-});
-
-test("«Мои виды» is a page inside Settings with the way back to «Виды»", async () => {
+test("a kind opens as a page, «‹» leads back to its row", async () => {
   const user = userEvent.setup();
-  const close = vi.spyOn(settingsWindow, "close");
   await renderWithApp(<SettingsView initial="kinds" />);
-  await user.click(await screen.findByRole("button", { name: "Мои виды" }));
-  const page = await screen.findByRole("region", { name: "Мои виды" });
-  expect(await within(page).findByRole("button", { name: "Вид" })).toBeInTheDocument();
-  expect(close).not.toHaveBeenCalled();
-  expect(screen.queryByRole("dialog")).toBeNull();
-  await user.click(within(page).getByRole("button", { name: "Виды" }));
-  expect(await screen.findByRole("region", { name: "Виды" })).toBeInTheDocument();
-  expect(screen.queryByRole("region", { name: "Мои виды" })).toBeNull();
+  await user.click(await screen.findByRole("button", { name: "Решение" }));
+  const page = within(await screen.findByRole("region", { name: "Решение" }));
+  expect(await page.findByText("Действует с")).toBeInTheDocument();
+  await user.click(page.getByRole("button", { name: "Виды записей" }));
+  expect(await screen.findByRole("button", { name: "Решение" })).toHaveFocus();
 });
 
-test("Settings can open straight on «Мои виды», as «Настроить виды» in the kind picker does", async () => {
-  await renderWithApp(<SettingsView initial={MY_KINDS} />);
-  const page = await screen.findByRole("region", { name: "Мои виды" });
-  expect(await within(page).findByRole("button", { name: "Вид" })).toBeInTheDocument();
-  expect(within(page).getByRole("button", { name: "Виды" })).toBeInTheDocument();
+test("a kind nobody has any more leads to the list", async () => {
+  await renderWithApp(<SettingsView initial={kindPlace("no_such_kind")} />);
+  expect(await screen.findByRole("region", { name: "Виды записей" })).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Заметка" })).toBeInTheDocument();
+});
+
+test("«Новый вид» stands beside the title for who may change kinds, a reader has only a list", async () => {
+  const first = await renderWithApp(<SettingsView initial="kinds" />);
+  expect(await screen.findByRole("button", { name: "Новый вид" })).toBeInTheDocument();
+  first.unmount();
+  server.use(http.get("*/api/v1/session", () => HttpResponse.json({ ...session, can_write: false })));
+  await renderWithApp(<SettingsView initial="kinds" />);
+  await screen.findByRole("button", { name: "Заметка" });
+  expect(screen.queryByRole("button", { name: "Новый вид" })).toBeNull();
 });
 
 test("Settings can open straight on «Команда» of a cloud crystal, as «Тот же id» of a person does", async () => {

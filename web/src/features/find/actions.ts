@@ -90,7 +90,9 @@ const GO: Action[] = [
     ...page("/changes"),
     keys: "G C",
   }),
-  action("kinds", text("Виды записей", "Record types"), "stack", "факт требование kinds", page("/kinds")),
+  action("kinds", text("Виды записей", "Record kinds"), "stack", "факт требование шаблоны types templates", {
+    run: () => settingsWindow.open("kinds"),
+  }),
   action("bundles", text("Подборки", "Bundles"), "download", "экспорт списки", page("/bundles")),
   action("base", text("О кристалле", "About this crystal"), "crystal", "хранилище", page("/base")),
   action("people", text("Люди", "People"), "user", "", {
@@ -141,8 +143,8 @@ export function useActions(ask: (() => void) | null): Action[] {
     const settings = t("settings.title");
     const place = (spot: Spot, icon: IconName, title: string, needs?: readonly Need[]): Action[] => {
       const at = addressOf(spot);
-      // «Люди» is a place of its own above
-      if (!allows(met, needs) || at === "profile/people") return [];
+      // «Люди» and «Виды записей» stand above by themselves
+      if (!allows(met, needs) || at === "profile/people" || at === "atoms/kinds") return [];
       const section = spot.page && PLACES.find((x) => x.id === spot.section);
       return [
         action(`settings.${at}`, text(t(title), t(title)), icon, PLACE_WORDS[at] ?? "", {

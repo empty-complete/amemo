@@ -6,6 +6,7 @@ import { SelectionPill } from "../../ui/amorph/SelectionPill";
 import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { useMigrationOpen } from "../crystals/migrationView";
+import { KindName } from "../kinds/KindName";
 import { useNeeds } from "./needs";
 import { CONTROLS, PAGES } from "./pages";
 import {
@@ -15,6 +16,7 @@ import {
   answers,
   found,
   HOME,
+  kindOf,
   type Need,
   opens,
   PLACES,
@@ -35,8 +37,9 @@ import "./i18n/load";
 /** Where the new page comes from: the page of a row — from the right, the way back — from the left, another place —
  * from below. */
 type Way = "beside" | "deeper" | "back";
-/** focus — what takes the focus in the new place; none — it stays where it is (the menu). */
-type At = { spot: Spot; way?: Way; focus?: string };
+/** focus — what takes the focus in the new place; none — it stays where it is (the menu). as — the address the open
+ * page was opened by, when it goes on under another one: it is not drawn anew. */
+type At = { spot: Spot; way?: Way; focus?: string; as?: string };
 
 const depth = (spot: Spot) => (spot.page ? spot.page.split("/").length : 0);
 
@@ -56,6 +59,7 @@ export function SettingsView({
   const turn = given ?? own;
   const [at, setAt] = useState<At>(() => ({ spot: resolve(initial) }));
   const [query, setQuery] = useState("");
+  const [acts, setActs] = useState<HTMLElement | null>(null);
   const title = useId();
   const field = useRef<HTMLInputElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -64,9 +68,11 @@ export function SettingsView({
   const open = opens(met, at.spot);
   const spot = open || !known ? at.spot : HOME;
   const address = addressOf(spot);
+  const drawn = at.as ?? address;
   const place = placeOf(spot.section);
   const page = pageOf(spot);
   const Page = PAGES[spot.section];
+  const kind = kindOf(spot.page);
   const finding = query.trim() !== "";
   // while the migration is open its own heading «Переезд из …» heads the page; «Кристаллы» stays for the screen reader
   const migrating = useMigrationOpen() && spot.section === "storage";
@@ -82,7 +88,7 @@ export function SettingsView({
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the shown place changes
   useLayoutEffect(() => {
     if (body.current && (finding || !spot.anchor)) body.current.scrollTop = 0;
-  }, [address, finding]);
+  }, [drawn, finding]);
   useEffect(() => {
     if (!at.focus) return;
     const into = body.current?.querySelector<HTMLElement>(at.focus) ?? body.current?.querySelector("h2");
@@ -154,7 +160,7 @@ export function SettingsView({
           <Found query={query} met={met} onOpen={(next) => go(next, next.page ? ".setpage__back" : "h2")} />
         ) : (
           <section
-            key={address}
+            key={drawn}
             className="settings__group setview__page"
             data-way={at.way}
             aria-labelledby={title}
@@ -165,14 +171,20 @@ export function SettingsView({
                 {t(pageOf(above(spot))?.title ?? place.title)}
               </button>
             )}
-            <h2 id={title} tabIndex={-1} className={migrating ? "sr-only" : undefined}>
-              {t(page?.title ?? place.title)}
+            {kind && <span ref={setActs} className="setpage__acts" />}
+            {/* the page of a kind draws its name itself, as a title one writes in */}
+            <h2 id={title} tabIndex={-1} className={migrating || kind ? "sr-only" : undefined}>
+              {kind ? <KindName code={kind} /> : t(page?.title ?? place.title)}
             </h2>
+            {page?.id === "kinds" && <span ref={setActs} className="setpage__acts" />}
             {open || known ? (
               <Page
                 page={spot.page}
                 anchor={spot.anchor}
-                go={(id) => go({ section: spot.section, page: id }, ".setpage__back")}
+                go={(id, focus = ".setpage__back") => go({ section: spot.section, page: id }, focus)}
+                back={back}
+                become={(id) => setAt({ spot: { section: spot.section, page: id }, way: at.way, as: drawn })}
+                acts={acts}
               />
             ) : (
               <RegionState state="loading" />

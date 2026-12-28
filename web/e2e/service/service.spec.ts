@@ -1,7 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { searchAll } from "../find";
-import { activateSampleLibrary, openCrystalBranch, openSampleCrystal } from "./sample-crystal";
+import { openPlace } from "../settings";
+import { openCrystalBranch, openSampleCrystal } from "./sample-crystal";
 
 // e2e против настоящей службы на образце tools/seed_sample.py (метеостанция МС-1). Ссылки на записи — через
 // поиск службы: идентификаторы у каждого запуска свои. Тесты идут по порядку и меняют базу.
@@ -215,33 +216,25 @@ test("подборка: антология — zip и HTML-отчёт", async ({
   expect(problems).toEqual([]);
 });
 
-test("«Мои виды» на службе: свой вид, запись по его форме, удалить вид с записями — отказ словами", async ({
+test("свой вид на службе: страница вида, сразу запись по нему, удаление при записях — отказ", async ({
   page,
 }) => {
-  // длинный путь по службе: сохранение вида, запись с окном отмены 6,5 с, снова конструктор
+  // длинный путь по службе: сохранение вида, запись с окном отмены 6,5 с, снова страница вида
   test.setTimeout(90_000);
   const problems = watch(page);
-  await page.goto("./kinds");
-  await page.getByRole("link", { name: "Настроить шаблоны" }).click();
-  const dlg = page.getByRole("region", { name: "Мои виды" });
-  await dlg.getByRole("button", { name: "Вид", exact: true }).click();
-  await dlg.getByRole("textbox", { name: "Имя вида" }).fill("Обход площадки");
-  await dlg.getByRole("button", { name: "Добавить свойство" }).click();
-  await dlg.getByRole("textbox", { name: "Имя свойства" }).fill("Что нашли");
-  await dlg.getByRole("button", { name: "Сохранить вид" }).click();
-  await expect(dlg.getByText("Вид «Обход площадки» сохранён")).toBeVisible();
-  await page.keyboard.press("Escape");
-  const home = await activateSampleLibrary(page);
+  const place = await openPlace(page, "kinds");
+  await place.getByRole("button", { name: "Новый вид", exact: true }).click();
+  await place.getByRole("textbox", { name: "Название", exact: true }).fill("Обход площадки");
+  await place.getByRole("button", { name: "Свойство", exact: true }).click();
+  await page.keyboard.type("Что нашли");
+  const saved = page.waitForResponse(
+    (r) => r.request().method() === "PUT" && !!r.request().postData()?.includes("Что нашли"),
+  );
+  await page.keyboard.press("Enter");
+  expect((await saved).ok()).toBe(true);
 
-  await page.goto("./kinds");
-  await page
-    .getByRole("main")
-    .getByRole("link", { name: /Обход площадки.*0 записей/ })
-    .press("Enter");
-  await expect(page.locator("main .page-head .count")).toHaveText("0 записей");
-
-  // форма вида — от службы: запись уходит с полем свойства и проходит проверку
-  await page.goto(`./new?kind=obkhod_ploshchadki&crystal=${home}`);
+  // вид уже есть в кристаллах человека; форма — от службы: запись уходит с полем свойства и проходит проверку
+  await page.goto("./new?kind=obkhod_ploshchadki");
   await page.getByRole("textbox", { name: "Заголовок" }).fill("Обход 10 ноября");
   await page.getByRole("textbox", { name: "Что нашли" }).fill("растяжка ослабла");
   await page.getByRole("main").getByRole("button", { name: "Готово" }).click();
@@ -253,18 +246,16 @@ test("«Мои виды» на службе: свой вид, запись по 
   expect(rec.payload.kind).toBe("obkhod_ploshchadki");
   expect(rec.payload.qualifiers?.[0]?.value_text).toBe("растяжка ослабла");
 
-  await page.goto("./kinds");
-  const tile = page.getByRole("main").getByRole("link", { name: /Обход площадки/ });
-  await expect(tile).toContainText("1 запись");
-  await tile.press("Enter");
+  await openPlace(page, "atoms/kinds/obkhod_ploshchadki");
+  await expect(place.getByRole("link", { name: "1 запись", exact: true })).toBeVisible();
+  await place.getByRole("button", { name: "Ещё", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Удалить", exact: true }).click();
+  const held = place.getByRole("alert");
+  await expect(held).toHaveText("Сначала смените вид у 1 записи");
+  await held.getByRole("link").click();
   await expect(page.locator("main .page-head .count")).toHaveText("1 запись");
   await expect(page.getByRole("main").getByRole("link", { name: /Обход 10 ноября/ })).toBeVisible();
-  await page.goBack();
-  await page.getByRole("link", { name: "Настроить шаблоны" }).click();
-  await dlg.getByRole("button", { name: "Обход площадки" }).click();
-  await dlg.getByRole("button", { name: "Удалить вид" }).click();
-  await expect(dlg).toContainText("есть записи");
-  expect(problems.filter((p) => !p.includes("409"))).toEqual([]);
+  expect(problems).toEqual([]);
 });
 
 test("загрузка файла на службу: новый — объект, тот же ещё раз — тот же объект", async ({ page }) => {

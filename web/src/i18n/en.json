@@ -2651,7 +2651,7 @@
     },
     "kinds": {
       "button": "Record kinds",
-      "title": "Record kinds",
+      "title": "Kinds in this crystal",
       "allowed": "Allowed in this crystal",
       "count_one": "{{count}} record",
       "count_few": "{{count}} records",

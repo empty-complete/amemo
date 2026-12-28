@@ -89,8 +89,15 @@ const opened: [string, string, (p: import("@playwright/test").Page) => Promise<v
       await p.getByRole("table", { name: "Бэкапы" }).waitFor();
     },
   ],
-  ["виды записей", "./kinds", async () => {}],
-  ["конструктор видов", "./kinds?view=templates", async () => {}],
+  ["виды записей", "./kinds", async (p) => p.getByRole("button", { name: "Заметка" }).waitFor()],
+  [
+    "страница нового вида",
+    "./?settings=atoms/kinds/new",
+    async (p) => {
+      await p.getByRole("textbox", { name: "Текст новой записи" }).waitFor();
+      await p.getByRole("button", { name: "Свойство", exact: true }).click();
+    },
+  ],
   [
     "«+ Источник»",
     `./new?about=${E3}`,
