@@ -5752,7 +5752,7 @@ const scenes = {
     await edit.scrollIntoViewIfNeeded();
     await shot(page, "79b-ontologist-invalid", { button: await box(edit) });
   },
-  // 79. Один вопрос на задачу «ключ API или подождать»: по каждой причине, ожидание подписки со временем следующей
+  // 79. Один вопрос на задачу «остановить или продолжить»: по каждой причине, ожидание подписки со временем следующей
   // попытки, готовый ответ, вопрос без ответа и причина, по которой проверка остановилась.
   async "79-catalyst-question"(page) {
     for (const reason of SWITCH_REASONS) {

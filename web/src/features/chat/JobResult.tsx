@@ -383,6 +383,7 @@ export function Result({
   // once a key was offered or chosen in this job, the advice to connect a key is left out
   const advised = job.switch || job.offered || job.ended === "key_budget";
   const reasons = refusals(job).flatMap((shown) => {
+    if (shown.reason?.startsWith("independence_")) return [t("dialogue.resource.switch_independent_review")];
     if (shown.reason === "browser_isolation_unavailable") return [t("research.isolation")];
     const short = advised && t(`dialogue.refused.${shown.reason}`, { defaultValue: "" });
     return [short || t(`error.code.${shown.reason}`, { defaultValue: t("chat.offline") })];

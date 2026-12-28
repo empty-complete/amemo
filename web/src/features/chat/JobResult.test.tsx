@@ -133,6 +133,13 @@ test("задача остановлена после пяти отказов: о
   expect(document.body.textContent).not.toMatch(/ключ API/);
 });
 
+test("проверить некому: ответ не проверен", async () => {
+  const failed = step(1, "failed", "independence_unavailable");
+  const { job } = asked(JOB, "partial", [{ ...failed, state: "failed" }]);
+  await renderWithApp(<Result job={job} thread="t" refresh={() => {}} />);
+  expect(await screen.findByText("Ответ не проверен: нужна вторая модель")).toBeVisible();
+});
+
 test("задача закрыта сроком: так и сказано", async () => {
   const job = {
     id: "0193b7c2-0000-7000-8000-0000000000e6",

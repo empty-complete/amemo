@@ -211,7 +211,7 @@ test("взятое из прошлой проверки тоже прочита�
   expect(screen.queryByText(/v1|\[0, 20\)/)).toBeNull();
 });
 
-test("проверка ждёт: одна фраза, бесплатное «Продолжить» есть всегда — ни строки счёта, ни паузы", async () => {
+test("проверка ждёт: одна фраза, одно действие после остановки — ни строки счёта, ни паузы", async () => {
   const waiting = {
     id: "0193b7c2-0000-7000-8000-0000000000d1",
     step: "analyst",
@@ -249,7 +249,7 @@ test("проверка ждёт: одна фраза, бесплатное «П�
   };
   const first = await renderWithApp(<RevisionReport id={ID} owner="owner-waits" />);
   expect(await screen.findByText("Сейчас продолжится")).toBeInTheDocument();
-  expect(names()).toEqual(["Продолжить", expect.stringMatching(/^Продолжить за деньги, до/), "Остановить"]);
+  expect(names()).toEqual(["Остановить", expect.stringMatching(/^Продолжить за деньги, до/)]);
   expect(screen.queryByText(/Прочитано/)).toBeNull();
   expect(screen.queryByRole("button", { name: "Подробнее" })).toBeNull();
   first.unmount();
@@ -257,15 +257,13 @@ test("проверка ждёт: одна фраза, бесплатное «П�
   given = { clients: [] };
   const second = await renderWithApp(<RevisionReport id={ID} owner="owner-waits-free" />);
   await userEvent.click(await screen.findByRole("button", { name: "Продолжить" }));
-  expect(names()).toEqual(["Продолжить", "Остановить"]);
+  expect(names()).toEqual(["Остановить", "Продолжить"]);
   await waitFor(() => expect(sent).toEqual(["resume"]));
   second.unmount();
-  // вход уже сделан, а следующая попытка только через час: её не ждут
   given = { clients: [], switch: "provider_refused" };
   await renderWithApp(<RevisionReport id={ID} owner="owner-waits-signin" />);
-  await userEvent.click(await screen.findByRole("button", { name: "Продолжить" }));
-  expect(names()).toEqual(["Войти", "Продолжить", "Остановить"]);
-  await waitFor(() => expect(sent).toEqual(["resume", "resume"]));
+  expect(await screen.findByRole("button", { name: "Войти" })).toBeVisible();
+  expect(names()).toEqual(["Остановить", "Войти"]);
 });
 
 test("отчёт сравнивается с прошлым под «Подробнее»; удаление спрашивает", async () => {

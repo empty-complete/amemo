@@ -36,10 +36,7 @@ function focusOn(target: Element | null | undefined) {
 
 const PROGRAMS: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex" };
 
-/** One sentence per job — what it waits for — and the answers: the free one first, then going on for money with its
- *  price in the button, then the stop. `title` names the job when several are listed together. `after` says where
- *  the focus goes when an answer from the keyboard takes the block away (the report's line, the next job in
- *  Settings). `resume`: the wait can be tried again at once, for free (a check of the base waits for days). */
+/** Stop first, then one way forward. A report without a paid option can retry its subscription at once. */
 export function ResourceDecision({
   job,
   refresh,
@@ -130,7 +127,13 @@ export function ResourceDecision({
   const p = job.proposal;
   const waiting = p?.waiting && job.state === "waiting_budget" ? p.waiting : null;
   const held = p ? null : (job.held ?? null);
-  const records = ["selection_changed", "graph_changed", "finding_unavailable", "input_changed", "replan_limit"];
+  const records = [
+    "selection_changed",
+    "graph_changed",
+    "finding_unavailable",
+    "input_changed",
+    "replan_limit",
+  ];
   const canResume =
     held && held !== "connection_required" && (job.state === "paused" || job.state === "waiting_budget");
   const interrupted = p ? [] : job.steps.filter((step) => step.reason === "unconfirmed_dispatch");
@@ -164,10 +167,9 @@ export function ResourceDecision({
     decide.mutate({ action, version: job.version });
   };
   const busy = decide.isPending || undefined;
-  // only a key is left (independent review), or nothing to wait for (key_changed)
-  const free = !!p && !waiting && p.switch !== "independent_review" && p.switch !== "key_changed";
-  // the key is offered while it can still change something: a wait does not offer it again once it was chosen
-  const paid = !waiting || ((p?.clients ?? []).length > 0 && job.switch !== "paid");
+  const outlined = { size: "sm", type: "button", variant: "outline", "aria-disabled": busy } as const;
+  const paid = !signIn && !!p?.clients.length && (!waiting || job.switch !== "paid");
+  const retry = waiting && resume && !signIn && !paid && !p?.late;
   return (
     <fieldset ref={box} className="resource-decision" aria-label={title ?? t("dialogue.resource.question")}>
       {title && <p className="resource-decision__job">{title}</p>}
@@ -200,35 +202,23 @@ export function ResourceDecision({
         <p>{t("dialogue.resource.blocked")}</p>
       )}
       <Acts>
-        {signIn && (
+        <Button {...outlined} onPress={() => send("cancel")}>
+          {t("dialogue.resource.cancel")}
+        </Button>
+        {(signIn || noModel) && (
           <Button
-            size="sm"
+            {...outlined}
             onPress={() => {
-              // the job waits meanwhile and asks nothing more; once signed in, «Продолжить» tries it at once
-              if (free && !decide.isPending) decide.mutate({ action: "wait", version: job.version });
+              if (decide.isPending) return;
+              if (signIn && !waiting) decide.mutate({ action: "wait", version: job.version });
               settingsWindow.open("keeper");
             }}
           >
-            {t("dialogue.resource.sign_in")}
-          </Button>
-        )}
-        {noModel && (
-          <Button size="sm" onPress={() => settingsWindow.open("keeper")}>
-            {t("dialogue.resource.connect")}
-          </Button>
-        )}
-        {free && !signIn && (
-          <Button size="sm" aria-disabled={busy} onPress={() => send("wait")}>
-            {t("dialogue.resource.switch_wait")}
-          </Button>
-        )}
-        {waiting && (resume || signIn) && (
-          <Button size="sm" variant="outline" aria-disabled={busy} onPress={() => send("resume")}>
-            {t("dialogue.revision_resume")}
+            {t(signIn ? "dialogue.resource.sign_in" : "dialogue.resource.connect")}
           </Button>
         )}
         {p && paid && (
-          <Button size="sm" variant="outline" aria-disabled={busy} onPress={() => send("confirm")}>
+          <Button {...outlined} onPress={() => send("confirm")}>
             {p.total_cost != null
               ? t("dialogue.resource.pay", { cost: usd(p.total_cost, i18n.language) })
               : p.cost != null
@@ -236,11 +226,8 @@ export function ResourceDecision({
                 : t("dialogue.resource.pay_unknown")}
           </Button>
         )}
-        <Button size="sm" variant="ghost" aria-disabled={busy} onPress={() => send("cancel")}>
-          {t("dialogue.resource.cancel")}
-        </Button>
-        {canResume && (
-          <Button size="sm" variant="outline" aria-disabled={busy} onPress={() => send("resume")}>
+        {(canResume || retry) && (
+          <Button {...outlined} onPress={() => send("resume")}>
             {t("dialogue.resource.resume")}
           </Button>
         )}

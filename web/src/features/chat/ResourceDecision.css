@@ -19,3 +19,11 @@
   border-top: 1px solid var(--border);
   padding-top: var(--s-xs);
 }
+.resource-decision > .cat-acts {
+  align-items: stretch;
+}
+.resource-decision > .cat-acts > .button {
+  flex: 1 1 10rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
