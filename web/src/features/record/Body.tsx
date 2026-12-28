@@ -48,7 +48,8 @@ export function Body({
   useLayoutEffect(() => {
     let live = true;
     let end = () => {};
-    const resolve = (to: string) => router.buildLocation(target(to) as never).href;
+    // адрес, каким его видит окно: по нему нажатие с Ctrl открывает вкладку рядом
+    const resolve = (to: string) => router.buildLocation(target(to) as never).publicHref;
     const marks = was !== undefined && was !== text;
     renderMarkdown(marks ? markedText(was, text) : text, resolve, true, firstLine, marks)
       .catch(() => null)
