@@ -551,7 +551,8 @@ test.each([
   await user.click(pencil());
   flushAll();
   expect(await screen.findByText(ru.session.offline)).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: ru.session.again })).toBeInTheDocument();
+  // it goes by itself when the network is back: nothing is to be pressed
+  expect(screen.queryByRole("button", { name: ru.session.again })).toBeNull();
   expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("(замер)");
 });
 

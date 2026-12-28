@@ -154,7 +154,7 @@ test("in a crystal others see, leaving sends nothing: the text waits for a press
 
 /** The crystal it is typed for takes nothing of this person any more. */
 const shut = async (client: QueryClient) => {
-  connectTeam({ role: "author", state: "revoked" });
+  connectTeam({ role: "member", state: "revoked" });
   await act(() => client.invalidateQueries());
 };
 /** The line under the title. */
@@ -163,7 +163,7 @@ const line = async (words: string) =>
 const LOST = `Доступ к «${TEAM_NAME}» закрыт. Ваш текст не пропал.`;
 
 test("the access is over: «Сохранить у себя» takes every letter home, «Отменить» gives it back", async () => {
-  connectTeam({ role: "author" });
+  connectTeam({ role: "member" });
   rememberTarget(TEAM);
   const seen = service();
   const { client, router } = await renderWithApp(<Page />, "/new");
@@ -185,13 +185,13 @@ test("the access is over: «Сохранить у себя» takes every letter 
   expect(seen.sent).toEqual([]);
   await userEvent.click(screen.getByRole("button", { name: "Сохранить у себя" }));
   await goes();
-  await waitFor(() => expect(router.state.location.pathname).toBe(`/atom/${MADE}`));
+  await waitFor(() => expect(decodeURIComponent(router.state.location.pathname)).toBe(`/atom/${MADE}`));
   expect(seen.sent.map((x) => x.crystal)).toEqual([MAIN_CRYSTAL]);
   expect(seen.sent[0]?.proposals[0]?.payload.label).toEqual({ ru: "Обход мачты «ё»" });
 });
 
 test("an «Исходник» that cannot be read is not lost by «Сохранить у себя»", async () => {
-  connectTeam({ role: "author", state: "revoked" });
+  connectTeam({ role: "member", state: "revoked" });
   const session = touch(undefined, { by: "", crystal: TEAM, base: null }, "held");
   const source = "---\nkind: [\n---\nРастяжка «ё»";
   saveDraft(PLAIN, { ...emptyDraft("note"), label: "Обход мачты", session: { ...session, source } });
@@ -210,7 +210,7 @@ test("an «Исходник» that cannot be read is not lost by «Сохран�
 });
 
 test("left where the access is over, a new text is kept whole and nothing is sent", async () => {
-  connectTeam({ role: "author" });
+  connectTeam({ role: "member" });
   rememberTarget(TEAM);
   const seen = service();
   const { client, router } = await renderWithApp(<Page />, "/new");
@@ -227,7 +227,7 @@ test("left where the access is over, a new text is kept whole and nothing is sen
 });
 
 test("a page of a server without a network: a new text says so while it is typed", async () => {
-  server.use(http.get("/api/v1/session", () => HttpResponse.json({ ...who, owner: false, role: "author" })));
+  server.use(http.get("/api/v1/session", () => HttpResponse.json({ ...who, owner: false, role: "member" })));
   const network = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
   await renderWithApp(<Page />, "/new");
   await type("Обход мачты");

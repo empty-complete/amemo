@@ -1294,12 +1294,12 @@ test.each([false, true])("after a lost room «Готово» is not held up; a n
     }),
     http.post("/api/v1/records/:ref/versions/draft/preview", () =>
       HttpResponse.json({
-        base: { id: REV1, n: 1 },
+        base: null,
         digest: "sha256:draft",
         heads: { mine: REV1, other: REV2 },
         joined: 0,
         places: [PLACE],
-        result: null,
+        result: { payload: views[N1].payload, changes: [], digest: "sha256:joined", open: 1 },
         status: "draft",
         exposes: { chats: [], catalyst: false },
       }),

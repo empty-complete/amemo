@@ -205,7 +205,8 @@ test("each text of a record says its state; others' texts and those typed now ar
 
 test("another has changed the record meanwhile: the mark names who", async () => {
   connectTeam();
-  const credit = { writer: "person:boris", person: { name: "Борис" } };
+  const person = { uid: "0193b7c2-0000-7000-8000-00000000b0b0", name: "Борис" };
+  const credit = { writer: "person:boris", person };
   const first = views[N1].payload;
   typedService({ credit, crystal: { id: TEAM, name: TEAM_NAME } }, [first, first]);
   saveDraft(draftKey("edit", N1), text("Правка", { state: "apart", crystal: TEAM }));
@@ -485,7 +486,11 @@ test("«Удалить» asks nothing, «Отменить» gives the text back,
     await says(title, GONE);
   }
   expect(lies()).toEqual(before);
-  for (const title of titles) await choose(title, "Удалить");
+  for (const title of titles) {
+    await choose(title, "Удалить");
+    // the focus goes on to what is left: a menu opened before that would close again
+    await waitFor(() => expect(document.querySelector(".rowgrid__open:focus, h1:focus")).not.toBeNull());
+  }
   expect(await screen.findByText("Черновиков нет")).toBeVisible();
   expect(loadDraft(asideOf(over("r4"), "s1"))).toBeNull();
 });

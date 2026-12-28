@@ -896,7 +896,8 @@ test("over a newer record such a draft hides nothing: a line joins it, and «⋯
 });
 
 test("the person has put another text in the place of the typed one: the line names nobody", async () => {
-  typedService({ credit: { writer: "person:anna", person: { name: "Анна" } } }, [views[N1].payload, THEIRS]);
+  // written without a key: the service knows no name
+  typedService({ credit: { writer: "person:anna", person: null } }, [views[N1].payload, THEIRS]);
   leave(HELD);
   await openPage();
   const left = await line("Ваши правки не записаны");

@@ -1344,7 +1344,7 @@ test("a letter typed after another wrote the text stays on the page, over the ne
   expect(loadDraft("beside-boris")).toMatchObject({
     body: "ииобщий #отвес",
     revision: 6,
-    session: { state: "held", room: { others: false } },
+    session: { state: "held", room: { id: "R" } },
   });
   boris.shared.leave();
 });
@@ -1434,7 +1434,8 @@ test("a shared text that is over while it is written: the answer first, then the
   act(() => shared.end("closed"));
   expect(onAlone).not.toHaveBeenCalled();
   await act(async () => answer("failed"));
-  await waitFor(() => expect(onAlone).toHaveBeenCalledWith("closed", null));
+  // the caret stood behind the last letter of the title
+  await waitFor(() => expect(onAlone).toHaveBeenCalledWith("closed", "Мачта М-2".length));
   const left = { label: "Мачта М-2", body: "общий #отвес", session: { state: "typing" } };
   expect(loadDraft("beside-boris")).toMatchObject(left);
   shared.leave();
