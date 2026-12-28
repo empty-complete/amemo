@@ -18,6 +18,8 @@ import { SharedText } from "../../live/collab";
 import * as rooms from "../../live/Together";
 import { draftKey, loadDraft, saveDraft } from "../../write/drafts";
 import { fromPayload } from "../../write/proposal";
+import { touch } from "../../write/session";
+import { sourceOf } from "../../write/source";
 import { flushAll, resetQueue } from "../../write/submitQueue";
 import { UndoToasts } from "../../write/UndoToast";
 import { RecordPage } from "../RecordPage";
@@ -50,6 +52,17 @@ function pause() {
     release = resolve;
   });
   return { gate, release };
+}
+
+function delayForms() {
+  const { gate, release } = pause();
+  server.use(
+    http.get("/api/v1/templates", async () => {
+      await gate;
+      return HttpResponse.json(templates);
+    }),
+  );
+  return release;
 }
 
 function Page({ versions = false }: { versions?: boolean }) {
@@ -457,6 +470,39 @@ test("from a form field the caret visibly moves to the end of the body before di
   await waitFor(() => expect(view.state.doc.toString()).toBe(text + " " + order));
 });
 
+test.each(["before", "after"])("a source draft found %s the key never receives an order", async (when) => {
+  const draft = {
+    ...fromPayload(payload(text + " Завтра."), undefined, "atom"),
+    revision: 1,
+    session: touch(undefined, { by: "", crystal: MAIN_CRYSTAL, base: null }, "held"),
+  };
+  const source = sourceOf(draft, "ru");
+  const inSource = { ...draft, session: { ...draft.session, source } };
+  saveDraft(key, when === "before" ? inSource : draft);
+  const release = delayForms();
+  try {
+    await open();
+    say();
+    if (when === "before") await screen.findByText("Диктуйте");
+    else {
+      await screen.findByText("Что изменить?");
+      act(() => recorder.stop());
+      await screen.findByText(order);
+      act(() => saveDraft(key, inSource));
+    }
+    release();
+    const field = await editor("Исходник записи");
+    if (when === "before") press("Escape");
+    else await screen.findByText("Запись изменилась");
+    expect(document.querySelector(".voice")).toBeNull();
+    expect(field.state.doc.toString()).toBe(source);
+    expect(loadDraft(key)?.session?.source).toBe(source);
+    expect(asked).not.toHaveBeenCalled();
+  } finally {
+    release();
+  }
+});
+
 test("source accepts dictation alone, even when it replaces the field during recording", async () => {
   await open();
   fireEvent.keyDown(window, { code: "KeyE", ctrlKey: true });
@@ -632,13 +678,7 @@ test("the versions face keeps Ctrl+R without starting speech", async () => {
 
 test("access ends before the form loads: retry the sound with all the stored fields", async () => {
   connectTeam();
-  const { gate, release } = pause();
-  server.use(
-    http.get("/api/v1/templates", async () => {
-      await gate;
-      return HttpResponse.json(templates);
-    }),
-  );
+  const release = delayForms();
   try {
     const fields = { tags: ["поход"], about: ["atm:0193b7c2-5e1a-7d40-9f2e-000000000005"] };
     const { client, seen } = await open({ crystal: cloud, model: false, fields });

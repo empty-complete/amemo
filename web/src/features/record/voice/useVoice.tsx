@@ -9,6 +9,7 @@ import { settingsWindow } from "../../settings/store";
 import { hasSpeech } from "../../speech/api";
 import { useDictation } from "../../speech/DictationButton";
 import type { VoiceField } from "../../write/BodyEditor";
+import { loadDraft } from "../../write/drafts";
 import { privateMarker } from "../../write/quickDrafts";
 import { failed, notice } from "../../write/submitQueue";
 import type { Rights } from "../rights";
@@ -116,7 +117,11 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
     marked.current = undefined;
     if (!source) return failed(t("voice.unclear"));
     const draft = !writing.idle();
-    const insert = editing || privateText(source) || (!model && !query.isLoading && !access.isLoading);
+    const insert =
+      editing ||
+      loadDraft(writing.editKey)?.session?.source !== undefined ||
+      privateText(source) ||
+      (!model && !query.isLoading && !access.isLoading);
     setTurn({ source, draft, mode: insert ? "insert" : "change" });
     void speech.begin();
   };
@@ -187,6 +192,7 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
     if (!enabled) return close();
     if (!writable) return readOnly();
     if (textless && writing.writing) return moved("edit.no_body");
+    if (turn.mode === "change" && field?.source) return moved();
     if (turn.done && speech.phase === "recording") return speech.stop(true);
     if (source.editor && !editing) return moved();
     // The shared editor takes the ordinary one's place. Its caret is already mapped into the room.
@@ -209,8 +215,7 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
       const to = marked ? source.to : next.text.length;
       field.view.dispatch({ selection: { anchor: from, head: to }, scrollIntoView: true });
       field.view.focus();
-      const mode = field.source ? "insert" : turn.mode;
-      setTurn({ ...turn, mode, source: { ...next, from, to }, opening: false });
+      setTurn({ ...turn, source: { ...next, from, to }, opening: false });
       return;
     }
     if (turn.mode === "insert") {
