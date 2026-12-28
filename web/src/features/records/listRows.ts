@@ -8,7 +8,7 @@ import { listStart } from "./useFilterOptions";
 
 export type Summary = components["schemas"]["RecordSummary"];
 
-export const away = (r: Summary) => AWAY.includes(r.status);
+export const away = (r: Pick<Summary, "status">) => AWAY.includes(r.status);
 /** One program of several members is one writer: on a server its name carries the member. */
 export function writer(r: Summary) {
   const id = r.credit ? (r.credit.writer ?? "unknown") : r.agent;

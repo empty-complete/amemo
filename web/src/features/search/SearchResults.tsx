@@ -34,6 +34,8 @@ import { useOptions } from "../find/options";
 import { findWindow, useWordsHere } from "../find/store";
 import { recordPath } from "../record/ref";
 import { kindGroupOf } from "../records/kindGroups";
+import { useRowNeeds } from "../records/listRows";
+import { useRecordMenu } from "../records/RecordMenu";
 import { useNeeds } from "../settings/needs";
 import { FilterMenu } from "./FilterMenu";
 import type { SearchParams } from "./params";
@@ -173,7 +175,26 @@ function Results({ params }: { params: SearchParams }) {
     }
   }, [key, visit, res.isFetching, question]);
 
+  const count = res.data?.candidate_count ?? 0;
+  const shown = res.data?.items ?? [];
+  const removed = useRef<number | null>(null);
+  const { menu, windows, review } = useRecordMenu({
+    scope: JSON.stringify([key, question, authors]),
+    finish: (ref) => {
+      if (ref) removed.current = shown.findIndex((hit) => hit.ref === ref);
+      heading.current?.focus({ preventScroll: true });
+    },
+  });
+  useLayoutEffect(() => {
+    if (removed.current === null || res.isFetching) return;
+    const links = heading.current?.closest(".sres")?.querySelectorAll<HTMLElement>(".rowgrid__open");
+    if (links?.length) links[Math.min(links.length - 1, removed.current)]?.focus({ preventScroll: true });
+    removed.current = null;
+  });
+  const crystal = params.crystal.length === 1 ? params.crystal[0] : undefined;
+  const needs = useRowNeeds(null, crystal, review && shown.length > 0);
   const row = (hit: Hit) => {
+    const need = needs.get(hit.ref);
     const kind = hit.kind ?? hit.entity_class;
     const title = hit.label ?? t("thoughtSuggestions.untitled");
     const letters = marksOf(title, q);
@@ -181,10 +202,12 @@ function Results({ params }: { params: SearchParams }) {
     const line = hit.place ?? (rest ? { text: rest, marks: marksOf(rest, q) } : null);
     return {
       id: hit.ref,
+      source: { ref: hit.ref, label: title, status: hit.status, crystal: hit.crystal },
       title,
       heading: <Lit text={title} marks={letters} />,
       snippet: line && <Lit text={line.text} marks={line.marks} />,
       state: hit.status,
+      need: need && t(need),
       merged: "merged" in hit && hit.merged === true,
       about: hit.about?.[0]?.label ?? undefined,
       kind: kind ? { code: kind, word: kindGroupOf(groups, kind)?.label ?? kind } : undefined,
@@ -193,8 +216,6 @@ function Results({ params }: { params: SearchParams }) {
     };
   };
 
-  const count = res.data?.candidate_count ?? 0;
-  const shown = res.data?.items ?? [];
   return (
     <section className="sres" aria-labelledby="search-title">
       <div className="sres__head" ref={filters}>
@@ -238,6 +259,7 @@ function Results({ params }: { params: SearchParams }) {
           <RowGrid
             aria-labelledby="search-title"
             rows={shown.map(row)}
+            menu={(r) => menu(r.source)}
             open={(r, props) => (
               <Link
                 {...recordPath(r.id)}
@@ -281,6 +303,7 @@ function Results({ params }: { params: SearchParams }) {
           </FarSearch>
         </div>
       )}
+      {windows}
     </section>
   );
 }

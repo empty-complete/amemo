@@ -76,7 +76,11 @@ const TAG_BYTES = 900_000;
 const EMPTY = JSON.stringify({ proposals: [] }).length;
 type Packet = { proposals: components["schemas"]["Proposal"][]; bytes: number };
 
-export async function addTags(rows: Summary[], tags: string[], { qc, t, finish, restore }: Action) {
+export async function addTags(
+  rows: Pick<Summary, "ref" | "crystal">[],
+  tags: string[],
+  { qc, t, finish, restore }: Action,
+) {
   const changes = new Map<string, number>();
   let count = 0;
   let reason: string | undefined;

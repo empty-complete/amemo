@@ -1,6 +1,6 @@
-import { Button, Dropdown, Label } from "@heroui/react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate, useRouter } from "@tanstack/react-router";
+import { Button } from "@heroui/react";
+import { useQuery } from "@tanstack/react-query";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
@@ -11,12 +11,12 @@ import { usePageMemory, usePagePlace } from "../../app/tabs/memory";
 import { tabs } from "../../app/tabs/store";
 import { ChoiceBar, type Deed } from "../../ui/ChoiceBar";
 import { CrystalLabel } from "../../ui/CrystalLabel";
-import { IconButton, Tip } from "../../ui/IconButton";
+import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { pickText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
-import { openBehind, RowGrid, RowsWait } from "../../ui/RowGrid";
-import { Window, WindowFoot } from "../../ui/Window";
+import { RowGrid, RowsWait } from "../../ui/RowGrid";
+import { Window } from "../../ui/Window";
 import { ExportForm } from "../bundles/ExportForm";
 import { CrystalSelect } from "../crystals/CrystalSelect";
 import { rememberCrystal, useCrystal } from "../crystals/choice";
@@ -24,13 +24,10 @@ import { useKindVocab } from "../crystals/kindVocab";
 import { MoveCrystalDialog } from "../crystals/MoveCrystalDialog";
 import { recordPath } from "../record/ref";
 import { useReferenceWindow } from "../references/open";
-import { linkState, writeGate } from "../team/state";
-import { MoveDialog } from "../write/MoveDialog";
-import { useMoveRecords } from "../write/move";
-import { failed, remark } from "../write/submitQueue";
-import { addTags, putAway } from "./listActions";
+import { linkState } from "../team/state";
 import { asRow, away, places, type Summary, subjects, useListRows, useRowNeeds } from "./listRows";
-import { hasFilter, RecordFilters, TagFilter } from "./RecordFilters";
+import { hasFilter, RecordFilters } from "./RecordFilters";
+import { useRecordMenu } from "./RecordMenu";
 import "./records.css";
 
 const About = lazy(() => import("../crystals/about/About").then((m) => ({ default: m.About })));
@@ -59,30 +56,8 @@ export function SummaryRows({ items, vocab }: { items: Summary[]; vocab?: Vocab 
   );
 }
 
-function RowMenu({ deeds }: { deeds: Deed[] }) {
-  const { t } = useTranslation();
-  return (
-    <Dropdown>
-      <Tip text={t("record.more")}>
-        <Button isIconOnly size="sm" variant="ghost" aria-label={t("record.more")}>
-          <Icon name="more" />
-        </Button>
-      </Tip>
-      <Dropdown.Popover>
-        <Dropdown.Menu onAction={(key) => deeds.find((d) => d.id === key)?.run()}>
-          {deeds.map((d) => (
-            <Dropdown.Item key={d.id} id={d.id} textValue={d.label}>
-              <Label>{d.label}</Label>
-            </Dropdown.Item>
-          ))}
-        </Dropdown.Menu>
-      </Dropdown.Popover>
-    </Dropdown>
-  );
-}
-
 const FIRST = 40;
-type WindowChoice = { mode: "tag" | "folder" | "crystal" | "export"; rows: Summary[]; built?: boolean };
+type WindowChoice = { mode: "crystal" | "export"; rows: Pick<Summary, "ref" | "crystal">[]; built?: boolean };
 
 export function RecordList({
   folder,
@@ -97,8 +72,6 @@ export function RecordList({
 }) {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
-  const router = useRouter();
-  const qc = useQueryClient();
   const { id, crystals, labels, ready } = useCrystal();
   const crystal = given.crystals?.length ? undefined : (given.crystal ?? id ?? undefined);
   const filter = { ...given, crystal };
@@ -120,9 +93,6 @@ export function RecordList({
   const [selected, select] = useState(new Set<string>());
   const [all, selectAll] = useState("");
   const [dialog, open] = useState<WindowChoice | null>(null);
-  const [tags, setTags] = useState<string[]>([]);
-  const [busy, setBusy] = useState(false);
-  const moveMany = useMoveRecords();
   const references = useReferenceWindow();
   const visit = tabs.slot(usePagePlace());
   const scope = JSON.stringify([visit, folder, filter]);
@@ -179,17 +149,60 @@ export function RecordList({
     if (all === scope) pick(new Set(items.map((r) => r.ref)));
     else if (chosen.length < selected.size) select(new Set(chosen.map((r) => r.ref)));
   }, [waiting, list.isSuccess, all, scope, items, chosen, selected, pick]);
+  const onlyAway = !!filter.away || (!!filter.status?.length && filter.status.every((s) => AWAY.includes(s)));
+  const restore = () => {
+    if (current.current === scope && selected.size) pick(selected);
+  };
+  const finish = (ref?: string) => {
+    if (current.current !== scope) return;
+    if (ref) removed.current = rows.findIndex((r) => r.ref === ref);
+    leave();
+    open(null);
+    root.current?.querySelector("h1")?.focus({ preventScroll: true });
+  };
+  const { menu, windows, dialog: editing, busy, deeds, writable } = useRecordMenu({
+    scope,
+    crystal,
+    onlyAway,
+    restore,
+    finish,
+    batch: (records, own) => {
+      const result: Deed[] = [];
+      const refs = records.map((r) => r.ref);
+      result.push({
+        id: "download",
+        label: t("recordList.download"),
+        run: () => open({ mode: "export", rows: records }),
+      });
+      result.push({
+        id: "refs",
+        label: t("recordList.refs"),
+        run: () => {
+          references.open({ refs });
+          leave();
+        },
+      });
+      if (person && own && crystals.filter((c) => !c.remote).length > 1) {
+        result.push({
+          id: "crystal",
+          label: t("recordList.move"),
+          run: () => open({ mode: "crystal", rows: records }),
+        });
+      }
+      return result;
+    },
+  });
   useEffect(() => {
     if (!choosing) return;
     const onEscape = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || dialog) return;
+      if (e.key !== "Escape" || e.defaultPrevented || dialog || editing) return;
       if (document.querySelector('[role="dialog"], [role="menu"]')) return;
       leave();
       start.current?.focus();
     };
     document.addEventListener("keydown", onEscape);
     return () => document.removeEventListener("keydown", onEscape);
-  }, [choosing, dialog, leave]);
+  }, [choosing, dialog, editing, leave]);
   useLayoutEffect(() => {
     const links = root.current?.querySelectorAll<HTMLAnchorElement>(".rowgrid__open");
     if (!links?.length || waiting) return;
@@ -212,131 +225,6 @@ export function RecordList({
       removed.current = null;
     }
   });
-  const action = {
-    qc,
-    t,
-    restore: () => {
-      if (current.current === scope && selected.size) pick(selected);
-    },
-    finish: () => {
-      if (current.current !== scope) return;
-      leave();
-      open(null);
-      root.current?.querySelector("h1")?.focus({ preventScroll: true });
-    },
-  };
-  const run = async (work: () => Promise<void>) => {
-    if (busy) return;
-    setBusy(true);
-    try {
-      await work();
-    } catch (e) {
-      failed(errorText(e, t("region.offline")));
-    } finally {
-      setBusy(false);
-    }
-  };
-  const readOnly = new Set(crystals.filter((c) => writeGate(c.remote).read).map((c) => c.id));
-  const writable = (r: Summary) => !readOnly.has(r.crystal?.id ?? crystal ?? "");
-  const onlyAway = !!filter.away || (!!filter.status?.length && filter.status.every((s) => AWAY.includes(s)));
-  const deeds = (records: Summary[], single = false): Deed[] => {
-    const refs = records.map((r) => r.ref);
-    const own = ready && records.every((r) => crystals.some((c) => c.id === r.crystal?.id && !c.remote));
-    const canEdit = person && ready && records.every(writable);
-    const local = person && session?.local && !session.role && own;
-    const out = records.length ? records.every(away) : onlyAway;
-    const change = () =>
-      void run(() =>
-        putAway(refs, out, {
-          ...action,
-          finish: () => {
-            if (single && current.current === scope) {
-              removed.current = rows.findIndex((r) => r.ref === refs[0]);
-            }
-            action.finish();
-          },
-        }),
-      );
-    if (out) {
-      const label = t(single ? "recordList.bringOne" : "recordList.bring");
-      return local ? [{ id: "back", label, run: change }] : [];
-    }
-    if (records.some(away)) return [];
-    const result: Deed[] = [];
-    if (canEdit && !session?.off?.includes("folders_move")) {
-      result.push({
-        id: "folder",
-        label: t("select.move"),
-        run: () => open({ mode: "folder", rows: records }),
-      });
-    }
-    if (canEdit && !session?.off?.includes("write")) {
-      result.push({
-        id: "tag",
-        label: t("recordList.tag"),
-        run: () => {
-          setTags([]);
-          open({ mode: "tag", rows: records });
-        },
-      });
-    }
-    if (!single) {
-      result.push({
-        id: "download",
-        label: t("recordList.download"),
-        run: () => open({ mode: "export", rows: records }),
-      });
-      result.push({
-        id: "refs",
-        label: t("recordList.refs"),
-        run: () => {
-          references.open({ refs });
-          leave();
-        },
-      });
-      if (person && own && crystals.filter((c) => !c.remote).length > 1) {
-        result.push({
-          id: "crystal",
-          label: t("recordList.move"),
-          run: () => open({ mode: "crystal", rows: records }),
-        });
-      }
-    }
-    if (local) {
-      result.push({
-        id: "put",
-        label: t(single ? "recordList.putOne" : "recordList.put"),
-        run: change,
-      });
-    }
-    return result;
-  };
-  const forRow = (r: Summary): Deed[] => {
-    const path = () => router.buildLocation(recordPath(r.ref)).href;
-    return [
-      {
-        id: "open",
-        label: t("recordList.open"),
-        run: () => {
-          openBehind(path(), r.label);
-          remark(t("grid.opened", { title: r.label }));
-        },
-      },
-      {
-        id: "copy",
-        label: t("record.copy_ref"),
-        run: async () => {
-          try {
-            await navigator.clipboard.writeText(new URL(path(), location.href).href);
-            remark(t("recordList.copied"));
-          } catch {
-            failed(t("record.copy_failed"));
-          }
-        },
-      },
-      ...deeds([r], true),
-    ];
-  };
   const choices = deeds(chosen).map((d) => ({
     ...d,
     disabled: busy || waiting || !chosen.length,
@@ -466,7 +354,7 @@ export function RecordList({
                 }}
               />
             )}
-            menu={onFilter && ((r) => <RowMenu deeds={forRow(r.source)} />)}
+            menu={onFilter && ((r) => menu({ ...r.source, folder: r.source.folder }))}
           />
           {total > rows.length && (
             <div className="rows__more">
@@ -485,49 +373,16 @@ export function RecordList({
           )}
         </>
       )}
-      {dialog?.mode === "folder" && (
-        <MoveDialog
-          current={targets.length === 1 ? (targets[0]?.folder ?? null) : null}
-          crystal={targets.length === 1 ? targets[0]?.crystal?.id : crystal}
-          open
-          onClose={() => open(null)}
-          onMove={(to, name) => {
-            moveMany(refs, to, t("recordList.moved", { name, count: refs.length }), action.restore);
-            action.finish();
-          }}
-        />
-      )}
+      {windows}
       {dialog?.mode === "crystal" && (
         <MoveCrystalDialog
           records={targets}
           count={refs.length}
           refs={refs}
           onClose={() => open(null)}
-          onMoved={action.finish}
-          onUndo={action.restore}
+          onMoved={finish}
+          onUndo={restore}
         />
-      )}
-      {dialog?.mode === "tag" && (
-        <Window title={t("recordList.tag")} onOpenChange={(o) => !o && open(null)}>
-          <TagFilter value={tags} onChange={setTags} />
-          <WindowFoot>
-            <Button variant="ghost" onPress={() => open(null)}>
-              {t("edit.cancel")}
-            </Button>
-            <Button
-              isDisabled={!tags.length}
-              isPending={busy}
-              onPress={() =>
-                void run(async () => {
-                  await addTags(targets, tags, action);
-                  open((current) => (current === dialog ? null : current));
-                })
-              }
-            >
-              {t("recordList.add")}
-            </Button>
-          </WindowFoot>
-        </Window>
       )}
       <Window
         title={t("bundles.dialog")}

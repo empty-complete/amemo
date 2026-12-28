@@ -64,6 +64,9 @@ test("rows highlight the title or the text and show a value or a kind", async ()
   act(() => title.focus());
   await userEvent.keyboard("{ArrowDown}");
   expect(text).toHaveFocus();
+  await userEvent.keyboard("{Shift>}{F10}{/Shift}");
+  expect(await screen.findByRole("menuitem", { name: "Открыть в новой вкладке" })).toBeVisible();
+  expect(screen.getByRole("menuitem", { name: "Скопировать ссылку" })).toBeVisible();
 });
 
 test("a state is said only of a record that is put away, and only an older address asks for one", async () => {
