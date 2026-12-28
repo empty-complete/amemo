@@ -31,7 +31,7 @@ type Options = {
   onBusyChange?: (busy: boolean) => void;
   disabled?: boolean;
   /** A record offers the settings in a toast. Only an explicit finish may send an order. */
-  record?: { off: () => void };
+  record?: { off: () => void; insert: boolean; resume?: () => void };
 };
 
 export function useDictation({
@@ -77,8 +77,8 @@ export function useDictation({
   const session = useRef<AbortController | null>(null);
   const recorder = useRef<MediaRecorder | null>(null);
   const again = useRef<() => void>(() => {});
-  const callbacks = useRef({ onTranscript, onBusyChange, onPhaseChange });
-  callbacks.current = { onTranscript, onBusyChange, onPhaseChange };
+  const callbacks = useRef({ onTranscript, onBusyChange, onPhaseChange, record });
+  callbacks.current = { onTranscript, onBusyChange, onPhaseChange, record };
   const submit = useRef(false);
   const kept = useRef<Sound | null>(null);
   const interruptedSession = useRef<AbortController | null>(null);
@@ -108,28 +108,39 @@ export function useDictation({
     if (!session.current) setPhase("idle");
     setNotice("");
   }
+  function keepSound() {
+    if (session.current) interruptedSession.current = session.current;
+    if (kept.current) save(kept.current);
+  }
   useImperativeHandle(ref, () => ({ finish: stop, cancel }));
+  // A record can be on the screen long before its editor. Opening it must not stop a running microphone.
+  const ready = !record || !!record.resume;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: restore reads the current callbacks through refs
+  useLayoutEffect(() => {
+    if (!resumeKey || !ready) return;
+    const restore = (sound: Sound) => {
+      kept.current = sound;
+      setNotice("speech_recording_failed");
+      setPhase("failed");
+      again.current = () => void begin(sound);
+      callbacks.current.record?.resume?.();
+    };
+    returning.set(resumeKey, restore);
+    const sound = interrupted.get(resumeKey);
+    if (sound) restore(sound);
+    interrupted.delete(resumeKey);
+    return () => {
+      returning.delete(resumeKey);
+    };
+  }, [resumeKey, ready]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: one lifetime per draft, callbacks read through refs
   useLayoutEffect(() => {
-    if (resumeKey) {
-      const restore = (sound: Sound) => {
-        kept.current = sound;
-        setNotice("speech_recording_failed");
-        setPhase("failed");
-        again.current = () => void begin(sound);
-      };
-      returning.set(resumeKey, restore);
-      const sound = interrupted.get(resumeKey);
-      if (sound) restore(sound);
-      interrupted.delete(resumeKey);
-    }
     return () => {
-      if (resumeKey) returning.delete(resumeKey);
       const pending = session.current;
-      interruptedSession.current = pending;
+      const { record } = callbacks.current;
+      if (!record || record.insert) keepSound();
       session.current = null;
       pending?.abort();
-      if (kept.current) save(kept.current);
       if (pending) callbacks.current.onBusyChange?.(false);
       callbacks.current.onPhaseChange?.("idle");
     };
@@ -141,11 +152,11 @@ export function useDictation({
     session.current = controller;
     const { signal } = controller;
     callbacks.current.onBusyChange?.(true);
-    const finish = () => {
+    const finish = (waitForEditor = false) => {
       if (session.current === controller) {
         session.current = null;
         recorder.current = null;
-        kept.current = null;
+        if (!waitForEditor) kept.current = null;
         again.current = () => {};
         submit.current = false;
         setPhase("idle");
@@ -154,7 +165,7 @@ export function useDictation({
         callbacks.current.onBusyChange?.(false);
       }
     };
-    signal.addEventListener("abort", finish, { once: true });
+    signal.addEventListener("abort", () => finish(), { once: true });
     // the sound lives until its text stands in the draft: a failure keeps it, and the field is free meanwhile
     // broken: the recording ended by itself, so the person hears that the words after it are not there
     const recognise = async (sound: Blob, broken: boolean) => {
@@ -170,7 +181,7 @@ export function useDictation({
         }
         if (broken) setNotice("speech_recording_failed");
         else if (!text.trim()) setNotice("speech_no_words");
-        finish();
+        finish(!!text.trim() && callbacks.current.record?.insert);
       } catch (error) {
         if (signal.aborted) return;
         if (!record) submit.current = false;
@@ -348,7 +359,7 @@ export function useDictation({
       )}
     </span>
   );
-  return { phase, notice, interim, microphone, begin, stop, cancel, retry: () => again.current() };
+  return { phase, notice, interim, microphone, begin, stop, cancel, keepSound, retry: () => again.current() };
 }
 
 export function DictationButton(options: Options) {

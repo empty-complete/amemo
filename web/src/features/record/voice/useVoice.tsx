@@ -33,6 +33,7 @@ type Turn = {
   opening?: boolean;
   words?: string;
   confirm?: boolean;
+  done?: boolean;
   busy?: boolean;
   offer?: Proposal;
   error?: string;
@@ -47,6 +48,7 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
   const [field, setField] = useState<VoiceField | null>(null);
   const [turn, setTurn] = useState<Turn | null>(null);
   const running = useRef<AbortController | null>(null);
+  const saveAfterInsert = useRef(false);
   const walk = useRef<((by: number) => void) | null>(null);
   const marked = useRef<Target | null | undefined>(undefined);
   const enabled = hasSpeech(rights.session);
@@ -58,9 +60,16 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
   const model = !!keeperOf(query.data)?.available && !!mode && mode !== "deny";
   const canChange =
     !!turn && (!turn.draft || turn.source.editor) && !field?.source && model && !privateText(turn.source);
+  const resume = () => {
+    if (!field) return;
+    setTurn({ source: inEditor(writing, field), draft: true, mode: "insert" });
+  };
   const speech = useDictation({
+    resumeKey: enabled ? writing.editKey : undefined,
     disabled: !!turn?.words,
     record: {
+      insert: turn?.mode === "insert",
+      resume: !turn && field && writable && writing.writing ? resume : undefined,
       off: () => {
         setTurn(null);
         notice(t("voice.off"), { word: t("voice.enable"), press: () => settingsWindow.open("speech") });
@@ -130,13 +139,27 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
     close();
     writing.saveVoice(offer.result);
   };
+  // The button and the editor shortcut both reach RecordEditor.end. End only after the field has
+  // handed the new text to the draft, including the shared editor's own change handler.
+  const wait = () => {
+    if (turn?.mode !== "insert") return false;
+    if (!turn.done) setTurn((now) => now && { ...now, done: true });
+    return true;
+  };
 
   // A draft or a pending save may need the editor before the order can go out. Let the microphone run
   // meanwhile. Pick up its actual text once, including a draft begun over an earlier version.
   useEffect(() => {
-    if (!turn) return;
+    if (!turn) {
+      if (saveAfterInsert.current) {
+        saveAfterInsert.current = false;
+        if (writable && writing.writing) writing.toggle();
+      }
+      return;
+    }
     const { source, draft, words, opening, busy, error, offer } = turn;
     if (!enabled || !writable) return close();
+    if (turn.done && speech.phase === "recording") return speech.stop(true);
     if (source.editor && !editing) return moved();
     // The shared editor takes the ordinary one's place. Its caret is already mapped into the room.
     if (source.editor && (!field?.view.dom.isConnected || field.view.dom.closest("[inert]"))) return;
@@ -169,6 +192,7 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
       if (!source.editor) return setTurn({ ...turn, draft: true });
       if (!words || !field) return;
       const { changes, anchor } = dictated(field, source, words);
+      saveAfterInsert.current = !!turn.done;
       return apply(field, changes, anchor);
     }
     if (!current(writing, field, source, lang)) return moved();
@@ -242,8 +266,12 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
   });
   useLayoutEffect(() => {
     if (!turn) return;
-    window.addEventListener("pagehide", close);
-    return () => window.removeEventListener("pagehide", close);
+    const leave = () => {
+      if (turn.mode === "insert") speech.keepSound();
+      close();
+    };
+    window.addEventListener("pagehide", leave);
+    return () => window.removeEventListener("pagehide", leave);
   });
   useLayoutEffect(() => () => running.current?.abort(), []);
 
@@ -267,7 +295,7 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
   );
   return {
     say: enabled && writable && !textless ? () => start(marked.current) : undefined,
-    editor: { onEditor: setField, preview },
+    editor: { onEditor: setField, preview, wait },
     preview,
     strip,
   };

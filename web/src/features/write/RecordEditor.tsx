@@ -135,7 +135,7 @@ export interface RecordEditorProps {
   initial: Draft;
   session: EditorSession;
   onBodySelection?: (text: string, from: number, to: number, anew: boolean) => void;
-  voice?: { onEditor: (field: VoiceField | null) => void; preview: ReactNode };
+  voice?: { onEditor: (field: VoiceField | null) => void; preview: ReactNode; wait: () => boolean };
   /** What keeps its place under the title: the grey line of the record. */
   under?: ReactNode;
   crystal?: string | null;
@@ -768,6 +768,7 @@ export function RecordEditor(p: RecordEditorProps) {
    * after it. */
   const end = (how: Ending): boolean => {
     const { session, draftKey: key } = p;
+    if (how === "press" && p.voice?.wait()) return true;
     if (sharedText && how !== "taken") {
       if (how === "press") void finish(sharedText);
       else leaveRoom(sharedText);

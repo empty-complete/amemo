@@ -267,6 +267,62 @@ test("dictation follows the caret past new letters without replacing newly marke
   expect(asked).not.toHaveBeenCalled();
 });
 
+test.each(["Done", "Ctrl", "Command"])("%s waits for the dictation and saves once", async (how) => {
+  const { seen } = await open({ model: false });
+  let release = () => {};
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  server.use(
+    http.post("/api/v1/speech/transcribe", async () => {
+      await gate;
+      return HttpResponse.json({ text: order, language: "ru" });
+    }),
+  );
+  say();
+  const view = await editor();
+  await screen.findByText("Диктуйте");
+  const done = async () => {
+    if (how === "Done") return userEvent.click(screen.getByRole("button", { name: "Готово" }));
+    const key = { key: "Enter", code: "Enter", ctrlKey: how === "Ctrl", metaKey: how === "Command" };
+    fireEvent.keyDown(view.contentDOM, key);
+  };
+  try {
+    if (how === "Command") press("Enter");
+    else await done();
+    await waitFor(() => expect(document.querySelector(".voice__words")).toHaveTextContent("Распознаётся…"));
+    await done();
+    expect(view.dom.isConnected).toBe(true);
+    expect(seen.sent).toEqual([]);
+  } finally {
+    release();
+  }
+  await screen.findByText("Сохранено");
+  expect(view.dom.isConnected).toBe(false);
+  flushAll();
+  await waitFor(() => expect(seen.sent).toHaveLength(1));
+  expect(seen.sent[0]?.payload.body).toEqual({ ru: text + " " + order });
+  expect(seen.packets[0]).not.toHaveProperty("reason");
+});
+
+test.each(["tab", "pagehide"])("a dictation survives leaving the %s until the editor returns", async (how) => {
+  const app = await open({ model: false });
+  say();
+  await editor();
+  await screen.findByText("Диктуйте");
+  const original = recorder;
+  if (how === "pagehide") fireEvent(window, new Event("pagehide"));
+  app.unmount();
+  await open();
+  expect(screen.queryByText("Ещё раз")).toBeNull();
+  fireEvent.keyDown(window, { code: "KeyE", ctrlKey: true });
+  const view = await editor();
+  fireEvent.click(await screen.findByRole("button", { name: "Ещё раз" }));
+  await waitFor(() => expect(view.state.doc.toString()).toContain(order));
+  expect(recorder).toBe(original);
+  expect(asked).not.toHaveBeenCalled();
+});
+
 test("from a form field the caret visibly moves to the end of the body before dictation", async () => {
   await open();
   fireEvent.keyDown(window, { code: "KeyE", ctrlKey: true });

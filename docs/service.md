@@ -210,7 +210,17 @@ General → Dictation** opens. Download one of the Whisper models: Base (148 MB)
 (1.6 GB). A model you downloaded before, such as Tiny, stays in the list and keeps working. Choose the spoken
 language: automatic, Russian or English. Select the microphone again, dictate the thought and finish the recording.
 The text appears at the cursor, and you can edit it before saving. One recording lasts up to three minutes. If the
-speech was not recognised, the sound stays while the page is open: **Again** sends it once more, **Cancel** drops it.
+speech was not recognised, **Again** retries with the same sound. **Cancel** drops it.
+
+On a record, use **Ctrl+R** (**Command+R** on a Mac). In the editor, dictation goes to the current cursor.
+Starting from a form field moves the cursor to the end of the body. **Done** or **Ctrl+Enter** (**Command+Enter**
+on a Mac) waits for recognition before saving. If you switch pages or tabs in amemo, the sound stays in memory. Open the same
+editor and choose **Again** to finish the dictation.
+
+When reading, you can speak a change if an agent is available and allowed to read the text. Press **Enter**
+to finish speaking, review the marks, then press **Enter** to accept. If recording stops on its own, the
+order waits in the strip for **Enter** before it goes to the agent. **Escape** cancels. In the editor,
+**Tab** switches between dictation and a change while recording. Source mode only takes dictation.
 
 The field under **Another model** takes a public multilingual model in the faster-whisper (CTranslate2) format: a
 Hugging Face link or its short form, for example `Systran/faster-whisper-medium`, or a link to a GitHub project whose
