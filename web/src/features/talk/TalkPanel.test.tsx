@@ -140,6 +140,7 @@ test("an empty talk is he, two lines and three questions; a question stands ther
   const first = within(panel.getByRole("list", { name: "Спросите о своих записях" }));
   expect(first.getAllByRole("button")).toHaveLength(3);
   expect(figures().map((el) => el.style.getPropertyValue("--cr-size"))).toEqual(["128px"]);
+  expect(figures()[0]?.closest("[data-tip]")).toBeNull();
   // the circle he has in the bar and in the column
   act(() => crystalSignals.set({ dot: "needs" }));
   expect(figures()[0]).toHaveAttribute("data-dot", "needs");
