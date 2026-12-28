@@ -25,6 +25,7 @@ export function Copy({
     <div className={block ? "fld apps__copy apps__copy--block" : "fld apps__copy"}>
       {lines ? (
         // biome-ignore lint/a11y/noNoninteractiveTabindex: what goes sideways must be reached by the keys too
+        // biome-ignore lint/a11y/useSemanticElements: it is the text of a file, the name is only for its stop of Tab
         <code data-lines="" tabIndex={0} aria-label={what} role="region">
           {value}
         </code>

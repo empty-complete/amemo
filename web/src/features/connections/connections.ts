@@ -91,9 +91,13 @@ function calls(client: QueryClient) {
     look: async (id: string): Promise<{ found: Place[]; reason: Look["reason"] }> => {
       const free = visit.work([id]);
       try {
-        const { found, reason, place: _place, detail: _detail, ...rest } = data(
-          await api.POST("/connections/look", { body: { place: id } }),
-        );
+        const {
+          found,
+          reason,
+          place: _place,
+          detail: _detail,
+          ...rest
+        } = data(await api.POST("/connections/look", { body: { place: id } }));
         client.setQueryData<Connections>(CONNECTIONS, rest);
         return { found: placesOf(rest).filter((p) => found.includes(p.id)), reason };
       } finally {

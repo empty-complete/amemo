@@ -181,9 +181,7 @@ export function DistroRow({ place: p }: { place: Place }) {
       name={p.name}
       note={<span className="apps__os">WSL</span>}
       {...hint}
-      action={
-        <Do word={t("apps.do.check")} of={p.name} busy={busy} onPress={() => void deeds.look(p.id)} />
-      }
+      action={<Do word={t("apps.do.check")} of={p.name} busy={busy} onPress={() => void deeds.look(p.id)} />}
     />
   );
 }
