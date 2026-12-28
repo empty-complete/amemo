@@ -12,10 +12,8 @@ import { FirstLine } from "../../ui/FirstLine";
 import { formatDate } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { MergeDialog } from "../record/MergeDialog";
-import { kindLabel } from "../records/RecordLinks";
 import "../review/duplicate.css";
 import "./i18n/load";
-import { useKindVocab } from "../crystals/kindVocab";
 import { Acts, Card } from "./Card";
 
 type Pair = NonNullable<components["schemas"]["ChatTurn"]["duplicates"]>[number];
@@ -23,7 +21,6 @@ type Pair = NonNullable<components["schemas"]["ChatTurn"]["duplicates"]>[number]
 function PairCard({ pair }: { pair: Pair }) {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
-  const vocab = useKindVocab();
   const [merging, setMerging] = useState(false);
   // исход приходит с сервера (pair.state) и переживает перезагрузку; done — только пока история не перечитана:
   // новый pair.state его сбрасывает, так отмена объединения на странице записи возвращает кнопки (M22)
@@ -50,10 +47,11 @@ function PairCard({ pair }: { pair: Pair }) {
       setBusy(false);
     }
   };
-  // имя — обычная ссылка, которая переносится; рядом — когда запись создана, под ней — первая строка: так две
-  // записи с одним именем различаются на взгляд (M11, M12)
-  const side = (s: Pair["a"]) => {
-    const at = createdAt(s.ref);
+  // Дата помогает различить записи, только если они созданы в разные дни.
+  const a = createdAt(pair.a.ref);
+  const b = createdAt(pair.b.ref);
+  const dates = a && b && formatDate(a, i18n.language) !== formatDate(b, i18n.language);
+  const side = (s: Pair["a"], at: string | null) => {
     return (
       <div className="chatdup__side">
         <p>
@@ -61,7 +59,7 @@ function PairCard({ pair }: { pair: Pair }) {
             {s.label}
           </Link>
           {/* the date goes to the next line whole */}
-          {at && (
+          {dates && at && (
             <>
               {" "}
               <span className="muted chatdup__date">{formatDate(at, i18n.language, true)}</span>
@@ -74,11 +72,8 @@ function PairCard({ pair }: { pair: Pair }) {
   };
   return (
     <Card label={`${pair.a.label} · ${pair.b.label}`} className="chatdup">
-      {side(pair.a)}
-      {side(pair.b)}
-      <span className="muted">
-        {kindLabel(vocab.data, pair.a.kind, i18n.language)} · {t(`dup.rule.${pair.rule}`)}
-      </span>
+      {side(pair.a, a)}
+      {side(pair.b, b)}
       {error && (
         <p className="fielderr" role="alert">
           {error}
