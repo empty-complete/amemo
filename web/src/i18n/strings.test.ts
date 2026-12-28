@@ -103,9 +103,7 @@ test("no Russian in English bundles, no English sentence in Russian ones", () =>
  * Texts that may stay longer than 90 characters, each with its reason. Every other text says it in fewer words: a
  * long text goes to the guide in docs behind a «Как?» link, not on the screen.
  */
-const LONG_OK: Record<string, string> = {
-  "changes.reverted": "four counts of one undo in one line; the placeholders alone take 40 characters",
-};
+const LONG_OK: Record<string, string> = {};
 const LIMIT = 90;
 
 test(`no text longer than ${LIMIT} characters, except the listed ones`, () => {
