@@ -11,6 +11,7 @@ import { db } from "../../mocks/db";
 import { keyMock, SAMPLE_IDS } from "../../mocks/keys";
 import { server } from "../../mocks/node";
 import { noKey, peopleMock } from "../../mocks/people";
+import { sentFromHere } from "../../test/apps";
 import { renderWithApp } from "../../test/render";
 import { FirstRun } from "./FirstRun";
 import { useFirstShown } from "./shown";
@@ -75,6 +76,7 @@ test("«Где пользоваться amemo» is the list of the settings; clo
   const [nothing] = SAMPLES.empty();
   const lab = { name: "lab", inside: ["codex"], known: ["codex"] };
   resetConnections({ ...nothing, wizard_due: true }, { distros: [lab] });
+  const sent = sentFromHere();
   await renderWithApp(<Shell />);
   const step = await apps();
   expect(await within(step).findByRole("button", { name: "Подключить, Claude Cloud" })).toBeInTheDocument();
@@ -84,6 +86,8 @@ test("«Где пользоваться amemo» is the list of the settings; clo
   await user.click(await within(step).findByRole("button", { name: "Готово" }));
   expect(await screen.findByText("свободно")).toBeInTheDocument();
   await waitFor(() => expect(screen.queryByRole("dialog", APPS)).toBeNull());
+  // an answer, not only «seen»: without one the service offers the step again after every update
+  await waitFor(() => expect(sent).toContainEqual(["connections/wizard", { steps: { apps: "accepted" } }]));
   await waitFor(async () => expect(await served()).toMatchObject({ wizard_due: false }));
 });
 
@@ -92,8 +96,10 @@ test("all is connected already: no window, and it counts as seen", async () => {
   const [claude] = (await served()).families;
   if (!claude) throw new Error("Missing Claude sample");
   resetConnections({ families: [{ ...claude, places: claude.places.slice(0, 1) }], wizard_due: true });
+  const sent = sentFromHere();
   await renderWithApp(<Shell />);
   await waitFor(async () => expect(await served()).toMatchObject({ wizard_due: false }));
+  await waitFor(() => expect(sent).toContainEqual(["connections/wizard", { steps: {} }]));
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 

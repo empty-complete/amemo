@@ -108,9 +108,10 @@ function calls(client: QueryClient) {
         free();
       }
     },
-    /** The step of the first launch was shown: it does not come again by itself. */
-    seen: async () => {
-      await api.POST("/connections/wizard", { body: { steps: {} } });
+    /** The step of the first launch: answered, it never comes by itself again; without an answer there was nothing
+     * to offer, and the next version of amemo looks once more. */
+    seen: async (answer?: "accepted" | "skipped") => {
+      await api.POST("/connections/wizard", { body: { steps: answer ? { apps: answer } : {} } });
       client.setQueryData<Connections>(CONNECTIONS, (old) => old && { ...old, wizard_due: false });
     },
   };

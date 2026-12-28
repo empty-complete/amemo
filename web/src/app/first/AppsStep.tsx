@@ -13,7 +13,7 @@ export function AppsStep({ onDone }: { onDone: () => void }) {
   const some = placesOf(useConnections().data).some((p) => p.state === "connected" || p.state === "waiting");
   const leave = () => {
     // the mark is for the next start only: a service that does not answer stops nobody
-    void calls.seen().catch(() => undefined);
+    void calls.seen(some ? "accepted" : "skipped").catch(() => undefined);
     onDone();
   };
   return (
