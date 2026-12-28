@@ -114,6 +114,7 @@
     "empty_selection": "Ничего не выбрано.",
     "executor_failed": "Шаг не удался.",
     "explicit_scope_required": "Выберите записи или кристалл для этого запроса.",
+    "file_input_limit": "Первые страницы не помещаются в запрос.",
     "file_not_here": "Файла здесь нет.",
     "docs_unavailable": "Папка документов недоступна.",
     "finding_unavailable": "Эта находка больше недоступна.",
