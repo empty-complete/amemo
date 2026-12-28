@@ -52,7 +52,6 @@
   --ok: var(--success);
   --mark: oklch(92% 0.09 95);
   --paper: oklch(99% 0.004 265);
-  --mark-2: oklch(95% 0.05 95);
   /* callouts of a text (features/record/record.css): five looks, how much of the colour lies in the ground and in the
      ground of a pressed head; the head keeps 5:1 on it */
   --co-note: #2863ab;
@@ -142,7 +141,6 @@
   --ok: var(--success);
   --mark: oklch(45% 0.08 95);
   --paper: oklch(96% 0.004 265);
-  --mark-2: oklch(33% 0.05 95);
   --co-note: #8cbaf7;
   --co-tip: #83d494;
   --co-warning: #f2b966;

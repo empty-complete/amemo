@@ -8,33 +8,12 @@
   max-width: 760px;
   margin-inline: auto;
 }
-.note__bar {
-  display: flex;
-  align-items: center;
-  gap: var(--s-sm);
-  margin-bottom: var(--s-lg);
-  font-size: var(--t-label);
-  color: var(--muted);
-}
 .crumbs {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-/* phone: the folder or the parent record gets its own line above the status and the buttons, instead of a sliver */
-@media (max-width: 40rem) {
-  .note__bar {
-    flex-wrap: wrap;
-    row-gap: var(--s-2xs);
-  }
-  .note__bar > .crumbs {
-    flex-basis: 100%;
-  }
-  .note__bar > .crumbs:empty {
-    display: none;
-  }
 }
 .crumbs a {
   color: var(--muted);
@@ -634,25 +613,6 @@ summary.callout__head::after {
   color: var(--ink-2);
   quotes: "«" "»";
 }
-.rels {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-xs);
-}
-.hist {
-  display: grid;
-  gap: var(--s-2xs);
-  font-size: var(--t-label);
-}
-.hist li {
-  display: grid;
-  grid-template-columns: 11rem minmax(0, 1fr);
-  gap: var(--s-sm);
-}
-.hist time {
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
 
 .cm {
   border-radius: var(--radius);
@@ -674,22 +634,6 @@ summary.callout__head::after {
   outline: 2px solid var(--focus);
 }
 
-.foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-md);
-  margin-top: var(--s-xl);
-  font-size: var(--t-meta);
-  color: var(--muted);
-}
-.foot .spacer {
-  flex: 1;
-}
-.foot .ref {
-  font-family: var(--mono);
-}
-
 @media (max-width: 64rem) {
   .note {
     overflow: visible;
@@ -697,10 +641,6 @@ summary.callout__head::after {
   }
   .prop {
     grid-template-columns: 7.5rem minmax(0, 1fr);
-  }
-  .hist li {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
   }
 }
 

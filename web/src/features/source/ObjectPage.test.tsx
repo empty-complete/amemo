@@ -167,7 +167,7 @@ test("the file uses its own document rows and tags, without a path, id or finger
   expect(within(article).getAllByRole("heading", { level: 1 })).toHaveLength(1);
   expect(article).not.toHaveTextContent(MANUAL);
   expect(article).not.toHaveTextContent(/sha256|~\/Документы|Управление документом/);
-  expect(article.querySelector(".widget, .props, .hist, .ft")).toBeNull();
+  expect(article.querySelector(".widget, .props, .ft")).toBeNull();
 });
 
 test("an own file in the view cache still opens and has a reader", async () => {
