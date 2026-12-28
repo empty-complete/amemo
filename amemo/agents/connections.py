@@ -21,8 +21,8 @@ Claude Code — плагин amemo@amemo из каталога в репозит
 `claude plugin install`, autoUpdate в extraKnownMarketplaces), стоит старый — `claude plugin update`; прямая установка
 тогда снимается; без команды claude — прямая установка. VS Code — `code --add-mcp`. Остальные — установщик
 amemo/agents/install.py. Внутри WSL настройки меняет сама программа по команде amemo (wsl.py).
-connect_all() — все найденные, которые не подключены или ждут исправления; приложение Claude, у которого в аккаунте
-уже есть плагин amemo, — только кнопкой его строки.
+connect_all() — все найденные, которые не подключены или ждут исправления. Если общий плагин Claude ещё не обращался,
+команду добавляет только кнопка приложения.
 
 check(program) — настоящий вызов так, как его делает программа: её команда MCP (stdio) или адрес службы; initialize
 и один amemo_search; итог — reason: ok | service_down | not_configured | old_version | failed.
@@ -514,12 +514,18 @@ ACCOUNT_COPY = ("the amemo plugin of your Claude account is already on this comp
 OLD_PLUGIN = "the amemo plugin is older than this amemo"
 
 
+def pending_account_copies(current: Row, env: Mapping[str, str]) -> set[str]:
+    """Копии для пометки account_copy у ещё не подключённого приложения Claude."""
+    if current.id != "claude-desktop" or "connect" not in current.actions:
+        return set()
+    return {p["source"] for p in account_plugins(env)
+            if p["source"] == "older_rpm" or (p["source"] == "synced" and not _old(p))}
+
+
 def own_button_only(current: Row, env: Mapping[str, str]) -> bool:
-    """Приложение Claude не подключено, но осталась прежняя копия или общий плагин ещё не обращался (до
-    0.1.0a20 загрузить его предлагал мастер установки для Windows). Запись в настройках рядом с ним — два сервера amemo
-    в чате, поэтому её делает только кнопка самой строки, а не «Подключить всё» и не `amemo setup`."""
-    return current.id == "claude-desktop" and "connect" in current.actions and \
-        any(p["source"] == "older_rpm" or not _old(p) for p in account_plugins(env))
+    """Общий плагин мог ещё не обратиться. Рядом с ним команду добавляет только кнопка приложения.
+    Копия из прежнего списка приложения не мешает «Подключить всё» и `amemo setup`."""
+    return "synced" in pending_account_copies(current, env)
 
 
 def _vscode_row(out: Row, env: Mapping[str, str]) -> Row:

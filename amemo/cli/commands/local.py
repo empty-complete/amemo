@@ -168,8 +168,8 @@ def _connect(ctx, name: str):
 
     Claude Code — прямо или через установленный плагин (install.prefer_plugin). Плагин лишь для приложения Claude
     не снимает прямую установку в редакторе. Описание amemo, которое человек написал сам, остаётся у любой программы.
-    Приложению Claude, для которого в аккаунте уже есть годный плагин amemo, вторая запись не пишется
-    (connections.own_button_only)."""
+    При годной общей копии плагина (synced) команду в настройки приложения Claude добавляет только кнопка
+    самого приложения (connections.own_button_only)."""
     from ...agents import connections, install
 
     env, state = ctx.env, ctx.settings.state

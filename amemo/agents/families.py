@@ -117,7 +117,7 @@ def _local(row: Row, env: Mapping[str, str], busy: set[str], failed: Mapping[str
     why, detail = (failure.code, failure.error) if failure else (None, None)
     if row.state == "not_connected":
         out.action = "connect"
-        out.note = "account_copy" if connections.own_button_only(row, env) else None
+        out.note = "account_copy" if connections.pending_account_copies(row, env) else None
         if row.id in failed:
             out.state, out.action, out.reason, out.detail = "failed", "retry", why or "refused", detail
         return out

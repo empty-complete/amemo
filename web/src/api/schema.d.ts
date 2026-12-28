@@ -9947,7 +9947,7 @@ export interface components {
             programs: components["schemas"]["ConnectionRow"][];
             /** @description The page «Приложения»: places grouped by family, only what is found; a family without places is left out */
             families: components["schemas"]["ConnectionFamily"][];
-            /** @description Unconnected local and known WSL places eligible for all. An unconfirmed Claude account copy (note account_copy) leaves connection to the app button */
+            /** @description Unconnected local and known WSL places eligible for all. Only a compatible synced Claude plugin awaiting a call leaves connection to the app button. An older manifest alone does not block setup */
             connect_all: string[];
         };
         /** @description Connections after an action, with what each connection did */
@@ -10045,7 +10045,7 @@ export interface components {
                 file: string | null;
             };
             /**
-             * @description account_copy — a Claude account plugin beside the app entry, a synced copy awaiting a call, or a copy in an older app manifest; several_plugins — Claude Code loads more than one amemo plugin; unverified — the name of the sign-in is not checked
+             * @description account_copy — a Claude account plugin beside the app entry, a compatible synced copy awaiting a call, or a copy in an older app manifest; several_plugins — Claude Code loads more than one amemo plugin; unverified — the name of the sign-in is not checked
              * @enum {string|null}
              */
             note: "account_copy" | "several_plugins" | "unverified" | null;

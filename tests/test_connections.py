@@ -238,11 +238,16 @@ def test_account_plugins_read_the_newest_manifest_first_and_keep_synced_separate
 
 
 def test_an_older_rpm_copy_only_leaves_an_account_note(env, home, claude_data):
-    from amemo.agents import families
+    from types import SimpleNamespace
+
+    from amemo.agents import families, platforms
+    from amemo.cli.commands import local
 
     rpm_plugin(claude_data, updated=10)
     newest = rpm_plugin(claude_data, account="bb112233", updated=20)
     newest.write_text('{"lastUpdated":20,"plugins":[]}')
+    config = claude_data / platforms.DESKTOP_CONFIG
+    config.write_text("{}")
     assert not connections.row(connections.BY_ID["claude-code"], env).installed
     (home / ".claude").mkdir()
     rows = connections.rows(env)
@@ -253,9 +258,15 @@ def test_an_older_rpm_copy_only_leaves_an_account_note(env, home, claude_data):
     listed = families.build(rows, env, None)
     place, = [p for f in listed["families"] for p in f["places"] if p["id"] == app.id]
     assert (place["action"], place["note"]) == ("connect", "account_copy")
-    assert app.id not in listed["connect_all"]
-    assert connections.connect(app.id, env).changed
+    assert app.id in listed["connect_all"]
+    ctx = SimpleNamespace(env=env, settings=SimpleNamespace(state=home / "state"))
+    assert local._connect(ctx, app.id).changed
+    assert "amemo" in json.loads(config.read_text())["mcpServers"]
     assert "desktop_and_app" not in connections.row(connections.BY_ID[app.id], env).problems
+    assert connections.disconnect(app.id, env).changed
+    result = {r.program: r for r in connections.connect_all(env)}[app.id]
+    assert result.ok and result.changed and result.left == "restart"
+    assert "amemo" in json.loads(config.read_text())["mcpServers"]
     newest.write_text("{")
     assert connections.row(connections.BY_ID["claude-code"], env).way == "plugin"
 
