@@ -243,7 +243,7 @@ def test_person_record_on_old_object_version_gets_source_changed(ready, store, d
     note.write_text("# Узел\n\n## Кронштейн\n\nКронштейн КБ-16 крепится двумя анкерами.\n", encoding="utf-8")
     objects.ingest(ready, store, docs, "версии.md", agent=PERSON)
     src = {"object": v1.ref, "object_version": 1, "digest": v1.digest,
-           "selectors": [{"type": "heading", "value": "Кронштейн"}]}
+           "quote": "Кронштейн КБ-14 крепится анкером", "selectors": [{"type": "heading", "value": "Кронштейн"}]}
     r = _submit(ready, store, docs, a("@k", "Кронштейн крепится анкером", "fact", sources=[src]), PERSON)
     assert r.state == "approved" and r.records[0]["status"] == "verified"
     assert [q["reason"] for q in r.queued] == ["source_changed"] and r.complete is False
