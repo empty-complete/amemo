@@ -1,5 +1,6 @@
 /* The page «О кристалле» (net-8) */
 .about {
+  container: settings / inline-size;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 0.75rem;
@@ -72,8 +73,23 @@
 }
 .about__actions {
   display: flex;
-  gap: 0.5rem;
+  align-items: center;
+  gap: var(--s-sm);
+  padding-block: var(--s-sm);
   justify-content: flex-end;
+}
+.about__actions > button,
+.about__made > button {
+  min-height: var(--set-h);
+  width: min(var(--set-btn), 100%);
+}
+.about__made {
+  display: grid;
+  gap: var(--s-sm);
+  justify-items: end;
+}
+.about__made code {
+  justify-self: stretch;
 }
 .about__neighbours ul,
 .about__links ul {
@@ -89,13 +105,13 @@
 }
 
 /* «Кристалл переехал» (net-17): the address field and the statement to copy */
-.moved {
+.moved:not(:has(.setgroup)) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
 }
-.moved form {
+.moved:not(:has(.setgroup)) form {
   display: flex;
   flex-wrap: wrap;
   align-items: center;

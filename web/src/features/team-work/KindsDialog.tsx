@@ -9,6 +9,7 @@ import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { setKinds, toggledKinds, tw } from "../../api/queries/teamWork";
+import { InfoTip } from "../../ui/InfoTip";
 import { pickText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { Window, WindowFoot } from "../../ui/Window";
@@ -16,6 +17,7 @@ import type { Crystal } from "../crystals/choice";
 import { plainMeaning } from "../kinds/shown";
 import { kindLabel } from "../records/RecordLinks";
 import { Switch } from "../settings/Row";
+import "../team/i18n/load";
 import "./parts.css";
 import "./team-work.css";
 
@@ -100,6 +102,7 @@ export function KindsDialog({
       >
         <p className="tw-kinds__crystal" data-tip="">
           {crystal.name}
+          {crystal.remote && <InfoTip>{t("team.always_allowed")}</InfoTip>}
         </p>
         {!editable && <p>{t("teamwork.kinds.admin_only")}</p>}
         {failure && (

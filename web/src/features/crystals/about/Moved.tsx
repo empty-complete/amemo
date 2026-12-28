@@ -10,6 +10,7 @@ import { errorText } from "../../../api/errors";
 import { aboutApi, refreshTeam } from "../../../api/queries/team";
 import { useCopy } from "../../../ui/useCopy";
 import { IDENTITY, keyError, withWindow } from "../../settings/identity/api";
+import { Group, Row } from "../../settings/Row";
 import "./i18n/load";
 import "../../settings/identity/i18n/load";
 import "./about.css";
@@ -81,7 +82,6 @@ export function MovedLook({ crystal, onFound }: { crystal: string; onFound: (url
 /** The owner's form on «О кристалле»: «Новый адрес» → «Адрес» → «Подписать» → «Заявление» · «Скопировать». */
 export function MovedSign({ crystal, owner }: { crystal: string; owner: string | null | undefined }) {
   const { t } = useTranslation();
-  const id = useId();
   const me = useQuery({
     queryKey: IDENTITY,
     queryFn: async () => data(await api.GET("/identity")),
@@ -122,74 +122,73 @@ export function MovedSign({ crystal, owner }: { crystal: string; owner: string |
     );
   return (
     <div className="moved">
-      <h2>{t("about.new_address")}</h2>
-      {made ? (
-        <>
-          <label htmlFor={`${id}-st`} className="settings__label">
-            {t("about.statement")}
-          </label>
-          <textarea
-            id={`${id}-st`}
-            className="fld moved__statement"
-            readOnly
-            rows={4}
-            value={made.statement}
-          />
-          {!made.put && <p className="muted">{t("about.no_link")}</p>}
-          <Button size="sm" variant="ghost" onPress={() => void copy(made.statement, t("record.copied"))}>
-            {t("about.copy")}
-          </Button>
-          <span aria-live="polite" className="muted">
-            {message}
-          </span>
-        </>
-      ) : (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (url.trim() && (!locked || password)) void sign();
-          }}
-        >
-          <label htmlFor={`${id}-url`} className="settings__label">
-            {t("about.address")}
-          </label>
-          <input
-            id={`${id}-url`}
-            className="fld"
-            type="url"
-            inputMode="url"
-            autoComplete="off"
-            placeholder="https://"
-            value={url}
-            disabled={busy}
-            onChange={(e) => setUrl(e.target.value)}
-          />
-          {locked && (
-            <>
-              <label htmlFor={`${id}-pw`} className="settings__label">
-                {t("identity.password")}
-              </label>
-              <input
-                id={`${id}-pw`}
-                className="fld"
-                type="password"
-                autoComplete="current-password"
-                value={password}
-                disabled={busy}
-                onChange={(e) => setPassword(e.target.value)}
+      <Group title={t("about.new_address")}>
+        {made ? (
+          <>
+            <Row label={t("about.statement")} fault={!made.put && t("about.no_link")}>
+              <textarea
+                aria-label={t("about.statement")}
+                className="fld moved__statement"
+                readOnly
+                rows={4}
+                value={made.statement}
               />
-            </>
-          )}
-          <Button size="sm" type="submit" isPending={busy} isDisabled={!url.trim() || (locked && !password)}>
-            {t("about.sign")}
-          </Button>
-        </form>
-      )}
-      {failure && (
-        <p className="fielderr" role="alert">
-          {failure}
-        </p>
-      )}
+            </Row>
+            <div className="about__actions">
+              <span aria-live="polite" className="muted">
+                {message}
+              </span>
+              <Button size="sm" variant="outline" onPress={() => void copy(made.statement, t("record.copied"))}>
+                {t("about.copy")}
+              </Button>
+            </div>
+          </>
+        ) : (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!busy && url.trim() && (!locked || password)) void sign();
+            }}
+          >
+            <Row label={t("about.address")} fault={failure}>
+              <input
+                aria-label={t("about.address")}
+                className="fld"
+                type="url"
+                inputMode="url"
+                autoComplete="off"
+                placeholder="https://"
+                value={url}
+                disabled={busy}
+                onChange={(e) => setUrl(e.target.value)}
+              />
+            </Row>
+            {locked && (
+              <Row label={t("identity.password")}>
+                <input
+                  aria-label={t("identity.password")}
+                  className="fld"
+                  type="password"
+                  autoComplete="current-password"
+                  value={password}
+                  disabled={busy}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+              </Row>
+            )}
+            <div className="about__actions">
+              <Button
+                size="sm"
+                type="submit"
+                isPending={busy}
+                isDisabled={!url.trim() || (locked && !password)}
+              >
+                {t("about.sign")}
+              </Button>
+            </div>
+          </form>
+        )}
+      </Group>
     </div>
   );
 }

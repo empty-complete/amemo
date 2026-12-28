@@ -662,7 +662,8 @@ test("publish by hand: no answer about the choice is said, and «Повтори�
   await user.click(within(dialog).getByRole("checkbox", { name: "Метеостанция МС-1" }));
   const refusal = await within(dialog).findByRole("alert");
   expect(refusal).toHaveTextContent("Нет связи с сервером.");
-  expect(refusal).toHaveAttribute("data-inline");
+  expect(refusal).toHaveClass("settings__row");
+  expect(refusal.querySelector(".setfault")).toBeInTheDocument();
   const next = within(dialog).getByRole("button", { name: "Опубликовать…" });
   expect(next).toBeDisabled();
   down = false;

@@ -343,6 +343,7 @@
       "readmit": "Readmit",
       "uid": "id: {{id}}"
     },
-    "ask_invite": "Ask for a new link"
+    "ask_invite": "Ask for a new link",
+    "always_allowed": "People, places and documents are always allowed."
   }
 }

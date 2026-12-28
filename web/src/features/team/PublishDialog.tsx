@@ -12,10 +12,9 @@ import { refreshTeam, remoteApi, teamQ } from "../../api/queries/team";
 import { Check } from "../../ui/Check";
 import { Icon } from "../../ui/icons";
 import { Radios } from "../../ui/Radios";
-import { RegionState } from "../../ui/RegionState";
 import { Select } from "../../ui/Select";
 import { Window, WindowFoot } from "../../ui/Window";
-import { Row } from "../settings/Row";
+import { Fault, Row } from "../settings/Row";
 import { landOwnSaves } from "../write/afterOwnSaves";
 import { firstNames } from "./names";
 import { Outgoing } from "./Outgoing";
@@ -221,12 +220,7 @@ function Publish({
       ) : seen.isError && there.length ? (
         <PublishThere items={there} onLeave={onClose} />
       ) : seen.isError || !p ? (
-        <RegionState
-          state="error"
-          inline
-          message={errorText(seen.error, t("region.offline"))}
-          retry={() => seen.refetch()}
-        />
+        <PreviewError error={seen.error} retry={() => void seen.refetch()} />
       ) : confirming ? (
         <div className="teamdlg__confirm">
           <p id={`${ids}-text`} className="modal__lead">
@@ -324,12 +318,7 @@ function Publish({
       {/* a record that may not leave says why before anything is confirmed */}
       {!confirming && refused && <Outgoing items={outgoing.filter((o) => o.refused.length > 0)} />}
       {unchecked && (
-        <RegionState
-          state="error"
-          inline
-          message={errorText(check.error, t("region.offline"))}
-          retry={() => check.refetch()}
-        />
+        <PreviewError error={check.error} retry={() => void check.refetch()} />
       )}
       {failure && (
         <p className="crymerge__error" role="alert">
@@ -363,5 +352,22 @@ function Publish({
         )}
       </WindowFoot>
     </Window>
+  );
+}
+
+
+function PreviewError({ error, retry }: { error: unknown; retry: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <div className="settings__row" role="alert">
+      <span className="settings__label">
+        <Fault>{errorText(error, t("region.offline"))}</Fault>
+      </span>
+      <span className="settings__ctl">
+        <Button size="sm" variant="outline" onPress={retry}>
+          {t("region.retry")}
+        </Button>
+      </span>
+    </div>
   );
 }

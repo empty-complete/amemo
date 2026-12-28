@@ -62,6 +62,9 @@ test("a person, a place and a document stand in the same list, allowed without a
     expect(list.getByText(name).closest("li")).toHaveTextContent(/Разрешён$/);
     expect(list.queryByRole("switch", { name: new RegExp(`^${name}:`) })).toBeNull();
   }
+  expect(screen.queryByText("Люди, места и документы разрешены всегда.")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Подсказка" }));
+  expect(await screen.findByText("Люди, места и документы разрешены всегда.")).toBeInTheDocument();
   // allowed ones first, as the kinds with a switch that is on
   const rows = list.getAllByRole("listitem").map((x) => x.dataset.kind ?? "");
   expect(rows.indexOf("person")).toBeLessThan(rows.indexOf("fact"));
