@@ -604,10 +604,10 @@ the "project crystal by default" behaviour; a client without a session id passes
 A team crystal accepts **decision**, **deviation**, **question** and **note** by default (the pack `team` ships the
 deviation; the others are core kinds). An administrator chooses other kinds among the installed ones:
 `amemo crystal kinds CRYSTAL --allow decision,deviation,question,note,lesson` or `PUT
-/api/v1/crystals/{id}/kinds`. Object kinds (`person`, `place`, `document`, `project` and the rest of the `object`
-family) are not governed by the list: they are always allowed, so records always have nodes to point at. A new record of another kind (or an edit that changes the kind) is refused by
-the check with `kind_not_allowed`; the list reaches members with synchronisation, so a member's device refuses the
-same record without a network. A model never writes a **personal kind** (`person` by default; an administrator may add
+/api/v1/crystals/{id}/kinds`. The kinds `person`, `place`, `document`, `project` and the like are not governed by the
+list. They are always allowed. Creating a record of a disallowed kind or changing an existing record to that kind
+fails with `kind_not_allowed`. The list reaches members during synchronisation, so a member's device refuses the
+same record offline. A model never writes a **personal kind** (`person` by default; an administrator may add
 more) into a team crystal: `personal_kind`.
 
 A **deviation** has all three parts and says what it concerns: a `supersedes` link to the record or document it
