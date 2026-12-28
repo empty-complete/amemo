@@ -64,7 +64,7 @@ export function CardAction({ cards, action, close, done }: Props) {
           return;
         }
       }
-      return t("docs.page.filling", { count });
+      return t(files ? "docs.page.filling" : "docs.page.looking", { count });
     },
     onSettled: () => {
       for (const key of ["doc-jobs", "document-card", "card-proposals", "documents", "record"])

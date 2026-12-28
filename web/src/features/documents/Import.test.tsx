@@ -4,6 +4,7 @@ import { HttpResponse, http } from "msw";
 import { useState } from "react";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import { resetQueue } from "../write/submitQueue";
 import { UndoToasts } from "../write/UndoToast";
 import Import from "./Import";
 
@@ -23,7 +24,9 @@ function OpenImport() {
   );
 }
 
-test("one press adds the new cards and links their files, with one undo", async () => {
+afterEach(() => resetQueue());
+
+test.each([5, 3])("one press adds cards and links %i of five files, with one undo", async (linked) => {
   const calls: string[] = [];
   server.use(
     http.post("*/api/v1/references/import/inspect", () =>
@@ -35,7 +38,7 @@ test("one press adds the new cards and links their files, with one undo", async 
     }),
     http.post(`*/api/v1/references/import/${id}/files`, () => {
       calls.push("files");
-      return HttpResponse.json({ linked: 5, count: 5, missing: 0 });
+      return HttpResponse.json({ linked, count: 5, missing: 5 - linked });
     }),
     http.post(`*/api/v1/references/import/${id}/undo`, () => {
       calls.push("undo");
@@ -46,6 +49,7 @@ test("one press adds the new cards and links their files, with one undo", async 
   expect(await screen.findByText("12 · файлов 5")).toBeVisible();
   expect(calls).toEqual([]);
   await userEvent.click(screen.getByRole("button", { name: "Добавить 12" }));
+  if (linked < 5) expect(await screen.findByText("Файлов привязано: 3 из 5")).toBeVisible();
   await userEvent.click(await screen.findByRole("button", { name: "Отменить" }));
   await waitFor(() => expect(calls).toEqual(["add", "files", "undo"]));
 });

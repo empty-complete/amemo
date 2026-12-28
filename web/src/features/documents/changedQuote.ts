@@ -110,7 +110,7 @@ export function correctedWords(payload: Cited, quotes: Quote[]): Cited | null {
     };
     const updated = replace(value);
     if (values && amounts.size) {
-      for (const old of edits.keys()) if (Number.isFinite(Number(old)) && !amounts.has(old)) certain = false;
+      for (const old of edits.keys()) if (/\d/.test(old) && !amounts.has(old)) certain = false;
     }
     if (stillOld(updated)) certain = false;
     return updated;

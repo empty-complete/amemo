@@ -373,11 +373,19 @@ def test_a_second_import_waits_while_the_first_runs(kb, store, docs, dsn):
     assert exchange.run(kb, store, docs, ARTICLE.encode(), "a.bib", agent=PERSON)["added"] == 1
 
 
-def test_undo_takes_back_two_entries_of_one_work_that_were_joined(kb, store, docs):
+@pytest.mark.parametrize("linked", [False, True])
+def test_undo_takes_back_two_entries_of_one_work_that_were_joined(kb, store, docs, tmp_path, linked):
     """read-8 import-second-5: две записи одной работы в файле соединились; «Отменить» уводит обе карточки."""
-    text = ("@article{a, title={One work}, doi={10.1000/one}, year=2020}\n"
-            "@article{b, title={One work}, doi={10.1000/one}, year=2020, pages={1--5}}\n")
+    pdf = tmp_path / "paper.pdf"
+    pdf.write_bytes(PDF + b"%joined\n")
+    file = f", file={{{pdf}}}" if linked else ""
+    text = ("@article{a, title={One work}, doi={10.1000/one}, year=2020" + file + "}\n"
+            "@article{b, title={One work}, doi={10.1000/one}, year=2020, pages={1--5}" + file + "}\n")
     done = exchange.run(kb, store, docs, text.encode(), "a.bib", agent=PERSON)
     assert len(_cards(kb)) == 1
+    if linked:
+        assert exchange.link_files(kb, store, done["id"], agent=PERSON)["linked"] == 1
     assert exchange.undo(kb, done["id"], agent=PERSON)["skipped"] == 0
     assert _cards(kb) == {}
+    assert not kb.execute("SELECT 1 FROM object_place WHERE gone_at IS NULL").fetchone()
+    assert pdf.read_bytes() == PDF + b"%joined\n"

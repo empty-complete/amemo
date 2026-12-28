@@ -5,6 +5,7 @@ import session from "../../mocks/fixtures/session.json";
 import { problem } from "../../mocks/handlers-b";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import { resetQueue } from "../write/submitQueue";
 import { UndoToasts } from "../write/UndoToast";
 import { DocumentsPage } from "./DocumentsPage";
 
@@ -52,6 +53,7 @@ function mock(asked: unknown[]) {
 }
 
 afterEach(() => {
+  resetQueue();
   delete (window as { __TAURI__?: unknown }).__TAURI__;
   localStorage.clear();
 });
@@ -124,7 +126,8 @@ test("приложение без команды выбора: «Обновит�
       <UndoToasts />
     </>,
   );
-  await userEvent.click(await screen.findByRole("button", { name: "Добавить" }));
+  await screen.findByText("Файлы останутся на своём месте");
+  await userEvent.click(screen.getByRole("button", { name: "Добавить" }));
   await userEvent.click(await screen.findByRole("menuitem", { name: "Файлы…" }));
   expect(await screen.findByText("Обновите приложение.")).toBeVisible();
   expect(screen.queryByLabelText("Путь")).toBeNull();
@@ -146,7 +149,8 @@ test("a busy catalogue can be retried without an offline warning", async () => {
     ),
   );
   await renderWithApp(<DocumentsPage />);
-  await user.click(await screen.findByRole("button", { name: "Добавить" }));
+  await screen.findByText("Файлы останутся на своём месте");
+  await user.click(screen.getByRole("button", { name: "Добавить" }));
   await user.click(await screen.findByRole("menuitem", { name: "По ссылке или DOI…" }));
   await user.type(await screen.findByLabelText("Ссылка или DOI"), "10.1234/abc");
   await user.click(screen.getByRole("button", { name: "Найти" }));
@@ -235,9 +239,11 @@ test("a copy saved from Zotero trash is not offered for deletion", async () => {
 test("shift selects a range and cited rows stay when the others are removed and restored", async () => {
   mock([]);
   const asks: unknown[] = [];
+  const id = (n: number) => `0193b7c2-5e1a-7d40-9f2e-00000000000${n}`;
   const items = [1, 2, 3].map((n) => ({
     ...ROW,
-    id: String(n),
+    id: id(n),
+    card: id(n),
     label: String(n),
     records: n === 2 ? 14 : 0,
   }));
@@ -245,7 +251,7 @@ test("shift selects a range and cited rows stay when the others are removed and 
     http.get("/api/v1/documents", () => HttpResponse.json({ items, cursor: null, no_card: 0 })),
     http.post("/api/v1/documents/remove", async ({ request }) => {
       asks.push(await request.json());
-      return HttpResponse.json({ removed: 2, kept: 0 });
+      return HttpResponse.json({ removed: 2, kept: { files: 1, copies: 0, waiting: 0 } });
     }),
     http.post("/api/v1/documents/restore", async ({ request }) => {
       asks.push(await request.json());
@@ -265,7 +271,8 @@ test("shift selects a range and cited rows stay when the others are removed and 
   await user.click(within(bar).getByRole("button", { name: "Убрать из списка" }));
   expect(await screen.findByText("Убрано 2. На 1 ссылаются записи")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Вернуть" }));
-  await waitFor(() => expect(asks).toEqual([{ ids: ["1", "3"] }, { ids: ["1", "3"] }]));
+  const ids = [id(1), id(3)];
+  await waitFor(() => expect(asks).toEqual([{ ids }, { ids }]));
   expect(screen.getAllByText("14 записей")).toHaveLength(1);
 });
 

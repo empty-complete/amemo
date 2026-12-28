@@ -155,6 +155,15 @@ def test_moved_quote_and_unquoted_source_need_no_question(kb, store, docs, monke
     (["x", "1/200", "end"], ["1/200", "end"], "1/200", 2, 1),
     (["old words", "other"], ["changed", "new words"], "words", 1, 2),
     (["1/20"], ["1/200"], "1/20", 1, None),
+    (["нагрузка 1"], ["нагрузка 1,2"], "нагрузка 1", 1, None),
+    (["нагрузка 1"], ["нагрузка 1 200"], "нагрузка 1", 1, None),
+    (["old a", "old quote"], ["new a", "new quote", "new b"], "quote", 2, 2),
+    (["old quote", "old quote"], ["new quote", "new a", "new b"], "quote", 1, 1),
+    (["old quote"], ["new a", "new quote", "more quote"], "quote", 1, None),
+    (["café"], ["cafe\u0301"], "café", 1, 1),
+    ([], ["quote"], "quote", 1, None),
+    ([], ["a longer passage"], "a longer passage", 1, 1),
+    ([], ["other", "a longer passage"], "a longer passage", 1, None),
     (["КБ-14"], ["КБ-140"], "КБ-14", 1, None),
     (["5"], ["0,5"], "5", 1, None),
     (["5"], ["−5"], "5", 1, None),
@@ -163,8 +172,25 @@ def test_moved_quote_and_unquoted_source_need_no_question(kb, store, docs, monke
     ([], ["other", "x"], "x", 1, None),
     (["x"], [], "x", 1, None),
 ])
-def test_a_page_move_needs_evidence_in_both_versions(old, new, text, page, expected):
+def test_a_quote_stands_on_its_page_or_has_one_clear_move(old, new, text, page, expected):
     assert review.quote_page(old, new, text, page) == expected
+
+
+def test_the_checked_page_takes_precedence_over_the_printed_page(kb, store, docs, monkeypatch):
+    from amemo import sources
+
+    v = new_version(kb, store, docs, V1)
+    quote = "Кронштейн КБ-14 крепится анкером."
+    pin = {"object": v.ref, "object_version": 1, "digest": v.digest, "quote": quote,
+           "selectors": [{"type": "page", "value": "3"}]}
+    rec = records.commit(kb, [records.Item("atom", {"kind": "note", "label": {"ru": "Анкер"}, "sources": [pin]})],
+                         agent=PERSON).revisions[0]
+    kb.execute("UPDATE source SET verdict = 'moved', page = 5, anchor = quote, checked_at = now() "
+               "WHERE atom_revision_id = %s", (rec.revision_id,))
+    monkeypatch.setattr(review, "_version_text", lambda *_: sources.DocText.of([""] * 4 + [quote]))
+    new_version(kb, store, docs, V2)
+    assert changed(kb, rec.revision_id) == []
+    assert kb.execute("SELECT page FROM doc_quote_location").fetchall() == [(5,)]
 
 
 def test_an_uncited_repetition_cannot_hide_a_changed_number(kb, store, docs, monkeypatch):
@@ -272,21 +298,28 @@ def test_repeated_ingest_and_third_version_do_not_duplicate(kb, store, docs):
     assert st == "queued" and details == {"objects": [{"object": v2.ref, "from": [1], "to": 2}]}
 
 
-@pytest.mark.parametrize("both", [False, True])
-def test_answered_file_stays_answered_when_another_changes(kb, store, docs, both):
-    from amemo import api, care, document_list, visibility
+@pytest.mark.parametrize(("both", "catalyst"), [(False, False), (True, False), (False, True)])
+def test_answered_file_stays_answered_when_another_changes(kb, store, docs, both, catalyst):
+    from amemo import api, authorship, care, document_list, visibility
+    from maintenance_support import run_id
 
     other = "Заметки/вторая.md"
     write(docs, V1)
     (docs / other).write_text(V1 + "\nSecond", encoding="utf-8")
     quote = "Кронштейн КБ-14 крепится анкером"
     body = atom("@a", sources=[source_md(NOTE, quote), source_md(other, quote)])
-    rec = send(kb, store, docs, body, agent=PERSON).records[0]
+    rec = send(kb, store, docs, body, agent=AUTHOR if catalyst else PERSON).records[0]
     first = new_version(kb, store, docs, V2)
     if both:
         (docs / other).write_text(V2 + "\nSecond", encoding="utf-8")
         objects.ingest(kb, store, docs, other, agent=PERSON)
-    review.resolve(kb, review.items(kb, reason="source_changed")[0]["id"], "confirmed", agent=PERSON)
+    question = review.items(kb, reason="source_changed")[0]["id"]
+    if catalyst:
+        objects.text(kb, store, first.object_id, first.n)
+        review.resolve(kb, question, "confirmed", agent=authorship.KEEPER_AGENT, confidence=0.95,
+                       run_id=run_id(kb, "verifier"))
+    else:
+        review.resolve(kb, question, "confirmed", agent=PERSON)
     if both:
         assert not review._stale_sources(kb, "atom", rec["revision_id"])
     (docs / other).write_text((V3 if both else V2) + "\nSecond", encoding="utf-8")

@@ -230,8 +230,9 @@ the edit is accepted or declined and the record stays `verified`. `enqueue` lets
 hand (`calibration`, `audit`), `stats` reports queue sizes, decision times, rejected batches and audit results. When a
 file gets a new version (`objects.ingest`), only quotations that can no longer be confirmed prompt a
 `source_changed` question on current and pending revisions. A source without a quote prompts no question.
-When both versions show that a quote moved, amemo updates the page automatically. If pages are missing, the
-question waits for the file to be read (`moved.arrived`). This skips rejected, deprecated and superseded records.
+A quote of at least 15 characters on its checked page still counts even if the old text was forgotten.
+Shorter quotes and page moves need both texts. When a move is clear, amemo updates the page automatically.
+If the new text is incomplete, the question waits for the file to be read (`moved.arrived`). This skips rejected, deprecated and superseded records.
 
 A new record written by a person (`person:…`) is `verified` at once. Levels 1 to 4 still run and their remarks
 stay in the report. When a person changes a quoted source, the record returns to `draft` for another comparison.

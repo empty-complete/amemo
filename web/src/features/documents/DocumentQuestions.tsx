@@ -2,7 +2,7 @@
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
@@ -15,6 +15,7 @@ import {
   withdrawDistinct,
 } from "../../api/queries/duplicates";
 import type { components } from "../../api/schema";
+import { useStays } from "../../ui/Leaving";
 import { More } from "../../ui/More";
 import { Radios } from "../../ui/Radios";
 import { RegionState } from "../../ui/RegionState";
@@ -238,6 +239,14 @@ function Quotes({ view }: { view: View }) {
   const client = useQueryClient();
   const submit = useSubmit();
   const [answer, setAnswer] = useState<{ id: string; text: string }>();
+  const stays = useStays();
+  const present = useRef(stays);
+  useLayoutEffect(() => {
+    present.current = stays;
+    return () => {
+      present.current = false;
+    };
+  }, [stays]);
   const pending = usePending().find((p) => p.id === answer?.id);
   const back = t("docs.page.back");
   const { item, record, changed_quotes: quotes = [] } = view;
@@ -280,7 +289,9 @@ function Quotes({ view }: { view: View }) {
         },
         onIssues: (_, why, error) => {
           setAnswer(undefined);
-          if (!noAnswer(error)) edit();
+          if (noAnswer(error)) return failed(why);
+          if (!present.current) return failed(why, { word: t("docs.file.do.open"), press: edit });
+          edit();
           failed(why);
         },
       },
@@ -308,7 +319,10 @@ function Quotes({ view }: { view: View }) {
         await askRowsAgain(client);
       },
       onUndo: () => setAnswer(undefined),
-      onIssues: () => setAnswer(undefined),
+      onIssues: (_, why) => {
+        setAnswer(undefined);
+        failed(why);
+      },
     });
     setAnswer({ id, text });
   };

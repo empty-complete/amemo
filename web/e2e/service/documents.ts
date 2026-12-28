@@ -61,7 +61,7 @@ export async function expandCare(page: Page) {
   if (await button.isVisible()) await button.click();
 }
 
-export async function readZotero(page: Page) {
+export async function readZotero(page: Page, firstRead = false) {
   const section = await openPlace(page, "documents/library");
   const manager = selectButton(section, "Менеджер");
   await expect(manager).toBeVisible();
@@ -70,7 +70,8 @@ export async function readZotero(page: Page) {
   const read = section.getByRole("button", { name: /^(Прочитать|Обновить|Повторить)$/ });
   await expect(read).toBeEnabled();
   const started = page.waitForResponse((response) => response.url().includes("/api/v1/zotero/read?files=1"));
-  await read.click();
+  if (firstRead) await section.getByRole("button", { name: "Прочитать" }).click();
+  else await read.click();
   const id = (await (await started).json()).job.id;
   await expect
     .poll(

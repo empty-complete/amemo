@@ -14,7 +14,7 @@ test("choosing Zotero starts with the whole library and never sends cards", asyn
   const first = await openPlace(page, "documents/library");
   await expect(selectButton(first, "Менеджер")).toContainText("Не выбран");
   await expect(first.getByText("Коллекции")).toHaveCount(0);
-  const zotero = await readZotero(page);
+  const zotero = await readZotero(page, true);
   const documents = await (await page.request.get("/api/v1/records?kind=document&limit=50")).json();
   const labels = JSON.stringify(documents);
   expect(labels).toContain("Stone and Glass: A Field Guide");

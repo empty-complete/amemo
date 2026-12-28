@@ -450,6 +450,13 @@ export function RecordEditor(p: RecordEditorProps) {
     const { text, made } = inSource.current;
     keep(next, source && text !== made ? { source: text } : {});
   };
+  // A correction brought from Documents already changed the text, even before the first keystroke.
+  const arrived = useRef(!!p.sourcesChanged);
+  useEffect(() => {
+    if (!arrived.current) return;
+    arrived.current = false;
+    persist.current(plain.current, plain.current);
+  }, []);
   /** After a save or a choice: the draft stays only while something typed here is not written, a value that waits in
    * «Не вошло» and a field that waits for its record too. */
   const settleDraft = (text: SharedText, unwritten: boolean, mark?: string | null) => {

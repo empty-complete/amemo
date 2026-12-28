@@ -1,12 +1,14 @@
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import { useState } from "react";
 import views from "../../mocks/fixtures/records-b.json";
 import { problem } from "../../mocks/handlers-b";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { takeCorrection, takeOwn } from "../record/arrival";
 import { flushAll, resetQueue } from "../write/submitQueue";
+import { UndoToasts } from "../write/UndoToast";
 import DocumentQuestions from "./DocumentQuestions";
 
 const a = "0193b7c2-5e1a-7d40-9f2e-000000000001";
@@ -66,7 +68,7 @@ test("the card with more records stays by default and the title receives focus a
     ),
     http.post("*/api/v1/merges", async ({ request }) => {
       answers.push(await request.json());
-      return HttpResponse.json({ ...merge, id: b, changeset_id: a, moved: [], auto: false });
+      return HttpResponse.json({ ...merge, id: b, changeset_id: a, moved: [], auto: false }, { status: 201 });
     }),
   );
   await renderWithApp(<DocumentQuestions kind="duplicates" close={() => {}} />);
@@ -95,7 +97,17 @@ test("a missing card does not block the next pair", async () => {
   expect(screen.getByRole("button", { name: "Объединить" })).toBeEnabled();
 });
 
-function changedQuestion() {
+function Closable() {
+  const [open, setOpen] = useState(true);
+  return (
+    <>
+      {open && <DocumentQuestions kind="changed" close={() => setOpen(false)} />}
+      <UndoToasts />
+    </>
+  );
+}
+
+function changedQuestion(closable = false) {
   const change = { ...item, reason: "source_changed" };
   const payload = { label: { ru: "Доля 1/13" }, sources: [{ object: b, quote: "1/13" }] };
   const quote = { position: 0, object: b, quote: "1/13", anchor: "1/15", version: 3, page: 5, digest: null };
@@ -105,7 +117,7 @@ function changedQuestion() {
       HttpResponse.json({ item: change, record: { ...record, payload }, changed_quotes: [quote] }),
     ),
   );
-  return renderWithApp(<DocumentQuestions kind="changed" close={() => {}} />);
+  return renderWithApp(closable ? <Closable /> : <DocumentQuestions kind="changed" close={() => {}} />);
 }
 
 test("a correction can be taken back until sent and only the service answer confirms it", async () => {
@@ -150,4 +162,31 @@ test("a refusal opens the record with the corrected quote", async () => {
     revision: 2,
     sources: [{ object: b, quote: "1/15", object_version: 3 }],
   });
+});
+
+test("a refusal after the window closes waits for an explicit press to open the record", async () => {
+  server.use(http.post("*/api/v1/submit", () => problem(422, "Rejected", "", "check_rejected")));
+  const { router } = await changedQuestion(true);
+  const before = router.state.location.pathname;
+  await userEvent.click(await screen.findByRole("button", { name: "Исправить по файлу" }));
+  await userEvent.click(screen.getByRole("button", { name: "Готово" }));
+  act(flushAll);
+  const open = await screen.findByRole("button", { name: "Открыть" });
+  expect(router.state.location.pathname).toBe(before);
+  await userEvent.click(open);
+  await waitFor(() => expect(router.state.location.pathname).toContain("/atom/"));
+  expect(takeOwn(item.ref)).toBe("text");
+  expect(takeCorrection(item.ref)?.sources).toMatchObject([{ quote: "1/15" }]);
+});
+
+test.each([
+  [409, "review_closed", "Уже решено."],
+  [503, "db_unavailable", "База недоступна."],
+] as const)("a refused answer shows its reason after closing (%i)", async (status, code, why) => {
+  server.use(http.post("*/api/v1/review/items/:id/resolve", () => problem(status, "Refused", "", code)));
+  await changedQuestion(true);
+  await userEvent.click(await screen.findByRole("button", { name: "Оставить" }));
+  await userEvent.click(screen.getByRole("button", { name: "Готово" }));
+  act(flushAll);
+  expect(await screen.findByRole("alert")).toHaveTextContent(why);
 });

@@ -101,7 +101,7 @@ test("a cloud card stays and does not block removing another card", async () => 
   server.use(
     http.post("*/api/v1/documents/remove", async ({ request }) => {
       calls.push(await request.json());
-      return HttpResponse.json({ removed: 1, kept: 0 });
+      return HttpResponse.json({ removed: 1, kept: { files: 1, copies: 0, waiting: 0 } });
     }),
   );
   await renderWithApp(
@@ -180,11 +180,18 @@ test.each([41, 500])("catalogue lookup still takes %i cards without sending page
     }),
   );
   const done = vi.fn();
-  await renderWithApp(<CardAction cards={cards} action="fill" close={() => {}} done={done} />);
+  await renderWithApp(
+    <>
+      <CardAction cards={cards} action="fill" close={() => {}} done={done} />
+      <UndoToasts />
+    </>,
+  );
   expect(await screen.findByText(/doi\.org/)).toBeVisible();
   expect(screen.getByText("Каталист читает до 40 карточек за раз.")).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "Заполнить" }));
   await waitFor(() => expect(done).toHaveBeenCalledOnce());
+  const what = count === 41 ? "41 карточку" : "500 карточек";
+  expect(await screen.findByText(`Ищем ${what} в каталогах`)).toBeInTheDocument();
   expect(calls).toEqual([{ cards }, { cards, search: true }]);
 });
 
