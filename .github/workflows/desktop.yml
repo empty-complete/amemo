@@ -7,7 +7,10 @@ name: desktop
 #   релиза, в папку данных с кириллицей, с Claude: плагин и Claude Code получают путь запускателя; запуск в фоне —
 #   /health службы, смысловой поиск, хук через запускатель; второй запуск не создаёт второй процесс; --quit
 #   останавливает службу и PostgreSQL; обновление N → N+1 (вторая сборка с версией N+1, latest.json со своего
-#   сервера): приложение, затем комплект с бэкапом, база та же; удаление убирает всё, кроме папки данных.
+#   сервера): приложение, затем комплект с бэкапом, база та же; удаление убирает всё, кроме папки данных. Перед
+#   обновлением — «вор» (web/tools/webview-thief.mjs): страница со скриптами из записи пробует выйти из своей рамки
+#   всеми путями; один открытый путь или WebView2 старше Chromium 152 — красный шаг, таблица — в сводке job.
+# - «вор» отдельно: `thief: true` (gh workflow run desktop.yml -f thief=true) — сборка одной версии, установка и он.
 # - probe: только вручную, `probe: true` (gh workflow run desktop.yml -f probe=true): взгляд в установленный WebView2 —
 #   клавиши, второе окно, глобальные сочетания (web/tools/webview-probe.mjs) — таблица в сводке job. Обычные jobs тогда
 #   не идут, кроме runtime; сборка со своим помощником (feature `probe` cargo) никуда не загружается.
@@ -23,14 +26,21 @@ on:
     paths: ["desktop/**", ".github/workflows/desktop.yml", "web/public/favicon.svg", "web/src/setup/**",
             "web/setup.html", "web/vite.setup.config.ts", "web/vite.locales.ts", "amemo/__init__.py", "amemo/cli/commands/local.py",
             "amemo/localpg.py", "amemo/agents/**", "tools/release.py", "tools/runtime.py", "tools/carousel.py",
-            "docs/assets/readme/**", "tools/orca-plugin/**", "web/tools/installed-webview.mjs", ".github/workflows/runtime.yml"]
+            "docs/assets/readme/**", "tools/orca-plugin/**", "web/tools/installed-webview.mjs", ".github/workflows/runtime.yml",
+            "web/tools/webview-thief.mjs", "web/src/features/text/run.ts", "web/src/features/text/HtmlRun.tsx", "web/src/api/word.ts",
+            "amemo/service/http_run.py", "amemo/service/ui.py"]
   push:
     branches: [main]
-    paths: ["desktop/**", ".github/workflows/desktop.yml", "web/src/setup/**", "web/tools/installed-webview.mjs", "tools/orca-plugin/**"]
+    paths: ["desktop/**", ".github/workflows/desktop.yml", "web/src/setup/**", "web/tools/installed-webview.mjs", "web/tools/webview-thief.mjs",
+            "tools/orca-plugin/**"]
   workflow_dispatch:
     inputs:
       probe:
         description: "только взгляд в WebView2 (web/tools/webview-probe.mjs): таблица ответов вместо обычных проверок"
+        type: boolean
+        default: false
+      thief:
+        description: "только «вор» (web/tools/webview-thief.mjs): страница со скриптами пробует выйти из своей рамки"
         type: boolean
         default: false
   workflow_call:
@@ -125,6 +135,7 @@ jobs:
           OWNER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           OWNER_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           RELEASE: ${{ inputs.release && '1' || '' }}
+          THIEF: ${{ inputs.thief && '1' || '' }}
         run: |
           python -m pip install --quiet packaging
           $version = python ../tools/release.py semver
@@ -164,7 +175,7 @@ jobs:
           if (-not (Test-Path "$($setup.FullName).sig")) { throw "нет подписи обновления $($setup.Name).sig" }
           Copy-Item "$($setup.FullName)*" out/
           $lines = @("APP_VERSION=$version", "AMEMO_VERSION=$env:AMEMO_VERSION")
-          if ($insecure) {
+          if ($insecure -and -not $env:THIEF) {
             # N+1 — та же сборка со следующей версией: на ней job check проверяет обновление и переход на комплект
             $next = python -c "import sys; from packaging.version import Version; v = Version(sys.argv[1]); r = (list(v.release) + [0, 0])[:3]; print(f'{r[0]}.{r[1]}.{r[2]}{v.pre[0]}{v.pre[1] + 1}' if v.pre else f'{r[0]}.{r[1]}.{r[2] + 1}')" $env:AMEMO_VERSION
             $nextApp = python ../tools/release.py semver $next
@@ -187,6 +198,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: cargo test (desktop app; after tauri build, which makes the pages it embeds)
+        if: ${{ !inputs.thief }}
         working-directory: desktop/src-tauri
         run: |
           cargo test
@@ -198,7 +210,7 @@ jobs:
           retention-days: 14
 
   orca-plugin:
-    if: ${{ !inputs.probe && !inputs.release && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    if: ${{ !inputs.probe && !inputs.thief && !inputs.release && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -277,6 +289,7 @@ jobs:
           "APP_EXE=$($exe.FullName)" >> $env:GITHUB_ENV
           "UNINSTALL_KEY=$($key.PSPath)" >> $env:GITHUB_ENV
       - name: Orca plugin is bundled in the Windows installer and available on its own
+        if: ${{ !inputs.thief }}
         run: |
           $standalone = "$env:RUNNER_TEMP\orca-package"
           Expand-Archive "$env:SETUP\amemo-orca-plugin.zip" $standalone
@@ -345,6 +358,7 @@ jobs:
           & "$env:APP_DIR\bin\amemo.exe" pg stop          # фон приложение поднимет само
           if ($LASTEXITCODE) { exit 1 }
       - name: Background start — PostgreSQL, service /health, launcher, single instance, --quit
+        if: ${{ !inputs.thief }}
         run: |
           [Console]::OutputEncoding = [Text.Encoding]::UTF8          # вывод amemo — UTF-8 (имена проверок doctor)
           $app = Start-Process $env:APP_EXE -ArgumentList "--background" -PassThru
@@ -389,15 +403,19 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: src/web/package-lock.json
+      - name: npm ci (web — Playwright of the two steps below)
+        working-directory: src/web
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          exit $LASTEXITCODE
       - name: Installed WebView2 — keyboard capture, durable offline draft and restart delivery
+        if: ${{ !inputs.thief }}
         working-directory: src/web
         timeout-minutes: 15
         env:
           WEBVIEW_REPORT: ${{ runner.temp }}\installed-webview-report
           AMEMO_UPDATE_URL: http://127.0.0.1:8790/no-update.json
         run: |
-          npm ci --ignore-scripts --no-audit --no-fund
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node tools/installed-webview.mjs
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
@@ -407,8 +425,24 @@ jobs:
           path: ${{ runner.temp }}/installed-webview-report/
           if-no-files-found: ignore
           retention-days: 7
+      - name: The thief — a page with scripts of a record tries every way out of its frame
+        working-directory: src/web
+        timeout-minutes: 20
+        env:
+          THIEF_REPORT: ${{ runner.temp }}\webview-thief
+          AMEMO_UPDATE_URL: http://127.0.0.1:8790/no-update.json
+        run: |
+          node tools/webview-thief.mjs
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: webview-thief
+          path: ${{ runner.temp }}/webview-thief/
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Update N → N+1 — app by the updater, then its runtime with a backup; the base is kept
-        if: ${{ !inputs.release }}             # выпуск собирает одну версию
+        if: ${{ !inputs.release && !inputs.thief }}    # выпуск и «вор» собирают одну версию
         run: |
           [Console]::OutputEncoding = [Text.Encoding]::UTF8
           $v = ConvertFrom-StringData (Get-Content "$env:SETUP\version.txt" -Raw)
@@ -474,6 +508,7 @@ jobs:
           if (-not $quit.WaitForExit(60000)) { throw "--quit не завершился за минуту" }
           for ($i = 0; $i -lt 30 -and (Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($env:APP_EXE)) -ErrorAction SilentlyContinue | Where-Object Path -eq $env:APP_EXE); $i++) { Start-Sleep 1 }
       - name: Uninstall
+        if: ${{ !inputs.thief }}
         run: |
           # программы, которые amemo подключает адресом (Gemini, Cursor, Kimi): удаление убирает и их записи
           $programs = @{ gemini = "$env:USERPROFILE\.gemini\settings.json"; cursor = "$env:USERPROFILE\.cursor\mcp.json"; kimi = "$env:USERPROFILE\.kimi-code\mcp.json" }

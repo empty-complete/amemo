@@ -154,3 +154,20 @@ def test_the_look_into_webview2_runs_by_hand_and_its_helper_never_ships():
     uses = [i for i, line in enumerate(lines) if re.search(r"\bmod probe;|\bprobe::", line)]
     assert len(uses) == 2
     assert {lines[i - 1].strip() for i in uses} == {'#[cfg(all(windows, feature = "probe"))]'}
+
+
+def test_the_thief_runs_in_every_check_and_alone_by_hand():
+    """desktop.yml, web/tools/webview-thief.mjs: a page with scripts tries every way out of its frame. The step has no
+    condition of its own, so no check and no release goes without it; by hand (thief: true) the rest stays away."""
+    workflow = _load("desktop.yml")
+    on, jobs = workflow.get(True) or workflow["on"], workflow["jobs"]
+    assert on["workflow_dispatch"]["inputs"]["thief"]["default"] is False
+    assert "thief" not in on["workflow_call"]["inputs"]                 # a release cannot ask for it alone
+    assert "inputs.thief" not in jobs["build"]["if"] + jobs["check"]["if"]
+    steps = [step for step in jobs["check"]["steps"] if "run" in step]
+    at = [i for i, step in enumerate(steps) if "node tools/webview-thief.mjs" in step["run"]]
+    assert len(at) == 1 and not {"if", "continue-on-error"} & set(steps[at[0]])
+    # what stands before it and has no condition is what it needs: the app installed and Playwright
+    alone = [step["name"].split(" ")[0] for step in steps[:at[0]] if "!inputs.thief" not in step.get("if", "")]
+    assert alone == ["Silent", "Wizard", "npm"]
+    assert all("!inputs.thief" in step["if"] or step["if"] == "always()" for step in steps[at[0] + 1:])

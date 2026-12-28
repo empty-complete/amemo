@@ -87,6 +87,12 @@ probe=true` builds the program with its probe helper (cargo feature `probe`, `sr
 build), installs it and writes one table into the summary of the job `probe`: which keys and mouse buttons reach the
 page, what a second transparent window does, which global shortcuts are free (`web/tools/webview-probe.mjs`).
 
+A page with scripts of a record must not leave its frame, and only the real app can prove it: in every check a
+“thief” (`web/tools/webview-thief.mjs`) puts such pages into a record, presses them and tries every way out — the
+commands of the app, the service, a foreign site, a window, the keys, the clipboard, the history, a loop without end.
+The table is in the summary of the job `check`; one open way, or a WebView2 older than Chromium 152, is red. By
+itself: `gh workflow run desktop.yml --ref <branch> -f thief=true`.
+
 `Cargo.lock` as cargo resolved it on the runner is the artifact `desktop-cargo-lock` of the job `build`.
 
 The wizard pages alone run in a browser with a mock of the app (`cd web; npm run dev:setup`, parameters in
