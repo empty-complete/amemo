@@ -6,6 +6,16 @@ from . import artifact, registry
 from .lock import ARTIFACT_LIMIT, decode, encode, make_lock
 
 
+# The schema 0.1.0a19 gave a crystal together with its team pack 1.0.0, which has other words in one message: as it was,
+# and with the two kinds out of the box that a later amemo adds. A team server keeps the first one after an update.
+A19_PINS = frozenset(
+    {
+        "1dd719c7a39b02c26f59131a4dfa7ed971085230a498f5c462120d49895a2ebb",
+        "ccb1a8f67f8586a926dea7dcf3bddff763acb158b1fdf69d23e1be4b19db285c",
+    }
+)
+
+
 def transfer(local_digest, server_digest, legacy_compatible):
     if server_digest is None:
         return "legacy" if legacy_compatible else "blocked"
@@ -22,7 +32,7 @@ def _legacy_pins():
     ]
     templates = [t.model_dump(mode="json", exclude_none=True) for t in sorted(team.templates, key=lambda t: t.code)]
     box = list(artifact.BOX_KINDS)
-    pins = {core["ontology"]["sha256"]}
+    pins = {core["ontology"]["sha256"], *A19_PINS}
     for own, forms in (([], []), (concepts, templates)):
         for kinds in (own, own + box):
             if kinds:

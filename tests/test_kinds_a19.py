@@ -8,7 +8,7 @@ import yaml
 
 from amemo import bundle, forms, mine
 from amemo.model_v1 import Concept
-from amemo.ontology import artifact, own
+from amemo.ontology import artifact, exchange, own
 from amemo.ontology.lock import digest, encode, make_lock
 from test_bundle_a18_reader import _signed_bundle, unpacked
 
@@ -82,3 +82,16 @@ def test_a19_reads_a_starting_text_and_the_kinds_out_of_the_box(tmp_path, monkey
     record = json.loads((root / "bundle" / "atoms.jsonl").read_text(encoding="utf-8"))["id"]
     assert got == {"version": "0.1.0a19", "digest": digest(raw), "kinds": ["object", "formula", "walk"],
                    "own": ["walk", template], "bundle": [True, [], [], record, "formula"]}
+
+
+def test_the_schemas_a19_gave_its_crystals_are_known(tmp_path):
+    """A client of 0.1.0a19 names no schema when it sends a lost version again; a team server keeps the schema it had
+    after an update, with the team pack of that release."""
+    code = unpacked(TAG, tmp_path / "a19")
+    ask = ("import json, sys; sys.path.insert(0, sys.argv[1]); from amemo.ontology import exchange; "
+           "assert exchange.__file__.startswith(sys.argv[1]); print(json.dumps(sorted(exchange._legacy_pins())))")
+    done = subprocess.run([sys.executable, "-c", ask, str(code)], capture_output=True, text=True, cwd=tmp_path,
+                          timeout=120)
+    assert done.returncode == 0, done.stderr[-3000:]
+    a19 = set(json.loads(done.stdout.strip().splitlines()[-1]))
+    assert len(a19) == 2 and a19 <= exchange._legacy_pins()
