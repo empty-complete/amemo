@@ -158,6 +158,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/merges/{{id}}/undo"): _r(MEMBER, person=True, scope="own_merge"),
     ("POST", f"{V}/records/{{ref}}/merge/undo"): _r(MEMBER, person=True, scope="own_merge_record"),
     ("POST", f"{V}/records/{{ref}}/tidy"): _r(OFF, why=TIDY),
+    ("POST", f"{V}/records/{{ref}}/spoken"): DEV,
     ("POST", f"{V}/records/away"): _r(OFF, why=AWAY), ("POST", f"{V}/records/back"): _r(OFF, why=AWAY),
     # только администратор: виды записей, имя и состав кристаллов, структура папок, импорт, обновления, копии
     ("POST", f"{V}/crystals"): A, ("POST", f"{V}/crystals/defaults"): OWN, ("PATCH", f"{V}/crystals/{{id}}"): A, ("POST", f"{V}/crystals/{{id}}/atoms"): A,

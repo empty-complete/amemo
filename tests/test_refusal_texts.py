@@ -149,6 +149,13 @@ def test_own_model_refusals_have_a_text_in_both_languages():
             _texts(lang, "features/chat/i18n", "chat.errors"))
 
 
+def test_spoken_refusals_and_usage_have_words_in_both_languages():
+    for lang in ("ru", "en"):
+        assert {"agent_not_connected", "agent_changed", "runs_limit", "usage_limit", "private_text", "spoken_too_long",
+                "catalyst_denied", "record_read_only", "not_found", "stopped"} <= set(_texts(lang))
+        assert "purpose_spoken" in _texts(lang, "features/keeper/i18n", "keeper")
+
+
 def test_a_text_that_stands_alone_is_a_sentence_and_one_before_a_detail_is_not():
     """problemText of web/src/api/errors.ts puts the detail of the service after the texts of DETAILED only."""
     source = (ROOT / "web/src/api/errors.ts").read_text(encoding="utf-8")
