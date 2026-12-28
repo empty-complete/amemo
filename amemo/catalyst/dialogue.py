@@ -407,7 +407,7 @@ def confirm(conn, registry, owner, login, job, body, store, docs):
         with scope.operation(conn, principal, selection=destination_scope, epoch=row["snapshot"]["epoch"], service=True):
             if target not in visibility.current():
                 raise Refused("destination_unavailable", 403)
-            if not receipt and plan.get("destination_rules") != orchestrator.pinned_rules(conn, target):
+            if not receipt and not orchestrator.rules_hold(conn, target, plan.get("destination_rules")):
                 raise Refused("ontology_changed", 409)
         write_scope = scope.Selection(crystals=frozenset({target, *map(UUID, row["context"]["scope"]["crystals"])}))
         if receipt:

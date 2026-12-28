@@ -1,6 +1,22 @@
 from amemo import crystals
 from amemo.ontology import changes, registry
-from amemo.ontology.lock import encode
+from amemo.ontology.lock import encode, make_lock
+
+
+def schema(conn, crystal=None):
+    """The document of the schema that acts in a crystal, by default in the main one."""
+    return registry.document(conn, registry.state(conn, crystal)["digest"])
+
+
+def kinds_in(conn, crystal=None):
+    return {c["code"] for c in schema(conn, crystal)["concepts"] if c["scheme"] == "kind"}
+
+
+def uploaded(doc):
+    """The request of a person who puts this schema in as a file."""
+    raw = encode(doc)
+    pin = make_lock(doc, raw, {"kind": "local", "path": "ontology.json"})
+    return {"lock": encode(pin).decode(), "artifact": raw.decode()}
 
 
 def activate_library(conn, *, source=None, crystal=None, replace=False):

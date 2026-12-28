@@ -11,6 +11,8 @@ from amemo.catalyst.dispatch import Refused
 from amemo.maintenance.attest import ModelEvidence
 from amemo.ontology import registry as ontology
 from maintenance_support import cloud
+from ontology_support import uploaded
+from test_crystal_ontology import install
 
 URL = "/api/v1/catalyst/dialogue"
 
@@ -195,6 +197,14 @@ def test_change_of_destination_ontology_invalidates_confirmed_draft(dialogue_run
     client.post(f"/api/v1/crystals/{home}/ontology/apply", json={"preview": token}).raise_for_status()
     again = client.get("/api/v1/catalyst/jobs/" + job.rsplit("/", 1)[1])
     assert again.status_code == 200 and again.json()["state"] in ("completed", "partial")
+    # a new kind changes no rule the draft was checked with, a rule for every record does
+    choice = {k: proposal[k] for k in ("id", "fingerprint")}
+    assert client.post(job + "/confirm", json={**choice, "confirm": True}).status_code == 200
+    proposal = client.post(job + "/proposal", json={"mode": "create", "finding": 1}).json()
+    doc = ontology.document(pg, ontology.state(pg, target)["digest"])
+    rule = {"path": "tags", "required": True, "severity": "warning"}
+    doc["templates"].append({"code": "with_tags", "version": "1.0.0", "target": "atom", "fields": [rule]})
+    install(pg, target, uploaded(doc))
     count = pg.execute("SELECT count(*) FROM atom_revision").fetchone()
     choice = {k: proposal[k] for k in ("id", "fingerprint")}
     denied = client.post(job + "/confirm", json={**choice, "confirm": True})

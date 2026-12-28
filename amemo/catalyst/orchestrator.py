@@ -221,6 +221,11 @@ def pinned_rules(conn, crystal):
     return {"digest": state["digest"], "generation": state["generation"]}
 
 
+def rules_hold(conn, crystal, pinned):
+    """The crystal still has every rule it had when they were pinned: a new name or a new kind changes none."""
+    return ontology.still_covers(conn, pinned_rules(conn, crystal)["digest"], (pinned or {}).get("digest"))
+
+
 def resolve(conn, owner, context, *, allow_empty=False):
     if not {"scope", "message", "sources"} <= set(context) or set(context) - {
             "scope", "message", "sources", "drafts", "documents", "mentions", "edges", "ui_language", "files",

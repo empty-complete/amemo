@@ -196,3 +196,61 @@ def same_relation(code, one, other):
 
 def document(conn, checksum):
     return decode(cached(conn, checksum), ARTIFACT_LIMIT)
+
+
+def _meaning(concept):
+    return {k: v for k, v in concept.items() if k not in WORDS}
+
+
+def _demands(template, active):
+    """What a template asks of a record. Its version, its words and its form do not count, nor does a rule for the
+    text that asks nothing, unless it takes the place of a rule from above."""
+    from ..check.templates import body_rule_above
+
+    out = {k: v for k, v in template.items() if k not in ("version", "description", "ui")}
+    rules = {
+        r["path"]: {k: v for k, v in r.items() if (k, v) != ("required", False)} for r in template.get("fields") or []
+    }
+    if rules.get("body") == {"path": "body"} and not body_rule_above(active, template["code"]):
+        del rules["body"]
+    return {**out, "fields": rules}
+
+
+def covers(now, was):
+    """What was checked or packed with the schema `was` holds with `now` too: every definition is still there with the
+    same rules, and nothing new acts on its kinds. A changed name or a starting text of a kind is no difference."""
+    if now["core"] != was["core"]:
+        return False
+    concepts, before = ({(c["scheme"], c["code"]): c for c in doc["concepts"]} for doc in (now, was))
+    if any(key not in concepts or _meaning(concepts[key]) != _meaning(c) for key, c in before.items()):
+        return False
+    templates, old = ({t["code"]: t for t in doc["templates"]} for doc in (now, was))
+    acts, acted = bodies(now), bodies(was)
+    if any(code not in templates or _demands(templates[code], acts) != _demands(t, acted) for code, t in old.items()):
+        return False
+    added = concepts.keys() - before.keys()
+    return all(
+        t.get("abstract") or (packs.APPLIES_TO[t["target"]], t.get("applies_to")) in added
+        for code, t in templates.items()
+        if code not in old
+    )
+
+
+def still_covers(conn, now, was):
+    """covers() for two stored schemas, by digest."""
+    if now == was:
+        return True
+    pair = [cached(conn, checksum) for checksum in (now, was)]
+    return None not in pair and covers(*(decode(raw, ARTIFACT_LIMIT) for raw in pair))
+
+
+def covers_since(conn, crystal, generation):
+    """still_covers() for the schema the crystal had in this generation. The present one stays until the end of the
+    transaction."""
+    now = state(conn, crystal, locked=True)
+    if now["generation"] == generation:
+        return True
+    was = conn.execute(
+        "SELECT snapshot FROM ontology_history WHERE crystal=%s AND generation=%s", (crystal, generation)
+    ).fetchone()
+    return was is not None and still_covers(conn, now["digest"], was[0])

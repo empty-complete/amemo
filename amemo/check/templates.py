@@ -81,6 +81,26 @@ def normalize(bodies: dict[str, dict]) -> dict[str, dict]:
     return out
 
 
+def body_rule_above(active: dict[str, dict], code: str) -> bool:
+    """A template this one extends, or an interface of its target, has a rule for the text of a record (`body`): an own
+    rule for `body` would take its place whole."""
+    active = normalize(active)
+    target = active[code]["target"]
+    queue = [*(active[code].get("extends") or []),
+             *(n for n, t in active.items() if t["target"] == target and not t.get("applies_to")
+               and not t.get("abstract"))]
+    seen = {code}
+    while queue:
+        name = queue.pop()
+        if name in seen or name not in active:
+            continue
+        seen.add(name)
+        if any(rule["path"] == "body" for rule in active[name].get("fields") or []):
+            return True
+        queue += active[name].get("extends") or []
+    return False
+
+
 def rules_for(active: dict[str, dict], target: str, code: str, *, families: dict[str, str] | None = None) -> Rules:
     """Интерфейсы target по возрастанию кода (абстрактные шаблоны — не интерфейсы), затем шаблон applies_to = code;
     вид семьи object без своего шаблона берёт шаблон object (спецификация objects-as-atoms, разд. 2.2); extends —
