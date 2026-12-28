@@ -161,8 +161,8 @@ def test_the_server_lets_him_take_back_his_own_links_and_nothing_else(two):
     links, = server.execute("SELECT changeset_id FROM link WHERE id = %s", (link,)).fetchone()
     text, = server.execute("SELECT changeset_id FROM atom_revision WHERE atom_id = %s", (mine,)).fetchone()
 
-    def revert(member, agent, batch) -> int:
-        return two["http"].post(f"/api/v1/changesets/{batch}/revert", json={}, headers={
+    def revert(member, agent, batch, path="revert") -> int:
+        return two["http"].post(f"/api/v1/changesets/{batch}/{path}", json={}, headers={
             "Authorization": f"Bearer {member.transport.token}", "X-Amemo-Agent": agent}).status_code
 
     assert revert(a, KEEPER, text) == 403                    # a text goes back only by a person
@@ -170,6 +170,7 @@ def test_the_server_lets_him_take_back_his_own_links_and_nothing_else(two):
     assert revert(b, "model:keeper.bella", links) == 403     # Catalyst of another member
     assert not ended(server, link)
     assert revert(a, KEEPER, links) == 200 and ended(server, link)
+    assert revert(a, KEEPER, links, "revert/undo") == 403    # «Отменить» is the press of a person
 
 
 def test_he_reads_every_text_there_and_only_links_what_is_not_his_persons_alone(two, monkeypatch):

@@ -80,6 +80,14 @@ RELABELLED = (TAG_REPORT, FORM_REPORT)
 REQUEST_REPORT = "amem.requests/1"     # changeset.check_report of what Catalyst did at the words of a note, or of an
 #                                        answer of the person to his question: written only by amemo.catalyst
 
+BACK_REPORT = "amem.back/1"            # changeset.check_report of «Отменить» of a revert: written by amemo.way_back
+
+
+def back_report(batch) -> dict:
+    """check_report of a changeset that puts back what the reverting of batch took away (amemo/way_back.py): what it
+    holds is of that batch, so the batch can be reverted once more (records.revert)."""
+    return {"format": BACK_REPORT, "of": str(batch)}
+
 
 def renamed_sql(changeset: str) -> str:
     """SQL condition: a tag rename (tag_report) wrote the changeset. The format of a report has a column of its own,

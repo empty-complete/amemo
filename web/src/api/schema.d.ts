@@ -4278,6 +4278,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/changesets/{id}/revert/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Отменить» after revertChangeset (from 0.1.0a20): what the last reverting of the batch by this person took is put back — the records with their texts and statuses, the questions it closed, the links; two records merged by the batch are merged again. Kept for 90 days. A record changed since stays as it is now, with its links, and is named in skipped; nothing went back — 409 changed_since (with skipped). 409 already_undone; 404 — not reverted by this person, or there is no way back (RevertResult.undoable). A batch of a cloud crystal is put back by its server: no connection — 409 needs_connection. The batch can be reverted again. Only a person: 403 for a program */
+        post: operations["undoRevert"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/duplicates/candidates": {
         parameters: {
             query?: never;
@@ -12531,6 +12548,21 @@ export interface components {
             links: number;
             /** @description Записи, где отменено принятие предложенной версии: она снова ждёт решения */
             reopened?: string[];
+            /** @description true — отмену можно отменить: POST /changesets/{id}/revert/undo; нет поля — нельзя (просьбы, действия с версиями, сервер до 0.1.0a20) */
+            undoable?: boolean;
+        };
+        /** @description What came back (undoRevert) */
+        RevertUndone: {
+            /** @description Records put back; 2 for a merge */
+            undone: number;
+            /** @description Links put back */
+            links: number;
+            /** @description Left as they are now: changed since the batch was reverted */
+            skipped: {
+                ref: string;
+                /** @enum {string} */
+                code: "changed_since";
+            }[];
         };
         ChangesResult: {
             ref?: string | null;
@@ -23464,6 +23496,33 @@ export interface operations {
             };
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    undoRevert: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The batch that was reverted: RevertResult.reverted */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevertUndone"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

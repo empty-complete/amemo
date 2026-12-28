@@ -4319,6 +4319,23 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /changesets/{id}/revert/undo:
+    post:
+      tags: [write]
+      operationId: undoRevert
+      summary: "«Отменить» after revertChangeset (from 0.1.0a20): what the last reverting of the batch by this person took is put back — the records with their texts and statuses, the questions it closed, the links; two records merged by the batch are merged again. Kept for 90 days. A record changed since stays as it is now, with its links, and is named in skipped; nothing went back — 409 changed_since (with skipped). 409 already_undone; 404 — not reverted by this person, or there is no way back (RevertResult.undoable). A batch of a cloud crystal is put back by its server: no connection — 409 needs_connection. The batch can be reverted again. Only a person: 403 for a program"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid }, description: "The batch that was reverted: RevertResult.reverted" }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RevertUndone" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /duplicates/candidates:
     get:
       tags: [read]
@@ -12235,6 +12252,26 @@ components:
               why: { type: string, enum: [changed_later, retired, declined] }
         links: { type: integer, minimum: 0, description: "Сколько связей пакета выведено из оборота" }
         reopened: { type: array, items: { type: string }, description: "Записи, где отменено принятие предложенной версии: она снова ждёт решения" }
+        undoable: { type: boolean, description: "true — отмену можно отменить: POST /changesets/{id}/revert/undo; нет поля — нельзя (просьбы, действия с версиями, сервер до 0.1.0a20)" }
+
+    RevertUndone:
+      type: object
+      additionalProperties: false
+      required: [undone, links, skipped]
+      description: "What came back (undoRevert)"
+      properties:
+        undone: { type: integer, minimum: 0, description: "Records put back; 2 for a merge" }
+        links: { type: integer, minimum: 0, description: "Links put back" }
+        skipped:
+          type: array
+          description: "Left as they are now: changed since the batch was reverted"
+          items:
+            type: object
+            additionalProperties: false
+            required: [ref, code]
+            properties:
+              ref: { type: string }
+              code: { type: string, enum: [changed_since] }
 
     ChangesResult:
       type: object

@@ -1047,12 +1047,18 @@ def answer(call: Call, key: str, choice) -> dict:
 
 
 def _keep(call: Call, row: Row, choice: str, entries: list[dict]) -> str | None:
+    return keep(call.conn, call.person, row.key, row.kind, choice, entries)
+
+
+def keep(conn, person: uuid.UUID, key: str, kind: str, answer: str, entries: list[dict]) -> str | None:
+    """What the way back of an answer needs → its id; None — there is none. Also of «Вернуть» at what Catalyst did
+    (done.take_back) and of the reverting of a batch (way_back.py)."""
     if not entries:
         return None
     made = uuid7()
-    call.conn.execute("DELETE FROM need_answer WHERE at < now() - %s", (KEPT,))
-    call.conn.execute("INSERT INTO need_answer (id, person, key, kind, answer, undo) VALUES (%s, %s, %s, %s, %s, %s)",
-                      (made, call.person, row.key, row.kind, choice, Jsonb({"rows": entries})))
+    conn.execute("DELETE FROM need_answer WHERE at < now() - %s", (KEPT,))
+    conn.execute("INSERT INTO need_answer (id, person, key, kind, answer, undo) VALUES (%s, %s, %s, %s, %s, %s)",
+                 (made, person, key, kind, answer, Jsonb({"rows": entries})))
     return str(made)
 
 
@@ -1082,6 +1088,18 @@ def _standing(conn, ids: list[uuid.UUID]) -> dict[uuid.UUID, tuple]:
         (list(review.OPEN), ids)).fetchall()}
 
 
+def _steps(before: dict[uuid.UUID, tuple], after: dict[uuid.UUID, tuple]) -> list[dict]:
+    """What has changed between two looks at the same records (_standing), as «Вернуть» puts it back."""
+    steps = []
+    for record, (status, since, text, open_) in after.items():
+        was, _, old, asked = before[record]
+        closed = [str(i) for i in asked if i not in open_]
+        if (was, old) != (status, text) or closed:
+            steps.append({"record": str(record), "status": [was, status], "since": _iso(since),
+                          "text": [str(old), str(text)], "closed": closed})
+    return steps
+
+
 def _decide(call: Call, rows: list[Row], act: Callable[[Row, datetime], None]) -> list[dict]:
     """act on the records of each row under their locks, oldest first; what it changed is what «Вернуть» puts back, an
     entry for each row. In a group a row that was settled meanwhile is left out."""
@@ -1102,14 +1120,7 @@ def _decide(call: Call, rows: list[Row], act: Callable[[Row, datetime], None]) -
                 if isinstance(e, review.ReviewError) and e.code in ("closed", "stale", "not_found"):
                     raise _already(call, row.mark) from None
                 raise
-            steps = []
-            for record, (status, since, text, open_) in _standing(conn, row.held["records"]).items():
-                was, _, old, asked = before[record]
-                closed = [str(i) for i in asked if i not in open_]
-                if (was, old) != (status, text) or closed:
-                    steps.append({"record": str(record), "status": [was, status], "since": _iso(since),
-                                  "text": [str(old), str(text)], "closed": closed})
-            out.append({"key": row.key, "records": steps})
+            out.append({"key": row.key, "records": _steps(before, _standing(conn, row.held["records"]))})
         if not out:
             raise _already(call, rows[0].mark)
     return out
@@ -1420,8 +1431,7 @@ def _records_back(call: Call, steps: list[dict]) -> str | None:
     records._ensure_agent(conn, call.agent)
     last = records._lock_many(conn, [("atom", r) for r in sorted(uuid.UUID(s["record"]) for s in steps)])
     for s in steps:
-        if review_batch.changed_since(conn, uuid.UUID(s["record"]), s["status"][1], uuid.UUID(s["text"][1]),
-                                      _at(s["since"])):
+        if _changed(conn, s):
             return f"atm:{s['record']}"
     at = max(datetime.now(timezone.utc), last) if last else datetime.now(timezone.utc)
     for step in reversed(steps):
@@ -1429,11 +1439,23 @@ def _records_back(call: Call, steps: list[dict]) -> str | None:
     return None
 
 
-def _record_back(call: Call, record: uuid.UUID, step: dict, at: datetime) -> None:
+def _changed(conn, step: dict) -> bool:
+    """Was the record changed after this step (_steps). To put a former text back over a tag renamed since would undo
+    the renaming too, so then the text must be the very one the step left."""
+    record, (old, new) = uuid.UUID(step["record"]), step["text"]
+    if old != new and conn.execute("SELECT 1 FROM atom_current c JOIN atom_revision r USING (content_hash) "
+                                   "WHERE c.atom_id = %s AND r.id = %s", (record, new)).fetchone() is None:
+        return True
+    return review_batch.changed_since(conn, record, step["status"][1], uuid.UUID(new), _at(step["since"]))
+
+
+def _record_back(call: Call, record: uuid.UUID, step: dict, at: datetime, package: uuid.UUID | None = None) -> None:
     """The status and the text from before the answer, and its questions asked again. The former text comes back as a
     new revision, and an edit that waits under it is over (review.close_stale): each of them waits anew above it, no
     matter whether the answer closed its question or this does. An accepted layout (tags.lay_out) goes back with all
-    that rests on the words, as it came: what was asked about the former text is on this one already."""
+    that rests on the words, as it came: what was asked about the former text is on this one already. package — the
+    changeset the records of a batch go back in together (way_back.py), and its links after them: a checked record may
+    miss one until then."""
     conn, reason = call.conn, "an answer is taken back"
     old, new = (uuid.UUID(t) for t in step["text"])
     open_ = _standing(conn, [record])[record][3]
@@ -1447,15 +1469,21 @@ def _record_back(call: Call, record: uuid.UUID, step: dict, at: datetime) -> Non
         if laid:
             back = tags.put_layout(conn, record, body, agent=call.agent, reason=reason, at=at)
         else:
-            [made] = records.commit(conn, [records.Item("atom", body, record, checkpoint=True)], agent=call.agent,
-                                    reason=reason).revisions
+            item = records.Item("atom", body, record, checkpoint=True)
+            if package is None:
+                [made] = records.commit(conn, [item], agent=call.agent, reason=reason).revisions
+            else:
+                plan = records._Planned(item, record, f"atm:{record}", new=False)
+                records._prepare_body(conn, plan, {})
+                made = records._write_revision(conn, plan, package, call.agent, reason, at)
             back = made.revision_id if made.created else None
         if back is not None:
             credits.copy(conn, back, old, restored=True)
-    records.set_status_locked(conn, "atom", record, step["status"][0], agent=call.agent, reason="review:undo", at=at)
+    records.set_status_locked(conn, "atom", record, step["status"][0], agent=call.agent, reason="review:undo", at=at,
+                              pending_body=package is not None)
     review.close_stale(conn, "atom", record, at=at)      # what was asked about the text that is not there any more
     now, n = conn.execute("SELECT id, n FROM atom_current WHERE atom_id = %s", (record,)).fetchone()
-    packages: dict[bool, uuid.UUID] = {}
+    packages: dict[bool, uuid.UUID] = {False: package} if package else {}
     anew: dict[uuid.UUID, uuid.UUID | None] = {}
     for about, number, why, details, asked, state, verdict in conn.execute(
             "SELECT r.id, r.n, i.reason, i.details, i.changeset_id, r.review_state, (SELECT v.id FROM verification v "

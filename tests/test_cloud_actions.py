@@ -310,6 +310,47 @@ def test_an_unsent_batch_is_reverted_at_home(member_app, two):
     assert undone.status_code == 200, undone.text
 
 
+def test_the_revert_of_a_batch_there_is_undone_there(member_app, two):
+    a, server = two["a"], two["server"]
+    made = a.write(doc("Первая", ref="@p"), doc("Вторая", ref="@q"),
+                   links=[{"rel": "see_also", "src": "@p", "dst": "@q"}])
+    ids = [uuid.UUID(str(r["record_id"])) for r in made["records"]]
+    a.exchange()
+
+    def press(path: str, status: int = 200) -> dict:
+        response = member_app.post(f"{V1}/changesets/{made['changeset_id']}/{path}", json={}, headers=PERSON)
+        assert response.status_code == status, response.text
+        return response.json()
+
+    def state(conn) -> tuple:
+        return (conn.execute("SELECT status FROM atom WHERE id = ANY(%s)", (ids,)).fetchall(),
+                conn.execute("SELECT count(*) FROM link WHERE src_atom = ANY(%s) AND retired_at IS NULL",
+                             (ids,)).fetchone())
+    before = state(server)
+    assert press("revert")["undoable"] is True and state(server) == state(a.conn) != before
+    a.transport.cut = True
+    assert press("revert/undo", 409)["code"] == "needs_connection"
+    a.transport.cut = False
+    assert press("revert/undo") == {"undone": 2, "links": 1, "skipped": []}
+    assert state(server) == state(a.conn) == before
+    assert press("revert/undo", 409)["code"] == "already_undone"
+
+
+def test_an_unsent_batch_put_back_at_home_leaves_with_the_next_exchange(member_app, two):
+    a, server = two["a"], two["server"]
+    a.transport.cut = True
+    made = a.write(doc("Вернуть без связи"))
+    status = "SELECT status FROM atom WHERE id = %s"
+    before = a.conn.execute(status, (rid(made),)).fetchone()
+    for path in ("revert", "revert/undo"):
+        done = member_app.post(f"{V1}/changesets/{made['changeset_id']}/{path}", json={}, headers=PERSON)
+        assert done.status_code == 200, done.text
+    assert a.conn.execute(status, (rid(made),)).fetchone() == before
+    a.transport.cut = False
+    a.exchange()
+    assert server.execute(status, (rid(made),)).fetchone() == before
+
+
 def test_an_unsent_batch_undone_at_home_never_leaves(member_app, two):
     # review-train-1 [sync]: the next exchange sent the withdrawn records and brought them back live
     from amemo import records

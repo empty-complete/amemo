@@ -3453,7 +3453,9 @@ def _note(note) -> str | None:
 
 def revert_changeset(conn: psycopg.Connection, changeset_id, *, agent: str, reason=None, store=None) -> dict:
     """Отменить пакет изменений целиком (records.revert); вправе только человек. На сервере Каталист участника снимает
-    и сам — но только связи, которые он там поставил (_own_links). Ответ — RevertResult контракта."""
+    и сам — но только связи, которые он там поставил (_own_links). Ответ — RevertResult контракта; undoable — отмену
+    можно отменить (way_back.undo)."""
+    from . import way_back
     if not isinstance(agent, str) or not agent.startswith(("person:", authorship.KEEPER_THERE)):
         raise Forbidden(f"only a person (person:) reverts a batch, not {agent}")
     if isinstance(changeset_id, uuid.UUID):
@@ -3473,14 +3475,17 @@ def revert_changeset(conn: psycopg.Connection, changeset_id, *, agent: str, reas
         from . import sync
         remote, known = remote
         if known:
-            # a batch the server has: the server reverts it, the copy catches up
+            # a batch the server has: the server reverts it and keeps the way back, the copy catches up
+            undoable = True
             for unit in sync.batches_there(conn, remote, cs):
                 result = sync.forward(conn, remote, "POST", f"/api/v1/changesets/{unit}/revert",
                                       {**({"reason": reason} if reason is not None else {})}, agent=agent)
+                undoable = undoable and result.get("undoable") is True         # a server of 0.1.0a19 says nothing
             _catch_up(conn, remote, store)
-            return result
+            return {**result, "undoable": undoable}
         with sync.local_writes(conn, remote):
-            return records.revert(conn, cs, agent=agent, reason=_note(reason))
+            return way_back.revert(conn, cs, lambda: records.revert(conn, cs, agent=agent, reason=_note(reason)),
+                                   agent=agent)
     why = conn.execute("SELECT reason, report_format FROM changeset WHERE id = %s", (cs,)).fetchone()
     if why is not None and why[1] == authorship.REQUEST_REPORT:
         # what Catalyst did at the words of a note: folder, crystal, kind and marks go back with the text
@@ -3490,7 +3495,7 @@ def revert_changeset(conn: psycopg.Connection, changeset_id, *, agent: str, reas
         # an action about versions: its answers go back with its text, in one transaction (actions-14)
         from .versions import actions as versions_actions
         return versions_actions.revert_changeset(conn, cs, agent=agent, reason=_note(reason))
-    return records.revert(conn, cs, agent=agent, reason=_note(reason))
+    return way_back.revert(conn, cs, lambda: records.revert(conn, cs, agent=agent, reason=_note(reason)), agent=agent)
 
 
 def _own_links(conn: psycopg.Connection, cs: uuid.UUID, agent: str) -> bool:
@@ -3502,20 +3507,32 @@ def _own_links(conn: psycopg.Connection, cs: uuid.UUID, agent: str) -> bool:
 
 def _revert_merge(conn: psycopg.Connection, cs: uuid.UUID, merge: dict, *, agent: str, store=None) -> dict:
     """Пакет объединил две записи: отменяется всё объединение (merges.undo) — вторая запись снова действует, её связи
-    возвращаются; отмена по ревизиям и связям пакета (records.revert) сделала бы только половину. Ответ —
-    RevertResult."""
+    возвращаются; отмена по ревизиям и связям пакета (records.revert) сделала бы только половину. Запись облачного
+    кристалла — то же делает его сервер, он же хранит обратный путь. Ответ — RevertResult."""
+    from . import way_back
     ref = f"atm:{merge['retired']}"
-    if merge["undone"]:
+    remote = _team_copy_remote(conn, ref)
+    if remote is not None or merge["id"] is None:
+        if remote is None:                            # копия без подключения: объединение было на сервере
+            raise merges.MergeError(f"{ref} was merged on a server this amemo is not connected to",
+                                    code="merge_not_found")
+        from . import sync
+        result = sync.forward(conn, remote, "POST", f"/api/v1/changesets/{cs}/revert", {}, agent=agent)
+        _catch_up(conn, remote, store)
+        return {"undoable": False, **result}          # сервер 0.1.0a19 обратного пути не хранит
+    live = merges.standing(conn, merge["id"])         # оно само или сделанное ещё раз после отмены
+    if live is None:
         raise merges.MergeError(f"cannot undo: {merges.UNDO_WHY['already_undone']}", code="merge_not_undoable",
                                 why="already_undone")
-    if merge["id"] is not None and _team_copy_remote(conn, ref) is None:
-        undone = merges.undo(conn, merge["id"], agent=agent)
-    else:                                             # запись облачного кристалла: объединение отменяет сервер
-        undone = merge_undo_record(conn, ref, agent=agent, store=store)
-    links = conn.execute("SELECT count(*) FROM link WHERE changeset_id = %s AND retired_by = %s",
-                         (cs, undone["changeset_id"])).fetchone()[0]
+    with conn.transaction():
+        undone = merges.undo(conn, live, agent=agent)
+        kept = None if merges.made_editions(conn, live) else way_back.keep(
+            conn, cs, {"merge": str(live), "ref": ref}, agent=agent)
+        links = conn.execute("SELECT count(*) FROM link WHERE changeset_id = (SELECT changeset_id FROM record_merge "
+                             "WHERE id = %s) AND retired_by = %s", (live, undone["changeset_id"])).fetchone()[0]
     return {"changeset_id": str(undone["changeset_id"]), "reverted": str(cs), "retired": [],
-            "restored": [undone["retired"], undone["survivor"]], "declined": [], "skipped": [], "links": links}
+            "restored": [undone["retired"], undone["survivor"]], "declined": [], "skipped": [], "links": links,
+            "undoable": kept is not None}
 
 
 def _changeset_remote(conn: psycopg.Connection, cs: uuid.UUID):

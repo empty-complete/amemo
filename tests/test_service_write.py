@@ -213,6 +213,14 @@ def test_revert_changeset_person_only(start, kb, store, docs):
         "deprecated"
     problem(start(person=True).post(f"{V1}/changesets/{uuid7()}/revert", json={}), 404, "not_found",
             "/changesets/{id}/revert", "post")
+    # «Отменить» at once — or after a restart of the service: the way back is kept in the base
+    back, path = f"{V1}/changesets/{cs}/revert/undo", "/changesets/{id}/revert/undo"
+    problem(start().post(back), 403, "forbidden", path, "post")
+    assert body["undoable"] is True
+    assert contract.check(start(person=True).post(back), path, "post") == {"undone": 1, "links": 0, "skipped": []}
+    assert kb.execute("SELECT status FROM atom WHERE id = %s", (made.records[0]["record_id"],)).fetchone()[0] == \
+        made.records[0]["status"]
+    problem(start(person=True).post(back), 409, "already_undone", path, "post")
 
 
 def test_submit_edit_from_an_old_revision_is_422_revision_stale(start, kb, store, docs):
