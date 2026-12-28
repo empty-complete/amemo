@@ -47,6 +47,8 @@ def test_build_writes_a_thin_plugin_zip_with_manifest_server_hooks_and_helpers(h
     assert ingester.startswith("---\n") and "\ndescription: " in ingester and "{amemo}" not in ingester
     # the card of a document comes before its records: the helper fills it and makes no second record of the document
     assert "`amemo_document(ref)`" in files["agents/ingester.md"] and "`record_id`" in files["agents/ingester.md"]
+    for guide in (ingester, install.skill_text("amemo-remember")):
+        assert all(field in guide for field in ("`amemo_vocab kind`", "`properties`", "`start`"))
     for helper, skill in (("linker", "amemo-link"), ("link-reviewer", "amemo-link-review")):
         assert f"\nname: {helper}\n" in files[f"agents/{helper}.md"]
         assert f"`{skill}`" in files[f"agents/{helper}.md"]

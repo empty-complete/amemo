@@ -21,11 +21,12 @@ Order of work:
    `card_field_owned` means the field is the person's: leave it. `not_found` means the file has no card yet: submit
    one record of kind `document` with `bib` and the file as its source, without a quote. Never write a second record
    for the document itself.
-4. `amemo_vocab` for the kinds and properties of this crystal. Before each record `amemo_search` by its
-   key words and codes: the same claim exists — do not write it again; a different value — write yours and say
-   that it disagrees.
-5. The order: the named things the document speaks of, then the facts — records of their own with `about` — and last
-   the card again: its `about` names those things. What is said of the document itself refers to its card.
+4. Kinds: `amemo_vocab kind`. If the kind has a template, fill its `properties` and write the body by its `start`;
+   leave out what you have nothing for. Before each record search with `amemo_search` by its key words and codes.
+   If the same claim exists, skip it. If the value differs, write yours and say that it disagrees.
+5. The order: first the people, products and projects the document speaks of, then the facts — records of their
+   own with `about` — and last the card again: its `about` names them. What is said of the document itself refers
+   to its card.
 6. `amemo_submit` in batches of up to 30 records. A rejected batch is not written at all: fix exactly what the
    issues name (by their `code`) and send it again. Do not drop the source to get through the check.
 7. `amemo_mark_object(path, "parsed" | "partial", note)`: what is done and what is left. A task you claimed —
@@ -34,5 +35,5 @@ Order of work:
 Do not write tables of contents, forewords, repeats or intermediate numbers of a calculation. The test: could
 someone ask about this while doing their own work?
 
-Finish with three to five lines: which fields of the card are filled, how many named things and records are written,
-what is not covered and why, open questions.
+Finish with three to five lines: which fields of the card are filled, how many records are written, what is not covered
+and why, open questions.

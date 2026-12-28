@@ -972,10 +972,10 @@ def build(runtime: Runtime) -> MCPServer:
             conn, item, agent=caller.agent, outcome=outcome, confidence=confidence, note=note), write=True)
 
     @server.tool(annotations=READ, description=(
-        "Задачи агентам: свободные (open) и взятые вами — что разобрать (kind parse: объект и версия файла). Дальше — "
+        "Задачи агентам: свободные (open) и взятые вами — что разобрать (kind parse: документ и его версия). Дальше — "
         "amemo_task_claim. / Agent tasks: open ones and those you hold."))
     async def amemo_tasks(ctx: Context,
-                         object: Annotated[str | None, Field(description="только об этом объекте: UUID")] = None,
+                         object: Annotated[str | None, Field(description="только об этом файле: UUID")] = None,
                          limit: Annotated[int | None, Field(description="1–500, по умолчанию 500")] = None
                          ) -> CallToolResult:
         return await call(ctx, lambda conn, caller: {"tasks": api.task_list(
@@ -1018,7 +1018,7 @@ def build(runtime: Runtime) -> MCPServer:
                           write=True)
 
     @server.tool(annotations=READ, description=(
-        "Коды словаря с подписями: kind, property, rel, … (entity_class устарело: виды семьи object). "
+        "Коды словаря с подписями: kind, property, rel, … "
         "/ Vocabulary codes with labels. kind: with `start`, the text a new record begins with, and `properties`, "
         "its fields."))
     async def amemo_vocab(scheme: Annotated[str, Field(description="схема: kind, property, rel, …")],

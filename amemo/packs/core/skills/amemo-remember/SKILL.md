@@ -21,7 +21,9 @@ point, the text reads in parts, the source proves it. Several things to say — 
 1. Check for duplicates with `amemo_search` by code or keywords. Reuse an existing record for the same claim.
    Before you create a person, an organization or another named thing, search for its name with `amemo_search`
    and reuse the record you find. A different key does not make a different thing.
-2. Choose the family below and write the record. Kinds: `amemo_vocab kind`.
+2. Choose the family below and write the record. Kinds: `amemo_vocab kind`. If the kind has a template, fill its
+   `properties` and write the body by its `start`; leave out what you have nothing for. For a path
+   `qualifiers[property=…]`, add an entry to `qualifiers` with `property`, `label` and `value_text`.
 3. `amemo_submit` with `proposals`, `links` if any, and a `reason`. To revise a record, add its `record_id` (the UUID
    without `atm:`) and the `base_revision` from `amemo_get`; rewrite the whole record cleanly, do not move a piece
    from field to field.
@@ -56,8 +58,9 @@ organization, a document – is linked where it is named first, and stands in `a
 1. Search for it with `amemo_search` by name or code, with the project or the whole it belongs to in `about`: gate G-4
    of another lock is another thing.
 2. It is there: `[[atm:<id>|G-4]]`.
-3. It is not there: create it in the same batch as "A thing" below says, with its code, a label that tells it apart
-   ("Gate G-4, Reed Lock") and a link `part_of` when it is a part, then `[[@gate|G-4]]`.
+3. It is not there: create it in the same batch as "A person, an organization, a project, a product, a place" below
+   says, with its code, a label that tells it apart ("Gate G-4, Reed Lock") and a link `part_of` when it is a part,
+   then `[[@gate|G-4]]`.
 4. Several fit and nothing says which one is meant: ask the user; nobody to ask – leave plain words.
 A word that names no particular thing (a gate, the wind) is not linked.
 
@@ -73,10 +76,10 @@ The north span is raised by 200 mm, the rest of the bridge stays.
 The boat hire asked for more room under the deck.
 ~~~
 
-## A thing: person, organization, project, product, place
+## A person, an organization, a project, a product, a place
 
-The record says what it is and nothing else. Every fact about it is a record of its own with `about`; values from one
-place of one document may stand together in one such record.
+This is a record like any other: a label, one sentence that says what it is, and what you know about it, with sources.
+A claim that will be looked for, disputed or changed on its own is a record of its own with `about`.
 
 Good:
 ```json

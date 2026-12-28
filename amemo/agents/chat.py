@@ -1471,7 +1471,8 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
         stage("answering")
         reply = ask("The application puts this exact snapshot under your words as a table: do not repeat it as a list. "
                     f"{FIGURES[detail]}. "
-                    "atoms counts all records, links counts active links, objects counts stored files, "
+                    "atoms counts all records, links counts active links. "
+                    "objects counts stored files: call them files. "
                     "review_open counts the open questions that wait for the owner (review_reasons splits them by "
                     "reason, review_oldest_days is the age of the oldest), pending_proposals counts linking and "
                     "enrichment proposals that wait for Catalyst's own separate check. Use only these figures. You "
