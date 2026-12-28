@@ -15,7 +15,7 @@ export type Target = {
   text: string;
   from: number;
   to: number;
-  field: VoiceField | null;
+  editor: boolean;
   revision: number;
 };
 
@@ -23,7 +23,7 @@ export type Target = {
 export function reading(writing: Writing, lang: string): Target | null {
   const { page, view, tpl } = writing;
   const { label: title, body: text } = fromPayload(view.payload as never, tpl, view.target, lang);
-  const target = { title, text, from: text.length, to: text.length, field: null, revision: view.revision };
+  const target = { title, text, from: text.length, to: text.length, editor: false, revision: view.revision };
   const selection = document.getSelection();
   if (!selection || selection.isCollapsed || !page.current?.contains(selection.anchorNode)) return target;
   const body = page.current.querySelector<HTMLElement>(".rec__text > .prose:not(.rec__lead)");
@@ -42,13 +42,13 @@ export function inEditor(writing: Writing, field: VoiceField): Target {
   const title = writing.page.current?.querySelector<HTMLTextAreaElement>(".title--edit")?.value ?? "";
   const { doc, selection } = field.view.state;
   const { from, to } = selection.main;
-  return { title, text: doc.toString(), from, to, field, revision: writing.view.revision };
+  return { title, text: doc.toString(), from, to, editor: true, revision: writing.view.revision };
 }
 
 /** A change that came while the microphone or the model was working must never be written over. */
 export function current(writing: Writing, field: VoiceField | null, source: Target, lang: string) {
-  if (source.field) {
-    if (!writing.writing || !field || field !== source.field || !field.view.dom.isConnected) return false;
+  if (source.editor) {
+    if (!writing.writing || !field?.view.dom.isConnected) return false;
     const now = inEditor(writing, field);
     return now.text === source.text && now.title === source.title && !field.view.dom.closest("[inert]");
   }
@@ -92,7 +92,14 @@ export function proposal({ text, from, to }: Target, { edits, numbers, negations
 
 export type Proposal = NonNullable<ReturnType<typeof proposal>>;
 
-export function dictated({ text, from, to }: Target, words: string) {
+/** Only the words still selected from the start may be replaced. Otherwise insert at the live caret. */
+export function dictated(field: VoiceField, source: Target, words: string) {
+  const { doc, selection } = field.view.state;
+  const text = doc.toString();
+  const { from: start, to: end, head } = selection.main;
+  const same = text.slice(start, end) === source.text.slice(source.from, source.to);
+  const from = same ? start : head;
+  const to = same ? end : head;
   const before = text.slice(0, from);
   const after = text.slice(to);
   const left = before && !/[\s([{«“]$/u.test(before) && !/^[.,!?;:]/u.test(words) ? " " : "";

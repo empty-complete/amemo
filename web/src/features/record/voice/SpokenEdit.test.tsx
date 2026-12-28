@@ -17,6 +17,7 @@ import { fromPayload } from "../../write/proposal";
 import { flushAll, resetQueue } from "../../write/submitQueue";
 import { UndoToasts } from "../../write/UndoToast";
 import { RecordPage } from "../RecordPage";
+import { current, inEditor, type Writing } from "./text";
 
 vi.mock("../../speech/audio", () => ({ pcmWav: async (sound: Blob) => sound, recordingSeconds: 180 }));
 
@@ -249,7 +250,7 @@ test("a kept draft opens first, Esc leaves the proposal out of it and the editor
   expect(loadDraft(key)?.body).toBe(body);
 });
 
-test("the microphone dictates at the end, but never over text typed while listening", async () => {
+test("dictation follows the caret past new letters without replacing newly marked words", async () => {
   await open({ model: false });
   say();
   const view = await editor();
@@ -258,11 +259,29 @@ test("the microphone dictates at the end, but never over text typed while listen
   await waitFor(() => expect(view.state.doc.toString()).toBe(text + " " + order));
   await userEvent.click(screen.getByRole("button", { name: "Сказать" }));
   await screen.findByText("Диктуйте");
-  act(() => view.dispatch({ changes: { from: 0, insert: "Потом. " } }));
-  if (document.querySelector(".voice")) press("Enter");
-  await screen.findByText("Запись изменилась");
+  act(() => view.dispatch({ changes: { from: 0, insert: "Потом. " }, selection: { anchor: 0, head: 6 } }));
+  press("Enter");
+  await waitFor(() => expect(view.state.doc.toString()).toBe(`Потом. ${order} ${text} ${order}`));
+  undo(view);
   expect(view.state.doc.toString()).toBe("Потом. " + text + " " + order);
   expect(asked).not.toHaveBeenCalled();
+});
+
+test("an order survives replacement of the field only with the same title and text", async () => {
+  await open();
+  const toggle = () => fireEvent.keyDown(window, { code: "KeyE", ctrlKey: true });
+  toggle();
+  const first = { view: await editor(), apply: vi.fn() };
+  const page = { current: document.querySelector<HTMLElement>(".rec__page") };
+  const writing = { page, writing: true, view: { revision: 1 } } as Writing;
+  const source = inEditor(writing, first);
+  toggle();
+  await waitFor(() => expect(first.view.dom.isConnected).toBe(false));
+  toggle();
+  const next = { view: await editor(), apply: vi.fn() };
+  expect(current(writing, next, source, "ru")).toBe(true);
+  expect(current(writing, next, { ...source, title: "Было" }, "ru")).toBe(false);
+  expect(current(writing, next, { ...source, text: "Было" }, "ru")).toBe(false);
 });
 
 test.each(["Escape", "Stop", "leave"])("%s aborts a pending order, even if the answer comes", async (how) => {

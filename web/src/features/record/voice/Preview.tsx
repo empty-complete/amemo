@@ -100,7 +100,7 @@ export function Preview({
     <div ref={box} className="voice-preview prose" {...textAttributes(style)}>
       {plain ? (
         <div className="prose voice-preview__plain">{literal(source, offer)}</div>
-      ) : source.field ? (
+      ) : source.editor ? (
         <Body
           text={offer.result}
           was={source.text}

@@ -55,7 +55,7 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
   const access = useRights(CATALYST).query;
   const mode = access.data?.crystals.find((c) => c.id === view.crystal?.id)?.effective;
   const model = !!keeperOf(query.data)?.available && !!mode && mode !== "deny";
-  const canChange = !!turn && (!turn.draft || !!turn.source.field) && model && !privateText(turn.source);
+  const canChange = !!turn && (!turn.draft || turn.source.editor) && model && !privateText(turn.source);
   const speech = useDictation({
     disabled: !!turn?.words,
     record: {
@@ -107,10 +107,10 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
     close();
     failed(t("session.moved"));
   };
-  const apply = (source: Target, changes: Proposal["changes"], anchor?: number) => {
+  const apply = (editor: VoiceField, changes: Proposal["changes"], anchor?: number) => {
     const undo = writing.sharedUndo;
     undo?.stopCapturing();
-    source.field?.apply(changes, anchor);
+    editor.apply(changes, anchor);
     undo?.stopCapturing();
     close();
   };
@@ -118,7 +118,7 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
     if (!turn?.offer || !walk.current) return;
     const { source, offer } = turn;
     if (!writable || !current(writing, field, source, lang)) return moved();
-    if (source.field) return apply(source, offer.changes);
+    if (source.editor && field) return apply(field, offer.changes);
     close();
     writing.saveVoice(offer.result);
   };
@@ -129,10 +129,12 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
     if (!turn) return;
     const { source, draft, words, opening, busy, error, offer } = turn;
     if (!enabled || !writable) return close();
-    if (source.field && (!field || field !== source.field || !writing.writing)) return moved();
+    if (source.editor && !editing) return moved();
+    // The shared editor takes the ordinary one's place. Its caret is already mapped into the room.
+    if (source.editor && (!field?.view.dom.isConnected || field.view.dom.closest("[inert]"))) return;
     if (error || (speech.phase !== "recording" && !words)) return;
-    if (draft && !source.field) {
-      if (!field) {
+    if (draft && !source.editor) {
+      if (!field?.view.dom.isConnected) {
         if (opening && !writing.opening && !editing) return moved();
         if (!opening && !editing && !writing.opening) {
           setTurn({ ...turn, opening: true });
@@ -142,31 +144,30 @@ export function useVoice(writing: Writing, rights: Rights, out: boolean) {
         return;
       }
       const next = inEditor(writing, field);
-      if (source.from !== source.to && source.text !== next.text) return moved();
-      const from = source.from === source.to ? next.text.length : source.from;
-      const to = source.from === source.to ? next.text.length : source.to;
+      const marked = source.from !== source.to && source.text === next.text;
+      if (turn.mode === "change" && source.from !== source.to && !marked) return moved();
+      const from = marked ? source.from : next.text.length;
+      const to = marked ? source.to : next.text.length;
       field.view.dispatch({ selection: { anchor: from, head: to }, scrollIntoView: true });
       field.view.focus();
       setTurn({ ...turn, source: { ...next, from, to }, opening: false });
       return;
     }
+    if (turn.mode === "insert") {
+      if (!source.editor) return setTurn({ ...turn, draft: true });
+      if (!words || !field) return;
+      const { changes, anchor } = dictated(field, source, words);
+      return apply(field, changes, anchor);
+    }
     if (!current(writing, field, source, lang)) return moved();
     if (busy || offer || turn.confirm) return;
-    if (turn.mode === "change" && !canChange) {
+    if (!canChange) {
       if (query.isLoading || access.isLoading) return;
       if (words) return setTurn({ ...turn, error: t("voice.failed") });
       setTurn({ ...turn, mode: "insert", draft: true });
       return;
     }
-    if (turn.mode === "insert" && !source.field) {
-      setTurn({ ...turn, draft: true });
-      return;
-    }
     if (!words) return;
-    if (turn.mode === "insert") {
-      const { changes, anchor } = dictated(source, words);
-      return apply(source, changes, anchor);
-    }
     if (privateMarker(words)) return setTurn({ ...turn, error: t("error.code.private_text") });
     if (running.current) return;
     const controller = new AbortController();
