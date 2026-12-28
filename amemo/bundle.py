@@ -2128,13 +2128,13 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
         if damaged:
             raise BundleError(f"{folder.name}: parts of the bundle are damaged: {', '.join(damaged)}", code=DAMAGED,
                               damaged=damaged)
+        from . import db
         from .ontology import portable, registry
         try:
             schema = portable.read(root, manifest["parts"])
         except (ValueError, KeyError, TypeError) as exc:
             raise BundleError("the bundle ontology is invalid", code=DAMAGED) from exc
-        # the schema's bytes decide, not the whole lock: a built-in lock of an earlier release reads back as local
-        if schema and registry.state(conn, crystal)["digest"] != schema[0]["ontology"]["sha256"]:
+        if schema and not _schema_holds(conn, crystal, schema):
             raise BundleError("preview and confirm the bundled crystal.lock in the target crystal before importing",
                               code="bundle_ontology_mismatch")
         installed: list[str] = []
@@ -2176,7 +2176,7 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
         files = {f"sha256:{PurePosixPath(n).name}": root / n for n in manifest["parts"]
                  if n.startswith("objects/sha256/")}
         warnings: list[str] = [f"packs of kinds from the bundle are installed: {', '.join(installed)}"] if installed else []
-        new_kinds, pack_collisions = mine.compare(conn, kinds) if kinds else ([], [])
+        new_kinds, pack_collisions = mine.compare(conn, kinds, crystal=crystal) if kinds else ([], [])
         kinds = [k for k in kinds if k[0].code in new_kinds]
         collisions: list[str] = list(pack_collisions)
         adopt, vmap, new_objects, keep = _plan_objects(conn, store, object_rows, _referenced(recs), files, warnings)
@@ -2250,13 +2250,15 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
                                   "the objects taken in stay") from e
         try:
             with conn.transaction():
+                if kinds:       # before the schema below: a save of a kind takes the two locks in this order
+                    conn.execute("SELECT pg_advisory_xact_lock(%s)", (db.MINE_LOCK,))
                 if schema:
-                    if registry.state(conn, crystal, locked=True)["digest"] != schema[0]["ontology"]["sha256"]:
+                    if not _schema_holds(conn, crystal, schema, locked=True):
                         raise BundleError("target ontology changed during import", code="bundle_ontology_mismatch")
                     for pin, raw in schema[1].values():
                         registry.store(conn, pin, raw)
                 if kinds:                                    # свои виды — до записей: записи их видов проверяются
-                    _adopt_kinds(conn, kinds, agent=agent)
+                    _adopt_kinds(conn, kinds, agent=agent, crystal=crystal)
                 reason = f"import {origin_base} {manifest['created_at']}"
                 cs, queued = _write(conn, recs, new_links, retire, object_rows, concepts, history, vmap, warnings,
                                     agent=agent, origin_base=origin_base, reason=reason, machine=machine, name=name,
@@ -2350,10 +2352,19 @@ class _Trial(Exception):
     """Откат пробной транзакции: свои виды подборки видны только уровню 1."""
 
 
-def _adopt_kinds(conn, kinds: list[tuple], *, agent: str, dry_run: bool = False) -> None:
+def _schema_holds(conn, crystal, schema, *, locked: bool = False) -> bool:
+    """The target crystal has every definition of the copy (portable.read) with the same rules. The bytes of the schema
+    decide, not its lock: a built-in lock of an earlier release reads back as local."""
+    from .ontology import registry
+    from .ontology.lock import ARTIFACT_LIMIT, decode
+    was, now = schema[0]["ontology"]["sha256"], registry.state(conn, crystal, locked=locked)["digest"]
+    return now == was or registry.covers(registry.document(conn, now), decode(schema[1][was][1], ARTIFACT_LIMIT))
+
+
+def _adopt_kinds(conn, kinds: list[tuple], *, agent: str, crystal, dry_run: bool = False) -> None:
     """Свои виды подборки — в mine (mine.adopt); вид, который не встаёт в эту базу, — bundle_pack_conflict."""
     try:
-        mine.adopt(conn, kinds, agent=agent, dry_run=dry_run)
+        mine.adopt(conn, kinds, agent=agent, dry_run=dry_run, crystal=crystal)
     except mine.MineError as e:
         if e.code == "forbidden":
             raise
@@ -2369,7 +2380,7 @@ def _level1_with_kinds(conn, recs: list[_Rec], links: list[dict], kinds: list[tu
     out = None
     try:
         with conn.transaction():
-            _adopt_kinds(conn, kinds, agent=agent, dry_run=True)
+            _adopt_kinds(conn, kinds, agent=agent, crystal=crystal, dry_run=True)
             out = _level1(conn, recs, links, crystal)
             raise _Trial
     except _Trial:

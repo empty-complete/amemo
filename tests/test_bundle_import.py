@@ -1021,7 +1021,6 @@ def _own_kind_record(conn, store, docs) -> str:
     from amemo import mine
 
     mine.put(conn, "weighing", _kind(), agent=PERSON)
-    activate_library(conn)
     r = check.submit(conn, store, docs, [Proposal("atom", atom("@w", kind="weighing", tags=["shared"], basis="author",
                                                                 sources=None,
                                                                 content={"values": [value("mass", 2, "kg")]}))],
@@ -1037,15 +1036,17 @@ def _mine_kinds(conn) -> list[str]:
 def test_own_kind_travels_with_packs(pg, pg2, monkeypatch, store, store2, docs, tmp_path):
     _prepare(pg, monkeypatch); _prepare(pg2, monkeypatch)
     rid = _own_kind_record(pg, store, docs)
-    activate_library(pg2, source=pg)
+    schema = registry.state(pg2, crystals.main_id(pg2))
     _export(pg, store, tmp_path / "b", with_packs=True)
     plan = bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER, dry_run=True)
     assert plan.kinds == ["weighing"] and plan.counts["kinds"] == 1 and plan.complete, plan.report
     assert _mine_kinds(pg2) == [] and _count(pg2, "atom") == 0                       # dry_run ничего не пишет
     assert pg2.execute("SELECT count(*) FROM pack WHERE name = 'mine'").fetchone()[0] == 0
+    assert registry.state(pg2, crystals.main_id(pg2)) == schema
     got = bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER)
     assert got.kinds == ["weighing"] and got.counts["created"] == 1 and got.complete
     assert _mine_kinds(pg2) == ["weighing"]
+    assert registry.concept(pg2, None, "kind", "weighing")                          # вид работает в кристалле сразу
     assert lookup.get(pg2, "atom", rid)["kind"] == "weighing"
     # повтор: вид уже есть с тем же содержимым — добавлять нечего
     again = bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER, dry_run=True)
