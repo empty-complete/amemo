@@ -413,11 +413,10 @@ def _settle(out: Row, configured: bool) -> Row:
 
 def _installer_row(out: Row, agent: str, env: Mapping[str, str]) -> Row:
     try:
-        platforms.layout(agent, env)
+        lay = platforms.layout(agent, env)
     except platforms.Unclear as e:              # amemo cannot tell which file the program reads: it writes nothing
         out.state, out.detail, out.fault = "broken", str(e), "unclear"
         return out
-    lay = platforms.layout(agent, env)
     if lay.servers_json is not None:
         try:
             install._load_json(lay.servers_json, install._read(lay.servers_json))
@@ -497,6 +496,7 @@ def _desktop_row(out: Row, env: Mapping[str, str], log: dict[str, dict]) -> Row:
 
 ACCOUNT_COPY = ("the amemo plugin of your Claude account is already on this computer: connect the app in its own row "
                 "if its chat does not see amemo")
+OLD_PLUGIN = "the amemo plugin is older than this amemo"
 
 
 def own_button_only(current: Row, env: Mapping[str, str]) -> bool:
@@ -980,6 +980,8 @@ def _connect_under(program: str, env: Mapping[str, str], *, dry_run: bool, repla
                     return Result(program, False, error="the settings changed after you looked at them: nothing was "
                                                         "replaced; look at both texts again", code="changed")
             if now is not None and now.way == "upload":      # в том числе при повторном amemo setup
+                if now.state == "old_version":
+                    return Result(program, False, left="decide", error=OLD_PLUGIN)
                 return Result(program, True)
             result = _connect(program, env, dry_run=dry_run, replace=replace)
             if not dry_run:
@@ -1355,7 +1357,7 @@ def check(program: str, env: Mapping[str, str], state_dir: Path | None = None) -
         plugin = _app_plugin(account_plugins(env), reached=True)
     if plugin is not None:
         if _old(plugin):
-            return Check(program, "old_version", "the amemo plugin is older than this amemo")
+            return Check(program, "old_version", OLD_PLUGIN)
         return Check(program, *check_url(_expand(cowork.SERVER_URL, env),
                                          {"X-Amemo-Agent": COWORK, cowork.PLUGIN_HEADER: str(cowork.PLUGIN_API)}))
     if not isinstance(server, dict):

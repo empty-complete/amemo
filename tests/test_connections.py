@@ -328,6 +328,8 @@ def test_an_old_rpm_plugin_needs_a_person_to_update_it(env, home, claude_data):
     app = by_id(rows)["claude-desktop"]
     assert (app.state, app.way, app.actions) == ("old_version", "upload", ["check"])
     assert connections.check(app.id, env).reason == "old_version"
+    result = connections.connect(app.id, env)
+    assert not result.ok and result.left == "decide" and not (claude_data / "claude_desktop_config.json").exists()
     assert by_id(rows)["claude-code"].state == "not_connected"
     listed = families.build(rows, env, None)
     place, = [p for f in listed["families"] for p in f["places"] if p["id"] == app.id]
