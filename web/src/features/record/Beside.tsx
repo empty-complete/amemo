@@ -49,6 +49,7 @@ export function Beside({
 }) {
   const { t } = useTranslation();
   const id = useId();
+  const aside = useRef<HTMLElement>(null);
   const head = useRef<HTMLHeadingElement>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: another content under the same head begins anew
   useEffect(() => {
@@ -57,13 +58,21 @@ export function Beside({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // a menu, a field and the open text take their Esc first
-      if (e.key === "Escape" && !e.defaultPrevented) onClose();
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      const at = e.target instanceof Element ? e.target : null;
+      if (at && !aside.current?.contains(at)) {
+        const page = aside.current?.closest(".rec") ?? aside.current;
+        // typed in the talk or in a window: it is not meant for this page
+        if (page && !page.contains(at) && !at.contains(page)) return;
+        if (page?.querySelector(".rec__page .editor")) return;
+      }
+      onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
   return (
-    <aside className="beside" aria-labelledby={id}>
+    <aside className="beside" aria-labelledby={id} ref={aside}>
       <div className="beside__head">
         <h2 id={id} ref={head} tabIndex={-1} title={name}>
           {heading ?? name}

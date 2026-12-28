@@ -279,10 +279,13 @@ export default function PdfPage({
   useEffect(() => {
     if (!full) return;
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key === "Escape") setFull(false);
+      if (e.key !== "Escape") return;
+      // the place it stands in stays for the next Esc
+      e.preventDefault();
+      setFull(false);
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [full]);
 
   const leaf = (n: number) => {

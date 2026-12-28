@@ -954,7 +954,10 @@ export function RecordEditor(p: RecordEditorProps) {
         else if (!sharedText) toSource();
       } else if (e.key === "Escape" && !elsewhere && !e.defaultPrevented) {
         // a menu, a list of names or a window that is open takes it for itself
-        if (!document.querySelector("[data-rac][role=dialog], .palette, .cm-tooltip-autocomplete")) cancel();
+        if (document.querySelector("[data-rac][role=dialog], .palette, .cm-tooltip-autocomplete")) return;
+        // one Esc ends one thing: what stands beside the text stays for the next one
+        e.preventDefault();
+        cancel();
       }
     };
     window.addEventListener("keydown", onKey);

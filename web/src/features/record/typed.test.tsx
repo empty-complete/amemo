@@ -195,6 +195,28 @@ test("Esc of a list of names, or in the talk, leaves the editor open", async () 
   expect(await title()).toHaveValue(TYPED);
 });
 
+test("one Esc ends one thing: the writing, then the place beside it", async () => {
+  service();
+  const { user } = await openPage();
+  await choose(user, "Сведения");
+  const beside = await screen.findByRole("complementary", { name: "Сведения" });
+  await user.click(await pencil());
+  await user.click(await title());
+  await user.keyboard("{Escape}");
+  noEditor();
+  expect(beside).toBeInTheDocument();
+  // typed in the talk it is not meant for the page; in the place itself it closes only the place
+  await user.click(await pencil());
+  await title();
+  await user.click(screen.getByRole("textbox", { name: "Разговор" }));
+  await user.keyboard("{Escape}");
+  expect(beside).toBeInTheDocument();
+  act(() => within(beside).getByRole("heading", { name: "Сведения" }).focus());
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(beside).not.toBeInTheDocument());
+  expect(await title()).toBeInTheDocument();
+});
+
 test("between the answer and the record read again the page never goes back to the old text", async () => {
   const seen = service();
   let read: () => void = () => {};
