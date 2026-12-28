@@ -48,6 +48,16 @@ test("фильтр вида попадает в URL, меню остаётся �
   await expect(page.getByRole("main").getByRole("link")).toHaveCount(1);
 });
 
+test("a draft from search keeps its words and leaves the crystal filter behind", async ({ page }) => {
+  const crystal = "0193b000-0000-7000-8000-000000000001";
+  await page.goto(`./search?q=нет+такого&crystal=${crystal}`);
+  await expect(page.getByRole("main").getByText("Ничего не нашлось")).toBeVisible();
+  const field = await openSearch(page);
+  await expect(field).toHaveValue("нет такого");
+  await page.getByRole("option", { name: /^Новая запись: «нет такого»/ }).click();
+  await expect(page).toHaveURL(/\/new\?draft=[0-9a-f]+$/);
+});
+
 test("клавиша / открывает поиск", async ({ page, isMobile }) => {
   test.skip(isMobile, "клавиатура — на компьютере");
   await page.goto("./records");

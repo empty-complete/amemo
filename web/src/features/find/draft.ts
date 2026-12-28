@@ -6,5 +6,6 @@ import type { Page } from "./go";
 export function draftPage(label: string): Page {
   const id = newDraftId();
   saveDraft(ownDraftKey(id), { ...emptyDraft("note"), label });
-  return { to: "/new", search: { draft: id } };
+  // /new keeps the previous crystal by default. A search filter is no choice of where to write.
+  return { to: "/new", search: { draft: id, crystal: undefined } };
 }
