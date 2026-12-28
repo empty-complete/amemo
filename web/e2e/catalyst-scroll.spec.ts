@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { openColumn } from "./frame";
 
-// The Catalyst panel without a connected chat model: header on top, the field at the bottom and one scrolling log
-// between them. A long history must be reachable with the mouse wheel, and its last button with a plain click.
+// The panel of Catalyst while he is not connected: the head on top, the way to sign in at the bottom and one scrolling
+// list between them. A long talk must be reachable with the mouse wheel, and its last button with a plain click.
 test("a long answer without a chat model scrolls, its last button takes a click", async ({
   page,
   isMobile,
@@ -67,14 +67,11 @@ test("a long answer without a chat model scrolls, its last button takes a click"
   await page.goto("./");
   await (await openColumn(page)).locator(".sidebar__keeper").click();
   const panel = page.locator("#agent-chat-panel");
-  const log = panel.getByRole("log");
+  const log = panel.locator(".talk__log");
   // the claim line of the last finding (its closed «save as record» panel keeps the same text in a hidden field)
   await expect(log.getByRole("paragraph").filter({ hasText: /^Вывод 6:/ })).toBeAttached();
-  // the field and the way to connect stay in sight while the log is long
-  await expect(panel.getByRole("button", { name: "Подключить модель" })).toBeInViewport({ ratio: 1 });
-  await expect(panel.getByRole("button", { name: "Выбрать контекст" })).toBeInViewport({
-    ratio: 1,
-  });
+  // a talk is read without an account, and the way to have one stays in sight while the talk is long
+  await expect(panel.getByRole("button", { name: "Войти" })).toBeInViewport({ ratio: 1 });
   // the wheel over the log scrolls it to the end; no script moves it
   const box = await log.boundingBox();
   if (!box) throw new Error("the log has no box");
