@@ -54,7 +54,7 @@ import { tidied } from "../text/textForm";
 import { useTidy } from "../text/useTidy";
 import { DraftMerge, VersionsView } from "../versions/lazy";
 import { VersionBar } from "../versions/VersionBar";
-import { readRecord } from "../write/afterOwnSaves";
+import { landOwnSaves, readRecord } from "../write/afterOwnSaves";
 import {
   authorOf,
   draftKey,
@@ -933,6 +933,8 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                     if (key === "look") {
                       try {
                         const path = { ref: view.ref };
+                        // he is to look at the new text, as with the same press in the line under the title
+                        await landOwnSaves(view.ref);
                         await api.POST("/records/{ref}/marks", { params: { path }, body: { kind: "again" } });
                         await qc.invalidateQueries({ queryKey: q.record(saved.ref).queryKey });
                       } catch (e) {

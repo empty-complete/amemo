@@ -8,7 +8,7 @@ import views from "../../mocks/fixtures/records-b.json";
 import { server } from "../../mocks/node";
 import { ANSWERED, notesMock } from "../../mocks/notes";
 import { renderWithApp } from "../../test/render";
-import { UNDO_MS } from "../write/submitQueue";
+import { enqueue, resetQueue, UNDO_MS } from "../write/submitQueue";
 import { CatalystLine } from "./CatalystLine";
 import "./CatalystNotes"; // its texts
 import { RecordPage } from "./RecordPage";
@@ -57,6 +57,7 @@ const did = (...acts: S["NoteAct"][]): S["NoteLine"] => ({
 });
 
 afterEach(async () => {
+  resetQueue();
   vi.useRealTimers();
   await act(() => i18n.changeLanguage("ru"));
 });
@@ -223,6 +224,32 @@ test("«Перепроверить» of the menu leaves a line that can be taken
   await user.keyboard("{Escape}");
   await press(user, "Не нужно");
   await waitFor(() => expect(screen.queryByText("Каталист перепроверит")).toBeNull());
+});
+
+test("«Перепроверить» of the menu sends one's own text that waits first", async () => {
+  const went: string[] = [];
+  const text = { target: "atom" as const, payload: views[N1].payload, record_id: N1.slice(4) };
+  server.use(
+    http.post("/api/v1/records/:ref/marks", () => {
+      went.push("look");
+      return undefined;
+    }),
+  );
+  const user = await open({});
+  act(() => {
+    enqueue({
+      label: "Мачта",
+      what: "Мачта",
+      kind: "note",
+      about: [],
+      body: { proposals: [text], links: [] },
+      run: async () => void went.push("text"),
+    });
+  });
+  await press(user, "Ещё");
+  await press(user, "Перепроверить", "menuitem");
+  expect(await screen.findByText("Каталист перепроверит")).toBeInTheDocument();
+  expect(went).toEqual(["text", "look"]);
 });
 
 test("what he left is one short line without a button", async () => {
