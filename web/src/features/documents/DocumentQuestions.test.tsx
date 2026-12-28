@@ -66,7 +66,7 @@ test("the card with more records stays by default and the title receives focus a
     ),
     http.post("*/api/v1/merges", async ({ request }) => {
       answers.push(await request.json());
-      return HttpResponse.json({ ...merge, id: b, changeset_id: a, moved: [], auto: false });
+      return HttpResponse.json({ ...merge, id: b, changeset_id: a, moved: [], auto: false }, { status: 201 });
     }),
   );
   await renderWithApp(<DocumentQuestions kind="duplicates" close={() => {}} />);

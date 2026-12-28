@@ -101,7 +101,7 @@ test("a cloud card stays and does not block removing another card", async () => 
   server.use(
     http.post("*/api/v1/documents/remove", async ({ request }) => {
       calls.push(await request.json());
-      return HttpResponse.json({ removed: 1, kept: 0 });
+      return HttpResponse.json({ removed: 1, kept: { files: 1, copies: 0, waiting: 0 } });
     }),
   );
   await renderWithApp(
