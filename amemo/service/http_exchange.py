@@ -151,7 +151,8 @@ async def import_run(request: Request) -> JSONResponse:
     state = request.app.state
     agent, store, docs = request.state.agent, state.store, state.settings.docs
     return JSONResponse(await _call(request, _refusing(
-        lambda conn: exchange.run(conn, store, docs, data, name, chosen, agent=agent))),
+        lambda conn: exchange.run(conn, store, docs, data, name, chosen, agent=agent,
+                                  new_only=request.query_params.get("new_only") == "1"))),
         headers={"Cache-Control": "no-store"})
 
 

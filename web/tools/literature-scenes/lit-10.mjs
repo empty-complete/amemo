@@ -3,7 +3,7 @@
 // lit-10b. «Копии: …» and «Убрать копии» with its count in the settings; the backup with «С файлами» and the notice.
 import { openSource } from "./card.mjs";
 
-export default ({ t, open, openPlace, shot, find }) => ({
+export default ({ t, open, shot, find }) => ({
   async "lit10-only-in-file"(page) {
     await page.route(
       // the record alone: a session asked through the test gets no cookie of the person, and the button is hers
@@ -29,24 +29,6 @@ export default ({ t, open, openPlace, shot, find }) => ({
     await source.getByRole("button", { name: t("docs.file.do.keep") }).click();
     await source.getByText(t("docs.file.kept")).waitFor();
     await shot(page, "lit10-copy-kept");
-  },
-  async "lit10-copies-settings"(page) {
-    await page.route(
-      (url) => url.pathname.endsWith("/api/v1/documents/copies"),
-      (route) => route.fulfill({ json: { files: 214, bytes: 3_328_599_654 } }),
-    );
-    await page.route(
-      (url) => url.pathname.endsWith("/api/v1/documents/copies/preview"),
-      (route) => route.fulfill({ json: { will: 180, nowhere: 34, drives: ["C:", "D:"] } }),
-    );
-    await openPlace(page, "documents");
-    const settings = page.locator(".setwin");
-    await settings.getByRole("button", { name: t("docs.copies.do.remove") }).click();
-    await settings
-      .getByText(t("docs.copies.will", { count: 180 }))
-      .waitFor({ timeout: 5000 })
-      .catch(() => {});
-    await shot(page, "lit10-copies-settings");
   },
   async "lit10-backup-notice"(page) {
     await page.route(

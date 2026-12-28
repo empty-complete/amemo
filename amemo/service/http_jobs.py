@@ -24,6 +24,8 @@ async def endpoint(request):
         try:
             if path.endswith("/stop"):
                 return doc_jobs.stop(conn, job)
+            if path.endswith("/undo"):
+                return doc_jobs.undo(conn, request.app.state.store, job, agent=request.state.agent)
             if path.endswith("/continue"):
                 return doc_jobs.resume(conn, job)
             return {"items": doc_jobs.view(conn)}
@@ -42,4 +44,5 @@ ROUTES = [
     Route(API + "/documents/jobs", endpoint, methods=["GET"]),
     Route(JOB + "/stop", endpoint, methods=["POST"]),
     Route(JOB + "/continue", endpoint, methods=["POST"]),
+    Route(JOB + "/undo", endpoint, methods=["POST"]),
 ]

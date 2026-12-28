@@ -516,7 +516,7 @@ def old_version_atom(kb, store, docs) -> check.Submitted:
     objects.text(kb, store, v1.object_id, 1)          # lit-1: the text read once serves after the file is edited
     note.write_text("# Узел\n\n## Кронштейн\n\nКронштейн КБ-16 крепится двумя анкерами.\n", encoding="utf-8")
     objects.ingest(kb, store, docs, "Заметки/версии.md", agent=AUTHOR)
-    src = {"object": v1.ref, "object_version": 1, "digest": v1.digest,
+    src = {"object": v1.ref, "object_version": 1, "digest": v1.digest, "quote": "Кронштейн КБ-14",
            "selectors": [{"type": "heading", "value": "Кронштейн"}]}
     return send(kb, store, docs, atom("@a", sources=[src]))
 

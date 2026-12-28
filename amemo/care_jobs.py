@@ -176,7 +176,7 @@ class _Search:
         for object_id, n, digest, _, _ in rows:
             self.lost.setdefault(digest, []).append((object_id, n))
         waiting = held._held(conn)
-        self.waiting = {digest for digest, _, _ in waiting}
+        self.waiting = {digest: name for digest, name, _ in waiting}
         folders = [self.folder] if self.folder is not None else self._known(conn, ctx.store)
         self.steps = held.search(folders, [(digest, name or "", size) for _, _, digest, size, name in rows
                                            if size is not None] + waiting, limit=doc_jobs.FOLDER_MAX, cut=self.cut)
@@ -232,6 +232,7 @@ def _find_step(conn, ctx, params: dict, cursor) -> tuple[object, tuple[int, int]
         _SEARCH.clear()                                 # одна работа вида: прежний обход не нужен
         _SEARCH[run] = _Search(conn, ctx, params)
     search, result = _SEARCH[run], {"found": 0, "bound": 0, **(cursor.get("result") or {})}
+    undo = cursor.get("undo", [])
     found, end = 0, False
     while not end and time.monotonic() < until:
         got = search.next()
@@ -244,21 +245,35 @@ def _find_step(conn, ctx, params: dict, cursor) -> tuple[object, tuple[int, int]
                 end = True
         elif got is not None:
             digest, file = got
+            if digest not in search.waiting and digest not in search.lost:
+                continue
+            since, name = datetime.now(timezone.utc), None
             if digest in search.waiting and _quietly(held.bind, conn, ctx.store, digest, file, agent=agent):
-                search.waiting.discard(digest)
+                name = search.waiting.pop(digest)
                 result["bound"] += 1
             rows = search.lost.get(digest, [])
             # одного места довольно всем документам с этими байтами (moved.LOST)
             if any([_quietly(_place, conn, ctx.store, *row, digest, file, agent) for row in rows]):
                 found += len(search.lost.pop(digest))
+            # Только новое место этой работы. Уже известные пути не убираем.
+            try:
+                key = places.form(file).key
+            except places.NoDistro:
+                continue
+            rows = conn.execute(
+                "SELECT p.id, p.seen_at FROM object_place p JOIN object_version v "
+                "ON v.object_id = p.object_id AND v.n = p.n WHERE v.digest = %s AND p.added_by = %s "
+                "AND p.kind = 'path' AND p.key = %s AND p.added_at >= %s AND p.gone_at IS NULL "
+                "AND p.seen_at IS NOT NULL", (digest, agent, key, since)).fetchall()
+            undo.extend([str(place), seen.isoformat(), name] for place, seen in rows)
     result["found"] += found
     if not end:
-        return {"result": result}, (found, 0)
+        return {"result": result, "undo": undo}, (found, 0)
     left = sum(len(rows) for rows in search.lost.values())
     result |= {"left": left, "cut": bool(search.cut) and bool(left or search.waiting),
                "offers": [one["id"] for one in moved.offer(conn, search.offers)]}
     _SEARCH.pop(run, None)
-    return {"end": True, "result": result}, (found, 0)
+    return {"end": True, "result": result, "undo": undo}, (found, 0)
 
 
 def _place(conn, store, object_id: uuid.UUID, n: int, digest: str, file: Path, agent: str) -> bool:
@@ -294,12 +309,13 @@ def _keep_step(conn, ctx, params: dict, cursor) -> tuple[object, bool | None]:
         return cursor, None
     library, item, key, object_id, n = params["items"][i]
     kept = False
+    created = list(cursor.get("undo") or [])
     try:
         if object_id is None and "code" not in result:  # Zotero уже не ответил: о прочих его не спрашивают
             object_id, n = zotero_files.take(conn, ctx.store, library, item, key, agent=agent,
                                              forbidden=ctx.forbidden) or (None, None)
         if object_id is not None:
-            copies.keep(conn, ctx.store, object_id, n, by=agent)
+            copies.keep(conn, ctx.store, object_id, n, by=agent, created=created)
             kept = True
     except ZoteroError as e:
         result["code"] = f"zotero_{e.kind}" if e.kind in ("closed", "forbidden", "version") else "zotero_silent"
@@ -307,7 +323,7 @@ def _keep_step(conn, ctx, params: dict, cursor) -> tuple[object, bool | None]:
         raise
     except Exception:                                   # noqa: BLE001 — один файл не кончает работу
         log.warning("a file in the trash of Zotero was not kept", exc_info=True)
-    return {"i": i + 1, "result": result}, kept
+    return {"i": i + 1, "result": result, "undo": created}, kept
 
 
 # --- «Создать» ---
@@ -320,6 +336,7 @@ def cards_(conn: psycopg.Connection, *, agent: str) -> dict:
 def _cards_step(conn, ctx, params: dict, cursor) -> tuple[object, tuple[int, int] | None]:
     after, until = uuid.UUID(cursor["after"]) if cursor.get("after") else scans.FIRST, _seconds()
     done = failed = 0
+    created = list(cursor.get("undo") or [])
     with visibility.using([row[0] for row in conn.execute("SELECT id FROM crystal")]):
         rows = cards_fill.without_card(conn, BATCH, after=after)
         if not rows:
@@ -328,7 +345,7 @@ def _cards_step(conn, ctx, params: dict, cursor) -> tuple[object, tuple[int, int
             try:
                 # в транзакции файл берётся со своего места: потерянный ищет «Найти», а не каждая карточка
                 with conn.transaction():
-                    cards_fill.from_file(conn, ctx.store, object_id, n, agent=params["agent"])
+                    cards_fill.from_file(conn, ctx.store, object_id, n, agent=params["agent"], created=created)
                 done += 1
             except psycopg.OperationalError:
                 raise
@@ -338,7 +355,7 @@ def _cards_step(conn, ctx, params: dict, cursor) -> tuple[object, tuple[int, int
             after = object_id
             if time.monotonic() > until:
                 break
-    return {"after": str(after)}, (done, failed)
+    return {"after": str(after), "undo": created}, (done, failed)
 
 
 # --- «Распознать» ---

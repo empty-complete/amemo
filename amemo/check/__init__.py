@@ -10,11 +10,11 @@ needs_review — только запись, о которой есть вопр�
 собственного шаблона. Замечание проверки (и к письму записи тоже) и остальной риск вопросом не бывают: запись —
 черновик, её пункт ждёт, пока Каталист сравнит её с источником (review.lane_sql).
 
-Записи человека (агент person:, спецификация 3c, разд. 5): уровни 1–4 те же, но статус — verified без риска шаблонов
+Новые записи человека (агент person:, разд. 5 спецификации 3c): уровни 1–4 те же, статус — verified без риска шаблонов
 и без пунктов очереди, кроме source_changed (ссылка на не последнюю версию файла); правка моделью записи, текущую
 ревизию которой записал человек, ждёт его решения (pending). Правка человеком записи, текущую ревизию которой
 записала модель, статус не меняет (решение 11.11.2026): мелкая правка не подтверждает содержание — подтверждают
-проверкой; пункт очереди ставится по сохранённому статусу, как у правки моделью.
+проверкой. При изменении цитируемого источника запись становится черновиком для повторной сверки.
 
 Дубликаты (спецификация 2026-12-15-amemo-duplicates-design): уровень 4 первым каналом ищет действующую запись того же
 вида и кристалла с тем же названием (same_thing). same_thing="refuse" — новая запись отклоняется (так пишет агент-модель
@@ -28,6 +28,7 @@ needs_review — только запись, о которой есть вопр�
 from __future__ import annotations
 
 import logging
+import unicodedata
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -539,6 +540,15 @@ def _decide(plan: _Plan, status: str | None) -> None:
                    or payload.get("sources") or payload.get("basis") else "auto_verified")
 
 
+def _changed_citation(before: list, after: list) -> bool:
+    def quotes(sources):
+        return sorted((str(s.get("object")), str(s.get("object_version")),
+                       unicodedata.normalize("NFC", s["quote"]))
+                      for s in sources if s.get("quote"))
+
+    return bool(quotes(before)) and quotes(before) != quotes(after)
+
+
 def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[SourceCheck]], report: Report,
            levels: dict, degraded: list, *, agent: str, activity, reason, crystal=None,
            on_stale: str = "reject", received: bool = False, origins: dict[str, str] | None = None,
@@ -576,6 +586,12 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
             p.was_card = now_body is not None and cards.is_card("document", now_body[0])
         p.before = row[0]
         _decide(p, row[0])
+        if p.person and not p.card and t == "atom":
+            current = conn.execute("SELECT payload->'sources' FROM atom_current WHERE atom_id = %s",
+                                   (p.item.record_id,)).fetchone()
+            if current and _changed_citation(current[0] or [], p.item.payload.get("sources") or []):
+                # Сверка прежних слов с прежней цитатой не проверяет новую версию записи.
+                p.status, p.kept = "draft", True
         if p.diverged is not None:
             # расхождение: текущей остаётся версия сервера, правка ждёт решения; статус записи прежний
             p.status, p.pending, p.kept = row[0], True, False

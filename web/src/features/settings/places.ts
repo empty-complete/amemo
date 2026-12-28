@@ -88,7 +88,10 @@ export const PLACES: readonly Place[] = [
     icon: "file",
     title: "settings.s_documents",
     needs: ["documents"],
-    pages: [{ id: "library", title: "settings.s_library", needs: ["home"], aliases: ["zotero", "styles"] }],
+    pages: [
+      { id: "library", title: "settings.s_library", needs: ["home"], aliases: ["zotero", "styles"] },
+      { id: "library/style", title: "docset.style_title", needs: ["home"] },
+    ],
   },
   {
     id: "apps",
@@ -124,6 +127,7 @@ export const PLACES: readonly Place[] = [
 /** A row an address names: its place opens and the row is scrolled into view. */
 const ANCHORS: Record<string, Spot> = {
   [MCP_ADDRESS]: { section: "apps", anchor: "address" },
+  "documents/scans": { section: "documents", anchor: "scans" },
   "keeper/usage": { section: "keeper", anchor: "usage" },
   "keeper/accounts": { section: "keeper", anchor: "accounts" },
   "keeper/background": { section: "keeper", anchor: "background" },
@@ -339,18 +343,18 @@ export const SETTINGS: readonly Setting[] = [
   },
   {
     id: "scans",
-    at: "documents",
+    at: "documents/scans",
     label: "docset.ocr",
-    words: "ocr pdf языки сканов tesseract scan languages",
+    words: "ocr pdf языки сканов tesseract scan languages распознавание сканов scan recognition",
   },
-  { id: "scan-languages", at: "documents", label: "docset.ocr_langs", words: "ocr языки распознавания" },
-  { id: "page-text", at: "documents", label: "settings.s_page_text", words: "очистить clear size" },
   {
-    id: "copies",
+    id: "care",
     at: "documents",
-    label: "settings.s_copies",
-    words: "убрать лишние копии файлов место remove copies extra files",
+    label: "docset.all",
+    words: "проверить файлы текст документов очистить убрать копии check files text clear remove copies",
+    needs: ["owner"],
   },
+  { id: "style", at: "documents/library/style", label: "docset.style", words: "apa ieee elsevier vancouver" },
   {
     id: "library",
     at: "documents/library",

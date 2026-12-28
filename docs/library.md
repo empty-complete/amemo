@@ -115,7 +115,7 @@ When the checks reject nothing, each record gets a status:
 | `draft` | Passed levels 1–4; waits for the comparison with its source (level 5) |
 | `needs_review` | A person is asked about it, its document says otherwise, or it was imported and its source is not confirmed here |
 | `auto_verified` | Passed all five levels with low risk |
-| `verified` | Confirmed by a person against the source. A person's own record is verified at once |
+| `verified` | Confirmed by a person against the source. A person's new record is verified at once. Changing a quoted source returns it to draft |
 | `rejected` | Rejected by a person |
 | `deprecated`, `superseded` | Retired; kept for history |
 
@@ -228,13 +228,14 @@ that another program of the same person wrote. A human (`person:…`) decides ev
 the record becomes `verified` or `rejected` and its other open items (except `source_changed`) are closed; for `edit`
 the edit is accepted or declined and the record stays `verified`. `enqueue` lets a human put a record into the queue by
 hand (`calibration`, `audit`), `stats` reports queue sizes, decision times, rejected batches and audit results. When a
-file gets a new version (`objects.ingest`), the current and pending revisions citing an older version get a
-`source_changed` item, unless all their quotes stand in the new text; `rejected`, `deprecated` and `superseded` records
-are skipped. A record written before its file came is checked against the file when it comes (`moved.arrived`).
+file gets a new version (`objects.ingest`), only quotations that can no longer be confirmed prompt a
+`source_changed` question on current and pending revisions. A source without a quote prompts no question.
+When both versions show that a quote moved, amemo updates the page automatically. If pages are missing, the
+question waits for the file to be read (`moved.arrived`). This skips rejected, deprecated and superseded records.
 
-A record written by a person (`person:…`) is `verified` at once, with no risk and no queue
-(only `source_changed` can still queue it); levels 1 to 4 run as usual and their remarks stay in
-the report. An edit of such a record by a model waits for a human decision. A low `confidence`
+A new record written by a person (`person:…`) is `verified` at once. Levels 1 to 4 still run and their remarks
+stay in the report. When a person changes a quoted source, the record returns to `draft` for another comparison.
+An edit by a model of a person's record waits for a human decision. A low `confidence`
 (below 0.8) means high risk when the template enables the `low_confidence` rule.
 
 ## Profiles and cards

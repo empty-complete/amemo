@@ -266,6 +266,7 @@ paths:
                 text: { type: string, maxLength: 2000000, description: "«Вставить текст статьи»: the text of an article; its labels [@key] and \\cite{key} in order of first use. A bare @name is not a label. Labels without a card come back in missing" }
                 all: { type: boolean, const: true, description: "true — every card of «Документы» («Список» under «Ещё»)" }
                 latin: { type: boolean, default: false, description: "«Латиницей»: a CSL style prints a Cyrillic card from bib_en, else transliterated (BGN/PCGN, the line marked translit), with (In Russ.)" }
+                remember: { type: boolean }
                 style: { type: string, maxLength: 200, description: "The id of a style of GET /references/styles" }
                 order: { type: string, enum: [cited, alpha], default: cited, description: "As cited or by alphabet (Cyrillic first); a style that sorts itself ignores it" }
                 language: { type: string, enum: [en, ru], default: en, description: "The words of a CSL style without its own language; GOST takes the language of each card" }
@@ -400,6 +401,7 @@ paths:
       parameters:
         - { name: name, in: query, schema: { type: string, maxLength: 255 } }
         - { name: encoding, in: query, schema: { type: string, enum: [UTF-8, UTF-16, Windows-1251, Windows-1252] } }
+        - { name: new_only, in: query, schema: { type: string, enum: ["1"] }, description: "Skip known cards without filling fields or making proposals." }
       requestBody: {"required": true, "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ImportDone" } } } }
@@ -420,7 +422,7 @@ paths:
         default: { $ref: "#/components/responses/Problem" }
   /references/import/{id}/files:
     post:
-      summary: "«Привязать файлы» (literature 8.2): each file the list names for a new card of the import passes the rule of the path (6.2) and becomes a place and a source of that card; nothing is copied. Paths of a list are read only by this press. Only the person of this amemo"
+      summary: "Link local files to new cards after Add (literature 8.2). Each path passes the checks in 6.2. Nothing is copied. Only the person of this amemo"
       operationId: linkReferenceImportFiles
       tags: [references]
       parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
@@ -458,10 +460,21 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ReferenceStyles" } } } }
         "404": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
+  /references/styles/{id}/use:
+    post:
+      summary: "Choose the default reference style. Only the person of this amemo"
+      operationId: useReferenceStyle
+      tags: [references]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ReferenceStyles" } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
   /references/styles:
     get:
       summary: "The styles of the list window in the order of the table of styles, and the style it opens with (the last choice, else Elsevier, else the first). Off on a team server"
       operationId: listReferenceStyles
+      parameters: [{ name: examples, in: query, schema: { type: string, enum: [ru, en] } }]
       tags: [references]
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ReferenceStyles" } } } }
@@ -484,7 +497,7 @@ paths:
       operationId: documentList
       tags: [maintenance]
       description: "With offset: the earlier list of files (DocumentList), for the side panel until lit-17b. Without offset: the rows of the page Documents (DocumentRows, literature lit-15): a card, or a file without a card by its name. One query a page; cursor is the opaque value of the former page. filter: all, drafts (cards not checked), not_found, copy, proposals (open proposals), no_place (bytes wait for a place), removed (taken off the list by «Убрать из списка», state and status null: documentRestore brings them back). q: words of the label, the file name, the author or the number, or an identifier equal to a card key (DOI, ISBN, arXiv, designation)."
-      parameters: [{"name": "offset", "in": "query", "schema": {"type": "integer"}}, {"name": "filter", "in": "query", "schema": {"type": "string", "enum": ["all", "drafts", "not_found", "copy", "proposals", "no_place", "removed"]}}, {"name": "q", "in": "query", "schema": {"type": "string", "maxLength": 200}}, {"name": "cursor", "in": "query", "schema": {"type": "string", "maxLength": 200}}, {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 200}}]
+      parameters: [{"name": "offset", "in": "query", "schema": {"type": "integer"}}, {"name": "filter", "in": "query", "schema": {"type": "string", "enum": ["all", "drafts", "not_found", "copy", "proposals", "no_place", "removed", "no_card", "scans", "zotero_trash"]}}, {"name": "q", "in": "query", "schema": {"type": "string", "maxLength": 200}}, {"name": "cursor", "in": "query", "schema": {"type": "string", "maxLength": 200}}, {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 200}}]
       responses:
         "200": {"description": "OK", "content": {"application/json": {"schema": {"oneOf": [{"$ref": "#/components/schemas/DocumentRows"}, {"$ref": "#/components/schemas/DocumentList"}]}}}}
         default: { $ref: "#/components/responses/Problem" }
@@ -494,7 +507,7 @@ paths:
       operationId: documentAdd
       tags: [maintenance]
       parameters: [{"name": "name", "in": "query", "schema": {"type": "string"}, "description": "With bytes: the name of the file"}, {"name": "source", "in": "query", "schema": {"type": "string", "enum": ["drop", "picker", "capture"]}}]
-      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"ticket": {"type": "string", "format": "uuid"}, "paths": {"type": "array", "minItems": 1, "maxItems": 200, "items": {"type": "string"}}, "identifier": {"type": "string", "minLength": 1, "maxLength": 2000, "description": "A DOI, an ISBN, an arXiv id or an address: a card without a file with this identifier, origin person (lit-15). Nothing goes to the network."}}}}, "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"ticket": {"type": "string", "format": "uuid"}, "paths": {"type": "array", "minItems": 1, "maxItems": 200, "items": {"type": "string"}}, "identifier": {"type": "string", "minLength": 1, "maxLength": 2000, "description": "A DOI, an ISBN, an arXiv id or an address: a card without a file with this identifier, origin person (lit-15). Nothing goes to the network."}, "preview": {"type": "boolean", "description": "Look up this number without adding a card. Sends only the identifier to the registry."}, "details": {"type": "object", "additionalProperties": true}}}}, "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}
       responses:
         "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentAdded"}}}}
         default: { $ref: "#/components/responses/Problem" }
@@ -797,6 +810,15 @@ paths:
     post:
       summary: "«Продолжить» a stopped job from its cursor (409 job_running while another of its kind runs)"
       operationId: documentJobContinue
+      tags: [maintenance]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocJob"}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/jobs/{id}/undo:
+    post:
+      summary: "Undo new cards, copies or file locations of a completed folder, care_cards, care_keep or care_find job"
+      operationId: documentJobUndo
       tags: [maintenance]
       parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
       responses:
@@ -1633,7 +1655,9 @@ paths:
     post:
       tags: [zotero]
       operationId: readZotero
-      summary: "«Прочитать» and «Обновить»: make cards of the picked Zotero items in the background (the work «zotero»); a library read before brings only what is new and changed (since), then compares the full list of keys to see what went (gone, trash); no file is read. 409 zotero_off, zotero_nothing_picked, zotero_busy, zotero_closed, zotero_silent, zotero_forbidden, zotero_version. Only the person of the app; off on a team server"
+      parameters:
+        - { name: files, in: query, schema: { type: string, enum: ["1"] } }
+      summary: "«Прочитать» and «Обновить»: make cards of the picked Zotero items in the background (the work «zotero»); a library read before brings only what is new and changed (since), then compares the full list of keys to see what went (gone, trash). With files=1 the same job then reads pending attachments locally. 409 zotero_off, zotero_nothing_picked, zotero_busy, zotero_closed, zotero_silent, zotero_forbidden, zotero_version. Only the person of the app; off on a team server"
       responses:
         "202": { description: Started, content: { application/json: { schema: { $ref: "#/components/schemas/ZoteroSettings" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -4419,6 +4443,7 @@ paths:
                 type: object
                 required: [a, b, reason]
                 properties:
+                  id: { type: string, format: uuid }
                   a: { type: string }
                   b: { type: string }
                   reason: { type: string }
@@ -9251,8 +9276,8 @@ components:
     ResearchDecisionResult: {"type": "object", "additionalProperties": false, "required": [], "properties": {"id": {"type": "string", "format": "uuid"}, "thread": {"type": "string", "format": "uuid"}, "state": {"type": "string"}, "version": {"type": "integer"}, "status": {"type": "string"}}}
     BrowserPolicy: {"type": "object", "additionalProperties": false, "required": ["enabled", "allowed", "denied", "generation"], "properties": {"enabled": {"type": "boolean"}, "allowed": {"type": "array", "items": {"type": "string"}}, "denied": {"type": "array", "items": {"type": "string"}}, "generation": {"type": "integer"}, "dynamic": {"type": ["boolean", "null"], "readOnly": true, "description": "Whether a trial render of a constant page in the isolated browser succeeded on this device; null while the trial runs"}}}
     DocumentEntry: {"type": "object", "additionalProperties": false, "required": ["id", "kind", "name", "url", "version", "size", "count", "manage", "archived"], "properties": {"id": {"type": "string", "format": "uuid"}, "kind": {"type": "string", "enum": ["file", "web", "message"]}, "name": {"type": "string"}, "url": {"type": ["string", "null"]}, "version": {"type": "integer"}, "size": {"type": ["integer", "null"]}, "count": {"type": "integer"}, "manage": {"type": "boolean"}, "archived": {"type": "boolean"}, "state": {"type": ["string", "null"], "enum": ["copy", "in_place", "not_downloaded", "not_found", "no_place", "in_cloud", null]}, "digest": {"type": ["string", "null"]}}}
-    DocumentAdded: {"type": "object", "additionalProperties": false, "required": ["added", "refused"], "properties": {"added": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "version", "name", "created", "changing", "pages"], "properties": {"id": {"type": "string", "format": "uuid"}, "version": {"type": "integer"}, "name": {"type": "string"}, "created": {"type": "boolean"}, "changing": {"type": "boolean"}, "pages": {"type": ["integer", "null"]}, "card": {"type": ["string", "null"], "format": "uuid", "description": "The card of the file (lit-15); null when a record already holds it"}, "state": {"type": "string", "enum": ["in_place", "no_place"], "description": "Bytes without a path: found on the disk, or held until a place is known (lit-8)"}, "cut": {"type": "boolean", "description": "With no_place: not every folder was searched, a limit stopped it"}}}}, "refused": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["name", "code"], "properties": {"name": {"type": "string"}, "code": {"type": "string"}}}}, "cards": {"type": "array", "items": {"type": "string", "format": "uuid"}, "description": "Cards made from an identifier (lit-15)"}, "job": {"type": "string", "format": "uuid", "description": "A folder: the id of the job with a count that adds its documents (lit-7)"}}}
-    DocumentRow: {"type": "object", "additionalProperties": false, "description": "One row of Documents: a card (card is set), an older record of kind document without bib (card is set, type null), or a file without a card (card null, label is the file name).", "required": ["id", "card", "object", "version", "label", "name", "type", "author", "year", "status", "state", "kind", "size", "pages", "records", "proposals"], "properties": {"id": {"type": "string", "format": "uuid"}, "card": {"type": ["string", "null"], "format": "uuid"}, "object": {"type": ["string", "null"], "format": "uuid"}, "version": {"type": ["integer", "null"]}, "label": {"type": "string"}, "name": {"type": ["string", "null"]}, "type": {"type": ["string", "null"]}, "author": {"type": ["string", "null"]}, "year": {"type": ["string", "null"]}, "status": {"type": ["string", "null"], "enum": ["draft", "checked", null]}, "state": {"type": ["string", "null"], "enum": ["changing", "copy", "in_place", "not_downloaded", "no_access", "not_found", "in_zotero", "in_cloud", "no_place", "not_here", "no_file", null]}, "kind": {"type": ["string", "null"], "enum": ["file", "web", "message", null]}, "size": {"type": ["integer", "null"]}, "pages": {"type": ["integer", "null"]}, "records": {"type": "integer"}, "proposals": {"type": "integer"}, "digest": {"type": ["string", "null"], "description": "The fingerprint of the file version; the address of «Удалить» of a row «Без места» (lit-8)"}, "cloud": {"type": "boolean", "description": "The card is a record of a cloud crystal: the server sets its status, so it has no «Верно» and is not among drafts. The cloud copy of an own card is no row"}, "zotero": {"type": ["object", "null"], "additionalProperties": false, "required": ["library", "item", "trash"], "description": "The item of Zotero where the document lies (read from Zotero or sent there; lit-34a): «В Zotero» opens zotero://select of it, trash gives «В корзине Zotero.»; null — not in Zotero", "properties": {"library": {"type": "string"}, "item": {"type": "string"}, "trash": {"type": "boolean"}}}}}
+    DocumentAdded: {"type": "object", "additionalProperties": false, "required": ["added", "refused"], "properties": {"added": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "version", "name", "created", "changing", "pages"], "properties": {"id": {"type": "string", "format": "uuid"}, "version": {"type": "integer"}, "name": {"type": "string"}, "created": {"type": "boolean"}, "changing": {"type": "boolean"}, "pages": {"type": ["integer", "null"]}, "card": {"type": ["string", "null"], "format": "uuid", "description": "The card of the file (lit-15); null when a record already holds it"}, "state": {"type": "string", "enum": ["in_place", "no_place"], "description": "Bytes without a path: found on the disk, or held until a place is known (lit-8)"}, "cut": {"type": "boolean", "description": "With no_place: not every folder was searched, a limit stopped it"}}}}, "refused": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["name", "code"], "properties": {"name": {"type": "string"}, "code": {"type": "string"}}}}, "cards": {"type": "array", "items": {"type": "string", "format": "uuid"}, "description": "Cards made from an identifier (lit-15)"}, "job": {"type": "string", "format": "uuid", "description": "A folder: the id of the job with a count that adds its documents (lit-7)"}, "preview": {"type": "object", "properties": {"known": {"type": "string", "format": "uuid"}, "line": {"type": "string"}, "bib": {"type": "object", "additionalProperties": true}}}}}
+    DocumentRow: {"type": "object", "additionalProperties": false, "description": "One row of Documents: a card (card is set), an older record of kind document without bib (card is set, type null), or a file without a card (card null, label is the file name).", "required": ["id", "card", "object", "version", "label", "name", "type", "author", "year", "status", "state", "kind", "size", "pages", "records", "proposals"], "properties": {"id": {"type": "string", "format": "uuid"}, "card": {"type": ["string", "null"], "format": "uuid"}, "object": {"type": ["string", "null"], "format": "uuid"}, "version": {"type": ["integer", "null"]}, "label": {"type": "string"}, "name": {"type": ["string", "null"]}, "type": {"type": ["string", "null"]}, "author": {"type": ["string", "null"]}, "year": {"type": ["string", "null"]}, "status": {"type": ["string", "null"], "enum": ["draft", "checked", null]}, "state": {"type": ["string", "null"], "enum": ["changing", "copy", "in_place", "not_downloaded", "no_access", "not_found", "in_zotero", "in_cloud", "no_place", "not_here", "no_file", null]}, "kind": {"type": ["string", "null"], "enum": ["file", "web", "message", null]}, "size": {"type": ["integer", "null"]}, "pages": {"type": ["integer", "null"]}, "records": {"type": "integer"}, "proposals": {"type": "integer"}, "digest": {"type": ["string", "null"], "description": "The fingerprint of the file version; the address of «Удалить» of a row «Без места» (lit-8)"}, "cloud": {"type": "boolean", "description": "The card is a record of a cloud crystal: the server sets its status, so it has no «Верно» and is not among drafts. The cloud copy of an own card is no row"}, "zotero": {"type": ["object", "null"], "additionalProperties": false, "required": ["library", "item", "trash"], "description": "The item of Zotero where the document lies (read from Zotero or sent there; lit-34a): «В Zotero» opens zotero://select of it, trash gives «В корзине Zotero.»; null — not in Zotero", "properties": {"library": {"type": "string"}, "item": {"type": "string"}, "trash": {"type": "boolean"}}}, "scan": {"type": "boolean"}, "changed": {"type": "boolean"}, "retracted": {"type": "boolean"}, "merged": {"type": ["object", "null"], "required": ["id", "label"], "properties": {"id": {"type": "string", "format": "uuid"}, "label": {"type": "string"}}}}}
     DocumentRows: {"type": "object", "additionalProperties": false, "required": ["items", "cursor", "no_card"], "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/DocumentRow"}}, "cursor": {"type": ["string", "null"]}, "no_card": {"type": ["integer", "null"], "description": "Files without a card («Без карточки: 4 800»); on the first page only, else null"}}}
     DocumentFile: {"type": "object", "additionalProperties": false, "required": ["object", "version", "name", "kind", "size", "pages", "digest", "state"], "properties": {"object": {"type": "string", "format": "uuid"}, "version": {"type": "integer"}, "name": {"type": "string"}, "kind": {"type": "string", "enum": ["file", "web", "message"]}, "size": {"type": ["integer", "null"]}, "pages": {"type": ["integer", "null"]}, "digest": {"type": ["string", "null"]}, "state": {"type": ["string", "null"], "enum": ["changing", "copy", "in_place", "not_downloaded", "no_access", "not_found", "in_zotero", "in_cloud", "no_place", "not_here", "no_file", null]}, "path": {"type": "string", "description": "Where the file lies on this computer («Лежит: …»), else its last known place; absent when none is known. Only for the person: an agent is never given it"}, "scan": {"type": "boolean", "description": "true — «Это скан, текста нет»: documentCareScans with this object reads it"}}}
     DocumentCard: {"type": "object", "additionalProperties": false, "required": ["id", "card", "revision", "label", "type", "status", "bib", "bib_en", "bib_by", "records", "proposals", "files"], "properties": {"id": {"type": "string", "format": "uuid"}, "card": {"type": "string", "format": "uuid"}, "revision": {"type": "string", "format": "uuid"}, "label": {"type": "string"}, "type": {"type": ["string", "null"]}, "status": {"type": "string", "enum": ["draft", "checked"]}, "bib": {"type": "object", "additionalProperties": true}, "bib_en": {"type": ["object", "null"], "additionalProperties": true}, "bib_by": {"type": "object", "additionalProperties": {"type": "string"}}, "records": {"type": "integer"}, "proposals": {"type": "integer"}, "files": {"type": "array", "items": {"$ref": "#/components/schemas/DocumentFile"}}, "zotero": {"type": ["object", "null"], "additionalProperties": false, "required": ["library", "item", "trash"], "description": "The item of Zotero where the document lies (read from Zotero or sent there; lit-34a): «В Zotero» opens zotero://select of it, trash gives «В корзине Zotero.»; null — not in Zotero", "properties": {"library": {"type": "string"}, "item": {"type": "string"}, "trash": {"type": "boolean"}}}, "unread": {"type": "boolean", "description": "The card has an attachment of Zotero whose file amemo has not read yet («В Zotero»): «Открыть» reads it (POST /zotero/read-file)"}}}
@@ -9262,11 +9287,11 @@ components:
     CardProposals: {"type": "object", "additionalProperties": false, "required": ["items"], "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/CardProposal"}}}}
     ProposalAccept: {"type": "object", "additionalProperties": false, "required": ["items"], "properties": {"items": {"type": "array", "minItems": 1, "maxItems": 500, "items": {"type": "object", "additionalProperties": false, "required": ["id"], "properties": {"id": {"type": "string", "format": "uuid"}, "fields": {"type": "array", "items": {"type": "string"}, "description": "Only these fields of the proposal; absent — all"}, "edit": {"type": "object", "additionalProperties": true, "description": "Values the person changed before «Принять»: these fields get person:<uid>"}}}}}}
     ProposalAccepted: {"type": "object", "additionalProperties": false, "required": ["accepted", "stale", "cards"], "properties": {"accepted": {"type": "integer"}, "stale": {"type": "integer"}, "cards": {"type": "array", "items": {"type": "string", "format": "uuid"}}}}
-    DocJob: {"type": "object", "additionalProperties": false, "required": ["id", "kind", "state", "total", "done", "failed", "started_at", "stopped_at", "finished_at"], "properties": {"id": {"type": "string", "format": "uuid"}, "kind": {"type": "string"}, "state": {"type": "string", "enum": ["running", "stopped", "done", "failed"]}, "total": {"type": ["integer", "null"]}, "done": {"type": "integer"}, "failed": {"type": "integer"}, "started_at": {"type": "string", "format": "date-time"}, "stopped_at": {"type": ["string", "null"], "format": "date-time"}, "finished_at": {"type": ["string", "null"], "format": "date-time"}}}
-    CareLine: {"type": "object", "additionalProperties": false, "required": ["code", "count"], "properties": {"code": {"type": "string", "enum": ["requests", "zotero_trash", "not_found", "no_place", "changed", "duplicates", "no_card", "scans", "extra"]}, "count": {"type": "integer"}, "items": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "name", "path", "client", "asked"], "properties": {"id": {"type": "string", "format": "uuid"}, "name": {"type": "string"}, "path": {"type": "string"}, "client": {"type": ["string", "null"]}, "asked": {"type": "string", "format": "date-time"}}}, "description": "requests: as in FileRequests"}, "files": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["digest", "name", "size", "cited"], "properties": {"digest": {"type": "string"}, "name": {"type": "string"}, "size": {"type": "integer"}, "cited": {"type": "integer", "description": "Current records that hold the file: above zero it cannot be deleted"}}}, "description": "no_place: the first 200 files that wait, the oldest first"}, "bytes": {"type": "integer", "description": "no_place, extra"}, "records": {"type": "integer", "description": "changed: records to look at"}, "copies": {"type": "integer", "description": "extra: copies whose file the person has too"}, "texts": {"type": "integer", "description": "extra: earlier versions whose text nobody needs"}}, "description": "One line of the care of documents; only the fields its button needs"}
+    DocJob: {"type": "object", "additionalProperties": false, "required": ["id", "kind", "state", "total", "done", "failed", "started_at", "stopped_at", "finished_at"], "properties": {"folder": {"type": "string"}, "added": {"type": "integer"}, "id": {"type": "string", "format": "uuid"}, "kind": {"type": "string"}, "state": {"type": "string", "enum": ["running", "stopped", "done", "failed"]}, "total": {"type": ["integer", "null"]}, "done": {"type": "integer"}, "failed": {"type": "integer"}, "started_at": {"type": "string", "format": "date-time"}, "stopped_at": {"type": ["string", "null"], "format": "date-time"}, "finished_at": {"type": ["string", "null"], "format": "date-time"}}}
+    CareLine: {"type": "object", "additionalProperties": false, "required": ["code", "count"], "properties": {"code": {"type": "string", "enum": ["requests", "zotero_trash", "not_found", "no_place", "changed", "duplicates", "no_card", "scans", "extra"]}, "count": {"type": "integer"}, "items": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "name", "path", "client", "asked"], "properties": {"id": {"type": "string", "format": "uuid"}, "name": {"type": "string"}, "path": {"type": "string"}, "client": {"type": ["string", "null"]}, "asked": {"type": "string", "format": "date-time"}}}, "description": "requests: as in FileRequests"}, "files": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["digest", "name", "size", "cited"], "properties": {"digest": {"type": "string"}, "name": {"type": "string"}, "size": {"type": "integer"}, "cited": {"type": "integer", "description": "Current records that hold the file: above zero it cannot be deleted"}}}, "description": "no_place: the first 200 files that wait, the oldest first"}, "bytes": {"type": "integer", "description": "no_place, extra"}, "records": {"type": "integer", "description": "changed: records to look at"}, "copies": {"type": "integer", "description": "extra: copies whose file the person has too"}, "protected": {"type": "integer", "description": "extra: copies without another known file"}, "texts": {"type": "integer", "description": "extra: earlier versions whose text nobody needs"}}, "description": "One line of the care of documents; only the fields its button needs"}
     CareJob: {"type": "object", "additionalProperties": false, "required": ["id", "kind", "state", "total", "done", "failed", "started_at", "stopped_at", "finished_at", "result"], "properties": {"id": {"type": "string", "format": "uuid"}, "kind": {"type": "string", "enum": ["care_look", "care_find", "care_keep", "care_cards", "care_scans", "care_extra"]}, "state": {"type": "string", "enum": ["running", "stopped", "done", "failed"]}, "total": {"type": ["integer", "null"]}, "done": {"type": "integer"}, "failed": {"type": "integer"}, "started_at": {"type": "string", "format": "date-time"}, "stopped_at": {"type": ["string", "null"], "format": "date-time"}, "finished_at": {"type": ["string", "null"], "format": "date-time"}, "result": {"type": "object", "additionalProperties": false, "properties": {"changed": {"type": "integer", "description": "care_look: files with other bytes; each has a new version now"}, "found": {"type": "integer", "description": "care_find"}, "left": {"type": "integer", "description": "care_find: files still not found"}, "bound": {"type": "integer", "description": "care_find: files that waited for a place and have one now"}, "cut": {"type": "boolean", "description": "care_find: the search stopped at a limit; a narrower folder is needed"}, "offers": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "card", "label", "name"], "properties": {"id": {"type": "string", "format": "uuid"}, "card": {"type": "string", "format": "uuid"}, "label": {"type": "string"}, "name": {"type": "string"}}}, "description": "care_find with a folder: files of the same work, for documentFindApply; an offer waits an hour"}, "code": {"type": "string", "enum": ["zotero_closed", "zotero_silent", "zotero_forbidden", "zotero_version"], "description": "care_keep: why files were not read"}, "name": {"type": "string", "description": "care_scans: the scan that is read now"}, "page": {"type": "integer"}, "pages": {"type": "integer"}, "copies": {"type": "integer", "description": "care_extra: copies removed"}, "bytes": {"type": "integer", "description": "care_extra: bytes freed"}, "texts": {"type": "integer", "description": "care_extra: earlier versions whose text was removed"}, "stay": {"type": "integer", "description": "care_extra: copies that stayed"}}}}, "description": "A job of the care of documents with its result; only the fields of its kind"}
     CareStatus: {"type": "object", "additionalProperties": false, "required": ["checked_at", "partial", "due", "jobs"], "properties": {"checked_at": {"type": ["string", "null"], "format": "date-time", "description": "When the last whole look at the disk ended"}, "partial": {"type": "boolean", "description": "The newest look was stopped or could not read every file: never «Всё в порядке»"}, "due": {"type": "boolean", "description": "No look runs and the last one is older than ten minutes: the page starts documentCareLook"}, "jobs": {"type": "array", "items": {"$ref": "#/components/schemas/CareJob"}, "description": "The newest job of each kind that runs or ended in the last ten minutes"}}}
-    DocumentCare: {"type": "object", "additionalProperties": false, "required": ["lines", "filters", "checked_at", "partial", "due", "jobs"], "properties": {"lines": {"type": "array", "items": {"$ref": "#/components/schemas/CareLine"}, "description": "Only lines above zero, in the order of the page"}, "filters": {"type": "object", "additionalProperties": false, "required": ["drafts", "proposals", "copy", "removed"], "properties": {"drafts": {"type": "integer"}, "proposals": {"type": "integer"}, "copy": {"type": "integer"}, "removed": {"type": "integer"}}, "description": "Rows each filter of the list would show"}, "checked_at": {"type": ["string", "null"], "format": "date-time", "description": "When the last whole look at the disk ended"}, "partial": {"type": "boolean", "description": "The newest look was stopped or could not read every file: never «Всё в порядке»"}, "due": {"type": "boolean", "description": "No look runs and the last one is older than ten minutes: the page starts documentCareLook"}, "jobs": {"type": "array", "items": {"$ref": "#/components/schemas/CareJob"}, "description": "The newest job of each kind that runs or ended in the last ten minutes"}}}
+    DocumentCare: {"type": "object", "additionalProperties": false, "required": ["lines", "filters", "checked_at", "partial", "due", "jobs"], "properties": {"lines": {"type": "array", "items": {"$ref": "#/components/schemas/CareLine"}, "description": "Only lines above zero, in the order of the page"}, "filters": {"type": "object", "additionalProperties": false, "required": ["drafts", "proposals", "copy", "removed"], "properties": {"drafts": {"type": "integer"}, "proposals": {"type": "integer"}, "copy": {"type": "integer"}, "removed": {"type": "integer"}, "all": {"type": "integer"}}, "description": "Rows each filter of the list would show"}, "checked_at": {"type": ["string", "null"], "format": "date-time", "description": "When the last whole look at the disk ended"}, "partial": {"type": "boolean", "description": "The newest look was stopped or could not read every file: never «Всё в порядке»"}, "due": {"type": "boolean", "description": "No look runs and the last one is older than ten minutes: the page starts documentCareLook"}, "jobs": {"type": "array", "items": {"$ref": "#/components/schemas/CareJob"}, "description": "The newest job of each kind that runs or ended in the last ten minutes"}}}
     FillPlan: {"type": "object", "additionalProperties": false, "required": ["files"], "properties": {"files": {"type": "integer"}}}
     FillDone: {"type": "object", "additionalProperties": false, "required": ["written", "proposal"], "properties": {"written": {"type": "array", "items": {"type": "string"}}, "proposal": {"type": ["string", "null"], "format": "uuid"}}}
     FillJob: {"type": "object", "additionalProperties": false, "required": ["job"], "properties": {"job": {"$ref": "#/components/schemas/DocJob"}}}
@@ -10674,11 +10699,12 @@ components:
         enabled: { type: boolean }
         picked: { type: array, items: { type: string } }
         whole: { type: boolean }
+        count: { type: integer }
         notes: { type: boolean }
         read_at: { type: [string, "null"], format: date-time }
         groups:
           type: array
-          items: { type: object, required: [library, enabled, read_at], properties: { library: { type: string }, enabled: { type: boolean }, read_at: { type: [string, "null"], format: date-time } } }
+          items: { type: object, required: [library, enabled, read_at], properties: { library: { type: string }, enabled: { type: boolean }, read_at: { type: [string, "null"], format: date-time }, count: { type: integer } } }
         job:
           oneOf:
             - { type: "null" }
@@ -10717,6 +10743,7 @@ components:
               properties:
                 state: { type: string, enum: [ready, closed, silent, forbidden, version, wsl] }
                 version: { type: [string, "null"] }
+                count: { type: [integer, "null"] }
     DocumentSettings:
       type: object
       required: [docs, search, ocr, config]
@@ -12829,6 +12856,19 @@ components:
         versions: { type: [object, "null"], description: "для source_changed — objects: файл (UUID), его имя, прежние версии (from) и новая (to)" }
         pair: { oneOf: [{ $ref: "#/components/schemas/DuplicatePair" }, { type: "null" }], description: "for duplicate — the other record of the pair and the proposed merged text" }
 
+        changed_quotes:
+          type: array
+          items:
+            type: object
+            required: [position, object, version, digest, quote, page, anchor]
+            properties:
+              position: { type: integer }
+              object: { type: string, format: uuid }
+              version: { type: integer }
+              digest: { type: [string, "null"] }
+              quote: { type: string }
+              page: { type: [integer, "null"] }
+              anchor: { type: [string, "null"] }
     DuplicatePair:
       type: object
       required: [other, rule, same, differs]
@@ -14524,6 +14564,7 @@ components:
         purpose: { type: [string, "null"], enum: [list, thesis, article, null], description: "What a GOST edition is for" }
         sorts: { type: boolean }
         own_locale: { type: boolean, description: "The style prints in its own language: the window offers no language" }
+        example: { type: string }
     StyleIndexEntry:
       type: object
       required: [id, title, updated, parent, here]
@@ -14576,7 +14617,7 @@ components:
         new: { type: integer }
         known: { type: integer }
         files: { type: integer, description: "paths of files the list names; none is opened" }
-        files_found: { type: integer, description: "of them, how many are on the disk (a look at the name only, nothing is read)" }
+        files_found: { type: integer, description: "local files found for new cards by name only, without reading them" }
         unread: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/ImportUnread" } }
         unread_count: { type: integer }
         first:
@@ -14601,7 +14642,7 @@ components:
         added: { type: integer }
         proposals: { type: integer }
         known: { type: integer }
-        files: { type: integer, description: "paths of files named for the new cards: «Привязать файлы» links them" }
+        files: { type: integer, description: "paths of files named for new cards, linked by the files request after Add" }
         unread: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/ImportUnread" } }
         unread_count: { type: integer }
     ExportFileRemembered:

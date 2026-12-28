@@ -97,7 +97,8 @@ def _write(conn, store, items: list[tuple], *, agent: str) -> list[uuid.UUID]:
     return ids
 
 
-def from_file(conn, store, object_id, n: int, *, agent: str, file: Path | None = None) -> uuid.UUID | None:
+def from_file(conn, store, object_id, n: int, *, agent: str, file: Path | None = None,
+              created: list | None = None) -> uuid.UUID | None:
     """Карточка добавленного файла (П5.1) или держатель, который у него уже есть (П5.19). Карточку этого файла убрали
     из списка — возвращается она, а не вторая."""
     object_id = objects.object_uuid(object_id)
@@ -117,6 +118,9 @@ def from_file(conn, store, object_id, n: int, *, agent: str, file: Path | None =
         by_pattern(conn, store, atom_id, agent=agent, file=file)
     except Exception:                                   # noqa: BLE001 — шаг 1 необязателен: карточка уже есть
         log.info("the pattern step of a card failed", exc_info=True)
+    if created is not None:
+        row = conn.execute("SELECT id FROM atom_current WHERE atom_id = %s", (atom_id,)).fetchone()
+        created.append([str(atom_id), str(row[0])])
     return atom_id
 
 
@@ -290,9 +294,8 @@ def by_address(conn, url: str, crystal) -> uuid.UUID | None:
     return row[0] if row is not None else None
 
 
-def from_identifier(conn, store, text: str, *, agent: str) -> uuid.UUID:
-    """Карточка «Без файла» по идентификатору, происхождение person (5.6); сеть не используется. Карточка с тем же
-    доверенным ключом, а у адреса — карточка основного кристалла с этим адресом, уже есть — она и возвращается."""
+def identifier(conn, text: str) -> tuple[str, str, uuid.UUID | None]:
+    """Поле, значение и уже известная карточка. Ничего не пишет."""
     got = parse_identifier(text)
     if got is None:
         raise Refused("identifier_invalid", 422)
@@ -304,11 +307,26 @@ def from_identifier(conn, store, text: str, *, agent: str) -> uuid.UUID:
             "AND k.trusted AND a.status <> ALL(%s) ORDER BY a.id LIMIT 1",
             (kind, key, list(cards.RETIRED))).fetchone()
         if row is not None:
-            return row[0]
+            return field, value, row[0]
     elif there := by_address(conn, value, crystals.main_id(conn)):
-        return there
-    body = {"ref": "@c", "kind": "document", "label": {"ru": value}, "bib": {"type": "document", field: value}}
-    result = check.submit(conn, store, None, [Proposal("atom", body)], agent=agent)
+        return field, value, there
+    return field, value, None
+
+
+def from_identifier(conn, store, text: str, *, agent: str, details: dict | None = None) -> uuid.UUID:
+    """«Добавить»: новый документ по номеру, с полями просмотренного ответа, если он был."""
+    from .cite import lookup
+
+    field, value, known = identifier(conn, text)
+    if known is not None:
+        return known
+    bib = lookup.clean(details) if details else {"type": "document"}
+    if details and details.get("status") == "retracted":
+        bib["status"] = "retracted"
+    bib[field] = value
+    body = {"ref": "@c", "kind": "document", "label": {"ru": bib.get("title") or value}, "bib": bib}
+    result = check.submit(conn, store, None, [Proposal("atom", body)], agent=agent,
+                          card_origin="service" if details else None)
     if result.state != "approved":
         raise Refused("card_rejected", 422)
     return uuid.UUID(str(result.records[0]["record_id"]))

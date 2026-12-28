@@ -92,7 +92,7 @@ def test_a_file_from_outside_is_data_size_time_macros_paths():
 
 
 def test_the_preview_counts_named_files_by_a_look_at_the_name_only(tmp_path, monkeypatch):
-    """«Файлы: 1 из 2» без чтения: ни один файл списка не открывается до «Привязать файлы»."""
+    """Предпросмотр считает найденные файлы по именам, не открывая их до «Добавить»."""
     here = tmp_path / "a.pdf"
     here.write_bytes(b"%PDF-1.4 secret")
 
@@ -114,7 +114,7 @@ def test_the_preview_counts_named_files_by_a_look_at_the_name_only(tmp_path, mon
 
 def test_read9_files_import_1_a_network_path_of_a_list_is_not_looked_at_before_a_press(monkeypatch):
     """amemo on Windows: a share named by a list (three spellings) or a drive mapped to one is neither stat-ed nor
-    resolved, by the preview or by «Привязать файлы»: no connection to a host the author of the list chose."""
+    resolved, by the preview or by «Добавить»: no connection to a host the author of the list chose."""
     import uuid
     from amemo import places
     monkeypatch.setattr(places, "this_side", lambda: "win")
@@ -235,6 +235,10 @@ def test_p5_3_a_known_work_keeps_the_person_s_fields_fills_empty_ones_and_offers
             "DOI": "10.1016/j.example.2019.01.002", "container-title": "Моё название журнала"}
     card = written(kb, store, docs, {"ref": "@c", "kind": "document", "label": {"en": "x"}, "bib": mine},
                    agent=PERSON).records[0]["record_id"]
+    skipped = exchange.run(kb, store, docs, ARTICLE.encode(), "list.bib", agent=PERSON, new_only=True)
+    assert (skipped["added"], skipped["known"], skipped["proposals"]) == (0, 1, 0)
+    before = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (card,)).fetchone()[0]
+    assert "author" not in before["bib"]
     done = exchange.run(kb, store, docs, ARTICLE.encode(), "list.bib", agent=PERSON)
     assert (done["added"], done["known"]) == (0, 1)
     payload = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (card,)).fetchone()[0]
@@ -270,7 +274,11 @@ PDF = (b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pag
        b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n")
 
 
-def test_files_named_in_the_list_become_places_only_by_link_files(kb, store, docs, tmp_path):
+def test_files_named_in_the_list_become_places_only_by_link_files(kb, store, docs, tmp_path, monkeypatch):
+    from amemo import held, places
+
+    monkeypatch.setattr(places, "counts", lambda path: False)
+    monkeypatch.setattr(held, "hold_copy", lambda *args: pytest.fail("A list must not copy a file"))
     pdf = tmp_path / "paper.pdf"
     pdf.write_bytes(PDF + b"%import\n")
     text = (f"@article{{a, title={{With a file}}, year=2020, file={{Full Text:{pdf}:application/pdf}}}}\n"
@@ -284,7 +292,33 @@ def test_files_named_in_the_list_become_places_only_by_link_files(kb, store, doc
     cards_ = _cards(kb)
     assert cards_["With a file"][1]["sources"][0]["object"].startswith("obj:")
     assert not cards_["Without a file"][1].get("sources")
-    assert exchange.link_files(kb, store, done["id"], agent=PERSON)["linked"] == 0  # the file is the card's already
+    assert exchange.inspect(kb, text.encode(), "f.bib")["files_found"] == 0  # known cards stay unchanged
+    assert exchange.link_files(kb, store, done["id"], agent=PERSON)["linked"] == 0
+    assert exchange.undo(kb, done["id"], agent=PERSON)["skipped"] == 0
+    assert kb.execute("SELECT count(*) FROM object_place WHERE gone_at IS NULL").fetchone()[0] == 0
+    assert kb.execute("SELECT count(*) FROM document_preference WHERE archived").fetchone()[0] == 1
+    assert pdf.read_bytes() == PDF + b"%import\n"
+
+
+@pytest.mark.parametrize("earlier", [True, False])
+def test_import_undo_keeps_an_existing_file_or_a_new_attachment(kb, store, docs, tmp_path, earlier):
+    from amemo import objects, records
+
+    pdf = tmp_path / "existing.pdf"
+    pdf.write_bytes(PDF + b"%existing\n")
+    if earlier:
+        objects.add_file(kb, store, pdf, agent=PERSON)
+    raw = f"@article{{a, title={{Already here}}, year=2020, file={{{pdf}}}}}\n"
+    done = exchange.run(kb, store, docs, raw.encode(), "f.bib", agent=PERSON, new_only=True)
+    assert exchange.link_files(kb, store, done["id"], agent=PERSON)["linked"] == 1
+    [place] = kb.execute("SELECT id FROM object_place WHERE gone_at IS NULL").fetchall()
+    if not earlier:
+        pin = _cards(kb)["Already here"][1]["sources"][0]
+        body = {"kind": "note", "label": {"ru": "Расчёт"}, "attachments": [pin]}
+        records.commit(kb, [records.Item("atom", body)], agent=PERSON)
+    assert exchange.undo(kb, done["id"], agent=PERSON)["skipped"] == 0
+    assert kb.execute("SELECT id FROM object_place WHERE gone_at IS NULL").fetchall() == [place]
+    assert not kb.execute("SELECT 1 FROM document_preference WHERE archived").fetchone()
 
 
 def test_an_import_is_undone_as_one(kb, store, docs):

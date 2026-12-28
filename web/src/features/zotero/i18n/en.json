@@ -1,7 +1,6 @@
 {
   "zotero": {
     "title": "Zotero",
-    "enable": "Turn on",
     "looking": "Looking for Zotero…",
     "closed": "Open Zotero.",
     "allow": "Allow access in Zotero.",
@@ -13,21 +12,14 @@
     "whole": "Whole library",
     "groups": "Groups",
     "absent": "{{name}}: not in Zotero",
-    "notes": "PDF highlights",
-    "new": "New: {{count}}",
-    "failed": "Not read: {{count}}",
+    "notes": "Highlights in PDF",
     "no_highlights": "No highlights",
     "unread": "Not read.",
     "do": {
       "read": "Read",
       "refresh": "Refresh",
-      "open": "In Zotero",
-      "read_files": "Read files",
-      "send": "Send",
-      "menu": "Zotero"
+      "open": "In Zotero"
     },
-    "changed": "Changed: {{count}}",
-    "gone": "Gone: {{count}}",
     "trash": "In Zotero's trash.",
     "send": {
       "title": "Send to Zotero",
@@ -51,6 +43,44 @@
       "not_sent": "Files not sent: {{count}}.",
       "not_linked": "Files not linked: {{count}}.",
       "other": "This is a different Zotero."
-    }
+    },
+    "manager": "Manager",
+    "none": "Not chosen",
+    "status": "State",
+    "stay": "The cards from Zotero stay",
+    "what": "What to read",
+    "readonly": "**amemo itself writes nothing to Zotero.**",
+    "playlist": "A collection is a selection\nin your Zotero, like a playlist.",
+    "part": "Choose a part",
+    "everything": "Read all",
+    "shared": "A library shared with others.\nTheir documents become\ncards too.",
+    "different": "The choice changed",
+    "pick": "Choose what to read",
+    "seen": "{{done}} of {{total}} read",
+    "progress": "{{done}} of {{total}}",
+    "ready": "Zotero is open",
+    "open_app": "Open Zotero",
+    "stop": "Stop",
+    "retry": "Try again",
+    "today": "today",
+    "yesterday": "yesterday",
+    "count_one": "{{count}} document",
+    "count_few": "{{count}} documents",
+    "count_many": "{{count}} documents",
+    "count_other": "{{count}} documents",
+    "problem": {
+      "closed": "Zotero is closed",
+      "forbidden": "Zotero lets nobody in",
+      "version": "A newer Zotero is needed",
+      "silent": "Zotero did not answer",
+      "wsl": "Zotero is not seen from here"
+    },
+    "why": {
+      "forbidden": "In Zotero's settings, under\n“Advanced”, allow access\nfor other programs.",
+      "version": "This version does not give\nthe library to other programs.",
+      "silent": "It is open but silent.\nClosing and opening it\noften helps.",
+      "wsl": "amemo runs in WSL and Zotero\nin Windows. Turn on the\nshared network of WSL."
+    },
+    "download": "Download"
   }
 }

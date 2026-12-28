@@ -300,7 +300,7 @@ docker compose --profile web up -d --wait amemo-web   # the same with the web UI
 A scanned PDF page is an image without a text layer: a quote from it can be checked only after the page is recognised.
 Recognition (OCR) is optional. Without it everything works, and scanned pages are reported as having no text.
 
-The simplest way to turn it on is the app: Settings → Documents → Scan recognition. From the terminal:
+In Settings → Documents, turn on **Read scans**. You can also use the terminal.
 
 ```bash
 amemo ocr install rus eng            # download languages and turn OCR on (or: amemo init --ocr rus,eng)
@@ -317,9 +317,9 @@ amemo ocr remove deu
   downloads nothing; `--force` downloads anew.
 - **Languages.** tessdata codes: `rus`, `eng`, `deu`, `fra`, `chi_sim` and any other from the repository. `rus` and
   `eng` are recognised by default.
-- **Settings.** In the app: Settings → Documents → Scan recognition — Automatic, On or Off, and the
-  languages. amemo downloads a missing language itself. The list has Russian, English and the languages already
-  installed; `amemo ocr install` adds others. The same in `amemo.toml`: `ocr = "tesseract"` — recognise,
+- **Settings.** Switch **Read scans** on or off under Settings → Documents. Choose the languages under
+  **Scan languages**. amemo downloads missing language data when you choose a language.
+  In `amemo.toml`, `ocr = "tesseract"` — recognise,
   `ocr = "none"` — do not, no key — recognise when language data is found. `ocr_languages` is the list of languages,
   `ocr_data` the data folder. The variables `AMEMO_OCR`, `AMEMO_OCR_LANGUAGES` (languages separated by `+`, comma or
   space) and `AMEMO_OCR_DATA` override the file; a mode or languages set by a variable cannot be changed in the app.
@@ -340,9 +340,9 @@ and goes from the service, so a firewall must let it through only if you want th
 
 | Button | Address | What leaves |
 |---|---|---|
-| **Look up online** of a document, **Look up** of chosen ones | `doi.org` and the registry of the DOI, `export.arxiv.org`, `openlibrary.org`, `api.crossref.org` | the DOI, arXiv number, ISBN or title of that card |
-| **Retracted** → **Check** in **Documents** | `gitlab.com/crossref/retraction-watch-data` | nothing of yours: the list is downloaded and compared here; if it did not come, a second **Check** sends the DOIs of your cards to `api.crossref.org` |
-| **More styles** → **Download** in Settings → Documents → Bibliography | `raw.githubusercontent.com/citation-style-language/styles` | the name of the style |
+| **Look up online** on a card or **Fill in cards…** in **More** | `doi.org` and the registry of the DOI, `export.arxiv.org`, `openlibrary.org`, `api.crossref.org` | the DOI, arXiv number, ISBN or title of that card |
+| **Retracted works…** → **Check** in **Documents** | `gitlab.com/crossref/retraction-watch-data` | amemo downloads the list and compares it locally, also on **Try again** |
+| **Download** when a CSL file needs a parent style | `raw.githubusercontent.com/citation-style-language/styles` | the name of the parent style |
 | **Download** in Settings → General → Dictation | `huggingface.co` and its file hosts `*.huggingface.co`, `*.hf.co`; for a GitHub link `api.github.com`, `github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com` | the name of the model |
 | the card of a search in the talk with Catalyst → **Search** | `www.ebi.ac.uk` (Europe PMC) and the page whose address you gave | the words in the field **Words sent to Europe PMC** |
 | **Search other people's crystals**, a topic or a record of a crystal kept in brief | the server of that crystal | the query, or what you open; your public key and the closing of a lost computer, while they wait |

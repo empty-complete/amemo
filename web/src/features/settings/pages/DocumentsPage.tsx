@@ -1,52 +1,89 @@
-// «Документы»: папка с файлами, сканы, текст и копии; за строкой «Библиография» — Zotero и стили списка литературы.
+// «Документы» и две страницы под «Библиографией».
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { lazy, Suspense } from "react";
 import { useTranslation } from "react-i18next";
+import { api, data } from "../../../api/client";
+import { referenceApi } from "../../../api/references";
 import { RegionState } from "../../../ui/RegionState";
-import StylesSection from "../../styles/StylesSection";
+import { styleName } from "../../references/StyleSelect";
+import { SETTINGS } from "../../zotero/view";
 import { DocumentSettings } from "../DocumentSettings";
 import { useNeeds } from "../needs";
 import type { PageProps } from "../places";
-import { Group, PageRow } from "../Row";
+import { Group, PageFace, PageRow } from "../Row";
+import { settingsWindow } from "../store";
+import "../../references/i18n/load";
 
-// Zotero (literature, lit-34a): optional, its section and texts load only when the page is shown
+const StylesSection = lazy(() => import("../../styles/StylesSection"));
 const ZoteroSection = lazy(() =>
   import("../../zotero/ZoteroSection").then((m) => ({ default: m.ZoteroSection })),
 );
 
-export function DocumentsPage({ page, go }: PageProps) {
+export function DocumentsPage({ page, anchor, go }: PageProps) {
   const { t } = useTranslation();
   const { met } = useNeeds();
-  if (page === "library") return <Library />;
+  const home = met.has("home");
+  const owner = home && met.has("owner");
+  const manager = useQuery({
+    queryKey: SETTINGS,
+    queryFn: async () => data(await api.GET("/zotero")),
+    enabled: !page && home,
+  });
+  const care = useQuery({
+    queryKey: ["documents", "care"],
+    queryFn: async () => data(await api.GET("/documents/care")),
+    enabled: !page && owner,
+  });
+  if (page)
+    return (
+      <Suspense fallback={<RegionState state="loading" />}>
+        {page === "library/style" ? (
+          <StylesSection />
+        ) : (
+          <ZoteroSection>
+            <StyleRow go={go} />
+          </ZoteroSection>
+        )}
+      </Suspense>
+    );
+  const v = manager.data;
+  const summary =
+    v && (v.enabled ? ["Zotero", v.count].filter((n) => n != null).join(", ") : t("docset.off"));
   return (
     <>
       <Group>
-        <DocumentSettings />
+        <DocumentSettings scans={anchor === "scans"} />
       </Group>
       <Group>
-        {met.has("home") && (
-          <PageRow label={t("settings.s_library")} to="documents/library" onOpen={() => go("library")} />
+        {home && (
+          <PageRow
+            label={t("settings.s_library")}
+            value={summary}
+            to="documents/library"
+            onOpen={() => go("library")}
+          />
+        )}
+        {owner && (
+          <Link className="settings__row settings__row--page" to="/documents" onClick={settingsWindow.close}>
+            <PageFace label={t("docset.all")} value={care.data?.filters.all} />
+          </Link>
         )}
       </Group>
     </>
   );
 }
 
-function Library() {
-  const { t } = useTranslation();
+function StyleRow({ go }: Pick<PageProps, "go">) {
+  const { t, i18n } = useTranslation();
+  const table = useQuery({ queryKey: ["reference-styles"], queryFn: referenceApi.styles });
+  const current = table.data?.styles.find((style) => style.id === table.data?.last);
   return (
-    <>
-      <Group title="Zotero">
-        <div className="setblock">
-          <Suspense fallback={<RegionState state="loading" />}>
-            <ZoteroSection />
-          </Suspense>
-        </div>
-      </Group>
-      <Group title={t("styles.title")}>
-        <div className="setblock">
-          <StylesSection />
-        </div>
-      </Group>
-    </>
+    <PageRow
+      label={t("docset.style")}
+      value={current && styleName(t, current, i18n.language)}
+      to="documents/library/style"
+      onOpen={() => go("library/style")}
+    />
   );
 }

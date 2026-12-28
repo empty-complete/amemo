@@ -8,6 +8,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page, type Route, test } from "@playwright/test";
+import { addByPath as addFile, chooseRow } from "./documents";
 
 // a line of text on the page: the pattern step (lit-20) makes it the title, and a card with a title can be looked up
 const pdf = (text: string) =>
@@ -19,9 +20,7 @@ const pdf = (text: string) =>
 async function addByPath(page: Page, name: string, title: string) {
   const file = join(mkdtempSync(join(tmpdir(), "amemo-lookup-")), name);
   writeFileSync(file, Buffer.from(`${pdf(title)}%${randomUUID()}\n`));
-  await page.getByLabel("Путь").fill(file);
-  await page.getByRole("button", { name: "Добавить" }).click();
-  await expect(page.getByText("Добавлено: 1")).toBeVisible();
+  await addFile(page, file);
 }
 
 const job = (total: number) => ({
@@ -83,16 +82,26 @@ test("«В сети» names the recipient before «Искать», for one card 
   await dialog.getByRole("button", { name: "Не то" }).click();
   await expect(dialog).toHaveCount(0);
 
-  // a set: the bar of chosen rows opens the same window with a line per recipient
   await page.goto("./documents");
-  // the row box is the app's Check: its input lies under the drawn box, the person presses the label
-  await page.getByRole("checkbox", { name: wind }).locator("xpath=ancestor::label[1]").click();
-  await page.getByRole("checkbox", { name: snow }).locator("xpath=ancestor::label[1]").click();
-  await page.locator(".docs-select").getByRole("button", { name: "В сети" }).click();
-  await expect(dialog.getByText("2 названия уйдут в Crossref.")).toBeVisible();
+  await chooseRow(page, wind);
+  await chooseRow(page, snow);
+  await page.locator(".docs-select").getByRole("button", { name: "Ещё" }).click();
+  await page.getByRole("menuitem", { name: "Заполнить карточки…" }).click();
+  const fill = page.getByRole("dialog", { name: "Заполнить карточки?" });
+  await expect(fill.getByText("2 названия уйдут в Crossref.")).toBeVisible();
+  await fill.getByRole("button", { name: "Отмена" }).click();
+  expect(sent).toHaveLength(1);
+
+  await page.route("**/api/v1/documents/lookup/apply", (route) =>
+    route.fulfill({ json: { applied: 1, refused: [] } }),
+  );
+  await page.locator(".docs-select").getByRole("button", { name: "Снять выбор" }).click();
+  await page.getByRole("link", { name: wind, exact: true }).click();
+  await page.locator(".rec__tools").getByRole("button", { name: "Ещё", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Найти в сети" }).click();
   await dialog.getByRole("button", { name: "Искать" }).click();
-  await expect(dialog.getByRole("checkbox")).toHaveCount(2);
-  expect(sent).toHaveLength(2);
+  await dialog.getByRole("button", { name: "Верно" }).click();
+  await expect(dialog).toHaveCount(0);
 });
 
 test("«Отозванные» under «Ещё»: the line, then «Проверить», the count and the source", async ({ page }) => {
@@ -112,12 +121,12 @@ test("«Отозванные» under «Ещё»: the line, then «Провери
   });
   await page.goto("./documents");
   await page.locator(".docs-page__head").getByRole("button", { name: "Ещё" }).click();
-  await page.getByRole("button", { name: "Отозванные" }).click();
+  await page.getByRole("menuitem", { name: "Отозванные работы…" }).click();
   const dialog = page.getByRole("dialog", { name: "Отозванные" });
-  await expect(dialog.getByText("Список скачается с GitLab.")).toBeVisible();
+  await expect(dialog.getByText("Сравним с открытым списком, документы никуда не уйдут.")).toBeVisible();
   expect(checked).toBe(0);
   await dialog.getByRole("button", { name: "Проверить" }).click();
-  await expect(dialog.getByText("Отозвано: 0")).toBeVisible();
-  await expect(dialog.getByText("Источник: gitlab.com/crossref/retraction-watch-data")).toBeVisible();
+  await expect(dialog.getByText("Отозванных нет")).toBeVisible();
+  await expect(dialog.getByText("Сравнили 2 документа с номером DOI")).toBeVisible();
   expect(checked).toBe(1);
 });

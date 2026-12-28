@@ -224,7 +224,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/documents/add"): OWN, ("PUT", f"{V}/objects/{{id}}/agents"): OWN,
     # работы со счётом (lit-7): папка документов и другие; на сервере команды нет
     ("GET", f"{V}/documents/jobs"): OWN, ("POST", f"{V}/documents/jobs/{{id:uuid}}/stop"): OWN,
-    ("POST", f"{V}/documents/jobs/{{id:uuid}}/continue"): OWN,
+    ("POST", f"{V}/documents/jobs/{{id:uuid}}/continue"): OWN, ("POST", f"{V}/documents/jobs/{{id:uuid}}/undo"): OWN,
     # файлы без пути (lit-8): «Указать папку», «Сохранить», «Удалить»; на сервере команды нет
     ("POST", f"{V}/documents/find"): OWN, ("POST", f"{V}/documents/find/apply"): OWN,
     ("GET", f"{V}/documents/held"): OWN,
@@ -260,6 +260,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/references/files/{{id:uuid}}/refresh"): LOC,
     ("POST", f"{V}/references/import/inspect"): LOC, ("POST", f"{V}/references/import"): LOC,
     ("POST", f"{V}/references/import/{{id:uuid}}/undo"): LOC, ("POST", f"{V}/references/import/{{id:uuid}}/files"): LOC,
+    ("POST", f"{V}/references/styles/{{id}}/use"): LOC,
     ("DELETE", f"{V}/references/styles/{{id}}"): LOC, ("POST", f"{V}/references/styles/{{id}}/undo"): LOC,
     ("GET", f"{V}/documents/{{id:uuid}}/atoms"): OWN, ("GET", f"{V}/documents/{{id:uuid}}/revisions/{{revision:uuid}}/candidates"): OWN,
     **{("POST", f"{V}/documents/{{id:uuid}}/{end}"): OWN for end in ("versions", "attachments", "preference", "open", "reveal",

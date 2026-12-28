@@ -692,6 +692,17 @@ def merge(conn: psycopg.Connection, survivor, retired, *, agent: str, text: dict
                                             "AND state IN ('queued', 'claimed')", ([i["id"] for i in open_before],))}
         closed = [i for i in open_before if uuid.UUID(i["id"]) not in still
                   and not (judged and i["id"] == str(review_item))]
+        if rows[a][1] == "document" and agent.startswith("person:") and not auto:
+            from . import card_pairs
+            for item in closed:
+                if item["reason"] != "duplicate":
+                    continue
+                other = item["record_id"]
+                if other in (str(a), str(b)):
+                    other = (item["details"] or {}).get("pair", "").removeprefix("atm:")
+                if other and other not in (str(a), str(b)):
+                    # Вопрос о третьей карточке идёт за оставшейся. При отмене вернём исходную пару.
+                    item["replacement"] = card_pairs.reoffer(conn, a, uuid.UUID(other), agent=agent)
         conn.execute("INSERT INTO record_merge (id, crystal, kind, survivor, retired, changeset_id, survivor_before, "
                      "survivor_after, retired_status, survivor_status, moved, closed_items, auto, rule, agent, "
                      "created_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
@@ -983,6 +994,10 @@ def undo(conn: psycopg.Connection, merge_id, *, agent: str) -> dict:
             review.close_stale(conn, "atom", record_id, at=at)
             records._hide_outdated_links(conn, "atom", record_id)
         link_review.revive(conn, b)
+        replacements = [i["replacement"] for i in m["closed_items"] if i.get("replacement")]
+        if replacements:
+            conn.execute("UPDATE review_item SET state = 'obsolete', closed_at = %s "
+                         "WHERE id = ANY(%s::uuid[]) AND state = ANY(%s)", (at, replacements, list(review.OPEN)))
         reopened = _reopen(conn, m["closed_items"], at) + sum(_ask_changed(conn, x, agent=agent, at=at) for x in (a, b))
     return {"changeset_id": str(cs), "survivor": f"atm:{a}", "retired": f"atm:{b}", "links": restored,
             "items": reopened}

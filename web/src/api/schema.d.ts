@@ -322,7 +322,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Привязать файлы» (literature 8.2): each file the list names for a new card of the import passes the rule of the path (6.2) and becomes a place and a source of that card; nothing is copied. Paths of a list are read only by this press. Only the person of this amemo */
+        /** Link local files to new cards after Add (literature 8.2). Each path passes the checks in 6.2. Nothing is copied. Only the person of this amemo */
         post: operations["linkReferenceImportFiles"];
         delete?: never;
         options?: never;
@@ -375,6 +375,23 @@ export interface paths {
         put?: never;
         /** «Вернуть» after «Стиль убран.»: the removed style is back. Only the person of this amemo */
         post: operations["undoReferenceStyle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/references/styles/{id}/use": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Choose the default reference style. Only the person of this amemo */
+        post: operations["useReferenceStyle"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1025,6 +1042,23 @@ export interface paths {
         put?: never;
         /** «Продолжить» a stopped job from its cursor (409 job_running while another of its kind runs) */
         post: operations["documentJobContinue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/jobs/{id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Undo new cards, copies or file locations of a completed folder, care_cards, care_keep or care_find job */
+        post: operations["documentJobUndo"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1886,7 +1920,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Прочитать» and «Обновить»: make cards of the picked Zotero items in the background (the work «zotero»); a library read before brings only what is new and changed (since), then compares the full list of keys to see what went (gone, trash); no file is read. 409 zotero_off, zotero_nothing_picked, zotero_busy, zotero_closed, zotero_silent, zotero_forbidden, zotero_version. Only the person of the app; off on a team server */
+        /** «Прочитать» and «Обновить»: make cards of the picked Zotero items in the background (the work «zotero»); a library read before brings only what is new and changed (since), then compares the full list of keys to see what went (gone, trash). With files=1 the same job then reads pending attachments locally. 409 zotero_off, zotero_nothing_picked, zotero_busy, zotero_closed, zotero_silent, zotero_forbidden, zotero_version. Only the person of the app; off on a team server */
         post: operations["readZotero"];
         delete?: never;
         options?: never;
@@ -8693,6 +8727,14 @@ export interface components {
              * @description A folder: the id of the job with a count that adds its documents (lit-7)
              */
             job?: string;
+            preview?: {
+                /** Format: uuid */
+                known?: string;
+                line?: string;
+                bib?: {
+                    [key: string]: unknown;
+                };
+            };
         };
         /** @description One row of Documents: a card (card is set), an older record of kind document without bib (card is set, type null), or a file without a card (card null, label is the file name). */
         DocumentRow: {
@@ -8727,6 +8769,14 @@ export interface components {
                 library: string;
                 item: string;
                 trash: boolean;
+            } | null;
+            scan?: boolean;
+            changed?: boolean;
+            retracted?: boolean;
+            merged?: {
+                /** Format: uuid */
+                id: string;
+                label: string;
             } | null;
         };
         DocumentRows: {
@@ -8846,6 +8896,8 @@ export interface components {
             cards: string[];
         };
         DocJob: {
+            folder?: string;
+            added?: number;
             /** Format: uuid */
             id: string;
             kind: string;
@@ -8890,6 +8942,8 @@ export interface components {
             records?: number;
             /** @description extra: copies whose file the person has too */
             copies?: number;
+            /** @description extra: copies without another known file */
+            protected?: number;
             /** @description extra: earlier versions whose text nobody needs */
             texts?: number;
         };
@@ -8971,6 +9025,7 @@ export interface components {
                 proposals: number;
                 copy: number;
                 removed: number;
+                all?: number;
             };
             /**
              * Format: date-time
@@ -10427,6 +10482,7 @@ export interface components {
             enabled: boolean;
             picked: string[];
             whole: boolean;
+            count?: number;
             notes: boolean;
             /** Format: date-time */
             read_at: string | null;
@@ -10435,6 +10491,7 @@ export interface components {
                 enabled: boolean;
                 /** Format: date-time */
                 read_at: string | null;
+                count?: number;
             }[];
             job: null | {
                 /** Format: uuid */
@@ -10468,6 +10525,7 @@ export interface components {
                 /** @enum {string} */
                 state: "ready" | "closed" | "silent" | "forbidden" | "version" | "wsl";
                 version: string | null;
+                count?: number | null;
             };
         };
         DocumentSettings: {
@@ -13047,6 +13105,16 @@ export interface components {
             versions?: Record<string, never> | null;
             /** @description for duplicate — the other record of the pair and the proposed merged text */
             pair?: components["schemas"]["DuplicatePair"] | null;
+            changed_quotes?: {
+                position: number;
+                /** Format: uuid */
+                object: string;
+                version: number;
+                digest: string | null;
+                quote: string;
+                page: number | null;
+                anchor: string | null;
+            }[];
         };
         DuplicatePair: {
             other: components["schemas"]["RecordView"];
@@ -15103,6 +15171,7 @@ export interface components {
             sorts: boolean;
             /** @description The style prints in its own language: the window offers no language */
             own_locale: boolean;
+            example?: string;
         };
         StyleIndexEntry: {
             id: string;
@@ -15162,7 +15231,7 @@ export interface components {
             known: number;
             /** @description paths of files the list names; none is opened */
             files: number;
-            /** @description of them, how many are on the disk (a look at the name only, nothing is read) */
+            /** @description local files found for new cards by name only, without reading them */
             files_found: number;
             unread: components["schemas"]["ImportUnread"][];
             unread_count: number;
@@ -15183,7 +15252,7 @@ export interface components {
             added: number;
             proposals: number;
             known: number;
-            /** @description paths of files named for the new cards: «Привязать файлы» links them */
+            /** @description paths of files named for new cards, linked by the files request after Add */
             files: number;
             unread: components["schemas"]["ImportUnread"][];
             unread_count: number;
@@ -15810,6 +15879,7 @@ export interface operations {
                      * @default false
                      */
                     latin?: boolean;
+                    remember?: boolean;
                     /** @description The id of a style of GET /references/styles */
                     style?: string;
                     /**
@@ -16104,6 +16174,11 @@ export interface operations {
             query?: {
                 name?: string;
                 encoding?: "UTF-8" | "UTF-16" | "Windows-1251" | "Windows-1252";
+                /**
+                 * @description Skip known cards without filling fields or making proposals.
+                 * @enum {string}
+                 */
+                new_only?: "1";
             };
             header?: never;
             path?: never;
@@ -16257,9 +16332,35 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
-    listReferenceStyles: {
+    useReferenceStyle: {
         parameters: {
             query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenceStyles"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listReferenceStyles: {
+        parameters: {
+            query?: {
+                examples?: "ru" | "en";
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -16314,7 +16415,7 @@ export interface operations {
         parameters: {
             query?: {
                 offset?: number;
-                filter?: "all" | "drafts" | "not_found" | "copy" | "proposals" | "no_place" | "removed";
+                filter?: "all" | "drafts" | "not_found" | "copy" | "proposals" | "no_place" | "removed" | "no_card" | "scans" | "zotero_trash";
                 q?: string;
                 cursor?: string;
                 limit?: number;
@@ -16356,6 +16457,11 @@ export interface operations {
                     paths?: string[];
                     /** @description A DOI, an ISBN, an arXiv id or an address: a card without a file with this identifier, origin person (lit-15). Nothing goes to the network. */
                     identifier?: string;
+                    /** @description Look up this number without adding a card. Sends only the identifier to the registry. */
+                    preview?: boolean;
+                    details?: {
+                        [key: string]: unknown;
+                    };
                 };
                 "application/octet-stream": string;
             };
@@ -17288,6 +17394,29 @@ export interface operations {
         };
     };
     documentJobContinue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocJob"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentJobUndo: {
         parameters: {
             query?: never;
             header?: never;
@@ -18887,7 +19016,10 @@ export interface operations {
     };
     readZotero: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @enum {string} */
+                files?: "1";
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -23866,6 +23998,8 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        /** Format: uuid */
+                        id?: string;
                         a: string;
                         b: string;
                         reason: string;

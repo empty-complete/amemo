@@ -85,7 +85,8 @@ TABLES: dict[str, tuple[str, str | None]] = {
     # object_text is no longer a cache that is built again: it is kept here and guarded (amemo_text_guard)
     "object_place": (LOCAL, None), "object_copy": (LOCAL, None), "object_facts": (LOCAL, None),
     "object_held": (LOCAL, None), "object_text_equal": (LOCAL, None), "object_agents": (LOCAL, None),
-    "file_request": (LOCAL, None), "doc_job": (LOCAL, None),
+    "file_request": (LOCAL, None), "doc_job": (LOCAL, None), "doc_job_card": (LOCAL, None),
+    "doc_list_retraction": (LOCAL, None), "doc_quote_location": (LOCAL, None), "doc_quote_answer": (LOCAL, None),
     # Каталист разбирает очередь (0043): его вердикты, групповые решения, служебная память, найденные заметки
     "catalyst_verdict": (LOCAL, None), "review_batch": (LOCAL, None), "review_batch_item": (LOCAL, None),
     "catalyst_destination": (LOCAL, None), "catalyst_consent": (LOCAL, None),
@@ -121,7 +122,7 @@ TABLES: dict[str, tuple[str, str | None]] = {
     "bib_style": (LOCAL, None),
     # запомненные файлы экспорта и прочитанные файлы импорта (0074, литература 8.1–8.2): тоже вещь этого компьютера
     "bib_export": (LOCAL, None),
-    "bib_import": (LOCAL, None),
+    "bib_import": (LOCAL, None), "bib_import_place": (LOCAL, None),
     # только сервер команды
     "member": (SERVER, None), "access_token": (SERVER, None), "invitation": (SERVER, None), "access_ask": (SERVER, None),
     "access_log": (SERVER, None), "member_model": (SERVER, None), "sync_log": (SERVER, None),

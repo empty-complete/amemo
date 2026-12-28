@@ -264,7 +264,7 @@ def make(conn, *, style: str | None = None, order: str = "cited", language: str 
     # a person's style prints in its own process with «Стоп» (8.7): someone else's file does not hold the service
     if state is not None and (len(cards) > SYNC_MAX or added):
         return {"job": start_job(conn, chosen, order=order, language=language, latin=latin, by=by, source=source,
-                                 total=len(cards), missing=missing, left=left), "missing": missing}
+                                 total=len(cards), missing=missing, left=left, use=use), "missing": missing}
     if added:
         from .cite import worker
         out = worker.run_now({"cards": cards, "style": chosen, "order": order, "language": language,
@@ -283,7 +283,7 @@ def _folder(state) -> Path:
 
 
 def start_job(conn, style: str, *, order: str, language: str, latin: bool, by: str | None, source: dict,
-              total: int, missing: list[str] | None = None, left: list[str] | None = None) -> dict:
+              total: int, missing: list[str] | None = None, left: list[str] | None = None, use: bool = True) -> dict:
     """Работа со счётом: стиль проверен сразу (убранный — style_unknown до работы), печатает amemo/cite/worker.py."""
     from . import doc_jobs
     from .cite import styles
@@ -303,7 +303,8 @@ def start_job(conn, style: str, *, order: str, language: str, latin: bool, by: s
         job = doc_jobs.start(conn, KIND, params=params, total=total, by=by)
     except doc_jobs.JobError as e:
         raise ListError(e.code, str(e)) from None
-    styles.use(conn, style)
+    if use:
+        styles.use(conn, style)
     return job
 
 

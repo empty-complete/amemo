@@ -171,8 +171,10 @@ def mark_distinct(conn: psycopg.Connection, a, b, *, agent: str, reason: str | N
         if agent.startswith("person:"):      # решение человека заменяет утверждение модели
             conn.execute("UPDATE distinct_pair SET withdrawn_at = %s, withdrawn_by = %s WHERE a = %s AND b = %s "
                          "AND withdrawn_at IS NULL AND agent NOT LIKE 'person:%%'", (at, agent, x, y))
-        conn.execute("INSERT INTO distinct_pair (id, a, b, reason, agent, created_at) VALUES (%s, %s, %s, %s, %s, %s) "
-                     "ON CONFLICT (a, b) WHERE withdrawn_at IS NULL DO NOTHING", (uuid7(), x, y, text, agent, at))
+        made = conn.execute(
+            "INSERT INTO distinct_pair (id, a, b, reason, agent, created_at) VALUES (%s, %s, %s, %s, %s, %s) "
+            "ON CONFLICT (a, b) WHERE withdrawn_at IS NULL DO NOTHING RETURNING id",
+            (uuid7(), x, y, text, agent, at)).fetchone()
         if review_item is not None:
             conn.execute("UPDATE review_item ri SET state = 'done', closed_at = %s, claimed_by = NULL, "
                          f"claimed_until = NULL WHERE {review.visible_item()} AND id = %s AND reason = 'duplicate' AND state = ANY(%s) "
@@ -182,7 +184,7 @@ def mark_distinct(conn: psycopg.Connection, a, b, *, agent: str, reason: str | N
                      f"WHERE {review.visible_item()} AND reason = 'duplicate' AND state = ANY(%s) AND ((record_id = %s AND details->>'pair' = %s) "
                      "OR (record_id = %s AND details->>'pair' = %s))",
                      (at, list(review.OPEN), x, f"atm:{y}", y, f"atm:{x}"))
-    return {"a": f"atm:{x}", "b": f"atm:{y}", "reason": text}
+    return {"a": f"atm:{x}", "b": f"atm:{y}", "reason": text, **({"id": str(made[0])} if made else {})}
 
 
 # --- обход: пары во всём кристалле и автоматическое объединение ---
@@ -1149,6 +1151,9 @@ def withdraw_distinct(conn: psycopg.Connection, mark_id, *, agent: str) -> dict:
         records._ensure_agent(conn, agent)
         row = conn.execute("UPDATE distinct_pair SET withdrawn_at = now(), withdrawn_by = %s WHERE id = %s "
                            f"AND withdrawn_at IS NULL AND {visibility.edge_sql('distinct_pair.a', 'distinct_pair.b')} RETURNING a, b", (agent, records.as_uuid(mark_id, "id"))).fetchone()
+        if row is not None:
+            from . import card_pairs
+            card_pairs.reoffer(conn, *row, agent=agent)
     if row is None:
         raise records.RecordNotFound(f"no live mark {mark_id}")
     return {"id": str(mark_id), "a": f"atm:{row[0]}", "b": f"atm:{row[1]}"}

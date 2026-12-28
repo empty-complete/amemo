@@ -831,7 +831,7 @@ def record(conn: psycopg.Connection, ref, *, revision=None, agent: str | None = 
         **_signature_check(conn, shown["id"]),
         "crystal": crystals.of_records(conn, [canonical]).get(canonical),
         "folder": shown["folder"], "about": [labels[r] for r in about], "ancestors": [labels[r] for r in chain],
-        "sources": _sources(conn, target, shown["id"]),
+        "sources": _sources(conn, target, shown["id"], current=n is None),
         "attachments": attachments.views(conn, payload.get("attachments") or []),
         "open_items": [_review_item(row, labels) for row in sorted(items, key=lambda r: (r["created_at"], r["id"]))],
         "usefulness": score,
@@ -966,10 +966,25 @@ def _held(conn: psycopg.Connection, rows: list[dict]) -> dict[tuple[str, int], s
         if (str(oid), n) in cited and sync_docs.stored(conn, crystal, digest)}
 
 
-def _sources(conn: psycopg.Connection, target: str, revision_id) -> list[dict]:
+def _sources(conn: psycopg.Connection, target: str, revision_id, *, current=False) -> list[dict]:
     """SourceView источников ревизии: объект (голый UUID), его имя, вид и тип, место, роль, итог сверки (или null);
     на сервере облачного кристалла — и digest файла, который он держит (_held)."""
     rows = lookup.revision_sources(conn, target, revision_id)
+    if current and rows:
+        places = {pos: (version, page) for pos, version, page in conn.execute(
+            "SELECT s.position, l.version, l.page FROM source s JOIN doc_quote_location l ON l.source_id = s.id "
+            "WHERE s.atom_revision_id = %s AND l.version = (SELECT max(v.n) FROM object_version v "
+            "WHERE v.object_id = s.object_id)", (revision_id,))}
+        for row in rows:
+            if row["position"] in places:
+                version, page = places[row["position"]]
+                if review.cited_page(row) == page:
+                    continue
+                row.update(object_version=version, page=page, anchor=row["quote"], verdict="moved")
+                row["selectors"] = [{**s, "value": str(page)} if s["type"] == "page" else s
+                                    for s in row.get("selectors") or []]
+                row.pop("prefix", None)
+                row.pop("suffix", None)
     ids = list(dict.fromkeys(row["object"].split(":", 1)[1] for row in rows))
     known = {}
     if ids:
@@ -3470,7 +3485,67 @@ def review_item(conn: psycopg.Connection, item_id, *, owner=True) -> dict:
                 entry["object_name"] = names[object_id]
             objects_.append({**entry, "from": o.get("from", []), "to": o.get("to")})
         view["versions"] = {"objects": objects_}
+        if owner:
+            cited = lookup.revision_sources(conn, t, row["revision_id"])
+            files = [{"object": str(oid)} for oid, in conn.execute(
+                "SELECT x.object_id FROM review_item ri CROSS JOIN LATERAL (" + review.CHANGED_FILES
+                + ") x WHERE ri.id = %s ORDER BY x.object_id", (row["id"],))]
+            view["changed_quotes"] = _changed_quotes(conn, files, cited)
     return view
+
+
+_QUOTED_NUMBER = r"[+−–‒—‐‑﹣－-]?(?:\d{1,3}(?:[ \u00a0\u202f\u2009]\d{3})+|\d+)(?:[.,/]\d+)?(?:[eE][+−-]?\d+)?"
+
+
+def _changed_quotes(conn, changed, cited):
+    """Что стало с цитатами на страницах файла. Только текст, уже прочитанный на этом компьютере."""
+    from . import sources
+
+    out = []
+    for obj in changed:
+        oid = obj["object"]
+        latest = conn.execute("SELECT n, digest FROM object_version WHERE object_id = %s ORDER BY n DESC LIMIT 1",
+                              (oid,)).fetchone()
+        if not latest:
+            continue
+        n, digest = latest
+        doc = review._version_text(conn, oid, n)
+        previous = [{**s, "position": s.get("position", i)} for i, s in enumerate(cited)
+                    if s["object"].removeprefix("obj:") == oid and s["object_version"] < n and s.get("quote")]
+        texts = {}
+        found = review.exact_pages(conn, oid, doc, previous, texts)
+        for source in previous:
+            if source["position"] in found:
+                continue
+            quote = source["quote"]
+            page = review.cited_page(source)
+            old = texts.get((oid, source["object_version"]))
+            match = sources.find_quote(doc, quote, page) if old and doc else None
+            if match and (match.verdict != "fuzzy" or (page and match.page != page)):
+                match = None  # Повтор или часть другого числа не заменяют изменившуюся цитату.
+            anchor = (match.anchor or None) if match else None
+            if not anchor and old and doc and page and re.fullmatch(_QUOTED_NUMBER, quote):
+                anchor = _changed_number(old, doc, page, quote)
+            out.append({"object": oid, "version": n, "digest": digest, "quote": quote,
+                        "position": source["position"], "page": (match.page if match else None) or page,
+                        "anchor": anchor})
+    return out
+
+
+def _changed_number(old, new, page: int, quote: str) -> str | None:
+    """Короткое число: только единственная строка с теми же словами до и после него."""
+    if not 1 <= page <= min(len(old.pages), len(new.pages)):
+        return None
+    text = old.pages[page - 1]
+    if text.count(quote) != 1:
+        return None
+    line = next(line for line in text.splitlines() if quote in line)
+    left, right = line.split(quote)
+    if not (left + right).strip():
+        return None
+    pattern = re.compile(re.escape(left) + f"({_QUOTED_NUMBER})" + re.escape(right))
+    hits = [hit.group(1) for line in new.pages[page - 1].splitlines() if (hit := pattern.fullmatch(line))]
+    return hits[0] if len(hits) == 1 else None
 
 
 def _duplicate_pair(conn: psycopg.Connection, row: dict) -> dict | None:

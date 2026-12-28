@@ -59,6 +59,40 @@ def test_p5_1_every_added_file_has_a_card_also_when_only_its_name_is_known(start
     assert card["files"][0]["name"] == "wind.pdf"
 
 
+@pytest.mark.parametrize("state", ["busy", "offline"])
+def test_preview_preserves_the_catalogue_failure(start, monkeypatch, state):
+    from amemo.cite import lookup
+
+    monkeypatch.setattr(lookup, "look", lambda *args, **kw: {"state": state})
+    client = start(person=True)
+    response = client.post(f"{V1}/documents/add", json={"identifier": "10.1234/Example", "preview": True})
+    assert response.status_code == 503 and response.json()["code"] == "lookup_" + state
+
+
+def test_preview_sends_only_the_identifier_and_writes_only_after_add(start, monkeypatch):
+    from amemo.cite import lookup
+
+    calls = []
+
+    def answer(bib, **options):
+        calls.append(bib)
+        return {"state": "found", "candidates": [{"line": "An example", "csl": {"title": "An example"}}]}
+
+    monkeypatch.setattr(lookup, "look", answer)
+    client = start(person=True)
+
+    def send(**params):
+        body = {"identifier": "10.1234/Example", **params}
+        contract.check_request(body, "/documents/add", "post")
+        return contract.check(client.post(f"{V1}/documents/add", json=body), "/documents/add", "post")
+
+    preview = send(preview=True)["preview"]
+    assert preview["line"] == "An example" and not client.get(f"{V1}/documents").json()["items"]
+    [card] = send(details=preview["bib"])["cards"]
+    assert send(preview=True)["preview"]["known"] == card
+    assert calls == [{"DOI": "10.1234/example"}]
+
+
 def test_one_address_one_card(kb, store):
     """An address has no key of a card: the card of this crystal with the same address is given, not a second one."""
     address = "https://example.org/wind/loads"
@@ -264,12 +298,13 @@ def test_removed_ones_have_a_filter_of_their_own_and_come_back_as_they_were(star
         return contract.check(client.get(f"{V1}/documents", params={"filter": filter_}), "/documents")["items"]
 
     before = listed()
+    assert [r["id"] for r in listed("no_card")] == [ids[1]]
     assert {r["id"]: r["status"] for r in before} == {ids[0]: "checked", ids[1]: None}
     removed = client.post(f"{V1}/documents/remove", json={"ids": ids})
     assert contract.check(removed, "/documents/remove", "post")["removed"] == 2
     assert listed() == [] and {r["id"]: r["state"] for r in listed("removed")} == dict.fromkeys(ids)
     with visibility.using([r[0] for r in kb.execute("SELECT id FROM crystal")]):
-        assert document_list.counts(kb) == {"drafts": 0, "proposals": 0, "copy": 0, "removed": 2}
+        assert document_list.counts(kb) == {"drafts": 0, "proposals": 0, "copy": 0, "removed": 2, "all": 0}
     back = client.post(f"{V1}/documents/restore", json={"ids": ids})
     assert contract.check(back, "/documents/restore", "post") == {"restored": 2}
     assert listed() == before and listed("removed") == []

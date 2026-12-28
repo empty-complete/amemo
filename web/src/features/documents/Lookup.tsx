@@ -217,7 +217,7 @@ export function Lookup({
 
   return (
     <Window
-      title={t("docs.lookup.do.look")}
+      title={t("docs.lookup.heading")}
       isDismissable={!job || !!single}
       onOpenChange={(open) => !open && onClose()}
     >

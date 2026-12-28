@@ -208,7 +208,6 @@ const SECONDS = {
   "keys-computers": 9,
   "keys-door-code": 5,
   "people-claim": 6,
-  "documents-remove": 5,
   "find-empty": 14,
   "find-options": 14,
   "find-sections": 12,

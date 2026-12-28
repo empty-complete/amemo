@@ -106,6 +106,15 @@ async def undo(request: Request) -> JSONResponse:
     return JSONResponse(await _call(request, _refusing(run)))
 
 
+async def use(request: Request) -> JSONResponse:
+    session.person_only(request, "Choosing the reference style")
+
+    def run(conn):
+        styles.use(conn, request.path_params["id"])
+        return _table(conn)
+    return JSONResponse(await _call(request, _refusing(run)))
+
+
 async def restore(request: Request) -> JSONResponse:
     session.person_only(request, "Restoring the styles")
 
@@ -123,4 +132,5 @@ ROUTES = [
     Route(STYLES, add, methods=["POST"]),
     Route(f"{STYLES}/{{id}}", remove, methods=["DELETE"]),
     Route(f"{STYLES}/{{id}}/undo", undo, methods=["POST"]),
+    Route(f"{STYLES}/{{id}}/use", use, methods=["POST"]),
 ]

@@ -11,7 +11,7 @@ import pytest
 
 import contract
 import fake_zotero
-from amemo import objects
+from amemo import doc_jobs, objects
 from amemo.zotero import client, read
 from amemo.zotero import map as zmap
 from amemo.zotero.client import ZoteroError
@@ -40,7 +40,8 @@ def cards(kb) -> dict:
 
 
 def test_p9_1_one_line_for_each_answer_of_zotero(zotero):
-    assert read.connect(base=zotero.base) == {"state": "ready", "version": "10.0.11"}
+    found = read.connect(base=zotero.base)
+    assert found["state"] == "ready" and found["version"] == "10.0.11" and found["count"] > 0
     zotero.no_version = True
     assert read.connect(base=zotero.base)["state"] == "version"
     zotero.no_version, zotero.status = False, 403
@@ -151,6 +152,16 @@ def test_p9_1_switched_off_amemo_asks_zotero_nothing(kb, store, docs, zotero):
     assert zotero.requests == []
 
 
+def test_stop_before_the_first_page_releases_the_reader_without_writing_cards(kb, store, docs, zotero):
+    turn_on(kb)
+    job = read.start(kb, agent=PERSON)
+    doc_jobs.stop(kb, job)
+    read.read(kb, store, docs, agent=PERSON, base=zotero.base, job=job)
+    assert read.settings(kb)["job"]["state"] == "stopped" and not cards(kb)
+    read.read(kb, store, docs, agent=PERSON, base=zotero.base)
+    assert read.settings(kb)["count"] == len(cards(kb)) == 4
+
+
 def test_p9_1_the_whole_library_gives_cards_and_places_without_reading_a_file(kb, store, docs, zotero):
     turn_on(kb)
     got = read.read(kb, store, docs, agent=PERSON, base=zotero.base)
@@ -229,7 +240,7 @@ def test_a_tick_through_the_service_leaves_what_was_not_sent(start, kb, zotero, 
     pick({"whole": False, "picked": ["C2D3E4F5"]})
     got = pick({"groups": ["group:42"]})
     assert (got["picked"], got["whole"]) == (["C2D3E4F5"], False)
-    assert got["groups"] == [{"library": "group:42", "enabled": True, "read_at": None}]
+    assert got["groups"] == [{"library": "group:42", "enabled": True, "read_at": None, "count": 0}]
     assert pick({"whole": True, "picked": []})["groups"] == got["groups"]
     listed = contract.check(person.get(f"{V1}/zotero/collections"), "/zotero/collections")
     assert listed["groups"] == [{"library": "group:42", "name": "Лаборатория"}]
@@ -292,6 +303,24 @@ def test_p9_29_zotero_without_the_minus_filter_still_gives_no_note_cards(kb, sto
     got = read.read(kb, store, docs, agent=PERSON, base=zotero.base)
     assert got["new"] == 4
     assert "Список на лето: две книги о стекле." not in str(cards(kb))
+
+
+def test_stop_between_batches_leaves_the_first_card_matched(kb, store, docs, monkeypatch):
+    monkeypatch.setattr(read, "BATCH", 1)
+    bib = {"title": "Waves", "type": "article-journal", "DOI": "10.5555/waves"}
+    plan = {"body": read._body(bib, "Waves", None, "@one")}
+    read._write_cards(kb, store, docs, [plan], agent=PERSON)
+    kept = []
+
+    def step():
+        if kept:
+            raise read._Stopped
+
+    with pytest.raises(read._Stopped):
+        read._write_cards(kb, store, docs, [plan, plan], agent=PERSON,
+                          keep=lambda p, atom: kept.append(atom), step=step)
+    assert len(kept) == 1
+    assert kb.execute("SELECT status FROM atom WHERE id = %s", (kept[0],)).fetchone()[0] == "superseded"
 
 
 def test_an_interrupted_reading_leaves_no_card_without_its_key(kb, store, docs, zotero, monkeypatch):

@@ -22,6 +22,7 @@ import { Radios } from "../../ui/Radios";
 import { keep, recall } from "../../ui/remember";
 import { Select } from "../../ui/Select";
 import { Window, WindowFoot } from "../../ui/Window";
+import { Group, Row } from "../settings/Row";
 import { settingsWindow } from "../settings/store";
 import { FromText } from "./FromText";
 import { Lines } from "./Lines";
@@ -61,10 +62,12 @@ function save(list: ReferenceList) {
 
 export default function ReferenceWindow({
   source: given,
+  documents,
   left = [],
   onClose,
 }: {
   source: ReferenceSource;
+  documents?: number;
   /** Names of what was chosen and has no card (references/open.tsx). */
   left?: string[];
   onClose: () => void;
@@ -82,7 +85,10 @@ export default function ReferenceWindow({
   const picked = styles.data?.styles.find((s) => s.id === style);
   const gost = !!picked && picked.origin === "shipped" && picked.id.startsWith("gost-");
   const source: ReferenceSource = text?.trim() ? { text } : given;
-  const options = { style: style ?? "", order, language, latin: latin && !gost };
+  const options =
+    documents == null
+      ? { style: style ?? "", order, language, latin: latin && !gost }
+      : { style: style ?? "", order: "cited" as const, language: "en" as const, latin: false };
   // a long list still printing with other options is stopped first: one list job runs at a time
   const printing = useRef<string | null>(null);
   const answer = useQuery({
@@ -120,7 +126,10 @@ export default function ReferenceWindow({
   const [message, setMessage] = useState("");
   const copied = (work: Promise<void>) =>
     work.then(
-      () => setMessage(t("record.copied")),
+      () =>
+        setMessage(
+          documents == null ? t("record.copied") : t("docs.page.copied", { count: list?.lines.length ?? 0 }),
+        ),
       () => setMessage(t("record.copy_failed")),
     );
   const count = (n: number | null | undefined) => (n ?? 0).toLocaleString(i18n.language);
@@ -137,52 +146,73 @@ export default function ReferenceWindow({
     );
   if (text === null) rest.push({ id: "text", label: t("refs.from_text"), run: () => setText("") });
   return (
-    <Window title={t("refs.title")} onOpenChange={(open) => !open && onClose()}>
-      <div className="refs__controls">
-        {styles.data && style && (
-          <StyleSelect styles={styles.data.styles} value={style} onChange={setStyle} />
-        )}
-        {picked && !picked.sorts && (
-          <Radios
-            row
-            label={`${t("refs.do.cited")} / ${t("refs.do.alphabet")}`}
-            value={order}
-            onChange={(v) => {
-              setOrder(v as Order);
-              keep("refs-order", v);
-            }}
-            options={[
-              { value: "cited", label: t("refs.do.cited") },
-              { value: "alpha", label: t("refs.do.alphabet") },
-            ]}
-          />
-        )}
-        {picked && !picked.own_locale && !gost && (
-          <Select
-            label={t("refs.language")}
-            value={language}
-            onChange={(v) => {
-              setLanguage(v as Language);
-              keep("refs-language", v);
-            }}
-          >
-            <option value="en">{t("refs.languages.en")}</option>
-            <option value="ru">{t("refs.languages.ru")}</option>
-          </Select>
-        )}
-        {picked && !gost && list?.cyrillic && (
-          <Check
-            checked={latin}
-            onChange={(on) => {
-              setLatin(on);
-              keep("refs-latin", on ? "yes" : "no");
-            }}
-          >
-            {t("refs.latin")}
-          </Check>
-        )}
-        {text !== null && <FromText value={text} onChange={setText} />}
-      </div>
+    <Window
+      title={t("refs.title")}
+      className={documents == null ? "modal" : "modal docs-references"}
+      onOpenChange={(open) => !open && onClose()}
+    >
+      {documents != null ? (
+        <Group>
+          <Row label={t("refs.style")}>
+            {styles.data && style && (
+              <StyleSelect styles={styles.data.styles} value={style} onChange={setStyle} />
+            )}
+          </Row>
+          {list && (
+            <Row
+              label={t("docs.page.included")}
+              value={t("docs.care.progress", { done: list.lines.length, total: documents })}
+              info={list.lines.length < documents && t("docs.page.incomplete")}
+            />
+          )}
+        </Group>
+      ) : (
+        <div className="refs__controls">
+          {styles.data && style && (
+            <StyleSelect styles={styles.data.styles} value={style} onChange={setStyle} />
+          )}
+          {picked && !picked.sorts && (
+            <Radios
+              row
+              label={`${t("refs.do.cited")} / ${t("refs.do.alphabet")}`}
+              value={order}
+              onChange={(v) => {
+                setOrder(v as Order);
+                keep("refs-order", v);
+              }}
+              options={[
+                { value: "cited", label: t("refs.do.cited") },
+                { value: "alpha", label: t("refs.do.alphabet") },
+              ]}
+            />
+          )}
+          {picked && !picked.own_locale && !gost && (
+            <Select
+              label={t("refs.language")}
+              value={language}
+              onChange={(v) => {
+                setLanguage(v as Language);
+                keep("refs-language", v);
+              }}
+            >
+              <option value="en">{t("refs.languages.en")}</option>
+              <option value="ru">{t("refs.languages.ru")}</option>
+            </Select>
+          )}
+          {picked && !gost && list?.cyrillic && (
+            <Check
+              checked={latin}
+              onChange={(on) => {
+                setLatin(on);
+                keep("refs-latin", on ? "yes" : "no");
+              }}
+            >
+              {t("refs.latin")}
+            </Check>
+          )}
+          {text !== null && <FromText value={text} onChange={setText} />}
+        </div>
+      )}
       <div
         className="refs__body"
         aria-busy={answer.isFetching || !!running || undefined}
@@ -195,6 +225,7 @@ export default function ReferenceWindow({
         ) : list ? (
           <Lines
             lines={list.lines}
+            compact={documents != null}
             missing={list.missing}
             left={[...(text?.trim() ? [] : left), ...(list.left ?? [])]}
             onLeave={() => {
@@ -231,7 +262,7 @@ export default function ReferenceWindow({
         <span className="refs__note" aria-live="polite">
           {message}
         </span>
-        {rest.length > 0 && <More deeds={rest} />}
+        {documents == null && rest.length > 0 && <More deeds={rest} />}
         <Button size="sm" isDisabled={!list?.lines.length} onPress={() => list && copied(copyList(list))}>
           {t("refs.do.copy")}
         </Button>

@@ -1,57 +1,21 @@
-// «Экспорт» (literature 8.1, lit-26): the person picks a program, amemo picks the format and shows it as a small tail.
-// «LaTeX · .bib» is chosen at first; the last choice is remembered. «Указать, где лежат файлы» only for .bib and .ris
-// (CSL-JSON has no field for a path). «Сохранить файл» gives the file at once. «Обновлять файл в папке…» is another
-// deed: it remembers a file in a folder the person chose — the app's folder dialog, or the field «Путь» in a browser;
-// amemo names the file. A remembered file is written only by «Обновить»; one changed elsewhere asks «Заменить» or
-// «Сохранить рядом». What is not in the file just written is named: «Не вошли: …», and with paths «Без пути: 3».
+// Paths start off for every export. CSL-JSON has no field for them.
 import { Button } from "@heroui/react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useState } from "react";
+import { useMutation } from "@tanstack/react-query";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
-import { ApiError, errorText } from "../../api/errors";
-import type { components } from "../../api/schema";
-import { namesText } from "../../ui/format";
-import { IconButton } from "../../ui/IconButton";
-import { Icon } from "../../ui/icons";
-import { inDesktop, OldApp, pickFiles } from "../../ui/pickFiles";
-import { keep, recall, recalled } from "../../ui/remember";
+import { errorText } from "../../api/errors";
+import { keep, recall } from "../../ui/remember";
 import { Select } from "../../ui/Select";
 import { Window, WindowFoot } from "../../ui/Window";
-import { Switch } from "../settings/Row";
+import { Fault, Group, Row, Switch } from "../settings/Row";
+import { remark } from "../write/submitQueue";
 import "./i18n/load";
 
-type Remembered = components["schemas"]["ExportFileRemembered"];
-type Written = Pick<Remembered, "missing" | "left" | "no_path">;
-export type ExportSource = { refs: string[] } | { folder: string } | { tag: string } | { all: true };
-
-/** The four programs of 8.1 and the format each one takes. */
-export const PROGRAMS = { latex: "bibtex", zotero: "csl", ris: "ris", pandoc: "csl" } as const;
+type ExportSource = { refs: string[] } | { all: true };
+const PROGRAMS = { latex: "bibtex", zotero: "csl", ris: "ris", pandoc: "csl" } as const;
 type Program = keyof typeof PROGRAMS;
 const NAMES = Object.keys(PROGRAMS) as Program[];
-
-export const exportApi = {
-  file: async (source: ExportSource, format: string, paths: boolean) =>
-    data(await api.POST("/references/export", { body: { source, format: format as "bibtex", paths } })),
-  files: async () => data(await api.GET("/references/files")).items,
-  remember: async (body: {
-    source: ExportSource;
-    format: string;
-    paths: boolean;
-    ticket?: string;
-    path?: string;
-  }) => data(await api.POST("/references/files", { body: { ...body, format: body.format as "bibtex" } })),
-  refresh: async (id: string, how?: "replace" | "beside") =>
-    data(
-      await api.POST("/references/files/{id}/refresh", {
-        params: { path: { id } },
-        body: how ? { how } : {},
-      }),
-    ),
-  forget: async (id: string) => {
-    await api.DELETE("/references/files/{id}", { params: { path: { id } } });
-  },
-};
 
 function download(text: string, name: string, mime: string) {
   const url = URL.createObjectURL(new Blob([text], { type: `${mime};charset=utf-8` }));
@@ -62,212 +26,76 @@ function download(text: string, name: string, mime: string) {
   URL.revokeObjectURL(url);
 }
 
-/** What is not in the file: left — chosen rows without a card; the rest is the answer of the service. */
-function LeftOut({ got, left = [] }: { got: Written; left?: string[] }) {
-  const { t } = useTranslation();
-  const names = [...left, ...(got.missing ?? []).map((key) => `@${key}`), ...(got.left ?? [])];
-  if (!names.length && !got.no_path) return null;
-  return (
-    <div role="status" className="docs-export__left">
-      {names.length > 0 && (
-        <p>
-          <Icon name="warn" />
-          <span>{t("docs.export.left", { names: namesText(names) })}</span>
-        </p>
-      )}
-      {!!got.no_path && (
-        <p>
-          <Icon name="warn" />
-          <span>{t("docs.export.no_path", { count: got.no_path })}</span>
-        </p>
-      )}
-    </div>
-  );
-}
-
-function FileRow({ file }: { file: Remembered }) {
-  const { t } = useTranslation();
-  const client = useQueryClient();
-  const [changed, setChanged] = useState(false);
-  const refresh = useMutation({
-    mutationFn: (how?: "replace" | "beside") => exportApi.refresh(file.id, how),
-    onSuccess: () => {
-      setChanged(false);
-      void client.invalidateQueries({ queryKey: ["export-files"] });
-    },
-    onError: (e) => setChanged(e instanceof ApiError && e.code === "export_changed"),
-  });
-  const forget = useMutation({
-    mutationFn: () => exportApi.forget(file.id),
-    onSuccess: () => void client.invalidateQueries({ queryKey: ["export-files"] }),
-  });
-  return (
-    <li className="docs-export__file">
-      <span className="docs-export__name" data-tip={`${file.folder}/${file.name}`}>
-        {file.name}
-      </span>
-      <Button
-        size="sm"
-        variant="outline"
-        isDisabled={refresh.isPending}
-        onPress={() => refresh.mutate(undefined)}
-      >
-        <Icon name="refresh" />
-        {t("docs.export.do.refresh")}
-      </Button>
-      <IconButton
-        icon="trash"
-        label={`${t("docs.do.remove")}: ${file.name}`}
-        isDisabled={forget.isPending}
-        onPress={() => forget.mutate()}
-      />
-      {changed && (
-        <p className="docs-export__changed" role="alert">
-          {t("docs.export.changed")}
-          <Button size="sm" variant="outline" onPress={() => refresh.mutate("replace")}>
-            {t("docs.export.do.replace")}
-          </Button>
-          <Button size="sm" variant="outline" onPress={() => refresh.mutate("beside")}>
-            {t("docs.export.do.beside")}
-          </Button>
-        </p>
-      )}
-      {refresh.error && !changed && <p role="alert">{errorText(refresh.error, t("chat.offline"))}</p>}
-      {refresh.data && <LeftOut got={refresh.data} />}
-    </li>
-  );
-}
-
 export default function Export({
   source,
-  left = [],
+  count,
+  left = 0,
   onClose,
 }: {
   source: ExportSource;
-  /** Names of the chosen rows that have no card (chosen.ts). */
-  left?: string[];
+  count: number;
+  left?: number;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const client = useQueryClient();
-  const app = inDesktop();
   const [program, setProgram] = useState<Program>(() => recall("export-program", NAMES, "latex"));
   const [paths, setPaths] = useState(false);
-  const [path, setPath] = useState(() => recalled("docs-folder"));
-  const [oldApp, setOldApp] = useState(false);
-  // a browser has no dialog for a folder: the button gives way to the field of the path
-  const [asking, setAsking] = useState(false);
-  // the answer of the last «Сохранить файл» or «В папку»
-  const [written, setWritten] = useState<Written | null>(null);
   const format = PROGRAMS[program];
   const withPaths = paths && format !== "csl";
-  const files = useQuery({ queryKey: ["export-files"], queryFn: exportApi.files });
   const save = useMutation({
-    mutationFn: () => exportApi.file(source, format, withPaths),
-    onMutate: () => setWritten(null),
+    mutationFn: async () => {
+      const body = { source, format, paths: withPaths };
+      return data(await api.POST("/references/export", { body }));
+    },
     onSuccess: (got) => {
-      download(got.text, got.name, got.mime);
-      setWritten(got);
+      const name = `documents.${format === "bibtex" ? "bib" : format === "ris" ? "ris" : "json"}`;
+      download(got.text, name, got.mime);
+      const omitted = (got.missing?.length ?? 0) + (got.left?.length ?? 0);
+      const lost = left + Math.max(omitted, "refs" in source ? source.refs.length - got.count : 0);
+      const message = [t("docs.page.saved", { name })];
+      if (lost) message.push(t("docs.page.left_out", { count: lost }));
+      if (got.no_path) message.push(t("docs.page.no_paths", { count: got.no_path }));
+      remark(message.join(" · "));
+      onClose();
     },
   });
-  const remember = useMutation({
-    mutationFn: (where: { ticket: string } | { path: string }) =>
-      exportApi.remember({ source, format, paths: withPaths, ...where }),
-    onMutate: () => setWritten(null),
-    onSuccess: (got) => {
-      setWritten(got);
-      setAsking(false);
-      void client.invalidateQueries({ queryKey: ["export-files"] });
-    },
-  });
-  const folder = async () => {
-    if (!app) return setAsking(true);
-    try {
-      const ticket = await pickFiles("folder");
-      if (ticket) remember.mutate({ ticket });
-    } catch (e) {
-      if (e instanceof OldApp) setOldApp(true);
-      else throw e;
-    }
-  };
-  const typed = (e: FormEvent) => {
-    e.preventDefault();
-    if (path.trim()) remember.mutate({ path: path.trim() });
-  };
-  const error = save.error ?? remember.error;
   return (
-    <Window title={t("docs.export.do.export")} onOpenChange={(open) => !open && onClose()}>
-      <div className="uifield">
-        <span aria-hidden="true">{t("docs.export.format")}</span>
-        <Select
-          label={t("docs.export.format")}
-          value={program}
-          onChange={(v) => {
-            setProgram(v as Program);
-            keep("export-program", v);
-          }}
-        >
-          {NAMES.map((name) => (
-            <option key={name} value={name}>
-              {t(`docs.export.${name}`)}
-            </option>
-          ))}
-        </Select>
-      </div>
-      {format !== "csl" && (
-        <div className="docs-export__paths">
-          <span aria-hidden="true">{t("docs.export.paths")}</span>
-          <Switch label={t("docs.export.paths")} checked={paths} onChange={setPaths} />
-        </div>
-      )}
-      {!!files.data?.length && (
-        <ul className="docs-export__files">
-          {files.data.map((file) => (
-            <FileRow key={file.id} file={file} />
-          ))}
-        </ul>
-      )}
-      {asking ? (
-        <form className="docs-add__path" onSubmit={typed}>
-          <label>
-            <span>{t("docs.path")}</span>
-            <input
-              className="fld"
-              type="text"
-              value={path}
-              onChange={(e) => setPath(e.target.value)}
-              spellCheck={false}
-              autoComplete="off"
-              placeholder="C:\Docs\…"
-              // biome-ignore lint/a11y/noAutofocus: the field is opened by a press, to type in it at once
-              autoFocus
-            />
-          </label>
-          <Button size="sm" variant="secondary" type="submit" isDisabled={remember.isPending || !path.trim()}>
-            <Icon name="folder" />
-            {t("docs.export.do.folder")}
-          </Button>
-        </form>
-      ) : (
-        <Button
-          size="sm"
-          variant="ghost"
-          className="docs-export__keep"
-          isDisabled={remember.isPending || oldApp}
-          onPress={() => void folder()}
-        >
-          {t("docs.export.keep")}
-        </Button>
-      )}
-      <p role="status" aria-live="polite" className="docs-add__status">
-        {oldApp && t("docs.old_app")}
-      </p>
-      {written && <LeftOut got={written} left={left} />}
-      {error && <p role="alert">{errorText(error, t("chat.offline"))}</p>}
+    <Window title={t("docs.export.title")} busy={save.isPending} onOpenChange={(open) => !open && onClose()}>
+      <Group>
+        <Row
+          label={t("docs.page.what")}
+          value={t("all" in source ? "docs.page.every" : "docs.page.some", { count })}
+        />
+        <Row label={t("docs.page.for")}>
+          <Select
+            label={t("docs.page.for")}
+            value={program}
+            disabled={save.isPending}
+            onChange={(v) => {
+              setProgram(v as Program);
+              keep("export-program", v);
+            }}
+          >
+            {NAMES.map((name) => (
+              <option key={name} value={name}>
+                {t(`docs.export.${name}`)}
+              </option>
+            ))}
+          </Select>
+        </Row>
+        <Row label={t("docs.page.paths")} info={t("docs.page.paths_info")}>
+          <Switch
+            label={t("docs.page.paths")}
+            disabled={save.isPending || format === "csl"}
+            checked={withPaths}
+            onChange={setPaths}
+          />
+        </Row>
+      </Group>
+      {save.error && <Fault role="alert">{errorText(save.error, t("region.offline"))}</Fault>}
       <WindowFoot>
-        <Button size="sm" isDisabled={save.isPending} onPress={() => save.mutate()}>
-          <Icon name="download" />
-          {t("docs.export.do.save")}
+        <Button size="sm" isPending={save.isPending} onPress={() => save.mutate()}>
+          {t("docs.page.save")}
         </Button>
       </WindowFoot>
     </Window>

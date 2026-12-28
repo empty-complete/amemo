@@ -8,7 +8,13 @@ import { choose } from "../../../test/select";
 import { type Bib, cardOf, type TypedCard } from "../../write/card";
 import { RowLook } from "../../write/fields";
 import { type Draft, fromPayload } from "../../write/proposal";
+import en from "../i18n/en.json";
 import CardFields from "./CardFields";
+
+test("a book edition is distinct from the journal title in English", () => {
+  expect(en.docs.field.edition).toBe("Edition");
+  expect(en.docs.field["container-title"]).toBe("Published in");
+});
 
 const HERE = "Под текстом";
 const ALL = "Все поля";

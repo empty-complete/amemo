@@ -1,26 +1,28 @@
 {
   "styles": {
-    "title": "Styles",
-    "name": "Style",
-    "date": "Date",
     "do": {
-      "remove": "Remove",
-      "file": "From file",
-      "restore": "Restore defaults",
-      "more": "More styles",
-      "undo": "Undo",
+      "remove": "Delete",
+      "file": "Choose",
+      "undo": "Bring back",
       "replace": "Replace",
       "download": "Download"
     },
-    "removed": "Style removed.",
-    "bad": "The style did not work.",
+    "removed": "The style is removed",
+    "bad": "Not a style file",
     "known": "Already here.",
     "replace": "Replace the style?",
     "parent": "Needs the style: {{name}}.",
     "credit": "Styles by the CSL project, CC BY-SA 3.0",
-    "search": "Search",
-    "from": "The style comes from GitHub.",
     "nothing": "Nothing found.",
-    "offline": "No connection."
+    "offline": "No connection.",
+    "preview": "This is how amemo prints a reference list",
+    "numbers": "With numbers: [1]",
+    "author": "With author and year: (Ivanov, 2020)",
+    "gost": "GOST",
+    "own": "Yours",
+    "file": "Style file",
+    "file_info": "A .csl file. Journals and\nthe site of Zotero give it.",
+    "added": "The style is added and chosen",
+    "chosen": "Removed, {{name}} is chosen"
   }
 }

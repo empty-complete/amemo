@@ -144,6 +144,9 @@ export function makeCards() {
 export const FILTERS: Record<string, (r: Row) => boolean> = {
   all: () => true,
   drafts: (r) => r.card !== null && r.status !== "checked" && !r.cloud,
+  scans: (r) => !!r.scan,
+  no_card: (r) => !r.card,
+  zotero_trash: (r) => !!r.zotero?.trash,
   not_found: (r) => r.state === "not_found",
   copy: (r) => r.state === "copy",
   proposals: (r) => r.proposals > 0,
@@ -283,6 +286,14 @@ const TYPES: S["DocumentTypes"] = {
 };
 
 export const handlersDocuments = [
+  http.get("*/api/v1/references/styles", () =>
+    HttpResponse.json({
+      last: "ieee",
+      styles: [
+        { id: "ieee", name: "IEEE", name_en: "IEEE", origin: "shipped", purpose: null, example: "[1] 2020." },
+      ],
+    }),
+  ),
   http.get("*/api/v1/documents", ({ request }) => {
     const url = new URL(request.url);
     if (url.searchParams.has("offset")) return HttpResponse.json({ items: [], next: null });

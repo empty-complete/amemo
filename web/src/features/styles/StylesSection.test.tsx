@@ -7,6 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import { UndoToasts } from "../write/UndoToast";
 import StylesSection from "./StylesSection";
 
 const style = (id: string, name: string) => ({
@@ -18,6 +19,7 @@ const style = (id: string, name: string) => ({
   purpose: null,
   sorts: false,
   own_locale: false,
+  example: "[1] A. Smith. Example.",
 });
 
 // stands for an open «Список»: its lines live under the key ["reference-list", …]
@@ -29,11 +31,11 @@ function OpenList({ ask }: { ask: () => string }) {
   return <p>{list.data}</p>;
 }
 
-test("«Убрать», «Стиль убран.» and «Вернуть»; an open list asks again; the last style has no «Убрать»", async () => {
+test("removing the chosen style names its replacement and refreshes the open list", async () => {
   let table = [style("nature", "Nature"), style("ieee", "IEEE")];
   let asked = 0;
   server.use(
-    http.get("*/api/v1/references/styles", () => HttpResponse.json({ styles: table, last: "nature" })),
+    http.get("*/api/v1/references/styles", () => HttpResponse.json({ styles: table, last: "ieee" })),
     http.delete("*/api/v1/references/styles/:id", ({ params }) => {
       const removed = table.find((s) => s.id === params.id);
       table = table.filter((s) => s.id !== params.id);
@@ -52,14 +54,20 @@ test("«Убрать», «Стиль убран.» and «Вернуть»; an op
   await renderWithApp(
     <>
       <StylesSection />
+      <UndoToasts />
       <OpenList ask={ask} />
     </>,
   );
   expect(await screen.findByText("[1] A 1")).toBeInTheDocument();
-  await user.click(await screen.findByRole("button", { name: "Убрать: IEEE" }));
-  expect(await screen.findByText("Стиль убран.")).toBeInTheDocument();
+  const choice = await screen.findByRole("radio", { name: /IEEE.*Example/ });
+  const menu = screen.getAllByRole("button", { name: "Ещё" })[1];
+  if (!menu) throw new Error("Missing style menu");
+  await user.click(menu);
+  await user.click(await screen.findByRole("menuitem", { name: "Удалить" }));
+  await waitFor(() => expect(choice).not.toBeInTheDocument());
+  expect(await screen.findByText("Стиль удалён, выбран Nature")).toBeInTheDocument();
   await waitFor(() => expect(asked).toBe(2));
-  expect(screen.queryByRole("button", { name: "Убрать: Nature" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Ещё" })).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Вернуть" }));
-  expect(await screen.findByRole("button", { name: "Убрать: IEEE" })).toBeInTheDocument();
+  expect(await screen.findByRole("radio", { name: /IEEE/ })).toBeInTheDocument();
 }, 15_000);

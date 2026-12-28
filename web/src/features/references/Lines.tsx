@@ -8,6 +8,7 @@ import { namesText } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { RowsMove } from "../../ui/motion/RowsMove";
 import { recordPath } from "../record/ref";
+import { typeset } from "./styleGroups";
 
 const MARK: Record<string, string> = {
   no_year: "refs.incomplete_year",
@@ -17,11 +18,13 @@ const MARK: Record<string, string> = {
 
 export function Lines({
   lines,
+  compact,
   missing = [],
   left = [],
   onLeave,
 }: {
   lines: ReferenceList["lines"];
+  compact?: boolean;
   missing?: string[];
   /** Cited files whose work is not in the list, and chosen rows without a card. */
   left?: string[];
@@ -30,7 +33,7 @@ export function Lines({
 }) {
   const { t } = useTranslation();
   const list = useRef<HTMLOListElement>(null);
-  const absent = (
+  const absent = !compact && (
     <>
       {missing.length > 0 && (
         <p className="refs__missing">
@@ -64,8 +67,8 @@ export function Lines({
           <li key={line.id} className="refs__line">
             {/* the service escapes the HTML of a line: only <i>, <b> and <a> come from the style */}
             {/* biome-ignore lint/security/noDangerouslySetInnerHtml: escaped by amemo/cite/rich.py */}
-            <span className="refs__text" dangerouslySetInnerHTML={{ __html: line.html }} />
-            {line.marks.map((m) => (
+            <span className="refs__text" dangerouslySetInnerHTML={{ __html: typeset(line.html) }} />
+            {!compact && line.marks.map((m) => (
               <span key={m} className="refs__mark">
                 {t(MARK[m] ?? "refs.incomplete")}
                 {m === "no_year" && (

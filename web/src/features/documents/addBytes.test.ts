@@ -18,7 +18,7 @@ test("a refused file is named and the files after it are still sent", async () =
         added: [
           {
             id: "0190a4b2-7c3d-7e5f-8a9b-0c1d2e3f4a5b",
-            version: 1,
+            version: name === "а.pdf" ? 1 : 2,
             name,
             created: true,
             changing: false,
@@ -35,6 +35,7 @@ test("a refused file is named and the files after it are still sent", async () =
   const got = await addAll(files, "drop");
   expect(sent).toEqual(["а.pdf", "скан.pdf", "б.pdf"]);
   expect(got.added).toBe(2);
+  expect(got.created).toEqual(["0190a4b2-7c3d-7e5f-8a9b-0c1d2e3f4a5b"]);
   expect(got.cut).toBe(true); // one of them was not looked for everywhere
   expect(got.refused.map((r) => r.name)).toEqual(["скан.pdf"]);
   const [refused] = got.refused;

@@ -146,6 +146,22 @@ def test_reading_the_files_makes_versions_with_a_zotero_place_and_no_text(kb, st
     assert objects.had_copies(kb, store) is False               # файл Zotero — не потерянная копия
 
 
+def test_reading_with_files_keeps_one_count_and_one_stop_button(kb, store, docs, zotero):
+    read.set_settings(kb, {"enabled": True, "whole": True})
+    job = read.start(kb, agent=PERSON)
+    read.read(kb, store, docs, job=job, agent=PERSON, base=zotero.base, include_files=True)
+    running = read.settings(kb)["job"]
+    assert (running["id"], running["state"], running["done"], running["total"]) == (str(job), "running", 4, 8)
+    assert doc_jobs.view(kb) == []
+    assert doc_jobs.stop(kb, job)["state"] == "stopped"
+    assert read.settings(kb)["job"]["state"] == "stopped"
+    doc_jobs.resume(kb, job)
+    doc_jobs.tick(kb, SimpleNamespace(store=store, forbidden=()), budget=60)
+    done = read.settings(kb)["job"]
+    assert done["state"] == "done" and done["done"] + done["failed"] == 8
+    assert version_of(kb, FILE)
+
+
 def test_p9_5_reading_the_files_stops_and_continues(kb, store, docs, zotero, monkeypatch):
     read.set_settings(kb, {"enabled": True, "whole": True})
     read.read(kb, store, docs, agent=PERSON, base=zotero.base)

@@ -21,6 +21,7 @@ import { atWidths, newsScene } from "./news-scenes.mjs";
 import noteScenes from "./note-scenes.mjs";
 import recordScenes from "./record-scenes.mjs";
 import settingsScenes from "./settings-scenes.mjs";
+import documentScenes from "./ui-review-documents.mjs";
 import talkScenes, { only as talkOnly } from "./talk-scenes.mjs";
 import generalScenes from "./ui-review-general.mjs";
 import { brokenLines } from "./ui-review-lines.ts";
@@ -4806,49 +4807,6 @@ const scenes = {
   // службы образца папка и поиск заданы окружением (AMEMO_DOCS, AMEMO_BACKEND=none) — первый снимок так и подписан;
   // второй — те же строки, когда окружение их не задаёт (ответ подменён)
   async "53-documents-settings"(page) {
-    const section = async () => {
-      await openPlace(page, "documents");
-      await page.getByRole("textbox", { name: t("docset.docs") }).waitFor();
-      await page.waitForTimeout(400);
-    };
-    await section();
-    await shot(page, "53-documents-settings-env");
-    await page.route(
-      (url) => url.pathname.endsWith("/api/v1/settings/documents"),
-      (route) =>
-        route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({
-            docs: { path: "C:\\Users\\anna\\Documents\\Метеостанция", exists: true, locked: false },
-            search: {
-              semantic: "used",
-              reason: null,
-              on: true,
-              locked: false,
-              state: "works",
-              why: null,
-              missing: null,
-            },
-            ocr: {
-              mode: "auto",
-              languages: ["rus", "eng", "deu"],
-              choices: ["rus", "eng", "deu", "fra", "ita", "spa"],
-              installed: ["deu", "eng", "rus"],
-              working: ["rus", "eng", "deu"],
-              locked: false,
-            },
-            config: "C:\\Users\\anna\\.config\\amemo\\amemo.toml",
-          }),
-        }),
-    );
-    await section();
-    await shot(page, "53-documents-settings");
-    // the field of chips with its list open: the chosen languages are not in it
-    await page.getByRole("combobox", { name: t("docset.ocr_langs") }).click();
-    await page.getByRole("listbox", { name: t("docset.ocr_langs") }).waitFor();
-    await page.waitForTimeout(400);
-    await shot(page, "53-documents-languages");
     // the model of semantic search is missing: «Скачать» with its size, then the bar while it downloads (G25b)
     const total = 250 * 1048576;
     const download = { state: "idle", bytes: 0, total, error: null };
@@ -7654,6 +7612,7 @@ Object.assign(scenes, voiceScenes({ t, open, shot, find, json, fxSpeech, fxCatal
 Object.assign(scenes, talkScenes({ t, open, openMenu, shot, box, find, json, phone }));
 Object.assign(ONLY, talkOnly);
 // the frame of the settings (settings-scenes.mjs)
+Object.assign(scenes, documentScenes({ t, open, openMenu, openPlace, shot, json, phone }));
 Object.assign(scenes, settingsScenes({ t, openPlace, shot, box }));
 Object.assign(scenes, generalScenes({ t, open, openPlace, shot, phone, base }));
 ONLY["settings-menu"] = "phone";

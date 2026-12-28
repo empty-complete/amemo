@@ -7,8 +7,8 @@ from types import SimpleNamespace
 import pytest
 
 import contract
-from amemo import care, care_jobs, cards_fill, check, copies, doc_jobs, document_list, moved, objects, page_text, \
-    places, scans, sources, visibility
+from amemo import care, care_jobs, cards_fill, check, copies, doc_jobs, document_list, held, moved, objects, \
+    page_text, places, scans, sources, visibility
 from amemo.check import Proposal
 from samples import make_pdf, make_scanned_pdf
 from test_documents_cards import cards_count
@@ -142,6 +142,11 @@ def test_find_looks_in_known_folders_then_in_the_named_one_and_offers_the_same_w
     wait("care_look")
     assert call("GET", "")["lines"] == [{"code": "not_found", "count": 2}]
     # one job over all known folders: the folder of another known file has it under another name
+    job = call("POST", "/find", {})
+    assert wait("care_find") == {"found": 1, "left": 1, "bound": 0, "cut": False, "offers": []}
+    assert client.post(f"{V1}/documents/jobs/{job['id']}/undo").status_code == 200
+    assert call("GET", "")["lines"] == [{"code": "not_found", "count": 2}]
+    assert (tmp_path / "new" / "renamed.pdf").is_file()
     call("POST", "/find", {})
     assert wait("care_find") == {"found": 1, "left": 1, "bound": 0, "cut": False, "offers": []}
     # «Указать папку»: the bytes are nowhere, but a file there names the DOI of the card
@@ -161,6 +166,24 @@ def test_find_looks_in_known_folders_then_in_the_named_one_and_offers_the_same_w
     assert client.post(f"{V1}{CARE}/find", json={"paths": [str(near)]}).status_code == 422
 
 
+def test_find_undo_holds_the_same_bytes_again_before_forgetting_the_place(kb, store, tmp_path, monkeypatch):
+    monkeypatch.setattr(held, "_ROOT", [tmp_path / "state"])
+    monkeypatch.setattr(held, "_folders", lambda *args, **kwargs: [])
+    source = report(tmp_path / "source.pdf", "found")
+    content = source.read_bytes()
+    held.take(kb, store, source, "report.pdf", source="drop", agent=PERSON)
+    folder = tmp_path / "there"
+    folder.mkdir()
+    original = folder / "found.pdf"
+    original.write_bytes(content)
+    job = ended(kb, store, care_jobs.find(kb, folder=folder, agent=PERSON))
+    assert job["result"]["bound"] == 1
+    assert held.waiting(kb)[0] == 0
+    doc_jobs.undo(kb, store, job["id"], agent=PERSON)
+    assert held.waiting(kb)[0] == 1
+    assert held.file_of(held._held(kb)[0][0]).read_bytes() == original.read_bytes() == content
+
+
 def test_create_makes_every_card_and_leaves_a_lost_file_to_find(kb, store, tmp_path, monkeypatch):
     files = [report(tmp_path / f"{i}.pdf", f"№ {i}") for i in range(3)]
     for file in files:
@@ -170,6 +193,10 @@ def test_create_makes_every_card_and_leaves_a_lost_file_to_find(kb, store, tmp_p
     job = ended(kb, store, care_jobs.cards_(kb, agent=PERSON))
     assert (job["total"], job["done"], job["failed"], cards_count(kb)) == (3, 3, 0, 3)
     assert "no_card" not in counted(kb)
+    doc_jobs.undo(kb, store, job["id"], agent=PERSON)
+    assert counted(kb)["no_card"] == 3
+    with pytest.raises(doc_jobs.JobError):
+        doc_jobs.undo(kb, store, job["id"], agent=PERSON)
 
 
 def test_scans_are_read_page_by_page_and_stay_scans_until_the_last_page(kb, store, tmp_path, monkeypatch):
@@ -185,6 +212,8 @@ def test_scans_are_read_page_by_page_and_stay_scans_until_the_last_page(kb, stor
     card = cards_fill.from_file(kb, store, a.object_id, a.n, agent=PERSON)
     with visibility.using([r[0] for r in kb.execute("SELECT id FROM crystal")]):
         [file] = document_list.card(kb, store, card)["files"]
+        scanned = document_list.rows(kb, store, filter_="scans")["items"]
+        assert {r["object"] for r in scanned if r["scan"]} == {str(a.object_id), str(b.object_id)}
     assert (file["path"], file["scan"]) == (str(tmp_path / "a.pdf"), True)      # «Лежит: …», «Это скан, текста нет»
     asked = []
 
@@ -228,6 +257,7 @@ def test_extra_goes_in_one_step_and_nothing_that_is_the_only_one(kb, store, docs
                           agent=PERSON)
     line = next(x for x in view(kb)["lines"] if x["code"] == "extra")
     assert (line["count"], line["copies"], line["texts"]) == (3, 2, 1)
+    assert line["protected"] == 1
     assert line["bytes"] > twin[0].stat().st_size
     with pytest.raises(doc_jobs.JobError) as refused:             # more to remove than the person was shown
         care_jobs.extra(kb, copies_=1, texts=1, agent=PERSON)
@@ -271,6 +301,10 @@ def test_files_in_the_trash_of_zotero_are_kept_and_a_closed_zotero_is_named(kb, 
     job = ended(kb, store, care_jobs.keep(kb, agent=PERSON))
     assert (job["done"], job["failed"], job["result"]) == (1, 0, {})
     assert "zotero_trash" not in counted(kb) and copies.counts(kb)["files"] == 1
+    # Корзина — не надёжное место. Последняя копия остаётся и после «Отменить».
+    with pytest.raises(doc_jobs.JobError, match="not found anywhere else"):
+        doc_jobs.undo(kb, store, job["id"], agent=PERSON)
+    assert copies.counts(kb)["files"] == 1
 
 
 @pytest.mark.scale(reason="a bound on time: by hand before a tag")

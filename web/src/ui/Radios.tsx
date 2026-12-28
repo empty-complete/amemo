@@ -21,6 +21,7 @@ export function Radios<T extends string>({
   value,
   onChange,
   options,
+  children,
   labelledBy,
   label,
   row,
@@ -29,7 +30,9 @@ export function Radios<T extends string>({
   /** null: nothing is chosen yet. */
   value: T | null;
   onChange: (value: T) => void;
-  options: readonly RadioOption<T>[];
+  options?: readonly RadioOption<T>[];
+  /** A single group whose choices stand under different headings or in different cells. */
+  children?: (radio: (option: RadioOption<T>) => ReactNode) => ReactNode;
   /** The id of the visible legend that names the group; without one give label. */
   labelledBy?: string;
   label?: string;
@@ -39,32 +42,33 @@ export function Radios<T extends string>({
    * walk over the rows. */
   atOnce?: boolean;
 }) {
+  const radio = (o: RadioOption<T>) => (
+    <Radio
+      key={o.value}
+      value={o.value}
+      isDisabled={o.disabled}
+      aria-label={o.said}
+      // Space comes twice: as a key and as the click the browser makes of it
+      onPress={atOnce ? (e) => e.pointerType !== "keyboard" && onChange(o.value) : undefined}
+      className={row ? "uicheck" : "uicheck uiradio"}
+      style={o.depth ? { paddingInlineStart: `calc(${o.depth} * 1rem + var(--s-sm))` } : undefined}
+    >
+      <span className="uicheck__box uicheck__box--round" aria-hidden="true" />
+      <span className={row ? "uicheck__text" : "uiradio__name"}>{o.label}</span>
+      {/* the space is for a reader: without it the two lines are one word */}
+      {o.detail != null && " "}
+      {o.detail != null && <span className="uiradio__detail">{o.detail}</span>}
+    </Radio>
+  );
   return (
     <RadioGroup
       value={value}
       onChange={atOnce ? undefined : (v) => onChange(v as T)}
       aria-labelledby={labelledBy}
       aria-label={label}
-      className={row ? "uiradios--row" : "uiradios"}
+      className={children ? undefined : row ? "uiradios--row" : "uiradios"}
     >
-      {options.map((o) => (
-        <Radio
-          key={o.value}
-          value={o.value}
-          isDisabled={o.disabled}
-          aria-label={o.said}
-          // Space comes twice: as a key and as the click the browser makes of it
-          onPress={atOnce ? (e) => e.pointerType !== "keyboard" && onChange(o.value) : undefined}
-          className={row ? "uicheck" : "uicheck uiradio"}
-          style={o.depth ? { paddingInlineStart: `calc(${o.depth} * 1rem + var(--s-sm))` } : undefined}
-        >
-          <span className="uicheck__box uicheck__box--round" aria-hidden="true" />
-          <span className={row ? "uicheck__text" : "uiradio__name"}>{o.label}</span>
-          {/* the space is for a reader: without it the two lines are one word */}
-          {o.detail != null && " "}
-          {o.detail != null && <span className="uiradio__detail">{o.detail}</span>}
-        </Radio>
-      ))}
+      {children ? children(radio) : options?.map(radio)}
     </RadioGroup>
   );
 }

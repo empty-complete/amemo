@@ -1,21 +1,14 @@
-// «Документы» (G25; спецификация приложения для Windows: папку документов «можно задать и выключить потом в
-// Настройках»): папка документов, распознавание сканов, текст документов и копии. Поиск по смыслу — в «Общих»
-// (SearchRows): ответ службы у них один (useDocumentSettings).
+// Папка и сканы. В браузере без системного окна путь по-прежнему можно набрать.
 import { Button } from "@heroui/react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
 import { ChipField } from "../../ui/ChipField";
-import { formatSize } from "../../ui/format";
-import { IconButton } from "../../ui/IconButton";
-import { Icon } from "../../ui/icons";
 import { useFolderPicker } from "../../ui/pickFolder";
 import { RegionState } from "../../ui/RegionState";
-import { Select } from "../../ui/Select";
-import { Row } from "./Row";
-import { type DocumentView, useDocumentSettings } from "./useDocumentSettings";
+import { say } from "../write/submitQueue";
+import { Gray, Row, Switch } from "./Row";
+import { useDocumentSettings } from "./useDocumentSettings";
 import "./settings.css";
 import "./i18n/load";
 import "../documents/i18n/load";
@@ -36,16 +29,21 @@ export function ocrLanguageName(code: string, uiLang: string): string {
   return code;
 }
 
-export function DocumentSettings() {
+export function DocumentSettings({ scans }: { scans?: boolean }) {
   const { t, i18n } = useTranslation();
   const langName = (code: string) => ocrLanguageName(code, i18n.language);
-  const langOption = (code: string) => ({ id: code, text: langName(code) });
   const { view, save } = useDocumentSettings();
   const [path, setPath] = useState("");
   const picker = useFolderPicker();
   const shown = view.data?.docs.path ?? "";
   useEffect(() => setPath(shown), [shown]);
-  if (view.error)
+  const v = view.data;
+  const loaded = !!v;
+  const switchRow = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (scans && loaded) switchRow.current?.querySelector("input")?.focus();
+  }, [scans, loaded]);
+  if (!v && view.error)
     return (
       <RegionState
         state="error"
@@ -53,240 +51,130 @@ export function DocumentSettings() {
         retry={() => void view.refetch()}
       />
     );
-  const v = view.data;
-  if (!v) return <RegionState state="loading" />;
-  const env = t("docset.env");
-  // папки нет или путь не полный — своя строка под полем, а не общий заголовок ошибки (C17, C20)
-  const noFolder =
-    save.error instanceof ApiError && save.error.code === "not_a_folder"
-      ? (save.variables?.docs ?? path)
-      : null;
-  const putDocs = () => {
-    const next = path.trim();
-    if (next !== shown) save.mutate({ docs: next || null });
+  if (!v)
+    return (
+      <>
+        <Row label={t("docset.docs")}>
+          <Gray />
+        </Row>
+        <Row label={t("docset.ocr")}>
+          <Gray of="switch" />
+        </Row>
+      </>
+    );
+  const choose = (next: string) => {
+    if (next === shown || save.isPending) return;
+    save.mutate(
+      { docs: next || null },
+      {
+        onSuccess: () => {
+          if (next)
+            say("documents-folder", t("docset.docs_done"), t("write.undo"), () =>
+              save.mutate({ docs: shown || null }),
+            );
+        },
+      },
+    );
   };
-  const langs = v.ocr.languages;
-  // плашка — язык задан и есть на устройстве (C15): заданный, но не скачанный язык не выглядит включённым
-  const ticked = langs.filter((l) => v.ocr.installed.includes(l));
-  // что скачивается этим сохранением: показывается, пока оно идёт (C11)
-  const pending = save.variables;
-  // выбранный язык — плашка сразу, пока он скачивается; не скачался — плашка уходит (D6)
-  const picked = (save.isPending && pending?.ocr_languages) || ticked;
-  const fetching = !save.isPending
-    ? []
-    : pending?.ocr_languages
-      ? pending.ocr_languages.filter((l) => !v.ocr.installed.includes(l))
-      : pending?.ocr === "tesseract"
-        ? langs.filter((l) => !v.ocr.installed.includes(l))
-        : [];
-  // the chips of the next row already name the languages: no second line of them
-  const chips = v.ocr.mode !== "none" && v.ocr.choices.length > 0;
-  // switched on and nothing works: no chosen language is on this computer (a choice in the next row downloads it)
-  const ocrHint = v.ocr.locked
-    ? env
-    : !v.ocr.working.length
-      ? t(v.ocr.mode === "none" ? "docset.ocr_off" : "docset.ocr_no_language")
-      : chips
-        ? undefined
-        : t("docset.ocr_working", { langs: v.ocr.working.map(langName).join(", ") });
+  const error = save.error && errorText(save.error, t("region.offline"));
+  const change = save.variables;
+  const folderError =
+    save.error instanceof ApiError && save.error.code === "not_a_folder"
+      ? t("docset.docs_not_found", { path: change?.docs })
+      : change?.docs !== undefined && error;
+  const native = picker.available && !picker.failed && !v.docs.locked;
+  const { ocr } = v;
+  const on = ocr.mode !== "none";
+  const ticked = ocr.languages.filter((l) => ocr.installed.includes(l));
+  const asked = change?.ocr_languages ?? (change?.ocr === "tesseract" ? ocr.languages : []);
+  const missing = asked.filter((l) => !ocr.installed.includes(l));
+  const picked = save.isPending && asked.length ? asked : ticked;
+  const options = [...new Set([...ocr.choices, ...picked])].map((id) => ({
+    id,
+    text: langName(id),
+    chip: save.isPending && missing.includes(id) ? t("docset.fetching", { langs: langName(id) }) : undefined,
+  }));
   return (
     <>
       <Row
         label={t("docset.docs")}
         info={t("docset.docs_info")}
-        fault={v.docs.path && !v.docs.exists ? t("docset.docs_missing") : undefined}
-        hint={v.docs.locked ? env : undefined}
+        value={native && shown ? <span className="docs-path">{shown}</span> : undefined}
+        fault={folderError || (shown && !v.docs.exists && t("docset.docs_missing"))}
+        why={shown && !v.docs.exists && t("docset.docs_why")}
+        hint={v.docs.locked && t("docset.env")}
       >
-        {/* the folder dialog of the desktop app, as for a project folder; a browser keeps the typed path */}
-        <span className="projbind__path">
+        {native ? (
+          <Button
+            size="sm"
+            variant="outline"
+            isDisabled={picker.open || save.isPending}
+            onPress={async () => {
+              const next = await picker.pick(shown);
+              if (next) choose(next);
+            }}
+          >
+            {t("docs.do.choose")}
+          </Button>
+        ) : (
           <input
             className="fld"
             aria-label={t("docset.docs")}
             value={path}
             placeholder={t("docset.docs_none")}
-            data-tip=""
             spellCheck={false}
             disabled={v.docs.locked || save.isPending}
             onChange={(e) => setPath(e.target.value)}
-            onBlur={putDocs}
+            onBlur={() => choose(path.trim())}
             onKeyDown={(e) => {
               if (e.key === "Enter") {
                 e.preventDefault();
-                putDocs();
+                e.currentTarget.blur();
               }
             }}
           />
-          {picker.available && !v.docs.locked && (
-            <IconButton
-              icon="folder"
-              label={t("crystals.project_folder_browse")}
-              isDisabled={picker.open || save.isPending}
-              onPress={async () => {
-                const picked = await picker.pick(path || shown);
-                if (!picked) return;
-                setPath(picked);
-                if (picked !== shown) save.mutate({ docs: picked });
-              }}
-            />
-          )}
-        </span>
-        {picker.failed && <span className="muted">{t("crystals.project_folder_typed")}</span>}
-        {noFolder && (
-          <span className="fielderr" role="alert">
-            {t("docset.docs_not_found", { path: noFolder })}
-          </span>
         )}
       </Row>
-      <Row label={t("docset.ocr")} info={t("docset.ocr_info")} hint={ocrHint}>
-        {v.ocr.locked ? (
-          <span>{t(`docset.ocr_${v.ocr.mode === "tesseract" ? "on" : v.ocr.mode}`)}</span>
-        ) : (
-          <Select
-            label={t("docset.ocr")}
-            value={v.ocr.mode}
-            disabled={save.isPending}
-            onChange={(mode) => save.mutate({ ocr: mode as DocumentView["ocr"]["mode"] })}
-          >
-            <option value="auto">{t("docset.ocr_auto")}</option>
-            <option value="tesseract">{t("docset.ocr_on")}</option>
-            <option value="none">{t("docset.ocr_none")}</option>
-          </Select>
-        )}
+      <Row
+        ref={switchRow}
+        label={t("docset.ocr")}
+        info={t("docset.ocr_info")}
+        hint={ocr.locked && t("docset.env")}
+        fault={change?.ocr && !missing.length && error}
+      >
+        <Switch
+          label={t("docset.ocr")}
+          checked={on}
+          disabled={ocr.locked || save.isPending}
+          onChange={(active) => save.mutate({ ocr: active ? "tesseract" : "none" })}
+        />
       </Row>
-      {chips && (
-        <Row label={t("docset.ocr_langs")}>
+      {(on || (save.isPending && change?.ocr === "tesseract")) && (
+        <Row
+          label={t("docset.ocr_langs")}
+          info={!picked.length && t("docset.ocr_no_language")}
+          tone="warning"
+          fault={change?.ocr_languages && !missing.length && error}
+        >
           <ChipField
             label={t("docset.ocr_langs")}
-            // a language that is set but is not among the choices is a chip too: it is never lost (C12)
-            groups={[{ id: "langs", options: [...new Set([...v.ocr.choices, ...picked])].map(langOption) }]}
+            groups={[{ id: "langs", options }]}
             value={picked}
             onChange={(next) => save.mutate({ ocr_languages: next })}
             allLabel={t("docset.ocr_pick")}
-            disabled={v.ocr.locked || save.isPending}
+            disabled={ocr.locked || save.isPending}
             required
           />
         </Row>
       )}
-      <PageText />
-      <Copies />
-      {save.isPending && (
-        <p className="muted" role="status">
-          {fetching.length
-            ? t("docset.fetching", { langs: fetching.map(langName).join(", ") })
-            : t("docset.saving")}
-        </p>
-      )}
-      {save.error && !noFolder && (
-        <p className="fielderr" role="alert">
-          {errorText(save.error, t("region.offline"))}
-        </p>
-      )}
+      {save.isError &&
+        missing.map((id) => (
+          <Row key={id} label={langName(id)} fault={t("docset.failed")} why={t("docset.why_failed")}>
+            <Button size="sm" variant="outline" onPress={() => change && save.mutate(change)}>
+              {t("docset.retry")}
+            </Button>
+          </Row>
+        ))}
     </>
-  );
-}
-
-/** «Текст документов: 1,2 ГБ» and «Очистить» (lit-11): the text of versions no record cites that are not the newest. */
-function PageText() {
-  const { t, i18n } = useTranslation();
-  const qc = useQueryClient();
-  const size = useQuery({
-    queryKey: ["documents", "text"],
-    queryFn: async () => data(await api.GET("/documents/text")),
-  });
-  const unused = useMutation({
-    mutationFn: async () => data(await api.POST("/documents/text/forget-unused")),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["documents", "text"] }),
-  });
-  if (!size.data) return null;
-  return (
-    <Row
-      label={t("docset.text_size", { size: formatSize(size.data.size, i18n.language) })}
-      info={t("docset.text_info")}
-    >
-      <Button size="sm" variant="secondary" isDisabled={unused.isPending} onPress={() => unused.mutate()}>
-        <Icon name="trash" />
-        {t("docset.text_clear")}
-      </Button>
-      {unused.error && (
-        <span className="fielderr" role="alert">
-          {errorText(unused.error, t("region.offline"))}
-        </span>
-      )}
-    </Row>
-  );
-}
-
-/** «Копии: 214 файлов, 3,1 ГБ» and «Убрать копии» (lit-10b): first how many go, how many exist nowhere else and the
- * drives the files stay on, then «Убрать» starts the work with a count and «Стоп». */
-function Copies() {
-  const { t, i18n } = useTranslation();
-  const qc = useQueryClient();
-  const [asking, setAsking] = useState(false);
-  const counts = useQuery({
-    queryKey: ["documents", "copies"],
-    queryFn: async () => data(await api.GET("/documents/copies")),
-  });
-  const preview = useQuery({
-    queryKey: ["documents", "copies", "preview"],
-    queryFn: async () => data(await api.GET("/documents/copies/preview")),
-    enabled: asking,
-  });
-  const remove = useMutation({
-    mutationFn: async () => data(await api.POST("/documents/copies/remove", { body: { all: true } })),
-    onSuccess: () => {
-      setAsking(false);
-      void qc.invalidateQueries({ queryKey: ["documents"] });
-    },
-  });
-  if (!counts.data?.files) return null;
-  const p = preview.data;
-  const err = preview.error ?? remove.error;
-  return (
-    <Row
-      label={t("docs.copies.count", {
-        count: counts.data.files,
-        size: formatSize(counts.data.bytes, i18n.language),
-      })}
-    >
-      {asking && p ? (
-        <span className="docset__ask">
-          <span>
-            {t("docs.copies.will", { count: p.will })}
-            {p.nowhere > 0 && ` ${t("docs.copies.nowhere", { count: p.nowhere })}`}
-          </span>
-          {p.drives.length > 0 && (
-            <small className="muted">{t("docs.copies.drives", { drives: p.drives.join(", ") })}</small>
-          )}
-          <span className="docset__do">
-            <Button size="sm" variant="ghost" isDisabled={remove.isPending} onPress={() => setAsking(false)}>
-              {t("docs.copies.do.cancel")}
-            </Button>
-            <Button
-              size="sm"
-              variant="danger"
-              isDisabled={remove.isPending || p.will === 0}
-              onPress={() => remove.mutate()}
-            >
-              {t("docs.copies.do.confirm")}
-            </Button>
-          </span>
-        </span>
-      ) : (
-        <Button
-          size="sm"
-          variant="secondary"
-          isPending={asking && !err}
-          onPress={() => (asking ? void preview.refetch() : setAsking(true))}
-        >
-          <Icon name="trash" />
-          {t("docs.copies.do.remove")}
-        </Button>
-      )}
-      {err && (
-        <span className="fielderr" role="alert">
-          {errorText(err, t("region.offline"))}
-        </span>
-      )}
-    </Row>
   );
 }

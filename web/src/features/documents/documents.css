@@ -32,99 +32,291 @@
   margin: 0;
 }
 
-/* «Документы» (lit-6): the page, «Добавить», the rows */
 .docs-page {
   display: grid;
   gap: var(--s-md);
   max-width: 56rem;
   margin-inline: auto;
   padding: var(--s-md);
+  position: relative;
+  grid-template-columns: minmax(0, 1fr);
+  container-type: inline-size;
 }
-.docs-page__head {
+.docs-page__head,
+.docs-page__head h1,
+.docs-task,
+.docs-select,
+.docs-filters,
+.docs-search,
+.docs-offer,
+.docs-ok {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--s-md);
+  align-items: center;
+  gap: var(--s-xs);
 }
 .docs-page__head h1 {
   margin: 0;
+  margin-inline-end: auto;
   font-weight: 600;
   letter-spacing: -0.01em;
 }
-.docs-add {
+.docs-empty,
+.docs-drop {
   display: grid;
-  flex: 1;
-  gap: var(--s-xs);
+  place-content: center;
+  justify-items: center;
+  gap: var(--s-md);
+  padding-block: var(--s-xl);
+  color: var(--muted);
+}
+.docs-drop {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: var(--background);
+  border: 1px dashed var(--accent);
+  pointer-events: none;
+}
+.docs-care:empty {
+  display: none;
+}
+.docs-care {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.docs-care > button {
+  justify-self: start;
+}
+.docs-task {
+  min-height: 3.5rem;
+  border-bottom: 1px solid var(--separator);
+}
+.docs-task > span:first-child,
+.docs-row__name,
+.docs-row__label,
+.docs-offer b {
   min-width: 0;
+  flex: 1;
 }
-/* phone: the field and its buttons take a row of their own under the title */
-@media (max-width: 40rem) {
-  .docs-page__head .docs-add {
-    flex-basis: 100%;
-  }
+.docs-task small {
+  display: block;
+  color: var(--muted);
 }
-/* «Ещё» stays where it is: its opened actions take a row of their own under the head */
-.docs-page__head .docs-menu {
+.docs-task progress {
+  margin-inline: var(--s-xs);
+  max-width: 35%;
+  accent-color: var(--press);
+}
+.docs-task button {
+  flex-shrink: 0;
+}
+.docs-offer b {
+  flex: 0 1 auto;
+  font-weight: 600;
+}
+.docs-filters {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--s-sm);
+}
+.docs-filters__set {
+  display: flex;
+  gap: var(--s-2xs);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.docs-filter {
+  padding: var(--s-xs) var(--s-sm);
+  color: var(--muted);
+  border-radius: var(--radius);
+}
+.docs-filter[aria-pressed="true"] {
+  color: var(--foreground);
+  background: var(--surface-secondary);
+}
+.docs-filters__small {
+  display: none;
+}
+.docs-search {
+  border-radius: var(--radius);
+  background: var(--surface-secondary);
+  padding-inline: var(--s-sm);
+  color: var(--muted);
+  width: 13rem;
+  min-height: 2rem;
+}
+.docs-search:only-child {
+  width: 100%;
+}
+.docs-search input {
+  flex: 1;
+  min-width: 0;
+  color: var(--foreground);
+  background: none;
+  outline: none;
+}
+.docs-search:focus-within {
+  outline: 2px solid var(--accent);
+}
+.docs-list,
+.docs-delete {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.docs-row {
+  display: grid;
+  grid-template-columns: 1.25rem minmax(0, 1fr) minmax(0, 18%) minmax(0, 20%) auto;
+  gap: var(--s-sm);
+  align-items: center;
+  min-height: 2.5rem;
+  border-bottom: 1px solid var(--separator);
+  position: relative;
+}
+.docs-row__name {
+  display: flex;
+  text-decoration: none;
+  color: inherit;
+}
+.docs-row__name::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.docs-row__sign {
+  display: grid;
+  place-items: center;
+  position: relative;
+  z-index: 1;
+}
+.docs-row__sign > * {
+  grid-area: 1 / 1;
+}
+.docs-row__sign .uicheck {
+  opacity: 0;
+}
+.docs-row:is(:hover, :focus-within, [data-selecting]) .docs-row__sign .uicheck {
+  opacity: 1;
+}
+.docs-row:is(:hover, :focus-within, [data-selecting]) .docs-row__sign:has(.uicheck) > svg {
+  visibility: hidden;
+}
+.docs-row__meta {
   display: contents;
 }
-.docs-page__head .docs-menu > .unfold {
-  flex-basis: 100%;
-  order: 1;
+.docs-row__by > span {
+  display: inline-flex;
+  margin-inline-end: var(--s-2xs);
+  vertical-align: middle;
 }
+.docs-row__by,
+.docs-row__records,
+.docs-row__state {
+  font-size: var(--t-label);
+  color: var(--muted);
+}
+.docs-row__label,
+.docs-row__by,
+.docs-row__state,
+.docs-offer b {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.docs-row__records {
+  min-width: 5rem;
+  text-align: end;
+}
+.docs-row__state[data-state="retracted"] {
+  color: var(--danger);
+}
+.docs-row__state:is([data-state="not_found"], [data-state="zotero_trash"]) {
+  color: var(--warning);
+}
+.docs-select {
+  flex-wrap: wrap;
+  position: sticky;
+  top: 0;
+  background: var(--background);
+  z-index: 2;
+}
+.docs-select > :first-child {
+  margin-inline-end: auto;
+}
+.docs-row:is([data-chosen], :hover) {
+  background: var(--surface-secondary);
+}
+@container (max-width: 41.99rem) {
+  .docs-filters__set {
+    display: none;
+  }
+  .docs-filters__small {
+    display: block;
+  }
+  .docs-search {
+    width: 100%;
+  }
+  .docs-row {
+    grid-template-columns: 2.75rem minmax(0, 1fr);
+    gap: 0 var(--s-xs);
+    min-height: 3.5rem;
+    padding-block: var(--s-2xs);
+  }
+  .docs-row[data-removed] {
+    grid-template-columns: 2.75rem minmax(0, 1fr) auto;
+  }
+  .docs-row__sign {
+    grid-row: 1 / 3;
+  }
+  .docs-row__sign .uicheck {
+    width: 2.75rem;
+    height: 2.75rem;
+    justify-content: center;
+  }
+  .docs-row > button {
+    grid-area: 1 / 3 / 3;
+    min-height: 2.75rem;
+  }
+  .docs-row__meta {
+    grid-column: 2;
+    display: flex;
+    min-width: 0;
+  }
+  .docs-row__meta > span:not(:empty) ~ span:not(:empty)::before {
+    content: "·";
+    margin-inline: var(--s-xs);
+    color: var(--muted);
+  }
+  .docs-row__records {
+    min-width: 0;
+    white-space: nowrap;
+  }
+  .docs-row__records,
+  .docs-row__state {
+    flex-shrink: 0;
+    max-width: 100%;
+  }
+  .docs-row[data-removed] .docs-row__state {
+    flex-shrink: 1;
+  }
+}
+
+/* «Указать» and «Найти» in a browser */
 .docs-add__path {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
   gap: var(--s-xs);
 }
-/* the head of the page: the field has no label above, so it stands on the line of the title */
-.docs-page__head .docs-add__path {
-  align-items: center;
-}
-.docs-add__path > input {
-  flex: 1 1 18rem;
-}
 .docs-add__path label {
   display: grid;
-  gap: 2px;
+  gap: var(--s-2xs);
+  min-width: 0;
   flex: 1 1 18rem;
-  min-width: 0;
 }
-.docs-add__path input {
+.docs-add__path .fld {
   width: 100%;
-}
-.docs-add__status:empty {
-  display: none;
-}
-.docs-add__status,
-.docs-add__refused {
-  margin: 0;
-}
-.docs-list {
-  display: grid;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.docs-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-xs) var(--s-md);
-  padding: var(--s-xs) 0;
-  border-bottom: 1px solid var(--separator);
-}
-.docs-row__name {
-  display: inline-flex;
-  flex: 1 1 14rem;
-  align-items: center;
-  gap: var(--s-xs);
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.docs-more {
-  justify-self: start;
 }
 
 /* the block «Файл» on the page of a document */
@@ -207,125 +399,12 @@
   margin: 0;
 }
 
-/* «Документы» (lit-17a): the filters, the search, the top lines, the row */
-.docs-filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s-xs) var(--s-md);
-}
-.docs-filters__set {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-2xs, 4px);
-}
-.docs-filter {
-  padding: 2px var(--s-sm, 10px);
-  border: 1px solid var(--separator);
-  border-radius: 999px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-.docs-filter[aria-pressed="true"] {
-  border-color: var(--accent);
-  background: var(--accent-soft, var(--surface-secondary));
-}
-.docs-filter:focus-visible,
-.docs-search:focus-within {
-  outline: 2px solid var(--focus, var(--accent));
-  outline-offset: 1px;
-}
-.docs-search {
-  display: flex;
-  align-items: center;
-  gap: var(--s-xs);
-  flex: 0 1 16rem;
-  min-width: 0;
-  padding: 2px var(--s-xs);
-  border: 1px solid var(--separator);
-  border-radius: var(--radius);
-}
-.docs-search input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  outline: none;
-}
-.docs-row__label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.docs-row__by,
-.docs-row__records {
-  white-space: nowrap;
-}
-@media (max-width: 600px) {
-  .docs-search {
-    flex-basis: 100%;
-  }
-}
-fieldset.docs-filters__set {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  min-width: 0;
-}
-
-/* files without a place (lit-8): the line «Где лежат файлы?», the drop hint, «Удалить» of a row */
-/* a line at the top of the page (top/*.tsx): its words and buttons in one row, wrapping on a narrow window */
-.docs-top {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-xs) var(--s-md);
-  padding: var(--s-xs) var(--s-md);
-  border: 1px solid var(--separator);
-  border-radius: var(--radius);
-}
-.docs-top p {
-  margin: 0;
-}
-.docs-held__do {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-xs);
-}
-.docs-drop {
-  margin: 0;
-  padding: var(--s-sm, 8px);
-  border: 1px dashed var(--separator);
-  border-radius: var(--radius);
-  text-align: center;
-}
-.docs-page[data-over] .docs-drop {
-  border-color: var(--accent);
-  color: inherit;
-}
-.docs-row__remove {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-xs);
-}
-/* lit-35: «В Zotero» opens the item in Zotero; the line of Zotero's trash is quiet, not red */
 .zotero-link {
   display: inline-flex;
   align-items: center;
   gap: var(--s-xs);
   font-size: 0.875rem;
   color: var(--accent);
-}
-.docs-row__trash {
-  font-size: 0.8125rem;
-}
-.docs-row__cloud {
-  display: inline-flex;
 }
 .file-block__trash {
   display: flex;
@@ -355,15 +434,6 @@ fieldset.docs-filters__set {
   display: grid;
   gap: var(--s-xs);
 }
-.docs-menu,
-.docs-menu__list,
-.docs-action {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-xs);
-}
-
 /* lit-9: «Указать», «Найти» and the actions under «Ещё» */
 .file-block__same {
   display: grid;
@@ -372,40 +442,6 @@ fieldset.docs-filters__set {
   margin: 0;
   padding: 0;
   border: 0;
-}
-.docs-more,
-.docs-action {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-xs);
-}
-
-/* the bar of chosen rows (lit-17b): it stays in view while the list scrolls */
-.docs-select {
-  position: sticky;
-  top: var(--page-top, 0px);
-  z-index: 2;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-xs) var(--s-sm, 10px);
-  padding: var(--s-xs) var(--s-md);
-  border: 1px solid var(--separator);
-  border-radius: var(--radius);
-  background: var(--background);
-}
-.docs-select__count {
-  font-weight: 600;
-}
-.docs-select__ask {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-xs);
-}
-.docs-row[data-chosen] {
-  background: var(--surface-secondary);
 }
 /* «Выделения» (lit-36) */
 .highlights__list {
@@ -425,84 +461,44 @@ fieldset.docs-filters__set {
   border-inline-start: 3px solid var(--border, currentColor);
 }
 
-/* «Экспорт» (literature 8.1): the switch, the remembered files with «Обновить», the quiet button of one more. */
-.docs-export__paths {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s-md);
-  font-size: var(--t-label);
+.docs-questions {
+  width: min(40rem, 100%);
 }
-.docs-export__keep {
-  align-self: flex-start;
-}
-.docs-export__files {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.docs-export__file {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 0;
-}
-.docs-export__name {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.docs-export__left {
+.docs-compare {
   width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  text-align: start;
 }
-.docs-export__left p {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 8px 0 0;
-  color: var(--muted, #888);
-  font-size: 13px;
-}
-.docs-export__left span {
-  min-width: 0;
+.docs-compare th,
+.docs-compare td {
+  padding: var(--s-sm) var(--s-xs);
+  border-bottom: 1px solid var(--separator);
   overflow-wrap: anywhere;
+  text-align: start;
+  vertical-align: top;
 }
-.docs-export__changed {
+.docs-compare th {
+  font-weight: 600;
+}
+.docs-compare th:first-child {
+  width: 20%;
+  color: var(--muted);
+}
+.docs-compare tr[data-diff] td {
+  font-weight: 600;
+}
+.docs-question {
+  display: grid;
+  gap: var(--s-xs);
+  margin-bottom: var(--s-md);
+}
+.docs-question > div {
   display: flex;
+  gap: var(--s-xs);
   flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
 }
 
-/* «Импорт» (literature 8.2): the counts, the first entries as read, the lines not read, the encoding. */
-.docs-import__counts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 16px;
-}
-.docs-import__counts:empty {
-  display: none;
-}
-.docs-import__first {
-  margin: 0;
-  padding-inline-start: 20px;
-}
-.docs-import__first li {
-  display: flex;
-  flex-direction: column;
-  padding: 2px 0;
-  overflow-wrap: anywhere;
-}
-.docs-import__encoding {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.docs-import__unread {
-  display: flex;
-  flex-direction: column;
-  overflow-wrap: anywhere;
+.docs-references {
+  width: min(45rem, 100%);
 }

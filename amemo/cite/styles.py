@@ -80,13 +80,12 @@ def _rows(conn) -> list[tuple]:
 
 
 def choices(conn=None) -> list[dict]:
-    """Стили таблицы по порядку: из коробки (кроме убранных), потом добавленные человеком."""
+    """Стили из коробки видны и после обновления с a19. Убрать можно только добавленные человеком."""
     rows = _rows(conn)
-    removed = {r[0] for r in rows if r[1] == "shipped" and r[5] is not None}
     added = {r[0]: r for r in rows if r[1] == "added" and r[5] is None}
     out = []
     for s in SHIPPED:
-        if s.id in added or s.id in removed:
+        if s.id in added:
             continue
         out.append({"id": s.id, "origin": "shipped", "name": s.name, "name_en": s.name_en, "updated": s.updated,
                     "purpose": s.purpose, "sorts": s.sorts, "own_locale": s.own_locale})
@@ -249,6 +248,27 @@ def _title(style_id: str) -> str:
     from . import style_fetch
     row = style_fetch.entry(style_id)
     return row["title"] if row else style_id
+
+
+def example(conn, choice: dict, language: str) -> str:
+    """Образец в настройках. Чужой файл, как при добавлении, печатает в отдельном процессе."""
+    style = choice["id"]
+    ru = language == "ru"
+    bib = {"type": "article-journal", "language": language, "issued": {"date-parts": [[2020]]},
+           "author": [{"family": "Иванов" if ru else "Ivanov", "given": "А. В." if ru else "A. V."}],
+           "title": "Изгиб стекла" if ru else "Bending glass", "page": "34-40", "issue": "3",
+           "container-title": "Стекло" if ru else "Glass"}
+    cards = [{"id": "sample", "bib": bib}]
+    try:
+        if choice["origin"] == "added":
+            from . import worker
+            out = worker.run_now({"cards": cards, "style": style, "order": "cited", "language": language,
+                                  "added": source_of(conn, style)}, timeout=3)
+        else:
+            out = render(cards, style, lang=language)
+        return out["lines"][0]["text"] if out["lines"] else ""
+    except StyleBroken:
+        return ""
 
 
 def _marks(card: dict) -> list[str]:

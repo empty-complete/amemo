@@ -42,7 +42,6 @@ const answer = (state, total, results) => ({
 });
 
 export default ({ t, open, shot }) => {
-  const LOOK = { name: t("docs.lookup.do.look"), exact: true };
   /** POST /documents/lookup: without `search` and `job` it only says what would leave. */
   const lookup = (page, recipients, results) =>
     page.route(
@@ -61,7 +60,7 @@ export default ({ t, open, shot }) => {
         answer("done", 1, [found(CARD, SET[0].label, candidates)]),
       );
       await openCard(page, open);
-      const dialog = page.getByRole("dialog", { name: t("docs.lookup.do.look") });
+      const dialog = page.getByRole("dialog", { name: t("docs.lookup.heading") });
       const search = dialog.getByRole("button", { name: t("docs.lookup.do.search") });
       await chooseRow(page, t, t("page.look_up"));
       await dialog.locator(".lookup__line").waitFor();
@@ -76,113 +75,6 @@ export default ({ t, open, shot }) => {
       await search.click();
       await dialog.locator(".lookup__list li").nth(2).waitFor();
       await shot(page, "lit28-lookup-several");
-    },
-
-    async "lit28-lookup-set"(page) {
-      await page.route(
-        (url) => url.pathname.endsWith("/api/v1/documents"),
-        (route) =>
-          route.fulfill({
-            json: {
-              items: SET.map(({ id, label, author, year }) => ({
-                id,
-                card: id,
-                object: null,
-                version: null,
-                label,
-                name: null,
-                type: "article-journal",
-                author,
-                year,
-                status: "draft",
-                state: null,
-                kind: null,
-                size: null,
-                pages: null,
-                records: 0,
-                proposals: 0,
-                zotero: null,
-              })),
-              cursor: null,
-              no_card: 0,
-            },
-          }),
-      );
-      const second = "Петрова О. Снеговые мешки на кровлях со ступенями // Строительная механика. 2021.";
-      const results = [
-        found(SET[0].id, SET[0].label, [SURE]),
-        found(SET[1].id, SET[1].label, [match(second, true)]),
-        reply(SET[2].id, SET[2].label, "nothing", "title", []),
-      ];
-      let over = false;
-      const recipients = [
-        { to: "doi", count: 2 },
-        { to: "title", count: 1 },
-      ];
-      await lookup(page, recipients, () =>
-        over ? answer("done", 3, results) : answer("running", 3, results.slice(0, 1)),
-      );
-      await open(page, "/ui/documents");
-      const boxes = page.locator(".docs-row").getByRole("checkbox");
-      await boxes.nth(2).waitFor({ state: "attached" });
-      // the app's Check keeps its input under the drawn box: the label is pressed, as a person does
-      for (let i = 0; i < 3; i++) await boxes.nth(i).locator("xpath=ancestor::label[1]").click();
-      await page.locator(".docs-select").getByRole("button", LOOK).click();
-      const dialog = page.getByRole("dialog", { name: t("docs.lookup.do.look") });
-      await dialog.locator(".lookup__line").nth(1).waitFor();
-      await shot(page, "lit28-lookup-set");
-      await dialog.getByRole("button", { name: t("docs.lookup.do.search") }).click();
-      await dialog.getByText(t("docs.lookup.asked", { done: 1, total: 3 }), { exact: true }).waitFor();
-      await shot(page, "lit28-lookup-set-running");
-      over = true;
-      await dialog.locator(".lookup__list li").nth(2).waitFor();
-      await shot(page, "lit28-lookup-set-found");
-    },
-
-    async "lit28-retractions"(page) {
-      await page.route(
-        (url) => url.pathname.endsWith("/api/v1/documents/retractions/check"),
-        (route) =>
-          route.request().postDataJSON().via
-            ? route.fulfill({
-                json: {
-                  checked: 40,
-                  retracted: [row(0), row(1)],
-                  written: 2,
-                  proposals: 0,
-                  source: "https://api.crossref.org",
-                  fetched: AT,
-                },
-              })
-            : route.fulfill({
-                status: 503,
-                contentType: "application/problem+json",
-                body: JSON.stringify({
-                  type: "about:blank",
-                  title: "offline",
-                  status: 503,
-                  code: "lookup_offline",
-                  dois: 40,
-                }),
-              }),
-      );
-      await open(page, "/ui/documents");
-      await page
-        .locator(".docs-page__head")
-        .getByRole("button", { name: t("docs.do.more") })
-        .click();
-      await page.getByRole("button", { name: t("docs.retract.do.open") }).click();
-      const dialog = page.getByRole("dialog", { name: t("docs.retract.do.open") });
-      const check = dialog.getByRole("button", { name: t("docs.retract.do.check") });
-      await check.waitFor();
-      await shot(page, "lit28-retractions");
-      // the list did not come: the same button sends the DOIs to Crossref, and the line says so
-      await check.click();
-      await dialog.getByRole("alert").waitFor();
-      await shot(page, "lit28-retractions-offline");
-      await check.click();
-      await dialog.getByRole("status").waitFor();
-      await shot(page, "lit28-retractions-found");
     },
   };
 };

@@ -6,13 +6,21 @@ import { api, data } from "../../api/client";
 import type { components } from "../../api/schema";
 
 export type DocumentRowData = components["schemas"]["DocumentRow"];
-export type DocumentFilter = "all" | "drafts" | "not_found" | "copy" | "proposals" | "no_place";
-export const FILTERS: DocumentFilter[] = ["all", "drafts", "not_found", "copy", "proposals", "no_place"];
+export const FILTERS = [
+  "all",
+  "removed",
+  "not_found",
+  "zotero_trash",
+  "no_place",
+  "no_card",
+  "scans",
+] as const;
+export type DocumentFilter = (typeof FILTERS)[number];
 type Rows = components["schemas"]["DocumentRows"];
 /** The most rows «Все» of the selection bar chooses: «Верно», «Убрать» and «В сети» take 500 cards at a time. */
 export const CHOICE = 500;
 
-const page = async (filter: DocumentFilter, q: string, cursor: string, limit?: number) =>
+const page = async (filter: DocumentFilter, q: string, cursor: string, limit = 40) =>
   data(
     await api.GET("/documents", {
       params: {

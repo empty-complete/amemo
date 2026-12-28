@@ -140,10 +140,11 @@ def test_adopt_path_of_other_object_is_warning(pg, store, tmp_path):
 
 def test_adopt_new_version_queues_source_changed(pg, store, docs, tmp_path):
     """Новая версия известного объекта — как у ingest: ревизии со ссылкой на прежнюю получают source_changed."""
-    from check_support import atom
+    from check_support import MD, atom, source_md
     from amemo import check
     db.prepare(pg)
-    result = check.submit(pg, store, docs, [check.Proposal("atom", atom("@a"))], agent=AGENT)
+    src = source_md(MD, "Кронштейн КБ-14 крепится к закладной анкером М10.")
+    result = check.submit(pg, store, docs, [check.Proposal("atom", atom("@a", sources=[src]))], agent=AGENT)
     oid = lookup.get_object(pg, lookup.object_by_path(pg, "Заметки/узел.md"))
     file, digest = _file(tmp_path, "узел.md", "# Узел\nНовый текст.\n".encode())
     record = {**oid, "versions": [*oid["versions"], {"n": 2, "digest": digest, "size": file.stat().st_size,
