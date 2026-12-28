@@ -271,7 +271,15 @@ export function useAttachments(pictures: boolean, room = "", key?: string) {
         delivery.release();
         delivery.update({ failure: undefined });
       }
-      return request([]).catch(() => undefined);
+      // The first answer assigns a thread even if the panel was reopened while it was pending.
+      if (delivery.key) deliveries.set(delivery.key, delivery);
+      delivery.update({ pending: { text, chips: [], uploading: -1 } });
+      try {
+        return await request([]).catch(() => undefined);
+      } finally {
+        if (!delivery.state.failure) delivery.release();
+        delivery.update({ pending: undefined });
+      }
     }
     if (chosen.some((c) => c.checking || refusal(c, scoped, pictures, false)) || chosen.length > MAX) return;
     delivery.batch = chosen.map((chip) => chip.id);

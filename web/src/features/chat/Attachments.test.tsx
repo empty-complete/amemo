@@ -207,6 +207,45 @@ test.each(["close", "switch"])("a sent upload finishes in its own chat after %s"
   expect(upload).toHaveBeenCalledOnce();
 });
 
+function Panel() {
+  const [open, show] = useState(true);
+  return (
+    <>
+      <button type="button" onClick={() => show(!open)}>
+        Toggle
+      </button>
+      {open && <AgentChat />}
+    </>
+  );
+}
+
+test("the first text answer finds its new chat after closing and reopening the panel", async () => {
+  const user = userEvent.setup();
+  let release = () => {};
+  const wait = new Promise<void>((done) => {
+    release = done;
+  });
+  const posted = vi.fn();
+  server.use(
+    http.post("/api/v1/chat/conversations/linker", async () => {
+      posted();
+      await wait;
+    }),
+  );
+  await renderWithApp(<Panel />);
+  await screen.findByRole("textbox");
+  await user.click(screen.getByRole("button", { name: "New chat" }));
+  await user.type(await screen.findByRole("textbox"), "New question{Enter}");
+  await waitFor(() => expect(posted).toHaveBeenCalledOnce());
+  const toggle = screen.getByRole("button", { name: "Toggle" });
+  await user.click(toggle);
+  await user.click(toggle);
+  expect(await screen.findByRole("button", { name: "Send" })).toHaveAttribute("aria-busy", "true");
+  release();
+  expect(await screen.findByText("Sample reply / Ответ на примере")).toBeVisible();
+  expect(screen.getByRole("textbox")).toHaveValue("");
+});
+
 test("a failed first picture follows its assigned chat and can retry from the bar", async () => {
   const user = userEvent.setup();
   const thread = { ...sampleTalk().thread, title: "Assigned chat" };
@@ -217,17 +256,6 @@ test("a failed first picture follows its assigned chat and can retry from the ba
   const wait = new Promise<void>((done) => {
     release = done;
   });
-  function Panel() {
-    const [open, show] = useState(true);
-    return (
-      <>
-        <button type="button" onClick={() => show(!open)}>
-          Toggle
-        </button>
-        {open && <AgentChat />}
-      </>
-    );
-  }
   vi.spyOn(auth, "apiFetch").mockImplementation(async (_path, init) =>
     init?.method === "DELETE"
       ? new HttpResponse(null, { status: 204 })
