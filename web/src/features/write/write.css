@@ -389,7 +389,7 @@ textarea.fld {
   flex: 1;
   width: 100%;
 }
-.facts--edit :is(.fld, .kindbtn),
+.facts--edit .fld,
 .facts--edit .refs {
   box-sizing: border-box;
   min-height: 1.75rem;
@@ -425,9 +425,13 @@ textarea.fld {
   flex: 1;
 }
 .facts--edit .kindbtn {
-  justify-content: space-between;
-  width: 100%;
-  font: inherit;
+  display: flex;
+  gap: var(--s-xs);
+  align-items: center;
+  text-align: start;
+}
+.facts--edit .kindbtn > .pill__t {
+  flex: 1;
 }
 .facts--edit [data-invalid] .fld,
 .facts--edit [data-invalid] .refs {
@@ -484,7 +488,7 @@ textarea.fld {
   width: 1.5rem;
   height: 1.5rem;
 }
-.rec[data-room="phone"] .facts--edit :is(.fld:not(textarea, .fld--inline), .kindbtn, .refs) {
+.rec[data-room="phone"] .facts--edit :is(.fld:not(textarea, .fld--inline), .refs) {
   min-height: 2.5rem;
 }
 .rec[data-room="phone"] .facts--edit .refs {

@@ -1101,6 +1101,7 @@ export function RecordEditor(p: RecordEditorProps) {
     <KindPicker
       crystal={p.crystal}
       value={d.kind}
+      field={!!p.recordId}
       onConfigure={p.onConfigure}
       kinds={p.recordId ? undefined : offered}
       onChange={(nt: Template) => {

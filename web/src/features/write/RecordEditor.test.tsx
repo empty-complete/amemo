@@ -251,7 +251,11 @@ test("смена вида подставляет форму шаблона; св
   const text = EditorView.findFromDOM(await screen.findByRole("textbox", { name: "Текст записи" }));
   const words = text?.state.doc.toString();
   await user.click(await screen.findByRole("button", { name: "Все поля" }));
-  await user.click(await screen.findByRole("button", { name: "Вид: Заметка. Сменить" }));
+  const kind = await screen.findByRole("button", { name: "Вид: Заметка. Сменить" });
+  expect(kind).toHaveClass("fld");
+  expect(kind).not.toHaveClass("pill");
+  expect(kind.querySelector('i[aria-hidden="true"]')).toBeInTheDocument();
+  await user.click(kind);
   await user.click(await screen.findByRole("button", { name: "Решение" }));
   expect(await screen.findByLabelText("Действует")).toBeInTheDocument();
   expect(words).toBeTruthy();
