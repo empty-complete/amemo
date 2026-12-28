@@ -254,15 +254,16 @@
       "pages": "Pages"
     },
     "fill": {
+      "title": "Fill in the fields",
       "do": {
         "catalyst": "Catalyst",
-        "ask": "Ask"
+        "ask": "Fill in"
       },
-      "one": "First pages go to the model.",
-      "many_one": "First pages of {{count}} file go to the model.",
-      "many_few": "First pages of {{count}} files go to the model.",
-      "many_many": "First pages of {{count}} files go to the model.",
-      "many_other": "First pages of {{count}} files go to the model."
+      "one": "Catalyst will read the first two pages and the last page.",
+      "many_one": "Catalyst will read the first two pages and the last page of {{count}} file.",
+      "many_few": "Catalyst will read the first two pages and the last page of {{count}} files.",
+      "many_many": "Catalyst will read the first two pages and the last page of {{count}} files.",
+      "many_other": "Catalyst will read the first two pages and the last page of {{count}} files."
     },
     "copies": {
       "count_one": "Copies: {{count}} file, {{size}}",

@@ -1,5 +1,5 @@
 // «Каталист» for the chosen documents (lit-20): the press opens the window that says how many files give their first
-// pages to the model; nothing goes out before its «Спросить». Rows without a card are left out.
+// pages to the model; nothing goes out before its «Заполнить». Rows without a card are left out.
 import { Button } from "@heroui/react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
