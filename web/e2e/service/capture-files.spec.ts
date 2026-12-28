@@ -64,7 +64,9 @@ test("a source and an attachment survive a reload and open their own pinned file
   const opened = async (name: RegExp) => {
     await page.getByRole("button", { name }).click();
     await page.getByRole("complementary", { name }).getByRole("link", { name }).click();
-    const file = page.getByRole("region", { name: "Файл", exact: true }).getByRole("link", { name: "Открыть" });
+    const file = page
+      .getByRole("region", { name: "Файл", exact: true })
+      .getByRole("link", { name: "Открыть" });
     await expect(file).toBeVisible();
     return (await page.request.get((await file.getAttribute("href")) ?? "")).body();
   };

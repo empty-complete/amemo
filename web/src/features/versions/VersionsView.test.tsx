@@ -457,5 +457,7 @@ test("no word of the service stands on the screen", async () => {
   await open(`?view=versions&at=${R.proposal}`);
   await chosen(R.proposal);
   await waitFor(() => expect(marks()).not.toEqual([]));
-  expect(document.body.textContent).not.toMatch(/entity_class|primary|sha256:|obj:|atm:|\bAI\b|ветк|черновик/i);
+  expect(document.body.textContent).not.toMatch(
+    /entity_class|primary|sha256:|obj:|atm:|\bAI\b|ветк|черновик/i,
+  );
 });

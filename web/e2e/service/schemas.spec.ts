@@ -35,7 +35,9 @@ const MAST = `Мачта метеостанции ${Date.now().toString(36)}`;
 
 const words = (label: string) => ({ label: { ru: label }, summary_plain: { ru: label } });
 
-test("an open question is answered by a new decision and by one that is already there", async ({ page }, testInfo) => {
+test("an open question is answered by a new decision and by one that is already there", async ({
+  page,
+}, testInfo) => {
   test.setTimeout(90_000);
   await page.goto("./");
   const first = await write(page, { kind: "question", ...words("Какой клей для фасада?") });

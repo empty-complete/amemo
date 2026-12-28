@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { setNewNoteFolder } from "../../app/shell/folderTree";
@@ -10,7 +10,7 @@ import { renderWithApp } from "../../test/render";
 import { crystalSignals } from "../../ui/crystal/signals";
 import { draftKey, loadDraft } from "./drafts";
 import { readQuickDrafts } from "./quickDrafts";
-import { resetQueue, UNDO_MS } from "./submitQueue";
+import { resetQueue } from "./submitQueue";
 
 vi.mock("../map/MapCanvas", () => ({ default: () => null }));
 
