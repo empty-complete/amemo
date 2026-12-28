@@ -194,6 +194,10 @@ def test_a_cloud_record_about_a_paired_object_is_found_from_the_own_object(kb):
     linked = write(kb, note("Связанная запись коллеги"), crystal=lab, agent="model:server", status="verified")
     link(kb, "see_also", linked, cloud_thing)
     assert ref(about_it) in listed(api.record_list(kb, about=ref(thing)))
+    counts = api.record_counts(kb, by="crystal", subject=ref(thing))["crystal"]["items"]
+    assert [(item["id"], item["n"]) for item in counts] == [(str(lab), 1)]
+    page = api.record_list(kb, subject=ref(thing), crystal=lab)
+    assert page["total"] == counts[0]["n"] and listed(page) == [ref(about_it)]
     found = api.search(kb, "замечание коллеги", agent=PERSON, about=ref(thing))
     assert ref(about_it) in [h["ref"] for h in found["items"]]
     ends = [(x["src"], x["dst"]) for x in lookup.links(kb, thing)]

@@ -258,20 +258,18 @@ def project_params(conn: psycopg.Connection, projects: Iterable[uuid.UUID]) -> d
             "project_refs": [f"{prefix}:{root}" for root in roots for prefix in ("atm", "ent")]}
 
 
-def _roots_sql(roots: str, *, versions: bool) -> str:
-    """Пары (выбранная запись, её версия): сама запись и, для общего списка, видимые версии."""
-    sql = "SELECT id AS root, id FROM chosen"
-    if versions:
-        from .versions import view as versions_view
-        sql += (" UNION ALL SELECT c.id, other.id FROM chosen c CROSS JOIN LATERAL "
-                f"{versions_view.same_record_sql('c.id')} other "
-                "WHERE EXISTS (SELECT 1 FROM version_pair) OR EXISTS (SELECT 1 FROM atom_family)")
+def _roots_sql(roots: str) -> str:
+    """Пары (выбранная запись, её версия): сама запись и все видимые версии, даже в списке одного кристалла."""
+    from .versions import view as versions_view
+    sql = ("SELECT id AS root, id FROM chosen UNION ALL SELECT c.id, other.id FROM chosen c CROSS JOIN LATERAL "
+           f"{versions_view.same_record_sql('c.id')} other "
+           "WHERE EXISTS (SELECT 1 FROM version_pair) OR EXISTS (SELECT 1 FROM atom_family)")
     return f"chosen AS ({roots}), roots AS ({sql})"
 
 
 def _projects_sql(roots: str) -> str:
     """Как project_sql у подборки, с номером проекта у каждой ревизии для группировки."""
-    return (f"WITH RECURSIVE {_roots_sql(roots, versions=True)}, tree(root, id) AS ("
+    return (f"WITH RECURSIVE {_roots_sql(roots)}, tree(root, id) AS ("
             "SELECT root, id FROM roots UNION SELECT t.root, l.src_atom FROM tree t JOIN link l ON l.dst_atom = t.id "
             f"WHERE l.rel = 'part_of' AND l.retired_at IS NULL AND {visibility.edge_sql('l.src_atom', 'l.dst_atom')}) "
             "SELECT t.root, pr.id AS revision FROM tree t JOIN atom_revision pr ON pr.atom_id = t.id "
@@ -280,10 +278,10 @@ def _projects_sql(roots: str) -> str:
             "JOIN atom_revision pr ON pr.payload->'scope'->>'project' = prefix.code || p.id::text")
 
 
-def _subjects_sql(roots: str, *, versions: bool) -> str:
+def _subjects_sql(roots: str) -> str:
     """О записи — и о записях, объединённых с ней. Номер темы сохраняется для группировки."""
-    return (f"WITH {_roots_sql(roots, versions=versions)}, topics AS (SELECT root, id FROM roots "
-            "UNION ALL SELECT c.id, m.src_atom FROM chosen c JOIN link m ON m.dst_atom = c.id "
+    return (f"WITH {_roots_sql(roots)}, topics AS (SELECT root, id FROM roots "
+            "UNION ALL SELECT c.root, m.src_atom FROM roots c JOIN link m ON m.dst_atom = c.id "
             f"WHERE m.rel = 'merged_into' AND m.retired_at IS NULL AND {visibility.record_sql('m.src_atom')}) "
             "SELECT t.root, ab.revision_id AS revision FROM topics t JOIN atom_about ab ON ab.about_id = t.id")
 
@@ -294,7 +292,7 @@ def _revision_filters(r: str, params: dict, lang: str | None) -> list[str]:
     if params["tag"] is not None:
         where.append(f"{r}.payload->'tags' @> %(tag)s")
     if params["about"] is not None:
-        topics = _subjects_sql("SELECT unnest(%(about)s::uuid[]) AS id", versions=not params["crystal"])
+        topics = _subjects_sql("SELECT unnest(%(about)s::uuid[]) AS id")
         where.append(f"{r}.id IN (SELECT revision FROM ({topics}) mentions)")
     if params["object"]:
         where.append(f"EXISTS (SELECT 1 FROM source so WHERE so.atom_revision_id = {r}.id "
@@ -427,7 +425,7 @@ def _count_field(conn, field: str, params: dict, scope: dict) -> dict:
         if field == "project":
             members = _projects_sql(roots + " AND a.kind = 'project'")
         else:
-            members = _subjects_sql(roots, versions=not params["crystal"])
+            members = _subjects_sql(roots)
         values = (f"SELECT f.record, 'atm:' || m.root::text AS id, {label} AS name "
                   f"FROM (SELECT {record} AS record, r.id AS revision {source}) f "
                   f"JOIN ({members}) m ON m.revision = f.revision "
