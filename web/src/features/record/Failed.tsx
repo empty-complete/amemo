@@ -20,15 +20,20 @@ export function Failed({ retry, text }: { retry: () => void; text?: string }) {
 export function KnownTitle({ recordRef }: { recordRef: string }) {
   const { __TSR_key: key } = usePagePlace();
   const qc = useQueryClient();
-  const tab = key && tabs.get().tabs.find((x) => pageOf(x).state.__TSR_key === key);
-  type List = { items?: { ref: string; label: string }[]; pages?: List[] };
-  let title = tab && tab.name;
+  type Name = { ref: string; label: string };
+  type List = { items?: Name[]; pages?: List[] };
+  const heading = (title: string) => <h1 className="rec__title">{title}</h1>;
   for (const [, list] of qc.getQueriesData<List>({ queryKey: ["records"] })) {
-    if (title) break;
     for (const page of list?.pages ?? [list]) {
-      title = page?.items?.find((x) => x.ref === recordRef)?.label;
-      if (title) break;
+      const row = page?.items?.find((x) => x.ref === recordRef);
+      if (row?.label) return heading(row.label);
     }
   }
-  return title ? <h1 className="rec__title">{title}</h1> : null;
+  for (const [, links] of qc.getQueriesData<{ other: Name }[]>({ queryKey: ["links"] })) {
+    const row = links?.find((x) => x.other.ref === recordRef);
+    if (row?.other.label) return heading(row.other.label);
+  }
+  // An existing tab can still bear the name of its previous page.
+  const tab = tabs.get().tabs.find((x) => x.entries.length === 1 && pageOf(x).state.__TSR_key === key);
+  return key && tab?.name ? heading(tab.name) : null;
 }

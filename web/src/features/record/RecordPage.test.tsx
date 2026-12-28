@@ -263,7 +263,7 @@ test("«⋯» без строк, которые ничего не сделают
   expect(screen.queryByText("Убрана сегодня")).toBeNull();
 });
 
-test("a failed page keeps the title from the list and offers another try", async () => {
+test.each(["list", "link"])("a failed page keeps the title from the %s", async (from) => {
   let fail = () => {};
   const wait = new Promise<void>((resolve) => {
     fail = resolve;
@@ -279,7 +279,9 @@ test("a failed page keeps the title from the list and offers another try", async
     ),
   );
   const { client } = await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
-  client.setQueryData(["records", null], { items: [{ ref: N1, label: "Заметка" }] });
+  const row = { ref: N1, label: "Заметка" };
+  if (from === "link") client.setQueryData(["links", "previous"], [{ other: row }]);
+  else client.setQueryData(["records", null, "pages"], { pages: [{ items: [row] }] });
   fail();
   await screen.findByText("Текст не открылся");
   expect(screen.getByRole("heading", { name: "Заметка" })).toBeVisible();

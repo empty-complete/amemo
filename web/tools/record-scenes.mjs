@@ -569,8 +569,20 @@ export default ({ base, t, open, shot, box, find, json, phone, versionRows, vers
         });
       }
       await serve(page, atom(14), { payload, fails: true });
-      await open(page, `/ui/atom/${encodeURIComponent(atom(14))}?view=human`, 600);
+      // Open it from a list so its name has already been read.
+      await page.route(
+        (url) => url.pathname.endsWith("/api/v1/records"),
+        async (route) => {
+          const response = await route.fetch();
+          const body = await response.json();
+          if (body.items[0]) Object.assign(body.items[0], { ref: atom(14), label: payload.label.ru });
+          await route.fulfill({ response, json: body });
+        },
+      );
+      await open(page, "/ui/records");
+      await page.locator(".record-list .rowgrid").getByText(payload.label.ru, { exact: true }).first().click();
       await page.locator("main").getByText(t("page.text_failed")).waitFor();
+      await page.getByRole("heading", { name: payload.label.ru, level: 1 }).waitFor();
       await shot(page, "189-record-failed");
     },
 

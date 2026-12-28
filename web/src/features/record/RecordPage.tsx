@@ -512,7 +512,7 @@ export function RecordPage({
   if (!record || (lost && !typed)) {
     const failed = (
       <Frame>
-        {!lost && code !== "session_old" && <KnownTitle recordRef={ref} />}
+        {!lost && status !== 401 && code !== "session_old" && <KnownTitle recordRef={ref} />}
         <Failed
           text={lost ? errorText(rec.error, t("region.offline")) : t("page.text_failed")}
           retry={() => void rec.refetch()}
