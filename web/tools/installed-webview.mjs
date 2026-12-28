@@ -127,6 +127,12 @@ async function passApps(page) {
     .then(() => true)
     .catch(() => false);
   if (!shown) return;
+  // the picture shows the rows; without them the step can be left all the same
+  await apps
+    .locator("[data-place]")
+    .first()
+    .waitFor({ timeout: 10_000 })
+    .catch(() => {});
   await page.screenshot({ path: join(report, "first-apps.png") });
   await apps.getByRole("button", { name: /^(Позже|Готово)$/ }).click();
   await expect(apps).toHaveCount(0);
