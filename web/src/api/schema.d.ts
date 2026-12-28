@@ -9268,7 +9268,7 @@ export interface components {
             /** @description The upper bound for all remaining steps in US cents, if known */
             total_cost?: number | null;
             /**
-             * @description subscription — the owner chose to wait; retry — a temporary failure is tried again by itself
+             * @description subscription — automatic at a limit or chosen by the owner; retry — a temporary failure is tried again by itself
              * @enum {string}
              */
             waiting?: "subscription" | "retry";

@@ -33,6 +33,7 @@ PURPOSES = {**dict.fromkeys(WAITED, "answer"), "research": "research", "deep_rev
 # Days a job may take; one day unless named here. A deep revision of an ordinary crystal runs for days on the
 # subscription's daily runs (plan 04 T3): it gets a month.
 DEADLINE_DAYS = {"deep_revision": 30}
+LIMITS = ("provider_limit", "runs_limit")
 RESUME = "The previous run was interrupted. Resume from the last verified checkpoint. Do not repeat completed actions."
 
 
@@ -258,7 +259,8 @@ def replan(conn, registry, row, policy):
     if switch is None and (asked or _signins(old) - _signins(snap)):
         switch = "ask"      # the next paid turn asks first, with today's keys and prices
     retry, consent = row["retry_at"], None
-    if state == "waiting_budget" and proposal and proposal.get("waiting"):
+    if (state == "waiting_budget" and proposal and proposal.get("waiting")
+            and (proposal.get("waiting") != "subscription" or _signins(snap))):
         # a wait goes on at its own time, and the count of waits grows only after a real refused try; the key it
         # offers is named again at once, with today's keys and prices, so «continue» covers what the page names
         question = _question(registry, row, snap, plan, set(kept), policy, proposal["step"], proposal)
@@ -531,7 +533,9 @@ def action(conn, registry, owner, job, body):
             conn.execute("UPDATE catalyst_job SET free_after=now(), reset_at=NULL, held=NULL WHERE id=%s", (job,))
             change(conn, job, "queued")
         elif op in ("confirm", "wait") and proposal.get("switch") and (
-                state == "waiting_user" or (state == "waiting_budget" and op == "confirm" and proposal.get("clients"))):
+                state == "waiting_user" or (state == "waiting_budget" and proposal.get("clients") and
+                                            (op == "confirm" or (proposal.get("waiting") == "subscription"
+                                                                 and row["switch"] != "paid")))):
             # One answer per job, valid while the job lives (budgets are checked on every step anyway).
             if proposal["id"] != body.get("proposal_id"):
                 raise Refused("proposal_expired", 409)
@@ -541,6 +545,9 @@ def action(conn, registry, owner, job, body):
             conn.execute("UPDATE catalyst_job SET switch=%s WHERE id=%s", ("paid" if op == "confirm" else "wait", job))
             if op == "confirm":
                 change(conn, job, "queued")
+            elif state == "waiting_budget":
+                # «Wait» in News acknowledges the existing wait without pushing the retry back.
+                conn.execute("UPDATE catalyst_job SET version=version+1 WHERE id=%s", (job,))
             else:
                 _wait(conn, row, proposal)
         else:
@@ -558,13 +565,14 @@ SOON = 3                    # minutes before a temporary failure is tried again 
 
 def _wait(conn, row, proposal):
     """Wait for the subscription: the next try at the reset time the client named, otherwise after 15, 30, then
-    every 60 minutes; never past the job's deadline. Nothing is used up while it waits. A reset later than the
-    deadline is said as such (late): the job will not wait that long, only the key or a stop can finish it."""
+    every 60 minutes. A subscription or run limit leaves the full execution window after the next try."""
     retry, deadline, known = conn.execute(
         "SELECT CASE WHEN reset_at > now() THEN reset_at ELSE now() + make_interval(mins => %s) END, deadline, "
         "reset_at > now() IS TRUE FROM catalyst_job WHERE id=%s",
         (WAITS[min(row["waits"], len(WAITS) - 1)], row["id"])).fetchone()
     now, late = datetime.now(timezone.utc), False
+    if proposal["switch"] in LIMITS:
+        deadline = max(deadline, retry + timedelta(days=DEADLINE_DAYS.get(row["intent"], 1)))
     if known and retry >= deadline:
         late = True
     elif not known and retry > deadline - timedelta(minutes=2):
@@ -575,8 +583,9 @@ def _wait(conn, row, proposal):
     if late:
         extra["late"] = True
     change(conn, row["id"], "waiting_budget", {**proposal, "id": str(uuid7()), **extra})
-    conn.execute("UPDATE catalyst_job SET waits=waits+1, retry_at=%s, offered=offered OR %s WHERE id=%s",
-                 (deadline if late else retry, bool(proposal.get("clients")), row["id"]))
+    conn.execute("UPDATE catalyst_job SET waits=waits+1, retry_at=%s, deadline=%s, offered=offered OR %s "
+                 "WHERE id=%s",
+                 (deadline if late else retry, deadline, bool(proposal.get("clients")), row["id"]))
 
 
 def _free(conn, row, name):
@@ -696,9 +705,14 @@ def _pick(conn, row, name, definition, policy, prior=(), strict=False):
     lost = row["switch"] == "wait" and not any(c.client not in adapters.PROVIDERS for c in every)
     again = offer is not None and (row["switch"] in ("ask", "paid") or (row["switch"] is None and row["offered"])
                                    or lost)
-    reason = independent or (reasons[0] if reasons else ("key_changed" if again else None))
+    limit = next((r for r in reasons if r in LIMITS), None)
+    reason = independent or limit or (reasons[0] if reasons else ("key_changed" if again else None))
     if soon:
         return None, "waiting_budget", {"switch": reason, "waiting": "retry", "retry": soon}
+    if offer and row["switch"] == "paid" and not independent:
+        return None, "waiting_user", {"switch": "key_changed"}
+    if reason in LIMITS:
+        return None, "waiting_budget", {"switch": reason, "waiting": "subscription", "ready": bool(offer)}
     if offer and reason and (row["switch"] is None or again or independent):
         return None, "waiting_user", {"switch": reason}
     if stopped:
@@ -732,7 +746,8 @@ def _question(registry, row, snap, plan, complete, policy, name, proposal, *, pa
         total += repeats * max((c.cost or 0 for c in options), default=0)
     costs = [c.cost for c in paid]
     known = bool(costs) and None not in costs
-    clients = list(dict.fromkeys(c.client for c in paid)) if proposal.get("waiting") != "retry" else []
+    ready = proposal.get("waiting") != "retry" and proposal.get("ready", True)
+    clients = list(dict.fromkeys(c.client for c in paid)) if ready else []
     # keys: the exact connections the answer covers (change() keeps them with the job, not on the page)
     return {"id": str(uuid7()), "step": name, "switch": proposal["switch"], "clients": clients,
             "cost": max(costs) if known else None, "total_cost": total if known else None,
@@ -772,7 +787,19 @@ def claim(conn, registry, owner, job, live):
             return None
         policy = resources.settings(conn, owner, lock=True)
         row = _row(conn, owner, job, True)
+        proposal = row["proposal"] or {}
+        limited = proposal.get("switch") in LIMITS
+        if limited and (row["state"] == "waiting_user" or
+                        (row["state"] == "waiting_budget" and proposal.get("late"))):
+            # Questions left by an older service also get their free retry.
+            _wait(conn, row, {k: v for k, v in proposal.items() if k != "late"})
+            return None
         if row["state"] == "waiting_budget" and row["retry_at"] <= datetime.now(timezone.utc):
+            if limited and row["deadline"] <= datetime.now(timezone.utc):
+                # The application may have been closed throughout the scheduled retry.
+                row["deadline"], = conn.execute(
+                    "UPDATE catalyst_job SET deadline=now()+make_interval(days => %s) WHERE id=%s RETURNING deadline",
+                    (DEADLINE_DAYS.get(row["intent"], 1), job)).fetchone()
             if (row["proposal"] or {}).get("waiting") == "subscription":
                 # the wait elapsed: the subscription is tried again
                 row["free_after"], = conn.execute("UPDATE catalyst_job SET free_after=now(), reset_at=NULL "

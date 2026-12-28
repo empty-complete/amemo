@@ -9456,7 +9456,7 @@ components:
         waiting:
           type: string
           enum: [subscription, retry]
-          description: subscription — the owner chose to wait; retry — a temporary failure is tried again by itself
+          description: subscription — automatic at a limit or chosen by the owner; retry — a temporary failure is tried again by itself
         retry:
           type: integer
           minimum: 0
