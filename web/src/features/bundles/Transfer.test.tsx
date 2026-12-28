@@ -1,7 +1,8 @@
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import * as auth from "../../api/auth";
+import { q } from "../../api/queries";
 import { db, MAIN_CRYSTAL } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
@@ -9,7 +10,7 @@ import { choose } from "../../test/select";
 import ExportPage from "./ExportPage";
 import ImportPage from "./ImportPage";
 
-test("the button counts its selection, private only by choice, and reports what could not travel", async () => {
+test("export counts records, includes private ones by choice and names omissions", async () => {
   const user = userEvent.setup();
   const saved = vi.spyOn(auth, "saveFile").mockResolvedValue(true);
   let body: unknown;
@@ -48,6 +49,23 @@ test("the button counts its selection, private only by choice, and reports what 
   saved.mockRestore();
 });
 
+test("including outdated records alone never grants access to private ones", async () => {
+  const user = userEvent.setup();
+  const counted: unknown[] = [];
+  server.use(
+    http.post("/api/v1/bundles/count", async ({ request }) => {
+      const { selection } = (await request.json()) as { selection: { statuses: string[] } };
+      counted.push(selection);
+      const old = selection.statuses.includes("deprecated");
+      return HttpResponse.json({ records: old ? 4 : 3, private: null, outdated: old ? 0 : 1 });
+    }),
+  );
+  await renderWithApp(<ExportPage />);
+  await user.click(await screen.findByRole("button", { name: "Взять и их" }));
+  await screen.findByRole("button", { name: "Выгрузить 4" });
+  expect(counted.at(-1)).toMatchObject({ include_private: false });
+});
+
 test("choosing a file and changing its destination run trials only, Add writes to the last one", async () => {
   const user = userEvent.setup();
   const sent: unknown[] = [];
@@ -63,7 +81,7 @@ test("choosing a file and changing its destination run trials only, Add writes t
       return HttpResponse.json({ counts: { new: body.crystal === work ? 4 : 2, same: 3 }, complete: true });
     }),
   );
-  await renderWithApp(<ImportPage />);
+  const { client } = await renderWithApp(<ImportPage />);
   const file = new File(["zip"], "a.zip", { type: "application/zip" });
   await user.upload(screen.getByLabelText("Выбрать файл", { selector: "input" }), file);
   await screen.findByRole("button", { name: "Добавить 2" });
@@ -73,7 +91,18 @@ test("choosing a file and changing its destination run trials only, Add writes t
     [MAIN_CRYSTAL, true],
     [work, true],
   ]);
-  await user.click(add);
+  expect(add).toBeEnabled();
+  const all = client.getQueryData(q.crystals().queryKey);
+  if (!all) throw new Error("Missing crystals");
+  await act(() => {
+    client.setQueryData(q.crystals().queryKey, { ...all, crystals: all.crystals.filter((c) => c.main) });
+  });
+  expect(await screen.findByText("Кристалла больше нет")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /^Добавить/ })).toBeNull();
+  await act(() => {
+    client.setQueryData(q.crystals().queryKey, all);
+  });
+  await user.click(await screen.findByRole("button", { name: "Добавить 4" }));
   expect(await screen.findByText("Новых записей в «Работа»: 4")).toBeInTheDocument();
   expect(sent.at(-1)).toEqual([work, false]);
 });

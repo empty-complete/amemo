@@ -128,7 +128,8 @@ function useExport() {
         ...(summary.left ?? []),
         ...(summary.missing_names ?? []).map((label) => ({ ref: label, label, why: "file" })),
       ];
-      const total = (summary.left?.length ?? 0) + (summary.missing_files ?? summary.missing_names?.length ?? 0);
+      const missing = summary.missing_files ?? summary.missing_names?.length ?? 0;
+      const total = (summary.left?.length ?? 0) + missing;
       setResult({ name, left, total });
     } catch (e) {
       if (signal.aborted) return;
@@ -191,18 +192,27 @@ export function CrystalExport({ crystal }: { crystal: Crystal }) {
   );
 }
 
-const initial = { what: [] as string[], source: "", period: "", date: "", as: "amemo", files: false, all: false };
+const initial = {
+  what: [] as string[],
+  source: "",
+  period: "",
+  date: "",
+  as: "amemo",
+  files: false,
+  outdated: false,
+  private: false,
+};
 
 export default function ExportPage() {
   const { t, i18n } = useTranslation();
   const list = useQuery(q.crystals());
   const build = useExport();
   const [fields, setFields] = useState(initial);
-  const { what, source, period, date, as, files, all } = fields;
+  const { what, source, period, date, as, files } = fields;
   const set = (next: Partial<typeof initial>) => {
     if (build.busy) return;
     build.clear();
-    setFields({ ...fields, all: false, ...next });
+    setFields({ ...fields, outdated: false, private: false, ...next });
   };
   const values = (prefix: string) =>
     what.filter((id) => id.startsWith(prefix)).map((id) => id.slice(prefix.length));
@@ -213,8 +223,8 @@ export default function ExportPage() {
     authors: values("author/").map(writerChoice),
     crystals: source ? [source] : [],
     since: valid ? periodStart(period === "date" ? date : period)?.toISOString() : undefined,
-    statuses: all ? [...LIVE, "superseded", "deprecated"] : LIVE,
-    include_private: all,
+    statuses: fields.outdated ? [...LIVE, "superseded", "deprecated"] : LIVE,
+    include_private: fields.private,
   };
   const body = { selection, anthology: as === "read" };
   const count = useQuery({
@@ -297,13 +307,22 @@ export default function ExportPage() {
             {!!omissions.length && (
               <>
                 <span>{t("transfer.excluded", { list: omissions.join(", ") })}</span>
-                <Button size="sm" variant="ghost" onPress={() => set({ all: true })}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onPress={() =>
+                    set({
+                      outdated: fields.outdated || !!result?.outdated,
+                      private: fields.private || !!result?.private,
+                    })
+                  }
+                >
                   {t("transfer.include")}
                 </Button>
               </>
             )}
-            {all && (
-              <Button size="sm" variant="ghost" onPress={() => set({ all: false })}>
+            {(fields.outdated || fields.private) && (
+              <Button size="sm" variant="ghost" onPress={() => set({})}>
                 {t("transfer.exclude")}
               </Button>
             )}

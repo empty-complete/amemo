@@ -90,7 +90,7 @@ function Preview({
     i18n.language,
   );
   const [target, setTarget] = useState<string>();
-  const crystal = crystals.find((c) => c.id === (target ?? switcher.id)) ?? switcher.main;
+  const crystal = crystals.find((c) => c.id === (target ?? switcher.id)) ?? (target ? null : switcher.main);
   const [moving, setMoving] = useState(false);
   const id = useId();
   const check = useQuery({
@@ -136,8 +136,8 @@ function Preview({
       return { result, crystal };
     },
     onSuccess: () => {
-      for (const k of ["records", "folders", "needs", "base", "changes", "graph", "crystals", "tags", "bundles"])
-        void qc.invalidateQueries({ queryKey: [k] });
+      const keys = ["records", "folders", "needs", "base", "changes", "graph", "crystals", "tags", "bundles"];
+      for (const k of keys) void qc.invalidateQueries({ queryKey: [k] });
     },
   });
   if (moving && source && migration.data)
@@ -225,17 +225,22 @@ function Preview({
               )}
             </>
           ) : null}
-          {upload && !source && !bad && crystal && (
-            <Row label={t("transfer.into")}>
+          {upload && !source && !bad && (
+            <Row label={t("transfer.into")} fault={target && !crystal && t("transfer.gone")}>
               <Select
                 label={t("transfer.into")}
-                value={crystal.id}
+                value={crystal?.id ?? ""}
                 disabled={put.isPending}
                 onChange={(v) => {
                   put.reset();
                   setTarget(v);
                 }}
               >
+                {!crystal && (
+                  <option value="" disabled>
+                    {t("transfer.choose")}
+                  </option>
+                )}
                 {crystals.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
