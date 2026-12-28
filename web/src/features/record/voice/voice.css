@@ -2,7 +2,8 @@
 .voice-anchor {
   position: fixed;
   z-index: 3;
-  bottom: calc(max(var(--keyboard), var(--status-height, 0px)) + var(--s-md));
+  /* above the status bar, whose height is 32 px where nothing else is said (write.css) */
+  bottom: calc(max(var(--keyboard), var(--status-height, 32px)) + var(--s-md));
   translate: -50% 0;
   width: min(var(--text-width), var(--column));
   display: flex;
@@ -33,6 +34,10 @@
   border: 1px solid var(--border);
   border-radius: calc(var(--r-panel) + var(--s-2xs));
   pointer-events: auto;
+}
+/* it takes the keys when it opens, and nothing in it is chosen by that */
+.voice:focus {
+  outline: none;
 }
 .voice .dictation__mic {
   height: 3.5rem;
