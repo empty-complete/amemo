@@ -56,8 +56,7 @@ export function Care({ care, show }: { care: CareState; show: (code: DocumentFil
     queryFn: async () => (await allRows("not_found", "")).rows[0]?.label ?? null,
     enabled: looked && result?.lines.some((line) => line.code === "not_found" && line.count === 1),
   });
-  if (care.view.error)
-    return <ReadFault error={care.view.error} retry={() => void care.view.refetch()} />;
+  if (care.view.error) return <ReadFault error={care.view.error} retry={() => void care.view.refetch()} />;
   if (!result) return null;
   const lines = result.lines
     .map((l) => (l.code === "not_found" ? { ...l, count: l.count - care.pending } : l))
@@ -142,7 +141,9 @@ export function Care({ care, show }: { care: CareState; show: (code: DocumentFil
         <Waiting>{t("docs.care.checking")}</Waiting>
       ) : result.partial ? (
         <div className="docs-task">
-          <span>{t("docs.care.partial")} <InfoTip>{t("docs.care.partial_info")}</InfoTip></span>
+          <span>
+            {t("docs.care.partial")} <InfoTip>{t("docs.care.partial_info")}</InfoTip>
+          </span>
           {button(t("docs.jobs.do.continue"), () => start(look))}
         </div>
       ) : !lines.length && !jobs.length && result.checked_at ? (
@@ -297,7 +298,11 @@ export function DeleteHeld({ line, close }: { line: CareLine; close: () => void 
     >
       {allowed.length > 0 && (
         <>
-          <ul className="docs-delete">{allowed.map((f) => <li key={f.digest}>{f.name}</li>)}</ul>
+          <ul className="docs-delete">
+            {allowed.map((f) => (
+              <li key={f.digest}>{f.name}</li>
+            ))}
+          </ul>
           <p>{t("docs.care.only")}</p>
           {cited > 0 && <p>{t("docs.care.stay", { count: cited })}</p>}
         </>

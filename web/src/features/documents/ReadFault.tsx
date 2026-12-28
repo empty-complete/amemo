@@ -9,7 +9,9 @@ export function ReadFault({ error, retry }: { error: unknown; retry: () => void 
   return (
     <div className="docs-task">
       {offline ? (
-        <span role="alert" className="muted">{t("docs.page.disconnected")}</span>
+        <span role="alert" className="muted">
+          {t("docs.page.disconnected")}
+        </span>
       ) : (
         <Fault role="alert">{t("docs.page.read_failed")}</Fault>
       )}

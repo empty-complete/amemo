@@ -101,7 +101,9 @@ export function CardAction({ cards, action, close, done }: Props) {
       {!send && !tooMany && plan.isPending && <RegionState state="loading" />}
       {accepted && <p role="status">{t("docs.page.filling", { count })}</p>}
       {!accepted && files > 0 && <p>{t("docs.page.pages", { count: files })}</p>}
-      {recipients.map((r) => <p key={r.to}>{recipientLine(t, r, false)}</p>)}
+      {recipients.map((r) => (
+        <p key={r.to}>{recipientLine(t, r, false)}</p>
+      ))}
       {empty && <p>{t("docs.lookup.nothing")}</p>}
       {error && <Fault role="alert">{errorText(error, t("region.offline"))}</Fault>}
       <WindowFoot>

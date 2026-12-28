@@ -18,9 +18,7 @@ const pdf = (text: string) =>
 const LETTER = "Letter about the terms of supply";
 const CATALOGUE = "Catalogue of anchors 2024";
 
-test("documents of any kind in one list: search, a link without a file, «Создать»", async ({
-  page,
-}) => {
+test("documents of any kind in one list: search, a link without a file, «Создать»", async ({ page }) => {
   const folder = mkdtempSync(join(tmpdir(), "amemo-list-"));
   const letter = join(folder, "supply-letter.pdf");
   const catalogue = join(folder, "anchor-catalogue.pdf");

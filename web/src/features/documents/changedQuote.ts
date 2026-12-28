@@ -27,7 +27,10 @@ const tokens = (s: string) => s.match(token) ?? [];
 
 function keyOf(word: string) {
   if (!/\d/.test(word)) return word;
-  const normalized = word.replace(/\s/g, "").replace(/[−–‒—‐‑﹣－]/g, "-").replace(",", ".");
+  const normalized = word
+    .replace(/\s/g, "")
+    .replace(/[−–‒—‐‑﹣－]/g, "-")
+    .replace(",", ".");
   const value = Number(normalized);
   return Number.isFinite(value) ? String(value) : normalized;
 }

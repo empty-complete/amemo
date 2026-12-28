@@ -169,8 +169,9 @@ export function AddDocument({ onImport, onFolder }: Props) {
           {preview.isSuccess && !answer?.line && (
             <Row label={t("docs.page.nothing")} hint={t("docs.page.verify")} />
           )}
-          {preview.error && !invalid && (
-            offline ? (
+          {preview.error &&
+            !invalid &&
+            (offline ? (
               <Row label={t("docs.page.offline")} hint={t("docs.page.network")} />
             ) : (
               <Fault role="alert">
@@ -178,8 +179,7 @@ export function AddDocument({ onImport, onFolder }: Props) {
                   ? t("docs.page.busy")
                   : errorText(preview.error, t("docs.page.read_failed"))}
               </Fault>
-            )
-          )}
+            ))}
           <WindowFoot>
             {answer?.known ? (
               <Link {...recordPath(`atm:${answer.known}`)}>{t("docs.file.do.open")}</Link>
@@ -192,7 +192,9 @@ export function AddDocument({ onImport, onFolder }: Props) {
               >
                 {!link || answer?.bib
                   ? t("docs.do.add")
-                  : preview.error && !invalid ? t("docs.page.retry") : t("docs.file.do.find")}
+                  : preview.error && !invalid
+                    ? t("docs.page.retry")
+                    : t("docs.file.do.find")}
               </Button>
             )}
           </WindowFoot>

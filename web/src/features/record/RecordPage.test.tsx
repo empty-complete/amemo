@@ -210,6 +210,16 @@ test("плохая цитата говорит о себе; «Взять эту 
   expect(sent[0]?.sources?.map((x) => x.quote)).toEqual([near]);
 });
 
+/** The window of the questions and the page it leads to, as the router shows them. */
+function QuestionThenRecord() {
+  const { pathname } = useLocation();
+  return pathname === "/documents" ? (
+    <DocumentQuestions kind="changed" close={() => {}} />
+  ) : (
+    <RecordPage recordRef={A3} />
+  );
+}
+
 test("a quote brought from Documents needs no further typing before Done", async () => {
   const user = userEvent.setup();
   const view = views[A3];
@@ -250,15 +260,7 @@ test("a quote brought from Documents needs no further typing before Done", async
       });
     }),
   );
-  function Page() {
-    const { pathname } = useLocation();
-    return pathname === "/documents" ? (
-      <DocumentQuestions kind="changed" close={() => {}} />
-    ) : (
-      <RecordPage recordRef={A3} />
-    );
-  }
-  await renderWithApp(<Page />, "/documents");
+  await renderWithApp(<QuestionThenRecord />, "/documents");
   await user.click(await screen.findByRole("button", { name: "Исправить по файлу" }));
   await screen.findByRole("textbox", { name: "Заголовок" });
   await user.click(screen.getByRole("button", { name: "Готово" }));

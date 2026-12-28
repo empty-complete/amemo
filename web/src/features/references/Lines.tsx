@@ -68,16 +68,17 @@ export function Lines({
             {/* the service escapes the HTML of a line: only <i>, <b> and <a> come from the style */}
             {/* biome-ignore lint/security/noDangerouslySetInnerHtml: escaped by amemo/cite/rich.py */}
             <span className="refs__text" dangerouslySetInnerHTML={{ __html: typeset(line.html) }} />
-            {!compact && line.marks.map((m) => (
-              <span key={m} className="refs__mark">
-                {t(MARK[m] ?? "refs.incomplete")}
-                {m === "no_year" && (
-                  <Link {...recordPath(line.id)} search={{ field: "issued" } as never} onClick={onLeave}>
-                    {t("refs.do.add")}
-                  </Link>
-                )}
-              </span>
-            ))}
+            {!compact &&
+              line.marks.map((m) => (
+                <span key={m} className="refs__mark">
+                  {t(MARK[m] ?? "refs.incomplete")}
+                  {m === "no_year" && (
+                    <Link {...recordPath(line.id)} search={{ field: "issued" } as never} onClick={onLeave}>
+                      {t("refs.do.add")}
+                    </Link>
+                  )}
+                </span>
+              ))}
           </li>
         ))}
       </ol>

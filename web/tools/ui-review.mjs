@@ -21,8 +21,8 @@ import { atWidths, newsScene } from "./news-scenes.mjs";
 import noteScenes from "./note-scenes.mjs";
 import recordScenes from "./record-scenes.mjs";
 import settingsScenes from "./settings-scenes.mjs";
-import documentScenes from "./ui-review-documents.mjs";
 import talkScenes, { only as talkOnly } from "./talk-scenes.mjs";
+import documentScenes from "./ui-review-documents.mjs";
 import generalScenes from "./ui-review-general.mjs";
 import { brokenLines } from "./ui-review-lines.ts";
 import voiceScenes from "./voice-scenes.mjs";
@@ -5388,7 +5388,10 @@ const scenes = {
       return String(j.items[0].id).replace(/^obj:/, "");
     });
     await open(page, `/ui/object/${id}`);
-    await page.locator(".rec__tools").getByRole("button", { name: t("page.more") }).click();
+    await page
+      .locator(".rec__tools")
+      .getByRole("button", { name: t("page.more") })
+      .click();
     await page.getByRole("menuitem", { name: t("teamwork.deviation.menu") }).click();
     await page.locator(".tw-form__chip").first().waitFor();
     await shot(page, "65-deviation-from-file");

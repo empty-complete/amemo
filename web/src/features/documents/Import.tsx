@@ -80,7 +80,7 @@ export default function Import({ initial: file, onClose }: { initial: File; onCl
   });
   const preview = inspect.data;
   const wrong = inspect.error instanceof ApiError && inspect.error.code === "import_format";
-  const error = wrong ? run.error : inspect.error ?? run.error;
+  const error = wrong ? run.error : (inspect.error ?? run.error);
   const none = wrong || preview?.entries === 0;
   return (
     <Window title={t("docs.import.title")} busy={run.isPending} onOpenChange={(open) => !open && onClose()}>
@@ -117,7 +117,9 @@ export default function Import({ initial: file, onClose }: { initial: File; onCl
             {t("docs.import.do.add", { count: preview.new })}
           </Button>
         ) : (
-          <Button size="sm" onPress={onClose}>{t("docs.page.done")}</Button>
+          <Button size="sm" onPress={onClose}>
+            {t("docs.page.done")}
+          </Button>
         )}
       </WindowFoot>
     </Window>

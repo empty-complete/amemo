@@ -53,7 +53,9 @@ export function Retractions({ onClose }: { onClose: () => void }) {
             {count ? t("docs.retract.found", { count, total: done.checked }) : t("docs.retract.none")}
           </p>
           {!count && <p className="muted">{t("docs.retract.compared", { count: done.checked })}</p>}
-          {done.retracted.map((id) => <Retracted key={id} id={id} />)}
+          {done.retracted.map((id) => (
+            <Retracted key={id} id={id} />
+          ))}
         </>
       ) : check.error ? (
         <Fault role="alert">
@@ -68,7 +70,9 @@ export function Retractions({ onClose }: { onClose: () => void }) {
       )}
       <WindowFoot>
         {done || check.isPending ? (
-          <Button size="sm" onPress={close}>{t(done ? "docs.page.done" : "docs.page.cancel")}</Button>
+          <Button size="sm" onPress={close}>
+            {t(done ? "docs.page.done" : "docs.page.cancel")}
+          </Button>
         ) : (
           <Button size="sm" onPress={() => check.mutate()}>
             {t(check.error ? "docs.page.retry" : "docs.retract.do.check")}

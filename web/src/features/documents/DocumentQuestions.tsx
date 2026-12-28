@@ -66,7 +66,11 @@ export default function DocumentQuestions({ kind, close }: { kind: Kind; close: 
   }, [focus, finished]);
   return (
     <Window
-      title={<span ref={title} tabIndex={-1}>{t(`docs.pair.${heading}`)}</span>}
+      title={
+        <span ref={title} tabIndex={-1}>
+          {t(`docs.pair.${heading}`)}
+        </span>
+      }
       className={finished ? "modal" : "modal docs-questions"}
       onOpenChange={(open) => !open && close()}
     >
@@ -89,7 +93,9 @@ export default function DocumentQuestions({ kind, close }: { kind: Kind; close: 
       {!pair && rows?.map((row) => <Changed key={row.id} item={row} />)}
       {(!pair || finished) && (
         <WindowFoot>
-          <Button size="sm" onPress={close}>{t("docs.page.done")}</Button>
+          <Button size="sm" onPress={close}>
+            {t("docs.page.done")}
+          </Button>
         </WindowFoot>
       )}
     </Window>

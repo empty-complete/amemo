@@ -18,7 +18,9 @@ const states = `
  link-none link-bad link-offline references references-menu export export-menu import retracted
  retracted-look retracted-done files twins-swap references-own-style list-retracted list-merged
  link-retracted retracted-found retracted-failed import-unread import-nothing import-wrong
-`.trim().split(/\s+/);
+`
+  .trim()
+  .split(/\s+/);
 
 const id = (i) => `0193b7c2-5e1a-7d40-9f2e-${String(i).padStart(12, "0")}`;
 const now = "2026-12-28T17:04:00Z";
@@ -45,7 +47,14 @@ const styles = ["elsevier-with-titles", "ieee", "apa", "gost-2018", "own"].map((
   sorts: false,
 }));
 const job = (kind, done, total, state = "running", result = {}) => ({
-  id: id(90), kind, done, total, failed: 0, state, result, started_at: now,
+  id: id(90),
+  kind,
+  done,
+  total,
+  failed: 0,
+  state,
+  result,
+  started_at: now,
 });
 
 async function fixtures(page, state, json) {
@@ -58,12 +67,13 @@ async function fixtures(page, state, json) {
     await new Promise((resolve) => page.once("close", resolve));
     await route.abort().catch(() => {});
   };
-  const error = (route, code = "unavailable") => route.fulfill({
-    status: 503,
-    contentType: "application/problem+json",
-    body: JSON.stringify({ title: "Нет связи", code, status: 503 }),
-  });
-  const problem = (route) => has("loading") ? pause(route) : has("offline") ? route.abort() : error(route);
+  const error = (route, code = "unavailable") =>
+    route.fulfill({
+      status: 503,
+      contentType: "application/problem+json",
+      body: JSON.stringify({ title: "Нет связи", code, status: 503 }),
+    });
+  const problem = (route) => (has("loading") ? pause(route) : has("offline") ? route.abort() : error(route));
   const route = (address, fn) => page.route((u) => u.pathname === `/api/v1/${address}`, fn);
   const answer = (address, body) => route(address, (r) => json(r, body));
   const langs = ["rus", "eng", "deu", "spa", "ita", "fra", "por", "pol"];
@@ -82,27 +92,36 @@ async function fixtures(page, state, json) {
       search: { on: false, state: "off", semantic: "off", locked: false },
       ocr: {
         mode: has("scans-off") ? "none" : "tesseract",
-        languages: selected, choices: langs, installed: selected, working: selected, locked: false,
+        languages: selected,
+        choices: langs,
+        installed: selected,
+        working: selected,
+        locked: false,
       },
     });
   });
   const split = ["part", "nothing", "many", "menu"].some(has);
   const picked = !split || has("nothing") || has("menu") ? [] : collections.slice(0, has("many") ? 7 : 2);
   const status =
-    ["closed", "silent", "wsl"].find(has) ??
-    (has("access") ? "forbidden" : has("old") ? "version" : "ready");
+    ["closed", "silent", "wsl"].find(has) ?? (has("access") ? "forbidden" : has("old") ? "version" : "ready");
   const shared = has("groups") ? [{ name: "Конструкции", library: "group:42" }] : [];
   await route("zotero", (r) => {
     if (library && issue) return problem(r);
     if (library && has("look") && r.request().url().includes("check=")) return pause(r);
     return json(r, {
       enabled: !has("none"),
-      count: 214, notes: true, whole: !split, picked: picked.map((c) => c.key),
+      count: 214,
+      notes: true,
+      whole: !split,
+      picked: picked.map((c) => c.key),
       groups: shared.map((g) => ({ ...g, count: 67, enabled: false })),
       read_at: has("ready") || split ? null : now,
       zotero: { state: status, count: 214 },
-      job: has("reading") ? job("zotero", 96, 214)
-        : has("partial") ? { ...job("zotero", 211, 214, "done"), failed: 3 } : null,
+      job: has("reading")
+        ? job("zotero", 96, 214)
+        : has("partial")
+          ? { ...job("zotero", 211, 214, "done"), failed: 3 }
+          : null,
     });
   });
   await answer("zotero/collections", { collections, groups: shared });
@@ -117,26 +136,46 @@ async function fixtures(page, state, json) {
   });
   await answer("references/list", { lines, missing: [], left: [], latex: "", style: styles[0].id });
   const rows = names.map((label, i) => ({
-    id: id(i), card: id(i), label, object: id(i + 10), version: 1,
-    name: label + ".pdf", type: "article-journal",
-    author: authors[i % 4], year: String(2020 + i % 4), kind: "file", status: "checked",
+    id: id(i),
+    card: id(i),
+    label,
+    object: id(i + 10),
+    version: 1,
+    name: label + ".pdf",
+    type: "article-journal",
+    author: authors[i % 4],
+    year: String(2020 + (i % 4)),
+    kind: "file",
+    status: "checked",
     records: i === 0 ? 8 : i,
     state: i === 2 ? "not_found" : i === 4 ? "no_place" : i === 6 ? "no_file" : "in_place",
-    retracted: i === 0 && has("retracted"), scan: i === 5, changed: i === 3,
+    retracted: i === 0 && has("retracted"),
+    scan: i === 5,
+    changed: i === 3,
   }));
   await route("documents", (r) => {
     if (state.startsWith("list") && issue) return problem(r);
     const query = new URL(r.request().url()).searchParams;
     const filter = query.get("filter");
     const removed = rows.slice(0, 3).map((row, i) => ({
-      ...row, merged: !i && has("merged") ? { id: id(70), label: names[1] } : null,
+      ...row,
+      merged: !i && has("merged") ? { id: id(70), label: names[1] } : null,
     }));
-    const items = has("empty") || query.get("q") ? [] : filter === "removed" ? removed
-      : filter === "not_found" ? rows.slice(2, 3) : rows;
+    const items =
+      has("empty") || query.get("q")
+        ? []
+        : filter === "removed"
+          ? removed
+          : filter === "not_found"
+            ? rows.slice(2, 3)
+            : rows;
     return json(r, { items, cursor: null, no_card: 0 });
   });
   const held = ["Обзор.pdf", "Расчёт.pdf", "Схема.pdf", "Наблюдения.pdf"].map((name, i) => ({
-    name, digest: String(i).repeat(64), size: 1024, cited: i === 1 ? 14 : 0,
+    name,
+    digest: String(i).repeat(64),
+    size: 1024,
+    cited: i === 1 ? 14 : 0,
   }));
   const options = {
     zotero_trash: { count: 2 },
@@ -169,7 +208,11 @@ async function fixtures(page, state, json) {
   }
   const filters = { all: has("empty") ? 0 : 264, removed: has("empty") || has("well") ? 0 : 3 };
   const care = () => ({
-    filters, checked_at: now, due: false, partial: has("cut"), jobs,
+    filters,
+    checked_at: now,
+    due: false,
+    partial: has("cut"),
+    jobs,
     lines: codes.map((code) => ({ code, ...options[code] })),
   });
   await route("documents/care", (r) => json(r, care()));
@@ -195,12 +238,16 @@ async function fixtures(page, state, json) {
     return json(r, { preview, added: [], refused: [] });
   });
   await answer("references/import/inspect", {
-    entries: has("wrong") ? 0 : 50, new: has("nothing") ? 0 : 38, known: 12,
-    unread: [14, 96, 210].map((line) => ({ line })), unread_count: has("unread") ? 3 : 0,
+    entries: has("wrong") ? 0 : 50,
+    new: has("nothing") ? 0 : 38,
+    known: 12,
+    unread: [14, 96, 210].map((line) => ({ line })),
+    unread_count: has("unread") ? 3 : 0,
   });
   await route("documents/retractions/check", (r) =>
-    has("look") ? pause(r) : has("failed") ? error(r)
-      : json(r, { checked: 214, retracted: has("found") ? [id(0)] : [] }),
+    has("look")
+      ? pause(r)
+      : has("failed")
   );
   for (let i = 0; i < 2; i++) {
     await answer("documents/" + id(i), {

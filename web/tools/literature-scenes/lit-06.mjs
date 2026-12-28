@@ -9,7 +9,10 @@ export default ({ base, t, open, shot }) => ({
     await open(page, `/ui/object/${file.id}`);
     const block = page.locator(".file-block");
     await block.waitFor();
-    await page.locator(".rec__tools").getByRole("button", { name: t("page.more") }).click();
+    await page
+      .locator(".rec__tools")
+      .getByRole("button", { name: t("page.more") })
+      .click();
     await page.getByRole("menuitem", { name: t("docs.file.do.ai") }).waitFor();
     await shot(page, "lit06-file-block");
   },
