@@ -746,6 +746,21 @@ def test_resend_lost_sends_a_model_text_as_the_model(two):
     assert agent == "model:claude.alex"
 
 
+def test_resend_lost_sends_every_lost_text_of_a_record_as_its_own_revision(two):
+    a, server = two["a"], two["server"]
+    record_id = rid(a.write(doc("Человек")))
+    a.exchange()
+    lost = [_lost_revision(a, record_id, "Текст модели", agent="model:claude"),
+            _lost_revision(a, record_id, "Правка человека")]
+    a.conn.execute("DELETE FROM sync_known WHERE ref = %s", (lost[0],))      # правка, об ответе на которую не узнали
+    done = sync.resend_lost(a.conn, "team", agent=a.agent, transport=a.transport)
+    assert done["resent"] == [f"atm:{record_id}"]
+    rows = server.execute("SELECT r.id, c.agent FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
+                          "WHERE r.atom_id = %s ORDER BY r.n", (record_id,)).fetchall()
+    assert rows[1:] == [(lost[0], "model:claude.alex"), (lost[1], a.agent)]
+    assert sync.summary(a.conn, a.crystal)["lost"] == 0
+
+
 def test_a_waiting_version_the_server_lost_does_not_go_before_an_edit(two):
     """Сервер потерял предложение, которое никто не решил, и текст после него: правка человека не делает предложение
     основным текстом."""

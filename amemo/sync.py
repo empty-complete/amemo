@@ -3486,9 +3486,10 @@ def lost_links(conn, remote: Remote) -> list[uuid.UUID]:
 
 def resend_lost(conn: psycopg.Connection, name: str, *, agent: str, transport: Transport | None = None,
                 store=None) -> dict:
-    """Отправить снова ревизии, которые сервер потерял: тело последней такой ревизии записи — правкой на сервер от
-    его текущей ревизии (она станет ревизией сервера или расхождением). Здесь ревизия остаётся как была (её текст не
-    удаляется) и перестаёт числиться потерянной.
+    """Отправить снова ревизии, которые сервер потерял: все такие тексты записи по порядку, каждый — своей ревизией от
+    своего автора. Если сервер ушёл вперёд, уходит только последний — правкой от той ревизии, что у сервера есть (она
+    станет ревизией сервера или расхождением). Здесь ревизия остаётся как была (её текст не удаляется) и перестаёт
+    числиться потерянной.
 
     Whole lost records leave with their files (store, review life-11): resent lists only records whose unit the
     server accepted; failed — the others, each with the code and the sentence of its refusal (a file that could not
@@ -3536,6 +3537,11 @@ def resend_lost(conn: psycopg.Connection, name: str, *, agent: str, transport: T
                 failed.append({"ref": ref, "code": "not_sent",
                                "message": "a link of this record was not sent yet: it waits for the next exchange"})
     for atom_id, rev_id in lost_revisions(conn, remote):
+        n = conn.execute("SELECT n FROM atom_revision WHERE id = %s", (rev_id,)).fetchone()[0]
+        for earlier in _lost_under(conn, atom_id, n)[:-1]:
+            # each text goes as its own revision; when one cannot, its words leave within the newest one, as before
+            if not _resend(conn, remote, transport, atom_id, earlier, agent=agent, moved=False)[0]:
+                break
         done, failure = _resend(conn, remote, transport, atom_id, rev_id, agent=agent)
         if done:
             sent.append(f"atm:{atom_id}")
