@@ -19,7 +19,7 @@ import { authHeaders } from "../../api/auth";
 import { IconButton } from "../../ui/IconButton";
 
 import { markRange, scrollWithin } from "./mark";
-import { addPage, type Layout, MIN_READ, type PageSize, pdfFit } from "./pdfFit";
+import { addPage, type Layout, MIN_READ, pageScale, type PageSize, pdfFit } from "./pdfFit";
 import { findQuote } from "./quote";
 import { type Picked, picked, Selection } from "./Selection";
 import "../record/i18n/load";
@@ -282,11 +282,14 @@ export default function PdfPage({
   const initial = Math.min(Math.max(page, 1), Math.max(pages, 1));
   const target = quotePage ?? initial;
   const room = Math.max(1, width - 16) * (zoom ? 1.5 : 1);
-  const read = Math.max(layout.widest, (base?.w ?? 1) * MIN_READ);
-  const scale = room / read;
-  const onSize = useCallback((n: number, size: PageSize) => {
-    setLayout((seen) => addPage(seen, n, size));
-  }, []);
+  const paper = base?.w ?? 1;
+  const scale = pageScale(layout, current, paper, room);
+  const onSize = useCallback(
+    (n: number, size: PageSize) => {
+      setLayout((seen) => addPage(seen, n, size, paper));
+    },
+    [paper],
+  );
 
   const toPage = useCallback((n: number) => {
     const el = view.current?.querySelector<HTMLElement>(`[data-page="${n}"]`);
@@ -486,7 +489,7 @@ export default function PdfPage({
                 key={n}
                 doc={doc}
                 n={n}
-                scale={scale}
+                scale={pageScale(layout, n, paper, room)}
                 drawWidth={room / MIN_READ}
                 size={layout.sizes.get(n) ?? base}
                 onSize={onSize}
