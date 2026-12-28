@@ -98,8 +98,9 @@ function Counter({ count, at, next }: Pick<ReturnType<typeof useChanges>, "count
 
 type Opened = {
   recordRef: string;
-  /** «Объединить…» of the record: the joining with the version of the address opens at once. */
-  step?: "merge";
+  /** «Объединить…» of the record: the joining with the version of the address opens at once; elsewhere: the rows of
+   * the other crystals do. */
+  step?: "merge" | "elsewhere";
   /** That joining was opened from the send window: compared from the taken text. */
   base?: "taken";
   /** Opened from the page of the record, not by an address: the list takes the focus. */
@@ -124,7 +125,7 @@ function Shown({
   const typed = useTyped(view);
   const { place, open, close } = useBeside<Place>();
   const [marks, setMarks] = useState(true);
-  const [rowsOpen, setRowsOpen] = useState(false);
+  const [rowsOpen, setRowsOpen] = useState(step === "elsewhere");
   const [joining, setJoining] = useState<Joining | null>(null);
   const column = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -243,7 +244,12 @@ function Shown({
           )
         }
       />
-      <Others graph={graph} recordRef={recordRef} family={view.versions?.family} />
+      <Others
+        graph={graph}
+        recordRef={recordRef}
+        family={view.versions?.family}
+        elsewhere={step === "elsewhere"}
+      />
     </div>
   );
 
@@ -329,7 +335,7 @@ function Shown({
       count={view.version_count ?? graph.nodes.filter((n) => !n.technical).length}
       node={chosen}
       open={rowsOpen}
-      focused={!!fromPage}
+      focused={!!fromPage && step !== "elsewhere"}
       onOpen={setRowsOpen}
       onClose={leave}
     >

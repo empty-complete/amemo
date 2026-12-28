@@ -158,14 +158,30 @@ export function VersionList({
   );
 }
 
-/** «Другие изменения 5 ⌄». */
-function Closed({ name, count, children }: { name: string; count: number; children: ReactNode }) {
+/** «Другие изменения 5 ⌄». asked: one came for it, so it is open and has the focus. */
+function Closed({
+  name,
+  count,
+  asked = false,
+  children,
+}: {
+  name: string;
+  count: number;
+  asked?: boolean;
+  children: ReactNode;
+}) {
   const id = useId();
-  const [open, setOpen] = useState(false);
+  const line = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(asked);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the versions open
+  useEffect(() => {
+    if (asked) line.current?.focus();
+  }, []);
   if (!count) return null;
   return (
     <div className="vs__other">
       <button
+        ref={line}
         type="button"
         className="morebtn vs__fold"
         aria-expanded={open}
@@ -187,10 +203,13 @@ export function Others({
   graph,
   recordRef,
   family,
+  elsewhere,
 }: {
   graph: VersionGraph;
   recordRef: string;
   family: Member[] | undefined;
+  /** The grey line spoke of a text in another crystal: its rows are open at once. */
+  elsewhere?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
@@ -230,7 +249,7 @@ export function Others({
           ))}
         </ul>
       </Closed>
-      <Closed name={t("versions.elsewhere")} count={family?.length ?? 0}>
+      <Closed name={t("versions.elsewhere")} count={family?.length ?? 0} asked={elsewhere}>
         <FamilyRows recordRef={recordRef} family={family} />
       </Closed>
     </>

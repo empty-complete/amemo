@@ -1,6 +1,7 @@
 // The one word of the grey line that needs the person (FINAL 3.2): a page never has two signs of need. The line of a
 // typed text and the exchange that failed come first; the page draws those itself.
 import type { components } from "../../api/schema";
+import { otherKin } from "../versions/kin";
 
 type S = components["schemas"];
 type View = S["RecordView"];
@@ -40,14 +41,19 @@ export function needOf(
   return now.answers ? { is: "answer" } : null;
 }
 
+/** at: the version its words open; elsewhere: they open the rows of the other crystals. */
+export type OtherText = { at?: string; crystal?: string; step?: "elsewhere" };
+
 /** Another text of the record, which its own words open: a newer one, one that went apart, that of the person's own
- * record, one put away in its crystal. Never the one the person decided to leave. */
-export function otherText(view: View): { at: string; crystal?: string } | null {
-  const other = view.versions?.other;
-  if (!other || other.kept) return null;
-  const { state, head: at } = other;
-  if (state === "retired") return { at, crystal: other.crystal.name };
-  const differs = ["newer", "apart_clean", "apart_same", "unknown"];
-  if (other.mine) differs.push("mine_newer");
-  return differs.includes(state) ? { at } : null;
+ * record, one put away in its crystal, that of a second cloud crystal. Never the one the person decided to leave. */
+export function otherText({ versions }: View): OtherText | null {
+  const other = versions?.other;
+  if (other && !other.kept) {
+    const { state, head: at } = other;
+    if (state === "retired") return { at, crystal: other.crystal.name };
+    const differs = ["newer", "apart_clean", "apart_same", "unknown"];
+    if (other.mine) differs.push("mine_newer");
+    if (differs.includes(state)) return { at };
+  }
+  return otherKin(versions) ? { step: "elsewhere" } : null;
 }

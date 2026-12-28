@@ -731,7 +731,8 @@ by themselves, and one crystal link brings everybody back:
 
 One record that two servers hold (one bundle on both, or a record published into a second crystal with the mark
 «Отметка: есть и в кристалле …») is one row in a member's amemo while the texts are equal; different texts show both
-rows, each with the mark «Есть и в кристалле …», until the person says «Одна запись» or «Разные записи».
+rows, each with the mark «Есть и в кристалле …», until the person says «Одна запись» or «Разные записи». The page of
+such a record says «есть другой текст», and a press opens those two buttons in its versions.
 
 ## Keeping a crystal in brief
 

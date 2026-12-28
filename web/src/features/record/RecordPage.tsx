@@ -61,7 +61,7 @@ function Note({ view: saved }: { view: View }) {
   const target = useWikiTarget(wholeText(view.payload, lang), links, view.about);
   const { place, open, close } = useBeside<Place>();
   const { ref } = view;
-  const openVersions = (at?: string, more: { step?: "merge"; base?: "taken" } = {}) => {
+  const openVersions = (at?: string, more: { step?: "merge" | "elsewhere"; base?: "taken" } = {}) => {
     const search = { view: "versions", ...(at ? { at } : {}), ...more };
     void navigate({ to: "/atom/$ref", params: { ref }, search: search as never });
   };
@@ -93,7 +93,7 @@ function Note({ view: saved }: { view: View }) {
         other={otherText(view)}
         readOnly={rights.readOnly}
         said={said || undefined}
-        onVersions={(to) => openVersions(to)}
+        onVersions={(to, step) => openVersions(to, step && { step })}
         onAnswer={answer}
       />
       <div className="rec__under">
@@ -201,7 +201,7 @@ export function RecordPage({
   revision?: number;
   /** The chosen version. */
   at?: string;
-  step?: "merge";
+  step?: "merge" | "elsewhere";
   /** The merge opened from the send window compares from the taken text. */
   base?: "taken";
 }) {

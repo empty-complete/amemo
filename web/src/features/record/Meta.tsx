@@ -21,7 +21,7 @@ import { ownLine, visible } from "../versions/tree";
 import { personName, shortDate } from "../versions/words";
 import { failed } from "../write/submitQueue";
 import { useAway } from "./away";
-import type { Need } from "./need";
+import type { Need, OtherText } from "./need";
 import type { Room } from "./room";
 import "./i18n/load";
 
@@ -151,11 +151,11 @@ export function Meta({
   room: Room;
   need: Need | null;
   /** «есть другой текст ›»: only while nothing needs the person. */
-  other: { at: string; crystal?: string } | null;
+  other: OtherText | null;
   readOnly: boolean;
   /** The line of the typed text, or of an exchange that failed: it stands in place of a need. */
   said?: ReactNode;
-  onVersions: (at?: string) => void;
+  onVersions: (at?: string, step?: OtherText["step"]) => void;
   onAnswer: () => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -213,7 +213,11 @@ export function Meta({
         )}
         {other && !need && !said && (
           <span className="meta__part">
-            <button type="button" className="golink meta__ink" onClick={() => onVersions(other.at)}>
+            <button
+              type="button"
+              className="golink meta__ink"
+              onClick={() => onVersions(other.at, other.step)}
+            >
               <span>
                 {other.crystal ? t("page.other_away", { crystal: other.crystal }) : t("page.other_text")}
               </span>

@@ -93,7 +93,10 @@ test("the map card says that another crystal holds the record with another text"
     />
   );
   const { unmount } = await renderWithApp(line(false));
-  expect(screen.getByRole("link", { name: "Есть и в кристалле «Склад»" })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Есть и в кристалле «Склад»" })).toHaveAttribute(
+    "href",
+    expect.stringContaining("step=elsewhere"),
+  );
   unmount();
   // the two stand as one row: the other text is behind it
   await renderWithApp(line(true));

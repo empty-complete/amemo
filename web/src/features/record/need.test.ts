@@ -53,3 +53,17 @@ test("another text: a newer one, one apart, my own from a page of the crystal; n
   expect(otherText(record(other("same", { mine: true })))).toBeNull();
   expect(otherText(record())).toBeNull();
 });
+
+test("another text of a second cloud crystal is said too, unless it is the same or a record of its own", () => {
+  const kin = (more: object, versions: object | null | undefined = { other: null }) => {
+    const family = [{ same: false, folded: false, apart: false, ...more }];
+    return record({ versions: { ...versions, family } as never });
+  };
+  expect(otherText(kin({}))).toEqual({ step: "elsewhere" });
+  expect(otherText(kin({ folded: true }))).toEqual({ step: "elsewhere" });
+  expect(otherText(kin({ same: true }))).toBeNull();
+  expect(otherText(kin({ apart: true }))).toBeNull();
+  // the one that came to the person's own record is opened first
+  expect(otherText(kin({}, other("newer").versions))).toEqual({ at: "head" });
+  expect(otherText(kin({}, other("newer", { kept: true }).versions))).toEqual({ step: "elsewhere" });
+});

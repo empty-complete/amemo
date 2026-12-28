@@ -81,6 +81,8 @@ export const versionsMock = {
   item: ITEM,
   /** the cloud record (CLOUD_REF) has no own version yet: its text may be copied into a personal crystal */
   ownMissing: false,
+  /** the same record in other cloud crystals: RecordView.versions.family of CLOUD_REF */
+  family: [] as S["FamilyMember"][],
   places: 2,
   /** state "retired": why the cloud record is out of use there and what took its place */
   retired: { status: "rejected" } as Pick<NonNullable<S["RecordVersions"]["other"]>, "status" | "into">,
@@ -129,6 +131,7 @@ export function recordVersions(ref: string): S["RecordVersions"] | undefined {
       total: 1,
       other: null,
       dot: false,
+      family: m.family,
       // who would read the cloud text in the main personal crystal: the record menu asks (svc2-1)
       exposes: m.exposes,
       can: { update: false, merge: false, keep: false, send: false, own: true, compare: false },

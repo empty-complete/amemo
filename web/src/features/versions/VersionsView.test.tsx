@@ -82,6 +82,21 @@ test("«5 версий» opens my present text, «есть другой текс
   expect(writes()).toEqual([]);
 });
 
+test("another text in a second crystal: the grey line opens the rows of the other crystals", async () => {
+  const kin = { crystal: LAB.id, crystal_name: "Склад", same: false, folded: false, apart: false };
+  const family = [{ ...kin, record: VERSIONED, found: "id" }];
+  Object.assign(versionsMock, { state: "newer", ownMissing: true, family });
+  const { router } = await open("", CLOUD_REF);
+  await press(P.other_text);
+  const there = await screen.findByRole("button", { name: `${V.elsewhere} 1` });
+  expect(there).toHaveAttribute("aria-expanded", "true");
+  await waitFor(() => expect(there).toHaveFocus());
+  expect(screen.getByText("Склад")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: V.act.one })).toBeInTheDocument();
+  expect(router.state.location.search).toEqual({ view: "versions", step: "elsewhere" });
+  expect(writes()).toEqual([]);
+});
+
 test("a proposal is named in the grey line and opens with its author; my text stays the first one", async () => {
   versionsMock.state = "suggested_other";
   await open("");
