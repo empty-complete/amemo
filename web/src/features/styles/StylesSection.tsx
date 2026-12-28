@@ -1,42 +1,39 @@
-// Settings → «Документы» → «Библиография» (literature 8.7, lit-25), like Zotero's style manager: the table, «Из
-// файла», «Вернуть исходные», «Ещё стили», and one quiet line under it that the CC BY-SA licence of the CSL styles
-// asks for.
-// «Убрать» takes the row at once; «Стиль убран.» with «Вернуть» stays until the next change.
-import { Button } from "@heroui/react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+// One radio group across all the headings. The service prints each example with the actual formatter.
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
-import { type ReferenceStyle, referenceApi, type StyleTable, styleApi } from "../../api/references";
+import { type StyleTable, styleApi } from "../../api/references";
+import { More } from "../../ui/More";
 import { RegionState } from "../../ui/RegionState";
+import { styleGroups, typeset } from "../references/styleGroups";
+import { styleName } from "../references/StyleSelect";
+import { Fault, Group, Row } from "../settings/Row";
+import { remark, say } from "../write/submitQueue";
 import { AddStyle } from "./AddStyle";
-import { MoreStyles } from "./MoreStyles";
-import { StylesTable } from "./StylesTable";
+import "../references/i18n/load";
 import "./i18n/load";
 import "./styles.css";
 
 export default function StylesSection() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const qc = useQueryClient();
-  const table = useQuery({ queryKey: ["reference-styles"], queryFn: referenceApi.styles });
-  const [removed, setRemoved] = useState<ReferenceStyle | null>(null);
-  const [more, setMore] = useState(false);
-  const [busy, setBusy] = useState(false);
-  // a replaced file prints other lines under the same id: an open «Список» asks again
-  const put = (next: StyleTable) => {
-    qc.setQueryData(["reference-styles"], { styles: next.styles, last: next.last });
-    void qc.invalidateQueries({ queryKey: ["reference-list"] });
-  };
-  async function change(work: () => Promise<StyleTable>, after?: (next: StyleTable) => void) {
-    setBusy(true);
-    try {
-      const next = await work();
-      put(next);
-      after?.(next);
-    } finally {
-      setBusy(false);
-    }
-  }
+  const name = useId();
+  const language = i18n.language === "en" ? "en" : "ru";
+  const table = useQuery({
+    queryKey: ["style-examples", language],
+    queryFn: () => styleApi.examples(language),
+  });
+  const change = useMutation({
+    scope: { id: "reference-style" },
+    mutationFn: (work: () => Promise<StyleTable>) => work(),
+    onSuccess: (next) => {
+      qc.setQueryData(["reference-styles"], next);
+      void qc.invalidateQueries({ queryKey: ["style-examples"] });
+      void qc.invalidateQueries({ queryKey: ["reference-list"] });
+    },
+    onError: () => void qc.invalidateQueries({ queryKey: ["style-examples"] }),
+  });
   if (table.isPending) return <RegionState state="loading" />;
   if (table.isError)
     return (
@@ -46,56 +43,52 @@ export default function StylesSection() {
         retry={() => table.refetch()}
       />
     );
+  const remove = (id: string) =>
+    change.mutate(() => styleApi.remove(id), {
+      onSuccess: () =>
+        say("style", t("styles.removed"), t("styles.do.undo"), () => change.mutate(() => styleApi.undo(id))),
+    });
+  const added = (next: StyleTable) => {
+    const id = next.added?.at(-1)?.id;
+    change.mutate(() => (id ? styleApi.use(id) : Promise.resolve(next)), {
+      onSuccess: () => remark(t("styles.added")),
+    });
+  };
   return (
-    <div className="styles-set">
-      <StylesTable
-        styles={table.data.styles}
-        busy={busy}
-        onRemove={(s) =>
-          void change(
-            () => styleApi.remove(s.id),
-            () => setRemoved(s),
-          )
-        }
-      />
-      {removed && (
-        <p className="styles-set__line" role="status">
-          {t("styles.removed")}
-          <Button
-            size="sm"
-            variant="ghost"
-            isDisabled={busy}
-            onPress={() =>
-              void change(
-                () => styleApi.undo(removed.id),
-                () => setRemoved(null),
-              )
-            }
-          >
-            {t("styles.do.undo")}
-          </Button>
-        </p>
-      )}
-      <div className="styles-set__acts">
-        <AddStyle disabled={busy} onAdded={(next) => (put(next), setRemoved(null))} />
-        <Button
-          size="sm"
-          variant="outline"
-          isDisabled={busy}
-          onPress={() => void change(styleApi.restore, () => setRemoved(null))}
-        >
-          {t("styles.do.restore")}
-        </Button>
-        <Button size="sm" variant="outline" onPress={() => setMore(true)}>
-          {t("styles.do.more")}
-        </Button>
-      </div>
-      <p className="styles-set__credit">
-        <a href="https://citationstyles.org/" target="_blank" rel="noreferrer">
-          {t("styles.credit")}
-        </a>
-      </p>
-      {more && <MoreStyles onClose={() => setMore(false)} onAdded={put} />}
-    </div>
+    <>
+      <p className="muted">{t("styles.preview")}</p>
+      {styleGroups(table.data.styles).map(({ key, items }) => (
+        <Group key={key} title={t(`styles.${key}`)}>
+          {items.map((s) => (
+            <div className="style-example" key={s.id}>
+              <label>
+                <input
+                  type="radio"
+                  name={name}
+                  checked={table.data.last === s.id}
+                  onChange={() => change.mutate(() => styleApi.use(s.id))}
+                />
+                <span>
+                  {styleName(t, s, language)}
+                  {s.example && <small>{typeset(s.example)}</small>}
+                </span>
+              </label>
+              {s.origin === "added" && table.data.styles.length > 1 && (
+                <More deeds={[{ id: "remove", label: t("styles.do.remove"), run: () => remove(s.id) }]} />
+              )}
+            </div>
+          ))}
+        </Group>
+      ))}
+      <Group>
+        <Row label={t("styles.file")} info={t("styles.file_info")}>
+          <AddStyle disabled={change.isPending} onAdded={added} />
+        </Row>
+      </Group>
+      {change.error && <Fault role="alert">{errorText(change.error, t("region.offline"))}</Fault>}
+      <a className="styles-credit" href="https://citationstyles.org/" target="_blank" rel="noreferrer">
+        {t("styles.credit")}
+      </a>
+    </>
   );
 }

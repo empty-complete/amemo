@@ -6,6 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import { choose, selectTrigger } from "../../test/select";
 import type { Choice, View } from "./view";
 import { ZoteroSection } from "./ZoteroSection";
 
@@ -52,7 +53,7 @@ test("галочка группы шлёт одни группы, и одной 
   const sent = await open({}, [{ library: "group:42", name: "Лаборатория" }]);
   const groups = await screen.findByRole("group", { name: "Группы" });
   expect(screen.getByRole("button", { name: "Прочитать" })).toBeDisabled();
-  await userEvent.click(within(groups).getByRole("checkbox", { name: "Лаборатория" }));
+  await userEvent.click(within(groups).getByRole("switch", { name: "Лаборатория" }));
   await waitFor(() => expect(screen.getByRole("button", { name: "Прочитать" })).toBeEnabled());
   expect(sent).toEqual([{ groups: ["group:42"] }]);
 });
@@ -67,10 +68,10 @@ test("две быстрые галочки: вторая не снимает п�
     { library: "group:43", name: "Кафедра" },
   ];
   const sent = await open({}, two, held);
-  const first = await screen.findByRole("checkbox", { name: "Лаборатория" });
+  const first = await screen.findByRole("switch", { name: "Лаборатория" });
   await userEvent.click(first);
   await waitFor(() => expect(first).toBeChecked());
-  await userEvent.click(screen.getByRole("checkbox", { name: "Кафедра" }));
+  await userEvent.click(screen.getByRole("switch", { name: "Кафедра" }));
   answer();
   await waitFor(() => expect(sent).toEqual([{ groups: ["group:42"] }, { groups: ["group:42", "group:43"] }]));
   await waitFor(() => expect(screen.getByRole("button", { name: "Прочитать" })).toBeEnabled());
@@ -81,23 +82,24 @@ test("отмеченные группа и коллекция, которых в
   const gone = [{ library: "group:57", enabled: true, read_at: "2026-12-27T09:00:00Z" }];
   const sent = await open({ picked: ["C9D9E9F9"], groups: gone }, []);
   await waitFor(() => expect(screen.getByRole("button", { name: "Обновить" })).toBeEnabled());
-  await userEvent.click(await screen.findByRole("checkbox", { name: "C9D9E9F9: нет в Zotero" }));
-  await userEvent.click(screen.getByRole("checkbox", { name: "57: нет в Zotero" }));
+  await userEvent.click(await screen.findByRole("button", { name: /^Убрать C9D9E9F9/ }));
+  await userEvent.click(screen.getByRole("switch", { name: "57: нет в Zotero" }));
   await waitFor(() => expect(sent).toEqual([{ whole: false, picked: [] }, { groups: [] }]));
-  await waitFor(() => expect(screen.queryByText(/нет в Zotero/)).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("switch", { name: /нет в Zotero/ })).toBeNull());
 });
 
 test("Zotero не отдал группы: коллекции на месте, у групп строка", async () => {
   await open({}, null);
   const groups = await screen.findByRole("group", { name: "Группы" });
   expect(within(groups).getByText("Zotero не ответил.")).toBeInTheDocument();
-  expect(screen.getByRole("checkbox", { name: "Фасады" })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("combobox", { name: "Коллекции" }));
+  expect(await screen.findByRole("option", { name: "Фасады" })).toBeInTheDocument();
 });
 
 test.each([
   ["missing", "Не прочитано."],
   ["bad_answer", "Не прочитано."],
-  ["silent", "Zotero не ответил."],
+  ["silent", "Zotero не ответил"],
   ["other_zotero", "Это другой Zotero."],
 ])("чтение не вышло (%s): строка есть всегда", async (error, line) => {
   const at = "2026-12-27T09:00:00Z";
@@ -129,14 +131,14 @@ test("переключатель включается сразу, пока Zoter
     }),
   );
   await renderWithApp(<ZoteroSection />);
-  const toggle = await screen.findByRole("switch", { name: "Zotero" });
-  await userEvent.click(toggle);
+  await screen.findByText("Менеджер");
+  const user = userEvent.setup();
+  await choose(user, "Менеджер", "Zotero");
   expect(await screen.findByText("Ищем Zotero…")).toBeInTheDocument();
-  expect(toggle).toBeChecked();
-  await waitFor(() => expect(toggle).toBeEnabled());
-  await userEvent.click(toggle);
+  expect(now.whole).toBe(true);
+  await choose(user, "Менеджер", "Не выбран");
   await waitFor(() => expect(screen.queryByText("Ищем Zotero…")).toBeNull());
-  expect(toggle).not.toBeChecked();
+  expect(selectTrigger("Менеджер")).toHaveTextContent("Не выбран");
 });
 
 test("служба отказала: переключатель на прежнем месте, причина под ним", async () => {
@@ -145,11 +147,12 @@ test("служба отказала: переключатель на прежн�
     http.put("*/api/v1/zotero", () => HttpResponse.error()),
   );
   await renderWithApp(<ZoteroSection />);
-  const toggle = await screen.findByRole("switch", { name: "Zotero" });
-  await userEvent.click(toggle);
+  await screen.findByText("Менеджер");
+  const user = userEvent.setup();
+  await choose(user, "Менеджер", "Zotero");
   expect(await screen.findByRole("alert")).toHaveTextContent("amemo не отвечает");
-  expect(toggle).not.toBeChecked();
-  expect(toggle).toBeEnabled();
+  expect(selectTrigger("Менеджер")).toHaveTextContent("Не выбран");
+  expect(selectTrigger("Менеджер")).toBeEnabled();
 });
 
 test("Zotero открыли: раздел оживает сам", async () => {
@@ -161,11 +164,11 @@ test("Zotero открыли: раздел оживает сам", async () => {
       http.get("*/api/v1/zotero/collections", () => HttpResponse.json({ collections: [], groups: [] })),
     );
     await renderWithApp(<ZoteroSection />);
-    expect(await screen.findByText("Откройте Zotero.")).toBeInTheDocument();
+    expect(await screen.findByText("Zotero закрыт")).toBeInTheDocument();
     state = "ready";
     await act(() => vi.advanceTimersByTimeAsync(5_000));
-    expect(await screen.findByRole("checkbox", { name: "Вся библиотека" })).toBeInTheDocument();
-    expect(screen.queryByText("Откройте Zotero.")).toBeNull();
+    expect(await screen.findByText("Выберите, что читать")).toBeInTheDocument();
+    expect(screen.queryByText("Zotero закрыт")).toBeNull();
   } finally {
     vi.useRealTimers();
   }
@@ -184,6 +187,6 @@ test("Zotero не отдал выделения: итог говорит об э
     finished_at: at,
   };
   await open({ whole: true, notes: true, read_at: at, job }, []);
-  expect(await screen.findByText("Новых: 4 · Без выделений")).toBeInTheDocument();
-  expect(await screen.findByRole("checkbox", { name: "Выделения из PDF" })).toBeChecked();
+  expect(await screen.findByText("Без выделений")).toBeInTheDocument();
+  expect(await screen.findByRole("switch", { name: "Выделения в PDF" })).toBeChecked();
 });

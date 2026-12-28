@@ -13,7 +13,7 @@
     "whole": "Вся библиотека",
     "groups": "Группы",
     "absent": "{{name}}: нет в Zotero",
-    "notes": "Выделения из PDF",
+    "notes": "Выделения в PDF",
     "new": "Новых: {{count}}",
     "failed": "Не прочитано: {{count}}",
     "no_highlights": "Без выделений",
@@ -51,6 +51,44 @@
       "not_sent": "Файлы не переданы: {{count}}.",
       "not_linked": "Файлы не привязаны: {{count}}.",
       "other": "Это другой Zotero."
-    }
+    },
+    "manager": "Менеджер",
+    "none": "Не выбран",
+    "status": "Состояние",
+    "stay": "Карточки из Zotero останутся",
+    "what": "Что читать",
+    "readonly": "**Сам amemo в Zotero ничего не пишет.**",
+    "playlist": "Коллекция – это подборка\nв вашем Zotero, как плейлист.",
+    "part": "Выбрать часть",
+    "everything": "Читать всё",
+    "shared": "Библиотека, общая с другими людьми.\nИх документы тоже станут\nкарточками.",
+    "different": "Выбор изменён",
+    "pick": "Выберите, что читать",
+    "seen": "Прочитано {{done}} из {{total}}",
+    "progress": "{{done}} из {{total}}",
+    "ready": "Zotero открыт",
+    "open_app": "Открыть Zotero",
+    "stop": "Остановить",
+    "retry": "Повторить",
+    "today": "сегодня",
+    "yesterday": "вчера",
+    "count_one": "{{count}} документ",
+    "count_few": "{{count}} документа",
+    "count_many": "{{count}} документов",
+    "count_other": "{{count}} документа",
+    "problem": {
+      "closed": "Zotero закрыт",
+      "forbidden": "Zotero не пускает",
+      "version": "Нужен новый Zotero",
+      "silent": "Zotero не ответил",
+      "wsl": "Zotero не виден отсюда"
+    },
+    "why": {
+      "forbidden": "В настройках Zotero, в разделе\n«Дополнительно», разрешите\nдоступ другим программам.",
+      "version": "Эта версия не отдаёт\nбиблиотеку другим программам.",
+      "silent": "Он открыт, но молчит.\nЧасто помогает закрыть его\nи открыть снова.",
+      "wsl": "amemo работает в WSL,\nа Zotero в Windows. Включите\nобщую сеть WSL."
+    },
+    "download": "Скачать"
   }
 }

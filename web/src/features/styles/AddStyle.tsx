@@ -47,7 +47,7 @@ export function AddStyle({
   async function parentThenFile(a: Extract<Ask, { kind: "parent" }>) {
     setBusy(true);
     try {
-      onAdded(await styleApi.fetch(a.parent));
+      await styleApi.fetch(a.parent);
     } catch (e) {
       setLine(
         e instanceof ApiError && e.code === "style_offline" ? t("styles.offline") : t("styles.nothing"),
@@ -60,7 +60,7 @@ export function AddStyle({
   return (
     <>
       <FileButton
-        accept={[".csl", ".xml"]}
+        accept={[".csl"]}
         disabled={disabled || busy}
         onFiles={([file]) => file && void file.text().then((text) => send(text))}
       >

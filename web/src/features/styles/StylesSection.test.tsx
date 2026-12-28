@@ -7,6 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import { UndoToasts } from "../write/UndoToast";
 import StylesSection from "./StylesSection";
 
 const style = (id: string, name: string) => ({
@@ -18,6 +19,7 @@ const style = (id: string, name: string) => ({
   purpose: null,
   sorts: false,
   own_locale: false,
+  example: "[1] A. Smith. Example.",
 });
 
 // stands for an open «Список»: its lines live under the key ["reference-list", …]
@@ -52,14 +54,18 @@ test("«Убрать», «Стиль убран.» and «Вернуть»; an op
   await renderWithApp(
     <>
       <StylesSection />
+      <UndoToasts />
       <OpenList ask={ask} />
     </>,
   );
   expect(await screen.findByText("[1] A 1")).toBeInTheDocument();
-  await user.click(await screen.findByRole("button", { name: "Убрать: IEEE" }));
+  const choice = await screen.findByRole("radio", { name: /IEEE.*Example/ });
+  await user.click(screen.getAllByRole("button", { name: "Ещё" })[1]!);
+  await user.click(await screen.findByRole("menuitem", { name: "Удалить" }));
+  await waitFor(() => expect(choice).not.toBeInTheDocument());
   expect(await screen.findByText("Стиль убран.")).toBeInTheDocument();
   await waitFor(() => expect(asked).toBe(2));
-  expect(screen.queryByRole("button", { name: "Убрать: Nature" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Ещё" })).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Вернуть" }));
-  expect(await screen.findByRole("button", { name: "Убрать: IEEE" })).toBeInTheDocument();
+  expect(await screen.findByRole("radio", { name: /IEEE/ })).toBeInTheDocument();
 }, 15_000);

@@ -1,103 +1,108 @@
-// «Коллекции» and «Группы» of the Zotero section (literature design 9.2): the whole library or ticked collections, and
-// one tick for each group library, read whole: other people's data comes only by that tick. The lists are asked from
-// Zotero by the service only while the section is open and the switch is on. What is ticked and no longer in Zotero
-// stays in the list by its key, so that the tick can be removed. «Выделения из PDF» (lit-36): «Прочитать» also
-// takes the highlights of the attachments.
+// A lost choice remains removable. A group is never added to the selection by discovering it.
+import { Button } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
-import { ApiError, errorText } from "../../api/errors";
-import { Check } from "../../ui/Check";
-import { RegionState } from "../../ui/RegionState";
-import type { Choice } from "./view";
-import { lineOfCode, ZoteroState } from "./ZoteroState";
+import { errorText } from "../../api/errors";
+import { ChipField } from "../../ui/ChipField";
+import { Group, Row, Switch } from "../settings/Row";
+import type { Choice, View } from "./view";
 import "./i18n/load";
 
-type Line = [key: string, name: string];
-
 export function Collections({
-  whole,
-  picked,
-  groups,
-  notes,
+  view,
+  ready,
+  busy,
   onPick,
   onNotes,
+  children,
 }: {
-  whole: boolean;
-  picked: string[];
-  /** The ticked group libraries («group:42»). */
-  groups: string[];
-  notes: boolean;
+  view: View;
+  ready: boolean;
+  busy: boolean;
   onPick: (choice: Choice) => void;
   onNotes: (on: boolean) => void;
+  children?: ReactNode;
 }) {
   const { t } = useTranslation();
   const list = useQuery({
     queryKey: ["zotero-collections"],
     queryFn: async () => data(await api.GET("/zotero/collections")),
     retry: false,
+    enabled: ready,
   });
-  const refused = list.error instanceof ApiError ? lineOfCode(list.error.code) : null;
+  const { whole, picked, groups } = view;
   const shared = list.data?.groups;
-  const collections = withLost(
-    (list.data?.collections ?? []).map((c) => [c.key, c.name]),
-    list.data ? picked : [],
-    (key) => t("zotero.absent", { name: key }),
-  );
-  const libraries = withLost(
-    (shared ?? []).map((g) => [g.library, g.name]),
-    shared ? groups : [],
-    (library) => t("zotero.absent", { name: library.replace("group:", "") }),
-  );
-  const flip = (all: string[], key: string, on: boolean) =>
-    on ? [...all, key] : all.filter((k) => k !== key);
+  const chosen = groups.filter((g) => g.enabled).map((g) => g.library);
+  const known = (list.data?.collections ?? []).map((c) => ({ id: c.key, text: c.name }));
+  const collections = [
+    ...known,
+    ...picked
+      .filter((id) => !known.some((c) => c.id === id))
+      .map((id) => ({ id, text: list.data ? t("zotero.absent", { name: id }) : id })),
+  ];
+  const libraries = [
+    ...(shared ?? []),
+    ...chosen
+      .filter((id) => !shared?.some((g) => g.library === id))
+      .map((library) => ({
+        library,
+        name: shared ? t("zotero.absent", { name: library.replace("group:", "") }) : library,
+      })),
+  ];
   return (
     <>
-      <fieldset className="zotero__collections">
-        <legend>{t("zotero.collections")}</legend>
-        <Check checked={whole} onChange={(on) => onPick({ whole: on, picked: [] })}>
-          {t("zotero.whole")}
-        </Check>
-        {list.isPending && !whole && <RegionState state="loading" />}
-        {refused && <ZoteroState line={refused} />}
-        {list.error && !refused && (
-          <p className="zotero__state">{errorText(list.error, t("region.offline"))}</p>
+      <Group>
+        <Row
+          label={t("zotero.what")}
+          info={[t("zotero.readonly"), t("zotero.playlist")].join("\n")}
+          value={whole && t("zotero.whole")}
+          fault={list.error && errorText(list.error, t("region.offline"))}
+        >
+          <Button
+            size="sm"
+            variant="outline"
+            isDisabled={busy}
+            onPress={() => onPick({ whole: !whole, picked: [] })}
+          >
+            {whole ? t("zotero.part") : t("zotero.everything")}
+          </Button>
+        </Row>
+        {!whole && (
+          <Row label={t("zotero.collections")}>
+            <ChipField
+              label={t("zotero.collections")}
+              value={picked}
+              groups={[{ id: "collections", options: collections }]}
+              allLabel={t("zotero.collections")}
+              disabled={busy || !ready}
+              onChange={(picked) => onPick({ whole: false, picked })}
+            />
+          </Row>
         )}
-        {!whole &&
-          collections.map(([key, name]) => (
-            <Check
-              key={key}
-              checked={picked.includes(key)}
-              onChange={(on) => onPick({ whole: false, picked: flip(picked, key, on) })}
-            >
-              {name}
-            </Check>
-          ))}
-        <Check checked={notes} onChange={onNotes}>
-          {t("zotero.notes")}
-        </Check>
-      </fieldset>
+        <Row label={t("zotero.notes")}>
+          <Switch label={t("zotero.notes")} checked={view.notes} disabled={busy} onChange={onNotes} />
+        </Row>
+        {children}
+      </Group>
       {(libraries.length > 0 || shared === null) && (
-        <fieldset className="zotero__collections">
-          <legend>{t("zotero.groups")}</legend>
-          {shared === null && <ZoteroState line="silent" />}
-          {libraries.map(([library, name]) => (
-            <Check
-              key={library}
-              checked={groups.includes(library)}
-              onChange={(on) => onPick({ groups: flip(groups, library, on) })}
-            >
-              {name}
-            </Check>
+        <Group title={t("zotero.groups")} info={t("zotero.shared")}>
+          {shared === null && <Row label="Zotero" fault={t("zotero.silent")} />}
+          {libraries.map(({ library, name }) => (
+            <Row key={library} label={name} value={groups.find((g) => g.library === library)?.count}>
+              <Switch
+                label={name}
+                checked={chosen.includes(library)}
+                disabled={busy}
+                onChange={(on) =>
+                  onPick({ groups: on ? [...chosen, library] : chosen.filter((key) => key !== library) })
+                }
+              />
+            </Row>
           ))}
-        </fieldset>
+        </Group>
       )}
     </>
   );
-}
-
-/** The rows of a list and after them the ticked keys Zotero no longer has. */
-function withLost(rows: Line[], ticked: string[], lost: (key: string) => string): Line[] {
-  const known = new Set(rows.map(([key]) => key));
-  return [...rows, ...ticked.filter((k) => !known.has(k)).map((k): Line => [k, lost(k)])];
 }

@@ -51,6 +51,44 @@
       "not_sent": "Files not sent: {{count}}.",
       "not_linked": "Files not linked: {{count}}.",
       "other": "This is a different Zotero."
-    }
+    },
+    "manager": "Manager",
+    "none": "None",
+    "status": "Status",
+    "stay": "Cards from Zotero will stay",
+    "what": "What to read",
+    "readonly": "**amemo writes nothing to Zotero on its own.**",
+    "playlist": "A collection is a selection\nin your Zotero, like a playlist.",
+    "part": "Choose part",
+    "everything": "Read all",
+    "shared": "A library shared with others.\nTheir documents become cards too.",
+    "different": "Selection changed",
+    "pick": "Choose what to read",
+    "seen": "Read {{done}} of {{total}}",
+    "progress": "{{done}} of {{total}}",
+    "ready": "Zotero is open",
+    "open_app": "Open Zotero",
+    "stop": "Stop",
+    "retry": "Retry",
+    "today": "today",
+    "yesterday": "yesterday",
+    "count_one": "{{count}} document",
+    "count_few": "{{count}} documents",
+    "count_many": "{{count}} documents",
+    "count_other": "{{count}} documents",
+    "problem": {
+      "closed": "Zotero is closed",
+      "forbidden": "Zotero denied access",
+      "version": "Update Zotero",
+      "silent": "Zotero did not respond",
+      "wsl": "Zotero is out of reach"
+    },
+    "why": {
+      "forbidden": "In Zotero settings, under Advanced,\nallow other programs to connect.",
+      "version": "This version cannot share\nthe library with other programs.",
+      "silent": "It is open but silent.\nClosing and reopening it often helps.",
+      "wsl": "amemo is in WSL and Zotero in Windows.\nTurn on mirrored networking in WSL."
+    },
+    "download": "Download"
   }
 }

@@ -4,8 +4,8 @@
     "name": "Style",
     "date": "Date",
     "do": {
-      "remove": "Remove",
-      "file": "From file",
+      "remove": "Delete",
+      "file": "Choose",
       "restore": "Restore defaults",
       "more": "More styles",
       "undo": "Undo",
@@ -13,7 +13,7 @@
       "download": "Download"
     },
     "removed": "Style removed.",
-    "bad": "The style did not work.",
+    "bad": "This is not a style file",
     "known": "Already here.",
     "replace": "Replace the style?",
     "parent": "Needs the style: {{name}}.",
@@ -21,6 +21,14 @@
     "search": "Search",
     "from": "The style comes from GitHub.",
     "nothing": "Nothing found.",
-    "offline": "No connection."
+    "offline": "No connection.",
+    "preview": "How amemo will write the bibliography",
+    "numbers": "Numbered: [1]",
+    "author": "Author and year: (Ivanov, 2020)",
+    "gost": "GOST",
+    "own": "Yours",
+    "file": "Style file",
+    "file_info": "A .csl file from a journal\nor the Zotero website.",
+    "added": "Style added and selected"
   }
 }

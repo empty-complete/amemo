@@ -3,7 +3,6 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
-import { choose, selectTrigger } from "../../test/select";
 import { DocumentSettings } from "./DocumentSettings";
 import { SearchRows } from "./SearchRows";
 
@@ -65,14 +64,14 @@ test("documents folder and scan recognition: what acts now, and changes are sent
   const folder = await screen.findByRole("textbox", { name: "Папка документов" });
   expect(folder).toHaveAttribute("placeholder", "Не задана");
   // the search by meaning stands in «Общие»
-  expect(screen.queryByRole("switch")).toBeNull();
+  expect(screen.getByRole("switch", { name: "Распознавать сканы" })).toBeChecked();
   // the chips name the languages: no second line «Распознаёт: …»
   expect(screen.queryByText(/^Распознаёт/)).toBeNull();
   await user.type(folder, "/home/anna/Документы{Enter}");
   await waitFor(() => expect(sent).toEqual([{ docs: "/home/anna/Документы" }]));
   await user.click(screen.getByRole("button", { name: "Убрать Английский" }));
   await waitFor(() => expect(sent.at(-1)).toEqual({ ocr_languages: ["rus"] }));
-  await choose(user, "Распознавание сканов", "Выключено");
+  await user.click(screen.getByRole("switch", { name: "Распознавать сканы" }));
   await waitFor(() => expect(sent.at(-1)).toEqual({ ocr: "none" }));
 });
 
@@ -97,12 +96,10 @@ test("in the desktop app the folder button opens the system dialog and saves the
   try {
     const user = userEvent.setup();
     await renderWithApp(<DocumentSettings />);
-    await user.click(await screen.findByRole("button", { name: "Найти папку на компьютере" }));
+    await user.click(await screen.findByRole("button", { name: "Выбрать" }));
     expect(invoke).toHaveBeenCalledWith("pick_folder", { initial: null });
     await waitFor(() => expect(sent).toEqual([{ docs: "C:\\Users\\anna\\Документы" }]));
-    expect(screen.getByRole("textbox", { name: "Папка документов" })).toHaveValue(
-      "C:\\Users\\anna\\Документы",
-    );
+    expect(await screen.findByText("C:\\Users\\anna\\Документы")).toBeInTheDocument();
   } finally {
     vi.unstubAllGlobals();
   }
@@ -112,7 +109,7 @@ test("a browser has no folder dialog: the path is typed", async () => {
   serve();
   await renderWithApp(<DocumentSettings />);
   await screen.findByRole("textbox", { name: "Папка документов" });
-  expect(screen.queryByRole("button", { name: "Найти папку на компьютере" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Выбрать" })).toBeNull();
 });
 
 test("settings the service environment sets are shown and cannot be changed here", async () => {
@@ -149,7 +146,7 @@ test("a configured language that is not downloaded is not chosen, and turning re
       HttpResponse.json(
         view({
           ocr: {
-            mode: "auto",
+            mode: "none",
             languages: ["rus", "eng", "deu"],
             choices: ["rus", "eng", "deu"],
             installed: ["deu"],
@@ -169,11 +166,12 @@ test("a configured language that is not downloaded is not chosen, and turning re
   );
   const user = userEvent.setup();
   await renderWithApp(<DocumentSettings />);
-  expect(await screen.findByRole("row", { name: "Немецкий" })).toBeInTheDocument();
-  expect(screen.queryByRole("row", { name: "Русский" })).toBeNull();
-  await choose(user, "Распознавание сканов", "Включено");
-  expect(await screen.findByText("Скачиваю язык распознавания: Русский, Английский…")).toBeInTheDocument();
-  expect(selectTrigger("Распознавание сканов")).toBeDisabled();
+  const toggle = await screen.findByRole("switch", { name: "Распознавать сканы" });
+  expect(screen.queryByRole("combobox")).toBeNull();
+  await user.click(toggle);
+  expect(await screen.findByText("Скачиваем: Русский")).toBeInTheDocument();
+  expect(screen.getByText("Скачиваем: Английский")).toBeInTheDocument();
+  expect(toggle).toBeDisabled();
   expect(sent).toEqual([{ ocr: "tesseract" }]);
   release();
 });
@@ -182,7 +180,7 @@ test("recognition is on, but no language is downloaded: the row says why", async
   const ocr = { languages: ["rus"], choices: ["rus", "eng"], installed: [], working: [], locked: false };
   serve(view({ ocr: { mode: "auto", ...ocr } }));
   await renderWithApp(<DocumentSettings />);
-  expect(await screen.findByText("Сканы не распознаются: язык не скачан")).toBeInTheDocument();
+  expect(await screen.findByText("Без языка сканы не читаются.")).toBeInTheDocument();
 });
 
 test("a picked language joins the installed ones and is a chip at once, while it downloads", async () => {
@@ -216,8 +214,7 @@ test("a picked language joins the installed ones and is a chip at once, while it
   await user.click(await screen.findByRole("combobox", { name: "Языки сканов" }));
   await user.click(screen.getByRole("option", { name: "Английский" }));
   await waitFor(() => expect(sent).toEqual([{ ocr_languages: ["rus", "deu", "eng"] }]));
-  expect(await screen.findByRole("row", { name: "Английский" })).toBeInTheDocument();
-  expect(screen.getByText("Скачиваю язык распознавания: Английский…")).toBeInTheDocument();
+  expect(await screen.findByText("Скачиваем: Английский")).toBeInTheDocument();
   expect(screen.getByRole("combobox", { name: "Языки сканов" })).toBeDisabled();
   release();
 });
