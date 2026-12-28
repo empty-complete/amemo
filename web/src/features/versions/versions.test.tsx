@@ -649,10 +649,12 @@ test("the send window prints the text that leaves", async () => {
   expect(page).not.toHaveTextContent(/\bweb\b|2026-12-20T/);
 });
 
-test("in a suggestion the sides are «Сейчас» and its author", async () => {
+test("in a suggestion the sides are «Сейчас» and its author; Ctrl+Enter goes to the open place, then saves", async () => {
   // the proposal preview answers places as the merge preview does
+  const user = userEvent.setup();
   versionsMock.state = "apart_same";
-  versionsMock.places = 2;
+  versionsMock.places = 1;
+  const onDone = vi.fn();
   await renderWithApp(
     <JoinRows
       aim={{
@@ -663,7 +665,7 @@ test("in a suggestion the sides are «Сейчас» and its author", async () =
         names: { mine: LAB.name, other: "Пётр" },
       }}
       label={V.act.accept}
-      onDone={vi.fn()}
+      onDone={onDone}
     />,
   );
   await screen.findAllByRole("radiogroup");
@@ -673,6 +675,13 @@ test("in a suggestion the sides are «Сейчас» and its author", async () =
   expect(names[0]).toMatch(/^Сейчас/);
   expect(names[1]).toMatch(/^Пётр/);
   expect(dimmed(await saveButton(V.act.accept))).toBe(true);
+  await user.keyboard("{Control>}{Enter}{/Control}");
+  expect(screen.getByRole("radiogroup")).toContainElement(document.activeElement as HTMLElement);
+  expect(writes()).toEqual([]);
+  await user.click(choice(0, /^Пётр/));
+  await user.keyboard("{Control>}{Enter}{/Control}");
+  await waitFor(() => expect(onDone).toHaveBeenCalled());
+  expect(calls("proposals")[0]?.body).toMatchObject({ choices: [{ id: "p1", take: "other" }] });
 });
 
 test("an accepted suggestion that somebody has written over since is not called taken back", async () => {

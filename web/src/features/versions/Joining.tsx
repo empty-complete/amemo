@@ -319,9 +319,11 @@ function Line({ join, words, onNext }: { join: Join; words?: string; onNext: () 
   );
 }
 
+const dimOf = (join: Join) => !join.preview || join.open.length > 0;
+
 /** «Сохранить»: dimmed while a place is open, and then a press goes to it. */
 function SaveButton({ join, label, onNext }: { join: Join; label: string; onNext: () => void }) {
-  const dim = !join.preview || join.open.length > 0;
+  const dim = dimOf(join);
   return (
     <Tip text={`${MOD}Enter`}>
       <Button
@@ -334,6 +336,27 @@ function SaveButton({ join, label, onNext }: { join: Join; label: string; onNext
       </Button>
     </Tip>
   );
+}
+
+/** The same by its key, wherever the focus is. onEscape: what Esc does here. */
+function useKeys(join: Join, onNext: () => void, onEscape?: () => void) {
+  const keys = useRef((_: KeyboardEvent) => {});
+  keys.current = (e) => {
+    if (e.defaultPrevented) return;
+    if (onEscape && e.key === "Escape") {
+      e.preventDefault();
+      onEscape();
+    } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      if (dimOf(join)) onNext();
+      else join.save();
+    }
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => keys.current(e);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 }
 
 /** The joining as a mode of the page of a record. */
@@ -381,24 +404,7 @@ export function Joining({
     onCancel();
     if (join.chosen) say(aim.page, t("versions.merge.kept"), t("versions.merge.back"), onBack);
   };
-  const keys = useRef((_: KeyboardEvent) => {});
-  keys.current = (e) => {
-    if (e.defaultPrevented) return;
-    if (e.key === "Escape") {
-      e.preventDefault();
-      if (join.asking) join.answer(false);
-      else cancel();
-    } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-      e.preventDefault();
-      if (join.open.length) next();
-      else join.save();
-    }
-  };
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => keys.current(e);
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  useKeys(join, next, () => (join.asking ? join.answer(false) : cancel()));
   // the button that opened it is gone: the title takes the focus, so that the line under it is read next
   const focus = useCallback((el: HTMLHeadingElement | null) => el?.focus({ preventScroll: true }), []);
   const save = aim.into ? t("versions.merge.save_into", { crystal: aim.into }) : t("versions.merge.save");
@@ -458,6 +464,7 @@ export function JoinRows({
   const column = useRef<HTMLDivElement>(null);
   const join = useJoin(aim, onDone);
   const next = useNext(column);
+  useKeys(join, next);
   return (
     <div ref={column} className="join">
       <Line join={join} onNext={next} />
