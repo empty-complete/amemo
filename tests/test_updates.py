@@ -1194,7 +1194,8 @@ def test_cli_update_check_json_and_text(run, cli_updates, env):
     status = json.loads(out)
     contract.component("UpdateStatus", status)
     assert set(status) == {"current", "latest", "channel", "install", "auto", "auto_locked",
-                           "state", "checked_at", "message", "rolled_back"}
+                           "state", "checked_at", "message", "rolled_back", "can_restart"}
+    assert status["can_restart"] is False
     assert status["latest"]["version"] == FAR
     code, out, _ = run("update", "check")
     assert code == 0 and f"Available version: {FAR}" in out and "Automatic service updates: on" in out
