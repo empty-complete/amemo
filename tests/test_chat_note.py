@@ -8,7 +8,8 @@ import uuid
 import pytest
 
 from amemo import api, merges, records, rights
-from amemo.agents import chat, chat_grow, chat_note
+from amemo.agents import chat, chat_grow, chat_note, memory
+from amemo.catalyst import memory_policy, scope
 from amemo.maintenance import executors
 from amemo.records import Item
 from test_agent_chat import PROFILE, SLOT, V1, client  # noqa: F401 — client: with the local fake client
@@ -28,6 +29,12 @@ def put(conn, label, body=None, ref=None):
                                                  "summary_plain": {"ru": label}, "basis": "author"},
                                         record_id=uuid.UUID(ref[4:]) if ref else None)], agent=OWNER).revisions
     return f"atm:{made.record_id}"
+
+
+def save(conn, body, ref):
+    """The page saves the open record while he answers: outside of the step of Catalyst."""
+    rights.forget(conn)
+    contextvars.Context().run(put, conn, "Трос", body, ref)
 
 
 # ---------- the words and the checks, without a base ----------
@@ -269,8 +276,7 @@ def test_a_text_saved_while_he_answers_costs_no_answer(connected, pg):  # noqa: 
     thread = respond(pg, "[В мае](1).", "Когда менять?", [ref], seen)["thread"]
 
     def saved():
-        rights.forget(pg)                                               # the page saves outside of the step of Catalyst
-        contextvars.Context().run(put, pg, "Трос", "Менять в июне.", ref)
+        save(pg, "Менять в июне.", ref)
         return "[В мае](1), точно."
     turn = respond(pg, saved, "Точно?", [ref], seen, thread=thread)     # the exchange before leans on that text too
     assert len(seen[-1][1]["history"]) == 1 and turn["answer"] == f"[[{ref}|В мае]], точно."
@@ -282,6 +288,40 @@ def test_a_text_saved_while_he_answers_costs_no_answer(connected, pg):  # noqa: 
     with pytest.raises(chat.ChatError) as refused:
         respond(pg, closed, "А теперь?", [ref], seen, thread=thread)
     assert refused.value.code == "context_changed"
+
+
+def test_what_he_was_told_to_remember_outlives_the_texts_of_the_open_record(connected, pg, monkeypatch):  # noqa: F811
+    ref, seen, path = put(pg, "Трос", "Менять в мае."), [], V1 + "/catalyst/memory"
+    memory_policy.set_consent(pg, OWNER, True, 0)
+
+    def saved(reply, body):
+        return lambda: save(pg, body, ref) or reply
+
+    def recalled():
+        with scope.operation(pg, OWNER):
+            return [n["ref"] for n in memory.recall(pg, owner=OWNER)]
+    told = json.dumps({"remember": "Отвечай короче.", "answer": "Хорошо."})
+    [note] = respond(pg, saved(told, "Менять в июне."), "Запомни: отвечай короче", [ref], seen)["sources"]
+    # it names the text he has read, not the one saved meanwhile
+    [item] = connected.get(path).json()["items"]
+    assert (item["ref"], item["sources"]) == (note["ref"], [{"ref": ref, "revision": 1}])
+    assert recalled() == [note["ref"]]
+    # an answer that had the note is kept as well, also when the note came with an exchange before it
+    short = respond(pg, "Да.", "Коротко?", [], seen)
+    assert respond(pg, saved("В июне.", "Менять в июле."), "Когда?", [ref], seen)["answer"] == "В июне."
+    assert [n["ref"] for n in seen[-1][1]["keeper_memory"]] == [note["ref"]]
+    with monkeypatch.context() as patch:
+        patch.setattr(memory, "recall", lambda *_args, **_kw: [])
+        late = respond(pg, saved("Точно.", "Менять в августе."), "Точно?", [ref], seen, thread=short["thread"])
+    assert late["answer"] == "Точно." and len(seen[-1][1]["history"]) == 1
+    # the settings correct it, and a record closed to him hides it
+    atom = note["ref"][4:]
+    assert memory_policy.impacted(pg, OWNER, [ref[4:]]) == [uuid.UUID(atom)]
+    corrected = {"action": "correct", "revision": 1, "text": "Отвечай в двух словах."}
+    assert connected.post(f"{path}/{atom}", json=corrected).status_code == 200
+    assert recalled() == [note["ref"]]
+    pg.execute("INSERT INTO catalyst_exclusion (owner, source_atom) VALUES (%s, %s)", (OWNER, ref[4:]))
+    assert recalled() == [] and connected.get(path).json()["items"] == []
 
 
 def respond(conn, reply, question, refs, seen, **more):

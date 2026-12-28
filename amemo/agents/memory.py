@@ -115,8 +115,12 @@ def write(conn, store, docs, text, *, title=None, run_id=None, owner=None, parti
         if (target is None or target not in memory_policy.scope(owner)
                 or (not owner_statement and target not in (rights.writable() or ()))):
             raise api.Forbidden("memory unavailable")
-        _, visible = memory_policy.eligible(conn, owner, partition, needed=sources or ())
-        if sources is not None and not set(sources).issubset(visible):
+        basis = set(sources or ())
+        if purpose == "profile":        # it stands on the record: a text saved since the model read it closes nothing
+            now = memory_policy.newest(conn, basis)
+            basis = {now.get(revision) for revision in basis}
+        _, visible = memory_policy.eligible(conn, owner, partition, needed=basis)
+        if not basis.issubset(visible):
             raise api.Forbidden("memory basis unavailable")
         # the words of the owner are kept as theirs, whatever Catalyst himself may do in this crystal
         with rights.pressed(conn, [target]) if owner_statement else contextlib.nullcontext():

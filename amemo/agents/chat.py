@@ -521,8 +521,7 @@ def _open_to(conn, owner, partition, revisions):
     A new text takes nothing away, nor does a record that was put away or joined to another: only a closed one."""
     if not revisions:
         return {}
-    now = dict(conn.execute("SELECT r.id, (SELECT c.id FROM atom_current c WHERE c.atom_id=r.atom_id) "
-                            "FROM atom_revision r WHERE r.id=ANY(%s::uuid[])", (list(revisions),)))
+    now = memory_policy.newest(conn, revisions)
     _, visible = memory_policy.eligible(conn, owner, partition, needed=set(now.values()), shown=True)
     return {revision: newest for revision, newest in now.items() if newest in visible}
 
@@ -1691,8 +1690,7 @@ def _work(conn, row, asking, activity, *, login, owner, slot, agent, env, config
         conn, row, asking, activity, tail, answer, sources=sources, statistics=statistics, group=group,
         basis=basis | read, check=allowed if cut else check_profile, cut=cut, talk_theme=talk_theme, login=login,
         owner=owner, slot=slot, asks=asks,
-        remember=lambda: _remember(conn, tail.remember, store, docs, owner, slot,
-                                   basis.union(_open_to(conn, owner, slot, read).values())))
+        remember=lambda: _remember(conn, tail.remember, store, docs, owner, slot, basis | read))
 
 
 def _keep_answer(conn, row, asking, activity, tail, answer, *, login, owner, slot, asks, sources=(), statistics=None,

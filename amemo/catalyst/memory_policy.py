@@ -39,15 +39,26 @@ def lock(conn, owner, *, invalidating=False):
     conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,46))", (owner,))
 
 
+def newest(conn, revisions):
+    """{revision: the current one of its record}."""
+    if not revisions:
+        return {}
+    return dict(conn.execute("SELECT r.id, (SELECT c.id FROM atom_current c WHERE c.atom_id=r.atom_id) "
+                             "FROM atom_revision r WHERE r.id=ANY(%s::uuid[])", (list(revisions),)))
+
+
 def eligible(conn, owner, partition, *, needed=(), management=False, shown=False):
-    """Current eligible memory heads and readable ordinary source revisions. Cycles cannot prove their basis. shown —
-    for the page, where the person has read it already: a record out of use counts too, and a note stands on the newest
-    text of its source."""
+    """Current eligible memory heads and readable ordinary source revisions. Cycles cannot prove their basis. What the
+    person asked to remember (profile) stands on the newest text of its sources, a note of another purpose on the very
+    text it was made from. shown — for the page, where the person has read it already: a record out of use counts too,
+    and every note stands on the newest text."""
     crystals = scope(owner)
     if not crystals:
         return {}, set()
     statuses = list(SHOWN if shown else ACTIVE)
-    source = "(SELECT s.id FROM atom_current s WHERE s.atom_id=r.atom_id)" if shown else "r.id"
+    on_record = "true" if shown else "i.purpose='profile'"
+    source = (f"CASE WHEN {on_record} THEN (SELECT s.id FROM atom_current s WHERE s.atom_id=r.atom_id) "
+              "ELSE r.id END")
     rows = conn.execute(
         "SELECT i.atom, c.id, i.purpose, i.known_basis, "
         f"ARRAY(SELECT {source} FROM catalyst_dependency d JOIN atom_revision r ON r.id=d.source_revision "
