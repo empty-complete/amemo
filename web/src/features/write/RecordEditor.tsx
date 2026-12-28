@@ -969,6 +969,11 @@ export function RecordEditor(p: RecordEditorProps) {
             />
           )}
           {sharedNote && !idle() && <p className="muted">{sharedNote}</p>}
+          {decided && (
+            <div className="prose">
+              <h2>{t("teamwork.deviation.failed")}</h2>
+            </div>
+          )}
           <BodyEditor
             key={sharedText ? `shared-${sharedText.doc.guid}` : "plain"}
             shared={shared}

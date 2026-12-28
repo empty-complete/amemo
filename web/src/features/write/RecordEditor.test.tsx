@@ -1117,7 +1117,7 @@ test("the words a room of 0.1.0a19 keeps beside its text are read under it", asy
   shared.leave();
 });
 
-test("what a deviation decided is read under its text", async () => {
+test("the two texts of a deviation keep their names in writing", async () => {
   const words = { body: { ru: "Анкер не встал" }, description: { ru: "Перенесли на 200 мм" } };
   await renderWithApp(
     <RecordEditor
@@ -1132,6 +1132,7 @@ test("what a deviation decided is read under its text", async () => {
   );
   const part = await screen.findByRole("region", { name: "Решили" });
   await waitFor(() => expect(part).toHaveTextContent("Перенесли на 200 мм"));
+  expect(screen.getByRole("heading", { name: "Что не так" })).toBeInTheDocument();
 });
 
 test("a field another is in has their name and waits until they leave it (spec-28 live-4)", async () => {
