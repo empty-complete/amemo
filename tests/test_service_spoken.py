@@ -142,6 +142,27 @@ def test_the_person_must_be_a_writer_in_the_cloud_but_catalyst_may_only_read(pag
     assert calls == [True, True]
 
 
+def test_program_refusals_keep_the_same_code_before_and_after_start(page, pg, monkeypatch):
+    record = write(pg, note())
+    calls = []
+
+    def fail(client, model, prompt, *args, **kw):
+        calls.append(reason)
+        raise chat.ChatError(503, reason, prompt)
+
+    monkeypatch.setattr(chat, "completion", fail)
+    for reason, code in (("executor_missing", "agent_missing"), ("auth_required", "agent_signed_out"),
+                         ("model_unavailable", "agent_model_unavailable"), ("executor_incompatible", "agent_failed"),
+                         ("timeout", "agent_failed")):
+        calls.clear()
+        for problem in (reason, None):
+            monkeypatch.setattr(executors, "available", lambda *args, **kw: problem)
+            response = page.post(path(record), json=BODY)
+            assert response.status_code == 503 and response.json()["code"] == code
+            assert BODY["order"] not in response.text
+            assert calls == ([] if problem else [reason])
+
+
 @pytest.mark.parametrize("reason", ["usage_limit", "agent_failed"])
 def test_a_client_diagnostic_cannot_repeat_the_prompt(page, pg, monkeypatch, caplog, reason):
     record = write(pg, note())

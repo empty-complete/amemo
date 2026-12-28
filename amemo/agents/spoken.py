@@ -268,6 +268,12 @@ def _lowest(client, model):
     return next((level for level in (*chat_followups.LEVELS, "ultra") if level in levels), None)
 
 
+def _unavailable(reason):
+    codes = {"executor_missing": "agent_missing", "auth_required": "agent_signed_out",
+             "model_unavailable": "agent_model_unavailable"}
+    return chat.ChatError(503, codes.get(reason, "agent_failed"), "the agent could not answer")
+
+
 def turn(conn, ref, body, *, owner, cancel, env=None) -> dict:
     """One answer of the panel model, including its own address when selected. No chat, memory or saved proposal."""
     d = draft(body)
@@ -282,7 +288,7 @@ def turn(conn, ref, body, *, owner, cancel, env=None) -> dict:
     client, model = panel["client"], panel["model"]
     agent = chat._profile(conn, panel["slot"], f"{client}:{model}", env)
     if not agent["available"]:
-        raise chat.ChatError(503, "agent_missing", "the selected agent is unavailable")
+        raise _unavailable(agent["reason"])
     if client in spending.SIGNIN:
         who = resources.owner_of(conn, owner)
         # Read the defaults without creating a settings row. A spoken change may use the reserve for questions.
@@ -307,7 +313,7 @@ def turn(conn, ref, body, *, owner, cancel, env=None) -> dict:
                         "usage_limit", "agent_changed", "own_key_refused", "own_no_model", "own_silent",
                         "address_private"):
                     raise chat.ChatError(exc.status, exc.code, "the agent did not answer") from None
-                raise chat.ChatError(503, "agent_failed", "the agent did not answer") from None
+                raise _unavailable(exc.code if isinstance(exc, chat.ChatError) else None) from None
         if cancel.is_set():
             raise chat.ChatError(409, "stopped", "the person stopped this answer")
         _permitted(conn, owner, record)
