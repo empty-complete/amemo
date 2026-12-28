@@ -45,7 +45,7 @@ def test_select_keeps_verified_and_preferred(world):
     got = set(anthology.select(pg))
     assert refs["@best"] in got
     assert refs["@n"] in got
-    assert refs["@alt"] not in got          # есть preferred по той же величине того же объекта
+    assert refs["@alt"] not in got          # есть preferred по той же величине того же датчика
     assert refs["@old"] not in got          # deprecated
     assert anthology.count(pg, bundle.Selection()) == {"records": len(got), "outdated": 0, "private": 0}
     status = pg.execute("SELECT status FROM atom WHERE id = %s", (refs["@guess"][4:],)).fetchone()[0]
@@ -60,9 +60,8 @@ def test_export_writes_bundle_and_report(world, tmp_path):
     m = res["manifest"]
     assert m["format"] == "amem.bundle/3"
     assert m["selection"]["statuses"] == ["verified"]
-    # объект «о чём» (атом вида sensor) приходит замыканием ссылок, но в отчёт не попадает
-    assert m["counts"]["atoms"] == len(res["refs"]) + 1 and len(res["refs"]) >= 2
-    assert refs["@s"] not in res["refs"]
+    assert m["counts"]["atoms"] == len(res["refs"]) == anthology.count(pg, bundle.Selection())["records"]
+    assert refs["@s"] in res["refs"]
     rep = bundle.inspect(out)
     assert rep["ok"] and rep["counts"]["atoms"] == m["counts"]["atoms"]
     html = res["report"]
@@ -70,7 +69,12 @@ def test_export_writes_bundle_and_report(world, tmp_path):
     assert "<h1>Датчики</h1>" in html
     assert "3 kg" in html and "3.2 kg" not in html
     assert "«Масса 3 кг»" in html
-    assert "Документ s" in html                      # группа по объекту about
+    assert "<h2>Документ s</h2>" in html and "<h3>Документ s</h3>" in html
+    # A reference alone gives a heading, never another selected record.
+    parameters = anthology.select(pg, bundle.Selection(kinds=("parameter",)))
+    assert parameters == [refs["@best"]]
+    filtered = anthology.report(pg, parameters)
+    assert "<h2>Документ s</h2>" in filtered and "<h3>Документ s</h3>" not in filtered
 
 
 def test_the_report_takes_records_compared_with_a_source(world, store, docs, tmp_path):

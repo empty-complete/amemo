@@ -1137,8 +1137,8 @@ def test_anthology_report_does_not_overwrite_html_zip(run, base, tmp_path):
 
 
 @pytest.mark.parametrize("language,title,group,basis,page,sheet,sources,lead", [
-    ("en", "Anthology", "No object", "basis", "p.", "sheet", "Sources", "2 records · verified and preferred"),
-    ("ru", "Антология", "Без объекта", "основание", "с.", "лист", "Источники",
+    ("en", "Anthology", "Other", "basis", "p.", "sheet", "Sources", "2 records · verified and preferred"),
+    ("ru", "Антология", "Прочее", "основание", "с.", "лист", "Источники",
      "2 записи · проверенное и предпочтительное"),
 ], ids=["English", "Russian"])
 def test_offline_anthology_report_language(run, kb, store, docs, tmp_path, language, title, group, basis,
