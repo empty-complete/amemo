@@ -32,8 +32,10 @@ import psycopg
 import yaml
 from psycopg.types.json import Jsonb
 
-from . import canon, db, forms, lang, packs
+from . import canon, db, forms, lang, packs, private, team
+from .check import templates as rules_of
 from .model_v1 import Concept, Template
+from .ontology import artifact, own
 
 NAME = "mine"
 CODE = re.compile(r"[a-z][a-z0-9_]{1,63}")
@@ -43,7 +45,9 @@ FAMILIES = {"atom": ("source", "work", "object")}
 BODIES = ("wanted", "required", "none")
 WIDGETS = ("sources", "links", "around", "values_table", "similar", "children")
 FIELD_TYPES = ("object", "record", "quantity", "date", "period", "choice", "tags", "text")
-DRAFT_KEYS = frozenset({"label", "target", "family", "description", "form", "body", "widgets"})
+DRAFT_KEYS = frozenset({"label", "target", "family", "description", "form", "body", "widgets", "start", "stamp"})
+START_MAX = 20_000                         # знаков начального текста на одном языке
+USUAL = {"about": "object", "tags": "tags", "codes": "tags"}   # поля каждой формы (packs.UI_BASE) и их тип
 FIELD_KEYS = frozenset({"key", "path", "label", "type", "required", "hint", "scheme", "property", "unit", "accepts"})
 PERIOD = ("valid_from", "valid_to")
 FIRST = (1, 0, 0)
@@ -97,6 +101,41 @@ def _lang(value, path: str, issues: list, code: str, *, required: bool) -> dict 
             issues.append(_issue(code, path, "a text in at least one language is required: ru or en"))
         return None
     return texts
+
+
+def _visible(texts: dict | None, path: str, issues: list, code: str) -> None:
+    """A name or a text of a kind stands in every new record and in every snapshot of the schema: no part of it may be
+    marked as hidden."""
+    for slot, text in (texts or {}).items():
+        if private.marked(text):
+            issues.append(_issue(code, f"{path}.{slot}", "take out <private>: this text goes into every new record"))
+
+
+def name_text(value, path: str, issues: list, code: str) -> dict | None:
+    """The name of a kind or of a property: {ru, en} with at least one of them."""
+    texts = _lang(value, path, issues, code, required=True)
+    _visible(texts, path, issues, code)
+    return texts
+
+
+def start_text(value, issues: list, code: str) -> dict:
+    """The starting text of a draft, {} for none: without empty lines at the beginning and white space at the end."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict) or set(value) - set(lang.LANGS):
+        issues.append(_issue(code, "start", "{ru, en} is expected"))
+        return {}
+    out = {}
+    for slot in lang.LANGS:
+        text = value.get(slot)
+        if text is not None and not isinstance(text, str):
+            issues.append(_issue(code, f"start.{slot}", "a string is expected"))
+        elif text and text.strip():
+            out[slot] = re.sub(r"\A\s*\n", "", text).rstrip()
+            if len(out[slot]) > START_MAX:
+                issues.append(_issue(code, f"start.{slot}", f"the text is over {START_MAX} characters"))
+    _visible(out, "start", issues, code)
+    return out
 
 
 def _field(code: str, target: str, i: int, f, issues: list, properties: set[str]) -> list[tuple[str, dict, dict]]:
