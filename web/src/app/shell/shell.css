@@ -330,8 +330,8 @@ kbd {
 .leaf:has(> .leaf__panel) .rec[data-room="phone"] .rec__row {
   padding-right: 2.5rem;
 }
-.leaf:has(> .leaf__panel) .rec[data-room="phone"] .rec__title::before {
-  width: 9.625rem;
+.leaf:has(> .leaf__panel) .rec[data-room="phone"] {
+  --tools: 9.625rem;
 }
 .veil {
   display: none;

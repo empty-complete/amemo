@@ -156,11 +156,12 @@ for (const theme of ["light", "dark"])
     expect(blank).toBe(false);
   });
 
+const LONG = {
+  ru: "Сезонный обход тропы вдоль реки с проверкой настила, перил, указателей и мест для отдыха после весеннего паводка и сильного ветра",
+};
+
 test("a long title breaks at the same words in reading and in writing", async ({ page }) => {
-  const label = {
-    ru: "Сезонный обход тропы вдоль реки с проверкой настила, перил, указателей и мест для отдыха после весеннего паводка и сильного ветра",
-  };
-  await open(page, "light", "Начало маршрута.", { payload: { label } });
+  await open(page, "light", "Начало маршрута.", { payload: { label: LONG } });
   const height = (at: string) =>
     page.locator(`${note} ${at}`).evaluate((el) => Math.round(el.getBoundingClientRect().height));
   const read = await height(".rec__title");
@@ -168,6 +169,32 @@ test("a long title breaks at the same words in reading and in writing", async ({
   await pencil(page).click();
   await expect(page.locator(editor)).toBeVisible();
   expect(await height(".title--edit")).toBe(read);
+});
+
+test("the title leaves the place of the tools free beside the button of the folded chat", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "a phone has no such button");
+  // a wide left column leaves the page the room of a phone
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await page.addInitScript(() => localStorage.setItem("amemo.col--folders-w", "400"));
+  await open(page, "light", "Начало маршрута.", { payload: { label: LONG } });
+  await expect(page.locator(".rec")).toHaveAttribute("data-room", "phone");
+  await expect(page.getByRole("button", { name: "Развернуть панель: Каталист" })).toBeVisible();
+  const free = (title: string) =>
+    page.locator(note).evaluate((el, at) => {
+      const line = el.querySelector(at) as HTMLElement;
+      const tools = el.querySelector(".rec__tools") as HTMLElement;
+      const words =
+        line.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(line).paddingRight);
+      return tools.getBoundingClientRect().left - words;
+    }, title);
+  expect(await free(".rec__title")).toBeGreaterThanOrEqual(0);
+  await pencil(page).click();
+  await expect(page.locator(editor)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Готово", exact: true })).toBeVisible();
+  expect(await free(".title--edit")).toBeGreaterThanOrEqual(0);
 });
 
 test("the keyboard keeps the line in view and returns to the same caret", async ({ page }) => {

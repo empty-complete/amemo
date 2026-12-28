@@ -757,6 +757,7 @@ dd:is(:hover, :focus-within) > .facts__menu,
   --side: 1rem;
   --word: 8.75rem;
   --past: 1rem;
+  --tools: 7.125rem; /* the title leaves it to them; more beside the button of the folded chat (shell.css) */
 }
 .rec[data-room="phone"] > .rec__page {
   scrollbar-gutter: auto;
@@ -778,7 +779,7 @@ dd:is(:hover, :focus-within) > .facts__menu,
   height: 2.5rem;
 }
 .rec[data-room="phone"] :is(.rec__title, .title--edit) {
-  padding-right: 7.125rem;
+  padding-right: var(--tools);
 }
 .rec[data-room="phone"] :is(.rec__title, .title--edit)[data-long] {
   font-size: 1.25rem;
