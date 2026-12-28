@@ -508,6 +508,8 @@ test("another version comes by its text alone, the title and the line stand; the
   versionsMock.state = "newer";
   await open();
   await chosen(R.mine3);
+  // the present text stands in the middle, with what its last step changed
+  await waitFor(() => expect(marks()).toEqual(["-иногда", "+часто"]));
   const played = watchPlays();
   await userEvent.click(await row(R.lab3));
   await chosen(R.lab3);

@@ -1032,7 +1032,6 @@ async function besideBoris(
   props: Partial<RecordEditorProps> = {},
   inRoom: Record<string, unknown> = {},
 ) {
-  window.localStorage.clear();
   const base = { kind: "note", label: { ru: "Мачта" }, basis: "author", body: { ru: "до общего" } };
   const again: Again = { draw: () => {} };
   const sent: Record<string, unknown>[] = [];

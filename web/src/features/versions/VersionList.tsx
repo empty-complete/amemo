@@ -30,6 +30,7 @@ import { useRowWord } from "./useRowWord";
 import { Who } from "./Who";
 import { lanesOf, type Way, wayOf } from "./way";
 import { shortDate, wholeDate } from "./words";
+import "../record/i18n/load";
 import "./i18n/load";
 import "./versions.css";
 
