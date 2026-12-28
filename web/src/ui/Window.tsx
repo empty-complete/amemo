@@ -42,14 +42,18 @@ const focused = () => {
   return el instanceof HTMLElement && el !== document.body ? el : null;
 };
 
-/** The entry of a menu is gone when its window closes: the button of that menu takes the focus instead of it. */
+/** The entry of a menu or of a list to choose from is gone when its window closes: the button of that menu takes the
+ * focus instead of it. */
 function openerOf(el: HTMLElement | null): HTMLElement | null {
-  const menu = el?.closest('[role="menu"]');
+  const menu = el?.closest('[role="menu"], [role="listbox"]');
   if (!menu) return el;
   const named = (menu.getAttribute("aria-labelledby") ?? "")
     .split(" ")
-    .map((id) => document.getElementById(id));
-  return openerOf(named.find((x) => x && !menu.contains(x)) ?? null);
+    .map((id) => document.getElementById(id)?.closest("button"));
+  const button = named.find((x) => x && !menu.contains(x));
+  if (button) return openerOf(button);
+  // a list that stands in the page itself keeps its entries
+  return menu.getAttribute("role") === "menu" ? null : el;
 }
 
 function opening(by?: Element | null): Opening {

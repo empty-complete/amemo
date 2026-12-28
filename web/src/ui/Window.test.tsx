@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { Button, Dialog, Menu, MenuItem, MenuTrigger, Popover } from "react-aria-components";
 import { holdLeaving } from "../test/leaving";
+import { choose, selectTrigger } from "../test/select";
 import { Leaving } from "./Leaving";
 import { Select } from "./Select";
 import { Window, WindowFoot } from "./Window";
@@ -107,6 +108,31 @@ test("a window opened from a menu gives the focus back to the button of the menu
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   await waitFor(() => expect(screen.getByRole("button", { name: "Ещё" })).toHaveFocus());
+});
+
+/** The last entry of a list does not choose, it asks for something new. */
+function Accounts() {
+  const [asking, setAsking] = useState(false);
+  return (
+    <>
+      <Select label="Аккаунт" value="own" onChange={() => setAsking(true)}>
+        <option value="own">Вера</option>
+        <option value="add">Добавить ключ</option>
+      </Select>
+      <Window title="Новый ключ" isOpen={asking} onOpenChange={setAsking}>
+        <input aria-label="Ключ" />
+      </Window>
+    </>
+  );
+}
+
+test("a window opened from a list gives the focus back to the field of the list", async () => {
+  const user = userEvent.setup();
+  render(<Accounts />);
+  await choose(user, "Аккаунт", "Добавить ключ");
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Ключ" })).toHaveFocus());
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(selectTrigger("Аккаунт")).toHaveFocus());
 });
 
 /** A dialog that its caller stops rendering (group B). */
