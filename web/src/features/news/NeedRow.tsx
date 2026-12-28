@@ -77,12 +77,11 @@ function Facts({
   open: (place: Place, button: HTMLElement) => void;
   brief: boolean;
 }) {
-  const { t } = useTranslation();
   return (
     <div className="need-facts" data-failed={!!error || undefined}>
       {error && (
         <span className="need-error" role="alert">
-          {t(error)}
+          {error}
         </span>
       )}
       {facts.map(({ text, path, place, rest }, i) => {

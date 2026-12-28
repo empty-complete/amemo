@@ -18,7 +18,8 @@ import { handlersF } from "./handlers-f";
 import { handlersLinking } from "./handlers-linking";
 import { handlersRoles } from "./handlers-roles";
 import { handlersU } from "./handlers-u";
-import { handlersNeeds } from "./needs";
+import { NEED_KINDS, SCENES } from "./needSamples";
+import { handlersNeeds, needsMock } from "./needs";
 import { handlersNotes } from "./notes";
 import { handlersPictures } from "./pictures";
 import { handlersRights } from "./rights";
@@ -31,6 +32,13 @@ import { handlersVersions, versionsMock } from "./versions";
 
 // the sample record shows a newer version in the cloud crystal «Лаборатория»
 versionsMock.state = "newer";
+
+const scene = new URLSearchParams(location.search).get("needs");
+const state = [...SCENES, ...NEED_KINDS].find((s) => s === scene);
+if (state) {
+  needsMock.show(state);
+  if (new URLSearchParams(location.search).has("refuse")) needsMock.refuse = "changed";
+}
 
 // «?talk» in the address: a talk with Catalyst is there already, with one question in work
 const talk = new URLSearchParams(location.search).has("talk") ? sampleTalk() : undefined;

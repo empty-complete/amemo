@@ -1,86 +1,62 @@
 import { expect, test } from "@playwright/test";
 
-const ID = (n: number) => `5f0c2a8e-1d3b-4c6a-9e7f-0a1b2c3d4e${n.toString(16).padStart(2, "0")}`;
-
-test("очередь с клавиатуры: J к следующему, Y — подтверждено с окном отмены, «Отменить» возвращает", async ({
-  page,
-  isMobile,
-}) => {
-  test.skip(isMobile, "клавиатура — на компьютере");
-  await page.goto("./review");
-  const list = page.getByRole("listbox", { name: "Очередь проверки" });
-  await expect(list.getByRole("option")).toHaveCount(8);
-  // по причине (спецификация 2026-12-15, раздел 2): сначала «высокий риск», за ним замечания проверки
-  await expect(list.getByRole("option", { selected: true })).toContainText("высокий риск");
-  await page.keyboard.press("j");
-  await expect(list.getByRole("option", { selected: true })).toContainText("замечание проверки");
-  await page.keyboard.press("y");
-  await expect(page.getByText("Подтверждено", { exact: true })).toBeVisible();
-  await expect(list.getByRole("option")).toHaveCount(7);
-  await page.getByRole("button", { name: "Отменить" }).click();
-  await expect(list.getByRole("option")).toHaveCount(8);
+test("an old bookmark leads to the matching question", async ({ page }) => {
+  await page.goto("./review/0194a3c0-0000-7000-8000-000000015000?needs=edit");
+  await expect(page).toHaveURL(/\/news\?item=/);
+  await expect(page.locator(".need")).toBeFocused();
+  await expect(page.locator(".needs [title]")).toHaveCount(0);
 });
 
-test("после отправки решения в очереди на один пункт меньше", async ({ page, isMobile }) => {
-  test.skip(isMobile, "на телефоне список и пункт на разных экранах");
-  await page.goto(`./review/${ID(1)}`);
-  await expect(page.getByRole("region", { name: "Что изменится" })).toBeVisible();
-  const resolved = page.waitForResponse(
-    (response) => response.url().endsWith(`/review/items/${ID(1)}/resolve`) && response.ok(),
-  );
-  await page.getByRole("button", { name: "Подтвердить, Y" }).click();
-  await resolved;
-  await expect(page.getByRole("listbox", { name: "Очередь проверки" }).getByRole("option")).toHaveCount(7);
+test("one answer stays on Back and leaves on a new visit", async ({ page }) => {
+  await page.goto("./news?needs=edit");
+  const row = page.locator(".need");
+  await row.locator(".news-btn").last().click();
+  await expect(row.getByRole("button", { name: "Отменить" })).toBeFocused();
+  await page.locator(".news-lines a").click();
+  await page.locator(".news-back").click();
+  await expect(row).toHaveAttribute("data-done", "true");
+  await page.goto("./news");
+  await expect(page.locator(".news-empty")).toBeVisible();
 });
 
-test("источник изменился — две версии с подсветкой; сомнение модели — вердикт", async ({ page }) => {
-  await page.goto(`./review/${ID(2)}`);
-  const vers = page.getByRole("region", { name: "Источник изменился" });
-  await expect(vers).toContainText("Было (версия 1)");
-  await expect(vers.locator("ins").first()).toBeVisible();
-  await page.goto(`./review/${ID(0x5f)}`);
-  await expect(page.getByRole("region", { name: "Вердикт модели" })).toContainText("уверенность 58 %");
+test("a failed answer keeps the facts and height of a row and its open group", async ({ page }) => {
+  await page.goto("./news?needs=import&refuse");
+  const group = page.locator(".need[data-group]");
+  await group.locator(".need-title").first().click();
+  const child = page.locator(".need-child").first();
+  await expect(child).toBeVisible();
+  for (const width of [390, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    if (width !== 390) {
+      await page.reload();
+      await group.locator(".need-title").first().click();
+      await expect(child).toBeVisible();
+    }
+    for (const row of [child, group]) {
+      const facts = row.locator(":scope > .need-text .need-facts");
+      const height = await facts.evaluate((el) => el.offsetHeight);
+      await row.locator(":scope > .need-actions button").last().click();
+      await expect(facts.getByRole("alert")).toBeVisible();
+      expect(await facts.evaluate((el) => el.offsetHeight)).toBe(height);
+      await expect(child).toBeVisible();
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
 });
 
-test("решённые — фильтр, пусто без пунктов", async ({ page }) => {
-  await page.goto("./review?state=done");
-  await expect(page.getByRole("listbox", { name: "Очередь проверки" }).getByRole("option")).toHaveCount(1);
-  await page.goto("./review?reason=imported");
-  await expect(page.getByRole("listbox", { name: "Очередь проверки" }).getByRole("option")).toHaveCount(1);
-});
-
-test("телефон: список и пункт — на разных экранах", async ({ page, isMobile }) => {
-  test.skip(!isMobile, "только на телефоне");
-  await page.goto("./review");
-  await page.getByRole("listbox", { name: "Очередь проверки" }).getByRole("option").first().click();
-  await expect(page.getByRole("button", { name: /К списку/ })).toBeVisible();
-  await expect(page.getByRole("listbox", { name: "Очередь проверки" })).toBeHidden();
-  await page.getByRole("button", { name: /К списку/ }).click();
-  await expect(page.getByRole("listbox", { name: "Очередь проверки" })).toBeVisible();
-});
-
-test("по документам: группы, фильтр документа, решение — следующий в той же группе", async ({
-  page,
-  isMobile,
-}) => {
-  test.skip(isMobile, "клавиатура — на компьютере");
-  await page.goto("./review?group=source");
-  const list = page.getByRole("listbox", { name: "Очередь проверки" });
-  await expect(list.locator(".qhead").first()).toContainText("Руководство_МС-1.pdf");
-  await expect(list.locator(".qhead").first()).toContainText("3");
-  await expect(list.locator(".qhead").last()).toContainText("Без источника");
-  // the choices sit behind one «Фильтры» button
-  await page.getByRole("button", { name: /^Фильтры/ }).click();
-  await page
-    .getByRole("dialog", { name: "Фильтры" })
-    .getByRole("button", { name: /Документ/ })
-    .click();
-  await page.getByRole("option", { name: "Руководство_МС-1.pdf · 3" }).click();
-  await expect(page).toHaveURL(/object=/);
-  await page.keyboard.press("Escape");
-  await expect(list.getByRole("option")).toHaveCount(3);
-  await list.getByRole("option").first().click();
-  await page.keyboard.press("y");
-  await expect(list.getByRole("option")).toHaveCount(2);
-  await expect(list.getByRole("option", { selected: true })).toBeVisible();
+test("pressing a choice twice still answers just one question", async ({ page, isMobile }) => {
+  test.skip(isMobile, "keyboard on the desktop");
+  await page.goto("./news?needs=crowded");
+  const group = page.locator('[data-question^="edit:g:"]');
+  await group.locator(".need-title").first().click();
+  const child = group.locator(".need-child").first();
+  await child.focus();
+  await page.waitForTimeout(450);
+  await page.keyboard.press("2");
+  await page.keyboard.press("2");
+  await expect(child.getByRole("button", { name: "Отменить" })).toBeFocused();
+  await expect(group.locator(".need-child[data-done]")).toHaveCount(1);
+  await page.waitForTimeout(450);
+  await page.keyboard.press("Control+z");
+  await expect(group.locator(".need-child[data-done]")).toHaveCount(0);
 });

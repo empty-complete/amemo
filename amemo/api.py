@@ -1077,7 +1077,8 @@ def _feed_places(conn: psycopg.Connection, events: list[dict]) -> None:
     # Лимит, срок или права могли отсечь часть записей. Не выдаём ни их число, ни ссылки.
     whole = {str(cs) for cs, in conn.execute(
         "SELECT changeset_id FROM atom_revision WHERE changeset_id = ANY(%s::uuid[]) "
-        "GROUP BY changeset_id HAVING bool_and(id = ANY(%s::uuid[]))", (list(batches), list(seen)))} if batches else set()
+        "GROUP BY changeset_id HAVING bool_and(id = ANY(%s::uuid[]))",
+        (list(batches), list(seen)))} if batches else set()
     for event in events:
         if place := places.get(event.get("ref", "")[4:]):
             event["crystal"] = place

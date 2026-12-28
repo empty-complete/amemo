@@ -161,7 +161,9 @@ export async function decide(qc: QueryClient, visit: Visit, row: Need, action: A
     const fresh = qc.getQueryData(needs.queryKey)?.items.find((r) => mark(r.key) === mark(row.key));
     // The stamped key can only answer exactly what was shown. Never accept a newly arrived group member.
     const whole =
-      fresh && fresh.items.length === left.length && left.every((r) => fresh.items.some((i) => i.key === r.key));
+      fresh &&
+      fresh.items.length === left.length &&
+      left.every((r) => fresh.items.some((i) => i.key === r.key));
     if (fresh && whole) {
       const result = await answer(fresh, action, signal);
       if (signal.aborted) return;
@@ -178,10 +180,12 @@ export async function decide(qc: QueryClient, visit: Visit, row: Need, action: A
   } finally {
     refresh(qc);
     if (action === "undo") {
-      void qc.refetchQueries({ queryKey: needs.queryKey, type: "active" }, { cancelRefetch: false }).then(() => {
-        for (const item of row.items.length ? row.items : [row]) visit.holding.delete(item.key);
-        visit.changed();
-      });
+      void qc
+        .refetchQueries({ queryKey: needs.queryKey, type: "active" }, { cancelRefetch: false })
+        .then(() => {
+          for (const item of row.items.length ? row.items : [row]) visit.holding.delete(item.key);
+          visit.changed();
+        });
     }
     for (const key of ["maintenance", "identity", "asks", "cloud-access", "chat-providers"])
       void qc.invalidateQueries({ queryKey: [key] });

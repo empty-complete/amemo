@@ -36,8 +36,8 @@ const ALONE = (name) => name.includes("-fx-") || name === "70-crystal-states";
 const TOGETHER = [
   // crystals: ensureCrystals makes them, settings, move and migration change them
   ["30-crystal-search", "36-crystal-migration"],
-  // duplicates of the sample (scenes 45–50): the merge, its bar, cleared pairs, the scan finds the pair left
-  ["45-review-duplicate", "50-duplicate-scan"],
+  // the sample record and the result of its merge
+  ["46-record-merge", "47-merged-bar"],
   // deviations and the team work records (teamWorkRecords makes them once)
   ["63-deviation-empty", "68-decision-page"],
   // the profile name (changed and put back), a bundle import, a second migration, projects
@@ -48,15 +48,12 @@ const TOGETHER = [
 /** Scenes whose changes to the base the later scenes show: the first start (the signed Pass Card with the name and the
  * key of the sample's person, the wizard), the crystals of the sample (ensureCrystals moves records into them;
  * 45-crystal and others only read them), the Obsidian vault moved into «Заметки Obsidian» (74-migration-again moves
- * the same vault into it again), the group accept and its undo in the review queue (the items come back as the
- * newest), the duplicate scan (it queues the Лебедев pair). A part, or the scenes run alone, that begin after one of
+ * the same vault into it again). A part, or the scenes run alone, that begin after one of
  * these first run it on their base into a folder whose pictures are thrown away; its failures are kept. */
 const PRELUDE = [
   "00-connection-wizard-quiet",
   "30-crystal-search",
   "36-crystal-migration",
-  "41-review-queue",
-  "50-duplicate-scan",
 ];
 /** Seconds of a scene on CI (light, desktop); a scene not listed counts as DEFAULT. Only the sizes of the parts
  * depend on them. */
@@ -114,7 +111,7 @@ const SECONDS = {
   "36-crystal-migration": 11,
   "37-capture-button": 4,
   "38-author-mark": 4,
-  "41-review-queue": 10,
+  "41-news-file": 10,
   "41-catalyst-settings": 6,
   "45-crystal": 24,
   "70-crystal-states": 22,
@@ -130,13 +127,13 @@ const SECONDS = {
   "41-projects": 6,
   "39-drafts": 11,
   "40-library-crystals": 7,
-  "45-review-duplicate": 4,
+  "45-news-values": 4,
   "46-record-merge": 5,
   "47-merged-bar": 4,
-  "49-clear-pairs": 3,
+  "49-news-access": 3,
   "50-tag-settings": 15,
   "48-capture-same-name": 4,
-  "50-duplicate-scan": 4,
+  "50-news-record": 4,
   "51-catalyst-duplicates": 5,
   "53-documents-settings": 10,
   "48-editor-mention": 3,
@@ -155,7 +152,7 @@ const SECONDS = {
   "76-catalyst-memory": 6,
   "78-ontology-wizard": 5,
   "79-catalyst-question": 76,
-  "60-news-events": 3,
+  "60-news-events": 20,
   "61-news-empty": 3,
   "62-news-offline": 3,
   "63-deviation-empty": 3,

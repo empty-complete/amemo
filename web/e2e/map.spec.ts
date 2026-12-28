@@ -44,7 +44,7 @@ test.describe("English memory map", () => {
       await expect(page.getByRole("button", { name: "Whole memory map" })).toBeVisible();
     }
     await page.goto("./review");
-    await expect(page.getByRole("heading", { name: /Review/, level: 1 })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "New", level: 1 })).toBeVisible();
   });
 
   test("a filter with no matches reports an empty map", async ({ page }) => {

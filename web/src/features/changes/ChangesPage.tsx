@@ -162,7 +162,11 @@ export function ChangesPage({ who, since, crystal, from }: Filters) {
     yesterday: t("changes.yesterday"),
   });
   const set = (patch: Partial<Filters>) =>
-    void navigate({ to: "/changes", search: { who, since, crystal, fromNews: from, ...patch }, replace: true });
+    void navigate({
+      to: "/changes",
+      search: { who, since, crystal, fromNews: from, ...patch },
+      replace: true,
+    });
   const authors = new Map<string, string>([
     ["person", t("news.you")],
     ["model", t("news.agents")],
@@ -183,7 +187,11 @@ export function ChangesPage({ who, since, crystal, from }: Filters) {
   }
   const filters: MenuRow[] = [
     { id: "who", label: t("news.by"), step: options(authors, who, (who) => set({ who })) },
-    { id: "crystal", label: t("news.place"), step: options(crystals, crystal, (crystal) => set({ crystal })) },
+    {
+      id: "crystal",
+      label: t("news.place"),
+      step: options(crystals, crystal, (crystal) => set({ crystal })),
+    },
     { id: "since", label: t("news.when"), step: options(times, since, (since) => set({ since })) },
   ];
   const chip = (title: string, value: string | undefined, clear: Partial<Filters>) =>

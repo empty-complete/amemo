@@ -5,6 +5,7 @@ import type { MaintenanceProgress } from "../api/queries";
 import type { MaintenanceChange } from "../features/maintenance/api";
 import synthetic from "../features/maintenance/synthetic.json";
 import { db } from "./db";
+import { needsMock } from "./needs";
 
 let state = structuredClone(synthetic.idle);
 
@@ -156,6 +157,9 @@ export const handlersLinking = [
   ),
   http.put("/api/v1/maintenance", async ({ request }) => {
     const body = (await request.json()) as MaintenanceChange;
+    if (body.tidies) {
+      for (const row of needsMock.rows) if (row.kind === "tidy") needsMock.gone.add(row.key);
+    }
     if (typeof body.enabled === "boolean") state.enabled = body.enabled;
     if (typeof body.allow_clarity === "boolean") state.allow_clarity = body.allow_clarity;
     if (typeof body.paused === "boolean") state.paused = body.paused;
