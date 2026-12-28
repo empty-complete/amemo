@@ -31,7 +31,8 @@ export type StyleTable = components["schemas"]["StyleTableChange"];
 export const styleApi = {
   examples: async (examples: "ru" | "en") =>
     data(await api.GET("/references/styles", { params: { query: { examples } } })),
-  use: async (id: string) => data(await api.POST("/references/styles/{id}/use", { params: { path: { id } } })),
+  use: async (id: string) =>
+    data(await api.POST("/references/styles/{id}/use", { params: { path: { id } } })),
   find: async (q: string) => data(await api.GET("/references/styles/find", { params: { query: { q } } })),
   add: async (body: string, replace = false) =>
     data(await api.POST("/references/styles", { body: { body, replace } })),
