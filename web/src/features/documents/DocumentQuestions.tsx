@@ -313,7 +313,10 @@ function Quotes({ view }: { view: View }) {
         await askRowsAgain(client);
       },
       onUndo: () => setAnswer(undefined),
-      onIssues: () => setAnswer(undefined),
+      onIssues: (_, why) => {
+        setAnswer(undefined);
+        failed(why);
+      },
     });
     setAnswer({ id, text });
   };
