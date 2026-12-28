@@ -52,6 +52,8 @@ export function Backup({ shown }: { shown: boolean }) {
       if (!next.on) void client.invalidateQueries({ queryKey: ["needs"] });
     },
   });
+  // Even an identical poll must refresh «Just now» once the minute is over.
+  void view.dataUpdatedAt;
   const s = view.data;
   const running = s?.state === "running";
   const busy = save.isPending || picker.open;

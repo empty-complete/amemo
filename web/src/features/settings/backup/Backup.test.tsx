@@ -109,6 +109,22 @@ test("cancelling the desktop picker leaves backups off until a folder is chosen"
   }
 });
 
+test("an unchanged poll replaces Just now with the time of the last backup", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(new Date(2026, 11, 27, 14, 5));
+    autobackupMock.show("idle");
+    autobackupMock.view = { ...autobackupMock.view, last: new Date().toISOString() };
+    const { client } = await renderWithApp(<Backup shown={false} />);
+    expect(await screen.findByText("Только что")).toBeVisible();
+    vi.setSystemTime(new Date(2026, 11, 27, 14, 6));
+    await act(() => client.refetchQueries({ queryKey: ["autobackup"] }));
+    expect(await screen.findByText("Сегодня, 14:05")).toBeVisible();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test("a new folder gets a first copy even while the schedule stays off", async () => {
   db.session.local = true;
   autobackupMock.show("paused");
