@@ -4,9 +4,10 @@ import uuid
 
 import pytest
 
-from amemo import crystals, db, drafts, folders, rights
+from amemo import crystals, db, drafts, folders, records, rights, text_signatures
 from amemo.catalyst import marks, requests
-from requests_support import OWNER, Model, head, make, named, open_marks, read, say, settle_time, text, write
+from requests_support import (OWNER, Model, body, head, make, named, open_marks, read, say, settle_time, text,
+                              write)
 
 ASK = "Менять трос весной. Поставь тег опоры."
 LONG = "Письмо подрядчика. " + "Пришли смету и график. " * 9
@@ -78,9 +79,14 @@ def test_a_pasted_letter_stays_one_when_the_note_is_saved_again(kb, store):
 
 
 def test_private_words_never_leave(kb, store):
-    write(kb, store, f"{ASK} <private>Код 1234</private>")
     model = tagger()
+    for more in ({"body": {"ru": f"{ASK} <private>Код 1234</private>"}}, {"scope": {"visibility": "private"}}):
+        done = records.commit(kb, [records.Item("atom", {**body(ASK), **more})], agent=OWNER)
+        text_signatures.written(kb, done.changeset_id, "author")
     assert read(kb, model) == 0 and model.seen == []
+    # the service cuts a private piece out before it stores the note: the rest is a note like any other
+    write(kb, store, "Осмотр в марте. Поставь тег опоры. <private>Код 1234</private>")
+    assert read(kb, model) == 1 and "1234" not in repr(model.seen) and len(model.seen[0]["notes"]) == 1
 
 
 def test_a_program_over_the_words_of_the_person(kb, store):
@@ -88,9 +94,8 @@ def test_a_program_over_the_words_of_the_person(kb, store):
     note = write(kb, store, "Менять трос весной.")
     assert read(kb, tagger()) == 1
     kb.execute("UPDATE atom SET status = 'draft' WHERE id = %s", (note,))
-    from amemo import records
-    body = {**head(kb, note)[1], "body": {"ru": ASK}}
-    records.commit(kb, [records.Item("atom", body, record_id=note)], agent="model:writer")
+    records.commit(kb, [records.Item("atom", {**head(kb, note)[1], "body": {"ru": ASK}}, record_id=note)],
+                   agent="model:writer")
     write(kb, store, f"{ASK} Купить крюк.", record=note)
     model = tagger()
     assert read(kb, model) == 1 and model.seen[0]["notes"][0]["new"] == ["Купить крюк."]
