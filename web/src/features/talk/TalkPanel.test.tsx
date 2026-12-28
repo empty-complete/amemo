@@ -449,6 +449,15 @@ test("the menu of a bubble has two deeds; the records of an answer are links", a
   expect(deeds).toEqual(["Копировать", "Записать"]);
 });
 
+test("a hidden answer says why in one line, and nothing is offered after it", async () => {
+  const talk = usual();
+  const last = talk.turns.at(-1);
+  if (last) Object.assign(last, { answer: "", sources: [], withheld: true });
+  const { panel } = await start(talk);
+  expect(panel.getByText("Ответ скрыт: запись из него закрыта")).toBeInTheDocument();
+  expect(panel.queryByRole("button", { name: "Когда проверить крепление?" })).toBeNull();
+});
+
 test("a talk is renamed in its place, and a deleted one comes back whole", async () => {
   const { panel, user } = await start(usual());
   const named = (name: string) => panel.findByRole("button", { name: `Разговоры. Открыт: ${name}` });
