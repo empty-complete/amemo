@@ -149,6 +149,7 @@ jobs:
       # every GET the pages asked for (requests.json) and the main pages' list, three times each: request-times.json
       - name: Request times
         if: ${{ !cancelled() }}
+        timeout-minutes: 8     # an address that never ends must not cost the pictures: they go up after this step
         run: /tmp/amemo/bin/python tools/time_requests.py http://127.0.0.1:8770 "$REVIEW_OUT" --limit 2000
       # страница-образец аморфной оболочки: снимки 60-shell-* и shell-perf.json в тот же артефакт
       - name: Shell sample

@@ -5399,9 +5399,10 @@ const scenes = {
     await openKeeper(page);
     const resources = page.locator("section", { has: page.locator("#job-resources") }).last();
     await resources.scrollIntoViewIfNeeded();
-    await resources.getByRole("switch").waitFor();
+    const takes = resources.getByRole("switch", { name: t("keeper.resource_enabled"), exact: true });
+    await takes.waitFor();
     await shot(page, "75-catalyst-resources", { card: await box(resources) });
-    await resources.getByRole("switch").click();
+    await takes.click();
     await page.waitForTimeout(300);
     await shot(page, "75-catalyst-resources-off", { card: await box(resources) });
     // the rarely changed limits wait under «Подробнее»
