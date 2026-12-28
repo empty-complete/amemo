@@ -54,14 +54,10 @@ test("no word from the «do not write» column of the glossary", () => {
   expect(hits).toEqual([]);
 });
 
-// the chat's own words (term tips, «Вопросы», first questions) live outside the bundles and keep the same rules
-const chatTexts = (l: "ru" | "en") => [
-  ...chat.terms.flatMap((term) => [term[l].what, term[l].use]),
-  ...chat.questions.flatMap((question) => [question[l].q, question[l].a]),
-  ...Object.values(chat.starters).map((s) => s[l]),
-];
+// the words Catalyst is given live outside the bundles and keep the same rules: he says them to a person
+const chatTexts = (l: "ru" | "en") => chat.terms.map((term) => term[l].what);
 
-test("the chat's glossary uses no word from the «do not write» column and no other language", () => {
+test("the words of Catalyst use no word from the «do not write» column and no other language", () => {
   const hits = glossary.terms.flatMap((term) =>
     (["ru", "en"] as const).flatMap((l) =>
       term.do_not_write[l].flatMap((source) =>
@@ -75,7 +71,7 @@ test("the chat's glossary uses no word from the «do not write» column and no o
   expect(chatTexts("en").filter((text) => /[А-Яа-яЁё]/.test(text))).toEqual([]);
 });
 
-test("the chat's glossary explains the words of the cloud", () => {
+test("the words of Catalyst explain the cloud", () => {
   expect(chat.terms.map((term) => term.id)).toEqual(
     expect.arrayContaining(["cloud_crystal", "provider", "account", "exchange"]),
   );

@@ -5081,7 +5081,7 @@ export interface paths {
         };
         /**
          * Starter questions for an empty chat, chosen by the state of the crystal without a model call.
-         * @description Ids of the starters in amemo/agents/glossary.json (start, kinds, import, can, news, unlinked, group, recent, stats); the interface shows their text in its language.
+         * @description What an empty chat may begin with (start, kinds, import, can, news, unlinked, group, recent, stats); kinds comes only while there are no records. The words are the interface’s own.
          */
         get: operations["getAgentStarters"];
         put?: never;

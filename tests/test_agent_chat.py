@@ -672,7 +672,7 @@ def test_only_a_clear_request_goes_straight_to_the_duplicate_search(question, wa
 
 
 def test_what_is_new_begins_with_what_waits_for_the_person_and_tells_what_catalyst_did(client, pg, monkeypatch):
-    """The starter «Что нового?»: the questions of the page and his own work, in numbers and without a text of a record;
+    """«Что нового?»: the questions of the page and his own work, in numbers and without a text of a record;
     a question on a topic is about the records of that topic only."""
     from amemo import review
     from amemo.catalyst import done
@@ -683,7 +683,7 @@ def test_what_is_new_begins_with_what_waits_for_the_person_and_tells_what_cataly
     made = records.commit(pg, [Item("atom", note)], agent="person:ann")
     monkeypatch.setattr(done, "counts", lambda *_: {"compared": 3})
     seen = []
-    question = chat.GLOSSARY["starters"]["news"]["ru"]
+    question = "Что нового?"
     review.enqueue(pg, f"atm:{made.revisions[0].record_id}", "audit", agent="person:ann")
     assert client.get(V1 + "/chat/starters").json()["starters"][0] == "news"
     assert _respond(pg, question, seen, "Один вопрос ждёт вас.")["answer"] == "Один вопрос ждёт вас."
@@ -706,7 +706,7 @@ def test_a_job_that_waits_for_a_paid_key_is_told_in_the_talk(client, pg):
     paid(pg, owner=client.app.state.catalyst_owner)
     assert client.get(V1 + "/chat/starters").json()["starters"][0] == "news"
     seen = []
-    _respond(pg, chat.GLOSSARY["starters"]["news"]["ru"], seen)
+    _respond(pg, "Что нового?", seen)
     assert seen[0]["waiting"] == [{"what": chat.NEWS_WAITING["paid"], "count": 1}]
 
 

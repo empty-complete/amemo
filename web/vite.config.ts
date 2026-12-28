@@ -29,7 +29,8 @@ export default defineConfig({
     host: "127.0.0.1",
     port: 5173,
     strictPort: true,
-    // слова и вопросы Каталиста лежат у службы (amemo/agents/glossary.json): разрешён только этот файл вне web/
+    // слова Каталиста лежат у службы (amemo/agents/glossary.json), их сверяет i18n/strings.test.ts: вне web/ разрешён
+    // только этот файл
     fs: {
       allow: [
         fileURLToPath(new URL(".", import.meta.url)),
