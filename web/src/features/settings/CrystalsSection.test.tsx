@@ -55,14 +55,19 @@ test("Enter renames the main crystal and changes the title", async () => {
   expect(await screen.findByRole("heading", { name: "Дом" })).toBeInTheDocument();
 });
 
-test("a name is kept on blur and Escape in a clean field goes back", async () => {
+test("a saved name survives a failed refresh and Escape in a clean field goes back", async () => {
+  const { http, HttpResponse } = await import("msw");
+  const { server } = await import("../../mocks/node");
   const user = userEvent.setup();
   await renderWithApp(<SettingsView initial={`storage/c-${MAIN_CRYSTAL}`} />);
   const field = await screen.findByRole("textbox", { name: "Имя" });
   await user.clear(field);
   await user.type(field, "Дома");
+  server.use(http.get("/api/v1/crystals", () => HttpResponse.error()));
   await user.tab();
   expect(await screen.findByRole("heading", { name: "Дома" })).toBeVisible();
+  await screen.findByRole("alert");
+  expect(field).toHaveValue("Дома");
   await user.click(field);
   await user.keyboard("{Escape}");
   expect(await screen.findByRole("list", { name: "Кристаллы" })).toBeVisible();

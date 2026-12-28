@@ -66,14 +66,14 @@ function Crystals({ page, go, become }: PageProps) {
   const { crystal: target } = useTarget();
 
   if (list.isPending) return <GrayRows count={4} />;
-  if (list.isError)
-    return (
-      <RegionState
-        state="error"
-        message={errorText(list.error, t("region.offline"))}
-        retry={() => list.refetch()}
-      />
-    );
+  const failure = list.isError && (
+    <RegionState
+      state="error"
+      message={errorText(list.error, t("region.offline"))}
+      retry={() => list.refetch()}
+    />
+  );
+  if (!list.data) return failure;
 
   const crystals = sortCrystals(list.data.crystals, i18n.language);
   const own = crystals.filter((c) => !c.remote);
@@ -117,6 +117,7 @@ function Crystals({ page, go, become }: PageProps) {
   );
   return (
     <>
+      {failure}
       {!current ? (
         <>
           <PageHead lead={t("storage.lead")}>
@@ -383,7 +384,13 @@ function Name({ crystals, current, close }: { crystals: Crystal[]; current?: Cry
   const taken = crystals.some((c) => c !== current && c.name.toLocaleLowerCase() === same);
   const save = useMutation({
     mutationFn: () => (current ? crystalApi.rename(current.id, name) : crystalApi.create(name)),
-    onSuccess: () => {
+    onSuccess: (saved) => {
+      if (current)
+        qc.setQueryData(q.crystals().queryKey, (old) => {
+          if (!old) return old;
+          const crystals = old.crystals.map((c) => (c.id === saved.id ? { ...c, name: saved.name } : c));
+          return { ...old, crystals };
+        });
       refreshCrystals(qc);
       setDraft(null);
       close?.();
