@@ -42,8 +42,9 @@ test.each(NEED_KINDS)("the question %s stands alone and is answered where it bel
   const { undo } = (await made.json()) as { undo: string | null };
   expect(undo === null).toBe(kind === "new_id");
   if (!undo) return;
-  // the records of an import go back one by one
-  const undone = kind === "import" ? items[0]?.n : 1;
+  // a file is a list of its records, however few
+  expect(items[0]?.items.length).toBe(kind === "import" ? 3 : 0);
+  const undone = kind === "import" ? 3 : 1;
   expect(await (await call("POST", `/needs/answers/${undo}/undo`)).json()).toEqual({ undone, skipped: [] });
   expect((await page()).items[0]?.key).toBe(key);
   expect((await call("POST", `/needs/answers/${undo}/undo`)).status).toBe(409);

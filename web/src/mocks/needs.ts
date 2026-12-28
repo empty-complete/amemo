@@ -27,6 +27,10 @@ const measure = (amount: number, unit: string): Value => ({
   upper_bound: null,
   value_text: null,
 });
+const measured = (before: number, after: number, unit: string) => ({
+  fields: [],
+  value: { before: measure(before, unit), after: measure(after, unit) },
+});
 const place = (page: number, quote: string): S["NeedPlace"] => ({
   object: `obj:${id(700)}`,
   version: 1,
@@ -124,7 +128,7 @@ const CASES: { [K in NeedKind]: Sample<K> } = {
     crystal: MAIN,
     who: CODEX,
     refs: [record("Канатная дорога на Чайную гору", 204)],
-    values: { fields: [], value: { before: measure(186, "m"), after: measure(188, "m") } },
+    values: measured(186, 188, "m"),
   },
   deviation: {
     cloud: true,
@@ -138,11 +142,11 @@ const CASES: { [K in NeedKind]: Sample<K> } = {
     refs: [record("Как снимать людей с кабины", 207)],
     values: { mine: ago(74), theirs: ago(26), version: id(117) },
   },
+  // the row of one record; the file itself is imported()
   import: {
     crystal: MAIN,
-    refs: [record("Высота опоры", 201), record("Стальные опоры", 206), record("Диаметр каната", 208)],
-    n: 14,
-    values: { file: "campus.amemo" },
+    refs: [record("Высота опоры", 201)],
+    values: { file: "campus.amemo", ...measured(12, 14, "m") },
   },
   rule: {
     crystal: MAIN,
@@ -213,6 +217,21 @@ const group = (items: Need[]): Need => ({
   items,
 });
 
+/** A file that changes records is one row with its records, however few. */
+function imported(): Need {
+  const rows: [string, NonNullable<S["NeedValues"]["edit"]>][] = [
+    ["Высота опоры", measured(12, 14, "m")],
+    ["Стальные опоры", TEXT],
+    ["Диаметр каната", { ...measured(42, 48, "mm"), fields: ["tags"] }],
+  ];
+  const file = "campus.amemo";
+  const items = rows.map(([title, change], n) => ({
+    ...need("import", n, title),
+    values: { file, ...change },
+  }));
+  return { ...group(items), values: { file } };
+}
+
 /** Two records that say different things about one value. */
 function pair(title: string, values: number[], unit: string, n: number): Need {
   const sides = values.map((value, i) => ({
@@ -258,7 +277,7 @@ function crowd(): Need[] {
     ...["Как снимать людей с кабины", "Ветер на опоре 5", "Смена длится двенадцать часов"].map((t, n) =>
       need("versions", n, t),
     ),
-    need("import"),
+    imported(),
     need("answered"),
     need("declined"),
   ];
@@ -350,6 +369,7 @@ export const needsMock = {
     needsMock.state = state;
     if (state === "crowded") needsMock.rows = crowd();
     else if (state === "offline") needsMock.rows = [need("versions")];
+    else if (state === "import") needsMock.rows = [imported()];
     else if (state in CASES) needsMock.rows = [need(state as NeedKind)];
     // what the line «Стройка 2 новых» opens
     teamWorkMock.state.news.set(BUILD.id, {
@@ -381,7 +401,8 @@ function shown(): Need[] {
     .flatMap((row) => {
       if (row.items.length === 0) return [row];
       const items = row.items.filter(left);
-      return items.length < 4 ? items : [{ ...row, items, n: items.length }];
+      const least = row.kind === "import" ? 1 : 4;
+      return items.length < least ? items : [{ ...row, items, n: items.length }];
     })
     .map((row) => {
       const two = APART.includes(row.kind);
@@ -452,18 +473,9 @@ export const handlersNeeds = [
     const things = rows
       .flatMap((row) => (row.items.length ? row.items : [row]))
       .filter((row) => !needsMock.gone.has(row.key));
-    // the records of an import go back one by one
-    const parts = things.flatMap((row) =>
-      row.kind === "import"
-        ? Array.from({ length: row.n }, (_, n) => ({ ...row, refs: row.refs.slice(n, n + 1) }))
-        : [row],
-    );
-    const skipped = changed(parts);
-    const back = new Set(parts.slice(skipped.length).map((part) => part.key));
-    for (const { key: kept } of skipped) {
-      if (!back.has(kept)) needsMock.gone.add(kept);
-    }
-    return HttpResponse.json({ undone: parts.length - skipped.length, skipped });
+    const skipped = changed(things);
+    for (const { key: kept } of skipped) needsMock.gone.add(kept);
+    return HttpResponse.json({ undone: things.length - skipped.length, skipped });
   }),
   http.post("*/api/v1/needs/:key", async ({ params }) => {
     const row = asked(params.key);

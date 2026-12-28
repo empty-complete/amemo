@@ -52,7 +52,7 @@ def page(call: needs.Call) -> dict:
     out = needs.page(call)
     contract.component("Needs", out)
     for row in out["items"]:
-        assert not row["items"] or row["values"] == {}
+        assert not row["items"] or set(row["values"]) == ({"file"} if row["kind"] == "import" else set())
         for one in row["items"] or [row]:
             contract.validate(one["values"], contract.pointer("components", "schemas", "NeedValues", "properties",
                                                               one["kind"]))
@@ -296,6 +296,8 @@ def test_every_question_of_the_own_amemo_is_on_the_page(own, store, docs, monkey
     assert [r["title"] for r in rows["deviation"]["refs"]] == ["Анкер М10 заменили на М12", "Опоры из стали"]
     assert rows["edit"]["who"]["agent"] == BOT and rows["login"]["values"] == {"id": "claude-code"}
     assert rows["refused"]["values"] == {"reason": "нет поля «Подрядчик»"}
+    [one] = rows["import"]["items"]                          # a file is a list, however few its records
+    assert (one["values"]["fields"], one["refs"]) == (["body"], rows["import"]["refs"])
     assert rows["accepted"]["crystal"] == {"id": None, "name": "Кухня"}
     assert rows["mine"]["values"]["computer"] == "Ноутбук"
     for kind, case in needs.CASES.items():                   # what is answered in its own place is refused here
@@ -495,25 +497,39 @@ def test_two_answers_about_one_record_are_taken_back_one_after_the_other(own):
     assert standing(kb, [record]) == before and lengths(page(own())) == [188, 190]
 
 
-def test_an_import_goes_back_record_by_record(own):
-    kb = own().conn
-    ids = [write(kb, body(title), status="verified") for title in ("Осмотр опор", "Осмотр каната")]
-    made = records.commit(kb, [records.Item("atom", {**head(kb, i)[2], "body": {"ru": "Из файла."}}, i,
-                                            review_state="pending") for i in ids], agent=BOT)
+def imported(kb, *lengths) -> list:
+    """A file that says another length about so many records."""
+    ids = [write(kb, body(f"Пролёт {n}", value("length", 186, "m")), status="verified") for n in range(len(lengths))]
+    texts = [{**head(kb, i)[2], "content": {"values": [value("length", n, "m")]}} for i, n in zip(ids, lengths)]
+    made = records.commit(kb, [records.Item("atom", text, i, review_state="pending") for i, text in zip(ids, texts)],
+                          agent=BOT)
     for r in made.revisions:
         review.insert_item(kb, "atom", r.record_id, r.revision_id, "imported", changeset_id=made.changeset_id,
                            details={}, agent=BOT, at=datetime.now(timezone.utc))
-    before, [row] = standing(kb, ids), page(own())["items"]
-    undo = uuid.UUID(needs.answer(own(), row["key"], "right")["undo"])
-    moved, other = ids                                       # the question names the other one first
-    my_edit(kb, moved, {"body": {"ru": "Своими словами."}})
-    kept = standing(kb, [moved])
+    return ids
+
+
+def test_the_records_of_an_import_are_answered_and_go_back_one_by_one(own):
+    kb = own().conn
+    ids = imported(kb, 188, 190, 192)
+    before, [whole] = standing(kb, ids), page(own())["items"]
+    rows = {r["refs"][0]["ref"][4:]: r for r in whole["items"]}
+    assert (whole["n"], [str(i) in rows for i in ids], lengths({"items": [whole]})) == (3, [True] * 3, [188, 190, 192])
+    first, moved, other = map(str, ids)
+    one = uuid.UUID(needs.answer(own(), rows[first]["key"], "right")["undo"])
+    [left] = page(own())["items"]                            # the answer to one leaves the others open
+    assert (left["kind"], left["n"], [r["key"] for r in left["items"]]) == (
+        "import", 2, [r["key"] for r in whole["items"] if r is not rows[first]])
+    undo = uuid.UUID(needs.answer(own(), left["key"], "right")["undo"])
+    my_edit(kb, uuid.UUID(moved), {"body": {"ru": "Своими словами."}})
+    kept = standing(kb, ids[1:2])
     assert needs.undo(own(), undo) == {"undone": 1, "skipped": [
-        {"key": row["key"], "ref": f"atm:{moved}", "code": "changed_since"}]}
+        {"key": rows[moved]["key"], "ref": f"atm:{moved}", "code": "changed_since"}]}
     [again] = page(own())["items"]
-    assert [r["ref"] for r in row["refs"]] == [f"atm:{other}", f"atm:{moved}"]
-    assert (row["n"], again["n"], again["refs"]) == (2, 1, row["refs"][:1])
-    assert standing(kb, ids) == kept + before[1:]
+    assert (again["n"], again["refs"][0]["ref"], again["items"][0]["values"]) == (
+        1, f"atm:{other}", rows[other]["values"])
+    assert standing(kb, ids[1:]) == kept + before[2:] and head(kb, ids[0])[2]["content"]["values"][0]["amount"] == 188
+    assert needs.undo(own(), one) == {"undone": 1, "skipped": []} and standing(kb, ids[:1]) == before[:1]
 
 
 def test_a_group_later_and_its_cancel(own):
@@ -567,6 +583,7 @@ def test_an_import_is_one_question_with_the_name_of_its_file(own, pg2, store, st
     assert carry(pg2, "back", kb, store, PERSON, name="campus.amemo").counts["pending"] == 1
     [row] = page(own())["items"]
     assert (row["kind"], row["n"], row["values"], row["who"]) == ("import", 1, {"file": "campus.amemo"}, None)
+    assert "body" in row["items"][0]["values"]["fields"]
 
 
 def test_the_routes_of_the_page_are_for_a_person_only(start, kb):

@@ -3509,7 +3509,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Вернуть»: the question is asked again, the records stand as before the answer. A record changed since stays as it is now; the other records of a group and of an import go back. 409 already_undone */
+        /** «Вернуть»: the question is asked again, the records stand as before the answer. A record changed since stays as it is now; the other rows of a group go back. 409 already_undone */
         post: operations["undoNeed"];
         delete?: never;
         options?: never;
@@ -11669,8 +11669,15 @@ export interface components {
                  */
                 version: string;
             };
+            /** @description Always a group, however few its rows; the row of the group has only file */
             import?: {
                 file: string | null;
+                /** @description What the file changes, as in edit */
+                fields?: string[];
+                value?: null | {
+                    before: components["schemas"]["NeedValue"];
+                    after: components["schemas"]["NeedValue"];
+                };
             };
             rule?: {
                 /** @description The kind that always asks; null — the person put the record into the queue */
@@ -11702,12 +11709,12 @@ export interface components {
                 id: string | null;
                 name: string | null;
             };
-            /** @description The records it is about, at most three of a group or an import */
+            /** @description The records it is about, at most three of a group */
             refs: {
                 ref: string;
                 title: string | null;
             }[];
-            /** @description As NeedValues says for the kind; empty for a group */
+            /** @description As NeedValues says for the kind; empty for a group, only an import names its file */
             values: {
                 [key: string]: unknown;
             };
@@ -11747,7 +11754,7 @@ export interface components {
             };
         };
         NeedUndone: {
-            /** @description Questions asked again, of an import its records; things taken back */
+            /** @description Questions asked again; things taken back */
             undone: number;
             /** @description Left as they are now */
             skipped: {

@@ -495,15 +495,12 @@ def _edit(call: Call) -> list[Row]:
 
 
 def _import(call: Call) -> list[Row]:
-    """One question per import: the texts of the file that differ from what stands here."""
-    parts: dict[uuid.UUID | None, list[tuple[Asked, Text]]] = {}
-    for i, now in _own_texts(call, _asked(call, "import")):
-        parts.setdefault(i.changeset, []).append((i, now))
-    return [Row("import", str(cs), max(i.at for i, _ in items), _by(call, items[0][0].agent, items[0][0].person),
-                _crystal(call, items[0][0].crystal), [_ref(i.record, now.payload) for i, now in items[:3]],
-                {"file": items[0][0].task}, n=len(items), stamp=_stamp(*sorted(f"{i.id} {now.id}" for i, now in items)),
-                held={"items": [i.id for i, _ in items], "records": [i.record for i, _ in items]})
-            for cs, items in parts.items()]
+    """The texts of a file that differ from what stands here: a row for each record, and always one question for the
+    file, however few they are."""
+    return [Row("import", str(i.id), i.at, _by(call, i.agent, i.person), _crystal(call, i.crystal),
+                [_ref(i.record, now.payload)], {"file": i.task, **_changes(now.payload, i.payload)},
+                stamp=_stamp(now.id), group=str(i.changeset), least=1, held={"items": [i.id], "records": [i.record]})
+            for i, now in _own_texts(call, _asked(call, "import"))]
 
 
 def _deviation(call: Call) -> list[Row]:
@@ -845,7 +842,8 @@ def _grouped(rows: list[Row]) -> list[Row]:
         out.append(Row(kind, f"g:{_short(group)}", max((m.at for m in members if m.at), default=None),
                        first.who if all(m.who == first.who for m in members) else None,
                        first.crystal if all(m.crystal == first.crystal for m in members) else None,
-                       [f for m in members[:3] for f in m.refs[:1]], n=len(members),
+                       [f for m in members[:3] for f in m.refs[:1]],
+                       {"file": first.values["file"]} if kind == "import" else {}, n=len(members),
                        stamp=_stamp(*sorted(m.key for m in members)), items=members))
     return out
 
@@ -983,28 +981,26 @@ def _settled(call: Call, mark: str) -> tuple[uuid.UUID | None, str | None] | Non
 def _settled_there(call: Call, kind: str, id_: uuid.UUID) -> tuple[uuid.UUID | None, str | None]:
     """A question about a record that was settled on the page of the record or in the queue: by a verdict, or together
     with a change of the status."""
-    rows = call.conn.execute(
+    row = call.conn.execute(
         "SELECT p.uid, v.outcome, s.status, ri.atom_revision_id, (SELECT b.id FROM atom_revision b "
         "WHERE b.atom_id = t.atom_id AND b.n < t.n AND b.review_state IN ('none', 'accepted') ORDER BY b.n DESC "
         "LIMIT 1) FROM review_item ri JOIN atom_revision t ON t.id = ri.atom_revision_id "
         "LEFT JOIN verification v ON v.review_item_id = ri.id "
         "LEFT JOIN status_log s ON s.record_id = ri.record_id AND s.changed_at = ri.closed_at "
-        "LEFT JOIN person p ON p.agent = coalesce(v.agent, s.agent) WHERE ri.state <> ALL(%(open)s) "
-        "AND (ri.id = %(id)s OR (ri.reason = 'imported' AND ri.changeset_id = %(id)s)) ORDER BY ri.closed_at DESC",
-        {"id": id_, "open": list(review.OPEN)}).fetchall()
-    said = set()
-    for _, verdict, status, other, main in rows:
-        if verdict is None and kind in ("refuted", "rule") and status in review.CLOSING_STATUSES:
-            verdict = "refuted"             # the question was about the record itself, and it was put away
-        if verdict not in OTHER or kind == "two_values":
-            said.add(None)
-            continue
-        right = verdict == RIGHT.get(kind, "confirmed")
-        if kind == "versions" and call.server:
-            writers = _writers(call, [r for r in (main, other) if r is not None])
-            right ^= writers.get(other) == call.person != writers.get(main)
-        said.add("right" if right else "left")
-    return next((r[0] for r in rows if r[0] is not None), None), said.pop() if len(said) == 1 else None
+        "LEFT JOIN person p ON p.agent = coalesce(v.agent, s.agent) WHERE ri.id = %s AND ri.state <> ALL(%s) LIMIT 1",
+        (id_, list(review.OPEN))).fetchone()
+    if row is None:
+        return None, None
+    who, verdict, status, other, main = row
+    if verdict is None and kind in ("refuted", "rule") and status in review.CLOSING_STATUSES:
+        verdict = "refuted"                 # the question was about the record itself, and it was put away
+    if verdict not in OTHER or kind == "two_values":
+        return who, None
+    right = verdict == RIGHT.get(kind, "confirmed")
+    if kind == "versions" and call.server:
+        writers = _writers(call, [r for r in (main, other) if r is not None])
+        right ^= writers.get(other) == call.person != writers.get(main)
+    return who, "right" if right else "left"
 
 
 def _root(conn, crystal: str, short: str) -> tuple[str, str] | None:
@@ -1070,9 +1066,8 @@ def _standing(conn, ids: list[uuid.UUID]) -> dict[uuid.UUID, tuple]:
 
 
 def _decide(call: Call, rows: list[Row], act: Callable[[Row, datetime], None]) -> list[dict]:
-    """act on the records of each row under their locks, oldest first; what it changed is what «Вернуть» puts back. In
-    a group a row that was settled meanwhile is left out. The records of an import have nothing to do with each other:
-    each of them is an entry of its own."""
+    """act on the records of each row under their locks, oldest first; what it changed is what «Вернуть» puts back, an
+    entry for each row. In a group a row that was settled meanwhile is left out."""
     conn = call.conn
     out = []
     with conn.transaction():
@@ -1097,8 +1092,7 @@ def _decide(call: Call, rows: list[Row], act: Callable[[Row, datetime], None]) -
                 if (was, old) != (status, text) or closed:
                     steps.append({"record": str(record), "status": [was, status], "since": _iso(since),
                                   "text": [str(old), str(text)], "closed": closed})
-            out += [{"key": row.key, "records": part}
-                    for part in ([[s] for s in steps] if row.kind == "import" else [steps])]
+            out.append({"key": row.key, "records": steps})
         if not out:
             raise _already(call, rows[0].mark)
     return out
