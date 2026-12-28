@@ -16,7 +16,6 @@ import { RecordPage } from "../record/RecordPage";
 import { flushAll, resetQueue } from "../write/submitQueue";
 import { UndoToasts } from "../write/UndoToast";
 import ru from "./i18n/ru.json";
-import { forgetChoices } from "./kept";
 import { Who } from "./Who";
 
 const V = ru.versions;
@@ -68,7 +67,7 @@ const back = async (toast: string, button: string) => {
 
 afterEach(() => {
   resetQueue();
-  forgetChoices();
+  window.localStorage.clear();
   document.getElementById("main")?.remove();
 });
 

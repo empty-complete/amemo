@@ -5,6 +5,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { q } from "../../api/queries";
 import {
   refreshVersions,
   type VersionActionResult,
@@ -14,21 +15,24 @@ import {
   versionsQ,
 } from "../../api/queries/versions";
 import { landOwnSaves } from "../write/afterOwnSaves";
+import { authorOf } from "../write/drafts";
 import { needsExposure } from "./Exposure";
 import {
   type Choices,
+  joinKey,
   keepChoices,
   keptChoices,
-  keptOf,
   type Picked,
+  settleChoices,
   type Take,
   typedAt,
+  useKept,
   without,
 } from "./kept";
 import { codeOf, versionError } from "./words";
 
 export type JoinAim = {
-  /** The record whose page joins: its choices are kept until it is left. */
+  /** The record whose page joins: its choices are kept until the joining is saved. */
   page: string;
   /** The record the joined text goes into. */
   recordRef: string;
@@ -67,20 +71,27 @@ export function useJoin(aim: JoinAim, onDone: (made?: VersionActionResult) => vo
   const { t } = useTranslation();
   const qc = useQueryClient();
   const preview = useQuery(previewOf(aim));
-  const [all, setAll] = useState<Choices>(() => keptOf(aim.page));
+  // whose choices they are is known first
+  const session = useQuery(q.session());
+  const key = joinKey(aim.page, session.data ? authorOf(session.data) : "");
+  const kept = useKept(key);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
   const [asking, setAsking] = useState(false);
   // «Сохранить» was pressed before the result with the last choice came
   const [pressed, setPressed] = useState(false);
-  const p = preview.data;
+  const p = session.isPending ? undefined : preview.data;
   const places = useMemo(() => p?.places ?? [], [p]);
   const taken = useMemo(() => p?.taken ?? [], [p]);
-  const choices = useMemo(() => keptChoices(all, [...places, ...taken]), [all, places, taken]);
+  const choices = useMemo(
+    () => keptChoices({ ...kept?.saved, ...kept?.choices }, [...places, ...taken]),
+    [kept, places, taken],
+  );
+  // of a joining that was saved and taken back only what fits these texts goes on
+  const all: Choices = kept?.saved ? { ...kept.choices, ...choices } : (kept?.choices ?? {});
   const change = (next: Choices) => {
     setFailure("");
-    setAll(next);
-    keepChoices(aim.page, next);
+    if (p) keepChoices(key, p.heads, next);
   };
 
   const open = places.filter((x) => !isMade(choices[x.id]));
@@ -126,8 +137,10 @@ export function useJoin(aim: JoinAim, onDone: (made?: VersionActionResult) => vo
       if (aim.kind === "draft") {
         const { base, payload } = aim;
         const made = await versionsApi.draftApply(aim.recordRef, base, payload, list, p.digest);
-        if (!made.places.length && (await aim.onJoined(made.result.payload, made.heads.other)))
+        if (!made.places.length && (await aim.onJoined(made.result.payload, made.heads.other))) {
+          settleChoices(key, choices);
           return onDone();
+        }
         // the texts changed since the preview: the new places are shown
         setFailure(t("versions.merge.moved"));
         refreshVersions(qc, aim.recordRef);
@@ -141,6 +154,7 @@ export function useJoin(aim: JoinAim, onDone: (made?: VersionActionResult) => vo
         aim.kind === "merge"
           ? await versionsApi.merge(aim.recordRef, aim.other, p.heads, list, digest, aim.base)
           : await versionsApi.answer(aim.recordRef, aim.item, "accept", p.heads, list, digest);
+      settleChoices(key, choices);
       refreshVersions(qc, aim.recordRef);
       onDone(made);
     } catch (e) {
@@ -167,7 +181,7 @@ export function useJoin(aim: JoinAim, onDone: (made?: VersionActionResult) => vo
 
   return {
     preview: p,
-    loading: preview.isPending,
+    loading: preview.isPending || session.isPending,
     /** The two texts could not be laid together. */
     failed: preview.isError && !p ? versionError(preview.error, t) : "",
     retry: () => void preview.refetch(),

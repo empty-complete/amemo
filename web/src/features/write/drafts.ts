@@ -9,6 +9,8 @@ export const EDIT = `${PREFIX}edit:`;
 export const NEW = `${PREFIX}new:`;
 /** Texts that no record shows and nothing sends (session.setAside). */
 export const ASIDE = "amemo.aside:";
+/** What was chosen in a joining that is not saved (versions/kept.ts). */
+export const JOINING = "amemo.joining:";
 
 export const draftKey = (mode: "new" | "edit", id: string | null) => `${PREFIX}${mode}:${id ?? "none"}`;
 /** The record of a text typed over it, or put aside from it. */
@@ -59,7 +61,8 @@ const emit = () => {
 /** Calls fn after each change of the texts of this browser; the answer ends it. */
 export const onTexts = (fn: () => void) => {
   const elsewhere = (e: StorageEvent) => {
-    if (e.key === null || e.key.startsWith(PREFIX) || e.key.startsWith(ASIDE)) fn();
+    const { key } = e;
+    if (key === null || [PREFIX, ASIDE, JOINING].some((of) => key.startsWith(of))) fn();
   };
   subs.add(fn);
   window.addEventListener("storage", elsewhere);
@@ -100,8 +103,9 @@ export function useWaiting(key: string | null): boolean {
   return useSyncExternalStore(onTexts, waits, () => false);
 }
 
-export function saveDraft(key: string, d: Draft) {
-  const text = JSON.stringify(d);
+export const saveDraft = (key: string, d: Draft) => saveText(key, JSON.stringify(d));
+
+export function saveText(key: string, text: string) {
   try {
     window.localStorage.setItem(key, text);
     held.delete(key);

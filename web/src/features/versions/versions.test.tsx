@@ -13,11 +13,12 @@ import { ADDED, CLOUD_REF, ITEM, LAB, R, resultDigest, VERSIONED, versionsMock }
 import { renderWithApp } from "../../test/render";
 import { waitingSave } from "../../test/waitingSave";
 import { Author } from "../../ui/Author";
+import { JOINING } from "../write/drafts";
 import { resetQueue } from "../write/submitQueue";
 import { CrystalSummary } from "./CrystalSummary";
 import ru from "./i18n/ru.json";
 import { Joining, JoinRows } from "./Joining";
-import { forgetChoices } from "./kept";
+import { forgetSaved } from "./kept";
 import { ProposalPane } from "./ProposalPane";
 import { SendVersion } from "./SendVersion";
 import { VersionsView } from "./VersionsView";
@@ -126,6 +127,11 @@ test("merge: a text of one's own begins with mine, and what was chosen is there 
   await user.keyboard("{Escape}");
   expect(onCancel).toHaveBeenCalled();
   unmount();
+  // it lies in the browser: a closed window does not take it away
+  const kept = () => Object.keys(window.localStorage).filter((key) => key.startsWith(JOINING));
+  expect(kept().map((key) => window.localStorage.getItem(key))).toEqual([
+    expect.stringContaining("Толщина 6 мм. Проверено."),
+  ]);
   await renderWithApp(merge());
   await screen.findByRole("radiogroup");
   expect(field()).toHaveValue("Толщина 6 мм. Проверено.");
@@ -133,6 +139,11 @@ test("merge: a text of one's own begins with mine, and what was chosen is there 
   await waitFor(() => expect(calls("merge")).toHaveLength(1));
   expect(calls("merge")[0]?.body).toMatchObject({
     choices: [{ id: "p1", take: "text", text: "Толщина 6 мм. Проверено." }],
+  });
+  // written: the next start of the program finds nothing of it
+  await waitFor(() => {
+    forgetSaved();
+    expect(kept()).toEqual([]);
   });
 });
 
@@ -550,7 +561,7 @@ test("after an answer the queue, its counters and every record are read again", 
 
 afterEach(() => {
   resetQueue();
-  forgetChoices();
+  window.localStorage.clear();
 });
 
 test("a refused save of mine stops the merge: nothing is written, the choices stay", async () => {

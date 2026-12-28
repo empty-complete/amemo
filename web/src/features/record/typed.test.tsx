@@ -19,7 +19,6 @@ import { connectTeam, TEAM, TEAM_NAME } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
 import { ID, N1, noDispute, REASON, revisionId, typedService, watchWords } from "../../test/typedService";
 import { ownerKey, visible } from "../chat/context";
-import { forgetChoices } from "../versions/kept";
 import {
   ASIDE,
   draftKey,
@@ -51,7 +50,6 @@ afterEach(async () => {
   cleanup();
   await act(async () => {});
   resetQueue();
-  forgetChoices();
   window.localStorage.clear();
 });
 

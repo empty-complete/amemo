@@ -1,6 +1,10 @@
-// What was chosen in a joining that is not saved (FINAL 7), by the record whose page joins. It stays in this window
-// also after the record is left: a text of one's own may be among the choices, and one fits only the same two texts.
+// What was chosen in a joining that is not saved (FINAL 7), by the record whose page joins. It lies in this browser
+// with each choice and each letter, as every typed text does (write/drafts.ts), and outlives the page and the window:
+// a text of one's own may be among the choices. One fits only the same two texts.
+import { useMemo, useSyncExternalStore } from "react";
 import type { VersionChoice, VersionPlace } from "../../api/queries/versions";
+import type { components } from "../../api/schema";
+import { draftMark, dropDraft, JOINING, keysOf, onTexts, saveText } from "../write/drafts";
 
 export type Take = VersionChoice["take"];
 export interface Picked {
@@ -13,17 +17,67 @@ export interface Picked {
 }
 export type Choices = Record<string, Picked>;
 
-const kept = new Map<string, Choices>();
+export interface Kept {
+  /** The last choice, ms. */
+  at: number;
+  /** The two versions that were laid together then. */
+  heads: components["schemas"]["VersionHeads"];
+  choices: Choices;
+  /** The choices of a joining that is written: they wait for its «Отменить». */
+  saved?: Choices;
+}
 
-export const keptOf = (page: string): Choices => kept.get(page) ?? {};
-export const keepChoices = (page: string, choices: Choices) => void kept.set(page, choices);
-/** The window as it was at its start (tests). */
-export const forgetChoices = () => kept.clear();
+/** by: who chooses (drafts.authorOf); two people of one browser do not see the texts of each other. */
+export const joinKey = (page: string, by: string) => `${JOINING}${page}${by && `:${by}`}`;
+
+const parse = (mark: string | null): Kept | null => {
+  try {
+    return mark ? (JSON.parse(mark) as Kept) : null;
+  } catch {
+    return null;
+  }
+};
+const save = (key: string, kept: Kept) =>
+  Object.keys({ ...kept.choices, ...kept.saved }).length
+    ? saveText(key, JSON.stringify(kept))
+    : dropDraft(key);
+
+/** What lies under a key now, also after a choice in another window. */
+export function useKept(key: string): Kept | null {
+  const mark = useSyncExternalStore(
+    onTexts,
+    () => draftMark(key),
+    () => null,
+  );
+  return useMemo(() => parse(mark), [mark]);
+}
+
+export const keepChoices = (key: string, heads: Kept["heads"], choices: Choices) =>
+  save(key, { at: Date.now(), heads, choices });
+
+/** The joining is written: its choices wait for «Отменить», and what was chosen for other texts stays. */
+export function settleChoices(key: string, made: Choices) {
+  const kept = parse(draftMark(key));
+  if (!kept) return;
+  const done = new Set(Object.entries(made).map(([id, c]) => placeKey(id, c)));
+  const choices = Object.entries(kept.choices).filter(([id, c]) => !done.has(placeKey(id, c)));
+  save(key, { ...kept, choices: Object.fromEntries(choices), saved: made });
+}
+
+/** No toast of a window that is gone takes a joining back. */
+export function forgetSaved() {
+  for (const key of keysOf(JOINING)) {
+    const kept = parse(draftMark(key));
+    if (kept?.saved) save(key, { ...kept, saved: undefined });
+  }
+}
+forgetSaved();
 
 /** A place without the end of its id, «~<digest>»: it is the same one when only the texts around it moved. */
 const bare = (id: string) => id.replace(/~[^~]*$/, "");
-const placeKey = (id: string, at: Pick<Picked, "mine" | "other">) =>
-  JSON.stringify([bare(id), at.mine, at.other]);
+function placeKey(id: string, at: Pick<Picked, "mine" | "other">) {
+  return JSON.stringify([bare(id), at.mine, at.other]);
+}
 
 /** The choices that fit these places: the same place and the same two texts. */
 export function keptChoices(old: Choices, places: readonly VersionPlace[]): Choices {

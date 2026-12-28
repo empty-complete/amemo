@@ -14,7 +14,6 @@ import { renderWithApp } from "../../test/render";
 import { ownerKey, visible } from "../chat/context";
 import { rememberTarget } from "../crystals/choice";
 import { liveStream } from "../live/stream";
-import { forgetChoices } from "../versions/kept";
 import { draftKey, loadDraft, saveDraft } from "../write/drafts";
 import { type Draft, fromPayload, type Template } from "../write/proposal";
 import { flushAll, landing, resetQueue } from "../write/submitQueue";
@@ -39,7 +38,6 @@ afterEach(async () => {
   cleanup();
   await act(async () => {});
   resetQueue();
-  forgetChoices();
   rememberTarget(null);
   window.localStorage.clear();
 });
