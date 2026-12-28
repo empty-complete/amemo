@@ -804,7 +804,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const pick = useCallback(
     (place: TextPlace | null, unsaved: string) => {
       const entry: Entry | null = unsaved
-        ? { kind: "draft", quote: unsaved }
+        ? { kind: "draft", atom: uuid, quote: unsaved }
         : place && noteSource
           ? {
               kind: "source",
@@ -814,7 +814,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
           : null;
       setPicked(entry ? { key: contextKey, entry } : null);
     },
-    [contextKey, noteSource, label],
+    [contextKey, uuid, noteSource, label],
   );
   // field: the words stand under a name of their own; else they are the text of the record, from its body and its
   // description. What is in no single field of the saved revision goes as a quote without a place
@@ -836,7 +836,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     // no quote points into a revision that does not hold it
     if (over) {
       const quote = start(whole.map((x) => x.text).join("\n\n"));
-      return quote ? [{ kind: "draft", quote }] : [];
+      return quote ? [{ kind: "draft", atom: uuid, passive: true, quote }] : [];
     }
     return whole.flatMap(({ field, slot, text }): Entry[] => {
       const quote = start(text);
@@ -853,7 +853,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
           ]
         : [];
     });
-  }, [session.data?.owner, noteSource, picked, contextKey, whole, over, label]);
+  }, [session.data?.owner, uuid, noteSource, picked, contextKey, whole, over, label]);
   useEffect(() => showContext(scopeKey, noteEntries), [scopeKey, noteEntries]);
 
   const exposure = askOwn && (

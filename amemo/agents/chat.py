@@ -173,6 +173,8 @@ def _broken(text):
 # a record named by its number, or a piece of code, which stays as it is
 _NAMED = re.compile(r"(```[\s\S]*?(?:```|\Z)|`[^`\n]*`)|\[([^\[\]\n]{1,200})\]\((\d{1,3})\)")
 _BARE = re.compile(r"\[\d{1,3}\]")
+# the marks of a link, also of one whose other end is not there: words drawn over on a page may begin inside of it
+_MARKS = re.compile(r"\[\[(?:[^\[\]|\n]*\|)?|\]\]")
 
 
 def linked(answer, sources):
@@ -232,6 +234,7 @@ class Asking:
     files: list = field(default_factory=list)
     words: str | None = None                            # the person's own words to write down: no model is needed
     seen: list = field(default_factory=list)            # the record on their screen and those named in the question
+    selected: str | None = None                         # words drawn over in the one on the screen
     text: str = ""                                      # what the model has written so far (agents.chat_grow)
     sources: list = field(default_factory=list)         # the records it names by numbers
     stage: str = "working"
@@ -1221,14 +1224,21 @@ def _remember(conn, text, store, docs, owner, partition, basis):
              "snippet": private.strip(text).strip()[:600]}]
 
 
-def _opened(conn, owner, refs):
+def _letters(text):
+    """A text by its letters and digits: the page draws it without the signs of its marks."""
+    return "".join(filter(str.isalnum, _MARKS.sub("", text)))
+
+
+def _opened(conn, owner, refs, selected=None):
     """The records the question is about, the first the model may name: [{"source", "text"}]. One that is not for an
-    agent to read is left out."""
+    agent to read is left out. selected — words drawn over on the page: they stand in the record whose saved text holds
+    them, and go nowhere when none does."""
     refs = list(dict.fromkeys(refs))
     pins = grouping.visible_pins(conn, refs) if refs else {}
     hidden = _hidden(conn, owner, {ref[4:] for ref in pins}) if pins else set()
     refs = [ref for ref in refs if ref in pins and ref[4:] not in hidden]
     out, limit = [], max(OPEN_EACH, OPEN_LIMIT // max(1, len(refs)))
+    drawn, holds = _letters(selected or ""), None
     for ref in refs:
         payload, = conn.execute("SELECT payload FROM atom_current WHERE atom_id=%s", (ref[4:],)).fetchone()
         text = (search.main_text(payload, lang.current())
@@ -1236,6 +1246,11 @@ def _opened(conn, owner, refs):
         label = (lang.pick(payload.get("label"), lang.current()) or ref)[:220]
         out.append({"source": {"ref": ref, "revision": pins[ref], "label": label, "snippet": text[:600]},
                     "text": textform.link_words(text)[:limit]})
+        summary = lang.pick(payload.get("summary_plain"), lang.current()) or ""
+        if drawn and drawn in _letters(f"{label} {summary} {text}"):
+            holds = out[-1]                             # the one on the screen comes after those named
+    if holds:
+        holds["selected"] = _MARKS.sub("", selected).strip()
     return out
 
 
@@ -1283,11 +1298,14 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
     reads = reads or (lambda sources: None)
     on_screen = ""
     if opened:
-        payload["open_records"] = [{"number": n, "title": o["source"]["label"], "text": o["text"]}
+        payload["open_records"] = [{"number": n, "title": o["source"]["label"], "text": o["text"],
+                                    **({"selected": o["selected"]} if "selected" in o else {})}
                                    for n, o in enumerate(opened, 1)]
         on_screen = ('open_records are the records on the owner’s screen now or named in the question: «this» and '
                      '«here» may mean them. When they answer the question, answer from them at once and name them as '
                      '[words](1). ')
+        if any("selected" in o for o in opened):
+            on_screen += 'selected are the words the owner has selected in a record: «this» means them first. '
         reads([o["source"] for o in opened])
     query = None
     if attached:
@@ -1460,25 +1478,25 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
 
 def respond(conn, *, login, owner, slot, profile, key, question, env=None, search_provider=None, complete=None,
             task="ask", activity=None, store=None, docs=None, thread=None, files=None, root=None,
-            repeat_pictures=False, seen=None, write=False):
+            repeat_pictures=False, seen=None, selected=None, write=False):
     """Один обмен в чате thread; без thread — первый обмен нового чата (заголовок — этот вопрос). Модель видит
     только этот чат. Вопрос остаётся в чате с начала работы, что бы ни случилось с ответом. Повтор того же client_key
     возвращает сохранённый ответ, а вопрос без ответа задаёт снова, на том же месте в чате. seen — записи, о которых
-    вопрос: открытая на экране и названные в нём; write — весь вопрос и есть слова для записи, как после «Запиши:» (их
-    модель не читает, записывает их chat_note.at_once)."""
+    вопрос: открытая на экране и названные в нём; selected — слова, выделенные в открытой; write — весь вопрос и есть
+    слова для записи, как после «Запиши:» (их модель не читает, записывает их chat_note.at_once)."""
     try:
         with spending.journal(conn, asked=True, purpose="answer"), catalyst_scope.operation(conn, owner):
             return _respond(conn, login=login, owner=owner, slot=slot, profile=profile, key=key, question=question,
                             env=env, search_provider=search_provider, complete=complete, task=task,
                             activity=activity or Activity(), store=store, docs=docs, thread=thread, root=root,
                             files=chat_files.ids(files) if files is not None else [],
-                            repeat_pictures=repeat_pictures, seen=seen, write=write)
+                            repeat_pictures=repeat_pictures, seen=seen, selected=selected, write=write)
     finally:
         chat_files.forget_pictures(root, login, files)
 
 
 def _respond(conn, *, login, owner, slot, profile, key, question, env, search_provider, complete, task, activity,
-             store, docs, thread, files, root, repeat_pictures, seen, write):
+             store, docs, thread, files, root, repeat_pictures, seen, selected, write):
     from . import chat_note
 
     env = accounts.effective(conn, os.environ if env is None else env)
@@ -1497,6 +1515,8 @@ def _respond(conn, *, login, owner, slot, profile, key, question, env, search_pr
     if (type(write) is not bool or not isinstance(seen, list | None) or len(seen or ()) > SEEN
             or not all(isinstance(ref, str) and chat_note.REF.fullmatch(ref) for ref in seen or ())):
         raise ChatError(400, "bad_request", "seen: addresses of the records it is about; write: true or false")
+    if selected is not None and (not isinstance(selected, str) or len(selected) > 4000 or _broken(selected)):
+        raise ChatError(400, "bad_request", "selected: at most 4000 characters of the open record")
     if private.marked(question):
         raise ChatError(422, "private_message", "remove private spans before sending a message to an agent")
     agent = _profile(conn, slot, profile, env)
@@ -1536,7 +1556,7 @@ def _respond(conn, *, login, owner, slot, profile, key, question, env, search_pr
                 row, thread, created = _keep(conn, login, slot, profile, key, question, task,
                                              previous[9] if previous else thread, attached.receipts)
                 asking = Asking(str(key), str(thread), question, task, profile, created.isoformat(),
-                                files=attached.receipts, words=words, seen=list(seen or ()))
+                                files=attached.receipts, words=words, seen=list(seen or ()), selected=selected)
                 # before the row can be read: a reader never takes a question in work for an interrupted one
                 activity.begin(login, slot, asking)
             chat_files.mark_sent(conn, root, attached.receipts)
@@ -1623,7 +1643,7 @@ def _work(conn, row, asking, activity, *, login, owner, slot, agent, env, config
     if attached.documents:
         payload["attached_files"] = attached.documents
     pictures = {"pictures": attached.pictures, "root": root} if attached.pictures else None
-    opened = _opened(conn, owner, asking.seen)
+    opened = _opened(conn, owner, asking.seen, asking.selected)
     # Include every memory head and history dependency sent to the model, even when the answer cites none.
     basis = {rev for r in history_rows for rev in r[11]}
     if memory_policy.scope(owner):

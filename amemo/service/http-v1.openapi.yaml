@@ -5177,6 +5177,7 @@ paths:
                 files: { type: array, maxItems: 5, uniqueItems: true, items: { type: string, format: uuid }, description: "Own uploads for an ordinary question. Retry with the same client key, file order and document ids. Each attempt consumes its pictures, so upload them again in the same positions." }
                 thread: { type: string, format: uuid, description: "The open chat; omitted — start a new chat" }
                 seen: { type: array, maxItems: 12, items: { type: string }, description: "The records the question is about: the one on the owner's screen, those named in it. The model may read the beginning of each (6000 characters in all, at least 1000 of one)" }
+                selected: { type: string, maxLength: 4000, description: "The words selected in the open record, for the model as well. Words that no record of seen holds in its saved text are left out" }
                 write: { type: boolean, description: "The whole message is a note of the owner: it is written down as it is, no model reads it (an empty crystal). «Запиши: …» needs no such mark" }
                 crystal: { type: string, format: uuid, description: "Where a note goes that is written at once; omitted — where the owner's new notes go" }
                 folder: { type: string }

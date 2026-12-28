@@ -31,8 +31,9 @@ export type Sent = {
   files: readonly Chip[];
   /** The pictures went with the question before it already. */
   repeated?: boolean;
-  /** The records it is about, and whether its words are a note as they stand. */
+  /** The records it is about, the words selected in the open one, and whether its words are a note as they stand. */
   seen?: readonly string[];
+  selected?: string;
   write?: boolean;
   /** The records named in its words, for the field it may go back to. */
   named?: readonly Mention[];
@@ -69,8 +70,8 @@ const mine = new Set<string>();
 export const isMine = (id: string) => mine.has(id);
 /** The last pictures of a talk: a question without files of its own is about them too. */
 const lastPictures = new Map<string, readonly Chip[]>();
-/** The records a question was about: asked once more, it is about the same ones. */
-const abouts = new Map<string, readonly string[]>();
+/** The records a question was about and the words selected in the open one: asked once more, it is about the same. */
+const abouts = new Map<string, Pick<Ask, "seen" | "selected">>();
 export const aboutOf = (id: string) => abouts.get(id);
 /** Which client and model a question went to: a limit is the limit of that account, not of the one chosen since. */
 const asked = new Map<string, string>();
@@ -270,6 +271,7 @@ export type Ask = {
   /** Left out — none of its own: the pictures of this talk go once more. */
   files?: readonly Chip[];
   seen?: readonly string[];
+  selected?: string;
   write?: boolean;
   named?: readonly Mention[];
 };
@@ -296,8 +298,8 @@ export function ask(qc: QueryClient, to: To, item: Ask): boolean {
     files = last;
     repeated = true;
   }
-  const seen = item.seen ?? abouts.get(id);
-  if (seen) abouts.set(id, seen);
+  const { seen, selected } = item.seen ? item : (abouts.get(id) ?? {});
+  if (seen) abouts.set(id, { seen, selected });
   const q: Sent = {
     id,
     owner: to.owner,
@@ -308,6 +310,7 @@ export function ask(qc: QueryClient, to: To, item: Ask): boolean {
     files,
     repeated,
     seen,
+    selected,
     write: item.write,
     named: item.named,
     fresh: !item.id,
@@ -367,6 +370,7 @@ async function post(to: To, id: string, again = false): Promise<Turn> {
           ...(q.repeated ? { repeat_pictures: true } : {}),
           ...(q.thread ? { thread: q.thread } : {}),
           ...(q.seen?.length ? { seen: [...q.seen] } : {}),
+          ...(q.selected ? { selected: q.selected } : {}),
           ...(q.write ? { write: true } : {}),
           // where the person keeps new notes, for words he writes down at once
           ...(folder ? { folder } : {}),
@@ -447,7 +451,7 @@ function failed(qc: QueryClient, to: To, id: string, error: unknown) {
 }
 
 /** The talk has no room for one more: the question goes on in a new one by itself, and nothing is said about it. */
-function onward(qc: QueryClient, to: To, { id, thread, text, files, seen, write, named }: Sent) {
+function onward(qc: QueryClient, to: To, { id, thread, text, files, seen, selected, write, named }: Sent) {
   forget(id);
   const open = talks.get(to.owner)?.thread === thread;
   if (open) openTalk(to.owner, null);
@@ -458,6 +462,7 @@ function onward(qc: QueryClient, to: To, { id, thread, text, files, seen, write,
     room: open ? roomOf(to.owner) : -1,
     files: files.length ? files.map((chip) => ({ ...chip, repeated: undefined })) : undefined,
     seen,
+    selected,
     write,
     named,
   });

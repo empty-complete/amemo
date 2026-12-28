@@ -114,7 +114,8 @@ def test_own_words_are_written_at_once_and_letter_for_letter(connected, pg):  # 
     [shown] = connected.get(SLOT, params={"profile": PROFILE, "thread": turn["thread"]}).json()["turns"]
     assert shown["offer"]["state"] == "gone"
     # the page sends the first words of an empty crystal with the same meaning; a program never writes at once
-    assert connected.post(SLOT, json=body("Насосов два", write=True)).json()["offer"]["state"] == "written"
+    first = body("Насосов два", write=True, seen=[offer["record"]], selected="трос")
+    assert connected.post(SLOT, json=first).json()["offer"]["state"] == "written"
     told = connected.post(SLOT, json=body("Запиши: тайно"), headers={"X-Amemo-Agent": OWNER}).json()
     assert told.get("offer", {}).get("state") != "written"
 
@@ -227,6 +228,21 @@ def test_the_record_on_the_screen_goes_with_the_question(connected, pg):  # noqa
     assert [t["answer"] for t in opened(pg, named["thread"])["turns"]] == [named["answer"]]
     talk(pg, "Да.", "Точно?", thread=named["thread"], seen=seen)
     assert seen[-1][1]["history"] == []
+
+
+def test_words_selected_in_the_open_record_go_with_it_when_they_are_saved(connected, pg):  # noqa: F811
+    rope, seen = put(pg, "Трос"), []
+    ref = put(pg, "Лебёдка", f"Тянет [[{rope}|запасной трос]] **весной**, раз в год.")
+
+    def told(selected):
+        respond(pg, "Да.", "Что это?", [rope, ref], seen, selected=selected)
+        return [record.get("selected") for record in seen[-1][1]["open_records"]]
+    # drawn over from the middle of a link on, and as the page draws it: without the signs of its marks
+    assert told("трос]] **весной**") == [None, "трос **весной**"] and "«this» means them first" in seen[-1][0]
+    assert told("запасной трос весной") == [None, "запасной трос весной"]
+    assert told("Тянет цепь") == [None, None] and "means them first" not in seen[-1][0]     # typed, not saved
+    with pytest.raises(chat.ChatError):
+        told("ы" * 4001)
 
 
 def test_a_record_out_of_use_keeps_its_exchanges_and_a_closed_one_their_questions(connected, pg):  # noqa: F811

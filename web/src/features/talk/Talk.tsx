@@ -16,7 +16,7 @@ import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { FrameMenu, type MenuPlace, type MenuRows } from "../../app/shell/FrameMenu";
 import type { Agent, Connections } from "../chat/api";
-import { draftKey, recordsOf } from "../chat/context";
+import { draftKey, recordsOf, selectedOf } from "../chat/context";
 import { useTarget } from "../crystals/choice";
 import { remark } from "../write/submitQueue";
 import { Asks } from "./Asks";
@@ -44,7 +44,7 @@ import {
   useSent,
 } from "./sent";
 import { stateOf } from "./states";
-import { type FieldHandle, type Held, type Question, TalkField } from "./TalkField";
+import { type FieldHandle, type Held, LONGEST, type Question, TalkField } from "./TalkField";
 import { TalkList } from "./TalkList";
 import { Trouble } from "./Trouble";
 import { bubbleOf, coarse, TalkTools, type Tools } from "./tools";
@@ -54,7 +54,7 @@ const none: never[] = [];
 const FIRST = ["week", "open", "conflicts"] as const;
 
 /** A question as it was asked: its words, its files, the records it was about. */
-const sameOf = (row: Row) => ({ text: questionOf(row), files: filesOf(row), seen: aboutOf(row.id) });
+const sameOf = (row: Row) => ({ text: questionOf(row), files: filesOf(row), ...aboutOf(row.id) });
 
 export function Talk({
   panel,
@@ -190,7 +190,8 @@ export function Talk({
   };
   const press = (words: string) => {
     if (!free) return;
-    go({ text: words, seen: recordsOf(person, { text: words, named: [] }, SEEN) });
+    const seen = recordsOf(person, { text: words, named: [] }, SEEN);
+    go({ text: words, seen, selected: selectedOf(person, LONGEST) });
     cursor();
   };
   const copy = (words: string) => {

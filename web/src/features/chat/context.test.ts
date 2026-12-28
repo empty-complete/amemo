@@ -11,6 +11,7 @@ import {
   pendingLaunch,
   recordsOf,
   renderedRange,
+  selectedOf,
   selectionRange,
   showContext,
   takeLaunch,
@@ -138,6 +139,22 @@ it("asks about the records named in the words first, then about what lies open",
   expect(recordsOf(owner, { text: "How is [[Rime]] made?", named }, 2)).toEqual(["atm:c", "atm:a"]);
   hide();
   expect(recordsOf(owner, { text: "Why?", named: [] }, 12)).toEqual([]);
+});
+
+it("names the open record whatever is selected in it, and the selected words with it", () => {
+  const owner = ownerKey("vault", "marker");
+  const open = (entry: Entry) => {
+    const hide = showContext(owner, [entry]);
+    const about = [recordsOf(owner, { text: "What is this?", named: [] }, 12), selectedOf(owner, 5)];
+    hide();
+    return about;
+  };
+  expect(open(page("a", "Dew", true))).toEqual([["atm:a"], undefined]);
+  expect(open(page("a", "Dew"))).toEqual([["atm:a"], "Dew"]);
+  // words with no one place in the saved text; a text being typed is the page itself, nothing is selected in it
+  expect(open({ kind: "draft", atom: "a", quote: "Rime" })).toEqual([["atm:a"], "Rime"]);
+  expect(open({ kind: "draft", atom: "a", quote: "Rime", passive: true })).toEqual([["atm:a"], undefined]);
+  expect(open({ kind: "draft", atom: "a", quote: "Rime, dew" })).toEqual([["atm:a"], undefined]);
 });
 
 it("puts the words of the search after what already stands in the field, and once", () => {

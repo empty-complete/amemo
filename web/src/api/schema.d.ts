@@ -24858,6 +24858,8 @@ export interface operations {
                     thread?: string;
                     /** @description The records the question is about: the one on the owner's screen, those named in it. The model may read the beginning of each (6000 characters in all, at least 1000 of one) */
                     seen?: string[];
+                    /** @description The words selected in the open record, for the model as well. Words that no record of seen holds in its saved text are left out */
+                    selected?: string;
                     /** @description The whole message is a note of the owner: it is written down as it is, no model reads it (an empty crystal). «Запиши: …» needs no such mark */
                     write?: boolean;
                     /**

@@ -172,7 +172,8 @@ async def conversation(request: Request) -> JSONResponse:
         if "files" in body:
             session.person_only(request, "chat attachments")
         if (not required <= body.keys()
-                or body.keys() - required - {"task", "thread", "files", "repeat_pictures", "seen", "write", *PLACE}
+                or body.keys() - required - {"task", "thread", "files", "repeat_pictures", "seen", "selected", "write",
+                                             *PLACE}
                 or not isinstance(body.get("files", []), list)):
             await run_in_threadpool(chat_files.forget_pictures, root, login, body.get("files"))
             raise problems.Problem(400, "bad_request", "expected profile, client_key and message")
@@ -186,7 +187,7 @@ async def conversation(request: Request) -> JSONResponse:
                     search_provider=lambda: provider(request), store=state.store, docs=state.settings.docs,
                     thread=body.get("thread"), files=body.get("files"), root=root,
                     repeat_pictures=body.get("repeat_pictures", False), seen=body.get("seen"),
-                    write=body.get("write", False))
+                    selected=body.get("selected"), write=body.get("write", False))
             offer = turn["offer"] or {}
             if (offer.get("how"), offer.get("state")) != ("said", "offered") or not _by_hand(request):
                 return turn

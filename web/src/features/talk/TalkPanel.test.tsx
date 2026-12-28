@@ -11,6 +11,7 @@ import { chatHandlers } from "../../mocks/handlers-chat";
 import { server } from "../../mocks/node";
 import { sampleTalk, type Talk } from "../../mocks/talk";
 import { renderWithApp } from "../../test/render";
+import { ownerKey, showContext } from "../chat/context";
 import { settingsWindow, useSettingsWindow } from "../settings/store";
 import { resetQueue } from "../write/submitQueue";
 import { UndoToasts } from "../write/UndoToast";
@@ -74,7 +75,7 @@ async function start(talk?: Talk, ...over: Parameters<typeof server.use>) {
   const app = await renderWithApp(<Page />);
   const panel = await inPanel();
   if (talk) await panel.findByText("Какая погрешность у Т-1?");
-  return { ...app, user: userEvent.setup(), panel };
+  return { ...app, user: userEvent.setup(), panel, owner: ownerKey(base, session.agent) };
 }
 type Panel = Awaited<ReturnType<typeof inPanel>>;
 const fieldOf = (panel: Panel) => panel.findByRole("textbox", { name: "Ваш вопрос" });
@@ -264,7 +265,7 @@ test("a picture goes with the next question too: it is drawn once, and asked aga
   expect(panel.getAllByRole("img", { name: "image.png" })).toHaveLength(1);
 });
 
-test("a question that goes back into the field is about the same record when it is sent again", async () => {
+test("a question that goes back into the field is about the same records and words when it is sent again", async () => {
   const id = crypto.randomUUID();
   const items = [{ id, label: "Мачта" }];
   const found = http.get("/api/v1/catalyst/dialogue/mentions", () =>
@@ -272,10 +273,13 @@ test("a question that goes back into the field is about the same record when it 
   );
   const about: unknown[] = [];
   const post = http.post(TALK, async ({ request }) => {
-    about.push(((await request.json()) as { seen?: string[] }).seen);
+    const { seen, selected } = (await request.json()) as { seen?: string[]; selected?: string };
+    about.push([seen, selected]);
     return about.length === 1 ? problem(409, "chat_busy") : undefined;
   });
-  const { panel, user } = await start(usual(), found, post);
+  const { panel, user, owner } = await start(usual(), found, post);
+  const open = crypto.randomUUID();
+  const close = showContext(owner, [{ kind: "draft", atom: open, quote: "запасной трос" }]);
   const field = await fieldOf(panel);
   // user-event reads «[[» as one «[»
   await user.type(field, "Что про [[[[Мач");
@@ -283,7 +287,9 @@ test("a question that goes back into the field is about the same record when it 
   await user.type(field, "{Enter}");
   await waitFor(() => expect(field).toHaveValue("Что про [[Мачта]]"));
   await user.type(field, "{Enter}");
-  await waitFor(() => expect(about).toEqual([[`atm:${id}`], [`atm:${id}`]]));
+  const once = [[`atm:${id}`, `atm:${open}`], "запасной трос"];
+  await waitFor(() => expect(about).toEqual([once, once]));
+  close();
 });
 
 test("a thought put together waits on its card: nothing is written before the arrow, and it can be taken back", async () => {

@@ -5,7 +5,8 @@ export type Source = components["schemas"]["DialogueSource"];
 export type Entry =
   | { kind: "source"; source: Source; title?: string; wholeAtom?: boolean; passive?: boolean }
   | { kind: "graph"; edges: readonly { src: string; dst: string; rel: string }[] }
-  | { kind: "draft"; quote: string }
+  /** Words of the open record without a place in its saved text: typed just now, or found there twice. */
+  | { kind: "draft"; atom: string; quote: string; passive?: boolean }
   | { kind: "document"; object: string; version: number; name?: string };
 
 export function selectionRange(text: string, from: number, to: number) {
@@ -130,12 +131,21 @@ export function showContext(owner: string, entries: readonly Entry[]) {
   };
 }
 
-const atomOf = (entry: Entry) => (entry.kind === "source" ? `atm:${entry.source.atom}` : null);
+const atomOf = (entry: Entry) =>
+  entry.kind === "source" ? `atm:${entry.source.atom}` : entry.kind === "draft" ? `atm:${entry.atom}` : null;
 /** The records a question is about: those named in its words, else what lies open beside the panel. */
 export function recordsOf(owner: string, { text, named }: Draft, most: number): string[] {
   const said = named.filter(({ label }) => text.includes(label)).map(({ ref }) => ref);
   const open = visible(owner).flatMap((entry) => atomOf(entry) ?? []);
   return [...new Set([...said, ...open])].slice(0, most);
+}
+/** The words selected in the open record. More than the service takes are the record itself. */
+export function selectedOf(owner: string, most: number): string | undefined {
+  const [quote = ""] = visible(owner).flatMap((entry) => {
+    if ((entry.kind !== "source" && entry.kind !== "draft") || entry.passive) return [];
+    return [entry.kind === "source" ? entry.source.quote : entry.quote];
+  });
+  return quote.length > most ? undefined : quote || undefined;
 }
 
 // What another page gives to the panel: it waits for the panel, and nothing is sent.

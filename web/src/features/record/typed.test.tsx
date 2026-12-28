@@ -682,7 +682,7 @@ test("a copy and the talk take the typed text, as words that no revision holds y
   await line("Видно только вам");
   const offered = () => visible(ownerKey(session.base, session.agent));
   await waitFor(() => expect(offered()).toEqual([expect.objectContaining({ kind: "draft" })]));
-  expect(offered()[0]).toMatchObject({ quote: "Хомуты затянуты." });
+  expect(offered()[0]).toMatchObject({ atom: ID, passive: true, quote: "Хомуты затянуты." });
   await user.click(screen.getByRole("button", { name: "Ещё" }));
   await user.click(await screen.findByRole("menuitem", { name: "Скопировать как Markdown" }));
   await waitFor(async () => expect(await navigator.clipboard.readText()).toContain("Хомуты затянуты."));

@@ -13,6 +13,7 @@ import {
   type Mention,
   pendingLaunch,
   recordsOf,
+  selectedOf,
   subscribe,
   takeLaunch,
   updateDraft,
@@ -39,7 +40,8 @@ export type Held = { why: "answers" | "limit" | "other"; until?: string; press?:
 export type Question = {
   text: string;
   files?: readonly Chip[];
-  seen: string[];
+  seen: readonly string[];
+  selected?: string;
   write: boolean;
   named: readonly Mention[];
 };
@@ -123,7 +125,8 @@ export function TalkField({
     const files = chips.filter((chip) => !chip.problem);
     const seen = recordsOf(person, { text, named }, SEEN);
     const write = first && !text.includes("?");
-    if (send({ text: text.trim(), files: files.length ? files : undefined, seen, write, named })) {
+    const selected = selectedOf(person, LONGEST);
+    if (send({ text: text.trim(), files: files.length ? files : undefined, seen, selected, write, named })) {
       takeFiles(key, files);
       updateDraft(key, { text: "", named: [] });
     } else refuse(key, true);
