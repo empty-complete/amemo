@@ -6,6 +6,7 @@ import { q } from "../../api/queries";
 import type { Family } from "../../ui/families";
 import { Icon } from "../../ui/icons";
 import { LANGS, useText } from "../../ui/lang";
+import { byTouch } from "../field/keys";
 import { MY_KINDS, settingsWindow } from "../settings/store";
 import type { Template } from "./proposal";
 
@@ -68,34 +69,36 @@ export function KindPicker({
       <input
         className="fld"
         // biome-ignore lint/a11y/noAutofocus: список видов открыт нажатием — сразу искать
-        autoFocus
+        autoFocus={!byTouch()}
         placeholder={t("edit.kind_search")}
         aria-label={t("edit.kind_search")}
         value={text}
         onChange={(e) => setText(e.target.value)}
       />
-      {groups.map(([pack, items]) => (
-        <section key={pack} aria-label={packName(pack)}>
-          <h4 className="palette__head">{packName(pack)}</h4>
-          {items.map((x) => (
-            <button
-              key={x.code}
-              type="button"
-              className="palette__opt kindopt"
-              data-family={x.family}
-              aria-pressed={x.code === value}
-              onClick={() => {
-                onChange(x);
-                setOpen(false);
-              }}
-            >
-              <i aria-hidden="true" />
-              <span className="palette__label">{shown(x.label) || x.code}</span>
-              {shown(x.description) && <span className="palette__meta">{shown(x.description)}</span>}
-            </button>
-          ))}
-        </section>
-      ))}
+      <div className="kindpop__list">
+        {groups.map(([pack, items]) => (
+          <section key={pack} aria-label={packName(pack)}>
+            {groups.length > 1 && <h4 className="palette__head">{packName(pack)}</h4>}
+            {items.map((x) => (
+              <button
+                key={x.code}
+                type="button"
+                className="palette__opt kindopt"
+                data-family={x.family}
+                aria-pressed={x.code === value}
+                data-tip={shown(x.description) || undefined}
+                onClick={() => {
+                  onChange(x);
+                  setOpen(false);
+                }}
+              >
+                <i aria-hidden="true" />
+                <span className="palette__label">{shown(x.label) || x.code}</span>
+              </button>
+            ))}
+          </section>
+        ))}
+      </div>
       <button
         type="button"
         className="navlink"
@@ -146,7 +149,7 @@ export function KindPicker({
       >
         {chip}
       </Button>
-      <Popover className="palette kindpop" placement="bottom start">
+      <Popover className="palette kindpop" placement="bottom start" maxHeight={420}>
         <Dialog aria-label={t("record.p_kind")} className="kindpop__in">
           {list_}
         </Dialog>

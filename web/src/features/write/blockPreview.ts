@@ -64,7 +64,10 @@ class Block extends WidgetType {
     const drawn = this.block.draw();
     if (drawn instanceof Promise) {
       box.textContent = this.text;
+      // turn.ts ждёт рисунок: исходник формулы бывает на строку длиннее её самой
+      box.dataset.source = "";
       void drawn.then((fragment) => {
+        delete box.dataset.source;
         if (!view.dom.contains(box)) return;
         box.replaceChildren(fragment);
         view.requestMeasure();

@@ -4414,6 +4414,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/records/{ref}/spoken": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Suggest a spoken change to the text on the page, including a draft. Saves nothing. Abort the request to stop the model.
+         * @description Only the person in the local app. The record supplies permissions only. A refusal can be 403 record_read_only or catalyst_denied, 409 agent_not_connected, 422 private_text or spoken_too_long, or 429 runs_limit. An unclear order returns no edits.
+         */
+        post: operations["spokenChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/records/{ref}/compare": {
         parameters: {
             query?: never;
@@ -4847,7 +4867,7 @@ export interface paths {
         get: operations["getChatAgents"];
         /**
          * Choose the keeper or, with checking by another model on, the second model.
-         * @description Only the signed-in vault owner. A saved own model answers in the panel only. Other models come from GET /chat/providers/{provider}/models. A Claude alias (claude-code:opus) is stored as the exact ID the client names for it without a model turn; only a client that does not name it runs one minimal turn, and 503 model_unresolved when that run does not name one model. 400 effort_unsupported — the model's list does not have this effort level. When that run fails, 503 with one code per cause — agent_missing (not found on the service PATH), agent_signed_out, agent_key_ignored (only a key amemo does not pass on; extension note, settings_key or env_key), agent_key_refused, agent_model_unavailable, agent_limit, agent_timeout, agent_bad_output, agent_failed — and the extensions client_output (sanitised end of what the client printed, or null) and exit_code (or null).
+         * @description Only the signed-in vault owner. A saved own model answers panel questions and spoken changes. Other models come from GET /chat/providers/{provider}/models. A Claude alias (claude-code:opus) is stored as the exact ID the client names for it without a model turn; only a client that does not name it runs one minimal turn, and 503 model_unresolved when that run does not name one model. 400 effort_unsupported — the model's list does not have this effort level. When that run fails, 503 with one code per cause — agent_missing (not found on the service PATH), agent_signed_out, agent_key_ignored (only a key amemo does not pass on; extension note, settings_key or env_key), agent_key_refused, agent_model_unavailable, agent_limit, agent_timeout, agent_bad_output, agent_failed — and the extensions client_output (sanitised end of what the client printed, or null) and exit_code (or null).
          */
         put: operations["configureChatAgent"];
         post?: never;
@@ -13270,7 +13290,7 @@ export interface components {
             name: string | null;
         };
         MaintenanceExecutor: {
-            /** @description claude-code | codex | codex-api | opencode | own (panel only) */
+            /** @description claude-code | codex | codex-api | opencode | own (panel and spoken changes) */
             client: string;
             /** @description Model ID sent to the client */
             model: string;
@@ -13524,10 +13544,10 @@ export interface components {
         };
         CatalystUsagePurpose: {
             /**
-             * @description route — the choice of what kind of answer is needed; card — a document card; requests — reading the notes of the person; tidy — a text laid out in parts
+             * @description route — the choice of what kind of answer is needed; spoken — a voice edit; card — a document card; requests — reading the notes of the person; tidy — a text laid out in parts
              * @enum {string}
              */
-            purpose: "answer" | "route" | "links" | "links_review" | "records_check" | "requests" | "card" | "research" | "revision" | "tidy" | "other";
+            purpose: "answer" | "route" | "spoken" | "links" | "links_review" | "records_check" | "requests" | "card" | "research" | "revision" | "tidy" | "other";
             tokens: number;
             runs: number;
             partial: boolean;
@@ -23821,6 +23841,59 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    spokenChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    order: string;
+                    text: string;
+                    /** @description The service checks the whole title for private text and sends only the first 200 characters to the model. */
+                    title: string;
+                    /** @description The selected range [from, to) in UTF-16 code units, or null for the whole text. Neither offset may split a surrogate pair. */
+                    selection: number[] | null;
+                    /** @enum {string} */
+                    language: "ru" | "en";
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        edits: {
+                            /** @description A unique piece of the original text within the range. An empty string appends at its end. */
+                            before: string;
+                            after: string;
+                        }[];
+                        /** @description Changed numbers in text order, including additions and removals. */
+                        numbers: string[];
+                        /** @description Negations lost or added across edits, each once, lost first. Empty when unchanged. */
+                        negations: ("lost" | "added")[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

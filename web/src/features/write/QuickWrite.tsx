@@ -127,6 +127,7 @@ export function QuickWrite({
   const staging = useRef(false);
   const [addingFiles, setAddingFiles] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
+  const wantsFocus = useRef(false);
   const sending = useRef(new Set<string>());
   // Durable copy on the device (amemo/drafts.py): writes and deletions run one after another, so a late answer
   // never brings back an older text or a forgotten draft.
@@ -270,8 +271,14 @@ export function QuickWrite({
     setDraft(next);
     setServiceError(null);
     setNotice("");
-    requestAnimationFrame(() => field.current?.focus());
+    wantsFocus.current = true;
   }
+  // with the render that draws the field: on a busy computer the next frame comes before it
+  useEffect(() => {
+    if (!wantsFocus.current || !field.current) return;
+    wantsFocus.current = false;
+    field.current.focus();
+  });
   const draftId = draft?.id;
   // the draft being typed stays out of the drafts list
   useEffect(() => (draftId ? holdOpen(draftId) : undefined), [draftId]);

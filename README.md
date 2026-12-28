@@ -276,8 +276,9 @@ MCP tools, manual settings, the plugin and the hooks are in [docs/agents.md](htt
 Catalyst is the assistant inside amemo. Select **Catalyst** in the left column and ask: it answers from your records
 and shows them as cards. You can narrow the question in the field itself: `[[` for a record, `#` for a tag, `&` for a
 crystal, `$` for a specialist. On the map select nodes and choose **Ask Catalyst**. Catalyst works through your Claude
-Code, Codex, OpenCode or an API key. In Settings → Catalyst you can also choose **Own model** for panel answers
-only. Your question and matching records go to the address you choose. Larger jobs start with `/` in the chat field:
+Code, Codex, OpenCode or an API key. In Settings → Catalyst you can choose **Own model** for panel answers and
+voice edits. That address receives your question and matching records or, for a voice edit, your transcribed
+request and full draft. Larger jobs start with `/` in the chat field:
 
 | Command | What it does |
 |---|---|
