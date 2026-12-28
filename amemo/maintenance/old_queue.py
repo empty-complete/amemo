@@ -47,11 +47,19 @@ def _next(ids: list) -> uuid.UUID | None:
 
 
 def _open(conn, reason: str, after, more: str = "true") -> list[tuple]:
+    """The open questions of a portion: (item, revision, record)."""
     return conn.execute(
-        "SELECT ri.id, ri.atom_revision_id FROM review_item ri JOIN atom a ON a.id = ri.record_id "
+        "SELECT ri.id, ri.atom_revision_id, ri.record_id FROM review_item ri JOIN atom a ON a.id = ri.record_id "
         f"WHERE ri.reason = %s AND ri.state = ANY(%s) AND ri.id > %s AND {more} "
         f"AND {visibility.sql('a')} AND {access.writable_sql('a')} ORDER BY ri.id LIMIT %s",
         (reason, list(review.OPEN), after, PORTION)).fetchall()
+
+
+def _hold(conn, found: list[tuple]) -> None:
+    """Lock the records of the portion in the order of a commit (records._lock_many): the questions stand in the order
+    they were asked, and a save of several records would meet this step half way."""
+    records._ensure_agent(conn, KEEPER_AGENT)
+    records._lock_many(conn, [("atom", r) for r in sorted({record for _, _, record in found})])
 
 
 def _close(conn, ids: list) -> int:
@@ -60,14 +68,14 @@ def _close(conn, ids: list) -> int:
 
 
 def _doubts(conn, after) -> tuple[int, uuid.UUID | None]:
-    ids = [i for i, _ in _open(conn, "semantic_doubt", after, "ri.details->>'outcome' IS DISTINCT FROM 'refuted'")]
+    ids = [i for i, *_ in _open(conn, "semantic_doubt", after, "ri.details->>'outcome' IS DISTINCT FROM 'refuted'")]
     return _close(conn, ids), _next(ids)
 
 
 def _changed(conn, after) -> tuple[int, uuid.UUID | None]:
     found, texts = _open(conn, "source_changed", after), {}
-    stands = [i for i, revision in found if not review._stale_sources(conn, "atom", revision, texts)]
-    return _close(conn, stands), _next([i for i, _ in found])
+    stands = [i for i, revision, _ in found if not review._stale_sources(conn, "atom", revision, texts)]
+    return _close(conn, stands), _next([i for i, *_ in found])
 
 
 def _refuted(conn, after) -> tuple[int, uuid.UUID | None]:
@@ -76,13 +84,12 @@ def _refuted(conn, after) -> tuple[int, uuid.UUID | None]:
     where he has nothing to compare it with, the question stays."""
     found, done = _open(conn, "semantic_doubt", after, "ri.details->>'outcome' = 'refuted'"), 0
     if found:
-        records._ensure_agent(conn, KEEPER_AGENT)
-    for item, revision in found:
-        record, changeset = conn.execute("SELECT record_id, changeset_id FROM review_item WHERE id = %s",
-                                         (item,)).fetchone()
+        _hold(conn, found)
+    for item, revision, record in found:
         at = max(records._now(), records._lock(conn, "atom", record))
-        state, status = conn.execute("SELECT ri.state, a.status FROM review_item ri JOIN atom a ON a.id = ri.record_id "
-                                     "WHERE ri.id = %s", (item,)).fetchone()
+        state, changeset, status = conn.execute(
+            "SELECT ri.state, ri.changeset_id, a.status FROM review_item ri JOIN atom a ON a.id = ri.record_id "
+            "WHERE ri.id = %s", (item,)).fetchone()
         if state not in review.OPEN or authorship.is_persons(conn, record, status) or review._persons_status(
                 conn, {"record_id": record, "reason": "semantic_doubt"}, status):
             continue
@@ -103,7 +110,7 @@ def _refuted(conn, after) -> tuple[int, uuid.UUID | None]:
                     raise psycopg.Rollback
             review._close(conn, item, "obsolete", at)
             done += 1
-    return done, _next([i for i, _ in found])
+    return done, _next([i for i, *_ in found])
 
 
 def _compares(conn, record) -> bool:
@@ -145,9 +152,8 @@ def _doubles(conn, after) -> tuple[int, uuid.UUID | None]:
     """The pair is found again by the search (duplicates.scan), when it may be joined."""
     found, done = _open(conn, review.DOUBLE, after, "ri.changeset_id IS NOT NULL"), 0
     if found:
-        records._ensure_agent(conn, KEEPER_AGENT)
-    for item, _ in found:
-        record = conn.execute("SELECT record_id FROM review_item WHERE id = %s", (item,)).fetchone()[0]
+        _hold(conn, found)
+    for item, _, record in found:
         at = max(records._now(), records._lock(conn, "atom", record))
         if not _close(conn, [item]):
             continue
@@ -160,4 +166,4 @@ def _doubles(conn, after) -> tuple[int, uuid.UUID | None]:
         if text:
             review.insert_item(conn, "atom", record, text[0], "semantic", changeset_id=text[1], details={},
                                agent=KEEPER_AGENT, at=at)
-    return done, _next([i for i, _ in found])
+    return done, _next([i for i, *_ in found])

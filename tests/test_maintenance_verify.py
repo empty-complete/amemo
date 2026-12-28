@@ -498,6 +498,25 @@ def test_old_refutations_of_programs_are_closed_without_a_model(kb, store, docs,
         f"atm:{s.records[0]['record_id']}" for s in (gone, guessed)}
 
 
+@pytest.mark.parametrize("step", ["_refuted", "_doubles"])
+def test_a_portion_is_locked_in_the_order_of_a_save(monkeypatch, step):
+    """Вопросы идут в порядке, в каком их задали, а записи блокируются по возрастанию id, как в commit: иначе проход и
+    сохранение нескольких записей ждали бы друг друга."""
+    first, second = sorted([uuid7(), uuid7()])
+
+    class Locked(Exception):
+        pass
+
+    def lock(_conn, pairs):
+        raise Locked(pairs)
+    monkeypatch.setattr(old_queue, "_open", lambda *_: [(uuid7(), uuid7(), r) for r in (second, first, second)])
+    monkeypatch.setattr(records, "_ensure_agent", lambda *_: None)
+    monkeypatch.setattr(records, "_lock_many", lock)
+    with pytest.raises(Locked) as held:
+        getattr(old_queue, step)(None, None)
+    assert held.value.args[0] == [("atom", first), ("atom", second)]
+
+
 def test_old_rows_of_the_check_are_closed_and_compared(kb, store, docs, monkeypatch):
     """0.1.0a19 ставила пункт пары вместо сравнения: он закрыт, и черновик сравнят. Пара, которую поставил поиск,
     остаётся, а запись, о которой уже спрашивают, второго пункта не получает."""
