@@ -329,7 +329,10 @@ export default ({ base, t, open, openPlace, shot, box, json, problemJson, phone,
     };
     const decide = (route, id, { decision }) => {
       const yes = decision === "approve";
-      s.asks = s.asks.flatMap((r) => (r.id !== id ? [r] : yes ? [{ ...r, approved: true }] : []));
+      const the = s.asks.filter((r) => r.id === id);
+      // one answer lets one app in: the others are turned away, and nobody is waited for any more
+      s.asks = yes ? the.map((r) => ({ ...r, approved: true })) : s.asks.filter((r) => r.id !== id);
+      if (yes) s.cloud = { ...s.cloud, window_until: null };
       return json(route, yes ? { id, decision: "approved", confirm: CODE } : { id, decision: "denied" });
     };
     await page.route(

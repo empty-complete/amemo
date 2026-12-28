@@ -128,6 +128,8 @@ export function useAppsState() {
   /** The answer of a press about the address says its row anew. */
   const put = useCallback(
     (next: CloudAccess) => {
+      // a question that is still on its way was asked before the press
+      void client.cancelQueries({ queryKey: cloudAccess.queryKey, exact: true });
       client.setQueryData(cloudAccess.queryKey, next);
       return next;
     },
@@ -144,12 +146,15 @@ export function useAppsState() {
     last.current = mark;
   }, [mark, client]);
 
-  // the site that was waited for asks already, or has come
+  // the site that was waited for asks already, or has come; or nobody is let in any more: the first app that is allowed
+  // ends the waiting for all, and so does the address when it closes
+  const shut = !!cloud && !(cloud.enabled && cloud.window_until);
   useEffect(() => {
     for (const site of seen.waits.keys())
       if (asking.has(site) || places.some((p) => p.id === site && p.state === "connected"))
         visit.stopWaiting(site);
-  }, [seen.waits, asking, places]);
+      else if (shut) visit.lapse(site);
+  }, [seen.waits, asking, places, shut]);
 
   // a sign-in that was let in is asked for no more: its code was typed, or nobody typed it. Its new access says which
   const told = useRef(new Set<string>());

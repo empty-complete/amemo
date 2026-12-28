@@ -87,7 +87,9 @@ export const cloudMock = {
     }
     const { own = "service", cloud = "read", crystals = {} } = body;
     allowed.set(id, { own, cloud, crystals });
-    asks = asks.map((r) => (r.id === id ? { ...r, approved: true } : r));
+    // one answer lets one app in: the others are turned away, and nobody is waited for any more
+    asks = asks.flatMap((r) => (r.id === id ? [{ ...r, approved: true }] : r.approved ? [r] : []));
+    change({ window_until: null });
     return { id, decision: "approved", confirm: "K7M-2QX" };
   },
   /** The code was typed on that page: the app has its access. */

@@ -1,9 +1,9 @@
 // «Claude Cloud», step by step: the sign-in and the permission of Tailscale, the page of the site, the rights and the
 // code.
 import { screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { cloudMock } from "../../mocks/access";
-import { appsPage, button, press, resetApps, row, says, sentFromHere } from "../../test/apps";
+import { appsPage, button, menu, press, resetApps, row, says, sentFromHere } from "../../test/apps";
 import { CHATGPT_PAGE, CHECKING, claudeLink } from "../cloud/api";
 
 const SIGN = "https://login.tailscale.com/a/x";
@@ -80,6 +80,39 @@ test("× only closes the window; «Отмена» gives up and leaves no address
   await user.click(within(await dialog()).getByRole("button", { name: "Отмена" }));
   await waitFor(() => expect(cloudMock.now()).toMatchObject({ enabled: false }));
   expect(await screen.findByRole("button", { name: "Подключить, Claude Cloud" })).toBeInTheDocument();
+});
+
+/** The page of the site is opened from its steps, and the window closed: the row waits. */
+async function goTo(user: UserEvent, site: "Claude" | "ChatGPT", word: string) {
+  await press(user, `Подключить, ${site} Cloud`);
+  const steps = await dialog(`${site} Cloud`);
+  await user.click(within(steps).getByRole("button", { name: word }));
+  await says(site === "Claude" ? "claude-web" : "chatgpt", `Ждём ${site} до`);
+  await user.click(within(steps).getByRole("button", { name: "Закрыть" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+}
+
+test("the first site that is let in ends the waiting for the other: its row says so", async () => {
+  const user = userEvent.setup();
+  cloudMock.open();
+  const { reread } = await appsPage();
+  await goTo(user, "Claude", "Добавить в Claude");
+  await goTo(user, "ChatGPT", "Открыть ChatGPT");
+  const { id } = cloudMock.ask();
+  cloudMock.decide(id, { decision: "approve" });
+  await reread();
+  await says("chatgpt", "ChatGPT не подключился");
+  expect(button("Повторить, ChatGPT Cloud")).toBeInTheDocument();
+  expect(row("claude-web")).toHaveTextContent("Просит доступ");
+});
+
+test("the address is closed: nobody is waited for", async () => {
+  const user = userEvent.setup();
+  cloudMock.open();
+  await appsPage();
+  await goTo(user, "Claude", "Добавить в Claude");
+  await menu(user, "Адрес MCP", "Закрыть");
+  await says("claude-web", "Claude не подключился");
 });
 
 test("who has an address needs no Tailscale", async () => {

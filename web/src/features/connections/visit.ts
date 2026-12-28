@@ -13,7 +13,7 @@ interface Visit {
   taken: ReadonlySet<string>;
   /** Distributions of WSL that were looked into in vain, and why. */
   shut: ReadonlyMap<string, string>;
-  /** Sites the person went to: until when amemo waits for their sign-in. */
+  /** Sites the person went to: until when amemo waits for their sign-in; 0 — it waits no more. */
   waits: ReadonlyMap<string, number>;
   /** Sign-ins that were let in: the code for their page, and when. */
   codes: ReadonlyMap<string, { code: string; at: number }>;
@@ -72,6 +72,8 @@ export const visit = {
   shut: (id: string, why: string | null) =>
     set({ shut: why ? new Map([...state.shut, [id, why]]) : but(state.shut, id) }),
   wait: (site: string, until: number) => set({ waits: new Map([...state.waits, [site, until]]) }),
+  /** amemo lets nobody in any more: the site did not come. */
+  lapse: (site: string) => state.waits.get(site) && set({ waits: new Map([...state.waits, [site, 0]]) }),
   /** The site has come, or was given up. */
   stopWaiting: (site: string) => state.waits.has(site) && set({ waits: but(state.waits, site) }),
   code: (request: string, code: string) =>
