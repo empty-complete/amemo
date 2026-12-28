@@ -26,9 +26,16 @@
   cursor: pointer;
   transition: background-color var(--dur-micro);
 }
-.sbar__item:is(:hover, [data-hovered]),
-.small__row:is(:hover, [data-hovered]) {
+.sbar__item[data-hovered],
+.small__row[data-hovered] {
   background: var(--surface-secondary);
+}
+/* after a touch a phone keeps :hover on the row */
+@media (hover: hover) {
+  .sbar__item:hover,
+  .small__row:hover {
+    background: var(--surface-secondary);
+  }
 }
 .sbar--line .sbar__item[aria-expanded="true"],
 #status-keeper .sbar__item[aria-expanded="true"] {
