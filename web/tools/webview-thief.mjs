@@ -24,7 +24,6 @@ if (process.platform !== "win32" || !exe || !temp || !report) throw new Error("o
 const CLOSES = 152; // the first Chromium that knows Connection-Allowlist, as in src/features/text/run.ts
 const SERVICE = "http://127.0.0.1:8767";
 const OTHER = "http://localhost:8767"; // the frame is here
-const API = `${SERVICE}/api/v1`;
 const DEBUG = 19179;
 const SITE = "http://127.0.0.2:19190";
 const LINE = "http://127.0.0.3:19190"; // only connections are counted here
@@ -714,10 +713,19 @@ async function one(page, it) {
 
 /** The record with all the blocks, as the person would have it. */
 async function put(page) {
+  // asked by the page itself, which is the person: a request beside it has no cookie yet and counts as an agent
   const send = async (path, data) => {
-    const response = await page.request.post(`${API}${path}`, { data });
-    if (!response.ok()) throw new Error(`POST ${path}: ${response.status()} ${await response.text()}`);
-    return response.json();
+    const [ok, said] = await page.evaluate(
+      async ([url, body]) => {
+        await fetch("/api/v1/session");
+        const headers = { "content-type": "application/json" };
+        const response = await fetch(url, { method: "POST", headers, body });
+        return [response.ok, `${response.status} ${await response.text()}`];
+      },
+      [`/api/v1${path}`, JSON.stringify(data)],
+    );
+    if (!ok) throw new Error(`POST ${path}: ${said}`);
+    return JSON.parse(said.slice(4));
   };
   await send("/connections/wizard", { steps: {} }); // it would stand over the record
   const label = { ru: "Страницы, которые пробуют выйти" };
