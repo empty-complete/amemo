@@ -4,11 +4,11 @@ import { type ReactNode, type RefObject, useCallback, useEffect, useId, useRef }
 import { Button } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import type { VersionPlace } from "../../api/queries/versions";
+import { shortcuts } from "../../app/shortcuts";
 import { Tip } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { type LangString, pickText, slotOf } from "../../ui/lang";
 import { moveMode } from "../../ui/motion/effects";
-import { MOD } from "../../ui/platform";
 import { Radios } from "../../ui/Radios";
 import { RegionState } from "../../ui/RegionState";
 import { ownDescription } from "../../ui/textOf";
@@ -325,7 +325,7 @@ const dimOf = (join: Join) => !join.preview || join.open.length > 0;
 function SaveButton({ join, label, onNext }: { join: Join; label: string; onNext: () => void }) {
   const dim = dimOf(join);
   return (
-    <Tip text={`${MOD}Enter`}>
+    <Tip text={shortcuts.save.keys}>
       <Button
         className="pillbtn rec__done"
         aria-disabled={dim || undefined}
