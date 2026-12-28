@@ -94,7 +94,8 @@
     "project_folder_typed": "The folder window did not open: type the path.",
     "project_invalid": "The .amemo.toml in this folder cannot be read. Replace it?",
     "project_unbound_absent": "The folder is unbound: it has no .amemo.toml any more.",
-    "project_untrusted_unreadable": "The trust is withdrawn; .amemo.toml cannot be read and stays."
+    "project_untrusted_unreadable": "The trust is withdrawn; .amemo.toml cannot be read and stays.",
+    "project_folder_browse": "Find the folder on this computer"
   },
   "storage": {
     "crystal": "Crystal",
