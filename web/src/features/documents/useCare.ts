@@ -83,7 +83,7 @@ export function useCare(enabled: boolean) {
           const text = bound ? t("docs.care.bound", { count: bound }) : t("docs.care.found");
           jobUndo(job.id, text, t, client);
         }
-      } else if (job.kind === "care_keep" && job.done) jobUndo(job.id, t("docs.page.kept"), t, client);
+      } else if (job.kind === "care_keep" && job.done) remark(t("docs.page.kept"));
       else if (job.kind === "care_cards" && job.done)
         jobUndo(job.id, t("docs.care.made", { count: job.done }), t, client);
       else if (job.kind === "care_scans") remark(t("docs.care.read", { count: job.done }));

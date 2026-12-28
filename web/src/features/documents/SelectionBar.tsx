@@ -117,14 +117,22 @@ export function SelectionBar({
       for (const path of files) data(await api.POST("/objects/{id}/versions/{n}/copy", { params: { path } }));
     },
     onSuccess: () => {
+      // Only a live path is another copy. Zotero and held bytes cannot be the last one.
+      const undoable = files.filter(({ id }) => rows.some((r) => r.object === id && r.state === "in_place"));
+      if (!undoable.length) {
+        remark(t("docs.page.kept"));
+        done();
+        return;
+      }
       say("copies", t("docs.page.kept"), t("write.undo"), async () => {
-        try {
-          for (const path of files)
+        for (const path of undoable) {
+          try {
             data(await api.DELETE("/objects/{id}/versions/{n}/copy", { params: { path } }));
-          await askRowsAgain(client);
-        } catch (e) {
-          error(e);
+          } catch (e) {
+            error(e);
+          }
         }
+        await askRowsAgain(client);
       });
       done();
     },

@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import { UndoToasts } from "../write/UndoToast";
 import { CardAction } from "./CardAction";
 import { DocumentRow, rowState } from "./DocumentRow";
 import { SelectionBar } from "./SelectionBar";
@@ -51,6 +52,30 @@ test("only an enabled manager offers to send selected cards to Zotero", async ()
   await user.click(screen.getByRole("button", { name: "Ещё" }));
   await waitFor(() => expect(screen.getByRole("menuitem", { name: "Отправить в Zotero…" })).toBeEnabled());
   expect(screen.queryByRole("menuitem", { name: "Верно" })).toBeNull();
+});
+
+test("undo skips held and Zotero files and continues after a path disappears", async () => {
+  const tried: string[] = [];
+  const rows = ["in_place", "no_place", "in_zotero", "in_place"].map((state, i) =>
+    row(i, { state: state as DocumentRowData["state"], object: row(i).id, version: 1 }),
+  );
+  server.use(
+    http.post("*/api/v1/objects/:id/versions/1/copy", () => HttpResponse.json({})),
+    http.delete("*/api/v1/objects/:id/versions/1/copy", ({ params }) => {
+      tried.push(String(params.id));
+      return tried.length === 1 ? HttpResponse.json({}, { status: 409 }) : HttpResponse.json({});
+    }),
+  );
+  await renderWithApp(
+    <>
+      <SelectionBar rows={rows} done={() => {}} clear={() => {}} />
+      <UndoToasts />
+    </>,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Ещё" }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Хранить копию" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Отменить" }));
+  await waitFor(() => expect(tried).toEqual([row(0).id, row(3).id]));
 });
 
 test("planning a fill names both destinations and cancellation sends nothing", async () => {
