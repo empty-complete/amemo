@@ -113,6 +113,37 @@ test("содержание записи: формула с обозначени�
   await expect(table.getByRole("row")).toHaveCount(5);
 });
 
+// Контраст чёрной печати на белой бумаге с фильтром страницы и фоном отметки.
+async function quoteContrast(page: Page, blend: "multiply" | "screen") {
+  const layer = page.locator(".textLayer:has(mark.q)").first();
+  await expect(layer).toHaveCSS("mix-blend-mode", blend);
+  const ratio = await layer.evaluate((el) => {
+    const canvas = el.parentElement?.querySelector("canvas");
+    const mark = el.querySelector("mark.q");
+    const ctx = document.createElement("canvas").getContext("2d");
+    if (!canvas || !mark || !ctx) throw new Error("Missing PDF layer");
+    ctx.filter = getComputedStyle(canvas).filter;
+    ctx.fillStyle = "black";
+    ctx.fillRect(0, 0, 1, 1);
+    ctx.fillStyle = "white";
+    ctx.fillRect(1, 0, 1, 1);
+    ctx.filter = "none";
+    ctx.globalCompositeOperation = getComputedStyle(el).mixBlendMode as GlobalCompositeOperation;
+    ctx.fillStyle = getComputedStyle(mark).backgroundColor;
+    ctx.fillRect(0, 0, 2, 1);
+    const pixels = ctx.getImageData(0, 0, 2, 1).data;
+    const channel = (i: number) => {
+      const c = (pixels[i] ?? 0) / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    };
+    const light = (i: number) => 0.2126 * channel(i) + 0.7152 * channel(i + 1) + 0.0722 * channel(i + 2);
+    const a = light(0);
+    const b = light(4);
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  });
+  expect(ratio).toBeGreaterThanOrEqual(4.5);
+}
+
 test("страница PDF в тёмной теме: перекрашена под палитру, «Как в файле» возвращает цвета и запоминается", async ({
   page,
 }) => {
@@ -124,14 +155,17 @@ test("страница PDF в тёмной теме: перекрашена по
   await expect(btn).toBeHidden();
   const filter = () => canvas.evaluate((c) => getComputedStyle(c).filter);
   expect(await filter()).toBe("none");
+  await quoteContrast(page, "multiply");
   await page.evaluate(() => {
     document.documentElement.dataset.theme = "dark";
   });
   await expect(btn).toBeVisible();
   expect(await filter()).toContain("invert");
+  await quoteContrast(page, "screen");
   await btn.click();
   await expect(btn).toHaveAttribute("aria-pressed", "true");
   expect(await filter()).not.toContain("invert");
+  await quoteContrast(page, "multiply");
   await page.reload();
   await page.getByRole("button", { name: "Руководство_МС-1.pdf" }).click();
   await page.evaluate(() => {

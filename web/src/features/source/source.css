@@ -264,7 +264,12 @@
   background: var(--background);
 }
 
+/* Преобразованные спаны изолируют фон отметки. Совмещаем с печатью весь слой сразу. */
+:root[data-theme="dark"] .pdf:not([data-original]) .textLayer {
+  mix-blend-mode: screen;
+}
 .textLayer {
+  mix-blend-mode: multiply;
   position: absolute;
   inset: 0;
   overflow: clip;
@@ -309,7 +314,7 @@ mark.q {
 }
 .textLayer mark.q {
   color: transparent;
-  background: color-mix(in srgb, var(--mark) 65%, transparent);
+  background: color-mix(in srgb, var(--mark) 55%, transparent);
 }
 
 .textfrag {
