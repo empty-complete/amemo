@@ -4,11 +4,12 @@
 import { Button } from "@heroui/react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Icon } from "../../ui/icons";
 import { Radios } from "../../ui/Radios";
 import { Window, WindowFoot } from "../../ui/Window";
 import { type Crystal, sortCrystals, useCrystal } from "./choice";
 import { useMoveToCrystal } from "./move";
-import "../write/write.css";
+import "../write/move.css";
 import "./crystals.css";
 
 export function MoveCrystalDialog({
@@ -45,8 +46,24 @@ export function MoveCrystalDialog({
   const moving = target ? count - here(target.id) : count;
   const option = (c: Crystal) => {
     const n = here(c.id);
-    if (n === count) return { value: c.id, label: c.name, detail: t("crystals.now_here"), disabled: true };
-    return { value: c.id, label: c.name, detail: n > 0 ? t("crystals.now_here_n", { n }) : undefined };
+    const reason = n === count ? t("crystals.now_here") : n > 0 ? t("crystals.now_here_n", { n }) : "";
+    return {
+      value: c.id,
+      disabled: n === count,
+      label: (
+        <>
+          <Icon name={c.remote ? "cloud" : "crystal"} />
+          <span className="mv__name" data-name>
+            {c.name}
+          </span>
+          {reason && " "}
+          <small className="mv__why">
+            {reason && <span>{reason}</span>}
+            {to === c.id && <Icon name="tick" className="mv__tick" />}
+          </small>
+        </>
+      ),
+    };
   };
   const confirm = () => {
     if (!target) return;
@@ -63,13 +80,22 @@ export function MoveCrystalDialog({
   };
   return (
     <Window
+      className="modal move-window"
       title={single ? t("crystals.move_one_title") : t("crystals.move_title", { count })}
       onOpenChange={(open) => !open && onClose()}
     >
-      <Radios label={t("crystals.list")} value={to} onChange={setTo} options={shown.map(option)} />
+      <div className="mv">
+        <Radios
+          rows={{ list: "mv__tree", item: "mv__row" }}
+          label={t("crystals.list")}
+          value={to}
+          onChange={setTo}
+          options={shown.map(option)}
+        />
+      </div>
       {!single && !known && <p className="crymove__note">{t("crystals.move_note")}</p>}
       <WindowFoot>
-        <Button size="sm" variant="ghost" onPress={onClose}>
+        <Button size="sm" variant="outline" onPress={onClose}>
           {t("crystals.cancel")}
         </Button>
         <Button size="sm" isDisabled={!target} onPress={confirm}>

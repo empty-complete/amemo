@@ -134,7 +134,7 @@
 .mv__row[data-expanded] .mv__twist svg {
   rotate: 90deg;
 }
-.mv__row[data-hovered]:not([aria-disabled], [data-selected]) {
+.mv__row[data-hovered]:not([aria-disabled], [data-disabled], [data-selected]) {
   background: var(--quiet);
 }
 .mv__row[data-selected] {
@@ -154,7 +154,7 @@
   outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
-.mv__row[aria-disabled] {
+.mv__row:is([aria-disabled], [data-disabled]) {
   color: var(--muted);
   cursor: default;
 }
@@ -163,6 +163,8 @@
 }
 .mv__why {
   display: flex;
+  align-items: center;
+  gap: var(--s-xs);
   min-width: 0;
   max-width: min(14rem, 45vw);
   font-size: var(--t-meta);

@@ -24,6 +24,7 @@ export function Radios<T extends string>({
   labelledBy,
   label,
   row,
+  rows,
   atOnce = false,
 }: {
   /** null: nothing is chosen yet. */
@@ -35,6 +36,8 @@ export function Radios<T extends string>({
   label?: string;
   /** In one line (short choices of a form), not one under another. */
   row?: boolean;
+  /** Existing list rows: each label draws its whole row, including its selected mark. */
+  rows?: { list: string; item: string };
   /** A press is the deed itself, not a choice before a button: the chosen row can be pressed too, and the arrows only
    * walk over the rows. */
   atOnce?: boolean;
@@ -45,7 +48,7 @@ export function Radios<T extends string>({
       onChange={atOnce ? undefined : (v) => onChange(v as T)}
       aria-labelledby={labelledBy}
       aria-label={label}
-      className={row ? "uiradios--row" : "uiradios"}
+      className={rows?.list ?? (row ? "uiradios--row" : "uiradios")}
     >
       {options.map((o) => (
         <Radio
@@ -55,14 +58,20 @@ export function Radios<T extends string>({
           aria-label={o.said}
           // Space comes twice: as a key and as the click the browser makes of it
           onPress={atOnce ? (e) => e.pointerType !== "keyboard" && onChange(o.value) : undefined}
-          className={row ? "uicheck" : "uicheck uiradio"}
+          className={rows?.item ?? (row ? "uicheck" : "uicheck uiradio")}
           style={o.depth ? { paddingInlineStart: `calc(${o.depth} * 1rem + var(--s-sm))` } : undefined}
         >
-          <span className="uicheck__box uicheck__box--round" aria-hidden="true" />
-          <span className={row ? "uicheck__text" : "uiradio__name"}>{o.label}</span>
-          {/* the space is for a reader: without it the two lines are one word */}
-          {o.detail != null && " "}
-          {o.detail != null && <span className="uiradio__detail">{o.detail}</span>}
+          {rows ? (
+            o.label
+          ) : (
+            <>
+              <span className="uicheck__box uicheck__box--round" aria-hidden="true" />
+              <span className={row ? "uicheck__text" : "uiradio__name"}>{o.label}</span>
+              {/* the space is for a reader: without it the two lines are one word */}
+              {o.detail != null && " "}
+              {o.detail != null && <span className="uiradio__detail">{o.detail}</span>}
+            </>
+          )}
         </Radio>
       ))}
     </RadioGroup>
