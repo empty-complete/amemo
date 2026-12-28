@@ -34,12 +34,18 @@ export function RecordsRow({ crystal }: { crystal: Crystal }) {
   );
 }
 
+export function canBind(crystal: Crystal) {
+  const r = crystal.remote;
+  if (!r) return crystal.purpose !== "catalyst";
+  return (r.role === "admin" || r.role === "member") && r.state !== "revoked" && r.state !== "detached";
+}
+
 export function FolderRow({ crystal, go }: Props) {
   const { t } = useTranslation();
   const projects = useQuery(q.projects());
   const folders = projects.data?.projects.filter((p) => p.crystal === crystal.id && p.state === "trusted");
-  // Older versions also let people bind a project to a connected crystal. Its trust can still be withdrawn.
-  if (crystal.remote && !folders?.length) return null;
+  // Existing trust can still be withdrawn after losing write access.
+  if (!canBind(crystal) && !folders?.length) return null;
   const page = `${crystalPage(crystal.id)}/folders`;
   return (
     <PageRow

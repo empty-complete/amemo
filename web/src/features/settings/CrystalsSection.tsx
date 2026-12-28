@@ -21,7 +21,7 @@ import { linkState, STOPPED, writeGate } from "../team/state";
 import { UnfinishedRow } from "../team/Unfinished";
 import { accessKey } from "../team/words";
 import { KindsButton } from "../team-work/KindsButton";
-import { AgentRow, FolderRow, KindsRow, RecordsRow } from "./CrystalRows";
+import { AgentRow, canBind, FolderRow, KindsRow, RecordsRow } from "./CrystalRows";
 import { MergeDialog } from "./MergeDialog";
 import { PageHead } from "./PageHead";
 import { ProjectsBlock } from "./ProjectsBlock";
@@ -103,7 +103,7 @@ function Crystals({ page, go, back, become }: PageProps) {
       );
     if (sub === "agents" && setsRights) return <Agents crystal={current.id} />;
     if (sub === "folders" && person && !session?.role)
-      return <ProjectsBlock of={current.id} readOnly={!!remote || current.purpose === "catalyst"} />;
+      return <ProjectsBlock of={current.id} readOnly={!canBind(current)} />;
     if (sub === "scheme" && editable && !remote)
       return (
         <>

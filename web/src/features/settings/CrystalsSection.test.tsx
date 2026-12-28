@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { db, MAIN_CRYSTAL } from "../../mocks/db";
+import { connectTeam, TEAM } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
 import { choose, selectTrigger } from "../../test/select";
 import { rememberTarget } from "../crystals/choice";
@@ -145,6 +146,18 @@ test("projects: only pending folders ask for trust on the list", async () => {
   expect(await screen.findByText("robot пишет в кристалл «Манипулятор»")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Вернуть" }));
   await waitFor(() => expect(decided.at(-1)).toMatchObject({ decision: "withdraw" }));
+});
+
+test("a member can bind a folder to a cloud crystal", async () => {
+  const { http, HttpResponse } = await import("msw");
+  const { server } = await import("../../mocks/node");
+  const session = (await import("../../mocks/fixtures/session.json")).default;
+  server.use(http.get("*/api/v1/session", () => HttpResponse.json({ ...session, local: true })));
+  connectTeam({ role: "member" });
+  const user = userEvent.setup();
+  await renderWithApp(<SettingsView initial={`storage/c-${TEAM}`} />);
+  await user.click(await screen.findByRole("button", { name: "Папки" }));
+  expect(await screen.findByRole("button", { name: "Добавить папку" })).toBeVisible();
 });
 
 test("projects: the person of the local service binds a folder, replaces another binding and unbinds", async () => {
