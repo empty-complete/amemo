@@ -10,6 +10,10 @@ import "./i18n/load";
 
 const MB = (bytes: number) => Math.round(bytes / 1048576);
 
+export function SearchResult(result: { way: string; open: () => void }) {
+  return <SearchRows result={result} />;
+}
+
 /** The switch and the download share a row. A download is only offered while the search is on. */
 export function SearchRows({
   shown,

@@ -1,8 +1,11 @@
 // Настройки: слева поиск и места, справа открытое место. Одна разметка — и в окне (кнопка внизу панели папок,
 // Ctrl+,), и на странице /settings. Здесь только оболочка: какие места есть, говорит places.ts, что в них — pages/.
 import { Button } from "@heroui/react";
+import { useQuery } from "@tanstack/react-query";
 import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { q } from "../../api/queries";
+import { loadLocale } from "../../app/i18n";
 import { SelectionPill } from "../../ui/amorph/SelectionPill";
 import { CatalystCrystal } from "../../ui/crystal/CatalystCrystal";
 import { useCrystalDot } from "../../ui/crystal/signals";
@@ -14,7 +17,7 @@ import { useLost } from "./lost";
 import { SettingsMessage } from "./Message";
 import { useNeeds } from "./needs";
 import { HeadPlace } from "./PageHead";
-import { CONTROLS, PAGES } from "./pages";
+import { CONTROLS, PAGES, SEARCH } from "./pages";
 import {
   above,
   addressOf,
@@ -29,13 +32,12 @@ import {
   pageOf,
   placeOf,
   resolve,
-  SETTINGS,
   type Setting,
   type Spot,
 } from "./places";
 import { Item, None } from "./Row";
 import { MENU } from "./store";
-import { onPhone, usePhone, useTurn } from "./turn";
+import { intoView, onPhone, usePhone, useTurn } from "./turn";
 import "./settings.css";
 // strings of the settings: a small bundle of the lazy settings chunk
 import "./i18n/load";
@@ -45,7 +47,7 @@ import "./i18n/load";
 type Way = "beside" | "deeper" | "back";
 /** focus — what takes the focus in the new place; none — it stays where it is (the menu). as — the address the open
  * page was opened by, when it goes on under another one: it is not drawn anew. */
-type At = { spot: Spot; way?: Way; focus?: string; as?: string };
+type At = { spot: Spot; way?: Way; focus?: string; as?: string; row?: string };
 
 const depth = (spot: Spot) => (spot.page ? spot.page.split("/").length : 0);
 
@@ -87,10 +89,10 @@ export function SettingsView({
   const kind = kindOf(spot.page);
   const finding = query.trim() !== "";
 
-  const go = (next: Spot, focus?: string) => {
+  const go = (next: Spot, focus?: string, row?: string) => {
     const step = next.section === spot.section && !finding ? depth(next) - depth(spot) : 0;
     if (!finding) left.current.set(address, body.current?.scrollTop ?? 0);
-    setAt({ spot: next, way: step > 0 ? "deeper" : step < 0 ? "back" : "beside", focus });
+    setAt({ spot: next, way: step > 0 ? "deeper" : step < 0 ? "back" : "beside", focus, row });
     setQuery("");
     turn.show(false);
   };
@@ -101,6 +103,23 @@ export function SettingsView({
     const kept = at.way === "back" && !finding ? left.current.get(address) : 0;
     if (body.current && (finding || !spot.anchor)) body.current.scrollTop = kept ?? 0;
   }, [drawn, finding]);
+  // A result without a dedicated anchor may be in a lazy page, or arrive with the service's answer.
+  useLayoutEffect(() => {
+    const page = body.current;
+    if (finding || !page || !at.row || at.spot.anchor) return;
+    const label = at.row;
+    const watch = new MutationObserver(look);
+    function look() {
+      const names = page?.querySelectorAll(".settings__label, .setgroup__title, .setitem__name, .uifold__trigger");
+      const hit = [...(names ?? [])].find((el) => el.textContent?.trim().startsWith(label));
+      if (!hit) return;
+      intoView(hit.closest<HTMLElement>(".settings__row, .setitem, .setgroup__head") ?? (hit as HTMLElement));
+      watch.disconnect();
+    }
+    watch.observe(page, { childList: true, subtree: true });
+    look();
+    return () => watch.disconnect();
+  }, [at, finding]);
   // a page whose rows had both a button and «…» keeps the column of its buttons, also when the last «…» goes
   // biome-ignore lint/correctness/useExhaustiveDependencies: every page is a new element
   useLayoutEffect(() => {
@@ -120,7 +139,7 @@ export function SettingsView({
     if (!at.focus) return;
     const into =
       sheet.current?.querySelector<HTMLElement>(at.focus) ?? sheet.current?.querySelector<HTMLElement>("h2");
-    into?.focus({ preventScroll: !!at.spot.anchor || at.way === "back" });
+    into?.focus({ preventScroll: !!at.spot.anchor || !!at.row || at.way === "back" });
   }, [at]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the list comes back, not with every new place
   useEffect(() => {
@@ -261,7 +280,11 @@ export function SettingsView({
           }}
         >
           {finding ? (
-            <Found query={query} met={met} onOpen={(next) => go(next, next.page ? ".setpage__back" : "h2")} />
+            <Found
+              query={query}
+              met={met}
+              onOpen={(next, row) => go(next, next.page ? ".setpage__back" : "h2", row)}
+            />
           ) : (
             <div key={drawn} className="setview__page" data-way={at.way} data-lost={lost || undefined}>
               <div ref={setHead} className="setpage__head" data-named={inBar ? undefined : ""} inert={lost}>
@@ -310,30 +333,47 @@ function Found({
 }: {
   query: string;
   met: ReadonlySet<Need>;
-  onOpen: (spot: Spot) => void;
+  onOpen: (spot: Spot, row?: string) => void;
 }) {
-  const { t } = useTranslation();
-  const names = (x: Setting) => {
+  const { t, i18n } = useTranslation();
+  const other = i18n.language.startsWith("en") ? "ru" : "en";
+  const [loaded, setLoaded] = useState("");
+  useEffect(() => {
+    void loadLocale(other).then(() => setLoaded(other), () => {});
+  }, [other]);
+  const names = (x: Setting, lng?: string) => {
     const to = resolve(x.at);
-    return [placeOf(to.section).title, pageOf(to)?.title, x.label].flatMap((key) => (key ? [t(key)] : []));
+    return [placeOf(to.section).title, pageOf(to)?.title, x.label].flatMap((key) =>
+      key ? [t(key, { lng, defaultValue: "" })] : [],
+    );
   };
-  const rows = SETTINGS.filter((x) => found(met, x))
+  const hits = SEARCH.filter((x) => found(met, x) && !x.hidden?.())
     .map((x) => ({ ...x, names: names(x) }))
-    .filter((x) => answers(query, `${x.names.join(" ")} ${x.words ?? ""}`));
+    .filter((x) => {
+      const foreign = loaded === other ? names(x, other).join(" ") : "";
+      return answers(query, `${x.names.join(" ")} ${foreign} ${x.words ?? ""}`);
+    });
+  const updates = useQuery({ ...q.updates(), enabled: hits.some((x) => x.id === "automatic") }).data;
+  const rows = hits.filter(
+    (x) => x.id !== "automatic" || (updates && !updates.auto_locked && updates.install !== "docker"),
+  );
   return (
     <div className="setview__page">
       {rows.length ? (
         <ul className="setlist" aria-label={t("settings.found")}>
           {rows.map((x) => {
-            const Control = CONTROLS[x.id];
+            const Control = x.control ?? CONTROLS[x.id];
+            const Result = x.result;
             const way = x.names.slice(0, -1).join(" › ");
+            const open = () => onOpen(resolve(x.at), x.label && t(x.label));
+            if (Result) return <Result key={x.id} way={way} open={open} />;
             return (
               <Item
                 key={x.id}
                 name={x.names.at(-1)}
                 state={way}
                 action={Control && <Control />}
-                onOpen={Control ? undefined : () => onOpen(resolve(x.at))}
+                onOpen={Control ? undefined : open}
               />
             );
           })}

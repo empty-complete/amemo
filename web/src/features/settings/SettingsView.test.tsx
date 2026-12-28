@@ -140,7 +140,8 @@ test("the search finds a setting by its old name and says where it is now", asyn
     ["объединить", "Теги", "Атомы"],
     ["виды записей", "Виды записей", "Атомы"],
     ["мои виды", "Виды записей", "Атомы"],
-    ["смысловой", "Поиск по смыслу", "Общие"],
+    ["base url", "Приложения", ""],
+    ["github", "Другая модель", "Общие › Диктовка"],
     ["версия и", "Версия", "Общие"],
   ] as const) {
     await user.clear(field);
@@ -148,6 +149,16 @@ test("the search finds a setting by its old name and says where it is now", asyn
     const hit = found().getByRole("button", { name });
     expect(hit, old).toHaveAccessibleDescription(way);
   }
+  // Both languages work, including names outside the lazy settings bundle.
+  await user.clear(field);
+  await user.type(field, "speech language");
+  await waitFor(() => expect(selectTrigger("Язык речи")).toBeVisible());
+  await user.clear(field);
+  await user.type(field, "смысловой");
+  expect(await found().findByRole("switch", { name: "Поиск по смыслу" })).toBeChecked();
+  await user.clear(field);
+  await user.type(field, "эффекты");
+  expect(selectTrigger("Анимация")).toBeInTheDocument();
   // a short setting is changed in place
   await user.clear(field);
   await user.type(field, "оформление тема");

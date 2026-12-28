@@ -78,7 +78,8 @@
       "off": "Off"
     },
     "system": "As the system",
-    "map_hint": "A picture of your records\nand the links between them."
+    "map_hint": "A picture of your records\nand the links between them.",
+    "accounts": "Accounts"
   },
   "crystals": {
     "project_bind": "Bind a folder",
