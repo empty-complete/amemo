@@ -106,6 +106,8 @@ function changed(client: QueryClient, who: string) {
   void client.invalidateQueries({ queryKey: ["catalyst-policy"] });
   for (const key of ["catalyst-personal-memory", "thought-suggestions", "chat-starters", "owner-chat"])
     void client.resetQueries({ queryKey: [key] });
+  // the name of a talk can be the theme of an answer that is hidden now; the old one stands until the new one comes
+  void client.invalidateQueries({ queryKey: ["chat-threads"] });
 }
 
 /** Rights of agents are set by the owner of an amemo of their own; on a team server roles stand in their place. */
