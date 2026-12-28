@@ -103,6 +103,7 @@ jobs:
         run: /tmp/amemo/bin/python tools/readme_agent_session.py "$AGENT_TRANSCRIPT" --query "$SHOT_QUERY" --prompt "$SHOT_PROMPT"
       - run: npx playwright install --with-deps chromium
         working-directory: web
+      - run: sh tools/picture_fonts.sh
       - name: Screens
         working-directory: web
         run: node tools/readme-shots.mjs http://127.0.0.1:8770 "$SHOT_LANG"

@@ -185,7 +185,9 @@ test("a phone keeps the column behind its button and ignores a saved rail", asyn
     "page",
   );
   // the menu «…» is not drawn on a phone: the tone of the pages is changed at the end of the column
-  const dark = nav.getByRole("switch", { name: "Тёмная тема" });
+  await expect(nav.getByRole("switch", { name: "Тёмная тема" })).toBeAttached();
+  // the input itself has no size, the row around it is what is seen
+  const dark = nav.locator(".sidebar__theme");
   await dark.scrollIntoViewIfNeeded();
   await expect(dark).toBeInViewport({ ratio: 0.95 });
   await axe(page);

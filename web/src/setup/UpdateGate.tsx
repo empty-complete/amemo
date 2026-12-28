@@ -47,7 +47,7 @@ export function UpdateGate({
         <div className="st__card">
           <div className="wz__brand st__brand">
             <img src="./favicon.svg" alt="" width={36} height={36} />
-            <span>amemo</span>
+            <span className="brand">amemo</span>
             <span className="wz__ver">{defaults.version}</span>
           </div>
           <h1 aria-live="polite">{t(`update.${phase}`)}</h1>

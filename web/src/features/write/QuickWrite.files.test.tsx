@@ -315,5 +315,6 @@ test.each([true, false])("a pasted image is staged once, clipboard files present
   await screen.findByText("image.png");
   expect(bytes.size).toBe(1);
   expect(uploadObject).not.toHaveBeenCalled();
-  expect(fireEvent.paste(field, { clipboardData: { items: [{ kind: "string" }] } })).toBe(true);
+  const words = { items: [{ kind: "string" }], getData: () => "" };
+  expect(fireEvent.paste(field, { clipboardData: words })).toBe(true);
 });

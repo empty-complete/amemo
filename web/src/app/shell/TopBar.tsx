@@ -90,7 +90,7 @@ export function TopBar() {
       key="mark"
       to="/"
       search={{}}
-      className="wordmark"
+      className="wordmark brand"
       aria-label={t("app.home")}
       data-tip={t("nav.capture")}
     >

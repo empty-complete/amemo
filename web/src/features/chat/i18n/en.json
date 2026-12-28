@@ -9,16 +9,6 @@
     "tooLong": "Use up to 4,000 characters.",
     "cancel": "Cancel",
     "empty": "Catalyst has no model yet.",
-    "effort": {
-      "low": "Low",
-      "medium": "Medium",
-      "high": "High",
-      "xhigh": "Extra high",
-      "max": "Max",
-      "ultra": "Ultra",
-      "minimal": "Minimal",
-      "none": "None"
-    },
     "close": "Close Catalyst",
     "errors": {
       "private_message": "Remove private spans before sending.",
@@ -28,6 +18,10 @@
       "auth_required": "Sign in to the model's account on the computer with amemo and retry.",
       "usage_limit": "Model limit reached. Wait or choose another.",
       "model_unavailable": "Model unavailable. Choose another in the Catalyst settings.",
+      "own_key_refused": "The key was refused.",
+      "own_no_model": "No such model.",
+      "own_silent": "The address did not respond.",
+      "address_private": "The address leads to a private network.",
       "agent_changed": "The connection changed. Open the Catalyst settings.",
       "chat_busy": "Catalyst is already answering. Try again after the answer.",
       "client_error": "The program did not reply. Check the provider sign-in.",

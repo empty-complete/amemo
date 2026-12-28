@@ -27,6 +27,9 @@
 .fmenu__list {
   min-height: 0;
   overflow-y: auto;
+}
+/* the list itself has the focus only until a row is lit */
+.fmenu__list:focus-visible {
   outline: none;
 }
 .fmenu__row {

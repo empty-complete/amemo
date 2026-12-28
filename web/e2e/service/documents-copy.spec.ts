@@ -45,7 +45,11 @@ test("«Хранить копию» and «Убрать копию» on the page 
   await expect(settings.getByText(/^Копии: \d+ файл/)).toBeVisible();
   await settings.getByRole("button", { name: "Убрать копии" }).click();
   await expect(settings.getByText(/^Уберём \d+\./)).toBeVisible();
-  await page.keyboard.press("Escape");
+  // the pressed button is gone, and the window has its focus a moment later
+  await expect(async () => {
+    await page.keyboard.press("Escape");
+    await expect(settings).toHaveCount(0, { timeout: 1000 });
+  }).toPass();
   const dropped = page.waitForResponse((r) => r.url().endsWith("/copy") && r.request().method() === "DELETE");
   await block.getByRole("button", { name: "Убрать копию" }).click();
   expect((await dropped).ok()).toBe(true);

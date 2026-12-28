@@ -29,7 +29,8 @@ KEEP_NOTICE = timedelta(days=365)        # answered notices; a «Да» stays, i
 PROVIDERS = {"claude-code": "claude", "claude-api": "claude", "codex": "openai", "codex-api": "openai"}
 SIGNIN = ("claude-code", "codex")
 NEVER_RAN = ("executor_missing", "spawn_failed")
-UNUSED = ("auth_required", "usage_limit", "provider_refused")     # stopped before the model: no tokens to expect
+# Refused before the model started, so no tokens are missing from the totals.
+UNUSED = ("auth_required", "usage_limit", "provider_refused", "own_key_refused", "own_no_model")
 _current: ContextVar[Journal | None] = ContextVar("amemo_model_journal", default=None)
 
 
@@ -135,7 +136,8 @@ def save(target, book: Journal) -> None:
 def _insert(conn, book: Journal, s: Start) -> None:
     used = s.usage
     named = getattr(used, "model", None)                          # the model the run itself named
-    weight = prices.weight(used, named or s.model)
+    # A name at the person's address says nothing about who serves it or what they charge.
+    weight = None if s.client == "own" else prices.weight(used, named or s.model)
     conn.execute(
         "INSERT INTO model_run (id, started_at, finished_at, purpose, asked, provider, client, model, observed, "
         "effort, account, own_key, input, cache_write, cache_read, output, reasoning, weight, cost_micros, state, "

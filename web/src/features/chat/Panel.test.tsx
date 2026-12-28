@@ -44,11 +44,12 @@ async function panel() {
   return within(await screen.findByRole("region", { name: "Catalyst" }));
 }
 
-test("the header shows the model in one quiet line and icon buttons with names", async () => {
+test("the header has icon buttons with names and no model: the status bar tells it", async () => {
   const p = await panel();
-  expect(await p.findByText("claude-opus-5-5")).toBeInTheDocument();
+  await p.findByRole("textbox", { name: "Ask about your records" });
   for (const name of ["New chat", "Chats", "Questions", "Close Catalyst"])
     expect(p.getByRole("button", { name })).toBeInTheDocument();
+  expect(p.queryByText(/claude-opus/)).toBeNull();
 });
 
 test("Escape closes just the panel and reopening it restores the unsent question", async () => {

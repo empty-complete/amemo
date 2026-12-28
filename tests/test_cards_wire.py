@@ -1,9 +1,10 @@
 """Карточка в обмене: вид для отправки, ключ версии, роль ревизии, название полученной карточки (литература 10.3,
 10.4, 10.9; lit-14a; П2.5, П4.7, П10.5, П10.6, П10.18, П10.19). Тесты с базой идут только в CI."""
+import psycopg
 import pytest
 
 import cards_support
-from amemo import cards, check, outgoing, records, text_signatures
+from amemo import cards, check, outgoing, records, sync, text_signatures
 from amemo.check import Proposal
 from amemo.ids import uuid7
 from amemo.records import Item
@@ -133,6 +134,26 @@ def test_an_older_server_would_lose_every_home_field_but_the_cite_key():
     assert "citation-key" in cards.home(base)
     assert cards.home_lost(base, sent) == [n for n in cards.home(base) if n != "citation-key"]
     assert cards.home_lost(card(**{"citation-key": "sp20"}), sent) == [] and cards.home_lost(None, sent) == []
+
+
+def test_a_copy_writes_its_own_fields_into_a_text_of_the_server_and_can_take_them_off():
+    base, sent = edited(title="Новое название")
+    there = {**sent, "bib": {**sent["bib"], "citation-key": "sp20", "note": "заметка сервера"}}
+    names = [n for n in cards.home(base) if n != "citation-key"]
+    here = cards.with_own(base, there, names)
+    assert here["bib"] == {**base["bib"], "title": "Новое название", "note": "заметка сервера"}
+    assert here["bib_en"] == base["bib_en"] and here["bib_by"] == {**sent["bib_by"], "abstract": PERSON}
+    assert outgoing.wire(here)[0] == outgoing.wire(there)[0]
+    assert cards.without(here, [n for n in names if n != "note"]) == there
+    assert cards.with_own(base, there, []) == there == cards.without(there, [])
+
+
+def test_an_edit_the_server_took_is_saved_even_when_the_note_about_it_fails():
+    class Gone:
+        def execute(self, *_):
+            raise psycopg.OperationalError("the connection is closed")
+    record = str(uuid7())
+    sync.own_home_saved(Gone(), [record], {"records": [{"record_id": record, "revision_id": str(uuid7())}]})
 
 
 # --- П4.7: название полученной карточки ---

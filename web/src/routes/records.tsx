@@ -29,11 +29,7 @@ export const Route = createFileRoute("/records")({
     away: z.literal(true).optional().catch(undefined),
     words: z.string().optional(),
     /** Whose records, from the library tree; library,keeper — Catalyst's records without its own notes. */
-    author: z
-      .string()
-      .transform(addressAuthor)
-      .optional()
-      .catch(undefined),
+    author: z.string().transform(addressAuthor).optional().catch(undefined),
     /** Records with another version in a cloud crystal: «Показать список» of a crystal's summary. */
     versions: z
       .enum(VERSIONS_ROWS as [string, ...string[]])

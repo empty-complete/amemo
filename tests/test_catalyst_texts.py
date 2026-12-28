@@ -24,6 +24,8 @@ APP_TEXTS = ("http_add.py", "http_cards.py", "http_card_files.py", "document_lis
              "card_proposals.py", "http_copies.py", "http_held.py", "http_lookup.py", "http_page_text.py",
              "http_requests.py", "http_zotero.py", "http_fill.py", "document_tool.py", "file_requests.py",
              "autobackup.py", "first_restore.py")
+# modules of the Catalyst folder whose answers are shown by the page of a record: the same error.code of the app
+OF_THE_RECORD = ("catalyst/marks.py",)
 CODE = re.compile(r"[a-z]+(?:_[a-z]+)*")
 
 
@@ -49,8 +51,9 @@ def server_codes():
                  and isinstance(n.value, ast.Constant) and isinstance(n.value.value, str)
                  for t in n.targets if isinstance(t, ast.Name)}
         relative = path.relative_to(ROOT / "amemo").as_posix()
-        scoped = (path.parent.name in ("catalyst", "ontology", "revision", "team") or path.name in ROUTES
-                  or relative in REACHED)
+        scoped = relative not in OF_THE_RECORD and (
+            path.parent.name in ("catalyst", "ontology", "revision", "team") or path.name in ROUTES
+            or relative in REACHED)
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
                 continue

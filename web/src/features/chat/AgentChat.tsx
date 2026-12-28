@@ -10,7 +10,6 @@ import { ApiError, errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { CatalystPass } from "../../ui/crystal/pass/CatalystPass";
 import { IconButton } from "../../ui/IconButton";
-import { ProviderMark, providerOfAgent } from "../../ui/ProviderMark";
 import { RecordCards } from "../../ui/RecordCard";
 import { useCopy } from "../../ui/useCopy";
 import { reasonBase } from "../maintenance/api";
@@ -637,8 +636,6 @@ export function AgentChat({
       takeRequest(request);
     }
   }, [request, view, ready, openTalk, query.isPending, retry, refreshThreads, qc, base, generation]);
-  const effort = (selected as { effort?: string | null } | undefined)?.effort;
-  const mark = selected ? providerOfAgent(`model:${selected.client}`) : null;
   const toggle = (next: View) => setView((v) => (v === next ? "chat" : next));
   const loadError = (message: string, refetch: () => void) => (
     <div className="chat-error" role="alert">
@@ -708,16 +705,6 @@ export function AgentChat({
           )}
           {onClose && <IconButton icon="cross" label={t("chat.close")} onPress={onClose} />}
         </div>
-        {selected && (
-          <p className="chat-model">
-            {mark && <ProviderMark id={mark} size={20} className="provmark--inline" />}
-            <span>
-              {[selected.model, effort && t(`chat.effort.${effort}`, { defaultValue: effort })]
-                .filter(Boolean)
-                .join(" · ")}
-            </span>
-          </p>
-        )}
       </header>
       {result && result.thread !== current && (
         <button

@@ -2,8 +2,10 @@
 closed list appears, is answered and comes back; whose it is on a server; what the exchange brings; what Catalyst
 did and how it is taken back."""
 import base64
+import contextlib
 import uuid
 from datetime import date, datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import pytest
 from psycopg.types.json import Jsonb
@@ -81,6 +83,29 @@ def test_four_of_a_group_are_one_row_and_the_rest_of_many_waits():
     assert needs._late(own, rows("versions", 4, **cloud) + rows("ask", 1, **cloud) + rows("versions", 1, **other)) == [
         False, False, False, True, False, False]
     assert needs._late(own, rows("edit", 5)) == [False] * 5
+
+
+def test_a_day_goes_on_past_a_silent_server_and_a_refusal(monkeypatch):
+    asked = []
+    conn = SimpleNamespace(transaction=contextlib.nullcontext, execute=lambda sql, params: SimpleNamespace(
+        fetchone=lambda: (params[0].split("-")[0],)))
+
+    def back(_conn, _id, record, _agent):
+        asked.append(record)
+        if record.startswith("silent"):
+            raise sync.SyncError("no connection", state="offline", code="needs_connection")
+        if record.startswith("strict"):
+            raise sync.SyncError("not by this person", code="forbidden")
+        return True
+
+    records_ = ["silent-1", "own-1", "silent-2", "strict-1", "own-2"]
+    monkeypatch.setitem(done._BACK, "linked", back)
+    monkeypatch.setattr(done, "_things", lambda conn, **kw: [("linked", n, None, r) for n, r in enumerate(records_)])
+    out = done.undo(conn, agent=PERSON, day=date.today().isoformat(), group="linked")
+    contract.component("NeedUndone", out)
+    assert out["undone"] == 2 and asked == ["silent-1", "own-1", "strict-1", "own-2"]
+    assert [(s["ref"], s["code"]) for s in out["skipped"]] == [
+        ("atm:silent-1", "needs_connection"), ("atm:silent-2", "needs_connection"), ("atm:strict-1", "refused")]
 
 
 @pytest.mark.parametrize("key, asked", [

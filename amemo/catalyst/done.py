@@ -17,8 +17,8 @@ from datetime import date, datetime, time, timedelta
 
 import psycopg
 
-from .. import (api, lang, legacy_entities, link_review, merges, needs, records, review, review_batch, tags, verbatim,
-                vocab)
+from .. import (api, lang, legacy_entities, link_review, merges, needs, records, review, review_batch, sync, tags,
+                verbatim, vocab)
 from ..authorship import KEEPER_AGENT
 
 DAYS = 30
@@ -179,9 +179,9 @@ def _rows(conn, things: list[tuple]) -> dict[uuid.UUID, dict]:
 # --- «Вернуть» ---
 
 def undo(conn: psycopg.Connection, *, agent: str, key=None, day=None, group=None) -> dict:
-    """Take back one thing (key) or a group of a day → {undone, skipped: [{key, ref, code: changed_since}]}: what was
-    changed since stays as it is now and is named. A thing of a cloud crystal without a connection — SyncError
-    (needs_connection); what went back before it stays back."""
+    """Take back one thing (key) or a group of a day → {undone, skipped: [{key, ref, code}]}. What stays as it is now
+    is named: changed_since; needs_connection — a thing of a cloud crystal whose server does not answer; refused — its
+    server did not take it back. The other things of the group go back all the same. One thing alone — SyncError."""
     if key is not None:
         found = KEY.fullmatch(key) if isinstance(key, str) else None
         if found is None or day is not None or group is not None:
@@ -196,17 +196,28 @@ def undo(conn: psycopg.Connection, *, agent: str, key=None, day=None, group=None
         things = _things(conn, since=since, until=until, group=group)
     if not things:
         raise needs.NeedError("it is taken back already", code="already_undone")
-    done, skipped = 0, []
+    done, skipped, silent = 0, [], set()
     for name, id_, _, record in things:
+        code = "changed_since"
+        crystal, = conn.execute("SELECT crystal FROM atom WHERE id = %s", (record,)).fetchone()
         try:
-            with conn.transaction():
-                back = _BACK[name](conn, id_, record, agent)
+            if crystal in silent:           # each request to a silent server waits: one of them is enough
+                back, code = False, "needs_connection"
+            else:
+                with conn.transaction():
+                    back = _BACK[name](conn, id_, record, agent)
         except (records.RecordError, merges.MergeError, link_review.LinkReviewError, api.Conflict):
             back = False                    # each of them says so when the thing is not what it was
+        except sync.SyncError as e:
+            if key is not None:
+                raise
+            back, code = False, "needs_connection" if e.state == "offline" else "refused"
+            if e.state == "offline":
+                silent.add(crystal)
         if back:
             done += 1
         else:
-            skipped.append({"key": f"{name}:{id_}", "ref": f"atm:{record}", "code": "changed_since"})
+            skipped.append({"key": f"{name}:{id_}", "ref": f"atm:{record}", "code": code})
     return {"undone": done, "skipped": skipped}
 
 

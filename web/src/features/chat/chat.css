@@ -36,23 +36,6 @@
 .chat-header h2:focus-visible {
   outline: 2px solid var(--focus);
 }
-.chat-model {
-  /* its own row across the whole header, under the title: the model and its effort are read in full */
-  display: flex;
-  flex-basis: 100%;
-  align-items: center;
-  gap: var(--s-2xs);
-  min-width: 0;
-  margin: 0;
-  padding-inline-start: calc(32px + var(--s-xs));
-  color: var(--muted);
-  font-size: var(--t-meta);
-}
-.chat-model span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .chat-header__tools {
   display: flex;
   flex: 0 1 auto;

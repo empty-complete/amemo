@@ -99,7 +99,9 @@ export function Sidebar({ chatOpen, onChat }: { chatOpen: boolean; onChat: () =>
         className="sidebar__find"
         aria-keyshortcuts="Control+K Meta+K"
         aria-haspopup="dialog"
-        {...label(t("nav.find"))}
+        // the keys are seen beside the word: the name is the word itself, and a label only where it is not seen
+        aria-label={rail ? t("nav.find") : undefined}
+        data-tip={rail ? t("nav.find") : ""}
         onClick={findWindow.open}
       >
         <Icon name="search" />

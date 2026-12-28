@@ -166,7 +166,8 @@ def test_a_shared_text_saved_from_here_is_marked_as_sent_from_here(monkeypatch):
     monkeypatch.setattr(sync, "forward", lambda conn, remote, method, path, body, agent, sign_as:
                         sent.update(sign_as=sign_as) or {"changeset_id": "01a2a2af-ae78-7294-96cc-f3458fa7c64b"})
     monkeypatch.setattr(api, "_catch_up", lambda *a: rows.append("caught up"))
-    monkeypatch.setattr(text_signatures, "written", lambda conn, changeset, how: rows.append((str(changeset), how)))
+    monkeypatch.setattr(text_signatures, "written",
+                        lambda conn, changeset, how, pasted=None: rows.append((str(changeset), how)))
     proposals = [{"target": "atom", "record_id": RECORD, "payload": {"kind": "note"},
                   "together": {"room": "r1", "version": 5}}]
     api.submit(types.SimpleNamespace(), None, None, agent="person:me", proposals=proposals)

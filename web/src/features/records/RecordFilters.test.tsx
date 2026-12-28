@@ -22,6 +22,15 @@ const row = (name: string): Summary => ({
   agent: `person:${name}`,
 });
 
+function Filters({ told }: { told: RecordFilter[] }) {
+  const [value, setValue] = useState<RecordFilter>({ author: "mine,agents" });
+  const change = (f: RecordFilter) => {
+    told.push(f);
+    setValue(f);
+  };
+  return <RecordFilters value={value} onChange={change} />;
+}
+
 test("the list sends each choice inside the library scope, from the local midnight", () => {
   const now = new Date();
   const query = recordQuery("Архив", {
@@ -215,15 +224,7 @@ test("two sign-ins to the same site keep their days on the author chip and in th
 test("every author of the column has a chip, and its cross takes off that author alone", async () => {
   const user = userEvent.setup();
   const told: RecordFilter[] = [];
-  function Filters() {
-    const [value, setValue] = useState<RecordFilter>({ author: "mine,agents" });
-    const change = (f: RecordFilter) => {
-      told.push(f);
-      setValue(f);
-    };
-    return <RecordFilters value={value} onChange={change} />;
-  }
-  await renderWithApp(<Filters />);
+  await renderWithApp(<Filters told={told} />);
   await user.click(await screen.findByRole("button", { name: "Убрать фильтр «Я»" }));
   expect(told).toEqual([{ author: "agents" }]);
   expect(screen.queryByRole("button", { name: "Убрать фильтр «Я»" })).toBeNull();

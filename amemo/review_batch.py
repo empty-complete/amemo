@@ -37,7 +37,7 @@ _ELIGIBLE = (
     "WHERE ri.state = 'queued' AND ri.reason <> ALL(%(not_batch)s) AND ar.review_state <> 'pending' "
     "AND a.status <> ALL(%(retired)s) AND rec.sure "
     # пункты, поставленные проходом Каталиста (его сомнения и опровержения), решает человек по одному
-    "AND ri.created_by <> 'model:keeper' "
+    f"AND NOT {authorship.keeper_sql('ri.created_by')} "
     # копия командного кристалла: решения о ней идут через сервер команды, не групповым действием здесь
     "AND NOT EXISTS (SELECT 1 FROM remote tr WHERE tr.crystal = a.crystal) "
     "AND (%(crystal)s::uuid IS NULL OR a.crystal = %(crystal)s) "

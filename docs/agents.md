@@ -315,7 +315,7 @@ waits there for a person. It splits and merges records only in your own crystals
 can remove, like any of its links. On a server of 0.1.0a19 it only makes links. It checks every proposal in a separate
 run. To have another model check them, turn on **Check with another model** in Settings → Catalyst and choose the model.
 
-The first agent you connect turns this work on; if you turned it off yourself, it stays off. A pass runs by itself once
+The first background agent turns this work on. If you turned it off yourself, it stays off. A pass runs once
 a day, in a quiet minute while the amemo app for Windows is open; days on which the computer was off are caught up by
 one pass. In `PUT /api/v1/maintenance` the field `when` changes that: `now` (also after a new record), `day`, `week` or
 `button`. `POST /api/v1/maintenance/stop` ends the running pass: what is done stays, and the next pass goes on from
@@ -378,6 +378,18 @@ In Settings → Catalyst choose the provider and the model: Claude (through Clau
 OpenCode. The model is picked from the provider's list. In the chat the model has no tools; in background work it has
 only the amemo tools. If OpenCode goes on without them, amemo starts it once more and then names the reason.
 `amemo install opencode` connects an interactive OpenCode globally or with `--project DIR`.
+
+**Own model** answers questions in the panel only. Background work and reviews keep their previous agent.
+If the service sets the background agent through `AMEMO_MAINTAIN_LINKER`, you can return to it in the panel
+without deleting the saved model or its key.
+Enter an OpenAI-compatible address with its path, the model name and a key if needed. Use HTTPS except on
+`localhost`, `127.0.0.1` or `::1`. **Check** requests the model list and sends a sample question without your data.
+When you ask a question, that address receives it, recent messages, text from attached files and any relevant
+Catalyst notes and record excerpts. A model that fails the search check answers without looking up records.
+Pictures are unavailable. amemo records reported tokens, but cannot calculate the price or enforce a spending limit
+at that address. Like other provider keys, this key is stored unencrypted in the amemo database on this computer,
+excluded from backups and sync, and shown in settings only by its last four characters. If an answer repeats
+a key of eight or more characters, amemo masks it. Short placeholders such as `ollama` remain visible.
 
 Settings → Catalyst lists each provider's accounts. **Claude Code sign-in** is the program's own sign-in on this
 computer, that is, your subscription. amemo removes `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` from every Claude

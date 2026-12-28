@@ -190,10 +190,13 @@ test("plain and formatted paragraphs keep the same ink in a replaced record", as
 async function keepLine(page: Page, word: string) {
   const at = (body: string) => page.locator(body).getByText(word, { exact: true });
   const y = (body: string) => at(body).evaluate((el) => el.getBoundingClientRect().top);
-  await at(reader).evaluate(async (el) => {
-    await document.fonts.ready;
-    el.scrollIntoView({ block: "center" });
-  });
+  await page.evaluate(() => document.fonts.ready.then(() => {}));
+  // the text is drawn once more when its links are known: a line taken before that is no longer on the page
+  await expect(async () => {
+    await at(reader).evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await page.waitForTimeout(100);
+    await expect(at(reader)).toBeInViewport({ timeout: 100 });
+  }).toPass();
   const before = await y(reader);
   await page.keyboard.press("ControlOrMeta+e");
   await expect(page.locator(editor)).toBeFocused();

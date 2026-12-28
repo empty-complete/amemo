@@ -35,8 +35,8 @@ MIGRATIONS = ["0001_core.sql", "0002_objects.sql", "0003_packs.sql", "0004_hub.s
               "0080_catalyst_finding_item.sql", "0081_revision_attachments.sql",
               "0082_report_format.sql", "0087_owner_step.sql", "0088_access_keys.sql",
               "0089_chat_talk.sql", "0090_chat_files.sql", "0091_model_runs.sql", "0092_background.sql",
-              "0094_needs.sql", "0095_catalyst_compares.sql", "0096_crystal_rights.sql", "0097_notes.sql",
-              "0099_grant_rights.sql", "0100_link_review_link.sql", "0101_tidy.sql"]
+              "0093_own_model.sql", "0094_needs.sql", "0095_catalyst_compares.sql", "0096_crystal_rights.sql",
+              "0097_notes.sql", "0099_grant_rights.sql", "0100_link_review_link.sql", "0101_tidy.sql"]
 
 
 def test_migration_files_are_listed():
@@ -49,6 +49,19 @@ def test_migrate_applies_once(pg):
     assert db.migrate(pg) == []
     names = [r[0] for r in pg.execute("SELECT name FROM schema_migrations ORDER BY name")]
     assert names == MIGRATIONS
+
+
+def test_own_model_upgrades_a_base_already_at_0101(pg, tmp_path, monkeypatch):
+    old = tmp_path / "sql"
+    name = "0093_own_model.sql"
+    shutil.copytree(db.SQL_DIR, old, ignore=shutil.ignore_patterns(name))
+    with monkeypatch.context() as patch:
+        patch.setattr(db, "SQL_DIR", old)
+        assert "0101_tidy.sql" in db.prepare(pg)
+    assert db.prepare(pg) == [name]
+    assert db.migrate(pg) == []
+    assert pg.execute("SELECT * FROM own_model").fetchall() == []
+    assert pg.execute("SELECT without_search FROM agent_chat_turn").fetchall() == []
 
 
 def test_a_crystal_joined_twice_in_0_1_0a18_keeps_its_last_connection(pg, migrations_before):

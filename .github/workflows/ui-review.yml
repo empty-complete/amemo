@@ -138,6 +138,7 @@ jobs:
           done
       - run: npx playwright install --with-deps chromium
         working-directory: web
+      - run: sh tools/picture_fonts.sh
       - name: Screens
         working-directory: web
         env:

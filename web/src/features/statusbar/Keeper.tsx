@@ -113,21 +113,24 @@ export function Keeper({ place, limits, onChat }: { place: Place; limits: Limits
   const open = place.open === "keeper";
   const keeper = keeperOf(query.data);
   const agent = keeper ?? query.data?.agents.find((a) => a.slot === "linker");
-  const client = agent?.client ?? "";
-  const provider = providerOf(useProviders(open && owner).data?.providers, client);
+  const pass = usePass();
+  const activity = query.data?.activity;
+  // The own model answers in the panel only; a refusal of a pass belongs to the agent that does the pass.
+  const passes = ["background_error", "organizing", "reviewing", "reading"].includes(activity?.state ?? "");
+  const client = (passes && pass.m?.executors.linker.client) || agent?.client || "";
+  const providers = useProviders(open && owner).data?.providers;
+  const provider = providerOf(providers, client);
   const id = provider?.id ?? providerOfAgent(`model:${client}`) ?? client;
   const name = provider?.name ?? clientName(client);
-  const models = useModels(open ? provider : undefined);
+  const models = useModels(open ? providerOf(providers, keeper?.client ?? "") : undefined);
   const model = models.data?.models.find((row) => row.id === keeper?.model)?.label ?? keeper?.model;
   const actions = useMaintenanceActions();
   const { login } = useAccounts();
   const { providers: refreshProviders } = useRefresh();
-  const pass = usePass();
   const paused = pass.m?.paused ?? query.data?.paused;
   const running = pass.running && !paused;
   const crystal = useCatalystCrystalState({ attention: false });
   const motion = useCrystalMotion();
-  const activity = query.data?.activity;
   const error = query.error ?? session.error;
   const offline =
     session.fetchStatus === "paused" ||

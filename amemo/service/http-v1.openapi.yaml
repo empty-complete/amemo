@@ -3553,7 +3553,7 @@ paths:
     post:
       tags: ["maintenance"]
       operationId: undoCatalystDone
-      summary: "«Вернуть» one thing (key) or a group of a day (day and group). What was changed since stays as it is now. 409 already_undone; needs_connection — the thing is in a cloud crystal and its server does not answer"
+      summary: "«Вернуть» one thing (key) or a group of a day (day and group). What was changed since stays as it is now. A thing of a cloud crystal whose server does not answer stays: in a group it is named in skipped (needs_connection) and the others go back, one thing alone is 409 needs_connection. 409 already_undone"
       requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"key": {"type": "string"}, "day": {"type": "string", "format": "date"}, "group": {"type": "string", "enum": ["compared", "no_proof", "linked", "merged", "typos", "tidied"]}}}}}}
       responses:
         "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NeedUndone"}}}}
@@ -5021,14 +5021,14 @@ paths:
   /chat/agents:
     get:
       operationId: getChatAgents
-      summary: Read the keeper, the optional second model, and live keeper activity.
+      summary: Read the panel agent, the optional reviewer and the activity of the panel and background passes.
       responses:
         "200": { description: Connections, content: { application/json: { schema: { $ref: "#/components/schemas/ChatAgents" } } } }
         default: { $ref: "#/components/responses/Problem" }
     put:
       operationId: configureChatAgent
       summary: Choose the keeper or, with checking by another model on, the second model.
-      description: Only the signed-in vault owner. The model comes from GET /chat/providers/{provider}/models. A Claude alias (claude-code:opus) is stored as the exact ID the client names for it without a model turn; only a client that does not name it runs one minimal turn, and 503 model_unresolved when that run does not name one model. 400 effort_unsupported — the model's list does not have this effort level. When that run fails, 503 with one code per cause — agent_missing (not found on the service PATH), agent_signed_out, agent_key_ignored (only a key amemo does not pass on; extension note, settings_key or env_key), agent_key_refused, agent_model_unavailable, agent_limit, agent_timeout, agent_bad_output, agent_failed — and the extensions client_output (sanitised end of what the client printed, or null) and exit_code (or null).
+      description: Only the signed-in vault owner. A saved own model answers in the panel only. Other models come from GET /chat/providers/{provider}/models. A Claude alias (claude-code:opus) is stored as the exact ID the client names for it without a model turn; only a client that does not name it runs one minimal turn, and 503 model_unresolved when that run does not name one model. 400 effort_unsupported — the model's list does not have this effort level. When that run fails, 503 with one code per cause — agent_missing (not found on the service PATH), agent_signed_out, agent_key_ignored (only a key amemo does not pass on; extension note, settings_key or env_key), agent_key_refused, agent_model_unavailable, agent_limit, agent_timeout, agent_bad_output, agent_failed — and the extensions client_output (sanitised end of what the client printed, or null) and exit_code (or null).
       requestBody:
         required: true
         content:
@@ -5039,11 +5039,50 @@ paths:
               required: [slot, profile]
               properties:
                 slot: { $ref: "#/components/schemas/ChatSlot" }
-                profile: { type: [string, "null"], description: "client:model from the provider's list, or null to disconnect" }
+                profile: { type: [string, "null"], description: "client:model from the provider's list, own:name for the saved panel model in the linker slot only, or null to disconnect. With an environment linker, its profile or null returns the panel to that linker and keeps the saved model. Other changes return 409 agent_managed." }
                 effort: { type: [string, "null"], description: "One level from the model's efforts, or null (omitted) for the client's default" }
-                process_new: { type: boolean, description: "Turn the background work on or off. Omitting this keeps the existing choice; the first agent turns the work on, unless the person turned it off." }
+                process_new: { type: boolean, description: "Turn background work on or off. Omit for own:name, which leaves it unchanged. The first background agent enables it unless the person turned it off." }
       responses:
         "200": { description: Connections, content: { application/json: { schema: { $ref: "#/components/schemas/ChatAgents" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /chat/own-model:
+    get:
+      operationId: getOwnModel
+      summary: Read the saved panel model without its key. Local owner only.
+      responses:
+        "200": { description: Saved panel model, content: { application/json: { schema: { $ref: "#/components/schemas/OwnModelState" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      operationId: saveOwnModel
+      summary: Save and select the panel model checked in this service run. Local owner only.
+      description: Only the last successful check of this exact address, key and name permits saving. Otherwise 409 own_not_checked. Background roles keep their clients.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OwnModelInput" }
+      responses:
+        "200": { description: Saved panel model, content: { application/json: { schema: { $ref: "#/components/schemas/OwnModelState" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: removeOwnModel
+      summary: Remove the saved panel model and its key. Local owner only.
+      responses:
+        "200": { description: Saved panel model, content: { application/json: { schema: { $ref: "#/components/schemas/OwnModelState" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /chat/own-model/check:
+    post:
+      operationId: checkOwnModel
+      summary: Ask for the model list and test a search request without personal data. Local owner only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OwnModelInput" }
+      responses:
+        "200": { description: Check result, content: { application/json: { schema: { $ref: "#/components/schemas/OwnModelCheck" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
   /chat/providers:
@@ -11358,7 +11397,7 @@ components:
         blocked: { type: [string, "null"], enum: [in_flight, unsent_links, null], description: "in_flight — sent records wait for the answer; unsent_links — links of records on the server are not sent: exchange first" }
         home: { type: integer, description: "Records published from a personal crystal. disable: they go back there with their history (to the crystal it was merged into, else the main one) and need no move_to; disconnect: they stay in the read-only copy unless disable is done first" }
         twins: { type: integer, description: "disable: records going home whose home crystal holds an imported copy of them; both texts stay there as two records" }
-        only_here: { type: integer, description: "disable: records known to a server with a text no server confirmed now (a server made again from a bundle lacks it); turning off keeps them here" }
+        only_here: { type: integer, description: "disable: records known to a server with a text no server confirmed now (a server made again from a bundle lacks it), and cards with a field only this copy has (an abstract typed here); turning off keeps them here" }
         removed: { type: integer, description: "disable: records of the copy that leave this computer. Those that personal records refer to stay: only the removal itself finds them" }
         homes: { type: array, items: { type: object, required: [crystal, name, count], properties: { crystal: { type: string, format: uuid }, name: { type: string }, count: { type: integer } } }, description: "disable: how many records go back to each personal crystal (home, by crystal)" }
 
@@ -11472,7 +11511,7 @@ components:
     NeedValues: {"type": "object", "additionalProperties": false, "description": "The closed list of questions: Need.kind is a name here, Need.values has its shape. A new question is one line here", "properties": {"signin": {"type": "object", "additionalProperties": false, "required": ["id", "host", "approved", "until", "unverified"], "properties": {"id": {"type": "string", "description": "For POST /cloud-access/requests/{id}"}, "host": {"type": "string", "description": "Where the answer of the sign-in goes"}, "approved": {"type": "boolean", "description": "Allowed; the code of its page is still awaited"}, "until": {"type": "string", "format": "date-time", "description": "The request ends then"}, "unverified": {"type": "boolean", "description": "The program gave its name itself"}}}, "login": {"type": "object", "additionalProperties": false, "required": ["id"], "properties": {"id": {"type": ["string", "null"], "description": "The program that wants a sign-in"}}}, "paid": {"type": "object", "additionalProperties": false, "required": ["id", "version", "proposal", "reason", "text", "clients", "cost"], "properties": {"id": {"type": "string", "format": "uuid", "description": "The job"}, "version": {"type": "integer", "description": "For POST /catalyst/jobs/{id}/actions"}, "proposal": {"type": "string", "format": "uuid"}, "reason": {"type": "string", "description": "Why the connections without payment per use cannot run"}, "text": {"type": ["string", "null"], "description": "The first words of the request"}, "clients": {"type": "array", "items": {"type": "string"}}, "cost": {"type": ["number", "null"]}}}, "ask": {"type": "object", "additionalProperties": false, "required": ["note", "known", "known_name", "records", "proven"], "properties": {"note": {"type": ["string", "null"]}, "known": {"type": ["string", "null"], "enum": ["author", "removed", null], "description": "The request names an id this server knows: it is answered in the list of the requests"}, "known_name": {"type": ["string", "null"]}, "records": {"type": ["integer", "null"]}, "proven": {"type": ["boolean", "null"], "description": "Signed by an id that is accepted here"}}}, "accepted": {"type": "object", "additionalProperties": false, "required": ["id", "role"], "properties": {"id": {"type": "string", "format": "uuid", "description": "For POST /asks/{id}/connect"}, "role": {"type": ["string", "null"]}}}, "new_id": {"type": "object", "additionalProperties": false, "required": ["id", "computer", "stolen"], "properties": {"id": {"type": "string"}, "computer": {"type": ["string", "null"]}, "stolen": {"type": "boolean", "description": "The member says that the former id was stolen"}}}, "mine": {"type": "object", "additionalProperties": false, "required": ["id", "computer"], "properties": {"id": {"type": "string", "description": "The key of the computer"}, "computer": {"type": ["string", "null"]}}}, "made_on": {"type": "object", "additionalProperties": false, "required": ["id", "computer"], "properties": {"id": {"type": ["string", "null"]}, "computer": {"type": ["string", "null"]}}}, "folder": {"type": "object", "additionalProperties": false, "required": ["folder", "path"], "properties": {"folder": {"type": "string", "description": "The name of the folder"}, "path": {"type": "string"}}}, "file": {"type": "object", "additionalProperties": false, "required": ["file", "path"], "properties": {"file": {"type": "string", "description": "The name of the file"}, "path": {"type": "string"}}}, "key": {"type": "object", "additionalProperties": false}, "refuted": {"type": "object", "additionalProperties": false, "required": ["value"], "properties": {"value": {"oneOf": [{"type": "null"}, {"$ref": "#/components/schemas/NeedValue"}]}}}, "two_values": {"type": "object", "additionalProperties": false, "required": ["property", "sides"], "properties": {"property": {"$ref": "#/components/schemas/NeedNamed"}, "sides": {"type": "array", "description": "The older one first", "items": {"type": "object", "additionalProperties": false, "required": ["ref", "title", "at", "place", "value"], "properties": {"ref": {"type": "string"}, "title": {"type": ["string", "null"]}, "at": {"type": "string", "format": "date-time"}, "place": {"oneOf": [{"type": "null"}, {"$ref": "#/components/schemas/NeedPlace"}]}, "value": {"$ref": "#/components/schemas/NeedValue"}}}}}}, "edit": {"type": "object", "additionalProperties": false, "required": ["fields", "value"], "properties": {"fields": {"type": "array", "description": "The other fields the edit changes. layout — the same words in parts (a work of Catalyst)", "items": {"type": "string"}}, "value": {"oneOf": [{"type": "null"}, {"type": "object", "additionalProperties": false, "required": ["before", "after"], "properties": {"before": {"$ref": "#/components/schemas/NeedValue"}, "after": {"$ref": "#/components/schemas/NeedValue"}}}], "description": "The one value it changes"}}}, "deviation": {"type": "object", "additionalProperties": false, "required": ["text"], "properties": {"text": {"type": ["string", "null"], "description": "Why, in the first words of the record"}}}, "versions": {"type": "object", "additionalProperties": false, "required": ["mine", "theirs", "version"], "properties": {"mine": {"type": "string", "format": "date-time", "description": "When the text of this person, or the one that stands, was written"}, "theirs": {"type": "string", "format": "date-time"}, "version": {"type": "string", "format": "uuid", "description": "The other text among the versions of the record"}}}, "import": {"type": "object", "additionalProperties": false, "required": ["file"], "properties": {"file": {"type": ["string", "null"]}}}, "rule": {"type": "object", "additionalProperties": false, "required": ["kind"], "properties": {"kind": {"oneOf": [{"type": "null"}, {"$ref": "#/components/schemas/NeedNamed"}], "description": "The kind that always asks; null — the person put the record into the queue"}}}, "refused": {"type": "object", "additionalProperties": false, "required": ["reason"], "properties": {"reason": {"type": ["string", "null"], "description": "The words of the server"}}}, "answered": {"type": "object", "additionalProperties": false, "required": ["text"], "properties": {"text": {"type": ["string", "null"], "description": "The first words of the answer"}}}, "declined": {"type": "object", "additionalProperties": false}}}
     Need: {"type": "object", "additionalProperties": false, "required": ["key", "kind", "at", "who", "crystal", "refs", "values", "place", "n", "late", "items"], "properties": {"key": {"type": "string", "description": "Names the question and what was shown: an answer to a question that changed since is refused"}, "kind": {"type": "string", "description": "A name in NeedValues"}, "at": {"type": ["string", "null"], "format": "date-time"}, "who": {"oneOf": [{"type": "null"}, {"$ref": "#/components/schemas/NeedWho"}]}, "crystal": {"oneOf": [{"type": "null"}, {"type": "object", "additionalProperties": false, "required": ["id", "name"], "properties": {"id": {"type": ["string", "null"], "format": "uuid", "description": "null — a request accepted by a server that did not name its crystal"}, "name": {"type": ["string", "null"]}}}]}, "refs": {"type": "array", "description": "The records it is about, at most three of a group or an import", "items": {"type": "object", "additionalProperties": false, "required": ["ref", "title"], "properties": {"ref": {"type": "string"}, "title": {"type": ["string", "null"]}}}}, "values": {"type": "object", "additionalProperties": true, "description": "As NeedValues says for the kind; empty for a group"}, "place": {"oneOf": [{"type": "null"}, {"$ref": "#/components/schemas/NeedPlace"}]}, "n": {"type": "integer", "description": "How many questions the row stands for"}, "late": {"type": "boolean", "description": "Waits behind «Ещё» and is not in count"}, "items": {"type": "array", "description": "The rows of a group; empty for one question", "items": {"$ref": "#/components/schemas/Need"}}}}
     Needs: {"type": "object", "additionalProperties": false, "required": ["count", "items", "crystals", "failed", "done"], "properties": {"count": {"type": "integer", "description": "The number of the menu"}, "items": {"type": "array", "items": {"$ref": "#/components/schemas/Need"}}, "crystals": {"type": "array", "description": "The cloud crystals and their news", "items": {"type": "object", "additionalProperties": false, "required": ["id", "name", "unread", "offline"], "properties": {"id": {"type": "string", "format": "uuid"}, "name": {"type": ["string", "null"]}, "unread": {"type": "integer"}, "offline": {"type": "boolean", "description": "The rows are those of the last exchange"}}}}, "failed": {"type": "array", "description": "Cloud crystals whose first exchange did not go through", "items": {"type": "object", "additionalProperties": false, "required": ["id", "name"], "properties": {"id": {"type": "string", "format": "uuid"}, "name": {"type": "string"}}}}, "done": {"oneOf": [{"type": "null"}, {"type": "object", "additionalProperties": false, "required": ["fresh", "any"], "properties": {"fresh": {"type": "integer", "description": "Since CatalystDone was last opened"}, "any": {"type": "boolean", "description": "Anything in 30 days"}}}], "description": "What Catalyst did; null on a team server"}}}
-    NeedUndone: {"type": "object", "additionalProperties": false, "required": ["undone", "skipped"], "properties": {"undone": {"type": "integer", "description": "Questions asked again, of an import its records; things taken back"}, "skipped": {"type": "array", "description": "Changed since: left as they are now", "items": {"type": "object", "additionalProperties": false, "required": ["key", "ref", "code"], "properties": {"key": {"type": "string"}, "ref": {"type": ["string", "null"], "description": "The record that was changed"}, "code": {"type": "string", "enum": ["changed_since"]}}}}}}
+    NeedUndone: {"type": "object", "additionalProperties": false, "required": ["undone", "skipped"], "properties": {"undone": {"type": "integer", "description": "Questions asked again, of an import its records; things taken back"}, "skipped": {"type": "array", "description": "Left as they are now", "items": {"type": "object", "additionalProperties": false, "required": ["key", "ref", "code"], "properties": {"key": {"type": "string"}, "ref": {"type": ["string", "null"], "description": "The record that stays"}, "code": {"type": "string", "enum": ["changed_since", "needs_connection", "refused"], "description": "needs_connection — in a cloud crystal whose server does not answer; refused — its server did not take it back; both only in a group of a day of CatalystDone"}}}}}}
     CatalystDone: {"type": "object", "additionalProperties": false, "required": ["days"], "properties": {"days": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["day", "groups"], "properties": {"day": {"type": "string", "format": "date"}, "groups": {"type": "array", "description": "The largest first", "items": {"type": "object", "additionalProperties": false, "required": ["group", "n", "rows"], "properties": {"group": {"type": "string", "enum": ["compared", "no_proof", "linked", "merged", "typos", "tidied"]}, "n": {"type": "integer"}, "rows": {"oneOf": [{"type": "null"}, {"type": "array", "items": {"$ref": "#/components/schemas/CatalystDoneRow"}}], "description": "null in a day with more than five things: ask for the group"}}}}}}}}}
     CatalystDoneRow: {"type": "object", "additionalProperties": false, "required": ["key", "at", "refs", "quote", "rel", "before", "after"], "properties": {"key": {"type": "string"}, "at": {"type": "string", "format": "date-time"}, "refs": {"type": "array", "description": "The record; then the one it was linked with, or the repeat it took in", "items": {"type": "object", "additionalProperties": false, "required": ["ref", "title"], "properties": {"ref": {"type": "string"}, "title": {"type": ["string", "null"]}}}}, "quote": {"type": ["string", "null"], "description": "What the document says"}, "rel": {"oneOf": [{"type": "null"}, {"$ref": "#/components/schemas/NeedNamed"}]}, "before": {"type": ["string", "null"], "description": "The corrected words"}, "after": {"type": ["string", "null"]}}}
 
@@ -12836,8 +12875,8 @@ components:
       type: object
       required: [client, model, source, available, reason]
       properties:
-        client: { type: string, description: "claude-code | codex | codex-api | opencode" }
-        model: { type: string, description: "Exact model ID passed with --model" }
+        client: { type: string, description: "claude-code | codex | codex-api | opencode | own (panel only)" }
+        model: { type: string, description: "Model ID sent to the client" }
         effort: { type: [string, "null"], description: "Effort level passed on every run (Claude Code --effort, Codex model_reasoning_effort); null — the client's default" }
         source: { type: string, enum: [env, settings, default, keeper], description: "keeper — the keeper reviews its own proposals (checking by another model is off)" }
         available: { type: boolean }
@@ -13087,6 +13126,39 @@ components:
         total: { type: integer }
         missing: { type: boolean }
         repeated: { type: boolean }
+    OwnModelInput:
+      type: object
+      additionalProperties: false
+      required: [address, name]
+      properties:
+        address: { type: string, maxLength: 2048, description: "Base URL including the path. HTTP is allowed only on localhost, 127.0.0.1 and ::1." }
+        name: { type: string, minLength: 1, maxLength: 156 }
+        key: { type: string, writeOnly: true, maxLength: 400, description: "Omit to reuse the saved key at the identical address only. An empty string clears it." }
+    OwnModel:
+      type: object
+      additionalProperties: false
+      required: [address, name, hint, result, checked_at, active]
+      properties:
+        address: { type: string }
+        name: { type: string }
+        hint: { type: [string, "null"], description: "Only the last four characters of the key, null for no key." }
+        result: { type: string, enum: [answers, no_search] }
+        checked_at: { type: string, format: date-time }
+        active: { type: boolean }
+    OwnModelState:
+      type: object
+      additionalProperties: false
+      required: [model]
+      properties:
+        model: { oneOf: [{ $ref: "#/components/schemas/OwnModel" }, { type: "null" }] }
+    OwnModelCheck:
+      type: object
+      additionalProperties: false
+      required: [result, models, checked_at]
+      properties:
+        result: { type: string, enum: [answers, no_search, silent, key_refused, no_model] }
+        models: { type: array, items: { type: string }, description: "Names offered by this address for this check only." }
+        checked_at: { type: string, format: date-time }
     ChatAgents:
       type: object
       required: [agents, enabled, paused, independent_review, activity]
@@ -13126,6 +13198,7 @@ components:
       required: [id, created_at, question, answer, sources, task, thread, followups]
       properties:
         files: { type: array, items: { $ref: "#/components/schemas/ChatAttachment" } }
+        without_search: { type: boolean, description: "The selected model could not request a search, so this answer skipped record lookup." }
         id: { type: string, format: uuid }
         task: { type: string, enum: [ask, statistics, organize, duplicates] }
         thread: { type: string, format: uuid, description: "The chat of this exchange" }

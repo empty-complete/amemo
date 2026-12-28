@@ -76,7 +76,11 @@ test.describe("the program", () => {
     await expect(tabs(page)).toHaveCount(4);
 
     // a row of the list is a link like any other
-    await page.getByRole("main").locator(".rowgrid a").first().click({ modifiers: ["Control", "Shift"] });
+    await page
+      .getByRole("main")
+      .locator(".rowgrid a")
+      .first()
+      .click({ modifiers: ["Control", "Shift"] });
     await expect(page).toHaveURL(/\/atom\//);
     await expect(tabs(page)).toHaveCount(5);
     await expect(tabs(page).nth(1)).toHaveAttribute("aria-selected", "true");
@@ -153,7 +157,11 @@ test.describe("the program", () => {
       if (!strip || !open || !all || !window) throw new Error("a part of the head has no box");
       expect(open.x).toBeGreaterThanOrEqual(strip.x);
       expect(open.x + open.width).toBeLessThanOrEqual(strip.x + strip.width);
-      expect(open.width).toBeGreaterThanOrEqual(176);
+      // its short name is seen whole; a long one keeps 176 px (widths.test.ts)
+      const cut = await front(page)
+        .locator("[data-name]")
+        .evaluate((el) => el.scrollWidth - el.clientWidth);
+      expect(cut).toBeLessThanOrEqual(0);
       expect(window.x - (all.x + all.width)).toBeGreaterThanOrEqual(95);
     };
     await page.goto("./#setup-lang=ru");

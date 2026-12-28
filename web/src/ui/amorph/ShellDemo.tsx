@@ -154,7 +154,7 @@ function Chrome({ children }: { children?: ReactNode }) {
   return (
     <>
       <header className="am-shell__over amd-top">
-        <span className="amd-word">amemo</span>
+        <span className="brand">amemo</span>
         <span className="amd-search">Поиск</span>
       </header>
       <Rail />

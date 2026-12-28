@@ -434,10 +434,12 @@ test("правая панель: ширина стрелками, свёрнут
     "aria-valuenow",
     String(before + 24),
   );
-  await page.getByRole("button", { name: "Свернуть панель" }).click();
+  // the button of the column in the head has the same name: this one stands on the page
+  const main = page.getByRole("main");
+  await main.getByRole("button", { name: "Свернуть панель" }).click();
   await page.reload();
   await expect(page.getByRole("tab", { name: "Окрестность" })).toHaveCount(0);
-  await page.getByRole("button", { name: /^Развернуть панель/ }).click();
+  await main.getByRole("button", { name: /^Развернуть панель/ }).click();
   await expect(page.getByRole("tab", { name: "Окрестность" })).toBeVisible();
 });
 

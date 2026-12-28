@@ -3628,7 +3628,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Вернуть» one thing (key) or a group of a day (day and group). What was changed since stays as it is now. 409 already_undone; needs_connection — the thing is in a cloud crystal and its server does not answer */
+        /** «Вернуть» one thing (key) or a group of a day (day and group). What was changed since stays as it is now. A thing of a cloud crystal whose server does not answer stays: in a group it is named in skipped (needs_connection) and the others go back, one thing alone is 409 needs_connection. 409 already_undone */
         post: operations["undoCatalystDone"];
         delete?: never;
         options?: never;
@@ -4826,14 +4826,53 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read the keeper, the optional second model, and live keeper activity. */
+        /** Read the panel agent, the optional reviewer and the activity of the panel and background passes. */
         get: operations["getChatAgents"];
         /**
          * Choose the keeper or, with checking by another model on, the second model.
-         * @description Only the signed-in vault owner. The model comes from GET /chat/providers/{provider}/models. A Claude alias (claude-code:opus) is stored as the exact ID the client names for it without a model turn; only a client that does not name it runs one minimal turn, and 503 model_unresolved when that run does not name one model. 400 effort_unsupported — the model's list does not have this effort level. When that run fails, 503 with one code per cause — agent_missing (not found on the service PATH), agent_signed_out, agent_key_ignored (only a key amemo does not pass on; extension note, settings_key or env_key), agent_key_refused, agent_model_unavailable, agent_limit, agent_timeout, agent_bad_output, agent_failed — and the extensions client_output (sanitised end of what the client printed, or null) and exit_code (or null).
+         * @description Only the signed-in vault owner. A saved own model answers in the panel only. Other models come from GET /chat/providers/{provider}/models. A Claude alias (claude-code:opus) is stored as the exact ID the client names for it without a model turn; only a client that does not name it runs one minimal turn, and 503 model_unresolved when that run does not name one model. 400 effort_unsupported — the model's list does not have this effort level. When that run fails, 503 with one code per cause — agent_missing (not found on the service PATH), agent_signed_out, agent_key_ignored (only a key amemo does not pass on; extension note, settings_key or env_key), agent_key_refused, agent_model_unavailable, agent_limit, agent_timeout, agent_bad_output, agent_failed — and the extensions client_output (sanitised end of what the client printed, or null) and exit_code (or null).
          */
         put: operations["configureChatAgent"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat/own-model": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the saved panel model without its key. Local owner only. */
+        get: operations["getOwnModel"];
+        /**
+         * Save and select the panel model checked in this service run. Local owner only.
+         * @description Only the last successful check of this exact address, key and name permits saving. Otherwise 409 own_not_checked. Background roles keep their clients.
+         */
+        put: operations["saveOwnModel"];
+        post?: never;
+        /** Remove the saved panel model and its key. Local owner only. */
+        delete: operations["removeOwnModel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat/own-model/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ask for the model list and test a search request without personal data. Local owner only. */
+        post: operations["checkOwnModel"];
         delete?: never;
         options?: never;
         head?: never;
@@ -11281,7 +11320,7 @@ export interface components {
             home?: number;
             /** @description disable: records going home whose home crystal holds an imported copy of them; both texts stay there as two records */
             twins?: number;
-            /** @description disable: records known to a server with a text no server confirmed now (a server made again from a bundle lacks it); turning off keeps them here */
+            /** @description disable: records known to a server with a text no server confirmed now (a server made again from a bundle lacks it), and cards with a field only this copy has (an abstract typed here); turning off keeps them here */
             only_here?: number;
             /** @description disable: records of the copy that leave this computer. Those that personal records refer to stay: only the removal itself finds them */
             removed?: number;
@@ -11695,13 +11734,16 @@ export interface components {
         NeedUndone: {
             /** @description Questions asked again, of an import its records; things taken back */
             undone: number;
-            /** @description Changed since: left as they are now */
+            /** @description Left as they are now */
             skipped: {
                 key: string;
-                /** @description The record that was changed */
+                /** @description The record that stays */
                 ref: string | null;
-                /** @enum {string} */
-                code: "changed_since";
+                /**
+                 * @description needs_connection — in a cloud crystal whose server does not answer; refused — its server did not take it back; both only in a group of a day of CatalystDone
+                 * @enum {string}
+                 */
+                code: "changed_since" | "needs_connection" | "refused";
             }[];
         };
         CatalystDone: {
@@ -13151,9 +13193,9 @@ export interface components {
             name: string | null;
         };
         MaintenanceExecutor: {
-            /** @description claude-code | codex | codex-api | opencode */
+            /** @description claude-code | codex | codex-api | opencode | own (panel only) */
             client: string;
-            /** @description Exact model ID passed with --model */
+            /** @description Model ID sent to the client */
             model: string;
             /** @description Effort level passed on every run (Claude Code --effort, Codex model_reasoning_effort); null — the client's default */
             effort?: string | null;
@@ -13467,6 +13509,35 @@ export interface components {
             missing?: boolean;
             repeated?: boolean;
         };
+        OwnModelInput: {
+            /** @description Base URL including the path. HTTP is allowed only on localhost, 127.0.0.1 and ::1. */
+            address: string;
+            name: string;
+            /** @description Omit to reuse the saved key at the identical address only. An empty string clears it. */
+            key?: string;
+        };
+        OwnModel: {
+            address: string;
+            name: string;
+            /** @description Only the last four characters of the key, null for no key. */
+            hint: string | null;
+            /** @enum {string} */
+            result: "answers" | "no_search";
+            /** Format: date-time */
+            checked_at: string;
+            active: boolean;
+        };
+        OwnModelState: {
+            model: components["schemas"]["OwnModel"] | null;
+        };
+        OwnModelCheck: {
+            /** @enum {string} */
+            result: "answers" | "no_search" | "silent" | "key_refused" | "no_model";
+            /** @description Names offered by this address for this check only. */
+            models: string[];
+            /** Format: date-time */
+            checked_at: string;
+        };
         ChatAgents: {
             activity: {
                 /** @enum {string} */
@@ -13498,6 +13569,8 @@ export interface components {
         };
         ChatTurn: {
             files?: components["schemas"]["ChatAttachment"][];
+            /** @description The selected model could not request a search, so this answer skipped record lookup. */
+            without_search?: boolean;
             /** Format: uuid */
             id: string;
             /** @enum {string} */
@@ -24510,11 +24583,11 @@ export interface operations {
             content: {
                 "application/json": {
                     slot: components["schemas"]["ChatSlot"];
-                    /** @description client:model from the provider's list, or null to disconnect */
+                    /** @description client:model from the provider's list, own:name for the saved panel model in the linker slot only, or null to disconnect. With an environment linker, its profile or null returns the panel to that linker and keeps the saved model. Other changes return 409 agent_managed. */
                     profile: string | null;
                     /** @description One level from the model's efforts, or null (omitted) for the client's default */
                     effort?: string | null;
-                    /** @description Turn the background work on or off. Omitting this keeps the existing choice; the first agent turns the work on, unless the person turned it off. */
+                    /** @description Turn background work on or off. Omit for own:name, which leaves it unchanged. The first background agent enables it unless the person turned it off. */
                     process_new?: boolean;
                 };
             };
@@ -24527,6 +24600,98 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChatAgents"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getOwnModel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Saved panel model */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnModelState"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    saveOwnModel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OwnModelInput"];
+            };
+        };
+        responses: {
+            /** @description Saved panel model */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnModelState"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    removeOwnModel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Saved panel model */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnModelState"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    checkOwnModel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OwnModelInput"];
+            };
+        };
+        responses: {
+            /** @description Check result */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnModelCheck"];
                 };
             };
             default: components["responses"]["Problem"];
