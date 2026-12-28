@@ -421,11 +421,14 @@ def _count_field(conn, field: str, params: dict, scope: dict) -> dict:
                   f"NULL::text AS name {source}")
     elif field in ("project", "subject"):
         label = lang_.sql("label_row.payload->'label'", scope["lang"])
-        roots = f"SELECT a.id FROM atom a WHERE {visibility.sql('a')} AND {in_use_sql('a')}"
-        if field == "project":
-            members = _projects_sql(roots + " AND a.kind = 'project'")
-        else:
-            members = _subjects_sql(roots)
+
+        def eligible(alias: str) -> str:
+            return in_use_sql(alias) + (f" AND {alias}.kind = 'project'" if field == "project" else "")
+
+        # Кристалл ограничивает список, но не выбор имени и ссылки для общей темы.
+        roots = (f"SELECT a.id FROM atom a WHERE {visibility.sql('a')} AND {eligible('a')} "
+                 f"AND {versions_view.folded_sql('a', eligible('vpo'))}")
+        members = _projects_sql(roots) if field == "project" else _subjects_sql(roots)
         values = (f"SELECT f.record, 'atm:' || m.root::text AS id, {label} AS name "
                   f"FROM (SELECT {record} AS record, r.id AS revision {source}) f "
                   f"JOIN ({members}) m ON m.revision = f.revision "

@@ -204,6 +204,18 @@ def test_a_cloud_record_about_a_paired_object_is_found_from_the_own_object(kb):
     assert (ref(linked), ref(thing)) in ends
 
 
+def test_published_subjects_and_projects_have_one_menu_entry_even_in_one_crystal(kb):
+    lab = cloud_crystal(kb)
+    thing = write(kb, note("Насос"), status="verified")
+    project = write(kb, {"kind": "project", "label": {"ru": "Цех"}}, status="verified")
+    topics = [ref(twin(kb, item, lab)) for item in (thing, project)]
+    write(kb, note("Осмотр", about=topics), crystal=lab, agent="model:server", status="verified")
+    for crystal in (None, lab):
+        counts = api.record_counts(kb, by="subject,project", crystal=crystal)
+        assert counts["project"]["items"] == [{"id": ref(project), "name": "Цех", "n": 2}]
+        assert {r["id"]: r["n"] for r in counts["subject"]["items"]} == {ref(thing): 1, ref(project): 1}
+
+
 # --- view-1, view-10: a disconnected crystal ---
 
 def test_a_disconnected_crystal_names_no_missing_row_and_hides_from_a_narrow_chat(kb):
