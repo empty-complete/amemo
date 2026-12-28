@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import type { Family } from "../../ui/families";
 import type { IconName } from "../../ui/icons";
 import { usePagePlace } from "./memory";
 import { tabs } from "./store";
@@ -17,4 +18,11 @@ export function usePageName(name: string | undefined, mark: IconName) {
       document.title = "amemo";
     };
   }, [name]);
+}
+
+/** The mark of a record, by what it speaks of. */
+export function recordMark(kind: string, family: Family): IconName {
+  if (kind === "person") return "user";
+  if (kind === "parameter") return "ruler";
+  return family === "object" ? "thing" : family === "source" ? "file" : "text";
 }
