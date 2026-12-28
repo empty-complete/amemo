@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { api, data } from "../../../api/client";
 import { ApiError } from "../../../api/errors";
 import { InfoTip } from "../../../ui/InfoTip";
+import { Row } from "../Row";
 import {
   fileName,
   type Identity,
@@ -69,6 +70,7 @@ export function SaveKey({
   return (
     <KeyDialog
       title={t("identity.save_key")}
+      guard={password || again ? t("identity.lose_text") : undefined}
       busy={busy}
       onClose={onClose}
       actions={
@@ -82,7 +84,7 @@ export function SaveKey({
         </>
       }
     >
-      <p>{t("identity.only_you")}</p>
+      <Row label={t("identity.file")} value={fileName(shown)} info={t("identity.only_you")} />
       {!locked && (
         <form
           onSubmit={(e) => {
@@ -92,7 +94,7 @@ export function SaveKey({
         >
           <div className="keydlg__line">
             <label htmlFor={field}>{t("identity.password")}</label>
-            <InfoTip>{t("identity.forgotten")}</InfoTip>
+            <InfoTip tone="warning">{t("identity.forgotten")}</InfoTip>
           </div>
           <div className="keydlg__field">
             <input

@@ -5,8 +5,8 @@
     "met": "Met",
     "met_in": "Met: {{crystals}}",
     "not_met": "Not met",
-    "removed_n": "Removed: {{count}}",
-    "nobody": "Nobody yet",
+    "removed_n": "Hidden · {{count}}",
+    "nobody": "People who write in your cloud crystals will appear here",
     "my_name": "My name for them",
     "similar": "Similar name: {{name}} · {{crystal}} · since {{date}}",
     "different": "Different people",
@@ -27,7 +27,7 @@
     "card_gone": "Pass Card not shown",
     "card": {
       "title": "Pass Card",
-      "tip": "Change it any time: the key, number and picture stay. Others get it when they connect.",
+      "tip": "Change your details any time. The key, number and picture stay the same.",
       "only_you": "Only you see it",
       "unsigned": "Not signed",
       "seen_in": "Seen in: {{crystals}}",
@@ -63,7 +63,7 @@
       "line": "Members may pass the card on.",
       "seen": "People see you are here.",
       "older": "Older server",
-      "no_crystal": "Others see it in a cloud crystal",
+      "no_crystal": "Nobody yet",
       "connect": "Connect",
       "switch": "Show Pass Card",
       "not_sent": "Pass Card not shown. Try again in Profile.",
@@ -82,9 +82,17 @@
       "shown": "Shown already",
       "remove_title": "Take the card back from all?",
       "remove_line": "Copies others hold may stay and come back.",
-      "cancel": "Cancel"
+      "cancel": "Cancel",
+      "contact": "Contact",
+      "contact_hint": "Email or page",
+      "take_back": "Stop showing",
+      "take_one": "It will leave “{{name}}”. Others may keep copies.",
+      "take_title": "Stop showing the card?",
+      "why_key": "Only your key can sign the card.",
+      "save": "Save",
+      "lose_choice": "Your choices will be lost."
     },
-    "not_met_n": "Not met: {{count}}",
+    "not_met_n": "No shared records · {{count}}",
     "clear": "Clear",
     "get": "Receive",
     "pass": "Share Pass Cards between crystals",
@@ -107,6 +115,11 @@
       "no": "No"
     },
     "from_server": "Remove from server",
-    "to_server": "Return to server"
+    "to_server": "Return to server",
+    "lead": "People who share cloud crystals with you",
+    "common": "Shared crystals: {{names}}",
+    "more": "{{first}} and {{count}} more",
+    "alike": "Similar name. Check the card number.",
+    "no_hits": "Nobody found"
   }
 }

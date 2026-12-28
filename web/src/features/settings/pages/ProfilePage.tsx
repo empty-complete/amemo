@@ -9,7 +9,7 @@ import { agentName } from "../../../ui/format";
 import { PAGE, people } from "../../people/api";
 import Card from "../../people/Card";
 import People from "../../people/People";
-import { Identity, ServerKeyLine } from "../identity/Identity";
+import { Identity } from "../identity/Identity";
 import { Leave } from "../Leave";
 import { useNeeds } from "../needs";
 import type { PageProps } from "../places";
@@ -26,58 +26,45 @@ function Me({ go }: Pick<PageProps, "go">) {
   const token = useAuthToken();
   const { met } = useNeeds();
   // the id, the key and the card are here only for the person of their own amemo; a team server says one line
-  const mine = !!session?.agent.startsWith("person:") && !!session.local;
+  const profile = useProfileName();
+  if (met.has("own"))
+    return (
+      <Card name={session?.person?.name ?? ""}>
+        {(edit) => (
+          <Identity onMake={edit}>
+            {profile.pending && (
+              <Row label={t("settings.displayName")}>
+                <DisplayName />
+              </Row>
+            )}
+            <PeopleRow go={go} />
+          </Identity>
+        )}
+      </Card>
+    );
   return (
-    <>
-      {mine && <Card name={session?.person?.name ?? ""} />}
-      <Group>
+    <Group>
+      <Row
+        label={t("settings.displayName")}
+        info={t(session?.role ? "settings.name_info" : "settings.name_info_browser")}
+      >
+        <DisplayName />
+      </Row>
+      {session ? (
         <Row
-          label={t("settings.displayName")}
-          // the name signs records only where the service keeps it; with a token it only greets, in this browser
-          info={t(session?.local || session?.role ? "settings.name_info" : "settings.name_info_browser")}
+          label={t("settings.who")}
+          value={agentName(session.agent, i18n.language, session.role ? session.person : undefined)}
         >
-          <DisplayName />
+          {!!token && <Leave onServer={!!session.role} />}
         </Row>
-        {mine && (
-          <div className="setblock">
-            <Identity />
-          </div>
-        )}
-        {!mine && session?.role && (
-          <Row label={t("identity.key")}>
-            <ServerKeyLine />
+      ) : (
+        token && (
+          <Row label={t("settings.who")}>
+            <Leave onServer={false} />
           </Row>
-        )}
-        {met.has("own") && <PeopleRow go={go} />}
-      </Group>
-      <Group>
-        {session ? (
-          <>
-            <Row
-              label={t("settings.who")}
-              value={agentName(
-                session.agent,
-                i18n.language,
-                // Session.person is the reader's own only on their local service or on a team server
-                session.local || session.role ? session.person : undefined,
-              )}
-            >
-              {!!token && <Leave onServer={!session.local && !!session.role} />}
-            </Row>
-            <Row label={t("settings.service")} value={session.base_name || t("settings.base_unnamed")} />
-          </>
-        ) : (
-          // a token the service does not take: the way out stays
-          token && (
-            <div className="settings__row">
-              <span className="settings__ctl">
-                <Leave onServer={false} />
-              </span>
-            </div>
-          )
-        )}
-      </Group>
-    </>
+        )
+      )}
+    </Group>
   );
 }
 
@@ -107,7 +94,7 @@ function PeopleRow({ go }: Pick<PageProps, "go">) {
 /** «Имя»: the name that signs the person's records (PATCH /identity), or the name of this browser where the service
  * does not keep it. Saved on Enter and on leaving an edited field; a name of this browser not yet saved is shown with
  * a hint and becomes the signature only on Enter. Esc cancels the edit and leaves the window open. */
-function DisplayName() {
+export function DisplayName() {
   const { t } = useTranslation();
   const profile = useProfileName();
   const [text, setText] = useState<string | null>(null);

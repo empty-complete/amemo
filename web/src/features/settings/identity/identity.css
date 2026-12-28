@@ -10,10 +10,6 @@
   display: block;
   padding-bottom: var(--s-sm);
 }
-.settings__key-state[data-state="missing"],
-.settings__key-state[data-state="no_work"] {
-  color: var(--warn, inherit);
-}
 .keydlg__body {
   display: flex;
   flex-direction: column;
@@ -69,39 +65,14 @@
 }
 
 /* «Компьютеры» (net-6): one row per computer, the buttons at its end */
-.keycomp {
-  display: flex;
-  flex: 1 0 100%;
-  flex-direction: column;
-  gap: 0.25rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.keycomp__row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-  min-height: 2rem;
-}
-.keycomp__name {
-  flex: 1 1 12rem;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
 .keycomp__code {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 0 0.5rem;
 }
-.keycomp__row > .keycomp__code {
-  flex: 1 0 100%;
-}
-.keycomp__row[data-state="revoked"] .keycomp__name,
-.keycomp__row[data-state="closed"] .keycomp__name {
-  color: var(--muted, inherit);
+.keycomp__code > .keycomp__code {
+  flex: 1 1 16rem;
 }
 .keydlg__list {
   margin: 0;

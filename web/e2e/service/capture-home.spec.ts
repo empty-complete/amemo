@@ -111,12 +111,13 @@ test("the profile personalizes the greeting and related thoughts lead to a real 
   await page.goto("./");
   await page.getByRole("button", { name: /Профиль$/u }).click();
   const settings = page.getByRole("dialog");
-  // the name is the service's: saved on Enter (PATCH /identity), then the window closes
-  const name = settings.getByRole("textbox", { name: "Имя", exact: true });
-  await name.fill("Саша");
+  await settings.getByRole("button", { name: /^(Изменить|Подписать|Сделать)$/ }).click();
+  const card = page.getByRole("dialog", { name: "Pass Card" });
+  await card.getByRole("textbox", { name: "Имя", exact: true }).fill("Саша");
   const saved = page.waitForResponse((r) => r.url().endsWith("/api/v1/identity") && r.ok());
-  await name.press("Enter");
+  await card.getByRole("button", { name: /^Подписать/ }).click();
   await saved;
+  await card.waitFor({ state: "hidden" });
   await page.keyboard.press("Escape");
   await page.reload();
   await expect(page.getByRole("heading", { name: /, Саша$/ })).toBeVisible();

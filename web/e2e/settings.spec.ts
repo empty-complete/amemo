@@ -11,7 +11,7 @@ const OPEN = PLACES.filter((x) => x.id !== "team").flatMap((x) => [
   ...x.pages.map((p) => `${x.id}/${p.id}`),
 ]);
 /** The insides of the other places keep their old buttons until their own parts of the redesign. */
-const FINISHED = OPEN.filter((x) => /^(atoms|general)/.test(x));
+const FINISHED = OPEN.filter((x) => /^(profile|atoms|general)/.test(x));
 
 /** The sample as the person of the app on this computer: every row that can be there is there. */
 const seed = (page: Page, theme = "light") =>

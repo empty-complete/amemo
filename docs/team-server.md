@@ -300,11 +300,10 @@ older.") instead of these buttons.
 ### The private key of a member
 
 The first launch of a member's own amemo asks for their name on «Ваша Pass Card» ("Your Pass Card"), and «Готово» makes
-their private key; without that step it is made in Settings → Profile → «Личный ключ» → «Сделать». The member saves it
+their private key; without that step it is made in Settings → Profile → «Нет Pass Card» → «Сделать» → «Подписать». The member saves it
 as a password-protected key file and, once saved, writes down its 12 words. The key and its words never reach the
-server: the server page in a browser has no field for them and says only «Ключ вводят в своём amemo» ("The key is
-entered in your own amemo"). The public part is the id shown as `K7QF-2MXD-9TRA-H4WP-6BNC`. On another computer the
-member enters the key file or the words («Личный ключ» → «Ввести»); a lost key is replaced with «Новый ключ», and old
+server: the server page in a browser has no field for them. The public part is the id shown as `K7QF-2MXD-9TRA-H4WP-6BNC`. On another computer the
+member enters the key file or the words («Нет Pass Card» → «⋯» → «Ввести ключ»); a lost key is replaced with «Новый ключ», and old
 records keep their id. A backup of the member's own amemo does not contain the key (`amemo backup create` says so):
 keep the file.
 

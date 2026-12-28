@@ -7,7 +7,6 @@ import { server } from "../../mocks/node";
 import { peopleMock } from "../../mocks/people";
 import { renderWithApp } from "../../test/render";
 import { shownId } from "../settings/identity/api";
-import type { OwnCard } from "./api";
 import Card from "./Card";
 import ru from "./i18n/ru.json";
 
@@ -43,7 +42,7 @@ const open = async (user: UserEvent, name: string) => {
 const askRemoval = async (user: UserEvent) => {
   const dialog = await open(user, w.edit);
   for (const on of within(dialog).getAllByRole("switch", { checked: true })) await user.click(on);
-  await user.click(within(dialog).getByRole("button", { name: w.remove }));
+  await user.click(within(dialog).getByRole("button", { name: w.take_back }));
   return screen.findByRole("alertdialog", { name: w.remove_title });
 };
 const gone = (name: string, role = "dialog") =>
@@ -68,10 +67,10 @@ test("shown to nobody: «Показать» puts the card with the words typed t
   await gone(w.title);
 });
 
-test("a window only looked at writes nothing; words typed and left wait as a draft and are not on the card", async () => {
+test("closing asks only after an edit and Back keeps the typed words", async () => {
   const user = userEvent.setup();
   stands();
-  const { client } = await renderWithApp(<Card name="anna" />);
+  await renderWithApp(<Card name="anna" />);
   let dialog = await open(user, w.edit);
   expect(within(dialog).getByRole("button", { name: w.update_all })).toBeDisabled();
   await user.click(within(dialog).getByRole("button", { name: w.cancel }));
@@ -86,19 +85,22 @@ test("a window only looked at writes nothing; words typed and left wait as a dra
   expect(within(dialog).getByText(w.not_address)).toBeInTheDocument();
   await user.clear(site);
   await user.type(site, "lab.example.org");
-  // × of the window keeps the words as «Отмена» does
   await user.click(within(dialog).getByRole("button", { name: "Закрыть" }));
-  await gone(w.title);
-  // only the line typed here: the others stay as they are on the card, whoever signs it next
-  const draft = () => (client.getQueryData(["people", "me"]) as OwnCard).draft;
-  await waitFor(() => expect(draft().site).toBe("lab.example.org"));
-  expect(draft().about).toBeUndefined();
-  expect(peopleMock.own.card?.site).toBeNull();
-
-  dialog = await open(user, w.edit);
+  expect(within(dialog).getByText("Набранное пропадёт.")).toBeInTheDocument();
+  expect(peopleMock.own.draft).toEqual({});
+  await user.click(within(dialog).getByRole("button", { name: "Назад" }));
   expect(within(dialog).getByRole("textbox", { name: "Сайт" })).toHaveValue("lab.example.org");
   await user.click(within(dialog).getByRole("button", { name: w.update_all }));
   await waitFor(() => expect(peopleMock.own.card?.site).toBe("lab.example.org"));
+});
+
+test("a shown card can be taken back from the profile without opening the editor", async () => {
+  const user = userEvent.setup();
+  stands();
+  await renderWithApp(<Card name="anna" />);
+  await user.click(await screen.findByRole("button", { name: w.take_back }));
+  expect(await screen.findByRole("alertdialog", { name: w.remove_title })).toBeInTheDocument();
+  expect(peopleMock.own.crystals[0]?.want).toBe(true);
 });
 
 test("another name is said to change everywhere and goes to the service before the signature", async () => {
@@ -143,6 +145,21 @@ test("a locked key asks for the password at the signature; every switch off remo
   await user.click(within(ask).getByRole("button", { name: w.remove }));
   expect(await screen.findByText(w.unsigned)).toBeInTheDocument();
   expect(peopleMock.own.card).toMatchObject({ gone: true });
+});
+
+test("switching off one crystal asks before removing the card and leaves the other one on", async () => {
+  const user = userEvent.setup();
+  stands();
+  Object.assign(peopleMock.own.crystals[1] ?? {}, { want: true, result: "seen" });
+  await renderWithApp(<Card name="anna" />);
+  const dialog = await open(user, w.edit);
+  await user.click(within(dialog).getByRole("switch", { name: KITCHEN }));
+  await user.click(within(dialog).getByRole("button", { name: w.take_back }));
+  expect(await screen.findByText(w.take_one.replace("{{name}}", KITCHEN))).toBeInTheDocument();
+  expect(peopleMock.own.crystals[1]?.want).toBe(true);
+  await user.click(within(dialog).getByRole("button", { name: w.take_back }));
+  await waitFor(() => expect(peopleMock.own.crystals[1]?.want).toBe(false));
+  expect(peopleMock.own.crystals[0]?.want).toBe(true);
 });
 
 test("a removal that fails says why in its window and keeps the card shown", async () => {

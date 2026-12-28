@@ -221,7 +221,6 @@ export const SETTINGS: readonly Setting[] = [
     words: "мой id my id пароль password",
     needs: ["own"],
   },
-  { id: "server-key", at: "profile", label: "identity.key", needs: ["server"] },
   {
     id: "person-card",
     at: "profile",

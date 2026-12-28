@@ -636,7 +636,7 @@ export default ({
       await list.scrollIntoViewIfNeeded();
       await shot(page, "keys-computers");
       await list
-        .locator('[data-state="other"]')
+        .locator("li", { hasText: "Ноутбук" })
         .getByRole("button", { name: t("identity.revoke") })
         .click();
       const dialog = page.getByRole("dialog", { name: t("identity.revoke_title", { name: "Ноутбук" }) });
@@ -735,7 +735,7 @@ export default ({
           }),
       );
       await openPlace(page, "profile/people");
-      await page.locator(".people__row", { hasText: "Анна Петрова (2)" }).click();
+      await page.locator(".people .setitem__name button", { hasText: "Анна Петрова (2)" }).click();
       const check = page.locator(".people__claim").getByRole("button", { name: t("people.claim.check") });
       await check.waitFor();
       await shot(page, "people-claim");

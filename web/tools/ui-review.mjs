@@ -6280,31 +6280,14 @@ const scenes = {
     await openKinds(page, null);
     await shot(page, "69-kinds-personal");
   },
-  // 70. «Имя» в профиле пишет имя человека в службу (PATCH /identity): им подписана история его записи; в конце
-  // сцены имя возвращается прежним, чтобы другие сцены видели образец как есть
+  // 70. Имя меняется прямо на карточке. До подписи её не получает ни один кристалл.
   async "70-profile-name"(page) {
     await openPlace(page, "profile");
-    const field = page
-      .locator(".setwin")
-      .getByRole("textbox", { name: t("settings.displayName"), exact: true });
-    await field.waitFor();
-    const before = await field.inputValue();
+    await page.locator(".setwin").getByRole("button", { name: t("people.card.edit"), exact: true }).click();
+    const card = page.getByRole("dialog", { name: t("people.card.title"), exact: true });
+    const field = card.getByRole("textbox", { name: t("settings.displayName"), exact: true });
     await field.fill("Анна Белова");
-    await field.press("Enter");
-    await page.locator(".setwin .setvalue").getByText("Анна Белова").waitFor();
     await shot(page, "70-profile-name");
-    // a record of the person: the grey line under its title shows the new name
-    const { items } = await (await page.request.get(`${base}/api/v1/records?author=mine&limit=1`)).json();
-    if (items?.[0]) {
-      await open(page, `/ui/atom/${encodeURIComponent(items[0].ref)}`, 2000);
-      const line = page.locator(".rec__meta").getByText("Анна Белова").first();
-      await line.waitFor();
-      await shot(page, "70-profile-name-record", { line: await box(line) });
-      await openPlace(page, "profile");
-    }
-    await field.fill(before);
-    await field.press("Enter");
-    await page.locator(".setwin .setvalue").getByText(before).waitFor();
   },
   // 75. импорт в выбранный кристалл (POST /bundles/import с crystal): заметка Markdown, выбор кристалла, пробный
   // импорт и итог с именем кристалла
@@ -6436,7 +6419,7 @@ const scenes = {
     await shot(page, "72-migration-folder-picked");
     await page.locator(".migr__back").click();
   },
-  // 105–106. «Люди» (net-4): раздел настроек со своей строкой и «Знакомы», страница человека по нажатию на строку
+  // 105–106. «Люди» (net-4): раздел настроек со списком людей, страница человека по нажатию на строку
   async "105-people"(page) {
     await openPlace(page, "profile/people");
     const win = page.locator(".setwin");
@@ -6444,7 +6427,7 @@ const scenes = {
     await people.waitFor();
     await page.waitForTimeout(300);
     await shot(page, "105-people", { list: await box(people) });
-    await people.locator(".people__row").last().click();
+    await people.locator(".setitem__name button").last().click();
     await page.locator(".people__page").waitFor();
     await page.waitForTimeout(300);
     await shot(page, "106-person");
@@ -6759,11 +6742,14 @@ const scenes = {
     await withDoor(page);
     await openPlace(page, "profile");
     const win = page.locator(".setwin");
+    const make = win.getByRole("button", { name: t("identity.make"), exact: true });
     const row = win.locator(".settings__row", { hasText: t("identity.key") });
-    await row.waitFor();
-    const make = row.getByRole("button", { name: t("identity.make"), exact: true });
+    await row.or(make).first().waitFor();
     if (await make.isVisible()) {
+      await shot(page, "80-profile-none");
       await make.click();
+      const card = page.getByRole("dialog", { name: t("people.card.title"), exact: true });
+      await card.getByRole("button", { name: t("people.card.sign"), exact: true }).click();
       await make.waitFor({ state: "detached", timeout: 60_000 });
     }
     await row.scrollIntoViewIfNeeded();
