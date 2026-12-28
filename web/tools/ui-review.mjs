@@ -860,7 +860,9 @@ function remoteOf(s) {
 
 const json = (route, body, status = 200) => {
   const url = new URL(route.request().url());
-  if (VERSIONS_PATH.test(url.pathname)) notTimed.add(url.pathname + url.search);
+  // an invented version of a real record: the service has none of that number
+  const version = VERSIONS_PATH.test(url.pathname) || url.searchParams.has("revision");
+  if (version) notTimed.add(url.pathname + url.search);
   return route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
 };
 
