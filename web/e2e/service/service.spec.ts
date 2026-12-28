@@ -222,9 +222,9 @@ test("папки: создать, перенести запись из меню,
   });
   await page.reload();
   await openSampleCrystal(page);
-  await nav.getByRole("link", { name: "Обходы площадки 0", exact: true }).click({ button: "right" });
+  await nav.getByRole("link", { name: "Обходы площадки", exact: true }).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Удалить" }).click();
-  await expect(nav.getByRole("link", { name: /^Обходы площадки \d+$/ })).toHaveCount(0);
+  await expect(nav.getByRole("link", { name: /^Обходы площадки( \d+)?$/ })).toHaveCount(0);
   expect(problems).toEqual([]);
 });
 
