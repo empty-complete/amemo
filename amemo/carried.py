@@ -1,7 +1,8 @@
 """What rests on the text of a record follows it to a new revision that the program made out of the same text: a renamed
 tag and a tidied layout (amemo/tags.py, also one the person agreed to: records.decide), and a note whose request was
 carried out (amemo/catalyst/requests_write.py), where only the words of the request are gone. The joined text of two
-cards takes all of it over, and the text an undo leaves takes the questions and links (amemo/merges.py).
+cards takes all of it over, and the text an undo leaves takes the questions and links (amemo/merges.py). So does the
+same text under the number of the server, when the one that was lost there leaves (instead).
 
 Without this the verdicts of the sources, the open items of the review, the links and proposals of Catalyst and what he
 remembers about the note would be lost or stay on a text nobody sees any more."""
@@ -75,6 +76,25 @@ def links(conn, atom_id, old: tuple, new_id) -> None:
     old_texts, new_texts = ([link_review.revision_text(p) for p in verbatim.payloads(conn, "atom", revision, body)]
                             for revision, body in ((old_id, payload), (new_id, written)))
     link_review.carry(conn, atom_id, old_n=old_n, old_texts=old_texts, new_n=new_n, new_texts=new_texts)
+
+
+def instead(conn, atom_id, old: tuple, new: tuple) -> None:
+    """The text old of a locked record — (id, number) — is about to go, and new is the very same text, the one the
+    server keeps (sync._drop_if_held): every row that names old names new, a closed decision too. A note of Catalyst
+    that stands on both keeps the closer tie."""
+    old_id, old_n, new_id, new_n = *old, *new
+    link_review.repin(conn, atom_id, old_n, new_n)
+    conn.execute("UPDATE derived_op SET parent_revision = %s WHERE parent_atom = %s AND parent_revision = %s",
+                 (new_n, atom_id, old_n))
+    conn.execute("UPDATE kind_pin SET revision = %s WHERE atom_id = %s AND revision = %s", (new_n, atom_id, old_n))
+    conn.execute("WITH twice AS (DELETE FROM catalyst_dependency o USING catalyst_dependency n "
+                 "WHERE o.source_revision = %(old)s AND n.source_revision = %(new)s AND n.result_id = o.result_id "
+                 "RETURNING o.result_id, o.beside) UPDATE catalyst_dependency d SET beside = d.beside AND t.beside "
+                 "FROM twice t WHERE d.result_id = t.result_id AND d.source_revision = %(new)s",
+                 {"old": old_id, "new": new_id})
+    pins(conn, atom_id, old_id, old_n, new_id, new_n)
+    body = conn.execute("SELECT payload FROM atom_revision WHERE id = %s", (old_id,)).fetchone()[0]
+    enrichment.carry(conn, atom_id, old_n=old_n, new_n=new_n, old=body, new=body)
 
 
 def pins(conn, atom_id, old_id, old_n, new_id, new_n) -> None:

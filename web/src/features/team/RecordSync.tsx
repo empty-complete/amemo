@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
-import { refreshTeam, remoteApi, teamQ } from "../../api/queries/team";
+import { refreshTeam, remoteApi, stayed, teamQ } from "../../api/queries/team";
 import { Icon } from "../../ui/icons";
 import { MoveCrystalDialog } from "../crystals/MoveCrystalDialog";
 import { RecordMark, recordTip } from "./marks";
@@ -51,9 +51,13 @@ export function RecordSyncBanner({
     setBusy(true);
     setFailure("");
     try {
-      if (refused) await remoteApi.sync(crystal.id, { action: "resend", refs: [recordRef] });
-      else await remoteApi.sync(crystal.id, { action: "resend_lost" });
-      setStatus(t(refused ? "team.synced" : "team.do.resent"));
+      if (refused) {
+        await remoteApi.sync(crystal.id, { action: "resend", refs: [recordRef] });
+        setStatus(t("team.synced"));
+      } else {
+        const answer = await remoteApi.sync(crystal.id, { action: "resend_lost" });
+        setStatus(t(stayed(answer).includes(recordRef) ? "team.do.stayed" : "team.do.resent"));
+      }
     } catch (e) {
       setFailure(teamError(e, t) || errorText(e, t("region.offline")));
     } finally {

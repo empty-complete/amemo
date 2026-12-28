@@ -396,7 +396,7 @@ def view(conn, state: Path | str, uid: uuid.UUID) -> dict:
 
 
 def _made(state, conn) -> str | None:
-    """Когда сделан ключ человека здесь (person.made): точка «Сохраните личный ключ» ждёт следующего дня (net-6)."""
+    """Когда сделан ключ человека здесь (person.made): «Новое» просит его сохранить со следующего дня (net-6)."""
     try:
         person = _ours(conn, read(state))
     except KeyfileError:
