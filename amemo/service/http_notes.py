@@ -1,6 +1,7 @@
 """The marks at a record (amemo/catalyst/marks.py): «Перепроверить» and the questions of Catalyst.
 
-POST /records/{ref}/marks {kind: "again"} → {id}; DELETE /records/{ref}/marks/{id} — «Не нужно»;
+POST /records/{ref}/marks {kind: "again"} → {id}, and the record is compared with its document when it has one
+(maintenance_http.compare_too); DELETE /records/{ref}/marks/{id} — «Не нужно»;
 POST /marks/{id}/answer {answer, to?, name?} — one answer for every record that asks the same;
 POST /records/{ref}/person {person, to?, name?} — Catalyst named the wrong one: another person, a new one, or nobody.
 Both answers give {changeset, records}: the ordinary undo of a package takes them back. The person of the own service
@@ -18,6 +19,7 @@ from ..catalyst import marks
 from . import problems, session
 from .app import API
 from .http_v1 import _body, _call
+from .maintenance_http import compare_too
 
 WHAT = "the answer to Catalyst"
 
@@ -37,7 +39,9 @@ def _record(conn, ref: str) -> uuid.UUID:
 async def again(request: Request) -> JSONResponse:
     if (await _given(request, "kind"))["kind"] != "again":
         raise problems.Problem(400, "bad_request", "kind: again is expected")
-    made = await _call(request, lambda conn: marks.again(conn, _record(conn, request.path_params["ref"])))
+    ref = request.path_params["ref"]
+    made = await _call(request, lambda conn: marks.again(conn, _record(conn, ref)))
+    await compare_too(request.app, ref, request.state.agent)
     return JSONResponse({"id": str(made)}, status_code=201)
 
 

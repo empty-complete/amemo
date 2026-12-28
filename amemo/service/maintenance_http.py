@@ -1,7 +1,7 @@
 """Background maintenance over HTTP (the Settings screen): GET/PUT /api/v1/maintenance, POST /api/v1/maintenance/run,
 POST /api/v1/maintenance/stop (the running pass ends after the record it is at, runner.Wish), GET
 /api/v1/maintenance/progress (what a running pass is doing, with record titles: the crystal owner only), POST
-/api/v1/records/{ref}/compare («Перепроверить»: one record is compared with its document now).
+/api/v1/records/{ref}/compare (one record is compared with its document now; «Перепроверить» at a record does it too).
 
 Anyone with read access sees MaintenanceStatus (amemo/maintenance/status.py). Only a person with write access turns
 maintenance on or off, pauses it, chooses the agents, turns checking by another model on or off, or starts a pass. A pass runs in a background thread on its
@@ -273,9 +273,27 @@ def _ask_to_compare(app, ref: str, agent: str, *, pretend: bool) -> dict:
         return verify.ask(conn, ref, agent=agent)
 
 
+def _compare(app, item: str) -> None:
+    (getattr(app.state, "maintenance_compare", None) or start_compare)(app, item)
+
+
+async def compare_too(app, ref: str, agent: str) -> None:
+    """One press «Перепроверить» at a record is his second look (http_notes.again) and this comparing. Nothing to
+    compare it with, or no agent that can work now, is no refusal here: the second look is asked for already. While a
+    pass runs, the item waits in the queue."""
+    if _synthetic(app) is not None:
+        return
+    try:
+        asked = await run_in_threadpool(partial(_ask_to_compare, app, ref, agent, pretend=False))
+    except api.Conflict:
+        return
+    if await run_in_threadpool(_lease_free, app):
+        _compare(app, asked["item"])
+
+
 async def compare_record(request: Request) -> JSONResponse:
-    """«Перепроверить»: Catalyst compares this record with its document now, whatever the daily work is set to. The
-    answer names the item; what came of it is read there. If the run fails, the next pass takes the item."""
+    """Catalyst compares this record with its document now, whatever the daily work is set to. The answer names the
+    item; what came of it is read there. If the run fails, the next pass takes the item."""
     _owner(request, "has a record compared with its document")
     app, fake = request.app, _synthetic(request.app)
     busy = fake["state"] == "running" if fake is not None else not await run_in_threadpool(_lease_free, app)
@@ -284,7 +302,7 @@ async def compare_record(request: Request) -> JSONResponse:
     asked = await run_in_threadpool(partial(_ask_to_compare, app, request.path_params["ref"], request.state.agent,
                                             pretend=fake is not None))
     if fake is None:
-        (getattr(app.state, "maintenance_compare", None) or start_compare)(app, asked["item"])
+        _compare(app, asked["item"])
     return JSONResponse(asked, status_code=202)
 
 

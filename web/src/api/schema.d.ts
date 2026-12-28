@@ -3526,7 +3526,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Перепроверить» (from 0.1.0a20): the next pass of Catalyst looks at this record once more. The same mark twice is one. 409 mark_refused — a record he may not write; the person of the own service only */
+        /** «Перепроверить» (from 0.1.0a20): the next pass of Catalyst looks at this record once more. A record he can compare with its document is compared too, as with POST /records/{ref}/compare; while a pass runs, the item waits in the queue. The same mark twice is one. 409 mark_refused — a record he may not write; the person of the own service only */
         post: operations["markAgain"];
         delete?: never;
         options?: never;
