@@ -116,7 +116,8 @@ test("before typing: what this person opened in this base, else the last changes
   expect(names(screen.getByRole("group", { name: "Действия" }))).toEqual(["Новая запись", "Настройки"]);
   act(() => recent.forget());
   const changed = await screen.findByRole("group", { name: "Последние изменения" });
-  expect(names(changed)).toHaveLength(6);
+  // each says what kind of record it is, as the recent ones do
+  await waitFor(() => expect(names(changed)).toEqual(Array(6).fill(expect.stringMatching(/, \S/))));
   expect(screen.queryByText("Открыто другим")).toBeNull();
 });
 

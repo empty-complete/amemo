@@ -214,11 +214,10 @@ export function useAnswer(
   if (shown.first) {
     const rows = recents.length
       ? recents
-      : (shown.newest ?? [])
+      : (shown.newest?.items ?? [])
           .filter((x) => `record:${x.ref}` !== openKey)
           .slice(0, tab ? RECENT - 1 : RECENT)
-          .map(({ ref: id, label: name, kind_or_class: kind }) => ({ of: "record" as const, id, name, kind }))
-          .flatMap((x) => known.seen(x) ?? []);
+          .flatMap(({ ref: id, label: name, kind }) => known.seen({ of: "record", id, name, kind }) ?? []);
     add("recent", marked(rows), t(recents.length ? "find.recent" : "find.changed"));
     add("actions", known.firsts(), deeds);
     return { ...base, say: rows.length ? undefined : t("find.none_yet"), count: rows.length };
