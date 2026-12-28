@@ -91,7 +91,7 @@ test("«Общие»: three groups — the look, the search and the voice, the p
     await within(group("Поиск и голос")).findByRole("switch", { name: "Поиск по смыслу" }),
   ).toBeInTheDocument();
   expect(
-    await within(group("Поиск и голос")).findByRole("button", { name: /^Диктовка\s*Русский$/ }),
+    await within(group("Поиск и голос")).findByRole("button", { name: /^Диктовка\s*Русский, Обычная$/ }),
   ).toBeInTheDocument();
   expect(within(group("Программа")).getByRole("button", { name: "Клавиши" })).toBeInTheDocument();
   expect(await within(group("Программа")).findByText("0.1.0a1")).toBeInTheDocument();

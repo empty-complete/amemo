@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { Deed } from "./ChoiceBar";
 import { Icon } from "./icons";
 
-export function More({ deeds }: { deeds: readonly Deed[] }) {
+export function More({ deeds, label }: { deeds: readonly Deed[]; label?: string }) {
   const { t } = useTranslation();
   return (
     <Dropdown>
@@ -12,7 +12,7 @@ export function More({ deeds }: { deeds: readonly Deed[] }) {
         isIconOnly
         size="sm"
         variant="ghost"
-        aria-label={t("record.more")}
+        aria-label={label ?? t("record.more")}
         isDisabled={deeds.every((d) => d.disabled)}
       >
         <Icon name="more" />

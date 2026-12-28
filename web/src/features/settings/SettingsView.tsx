@@ -11,6 +11,7 @@ import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { KindName } from "../kinds/KindName";
 import { useLost } from "./lost";
+import { SettingsMessage } from "./Message";
 import { useNeeds } from "./needs";
 import { HeadPlace } from "./PageHead";
 import { CONTROLS, PAGES } from "./pages";
@@ -295,6 +296,7 @@ export function SettingsView({
             </div>
           )}
         </div>
+        <SettingsMessage />
       </section>
     </div>
   );

@@ -16,7 +16,7 @@ import {
 import { MOD } from "../../../ui/platform";
 import { Select } from "../../../ui/Select";
 import { hasSpeech, speechSettings } from "../../speech/api";
-import { SpeechSection } from "../../speech/SpeechSection";
+import { SpeechSection, speechSummary } from "../../speech/SpeechSection";
 import { UpdatesSection, VersionRow } from "../../updates/UpdatesSection";
 import { Backup } from "../backup/Backup";
 import { useNeeds } from "../needs";
@@ -66,15 +66,13 @@ function Rows({ anchor, go }: Pick<PageProps, "anchor" | "go">) {
   );
 }
 
-const SPOKEN = { ru: "Русский", en: "English" } as const;
-
 function DictationRow({ go }: Pick<PageProps, "go">) {
   const { t } = useTranslation();
-  const language = useQuery(speechSettings).data?.language;
+  const state = useQuery(speechSettings).data;
   return (
     <PageRow
       label={t("speech.title")}
-      value={language && (language === "auto" ? t("speech.auto") : SPOKEN[language])}
+      value={state && speechSummary(state)}
       to="general/dictation"
       onOpen={() => go("dictation")}
     />

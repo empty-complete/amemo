@@ -188,7 +188,8 @@ export function metNeeds(session: Session | undefined, connect: boolean): Readon
   if (person && session?.can_write) met.add("writes");
   if (met.has("writes") && !off.has("kinds_edit")) met.add("kinds");
   if (connect) met.add("connect");
-  for (const feature of ["documents", "speech", "updates", "catalyst"] as const)
+  if (session?.owner && !session.role && !off.has("speech")) met.add("speech");
+  for (const feature of ["documents", "updates", "catalyst"] as const)
     if (!off.has(feature)) met.add(feature);
   return met;
 }

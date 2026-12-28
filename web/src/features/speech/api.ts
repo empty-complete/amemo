@@ -12,7 +12,7 @@ export const hasSpeech = (me?: components["schemas"]["Session"]) =>
   !!me?.owner && !me.role && !me.off?.includes("speech");
 export const speechSettings = queryOptions({
   queryKey: ["speech-settings"],
-  queryFn: async () => data(await api.GET("/speech")),
+  queryFn: async ({ signal }) => data(await api.GET("/speech", { signal })),
 });
 export const setSpeech = async (body: { model?: string | null; language?: SpeechSettings["language"] }) =>
   data(await api.PUT("/speech", { body }));
@@ -24,7 +24,7 @@ export const installSpeech = async (model: string) =>
   data(await api.POST("/speech/models", { body: { model } }));
 export const cancelSpeech = async () => data(await api.POST("/speech/models/cancel"));
 export const removeSpeech = async (model: string) =>
-  data(await api.POST("/speech/models/remove", { body: { model } }));
+  data(await api.POST("/speech/models/remove", { body: { model }, keepalive: true }));
 
 /** The model goes into memory while the person speaks. */
 export const warmSpeech = async () => data(await api.POST("/speech/warm"));
