@@ -1,5 +1,5 @@
 /* The talk with Catalyst. One column for the list, the field and the empty talk: 16 | the words | 32, where the map of
-   the themes, the scrollbar and «↓» lie; on touch 16 on both sides. Every element between a card and the list keeps
+   the themes and the scrollbar lie. On touch 16 on each side. Elements between a card and the list keep
    position: static, for the list counts from its own upper edge (scroll.ts). */
 .talk {
   /* the text of a record, in the measure of a bubble */
@@ -85,6 +85,8 @@
 }
 .talk__mid {
   position: relative;
+  display: grid;
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
   min-height: 0;
 }
 .talk__log {
@@ -1024,10 +1026,9 @@ button.tnote__place:not(:disabled):is(:hover, [aria-expanded="true"]) {
 
 /* ---- to the newest, the map of the themes ---- */
 .iconbtn.talk__down {
-  position: absolute;
-  z-index: 2;
-  right: 2px;
-  bottom: var(--s-xs);
+  position: relative;
+  justify-self: end;
+  margin: var(--s-xs) var(--s-md) var(--s-xs) 0;
   width: 1.75rem;
   height: 1.75rem;
   border: 1px solid var(--border);

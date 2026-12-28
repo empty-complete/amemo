@@ -64,7 +64,7 @@ export function useScroll(
     const [box, stop] = [log.current, end.current];
     if (!box || !stop) return;
     const [view, top, bottom] = [box.clientHeight, box.scrollTop, stop.offsetTop];
-    const rest = bottom - top - view;
+    const rest = Math.min(bottom, box.scrollHeight) - top - view;
     box.style.setProperty("--up", `${Math.max(0, Math.min(FADE, top))}px`);
     box.style.setProperty("--low", `${Math.max(0, Math.min(FADE, rest))}px`);
     let now = locked.current;
@@ -145,13 +145,20 @@ export function useScroll(
     };
     settle();
     see();
-    let was = { view: box.clientHeight, last: "", tall: 0, end: end.current?.offsetTop ?? 0 };
+    let was = {
+      view: box.clientHeight,
+      width: box.clientWidth,
+      last: "",
+      tall: 0,
+      end: end.current?.offsetTop ?? 0,
+    };
     const watch = new ResizeObserver(() => {
       settle();
       const row = all.querySelector<HTMLElement>("[data-turn]:last-of-type");
       const bottom = end.current?.offsetTop ?? 0;
       const now = {
         view: box.clientHeight,
+        width: box.clientWidth,
         last: row?.dataset.turn ?? "",
         tall: bottom - (row?.offsetTop ?? 0),
         end: bottom,
@@ -163,8 +170,10 @@ export function useScroll(
         if (gap <= FAR && now.view < was.view) box.scrollTop += was.view - now.view;
       }
       // The end mark is above the bottom padding. Keep it in sight through every frame of a growing card.
-      if (!hold.current && !centered.current && locked.current === null && gap <= FAR && bottom > was.end)
-        box.scrollTop = Math.max(box.scrollTop, bottom + FADE - now.view);
+      if (!hold.current && !centered.current && locked.current === null && gap <= FAR) {
+        if (now.width !== was.width) box.scrollTop = box.scrollHeight;
+        else if (bottom > was.end) box.scrollTop = Math.max(box.scrollTop, bottom + FADE - now.view);
+      }
       const came = now.last !== was.last || now.tall > was.tall + 1;
       const far = bottom - box.scrollTop - now.view > FAR;
       if (came && was.last && far && !hold.current)
@@ -219,6 +228,7 @@ export function useScroll(
         // the day a theme begins with comes along
         const top =
           day instanceof HTMLElement && "day" in day.dataset ? day.offsetTop + 4 : row.offsetTop - 16;
+        hold.current = null;
         locked.current = at;
         go(top);
         see();
