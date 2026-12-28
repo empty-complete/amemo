@@ -10427,6 +10427,7 @@ export interface components {
             enabled: boolean;
             picked: string[];
             whole: boolean;
+            count?: number;
             notes: boolean;
             /** Format: date-time */
             read_at: string | null;
@@ -10435,6 +10436,7 @@ export interface components {
                 enabled: boolean;
                 /** Format: date-time */
                 read_at: string | null;
+                count?: number;
             }[];
             job: null | {
                 /** Format: uuid */
@@ -10468,6 +10470,7 @@ export interface components {
                 /** @enum {string} */
                 state: "ready" | "closed" | "silent" | "forbidden" | "version" | "wsl";
                 version: string | null;
+                count?: number | null;
             };
         };
         DocumentSettings: {

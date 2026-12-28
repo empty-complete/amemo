@@ -81,15 +81,20 @@ def settings(conn: psycopg.Connection) -> dict:
     rows = {r[0]: r for r in conn.execute(
         "SELECT library, enabled, picked, whole, notes, read_at, server_id FROM zotero_link ORDER BY library")}
     user = rows.get("user")
+    counts = dict(conn.execute(
+        "SELECT library, count(*) FROM zotero_item WHERE (attachment_key = '' OR attachment_key = item_key) "
+        "AND gone_at IS NULL AND trashed_at IS NULL GROUP BY library"))
     job = conn.execute("SELECT id, state, total, done, failed, params, started_at, finished_at FROM doc_job "
                        "WHERE kind = %s ORDER BY started_at DESC LIMIT 1", (JOB,)).fetchone()
     return {
         "enabled": bool(user and user[1]),
         "picked": list(user[2]) if user else [],
         "whole": bool(user and user[3]),
+        "count": sum(counts.get(k, 0) for k, r in rows.items() if r[1]),
         "notes": bool(user and user[4]),
         "read_at": user[5].isoformat() if user and user[5] else None,
-        "groups": [{"library": k, "enabled": r[1], "read_at": r[5].isoformat() if r[5] else None}
+        "groups": [{"library": k, "enabled": r[1], "read_at": r[5].isoformat() if r[5] else None,
+                    "count": counts.get(k, 0)}
                    for k, r in rows.items() if k != "user"],
         "job": None if job is None else {
             "id": str(job[0]), "state": job[1], "total": job[2], "done": job[3], "failed": job[4],
@@ -153,8 +158,15 @@ def connect(*, base: str = ZOTERO_URL) -> dict:
     kind = found.kind
     if kind == "closed" and base == ZOTERO_URL and _wsl_not_mirrored():
         kind = "wsl"
+    count = None
+    if kind == "ready":
+        try:
+            count = next(client.pages("items/top", {"itemType": "-note"}, limit=1, base=base,
+                                      server_id=found.server_id)).total
+        except ZoteroError:
+            pass  # старая версия может не отдавать число
     return {"state": kind if kind in ("ready", "closed", "silent", "forbidden", "version", "wsl") else "silent",
-            "version": found.zotero_version}
+            "version": found.zotero_version, "count": count}
 
 
 def _wsl_not_mirrored() -> bool:
@@ -206,8 +218,17 @@ def groups(*, base: str = ZOTERO_URL) -> list[dict] | None:
 # --- чтение
 
 
+class _Stopped(Exception):
+    pass
+
+
+def _check_stop(conn, job) -> None:
+    if conn.execute("SELECT stopped_at FROM doc_job WHERE id = %s", (job,)).fetchone()[0]:
+        raise _Stopped
+
+
 def _gather(library: str, link: dict, *, base: str, server_id: str | None,
-            since: int | None = None) -> tuple[dict, bool, int | None, int]:
+            since: int | None = None, step=None) -> tuple[dict, bool, int | None, int]:
     """Элементы отмеченного: {ключ: элемент}, полон ли список (прочитано столько, сколько Total-Results), версия
     библиотеки первой страницы, сколько отмеченных коллекций в Zotero больше нет (остальное читается без них). since —
     только новое и изменённое после этой версии библиотеки («Обновить»). Заметки и выделения пропускаются здесь же
@@ -222,6 +243,8 @@ def _gather(library: str, link: dict, *, base: str, server_id: str | None,
         got, total = 0, None
         try:
             for page in client.pages(path, params, library=_path(library), base=base, server_id=server_id):
+                if step:
+                    step()
                 got += len(page.items)
                 total = page.total if total is None else total
                 version = page.library_version if version is None else version
@@ -250,6 +273,8 @@ def _gather(library: str, link: dict, *, base: str, server_id: str | None,
                 continue
             for page in client.pages(f"items/{key}/children", params, library=_path(library), base=base,
                                      server_id=server_id):
+                if step:
+                    step()
                 for child in page.items:
                     data = child.get("data") if isinstance(child, dict) else None
                     ckey = child.get("key") if isinstance(child, dict) else None
@@ -303,12 +328,15 @@ def _body(bib: dict, label: str, own: tuple | None, ref: str) -> dict:
     return body
 
 
-def _write_cards(conn, store, docs, plans: list[dict], *, agent: str, keep=None) -> list[uuid.UUID | None]:
+def _write_cards(conn, store, docs, plans: list[dict], *, agent: str, keep=None,
+                 step=None) -> list[uuid.UUID | None]:
     """Карточки пакетами: пакет отклонён — каждую карточку пакета отдельно, чтобы одна не держала другие. keep(plan) —
     ключи Zotero карточки в той же транзакции, что сама карточка: прерванное чтение не оставляет карточек без ключей,
     и следующее «Прочитать» их узнаёт, а не пишет второй раз."""
     out: list[uuid.UUID | None] = []
     for start in range(0, len(plans), BATCH):
+        if step:
+            step()
         chunk = plans[start:start + BATCH]
         with conn.transaction():
             result = check.submit(conn, store, docs, [check.Proposal("atom", p["body"]) for p in chunk], agent=agent,
@@ -410,6 +438,11 @@ def read(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, age
                 if link["library"] == "user" or e.kind not in ("missing", "refused"):
                     raise
                 totals["failed"] += 1
+    except _Stopped:
+        totals["complete"] = False
+        _end_job(conn, job, "stopped", total=None, done=totals["new"] + totals["known"], failed=totals["failed"],
+                 result=totals)
+        return totals
     except BaseException as e:
         error = e.kind if isinstance(e, ZoteroError) else "failed"
         _end_job(conn, job, "failed", total=None, done=totals["new"] + totals["known"], failed=totals["failed"],
@@ -424,6 +457,10 @@ def _read_library(conn, store, docs, link: dict, totals: dict, *, agent: str, ba
     """Одна библиотека. Прочитанная раньше тем же Zotero (тот же Zotero-Server-ID) — только новое и изменённое
     (since); другой id, ответ 412 или нет прежней версии — отмеченное целиком (9.2). Прочитанная раньше — ещё второй
     шаг: что ушло (_gone)."""
+    def step():
+        _check_stop(conn, job)
+
+    step()
     library = link["library"]
     state = client.state(base=base)
     if state.kind != "ready":
@@ -431,12 +468,14 @@ def _read_library(conn, store, docs, link: dict, totals: dict, *, agent: str, ba
     before = link.get("version")
     since = before if before is not None and link.get("server_id") == state.server_id else None
     try:
-        items, complete, version, lost = _gather(library, link, base=base, server_id=state.server_id, since=since)
+        items, complete, version, lost = _gather(library, link, base=base, server_id=state.server_id,
+                                                 since=since, step=step)
     except ZoteroError as e:
         if e.kind != "changed" or since is None:
             raise
         since = None
-        items, complete, version, lost = _gather(library, link, base=base, server_id=state.server_id)
+        items, complete, version, lost = _gather(library, link, base=base, server_id=state.server_id,
+                                                 step=step)
     totals["complete"] = totals["complete"] and complete
     totals["failed"] += lost
     conn.execute("UPDATE doc_job SET total = coalesce(total, 0) + %s WHERE id = %s", (len(items), job))
@@ -449,7 +488,9 @@ def _read_library(conn, store, docs, link: dict, totals: dict, *, agent: str, ba
         else:
             parents.append(item)                    # и вложение без родителя: карточка только с названием
     plans = []
-    for item in parents:
+    for index, item in enumerate(parents):
+        if index % BATCH == 0:
+            step()
         key, data = item["key"], item["data"]
         lone = data.get("itemType") == "attachment"
         children = [item] if lone else attachments.get(key, [])
@@ -492,7 +533,8 @@ def _read_library(conn, store, docs, link: dict, totals: dict, *, agent: str, ba
     def keep(plan: dict, atom: uuid.UUID) -> None:
         plan.update(atom=atom, kept=True)
         _remember(conn, library, plan, at=at, totals=totals)
-    for plan, atom in zip(new, _write_cards(conn, store, docs, new, agent=agent, keep=keep)):
+    step()
+    for plan, atom in zip(new, _write_cards(conn, store, docs, new, agent=agent, keep=keep, step=step)):
         plan["atom"] = atom
         if atom is None:
             failed = True

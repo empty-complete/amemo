@@ -11,7 +11,7 @@ import pytest
 
 import contract
 import fake_zotero
-from amemo import objects
+from amemo import doc_jobs, objects
 from amemo.zotero import client, read
 from amemo.zotero import map as zmap
 from amemo.zotero.client import ZoteroError
@@ -40,7 +40,8 @@ def cards(kb) -> dict:
 
 
 def test_p9_1_one_line_for_each_answer_of_zotero(zotero):
-    assert read.connect(base=zotero.base) == {"state": "ready", "version": "10.0.11"}
+    found = read.connect(base=zotero.base)
+    assert found["state"] == "ready" and found["version"] == "10.0.11" and found["count"] > 0
     zotero.no_version = True
     assert read.connect(base=zotero.base)["state"] == "version"
     zotero.no_version, zotero.status = False, 403
@@ -151,6 +152,16 @@ def test_p9_1_switched_off_amemo_asks_zotero_nothing(kb, store, docs, zotero):
     assert zotero.requests == []
 
 
+def test_stop_before_the_first_page_releases_the_reader_without_writing_cards(kb, store, docs, zotero):
+    turn_on(kb)
+    job = read.start(kb, agent=PERSON)
+    doc_jobs.stop(kb, job)
+    read.read(kb, store, docs, agent=PERSON, base=zotero.base, job=job)
+    assert read.settings(kb)["job"]["state"] == "stopped" and not cards(kb)
+    read.read(kb, store, docs, agent=PERSON, base=zotero.base)
+    assert read.settings(kb)["count"] == len(cards(kb)) == 4
+
+
 def test_p9_1_the_whole_library_gives_cards_and_places_without_reading_a_file(kb, store, docs, zotero):
     turn_on(kb)
     got = read.read(kb, store, docs, agent=PERSON, base=zotero.base)
@@ -229,7 +240,7 @@ def test_a_tick_through_the_service_leaves_what_was_not_sent(start, kb, zotero, 
     pick({"whole": False, "picked": ["C2D3E4F5"]})
     got = pick({"groups": ["group:42"]})
     assert (got["picked"], got["whole"]) == (["C2D3E4F5"], False)
-    assert got["groups"] == [{"library": "group:42", "enabled": True, "read_at": None}]
+    assert got["groups"] == [{"library": "group:42", "enabled": True, "read_at": None, "count": 0}]
     assert pick({"whole": True, "picked": []})["groups"] == got["groups"]
     listed = contract.check(person.get(f"{V1}/zotero/collections"), "/zotero/collections")
     assert listed["groups"] == [{"library": "group:42", "name": "Лаборатория"}]

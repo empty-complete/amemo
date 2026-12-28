@@ -101,8 +101,9 @@ def start(conn: psycopg.Connection, kind: str, *, params: dict, total: int | Non
 
 def stop(conn: psycopg.Connection, job_id) -> dict:
     job_id = _uuid(job_id)
-    # a kind without a step (zotero: «Прочитать» runs in its own thread) is not stopped here: it would free the kind
-    # while the thread still reads
+    # Let the Zotero reader leave its batch before freeing the kind for another reading.
+    conn.execute("UPDATE doc_job SET stopped_at = %s WHERE id = %s AND kind = 'zotero' AND state = 'running'",
+                 (_now(), job_id))
     conn.execute("UPDATE doc_job SET state = 'stopped', stopped_at = %s WHERE id = %s AND state = 'running' "
                  "AND kind = ANY(%s)", (_now(), job_id, list(STEPS)))
     return _row(conn, job_id)

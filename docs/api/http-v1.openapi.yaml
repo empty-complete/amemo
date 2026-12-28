@@ -10660,11 +10660,12 @@ components:
         enabled: { type: boolean }
         picked: { type: array, items: { type: string } }
         whole: { type: boolean }
+        count: { type: integer }
         notes: { type: boolean }
         read_at: { type: [string, "null"], format: date-time }
         groups:
           type: array
-          items: { type: object, required: [library, enabled, read_at], properties: { library: { type: string }, enabled: { type: boolean }, read_at: { type: [string, "null"], format: date-time } } }
+          items: { type: object, required: [library, enabled, read_at], properties: { library: { type: string }, enabled: { type: boolean }, read_at: { type: [string, "null"], format: date-time }, count: { type: integer } } }
         job:
           oneOf:
             - { type: "null" }
@@ -10703,6 +10704,7 @@ components:
               properties:
                 state: { type: string, enum: [ready, closed, silent, forbidden, version, wsl] }
                 version: { type: [string, "null"] }
+                count: { type: [integer, "null"] }
     DocumentSettings:
       type: object
       required: [docs, search, ocr, config]
