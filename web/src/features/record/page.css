@@ -378,14 +378,14 @@ html[data-keyboard] .shell > .keeper-status {
 }
 
 /* a text against another one: what came, what went, and the change one goes to */
-:is(.rec__col, .beside) ins {
+:is(.rec__col, .beside, .join) ins {
   background: color-mix(in oklab, var(--ok) 20%, transparent);
   text-decoration: underline;
   text-decoration-color: var(--ok);
   text-decoration-thickness: 1px;
   text-underline-offset: 0.22em;
 }
-:is(.rec__col, .beside) del {
+:is(.rec__col, .beside, .join) del {
   background: color-mix(in oklab, var(--bad) 18%, transparent);
   text-decoration: line-through;
   text-decoration-thickness: 1px;

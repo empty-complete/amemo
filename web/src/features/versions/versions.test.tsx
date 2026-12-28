@@ -1,4 +1,4 @@
-// The first promise of the versions of a record: no own text is lost, changed or sent without a click. The merge step,
+// The first promise of the versions of a record: no own text is lost, changed or sent without a click. The joining,
 // sending and the crystal summary against the mocks of the contract (mocks/versions.ts); the screen of the versions is
 // in VersionsView.test.tsx.
 
@@ -9,14 +9,15 @@ import { HttpResponse, http } from "msw";
 import { refreshVersions } from "../../api/queries/versions";
 import mainRu from "../../i18n/ru.json";
 import { server } from "../../mocks/node";
-import { CLOUD_REF, ITEM, LAB, R, resultDigest, VERSIONED, versionsMock } from "../../mocks/versions";
+import { ADDED, CLOUD_REF, ITEM, LAB, R, resultDigest, VERSIONED, versionsMock } from "../../mocks/versions";
 import { renderWithApp } from "../../test/render";
 import { waitingSave } from "../../test/waitingSave";
 import { Author } from "../../ui/Author";
 import { resetQueue } from "../write/submitQueue";
 import { CrystalSummary } from "./CrystalSummary";
 import ru from "./i18n/ru.json";
-import { MergeStep } from "./MergeStep";
+import { Joining, JoinRows } from "./Joining";
+import { forgetChoices } from "./kept";
 import { ProposalPane } from "./ProposalPane";
 import { SendVersion } from "./SendVersion";
 import { VersionsView } from "./VersionsView";
@@ -29,38 +30,54 @@ const calls = (path: string) => versionsMock.calls.filter((c) => c.path === path
 const WRITES = ["take", "merge", "keep", "own", "send", "proposals", "different", "crystal"];
 const writes = () => versionsMock.calls.filter((c) => WRITES.includes(c.path));
 
-// --- the merge step ---
+// --- the joining ---
 
-const merge = (onDone = vi.fn()) => (
-  <MergeStep
-    aim={{ kind: "merge", recordRef: VERSIONED, other: R.lab3, otherName: "Лаборатория" }}
+const merge = (onDone = vi.fn(), onCancel = vi.fn()) => (
+  <Joining
+    aim={{
+      kind: "merge",
+      page: VERSIONED,
+      recordRef: VERSIONED,
+      other: R.lab3,
+      names: { mine: "Борис", other: "Анна" },
+    }}
+    title="Стекло"
     crystal={LAB.name}
     onDone={onDone}
+    onCancel={onCancel}
+    onBack={vi.fn()}
   />
 );
+const choice = (at: number, name: string | RegExp) =>
+  within(screen.getAllByRole("radiogroup")[at] as HTMLElement).getByRole("radio", { name });
+const saveButton = (name = V.merge.save) => screen.findByRole("button", { name });
+const dimmed = (button: HTMLElement) => button.getAttribute("aria-disabled") === "true";
 
-test("merge: nothing is chosen for me and saving waits until every place is chosen", async () => {
+test("merge: nothing is chosen for me, and a press on the dimmed «Сохранить» leads to the next place", async () => {
   const user = userEvent.setup();
   versionsMock.state = "apart_same";
   versionsMock.places = 2;
   const onDone = vi.fn();
   await renderWithApp(merge(onDone));
-  const save = await screen.findByRole("button", { name: V.merge.save });
+  expect(await screen.findAllByRole("radiogroup")).toHaveLength(2);
+  const save = await saveButton();
   expect(screen.queryAllByRole("radio", { checked: true })).toHaveLength(0);
-  expect(save).toBeDisabled();
-  const groups = screen.getAllByRole("radiogroup");
-  expect(groups).toHaveLength(2);
-  await user.click(
-    within(groups[0] as HTMLElement).getByRole("radio", { name: new RegExp(`^${V.merge.mine}`) }),
-  );
-  expect(save).toBeDisabled();
-  await user.click(within(groups[1] as HTMLElement).getByRole("radio", { name: /^Лаборатория/ }));
-  // the result is asked again with the choices before it can be saved
-  await waitFor(() => expect(save).toBeEnabled());
-  expect(calls("merge/preview").at(-1)?.body).toMatchObject({ digest: "sha256:mock" });
+  expect(screen.getByText("Объединение: Борис и Анна")).toBeInTheDocument();
+  expect(dimmed(save)).toBe(true);
+  const at = () => screen.getAllByRole("radiogroup").findIndex((x) => x.contains(document.activeElement));
+  await user.click(save);
+  expect(at()).toBe(0);
+  await user.click(choice(0, /^Моё/));
+  await user.click(save);
+  expect(at()).toBe(1);
   expect(writes()).toEqual([]);
+  await user.click(choice(1, /^Анна/));
+  expect(dimmed(save)).toBe(false);
+  expect(screen.queryByRole("button", { name: /^Осталось/ })).toBeNull();
   await user.click(save);
   await waitFor(() => expect(onDone).toHaveBeenCalled());
+  // the result was asked again with the choices, and that one is written
+  expect(calls("merge/preview").at(-1)?.body).toMatchObject({ digest: "sha256:mock" });
   expect(calls("merge")[0]?.body).toMatchObject({
     with: R.lab3,
     heads: { mine: R.mine3, other: R.lab3 },
@@ -72,22 +89,50 @@ test("merge: nothing is chosen for me and saving waits until every place is chos
   });
 });
 
-test("merge without a proven base: every difference is a place, saving carries the digest", async () => {
+test("merge: what one side alone wrote is taken, unless it is left out", async () => {
   const user = userEvent.setup();
-  versionsMock.state = "unknown";
+  versionsMock.state = "apart_same";
   versionsMock.places = 1;
   const onDone = vi.fn();
   await renderWithApp(merge(onDone));
-  expect(await screen.findByText(V.merge.no_base)).toBeInTheDocument();
-  const save = screen.getByRole("button", { name: V.merge.save });
-  expect(save).toBeDisabled();
-  await user.click(within(screen.getByRole("radiogroup")).getByRole("radio", { name: /^Лаборатория/ }));
-  await waitFor(() => expect(save).toBeEnabled());
-  await user.click(save);
+  await user.click(await screen.findByRole("button", { name: V.merge.leave_out }));
+  await user.click(screen.getByRole("button", { name: V.merge.take }));
+  await user.click(screen.getByRole("button", { name: V.merge.leave_out }));
+  await user.click(choice(0, /^Анна/));
+  await user.click(await saveButton());
   await waitFor(() => expect(onDone).toHaveBeenCalled());
   expect(calls("merge")[0]?.body).toMatchObject({
-    digest: resultDigest(1),
-    choices: [{ id: "p1", take: "other" }],
+    choices: [
+      { id: "p1", take: "other" },
+      { id: ADDED.id, take: "mine" },
+    ],
+  });
+});
+
+test("merge: a text of one's own begins with mine, and what was chosen is there when one comes back", async () => {
+  const user = userEvent.setup();
+  versionsMock.state = "apart_same";
+  versionsMock.places = 1;
+  const onCancel = vi.fn();
+  const { unmount } = await renderWithApp(merge(vi.fn(), onCancel));
+  await screen.findByRole("radiogroup");
+  await user.click(choice(0, V.merge.text));
+  const field = () => screen.getByRole("textbox", { name: V.merge.text });
+  expect(field()).toHaveValue("Толщина 6 мм.");
+  await user.type(field(), " Проверено.");
+  // Esc in the field leaves only the field
+  await user.keyboard("{Escape}");
+  expect(onCancel).not.toHaveBeenCalled();
+  await user.keyboard("{Escape}");
+  expect(onCancel).toHaveBeenCalled();
+  unmount();
+  await renderWithApp(merge());
+  await screen.findByRole("radiogroup");
+  expect(field()).toHaveValue("Толщина 6 мм. Проверено.");
+  await user.click(await saveButton());
+  await waitFor(() => expect(calls("merge")).toHaveLength(1));
+  expect(calls("merge")[0]?.body).toMatchObject({
+    choices: [{ id: "p1", take: "text", text: "Толщина 6 мм. Проверено." }],
   });
 });
 
@@ -97,47 +142,46 @@ test("merge: a version that moved writes nothing and keeps the choices that stil
   versionsMock.places = 1;
   const onDone = vi.fn();
   await renderWithApp(merge(onDone));
-  const group = await screen.findByRole("radiogroup");
-  await user.click(within(group).getByRole("radio", { name: new RegExp(`^${V.merge.mine}`) }));
-  await waitFor(() => expect(screen.getByRole("button", { name: V.merge.save })).toBeEnabled());
-  const before = calls("merge/preview").length;
+  await screen.findByRole("radiogroup");
+  await user.click(choice(0, /^Моё/));
+  await waitFor(() => expect(calls("merge/preview")).toHaveLength(2));
   versionsMock.fail = "version_moved";
-  await user.click(screen.getByRole("button", { name: V.merge.save }));
+  await user.click(await saveButton());
   expect(await screen.findByRole("alert")).toHaveTextContent(V.merge.moved);
   expect(onDone).not.toHaveBeenCalled();
   // the places were read again and my choice is still there
-  await waitFor(() => expect(calls("merge/preview").length).toBeGreaterThan(before));
-  expect(within(screen.getByRole("radiogroup")).getByRole("radio", { checked: true })).toBeInTheDocument();
+  await waitFor(() => expect(calls("merge/preview").length).toBeGreaterThan(2));
+  expect(choice(0, /^Моё/)).toBeChecked();
 });
 
-test("merge: a refused result says so next to the buttons and reads the places again", async () => {
+test("merge: a refused result says so in the line and reads the places again", async () => {
   const user = userEvent.setup();
   versionsMock.state = "apart_same";
   versionsMock.places = 1;
-  await renderWithApp(merge(vi.fn()));
-  const group = await screen.findByRole("radiogroup");
+  await renderWithApp(merge());
+  await screen.findByRole("radiogroup");
   const before = calls("merge/preview").length;
   // the second preview (with the choice) finds the text moved
   versionsMock.fail = "version_moved";
-  await user.click(within(group).getByRole("radio", { name: /^Лаборатория/ }));
+  await user.click(choice(0, /^Анна/));
   expect(await screen.findByRole("alert")).toHaveTextContent(V.merge.moved);
-  await waitFor(() => expect(calls("merge/preview").length).toBeGreaterThan(before));
+  await waitFor(() => expect(calls("merge/preview").length).toBeGreaterThan(before + 1));
 });
 
-test("merge: a failed save leaves the step open with the choices", async () => {
+test("merge: a failed save leaves the joining open with the choices", async () => {
   const user = userEvent.setup();
   versionsMock.state = "apart_same";
   versionsMock.places = 1;
   const onDone = vi.fn();
   await renderWithApp(merge(onDone));
-  const group = await screen.findByRole("radiogroup");
-  await user.click(within(group).getByRole("radio", { name: /^Лаборатория/ }));
-  await waitFor(() => expect(screen.getByRole("button", { name: V.merge.save })).toBeEnabled());
+  await screen.findByRole("radiogroup");
+  await user.click(choice(0, /^Анна/));
+  await waitFor(() => expect(calls("merge/preview")).toHaveLength(2));
   versionsMock.fail = "template_check";
-  await user.click(screen.getByRole("button", { name: V.merge.save }));
+  await user.click(await saveButton());
   expect(await screen.findByRole("alert")).toBeInTheDocument();
   expect(onDone).not.toHaveBeenCalled();
-  await waitFor(() => expect(screen.getByRole("button", { name: V.merge.save })).toBeEnabled());
+  expect(choice(0, /^Анна/)).toBeChecked();
 });
 
 // --- sending ---
@@ -504,7 +548,10 @@ test("after an answer the queue, its counters and every record are read again", 
     expect(keys).toContain(k);
 });
 
-afterEach(resetQueue);
+afterEach(() => {
+  resetQueue();
+  forgetChoices();
+});
 
 test("a refused save of mine stops the merge: nothing is written, the choices stay", async () => {
   const user = userEvent.setup();
@@ -512,10 +559,9 @@ test("a refused save of mine stops the merge: nothing is written, the choices st
   versionsMock.places = 1;
   const onDone = vi.fn();
   await renderWithApp(merge(onDone));
-  await user.click(await screen.findByRole("radio", { name: /^Лаборатория/ }));
-  await waitFor(() => expect(screen.getByRole("button", { name: V.merge.save })).toBeEnabled());
+  await user.click(await screen.findByRole("radio", { name: /^Анна/ }));
   const sent = waitingSave(VERSIONED, true);
-  await user.click(screen.getByRole("button", { name: V.merge.save }));
+  await user.click(await saveButton());
   expect(await screen.findByText("Не записалось, текст у вас")).toBeVisible();
   expect(sent).toHaveLength(1);
   expect(calls("merge")).toEqual([]);
@@ -552,10 +598,9 @@ test("the merge opened from the send window compares from the taken text in all 
     <VersionsView recordRef={VERSIONED} at={R.lab3} step="merge" base="taken" />,
     `/atom/${VERSIONED}`,
   );
-  const save = await screen.findByRole("button", { name: V.merge.save });
-  await user.click(within(screen.getByRole("radiogroup")).getByRole("radio", { name: /^Лаборатория/ }));
-  await waitFor(() => expect(save).toBeEnabled());
-  await user.click(save);
+  await screen.findByRole("radiogroup");
+  await user.click(choice(0, /^Анна/));
+  await user.click(await saveButton());
   await waitFor(() => expect(calls("merge")).toHaveLength(1));
   const sent = [...calls("merge/preview"), ...calls("merge")].map((c) => (c.body as { base?: string }).base);
   expect(sent.length).toBeGreaterThanOrEqual(3);
@@ -566,7 +611,7 @@ test("a merge opened from the versions carries no base", async () => {
   versionsMock.state = "apart_same";
   versionsMock.places = 1;
   await renderWithApp(<VersionsView recordRef={VERSIONED} at={R.lab3} step="merge" />, `/atom/${VERSIONED}`);
-  await screen.findByRole("button", { name: V.merge.save });
+  await saveButton();
   await waitFor(() => expect(calls("merge/preview").length).toBeGreaterThan(0));
   expect(calls("merge/preview").every((c) => !("base" in (c.body as object)))).toBe(true);
 });
@@ -593,22 +638,30 @@ test("the send window prints the text that leaves", async () => {
   expect(page).not.toHaveTextContent(/\bweb\b|2026-12-20T/);
 });
 
-test("in a suggestion the sides are «Сейчас» and its author, and places carry their names", async () => {
+test("in a suggestion the sides are «Сейчас» and its author", async () => {
   // the proposal preview answers places as the merge preview does
   versionsMock.state = "apart_same";
   versionsMock.places = 2;
   await renderWithApp(
-    <MergeStep
-      aim={{ kind: "proposal", recordRef: VERSIONED, item: ITEM, otherName: "Пётр" }}
-      crystal={LAB.name}
+    <JoinRows
+      aim={{
+        kind: "proposal",
+        page: VERSIONED,
+        recordRef: VERSIONED,
+        item: ITEM,
+        names: { mine: LAB.name, other: "Пётр" },
+      }}
+      label={V.act.accept}
       onDone={vi.fn()}
     />,
   );
-  const groups = await screen.findAllByRole("radiogroup");
-  const first = groups[0] as HTMLElement;
-  expect(within(first).getByRole("radio", { name: new RegExp(`^${V.merge.now}`) })).toBeInTheDocument();
-  expect(within(first).getByRole("radio", { name: /^Пётр/ })).toBeInTheDocument();
-  expect(within(first).queryByRole("radio", { name: new RegExp(`^${V.merge.mine}`) })).toBeNull();
+  await screen.findAllByRole("radiogroup");
+  const names = within(screen.getAllByRole("radiogroup")[0] as HTMLElement)
+    .getAllByRole("radio")
+    .map((x) => x.getAttribute("aria-label") ?? "");
+  expect(names[0]).toMatch(/^Сейчас/);
+  expect(names[1]).toMatch(/^Пётр/);
+  expect(dimmed(await saveButton(V.act.accept))).toBe(true);
 });
 
 test("an accepted suggestion that somebody has written over since is not called taken back", async () => {
@@ -628,13 +681,13 @@ test("an accepted suggestion that somebody has written over since is not called 
     ),
   );
   await renderWithApp(<ProposalPane recordRef={CLOUD_REF} itemId={ITEM} who="Пётр" crystal={LAB.name} />);
-  await userEvent.click(await screen.findByRole("button", { name: V.merge.accept }));
+  await userEvent.click(await screen.findByRole("button", { name: V.act.accept }));
   await userEvent.click(await screen.findByRole("button", { name: M.write.undo }));
   expect(await screen.findByRole("alert")).toHaveTextContent(V.done.not_undone);
   expect(screen.queryByText(M.session.undone)).toBeNull();
 });
 
-test("«Написать самому» is offered only where the place takes a written text", async () => {
+test("a server of 0.1.0a19: the places stand by their names, a text of one's own only where it is taken", async () => {
   versionsMock.state = "apart_same";
   versionsMock.places = 2;
   server.use(
@@ -647,7 +700,7 @@ test("«Написать самому» is offered only where the place takes a 
         places: [
           {
             id: "p1",
-            field: "text",
+            field: "body",
             slot: "ru",
             name: null,
             lang: "ru",
@@ -671,19 +724,34 @@ test("«Написать самому» is offered only where the place takes a 
             other: "2",
             both_allowed: false,
           },
+          {
+            id: "p3",
+            field: "bib",
+            slot: "issued",
+            name: null,
+            lang: null,
+            part: null,
+            own_text: false,
+            base: null,
+            mine: JSON.stringify({ bib: { "date-parts": [[2021]] } }),
+            other: JSON.stringify({ bib: { "date-parts": [[2022]] } }),
+            both_allowed: false,
+          },
         ],
-        result: { payload: {}, changes: [], digest: "sha256:r", open: 2 },
+        result: { payload: {}, changes: [], digest: "sha256:r", open: 3 },
         status: "draft",
         exposes: { chats: [], catalyst: false },
       }),
     ),
   );
   await renderWithApp(merge());
-  const groups = await screen.findAllByRole("radiogroup");
-  expect(within(groups[0] as HTMLElement).getByRole("radio", { name: V.merge.text })).toBeInTheDocument();
-  expect(within(groups[1] as HTMLElement).queryByRole("radio", { name: V.merge.text })).toBeNull();
-  expect(screen.getAllByText(/Цена/).length).toBeGreaterThan(0);
-  expect(screen.getAllByText(/RU · строка 2/).length).toBeGreaterThan(0);
+  const group = (name: RegExp) => within(screen.getByRole("radiogroup", { name }));
+  await screen.findAllByRole("radiogroup");
+  expect(group(/RU · строка 2$/).getByRole("radio", { name: V.merge.text })).toBeInTheDocument();
+  expect(group(/Цена$/).queryByRole("radio", { name: V.merge.text })).toBeNull();
+  // a value of the bibliography is read as words, not as it lies in the record
+  const year = screen.getByRole("radio", { name: /^Анна\. 2022/ });
+  expect(year).not.toBeChecked();
 });
 
 // --- names ---

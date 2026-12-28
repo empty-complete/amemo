@@ -1,8 +1,8 @@
 import { compareText, drawn, markedText, wordDiff } from "./changes";
 
 /** The marked text as one reads it in a test: [-removed-], {+added+}. */
-const shown = (a: string, b: string) =>
-  markedText(a, b)
+const shown = (a: string, b: string, own?: boolean) =>
+  markedText(a, b, own)
     .replaceAll("\u2e24", "[-")
     .replaceAll("\u2e25", "-]")
     .replaceAll("\u2e22", "{+")
@@ -45,6 +45,12 @@ test.each([
   ],
 ])("%s", (_, a, b, text) => {
   expect(shown(a, b)).toBe(text);
+});
+
+test("a text beside the other one marks only its own words", () => {
+  const [a, b] = ["Отвес не больше двух градусов\n\nСухой", "Отвес не больше трёх градусов"];
+  expect(shown(a, b, true)).toBe("Отвес не больше {+трёх+} градусов");
+  expect(shown(b, a, true)).toBe("Отвес не больше {+двух+} градусов\n\n{+Сухой+}");
 });
 
 test("paragraphs: added, removed, moved; equal and empty texts", () => {

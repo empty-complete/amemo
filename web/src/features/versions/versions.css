@@ -243,43 +243,165 @@
   }
 }
 
-/* --- merge --- */
-/* the heading takes focus only to be read out (tabIndex -1): no frame on it */
-.vpane__h {
-  margin: 0;
-  font-size: var(--t-body);
-  font-weight: 600;
-  line-height: 20px;
-  outline: none;
-}
-.vmerge {
-  display: grid;
-  gap: var(--s-sm);
+/* --- joining (FINAL 7): the names in a column of 128, the texts beside them; between two places a thin line --- */
+.join {
+  --name: 8rem;
   min-width: 0;
 }
-.vmerge__count,
-.vmerge__name,
-.vmerge__note {
+.join__tools {
+  display: flex;
+  gap: var(--s-xs);
+  margin-right: var(--s-xs);
+}
+.join__tools > .rec__done {
+  margin-right: 0;
+}
+.join__cancel {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--foreground);
+}
+.join__save {
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* the two buttons are wider than the tools of reading */
+.join > .rec__title {
+  padding-right: 13rem;
+}
+.join[data-into] > .rec__title {
+  padding-right: 20rem;
+}
+.pillbtn[aria-disabled="true"] {
+  opacity: 0.5;
+}
+.join__body > * + * {
+  margin-top: 1.25rem;
+}
+.join > :is(.join__choice, .diff) {
+  margin-top: 1.25rem;
+}
+.join__choice {
+  padding-block: var(--s-sm);
+  border-block: 1px solid var(--separator);
+}
+.join__choice + .join__choice {
+  margin-top: 0;
+  border-top: 0;
+}
+.join__name {
   margin: 0;
-  color: var(--ink-2);
-  font-size: var(--t-label);
+  color: var(--muted);
 }
-.vmerge__place {
-  display: grid;
-  gap: var(--s-2xs);
+.join__choice .uiradios {
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
 }
-.vmerge__own textarea {
-  width: 100%;
+.join__choice .uiradio {
+  grid-template-columns: auto calc(var(--name) - 16px - var(--s-sm)) minmax(0, 1fr);
+  align-items: start;
+  min-height: 0;
+  padding: var(--s-xs) 0;
+  border: 0;
+  line-height: 1.6875rem;
 }
-.vmerge__acts,
+.join__choice .uiradio[data-hovered] {
+  background: none;
+}
+.join__choice .uiradio > .uicheck__box {
+  margin-top: 0.34375rem;
+}
+.join__choice .uiradio__name {
+  font-weight: 600;
+}
+.join__choice .uiradio__detail {
+  grid-column: 3;
+  color: var(--foreground);
+  font-size: var(--t-text);
+  white-space: normal;
+}
+.join__text {
+  display: block;
+}
+/* the words the other text does not have */
+.join__choice ins {
+  background: var(--select);
+  text-decoration-color: var(--muted);
+}
+.join__choice[data-made] .uiradio:not([data-selected]) .uiradio__detail,
+.join__choice[data-made] .uiradio:not([data-selected]) .prose {
+  color: var(--muted);
+}
+textarea.join__own {
+  display: block;
+  width: calc(100% - var(--name) - var(--s-sm));
+  margin-left: calc(var(--name) + var(--s-sm));
+  font-size: var(--t-text);
+  line-height: 1.6875rem;
+}
+/* whose a piece is, right under it */
+.join__whose {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--s-xs);
+  margin: var(--s-2xs) 0 0;
+  color: var(--muted);
+}
+.join__taken[data-out] :is(del, .prose:has(del)) {
+  background: none;
+  color: var(--muted);
+}
+.join__acts,
 .vproposal__acts {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--s-xs);
 }
-.vmerge__acts {
+.join__acts {
   justify-content: flex-end;
+  margin-top: var(--s-sm);
+}
+/* on a phone the two buttons are a row of their own over the title */
+.rec[data-room="phone"] .rec__bar:has(.join__tools) .rec__name {
+  display: none;
+}
+.rec[data-room="phone"] .rec__tools:has(> .join__tools) {
+  flex: 1;
+  min-width: 0;
+  margin-right: 0;
+}
+.rec[data-room="phone"] .join__tools {
+  flex: 1;
+  min-width: 0;
+  margin-right: 0;
+}
+.rec[data-room="phone"] .join__tools > * {
+  flex: 1;
+  justify-content: center;
+  height: 2.5rem;
+  min-width: 0;
+  margin: 0;
+}
+.rec[data-room="phone"] .rec__col > .join {
+  padding-top: 3.25rem;
+}
+.rec[data-room="phone"] .join > .rec__title {
+  padding-right: 0;
+}
+.rec[data-room="phone"] .join__choice .uiradio {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+.rec[data-room="phone"] .join__choice .uiradio__detail {
+  grid-column: 2;
+}
+.rec[data-room="phone"] textarea.join__own {
+  width: calc(100% - 16px - var(--s-sm));
+  margin-left: calc(16px + var(--s-sm));
 }
 .vproposal {
   display: grid;
@@ -360,13 +482,6 @@
   color: var(--ink-2);
 }
 
-.rec[data-room="phone"] .vmerge__acts {
-  position: sticky;
-  /* above the status bar of the phone, not under it */
-  bottom: var(--status-height, 0px);
-  padding-block: var(--s-xs);
-  background: var(--background);
-}
 @media (max-width: 40rem) {
   /* label, number and its button stay in one line */
   .vsum__rows li {

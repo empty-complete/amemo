@@ -334,11 +334,11 @@ textarea.fld {
   color: inherit;
   font: inherit;
   line-height: inherit;
-  field-sizing: content;
 }
 .rec__value > input {
   max-width: 100%;
   min-width: 6rem;
+  field-sizing: content;
 }
 .rec__value > input.rec__condition {
   color: var(--muted);

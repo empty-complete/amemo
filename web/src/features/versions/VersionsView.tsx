@@ -13,7 +13,7 @@ import { IconButton, Tip } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { type MenuRow, StepMenu } from "../../ui/StepMenu";
 import { wholeText } from "../../ui/textOf";
-import { arriveOwn } from "../record/arrival";
+import { type Arrival, arriveOwn } from "../record/arrival";
 import { Beside, useBeside } from "../record/Beside";
 import { useValues } from "../record/Facts";
 import { Failed } from "../record/Failed";
@@ -31,10 +31,10 @@ import { useWikiTarget } from "../record/useWikiRefs";
 import { landOwnSaves } from "../write/afterOwnSaves";
 import { loadDraft } from "../write/drafts";
 import { showPage } from "../write/land";
-import { MergeStep } from "./MergeStep";
+import { Joining } from "./Joining";
 import { baseOf } from "./tree";
 import { useChanges } from "./useChanges";
-import { type Joining, useDeeds, type VersionDeed } from "./useDeeds";
+import { type JoinOf, useDeeds, type VersionDeed } from "./useDeeds";
 import { useRowWord } from "./useRowWord";
 import { useVersions, type Versions } from "./useVersions";
 import { chosenRow, VersionCard } from "./VersionCard";
@@ -141,7 +141,14 @@ function Shown({
   const { place, open, close } = useBeside<Place>();
   const [marks, setMarks] = useState(true);
   const [rowsOpen, setRowsOpen] = useState(step === "elsewhere");
-  const [joining, setJoining] = useState<Joining | null>(null);
+  const [joining, setJoining] = useState<JoinOf | null>(null);
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
   const column = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   // the row of the version takes the focus when the versions open and after a deed, unless something else has it
@@ -174,11 +181,11 @@ function Shown({
   }, [chosen]);
 
   const toRecord = useCallback(
-    async (edit = false) => {
-      // its page opens with the editor
-      if (edit) arriveOwn(recordRef);
+    async (at?: Arrival) => {
+      // its page opens with the editor, or with the joining of what is typed
+      if (at) arriveOwn(recordRef, at);
       await navigate({ to: "/atom/$ref", params: { ref: recordRef }, search: {} as never, replace: true });
-      if (edit) return;
+      if (at) return;
       requestAnimationFrame(() => document.querySelector<HTMLElement>(".meta__said .golink")?.focus());
     },
     [navigate, recordRef],
@@ -195,6 +202,13 @@ function Shown({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [ownEsc, rowsOpen, leave]);
+
+  /** «Вернуться» of its toast, also after one has left the versions. */
+  const backTo = (was: JoinOf) => {
+    if (here.current) return setJoining(was);
+    const search = { view: "versions", at: was.node.id, step: "merge" };
+    void navigate({ to: "/atom/$ref", params: { ref: recordRef }, search: search as never });
+  };
 
   const node = drawn?.node;
   const text = drawn?.view;
@@ -309,7 +323,11 @@ function Shown({
       {/* no version holds what is typed and not saved */}
       {present && typed.waits && (
         <span className="meta__part meta__need">
-          <SessionLine typed={typed} onOpen={() => void toRecord(true)} />
+          <SessionLine
+            typed={typed}
+            onOpen={() => void toRecord("text")}
+            onJoin={() => void toRecord("join")}
+          />
         </span>
       )}
       {act && (
@@ -325,17 +343,26 @@ function Shown({
     </div>
   );
 
-  const body = joining ? (
-    <MergeStep
-      aim={joining.aim}
-      crystal={joining.crystal}
-      onCancel={() => setJoining(null)}
-      onDone={(made, what) => {
-        setJoining(null);
-        deeds.joined(joining, made, what);
-      }}
-    />
-  ) : versions.missing ? (
+  const title = titleOf(text ?? view, lang);
+  if (joining)
+    return (
+      <Joining
+        aim={joining.aim}
+        title={title}
+        home={view.crystal?.id}
+        crystal={joining.crystal}
+        onDone={(made) => {
+          setJoining(null);
+          if (made) deeds.joined(joining, made);
+        }}
+        onCancel={() => {
+          setJoining(null);
+          requestAnimationFrame(() => chosenRow(list.current)?.focus({ preventScroll: true }));
+        }}
+        onBack={() => backTo(joining)}
+      />
+    );
+  const body = versions.missing ? (
     <p className="muted">{t("versions.not_here")}</p>
   ) : drawn?.failed ? (
     <Failed retry={versions.retryText} />
@@ -345,7 +372,7 @@ function Shown({
     // while the versions come the record of today stands here, so that nothing jumps
     <VersionText view={text ?? view} base={text && was} recordRef={recordRef} onOpen={open} />
   );
-  const card = !wide && !joining && (
+  const card = !wide && (
     <VersionCard
       count={view.version_count ?? graph.nodes.filter((n) => !n.technical).length}
       node={chosen}
@@ -374,16 +401,14 @@ function Shown({
       </Beside>
     )
   );
-  const title = titleOf(text ?? view, lang);
   return (
     <Frame
       name={title}
       label="rec-title"
       top={card}
-      beside={!joining && beside}
-      deeds={!joining && act}
+      beside={beside}
+      deeds={act}
       tools={
-        !joining &&
         node && (
           <>
             {compared && (
@@ -400,7 +425,7 @@ function Shown({
               editing={false}
               finishing={false}
               opening={false}
-              onToggle={() => void toRecord(true)}
+              onToggle={() => void toRecord("text")}
             >
               <StepMenu label={t("page.more")} rows={() => menuOf(node, false)} />
             </Tools>
@@ -409,9 +434,9 @@ function Shown({
       }
     >
       <div ref={column}>
-        <RecordTitle view={text ?? view} base={joining ? undefined : text && was} id="rec-title" />
-        {!joining && line}
-        {!joining && deeds.question && <div className="rec__under">{deeds.question}</div>}
+        <RecordTitle view={text ?? view} base={text && was} id="rec-title" />
+        {line}
+        {deeds.question && <div className="rec__under">{deeds.question}</div>}
         {body}
       </div>
       <p className="sr-only" role="status">

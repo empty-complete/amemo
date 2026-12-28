@@ -15,6 +15,7 @@ import { RecordPage } from "../record/RecordPage";
 import { flushAll, resetQueue } from "../write/submitQueue";
 import { UndoToasts } from "../write/UndoToast";
 import ru from "./i18n/ru.json";
+import { forgetChoices } from "./kept";
 import { Who } from "./Who";
 
 const V = ru.versions;
@@ -66,6 +67,7 @@ const back = async (toast: string, button: string) => {
 
 afterEach(() => {
   resetQueue();
+  forgetChoices();
   document.getElementById("main")?.remove();
 });
 
@@ -293,16 +295,25 @@ test("others wrote after a proposal: the line says to which text it is, and «О
 test("the joined text can be taken back and brought again", async () => {
   Object.assign(versionsMock, { state: "apart_same", places: 1 });
   await open(`?view=versions&at=${R.lab3}&step=merge`);
-  await userEvent.click(await screen.findByRole("radio", { name: /^Лаборатория/ }));
-  const save = screen.getByRole("button", { name: V.merge.save });
-  await waitFor(() => expect(save).toBeEnabled());
-  await userEvent.click(save);
+  await userEvent.click(await screen.findByRole("radio", { name: /^Анна/ }));
+  await press(V.merge.save);
   await back(V.done.merge, mainRu.write.undo);
   await waitFor(() => expect(calls("undo")).toHaveLength(1));
   await back(mainRu.session.undone, mainRu.session.back);
   // the choices are not asked twice: the joined text itself is taken
   await waitFor(() => expect(calls("take")).toHaveLength(1));
   expect(calls("merge")).toHaveLength(1);
+});
+
+test("«Отмена» of a joining goes back to the version, «Вернуться» opens it with what was chosen", async () => {
+  Object.assign(versionsMock, { state: "apart_same", places: 1 });
+  await open(`?view=versions&at=${R.lab3}&step=merge`);
+  await userEvent.click(await screen.findByRole("radio", { name: /^Анна/ }));
+  await press(mainRu.versions.cancel);
+  await chosen(R.lab3);
+  await back(V.merge.kept, V.merge.back);
+  expect(await screen.findByRole("radio", { name: /^Анна/ })).toBeChecked();
+  expect(writes()).toEqual([]);
 });
 
 const CHAT = { chats: [{ id: "c1", name: "Рабочий чат" }], catalyst: false };

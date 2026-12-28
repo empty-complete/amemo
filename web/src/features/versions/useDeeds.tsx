@@ -26,15 +26,15 @@ import { deed } from "../write/deed";
 import { failed, remark, say } from "../write/submitQueue";
 import { useSubmit } from "../write/useSubmit";
 import { Exposure, needsExposure } from "./Exposure";
-import type { MergeAim } from "./MergeStep";
 import { ownLine, visible } from "./tree";
+import type { JoinAim } from "./useJoin";
 import { lineName, personName, versionError } from "./words";
 
 type View = components["schemas"]["RecordView"];
 /** A deed as a button: what it does with the text, and what stays. */
 export type VersionDeed = { id: string; label: string; hint: string; disabled: boolean; run: () => void };
 /** A joining in the place of the text. crystal: where the other text lies. */
-export type Joining = { node: VersionNode; aim: MergeAim; crystal: string };
+export type JoinOf = { node: VersionNode; aim: JoinAim; crystal: string };
 
 const undoOf = (made: VersionActionResult): VersionUndo | undefined =>
   made.changeset_id ? { changeset: made.changeset_id } : undefined;
@@ -57,7 +57,7 @@ export function useDeeds({
   legacy: boolean;
   /** The version a deed has left on top, or the one it was done with, when it was taken back. */
   onShow: (id: string) => void;
-  onJoin: (what: Joining) => void;
+  onJoin: (what: JoinOf) => void;
 }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
@@ -264,22 +264,27 @@ export function useDeeds({
     else run();
   };
 
+  /** A proposal is joined with the present text of its crystal, any other version with mine. */
   const join = (node: VersionNode, base?: "taken") => {
-    const line = lineOf(node);
-    const otherName = lineName(t, line);
-    const crystal = cloudOf(node)?.crystal?.name ?? "";
-    const aim: MergeAim = node.proposal
-      ? { kind: "proposal", recordRef: proposalRef(node), item: node.proposal, otherName }
-      : { kind: "merge", recordRef: ownRef, other: node.id, otherName, base };
+    const cloud = cloudOf(node);
+    const into = node.proposal ? cloud : (own ?? mine);
+    const crystal = cloud?.crystal?.name ?? "";
+    const my = personName(t, visible(graph.nodes, into?.head)?.who) || t("versions.you");
+    const who = personName(t, node.who);
+    const both = {
+      page: recordRef,
+      // two texts of one person are told apart by where they lie
+      names: { mine: my, other: who && who !== my ? who : lineName(t, lineOf(node)) || who },
+      into: into?.kind === "own" ? undefined : into?.crystal?.name,
+    };
+    const aim: JoinAim = node.proposal
+      ? { ...both, kind: "proposal", recordRef: proposalRef(node), item: node.proposal }
+      : { ...both, kind: "merge", recordRef: ownRef, other: node.id, base };
     onJoin({ node, aim, crystal });
   };
   /** The joined text is written: its toast, and the way back. */
-  const joined = (
-    { node, crystal }: Joining,
-    made: VersionActionResult,
-    what: "merge" | "accept" | "take_whole",
-  ) => {
-    if (what === "merge")
+  const joined = ({ node, aim, crystal }: JoinOf, made: VersionActionResult) => {
+    if (aim.kind === "merge")
       return put(
         node,
         t("versions.done.merge"),
@@ -290,7 +295,7 @@ export function useDeeds({
         },
         undoOf,
       );
-    // the choices were made in the step: they cannot be sent a second time from a toast
+    // the choices were made in the joining: they cannot be sent a second time from a toast
     put(
       node,
       t(own ? "versions.done.accept_mine" : "versions.done.accept", { crystal }),
