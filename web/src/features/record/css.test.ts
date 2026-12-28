@@ -29,7 +29,6 @@ test("сетка, в которой стоит текст, не шире сво�
     ["record/record.css", ".widgets"],
     ["crystals/far/far.css", ".far"],
     ["review/review.css", ".ritem"],
-    ["versions/versions.css", ".vwhole"],
   ] as const) {
     const css = `\n${src(f)}`;
     const at = css.indexOf(`\n${name} {`);

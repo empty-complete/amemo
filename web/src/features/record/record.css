@@ -1,20 +1,4 @@
-/* Экран записи: две колонки, каждая прокручивается сама; страница — нет. */
-.main__in:has(> .recpage) {
-  max-width: none;
-  height: 100%;
-  padding: 0;
-}
-/* the right panel reaches the edge of the window: the note keeps the place of the scroll bar, not the page */
-.main:has(.recpage) {
-  overflow: hidden;
-  scrollbar-gutter: auto;
-}
-.recpage {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  height: 100%;
-  min-height: 0;
-}
+/* The text of a record wherever it stands, and what the pages of a file, of a new record and of «Проверка» share */
 .note {
   overflow: auto;
   scrollbar-gutter: stable;
@@ -22,12 +6,6 @@
 }
 .note > * {
   max-width: 760px;
-  margin-inline: auto;
-}
-/* the page of a record is one column, as wide as its text is read. The rule is stronger than the margins of the parts:
-   a «margin: 12px 0» of a part would take it out of the column to the left edge of the page */
-.recpage > .note > * {
-  max-width: 680px;
   margin-inline: auto;
 }
 .note__bar {
@@ -62,10 +40,6 @@
     flex-basis: auto;
   }
 }
-/* a band over the record (replaced, answered) keeps air above the title, one over the text above the text */
-.tw-band + :is(.title, .prose) {
-  margin-top: var(--s-md);
-}
 .crumbs a {
   color: var(--muted);
   text-decoration: none;
@@ -73,14 +47,6 @@
 .crumbs a:hover {
   color: var(--foreground);
   text-decoration: underline;
-}
-.modes {
-  display: inline-flex;
-  gap: var(--s-3xs);
-}
-.modes [aria-pressed="true"] {
-  background: var(--press);
-  color: var(--press-ink);
 }
 h1.title {
   font-size: var(--t-title);
@@ -208,13 +174,6 @@ a.pill:hover {
   --dot: var(--fam-object);
 }
 
-.bigvalue {
-  margin-block: 0 var(--s-xs);
-  font-size: var(--t-title);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.01em;
-}
 /* the text of a record. The editor shows the same text with the same measures: features/write/write.css, .cm--edit */
 .prose {
   max-width: 680px;
@@ -510,17 +469,6 @@ summary.callout__head::after {
   font-weight: 500;
   color: var(--muted);
 }
-/* a card of «Упоминания»: with a title of two lines the kind, the status and the time stand on its first line */
-.widget .row,
-.widget .row .line1 {
-  align-items: start;
-}
-.widget .row .kind {
-  margin-top: 1px;
-}
-.widget .row__side {
-  min-height: 24px;
-}
 /* «Версии и история · 5»: one row that opens the screen «Версии» (it replaces the history fold) */
 .widget__row {
   display: flex;
@@ -534,20 +482,6 @@ summary.callout__head::after {
 }
 .widget__row:hover {
   color: var(--foreground);
-}
-/* the versions icon carries a dot when the cloud changed after «Оставить мою» */
-.note__versions[data-dot] {
-  position: relative;
-}
-.note__versions[data-dot]::after {
-  content: "";
-  position: absolute;
-  top: 5px;
-  right: 5px;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--warning);
 }
 .srcs {
   display: grid;
@@ -571,27 +505,12 @@ summary.callout__head::after {
   cursor: pointer;
   transition: box-shadow var(--dur-micro) var(--ease);
 }
-.src[aria-pressed="true"] {
-  outline: 2px solid var(--fam-source);
-  outline-offset: -2px;
-}
 .src__main {
   display: grid;
   min-width: 0;
 }
-.src.attached-file {
-  grid-template-columns: 1.25rem minmax(0, 1fr) auto;
-  align-items: center;
-  text-decoration: none;
-}
-.attached-file .name {
-  overflow-wrap: anywhere;
-}
 .src .name {
   font-weight: 500;
-}
-.attached-file:is(:hover, :focus-visible) .name {
-  text-decoration: underline;
 }
 .src .place {
   color: var(--muted);
@@ -607,24 +526,7 @@ summary.callout__head::after {
   flex-wrap: wrap;
   gap: var(--s-xs);
 }
-.rel {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-xs);
-  padding: var(--s-2xs) var(--s-xs);
-  border-radius: 6px;
-  background: var(--surface);
-  box-shadow: var(--surface-shadow);
-  font-size: var(--t-label);
-}
-.rel .r {
-  color: var(--muted);
-}
-.rel a {
-  color: var(--foreground);
-}
-.hist,
-.simil {
+.hist {
   display: grid;
   gap: var(--s-2xs);
   font-size: var(--t-label);
@@ -637,18 +539,6 @@ summary.callout__head::after {
 .hist time {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
-}
-.simil a {
-  display: flex;
-  align-items: center;
-  gap: var(--s-xs);
-  padding: var(--s-2xs) var(--s-xs);
-  border-radius: 6px;
-  color: var(--foreground);
-  text-decoration: none;
-}
-.simil a:hover {
-  background: var(--surface-secondary);
 }
 
 .cm {
@@ -670,26 +560,6 @@ summary.callout__head::after {
 .cm .cm-editor.cm-focused {
   outline: 2px solid var(--focus);
 }
-.agentview {
-  display: grid;
-  gap: var(--s-xs);
-}
-.agentview__bar {
-  display: flex;
-  align-items: center;
-  gap: var(--s-sm);
-}
-.agentview pre {
-  margin: 0;
-  padding: var(--s-md);
-  border-radius: var(--radius);
-  background: var(--surface-secondary);
-  font-family: var(--mono);
-  font-size: var(--t-meta);
-  line-height: 1.55;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
 
 .foot {
   display: flex;
@@ -703,121 +573,11 @@ summary.callout__head::after {
 .foot .spacer {
   flex: 1;
 }
-/* what a button of the foot opens takes a line of its own under the others */
-.foot > .unfold {
-  flex: 1 0 100%;
-  order: 1;
-}
 .foot .ref {
   font-family: var(--mono);
 }
 
-/* правая панель: «Источник» и «Окрестность» вкладками; ширина — разделителем, панель сворачивается */
-.side {
-  position: relative;
-  min-width: 0;
-  height: 100%;
-  min-height: 0;
-  border-left: 1px solid var(--separator);
-  background: var(--surface-secondary);
-}
-.side__grip {
-  position: absolute;
-  inset-block: 0;
-  left: -4px;
-  z-index: 3;
-  width: 8px;
-  cursor: col-resize;
-  touch-action: none;
-}
-.side__grip::after {
-  content: "";
-  position: absolute;
-  inset-block: 0;
-  left: 3px;
-  width: 2px;
-  background: transparent;
-  transition: background-color var(--dur-micro) var(--ease);
-}
-.side__grip:hover::after,
-.side__grip:active::after {
-  background: var(--separator);
-}
-.side__grip:focus-visible {
-  outline: 0;
-}
-.side__grip:focus-visible::after {
-  background: var(--focus);
-}
-.side__tabs {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  height: 100%;
-  min-height: 0;
-}
-.side__bar {
-  display: flex;
-  align-items: center;
-  gap: var(--s-xs);
-  padding: var(--s-xs) var(--s-sm) 0 var(--s-md);
-}
-.side__bar > :first-child {
-  flex: 1;
-  min-width: 0;
-}
-.side__panel {
-  min-height: 0;
-  overflow: hidden;
-}
-.side .srcpanel {
-  border-left: 0;
-  background: transparent;
-}
-.side__panel--map {
-  padding: var(--s-sm) var(--s-md) var(--s-md);
-}
-.side__panel--map > .memory-map-window {
-  height: 100%;
-  grid-template-rows: minmax(min(12rem, 100%), 1fr);
-  grid-template-columns: minmax(0, 1fr);
-  overflow: auto;
-}
-.side--collapsed {
-  display: grid;
-  align-content: start;
-  justify-items: center;
-  width: 44px;
-  padding-top: var(--s-sm);
-}
-
 @media (max-width: 64rem) {
-  .side {
-    width: auto !important;
-    height: auto;
-    border-top: 1px solid var(--separator);
-    border-left: 0;
-  }
-  .side__grip {
-    display: none;
-  }
-  .side__panel--map {
-    height: 360px;
-  }
-  .side--collapsed {
-    width: auto;
-    padding: var(--s-xs);
-  }
-  .main:has(.recpage) {
-    overflow: auto;
-    scrollbar-gutter: stable;
-  }
-  .main__in:has(> .recpage) {
-    height: auto;
-  }
-  .recpage {
-    grid-template-columns: minmax(0, 1fr);
-    height: auto;
-  }
   .note {
     overflow: visible;
     padding: var(--s-md);
@@ -828,15 +588,6 @@ summary.callout__head::after {
   .hist li {
     grid-template-columns: minmax(0, 1fr);
     gap: 0;
-  }
-}
-
-/* here the page itself scrolls (shell.css): a scroll area of its own around the record would hold nothing back, and
-   the foot of the editor could not stick to the window */
-@media (max-width: 60rem) {
-  .main:has(.recpage) {
-    overflow: visible;
-    scrollbar-gutter: auto;
   }
 }
 
@@ -906,12 +657,6 @@ summary.callout__head::after {
   display: flex;
   flex-wrap: wrap;
   gap: var(--s-md);
-}
-.hist li > .diff,
-.hist li > .region-msg,
-.hist li > p {
-  grid-column: 1 / -1;
-  margin: 0;
 }
 .linkbtn {
   padding: 0;

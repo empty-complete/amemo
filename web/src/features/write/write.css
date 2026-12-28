@@ -478,12 +478,6 @@ body:has(.editor__foot--stick:not(:empty)) .undo-stack {
 .editor__keys {
   font-size: var(--t-meta);
 }
-.note__status {
-  display: block;
-  margin-bottom: var(--s-sm);
-  color: var(--success);
-  font-size: var(--t-label);
-}
 
 .object-field {
   display: grid;
