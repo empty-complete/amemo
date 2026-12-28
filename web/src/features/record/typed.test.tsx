@@ -80,7 +80,8 @@ async function openPage(address = `/atom/${N1}`) {
   const back = () => act(() => router.navigate({ to: "/atom/$ref", params: { ref: N1 } }));
   const search = { view: "versions" } as never;
   const versions = () => act(() => router.navigate({ to: "/atom/$ref", params: { ref: N1 }, search }));
-  return { user, away, back, versions };
+  const previous = () => act(() => router.history.back());
+  return { user, away, back, versions, previous };
 }
 /** The first of them: the card under a note has «Править» too. */
 const pencil = async () => (await screen.findAllByRole("button", PENCIL))[0] as HTMLElement;
@@ -138,6 +139,21 @@ test.each(Object.keys(WAYS))("leaving the editor saves what is typed: %s", async
   await waitFor(() => expect(loadDraft(KEY)).toBeNull());
   expect(seen.sent).toEqual([expect.objectContaining({ base_revision: 1 })]);
   expect(seen.sent[0]?.payload.label).toEqual({ ru: TYPED });
+  expect(lost()).toBe(0);
+});
+
+test("«Назад» saves what is typed, and the page has it when one comes again", async () => {
+  const seen = typedService();
+  const { user, back, previous } = await openPage("/records");
+  await back();
+  await user.click(await pencil());
+  await user.clear(await title());
+  await user.type(await title(), TYPED);
+  const lost = watchWords(seen, TYPED);
+  await previous();
+  expect(await screen.findByText(`Сохранено: «${TYPED}»`)).toBeInTheDocument();
+  await back();
+  expect(await screen.findByRole("heading", { level: 1, name: TYPED })).toBeInTheDocument();
   expect(lost()).toBe(0);
 });
 
