@@ -33,9 +33,9 @@ const gone = (role: string) => waitFor(() => expect(screen.queryByRole(role)).to
 /** The next opening of the access ends in a fault of the service. */
 function startFails() {
   const down = { type: "about:blank", title: "internal", status: 500, code: "internal" };
-  server.use(
-    http.post("/api/v1/cloud-access/start", () => HttpResponse.json(down, { status: 500 }), { once: true }),
-  );
+  const headers = { "content-type": "application/problem+json" };
+  const answer = () => HttpResponse.json(down, { status: 500, headers });
+  server.use(http.post("/api/v1/cloud-access/start", answer, { once: true }));
 }
 
 test("[Подключить всё] of a family: programs, a sleeping distribution, last the site", async () => {
