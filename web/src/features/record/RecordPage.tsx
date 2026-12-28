@@ -936,6 +936,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                   onAction={async (key) => {
                     if (key === "enqueue") {
                       try {
+                        await landOwnSaves(view.ref);
                         await api.POST("/review/enqueue", { body: { ref: view.ref, reason: "audit" } });
                         setNote(t("edit.enqueued"));
                       } catch (e) {

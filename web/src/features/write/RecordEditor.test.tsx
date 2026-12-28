@@ -23,7 +23,7 @@ import { loadDraft, saveDraft } from "./drafts";
 import { setMentionKind } from "./mentionKind";
 import { emptyDraft } from "./proposal";
 import { RecordEditor, type RecordEditorProps } from "./RecordEditor";
-import { landing, resetQueue, UNDO_MS } from "./submitQueue";
+import { enqueue, landing, resetQueue, UNDO_MS } from "./submitQueue";
 
 vi.mock("../map/MapCanvas", () => ({ default: () => null }));
 vi.mock("../source/PdfPage", () => ({ default: () => null }));
@@ -246,6 +246,37 @@ test("запись модели правится: подсказка о стат
   await user.click(screen.getByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ }));
   expect(await screen.findByText(/статус не изменится/)).toBeInTheDocument();
   expect(screen.getByRole("textbox", { name: "Заголовок" })).toBeInTheDocument();
+});
+
+test.each([true, false])("проверка ждёт отправки отложенной правки (отказ: %s)", async (refused) => {
+  const calls: string[] = [];
+  server.use(
+    http.post("/api/v1/review/enqueue", () => {
+      calls.push("review");
+      return HttpResponse.json({ item_id: "1" });
+    }),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
+  await user.click(await screen.findByRole("button", { name: "Ещё" }));
+  const review = await screen.findByRole("menuitem", { name: "Поставить на проверку" });
+  const change = { target: "atom" as const, payload: { kind: "note" }, record_id: A3.slice(4) };
+  act(() => {
+    enqueue({
+      what: "заметка",
+      about: [],
+      kind: "note",
+      label: "Правка",
+      body: { proposals: [change], links: [] },
+      run: async () => {
+        if (refused) throw new Error("refused");
+        calls.push("saved");
+      },
+    });
+  });
+  await user.click(review);
+  expect(await screen.findByText(i18n.t(refused ? "live.not_saved" : "edit.enqueued"))).toBeVisible();
+  expect(calls).toEqual(refused ? [] : ["saved", "review"]);
 });
 
 test("смена вида подставляет форму шаблона; своё свойство переживает исходник", async () => {
