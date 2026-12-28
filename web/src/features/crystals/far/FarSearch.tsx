@@ -1,10 +1,10 @@
-// «Искать в других» (net-9): under the own results, a button that sends the query to the crystals kept in brief.
-// Nothing leaves before the press; the hint names who will see the query. A kept topic that matches a word of the
-// query is named without any request.
+// «Искать в чужих кристаллах» (net-9): under the own results, a button that sends the query to the crystals kept in
+// brief. Nothing leaves before the press; the hint names who will see the query. A kept topic that matches a word of
+// the query is named without any request.
 import { Button } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../../api/errors";
 import type { components } from "../../../api/schema";
@@ -15,7 +15,8 @@ import "./far.css";
 
 type Found = components["schemas"]["FarSearch"];
 
-export function FarSearch({ q }: { q: string }) {
+/** children: what else can be done now, in one row with the button; it stands there also without such crystals. */
+export function FarSearch({ q, children }: { q: string; children?: ReactNode }) {
   const { t } = useTranslation();
   const names = useQuery({
     queryKey: ["far-names"],
@@ -26,7 +27,7 @@ export function FarSearch({ q }: { q: string }) {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
   const crystals = names.data?.crystals ?? [];
-  if (!crystals.length || !q.trim()) return null;
+  if (!crystals.length || !q.trim()) return children ? <div className="far__actions">{children}</div> : null;
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const topics = crystals.flatMap((c) =>
     c.topics.filter((topic) => words.includes(topic.toLowerCase())).map((topic) => ({ c, topic })),
@@ -50,6 +51,7 @@ export function FarSearch({ q }: { q: string }) {
     }
   };
   const shown = found && found.q === q ? found.data : null;
+  const none = shown?.groups.every((g) => g.state === "fresh" && !g.items.length);
   return (
     <div className="far__group far__search">
       {topics.map(({ c, topic }) => (
@@ -57,20 +59,25 @@ export function FarSearch({ q }: { q: string }) {
           {t("far.topic", { name: c.name, topic })}
         </Link>
       ))}
-      {!shown && (
-        <span className="far__actions">
-          <Button size="sm" variant="secondary" isPending={busy} onPress={() => void ask()}>
-            {t("far.search")}
-          </Button>
-          <InfoTip label={t("far.search")}>
-            {t("far.goes_to", {
-              names: crystals.map((c) => c.name).join(", "),
-            })}
-          </InfoTip>
-        </span>
+      {(children || !shown) && (
+        <div className="far__actions">
+          {children}
+          {!shown && (
+            <>
+              <Button size="sm" variant="secondary" isPending={busy} onPress={() => void ask()}>
+                {t("far.search")}
+              </Button>
+              <InfoTip label={t("far.search")}>
+                {t("far.goes_to", {
+                  names: crystals.map((c) => c.name).join(", "),
+                })}
+              </InfoTip>
+            </>
+          )}
+        </div>
       )}
       {failure && <p role="alert">{failure}</p>}
-      {shown?.groups.map((g) => (
+      {(none ? [] : (shown?.groups ?? [])).map((g) => (
         <section key={g.crystal.id} className="far__group" aria-label={g.crystal.name}>
           <h3>{t("far.group", { name: g.crystal.name, count: g.items.length })}</h3>
           {g.state === "no_connection" ? (
@@ -93,6 +100,10 @@ export function FarSearch({ q }: { q: string }) {
           )}
         </section>
       ))}
+      {/* the region stands there before its words: a reader says only what comes into one */}
+      <p className="far__strip" role="status">
+        {none && t("far.none")}
+      </p>
     </div>
   );
 }
