@@ -1,8 +1,8 @@
 """Тот же текст для цитирования (литература, lit-9; спецификация, раздел 6.6).
 
 Тот же путь, новый отпечаток — новая версия. Тот же ли у неё текст для цитирования, решается при чтении:
-  - быстрый путь — равный хэш нормализованного текста (object_facts.text_norm);
-  - иначе каждая цитата каждого источника, который цитирует прежнюю версию, должна найтись на своей странице.
+  - каждая цитата должна найтись на своей странице по общему правилу очереди проверки;
+  - без цитат нужно равенство хэшей нормализованного текста (object_facts.text_norm).
 Нашлись все — строка object_text_equal связывает отпечатки (same_as — самый ранний из группы); пункт проверки не
 ставится (review.on_new_version пропускается), ни одна запись не меняется. Не нашлись — пункт source_changed получает
 каждая запись, чья цитата в новом тексте не стоит; остальные не спрашиваются.
@@ -57,18 +57,23 @@ def decide(conn: psycopg.Connection, object_id: uuid.UUID, old_n: int, new_n: in
                              (object_id, n)).fetchone()[0] for n in (old_n, new_n))
     if old is None or new is None or old == new or not pages:
         return False
-    equal = False
+    from . import review
+    from .legacy_entities import QUOTE_JOIN
+
     row = conn.execute("SELECT text_norm FROM object_facts WHERE digest = %s", (old,)).fetchone()
-    if row is not None and row[0] is not None and row[0] == norm_hash(pages):
-        equal = True
-    else:
-        # the card or edition that holds the file cites it without a quote: that source asks no quote (same-work-5)
-        cited = conn.execute("SELECT s.quote, s.page FROM source s JOIN atom_revision r ON r.id = s.atom_revision_id "
-                             "JOIN atom a ON a.id = r.atom_id WHERE s.object_id = %s AND s.object_version < %s AND NOT "
-                             "(s.quote IS NULL AND a.kind IN ('document', 'edition'))", (object_id, new_n)).fetchall()
-        if cited and all(q for q, _ in cited):
-            doc = sources.DocText.of(pages)
-            equal = all(sources.find_quote(doc, q, p).verdict == "ok" for q, p in cited)
+    equal = row is not None and row[0] is not None and row[0] == norm_hash(pages)
+    rows = conn.execute(
+        "SELECT s.quote, coalesce(s.page, was.page), coalesce(s.verdict, was.verdict), s.selectors, s.object_version "
+        f"FROM source s {QUOTE_JOIN}JOIN atom_revision r ON r.id = s.atom_revision_id JOIN atom a ON a.id = r.atom_id "
+        "WHERE s.object_id = %s AND s.object_version < %s "
+        "AND NOT (s.quote IS NULL AND a.kind IN ('document', 'edition'))", (object_id, new_n)).fetchall()
+    cited = [{"position": i, "quote": q, "page": p, "verdict": v, "selectors": sel, "object_version": n}
+             for i, (q, p, v, sel, n) in enumerate(rows) if q]
+    if cited:
+        found = review.exact_pages(conn, object_id, sources.DocText.of(pages), cited, {})
+        # При переносе review.on_new_version запишет новую страницу, не меняя прежнюю версию.
+        equal = (equal or len(cited) == len(rows)) and all(
+            s["position"] in found and review.cited_page(s) in (None, found[s["position"]]) for s in cited)
     if equal:
         conn.execute("INSERT INTO object_text_equal (digest, same_as) VALUES (%s, %s) ON CONFLICT (digest) DO NOTHING",
                      (new, _root(conn, old)))

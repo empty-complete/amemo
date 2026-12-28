@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import unicodedata
 import uuid
 from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone
@@ -189,16 +190,22 @@ def _version_text(conn, object_id, n: int):
 
 
 def cited_page(source: dict) -> int | None:
+    if source.get("verdict") in MATCHED and source.get("page"):
+        return source["page"]
     for selector in source.get("selectors") or []:
         if selector.get("type") == "page" and str(selector.get("value")).isdigit():
             return int(selector["value"])
-    return source.get("page")
+    return source.get("page") if "verdict" not in source else None
 
 
 def quote_page(old: list[str], new: list[str], text: str, page: int | None) -> int | None:
-    """Номер страницы в двух полных нормализованных текстах. Старое повторение не доказывает перенос."""
-    if not old or not new or not text:
+    """На своей странице достаточно целой цитаты (для короткой — в обоих текстах). Иначе нужен
+    однозначный перенос страницы или одно новое место цитаты, не прежнее повторение."""
+    from . import sources
+
+    if not new or not text:
         return None
+    text = unicodedata.normalize("NFC", text)
     left = r"(?<!\w)" if text[0].isalnum() else ""
     right = r"(?!\w)" if text[-1].isalnum() else ""
     if text[0].isdigit():
@@ -207,11 +214,20 @@ def quote_page(old: list[str], new: list[str], text: str, page: int | None) -> i
             left += r"(?<!\d )"
     if text[-1].isdigit():
         right += r"(?![.,/]\d)"
-        if re.fullmatch(r"[+−–‒—‐‑﹣－-]?\d{1,3}(?: \d{3})*", text):
+        if re.search(r"(?<!\d)[+−–‒—‐‑﹣－-]?\d{1,3}(?: \d{3})*$", text):
             right += r"(?! \d{3}(?!\d))"
     pattern = re.compile(left + re.escape(text) + right)
-    before = {i for i, t in enumerate(old, 1) if pattern.search(t)}
-    after = {i for i, t in enumerate(new, 1) if pattern.search(t)}
+
+    def holds(line):
+        return pattern.search(unicodedata.normalize("NFC", line))
+
+    if page and 0 < page <= len(new) and holds(new[page - 1]):
+        if len(text) >= sources.MIN_QUOTE or (page <= len(old) and holds(old[page - 1])):
+            return page
+    if not old:
+        return None
+    before = {i for i, t in enumerate(old, 1) if holds(t)}
+    after = {i for i, t in enumerate(new, 1) if holds(t)}
     if not before or not after:
         return None
     if page is None:
@@ -229,10 +245,9 @@ def quote_page(old: list[str], new: list[str], text: str, page: int | None) -> i
                 same.update((i, i + c - a) for i in range(a + 1, b + 1) if i in before)
     if same.get(page) in after:
         return same[page]
-    free = after.difference(same.values(), before)
-    if len(free) == 1 and len(after) >= len(before) and len(before) - len(after.intersection(same.values())) == 1:
-        return next(iter(free))
-    return None
+    occupied = {same.get(i, i) for i in before}
+    free = after - occupied
+    return next(iter(free)) if len(free) == 1 else None
 
 
 def exact_pages(conn, object_id, doc, cited: list[dict], texts: dict) -> dict[int, int]:
@@ -247,10 +262,8 @@ def exact_pages(conn, object_id, doc, cited: list[dict], texts: dict) -> dict[in
         if key not in texts:
             texts[key] = _version_text(conn, *key)
         old = texts[key]
-        if old is None:
-            continue
-        text = sources.normalize(source.get("quote") or "")[0]
-        page = quote_page([t for t, _ in old.norm], new, text, cited_page(source))
+        text = sources.normalize(unicodedata.normalize("NFC", source.get("quote") or ""))[0]
+        page = quote_page([t for t, _ in old.norm] if old else [], new, text, cited_page(source))
         if page is not None:
             found[source["position"]] = page
     return found
@@ -259,12 +272,14 @@ def exact_pages(conn, object_id, doc, cited: list[dict], texts: dict) -> dict[in
 def _stands(conn, doc, revision_id: uuid.UUID, object_id, n: int, texts: dict) -> bool:
     """Все цитаты стоят в новом тексте. Новую страницу запоминаем отдельно от исходной версии записи."""
     rows = conn.execute(
-        "SELECT id, position, quote, page, selectors, object_version FROM source "
-        "WHERE atom_revision_id = %s AND object_id = %s "
-        "AND object_version < %s AND nullif(btrim(quote), '') IS NOT NULL ORDER BY position",
+        "SELECT s.id, s.position, s.quote, coalesce(s.page, was.page), coalesce(s.verdict, was.verdict), "
+        f"s.selectors, s.object_version FROM source s {QUOTE_JOIN}"
+        "WHERE s.atom_revision_id = %s AND s.object_id = %s "
+        "AND s.object_version < %s AND nullif(btrim(s.quote), '') IS NOT NULL ORDER BY s.position",
         (revision_id, object_id, n)).fetchall()
-    cited = [{"position": pos, "quote": quote, "page": page, "selectors": selectors, "object_version": version}
-             for _, pos, quote, page, selectors, version in rows]
+    cited = [{"position": pos, "quote": quote, "page": page, "verdict": verdict,
+              "selectors": selectors, "object_version": version}
+             for _, pos, quote, page, verdict, selectors, version in rows]
     found = exact_pages(conn, object_id, doc, cited, texts)
     for key, pos, *_ in rows:
         if pos in found:
