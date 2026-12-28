@@ -91,3 +91,24 @@ test("Retry reacquires the session after the service rejects an expired cookie",
   const record = await page.request.get(`/api/v1/records/${ref}`);
   expect(await record.json()).toMatchObject({ agent: expect.stringMatching(/^person:/), status: "verified" });
 });
+
+test("a window that outlived a restart of the service still writes as the person", async ({ page }) => {
+  const opened = page.waitForResponse((response) => response.url().endsWith("/api/v1/session"));
+  await page.goto("./changes");
+  await (await opened).finished();
+  const jar = page.context();
+  const own = (await jar.cookies()).find((cookie) => cookie.name === "amemo_session");
+  if (!own) throw new Error("the page has no cookie of the person");
+  await jar.addCookies([{ ...own, value: "of-an-earlier-start" }]);
+  await head(page).click();
+  const sheet = page.getByRole("dialog");
+  await sheet.getByRole("textbox").fill("Synthetic thought of a window left open overnight");
+  const taken = page.waitForResponse(
+    (response) => response.url().endsWith("/api/v1/submit") && response.status() === 200,
+  );
+  await page.keyboard.press("Control+Enter");
+  const [{ ref }] = (await (await taken).json()).records;
+  await expect(sheet).toHaveCount(0);
+  const record = await page.request.get(`/api/v1/records/${ref}`);
+  expect(await record.json()).toMatchObject({ agent: expect.stringMatching(/^person:/), status: "verified" });
+});
