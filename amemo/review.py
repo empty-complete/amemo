@@ -414,12 +414,14 @@ def refutation_sql(record: str, n: str) -> str:
 
 def proof_sql(record: str, n: str) -> str:
     """SQL-выражение: на чём стоит текст записи (её ревизия с номером n) — 'compared' (последний ответ о нём — модель
-    сравнила его с источником и подтвердила), 'person' (последним его писал человек: сам собой такой текст не
-    сравнивается) или NULL. Статус auto_verified переживает правку, поэтому «сравнено с источником» говорят по этому
-    ответу, а не по статусу (agents.hooks, anthology). record и n — выражения из кода."""
+    сравнила его с источником и подтвердила), 'person' (его написал человек: сам собой такой текст не сравнивается) или
+    NULL. Статус auto_verified переживает правку, поэтому «сравнено с источником» говорят по этому ответу, а не по
+    статусу (agents.hooks, anthology). Слова программы, которые человек только вернул, отменив объединение или ответ,
+    его словами не становятся: автор — тот, кто подписан под текстом (credits). record и n — выражения из кода."""
     agreed = _answer_sql(record, n, "rf.outcome = 'confirmed' AND rf.method = 'llm_judge'")
-    return (f"(CASE WHEN {agreed} THEN 'compared' "
-            f"WHEN starts_with({authorship.text_agent_sql(record, n)}, 'person:') THEN 'person' END)")
+    writer = (f"(SELECT {credits.writer_sql('pr.id', revision=True)} FROM atom_revision pr "
+              f"WHERE pr.atom_id = {record} AND pr.n = {n})")
+    return f"(CASE WHEN {agreed} THEN 'compared' WHEN starts_with({writer}, 'person:') THEN 'person' END)"
 
 
 def refutations(conn, revisions: Sequence) -> dict[uuid.UUID, tuple[int, str]]:

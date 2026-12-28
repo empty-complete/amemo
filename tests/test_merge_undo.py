@@ -27,6 +27,8 @@ def test_undo_returns_links_text_and_status(kb):
     after = lookup.get(kb, "atom", a)
     assert after["summary_plain"] == before["summary_plain"] and after["revision"] == 3
     assert credits.current_writer(kb, f"atm:{a}") == MODEL                # слова прежние — и автор у них прежний
+    assert kb.execute(f"SELECT {review.proof_sql('c.atom_id', 'c.n')} FROM atom_current c WHERE c.atom_id = %s",
+                      (a,)).fetchone() == (None,)                         # человек их вернул, а не проверил
     assert retired_at(kb, original) is not None                         # история цела: исходная связь — выведена
     assert active_links(kb, b) == [("used_in", b, c)]                     # и создана заново
     assert ("used_in", a, c) not in active_links(kb, a)
