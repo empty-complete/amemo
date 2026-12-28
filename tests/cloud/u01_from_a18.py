@@ -1,22 +1,9 @@
 """A server base and a member base made by 0.1.0a18 are updated to this build: the member first, then the server."""
 import json
 import os
-import urllib.request
 
 from live import URL, HTTPError, Member, check, log, sh, step, unique, wait
-
-
-def server_call(method: str, path: str, token: str, body=None):
-    data = json.dumps(body).encode() if body is not None else None
-    req = urllib.request.Request(URL + path, data=data, method=method, headers={
-        "Authorization": f"Bearer {token}", "Accept": "application/json",
-        **({"Content-Type": "application/json"} if data else {})})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        return json.loads(r.read() or b"null")
-
-
-def token_of(member: Member) -> str:
-    return member.sql("SELECT token FROM remote ORDER BY name LIMIT 1").strip()
+from mixed import server_call, token_of
 
 
 def run(world):
