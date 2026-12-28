@@ -140,6 +140,15 @@ def propose(conn, older: dict, newer: dict, *, agent: str) -> str | None:
     return str(item["id"]) if item else None
 
 
+def reoffer(conn, a, b, *, agent: str) -> str | None:
+    """Вернуть вопрос о двух живых карточках, не объединяя их автоматически."""
+    first, second = _card(conn, a), _card(conn, b)
+    if first is None or second is None or first["crystal"] != second["crystal"]:
+        return None
+    older, newer = sorted((first, second), key=lambda c: (c["created"], str(c["id"])))
+    return propose(conn, older, newer, agent=agent)
+
+
 def zotero_unread(conn, a, b) -> bool:
     """Обе карточки — элементы Zotero с вложениями, и хоть одно вложение ещё не прочитано: равенства файлов не видно,
     объединять без вопроса нельзя (5.9: тексты могут быть разные). Равный md5 вложений — тот же файл."""

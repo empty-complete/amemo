@@ -74,7 +74,10 @@ export default function DocumentQuestions({ kind, close }: { kind: Kind; close: 
           item={current}
           index={answered.length + 1}
           total={answered.length + (rows?.length ?? 0)}
-          next={() => setAnswered((old) => [...old, current.id])}
+          next={(done) => {
+            setAnswered((old) => (done ? [...old, current.id] : old.filter((id) => id !== current.id)));
+            void list.refetch();
+          }}
         />
       )}
       {!pair && rows?.map((row) => (
@@ -95,7 +98,17 @@ export default function DocumentQuestions({ kind, close }: { kind: Kind; close: 
   );
 }
 
-function Pair({ item, index, total, next }: { item: Item; index: number; total: number; next: () => void }) {
+function Pair({
+  item,
+  index,
+  total,
+  next,
+}: {
+  item: Item;
+  index: number;
+  total: number;
+  next: (done: boolean) => void;
+}) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const [keep, setKeep] = useState<string>();
@@ -125,12 +138,13 @@ function Pair({ item, index, total, next }: { item: Item; index: number; total: 
           try {
             await undo();
             refreshAfterMerge(client);
+            next(false);
           } catch (e) {
             failed(errorText(e, t("region.offline")));
           }
         });
       else remark(text);
-      next();
+      next(true);
       for (const key of ["documents", "document-card", "record", "review-items", "needs"])
         void client.invalidateQueries({ queryKey: [key] });
     },

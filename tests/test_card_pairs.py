@@ -3,7 +3,7 @@
 import pymupdf
 import pytest
 
-from amemo import card_pairs, check, merges, objects
+from amemo import card_pairs, check, duplicates, merges, objects
 from amemo.check import Proposal
 from test_service_write import PERSON
 
@@ -41,6 +41,16 @@ def file(kb, store, tmp_path, name, text):
 
 
 ARTICLE = {"type": "article-journal", "title": "Wind loads on tall buildings", "DOI": "10.1000/wind.1"}
+
+
+def test_withdrawing_different_reopens_the_card_pair(kb, store, docs):
+    a = card(kb, store, docs, ARTICLE)
+    b = card(kb, store, docs, ARTICLE, origins={"DOI": "pattern"})
+    assert pairs(kb, a, b) == 1
+    mark = duplicates.mark_distinct(kb, a, b, agent=PERSON)
+    assert pairs(kb, a, b) == 0
+    duplicates.withdraw_distinct(kb, mark["id"], agent=PERSON)
+    assert pairs(kb, a, b) == 1
 
 
 def test_p5_11_one_trusted_doi_merges_and_a_doi_from_a_pattern_only_proposes(kb, store, docs):

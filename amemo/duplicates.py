@@ -1161,6 +1161,9 @@ def withdraw_distinct(conn: psycopg.Connection, mark_id, *, agent: str) -> dict:
         records._ensure_agent(conn, agent)
         row = conn.execute("UPDATE distinct_pair SET withdrawn_at = now(), withdrawn_by = %s WHERE id = %s "
                            f"AND withdrawn_at IS NULL AND {visibility.edge_sql('distinct_pair.a', 'distinct_pair.b')} RETURNING a, b", (agent, records.as_uuid(mark_id, "id"))).fetchone()
+        if row is not None:
+            from . import card_pairs
+            card_pairs.reoffer(conn, *row, agent=agent)
     if row is None:
         raise records.RecordNotFound(f"no live mark {mark_id}")
     return {"id": str(mark_id), "a": f"atm:{row[0]}", "b": f"atm:{row[1]}"}
