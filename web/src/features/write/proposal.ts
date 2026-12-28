@@ -125,9 +125,11 @@ export interface Draft {
   beside?: string;
   /** A stored record: who types, over what, and what became of the text. Absent in drafts of 0.1.0a19; not sent. */
   session?: Session;
-  /** The text lies aside under a key of its own (session.setAside), why and since when. */
-  kept?: { as: "undone" | "removed" | "private" | "other"; at: number };
+  /** The text lies aside under a key of its own (session.setAside), why and since when. was: removed from «Черновики»,
+   * where it lay aside already. */
+  kept?: { as: LaidAs; at: number; was?: LaidAs };
 }
+export type LaidAs = "undone" | "removed" | "private" | "other";
 export interface Proposal {
   target: "atom" | "entity";
   payload: Record<string, unknown>;

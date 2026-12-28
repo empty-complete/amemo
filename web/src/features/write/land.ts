@@ -12,8 +12,10 @@ import { auth } from "../../api/auth";
 import { api, data } from "../../api/client";
 import { ApiError, problemText } from "../../api/errors";
 import { q } from "../../api/queries";
+import { teamQ } from "../../api/queries/team";
 import type { components } from "../../api/schema";
 import { i18n } from "../../app/i18n";
+import { writeGate } from "../team/state";
 import { deviationPacket, nameOf } from "../team-work/deviation";
 import { readRecord } from "./afterOwnSaves";
 import {
@@ -102,6 +104,10 @@ export interface Known {
   waitLabels?: () => Promise<Record<string, string>>;
   /** The name of a crystal others see, for the toast of a press. */
   name?: string;
+  /** What the toast says, when it is no plain save. */
+  toast?: string;
+  /** A new record: the text as «Отменить» leaves it, when it does not go on in its form. */
+  former?: Draft;
   /** The text is joined with what others wrote: what the toast says, and the text as it was before. */
   joined?: { toast: string; former: Draft };
 }
@@ -155,6 +161,16 @@ export function othersSee(qc: QueryClient, crystal: string | null): string | nul
   const home = list.find((c) => c.id === crystal);
   if (!session.role && !home?.remote && (home || !crystal)) return null;
   return home?.name ?? "";
+}
+
+/** Nothing reaches the server of that crystal now: the text is not called saved, and has no time to undo. The line of
+ * its page says «Нет сети». ref: a stored record; one the server does not know yet is written on this computer. */
+function cutOff(qc: QueryClient, crystal: string | null, ref?: string): boolean {
+  if (qc.getQueryData(q.session().queryKey)?.role) return !navigator.onLine;
+  const home = qc.getQueryData(q.crystals().queryKey)?.crystals.find((c) => c.id === crystal);
+  if (!ref || !home || writeGate(home.remote).change !== "needs_server") return false;
+  const its = qc.getQueryData(teamQ.records(home.id).queryKey)?.records.find((r) => r.ref === ref);
+  return its?.state !== "unsent" && its?.state !== "rejected";
 }
 
 /** The crystal of a record, as far as this window knows: it may have been published since the letters were typed. */
@@ -281,8 +297,8 @@ function landNew(qc: QueryClient, key: string, known: Known, now: boolean): Prom
       folder: was.begun?.folder,
       record: key,
       key: keyOf(was),
-      now,
-      toast: savedWords(text.label, { seen: known.name, here: pages.has(key) }),
+      now: now || cutOff(qc, was.crystal),
+      toast: known.toast ?? savedWords(text.label, { seen: known.name, here: pages.has(key) }),
       taken,
       onDone: (answer: Submitted) => {
         // the last one: a deviation goes with the note it departs from
@@ -291,8 +307,9 @@ function landNew(qc: QueryClient, key: string, known: Known, now: boolean): Prom
         tell("written");
       },
       onUndo: () => {
+        if (known.former) saveDraft(key, known.former);
         // the filled form again, wherever the person is by now
-        keep({ state: "typing", sent: undefined, silent: undefined });
+        else keep({ state: "typing", sent: undefined, silent: undefined });
         tell("undone");
         if (!pages.has(key)) opens?.(key);
       },
@@ -510,7 +527,7 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
       const name = known.name ?? (othersSee(qc, was.crystal) || undefined);
       const common = {
         key: keyOf(was),
-        now,
+        now: now || cutOff(qc, homeOf(qc, ref, was.crystal), ref),
         toast: known.joined?.toast ?? savedWords(text.label, { seen: name, here: pages.has(ref) }),
         taken,
       };

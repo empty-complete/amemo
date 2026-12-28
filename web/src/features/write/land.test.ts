@@ -5,6 +5,7 @@ import { HttpResponse, http } from "msw";
 import { onTestFinished } from "vitest";
 import { auth } from "../../api/auth";
 import { q } from "../../api/queries";
+import { teamQ } from "../../api/queries/team";
 import { setNewNoteFolder } from "../../app/shell/folderTree";
 import views from "../../mocks/fixtures/records-b.json";
 import me from "../../mocks/fixtures/session.json";
@@ -47,9 +48,9 @@ function known(who: object = me, updatedAt?: number) {
   return qc;
 }
 /** The same, with a cloud crystal beside one's own. */
-function knownTeam() {
+function knownTeam(state = "in_sync") {
   const qc = known();
-  const crystals = [{ id: TEAM, name: TEAM_NAME, main: false, remote: remote() }];
+  const crystals = [{ id: TEAM, name: TEAM_NAME, main: false, remote: remote({ state }) }];
   qc.setQueryData(q.crystals().queryKey, { crystals } as never);
   return qc;
 }
@@ -150,6 +151,22 @@ test("typed while the record was one's own and published since: it waits there f
   // the press is for those who see it there
   expect(await endText(qc, KEY, "press", {}, true)).toBe("written");
   expect(seen.sent).toHaveLength(1);
+});
+
+test("no way to the server of its crystal: the text has no time to undo, and waits as it is", async () => {
+  const seen = typedService({ crystal: { id: TEAM, name: TEAM_NAME } });
+  seen.answers = "unlinked";
+  lay({ crystal: TEAM });
+  const qc = knownTeam("offline");
+  // it is sent at once: no line says «Сохранено» of what is not saved
+  expect(await landText(qc, KEY)).toBe("silent");
+  expect(loadDraft(KEY)).toMatchObject({ label: TYPED, session: { state: "ended", silent: { away: true } } });
+  resetQueue();
+  // a record its server does not know yet is written on this computer, as any other
+  lay({ crystal: TEAM });
+  qc.setQueryData(teamQ.records(TEAM).queryKey, { records: [{ ref: N1, state: "unsent" }] } as never);
+  void landText(qc, KEY);
+  await vi.waitFor(() => expect(wayOf(ID)).toBe("waits"));
 });
 
 test("a text left in the room of a shared one goes out as such: its letters may be those of others", async () => {

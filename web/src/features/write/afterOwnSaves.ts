@@ -32,7 +32,7 @@ export async function landOwnSaves(ref: string): Promise<boolean> {
   const id = ref.replace(/^(atm|ent):/, "");
   sendWaiting(id);
   if (!landing(id)) return false;
-  if ((await landSaves(id)).refused) throw new LocalError(i18n.t("live.not_saved"));
+  if ((await landSaves(id)).refused) throw new LocalError(i18n.t("session.failed"));
   return true;
 }
 
