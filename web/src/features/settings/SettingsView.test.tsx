@@ -100,7 +100,7 @@ test("when the first session gets no answer only the offline strip offers Retry"
 
 test("General waits for the session and lets the person try again after a refusal", async () => {
   const user = userEvent.setup();
-  server.use(http.get("*/api/v1/session", () => HttpResponse.json({}, { status: 500 })));
+  server.use(http.get("*/api/v1/session", () => new HttpResponse(null, { status: 500 })));
   await renderWithApp(<SettingsView initial="general" />);
   const page = within(screen.getByRole("region", { name: "Общие" }));
   expect(await page.findByRole("alert")).toHaveTextContent("Не удалось прочитать");
