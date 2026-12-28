@@ -60,9 +60,19 @@
       "!python/amemo_web/dist/assets/CardStep-*.js",
       "!python/amemo_web/dist/assets/CardWindow-*.js",
       "!python/amemo_web/dist/assets/KeyWindows-*.js",
+      "!python/amemo_web/dist/assets/FindWindow-*.js",
       "!python/amemo_web/dist/assets/en-*.js"
     ],
     "limit": "660 kB",
+    "gzip": true
+  },
+  {
+    "name": "Лениво: окно поиска (загружается, пока страница свободна)",
+    "path": [
+      "python/amemo_web/dist/assets/FindWindow-*.js",
+      "python/amemo_web/dist/assets/FindWindow-*.css"
+    ],
+    "limit": "17 kB",
     "gzip": true
   },
   {
@@ -289,7 +299,8 @@
       "!python/amemo_web/dist/assets/Versions-*.css",
       "!python/amemo_web/dist/assets/PassCard-*.css",
       "!python/amemo_web/dist/assets/CardStep-*.css",
-      "!python/amemo_web/dist/assets/KeyWindows-*.css"
+      "!python/amemo_web/dist/assets/KeyWindows-*.css",
+      "!python/amemo_web/dist/assets/FindWindow-*.css"
     ],
     "limit": "70 kB",
     "gzip": true
