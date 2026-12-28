@@ -334,7 +334,7 @@ def test_own_version_of_a_cloud_record_is_paired_at_once(kb):
 
 
 def test_own_version_of_an_unwritten_text_goes_on_from_its_base(kb):
-    """«Своя версия» when a shared text is over for this person: the typed text, compared from now on with the
+    """«Сохранить у себя» when a shared text is over for this person: the typed text, compared from now on with the
     revision it goes on from, not with a later one."""
     lab = cloud_crystal(kb)
     cloud = write(kb, note("Обход утром"), crystal=lab, agent="model:server", status="verified")
