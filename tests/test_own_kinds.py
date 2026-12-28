@@ -8,7 +8,7 @@ import pytest
 import yaml
 from psycopg.types.json import Jsonb
 
-from amemo import crystals, db, forms, mine, records, team
+from amemo import crystals, db, forms, mine, records, team, vocab
 from amemo.ontology import artifact, own, registry
 from amemo.ontology.lock import make_lock
 from amemo.records import Item
@@ -120,6 +120,28 @@ def test_a_crystal_keeps_its_rules_when_the_library_is_ahead(pg, monkeypatch):
     lines = {f["key"]: f["label"] for f in here["form"]}
     assert lines["what_found"] == {"ru": "Находки"} and lines["weather"] == {"ru": "Погода"}
     assert not [f for f in here["form"] if f["required"]] and registry.covers(schema(pg), was)
+
+
+def test_an_own_kind_stays_own_when_something_else_of_the_schema_changes(pg, monkeypatch):
+    """The library is ahead of the crystal when «Исследование» goes in, and that change calls the kind one of the
+    crystal. A save still reaches it, a deletion takes it out, and its code is not somebody else's."""
+    with release_a19(monkeypatch):
+        db.prepare(pg)
+        first = {code: mine.put(pg, code, inspection(), agent=PERSON) for code in ("walk", "round")}
+        activate_library(pg)
+        ahead = {code: mine.put(pg, code, sent_back(view, label={"ru": "Осмотр"}), agent=PERSON)
+                 for code, view in first.items()}
+    db.prepare(pg)
+    install(pg, crystals.main_id(pg), {"builtin": "research"})
+    called = {code: origin for code, _, origin in vocab.rows(pg, "kind")}
+    assert called["walk"] == called["round"] == "ontology"
+    assert not own.taken(pg, own.kinds(pg, "walk")["walk"].concept)
+    mine.delete(pg, "round", agent=PERSON)
+    assert "round" not in kinds_in(pg)
+    now = {"label": {"ru": "Проверка"}, "start": {"ru": "## Ход"}}
+    mine.put(pg, "walk", sent_back(ahead["walk"], **now), agent=PERSON)
+    [here] = forms.views(pg, code="walk")
+    assert {key: here[key] for key in now} == now
 
 
 def test_a_crystal_pinned_to_git_stays_but_the_main_one_takes_a_saved_kind(pg, monkeypatch):

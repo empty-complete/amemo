@@ -22,6 +22,13 @@ from .lock import ARTIFACT_LIMIT, encode, make_lock
 log = logging.getLogger(__name__)
 LOCK_WAIT = "5s"  # a writer of records holds the schema of its crystal for as long as it writes
 FILE = {"kind": "local", "path": "ontology.json"}
+# SQL: the kind c of a crystal was an own one in an earlier schema of it. Any other change of a schema (changes.apply)
+# gives an own kind the origin «ontology» when the library is ahead of it by then; the same definition is the same kind.
+OWN_BEFORE = (
+    "(c.scheme='kind' AND c.origin='ontology' AND EXISTS (SELECT 1 FROM ontology_history h "
+    "JOIN ontology_code p ON p.snapshot=h.snapshot WHERE h.crystal={} "
+    "AND p.scheme='kind' AND p.code=c.code AND p.origin='mine' AND p.body=c.body))"
+)
 
 
 @dataclass(frozen=True)
@@ -102,8 +109,13 @@ def _schemas(conn, crystals, *, locked=False):
     return [*(_Schema(*row) for row in rows), *(_Schema(None, checksum) for (checksum,) in first)]
 
 
-def _origins(conn, checksum):
-    rows = conn.execute("SELECT scheme,code,origin FROM ontology_code WHERE snapshot=%s", (checksum,))
+def _origins(conn, schema):
+    """Where each definition of a schema comes from; an own kind stays «mine» whatever else was changed since."""
+    rows = conn.execute(
+        f"SELECT c.scheme,c.code,CASE WHEN {OWN_BEFORE.format('%s')} THEN 'mine' ELSE c.origin END "
+        "FROM ontology_code c WHERE c.snapshot=%s",
+        (schema.crystal, schema.digest),
+    )
     return {(scheme, code): origin for scheme, code, origin in rows}
 
 
@@ -111,7 +123,8 @@ def taken(conn, concept, crystals=None):
     """The code of a new own kind already means something else in one of these crystals (by default in any own one)."""
     row = conn.execute(
         "SELECT 1 FROM crystal_ontology o JOIN ontology_code c ON c.snapshot=o.snapshot WHERE o.crystal=ANY(%s) "
-        "AND c.scheme='kind' AND c.code=%s AND c.origin<>'mine' AND c.body<>%s LIMIT 1",
+        "AND c.scheme='kind' AND c.code=%s AND c.origin<>'mine' AND c.body<>%s "
+        f"AND NOT {OWN_BEFORE.format('o.crystal')} LIMIT 1",
         (homes(conn) if crystals is None else crystals, concept["code"], Jsonb(concept)),
     ).fetchone()
     return row is not None
@@ -233,7 +246,7 @@ def _open(conn):
         schemas = _schemas(conn, homes(conn), locked=True)
     for schema in schemas:
         if schema.main or not schema.git:
-            yield schema, registry.document(conn, schema.digest), _origins(conn, schema.digest)
+            yield schema, registry.document(conn, schema.digest), _origins(conn, schema)
 
 
 def put(conn, was, now):
@@ -355,7 +368,7 @@ def _fill(conn, schema, lacking):
     will, and a kind that names another one is tried again after it."""
     if not lacking:
         return
-    doc, origins = registry.document(conn, schema.digest), _origins(conn, schema.digest)
+    doc, origins = registry.document(conn, schema.digest), _origins(conn, schema)
 
     def add(to, new):
         for kind in new:
