@@ -101,7 +101,7 @@ describe("the crystal of a new note", () => {
   test("a sole cloud destination is named even without a choice", async () => {
     server.use(http.get("/api/v1/session", () => HttpResponse.json({ ...session, role: "member" })));
     await renderWithApp(<DraftsOrHome />);
-    expect(await screen.findByTitle("Основной")).toBeVisible();
+    expect(await screen.findByText("Основной", { selector: ".crylabel__name" })).toBeVisible();
     expect(screen.queryByRole("button", { name: /Куда пойдёт/ })).toBeNull();
   });
 

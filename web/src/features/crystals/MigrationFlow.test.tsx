@@ -90,7 +90,7 @@ test("several .enex files are uploaded one by one and previewed as one Evernote 
   ]);
   expect(await screen.findByRole("heading", { name: "Переезд из Evernote" })).toBeInTheDocument();
   expect(sent).toEqual([{ source: "evernote", upload_id: ["up-1", "up-2"] }]);
-  expect(screen.getByTitle("Работа.enex, Личное.enex")).toBeInTheDocument();
+  expect(screen.getByText("Работа.enex, Личное.enex").parentElement).toHaveAttribute("data-tip", "");
   expect(screen.getByText("Зашифрованный текст")).toBeInTheDocument();
   expect(screen.getByText("Напоминания")).toBeInTheDocument();
   expect(screen.getByLabelText("Имя нового кристалла")).toHaveValue("Evernote");
@@ -118,7 +118,8 @@ test("preview with the service's numbers, the name of the new crystal, the run a
   expect(await screen.findByText("Шаг 2 из 3 · Просмотр")).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "Переезд из Obsidian" })).toBeInTheDocument();
   // the last folder of a long path is never the part that is cut
-  expect(screen.getByTitle("/home/sample/Vault").lastElementChild).toHaveTextContent(/^Vault$/);
+  const folder = screen.getByText("Vault", { selector: ".migr__path > :last-child" });
+  expect(folder.parentElement).toHaveTextContent("/home/sample/Vault");
   // one line counts only what lies in the new crystal; the rest is folded
   expect(screen.getByText(/^208 заметок, /)).toBeVisible();
   expect(screen.getByText("Холсты .canvas")).not.toBeVisible();

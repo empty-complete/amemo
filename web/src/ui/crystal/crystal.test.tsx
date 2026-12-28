@@ -205,7 +205,7 @@ describe("кристалл", () => {
     render(<CatalystCrystal state={state} size={32} />);
     const img = screen.getByRole("img");
     expect(img.getAttribute("aria-label")).toMatch(/^Каталист: \S/);
-    expect(img).toHaveAttribute("title", img.getAttribute("aria-label"));
+    expect(img).toHaveAttribute("data-tip", img.getAttribute("aria-label"));
     expect(img).toHaveAttribute("data-state", state);
   });
 
@@ -293,7 +293,7 @@ test("внутри подписанной кнопки кристалл без �
   );
   const cr = container.querySelector(".cr");
   expect(cr).toHaveAttribute("aria-hidden", "true");
-  expect(cr).not.toHaveAttribute("title");
+  expect(cr).not.toHaveAttribute("data-tip");
   expect(screen.queryByRole("img")).toBeNull();
   expect(screen.getByRole("button", { name: "Каталист: свободен" })).toBeInTheDocument();
 });

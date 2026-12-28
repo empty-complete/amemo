@@ -20,7 +20,7 @@ export function StatusText({ status, compact = false }: { status: Status; compac
   const [icon, tone] = LOOK[status];
   const text = t(`status.${status}`);
   return (
-    <span className="status" data-tone={tone} title={compact ? text : undefined}>
+    <span className="status" data-tone={tone} data-tip={compact ? text : undefined}>
       <Icon name={icon} />
       {compact ? <span className="sr-only">{text}</span> : text}
     </span>

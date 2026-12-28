@@ -1,4 +1,4 @@
-// The short name of the thing under the pointer or with the focus of the keyboard, for the whole frame at once: the
+// The short name of the thing under the pointer or with the focus of the keyboard, for the whole app at once: the
 // element says it in data-tip. An empty data-tip is a name that stands there already: it is told only when it is cut.
 // The words are drawn for the eye; a reader has the name of the element itself.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -9,10 +9,13 @@ const GAP = 8;
 
 type Tip = { text: string; box: DOMRect; right: number | null };
 
+const cut = (el: HTMLElement) => el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight + 1;
+
 function textOf(host: HTMLElement) {
   if (host.dataset.tip) return host.dataset.tip;
   const name = host.querySelector<HTMLElement>("[data-name]") ?? host;
-  return name.scrollWidth > name.clientWidth ? (name.textContent ?? "") : "";
+  if (!cut(name) && ![...name.querySelectorAll<HTMLElement>("[data-part]")].some(cut)) return "";
+  return name instanceof HTMLInputElement ? name.value : (name.textContent ?? "");
 }
 
 export function Hints() {
@@ -27,23 +30,32 @@ export function Hints() {
       clearTimeout(timer);
       setTip(null);
     };
-    const rest = (target: EventTarget | null) => {
-      const host = target instanceof Element ? target.closest<HTMLElement>("[data-tip]") : null;
+    const rest = (target: EventTarget | null, keyboard = false) => {
+      const el = target instanceof Element ? target : null;
+      // The row, option or chip takes focus on behalf of the name inside it.
+      const direct = el?.closest<HTMLElement>("[data-tip]");
+      const row = keyboard && !direct && el?.matches("a, button, [role=option], [role=row]") ? el : null;
+      const host = direct ?? row?.querySelector<HTMLElement>("[data-tip]") ?? null;
       if (host === at) return;
       off();
       at = host;
       if (!host) return;
       timer = setTimeout(() => {
-        const text = host.isConnected ? textOf(host) : "";
+        if (!host.isConnected) return;
+        // A short title can stand next to a cut subject or kind on the same link.
+        const clipped = row?.querySelectorAll<HTMLElement>('[data-tip=""]');
+        const anchor = (clipped && [...clipped].find((item) => textOf(item))) || host;
+        const text = textOf(anchor);
         // in the column the names go down one under another: the hint stands beside it, not over the next name
         const right = host.closest("#sidebar")?.getBoundingClientRect().right ?? null;
-        if (text) setTip({ text, box: host.getBoundingClientRect(), right });
+        if (text) setTip({ text, box: anchor.getBoundingClientRect(), right });
       }, WAIT_MS);
     };
-    const over = (e: PointerEvent) => e.pointerType !== "touch" && rest(e.target);
-    const focus = (e: FocusEvent) => !hand && rest(e.target);
+    const over = (e: PointerEvent) => rest(e.pointerType === "touch" ? null : e.target);
+    const focus = (e: FocusEvent) => !hand && rest(e.target, true);
     const down = () => {
       hand = true;
+      at = null;
       off();
     };
     const key = () => {
@@ -54,6 +66,7 @@ export function Hints() {
     const leave = () => rest(null);
     document.addEventListener("pointerover", over);
     document.addEventListener("focusin", focus);
+    document.addEventListener("focusout", leave);
     document.addEventListener("pointerdown", down, true);
     document.addEventListener("keydown", key, true);
     document.addEventListener("scroll", off, true);
@@ -63,6 +76,7 @@ export function Hints() {
       clearTimeout(timer);
       document.removeEventListener("pointerover", over);
       document.removeEventListener("focusin", focus);
+      document.removeEventListener("focusout", leave);
       document.removeEventListener("pointerdown", down, true);
       document.removeEventListener("keydown", key, true);
       document.removeEventListener("scroll", off, true);

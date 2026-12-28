@@ -76,7 +76,13 @@ function ReportButton({ href }: { href: string }) {
         onOpenChange={(o) => !o && setHtml(null)}
         className="modal modal--page"
       >
-        <iframe className="report__frame" title={t("bundles.report_title")} sandbox="" srcDoc={html ?? ""} />
+        {/* biome-ignore lint/a11y/useIframeTitle: the accessible label avoids a browser tooltip */}
+        <iframe
+          className="report__frame"
+          aria-label={t("bundles.report_title")}
+          sandbox=""
+          srcDoc={html ?? ""}
+        />
       </Window>
     </>
   );

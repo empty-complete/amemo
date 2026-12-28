@@ -98,7 +98,7 @@ export function CatalystMemory() {
                   type="button"
                   className="iconbtn"
                   aria-label={t("keeper.lesson_delete")}
-                  title={t("keeper.lesson_delete")}
+                  data-tip={t("keeper.lesson_delete")}
                   disabled={remove.isPending}
                   onClick={() => remove.mutate(l.id)}
                 >

@@ -370,9 +370,9 @@ function PathText({ text }: { text: string }) {
   const last = text.length - 2;
   const at = Math.max(text.lastIndexOf("/", last), text.lastIndexOf("\\", last)) + 1;
   return (
-    <span className="migr__path" title={text}>
-      <span>{text.slice(0, at)}</span>
-      <span>{text.slice(at)}</span>
+    <span className="migr__path" data-tip="">
+      <span data-part>{text.slice(0, at)}</span>
+      <span data-part>{text.slice(at)}</span>
     </span>
   );
 }

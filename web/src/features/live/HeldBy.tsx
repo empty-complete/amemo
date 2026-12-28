@@ -10,7 +10,7 @@ export function HeldBy({ person }: { person: RoomPerson | null }) {
   if (!person) return null;
   const { name, color } = userOf(person.name, person.color, t("live.someone"));
   return (
-    <span className="heldby" title={t("live.one", { a: name })}>
+    <span className="heldby" data-tip={t("live.one", { a: name })}>
       <span className="heldby__dot" style={{ background: color }} aria-hidden="true" />
       {name}
     </span>

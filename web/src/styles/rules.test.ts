@@ -18,6 +18,19 @@ const rules = files(".css").flatMap(({ file, text }) =>
 );
 const where = (bad: typeof rules) => bad.map((r) => `${r.file}: ${r.name}`);
 
+test("the app draws its own hints, including on links and buttons", () => {
+  // The record page and versions are being replaced separately.
+  const pending = new Set([
+    "features/record/Properties.tsx",
+    "features/record/Widgets.tsx",
+    "features/record/properties/CardTable.tsx",
+    "features/versions/marks.tsx",
+  ]);
+  const native = /<(?:[a-z][\w-]*|Link|Button)\b(?:[^<>]|=>)*?\stitle\s*=|<title>/;
+  const bad = files(".tsx").filter(({ file, text }) => !pending.has(file) && native.test(text));
+  expect(bad.map(({ file }) => file)).toEqual([]);
+});
+
 test("a button has the corner of a field; a capsule is only a chip", () => {
   const round = rules.filter((r) => /border-radius:\s*(999px|var\(--am-radius-full\))/.test(r.body));
   expect(round.length).toBeGreaterThan(0);

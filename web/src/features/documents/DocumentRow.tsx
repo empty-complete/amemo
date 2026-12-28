@@ -71,7 +71,7 @@ export function DocumentRow({
           role="img"
           className="muted docs-row__cloud"
           aria-label={t("source.state.in_cloud")}
-          title={t("source.state.in_cloud")}
+          data-tip={t("source.state.in_cloud")}
         >
           <Icon name="cloud" size={14} />
         </span>

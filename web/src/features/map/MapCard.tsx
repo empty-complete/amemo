@@ -52,7 +52,7 @@ export function MapCard({
           <time
             className="muted mapcard__meta"
             dateTime={rec.data.recorded_at}
-            title={t("map.revision_date")}
+            data-tip={t("map.revision_date")}
           >
             {formatDate(rec.data.recorded_at, i18n.language)}
           </time>

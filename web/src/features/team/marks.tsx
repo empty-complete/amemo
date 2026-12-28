@@ -92,7 +92,7 @@ export function RecordMark({ rec, compact = false }: { rec: SyncRecord; compact?
   );
 }
 
-/** In a list row or a search hit (inside a link): the icon and the word, the sentence in the title — nothing focusable
+/** In a list row or a search hit (inside a link): the icon and the word, the sentence in the hint — nothing focusable
  * inside the link. Nothing for an ordinary record. */
 export function RowSyncMark({ recordRef }: { recordRef: string }) {
   const { t } = useTranslation();
@@ -100,7 +100,12 @@ export function RowSyncMark({ recordRef }: { recordRef: string }) {
   if (!rec) return null;
   const [icon, tone] = RECORD[rec.state];
   return (
-    <span className="recmark recmark--row" data-tone={tone} data-state={rec.state} title={recordTip(t, rec)}>
+    <span
+      className="recmark recmark--row"
+      data-tone={tone}
+      data-state={rec.state}
+      data-tip={recordTip(t, rec)}
+    >
       <Icon name={icon} size={14} />
       <span className="recmark__word">{t(`team.record.${rec.state}`)}</span>
     </span>

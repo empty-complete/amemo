@@ -104,7 +104,7 @@ export function DocumentSettings() {
             aria-label={t("docset.docs")}
             value={path}
             placeholder={t("docset.docs_none")}
-            title={path || undefined}
+            data-tip=""
             spellCheck={false}
             disabled={v.docs.locked || save.isPending}
             onChange={(e) => setPath(e.target.value)}

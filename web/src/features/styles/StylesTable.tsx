@@ -38,7 +38,7 @@ export function StylesTable({
       <tbody>
         {styles.map((s) => (
           <tr key={`${s.origin}:${s.id}`}>
-            <td title={name(s)} className="styles-table__name">
+            <td data-tip="" className="styles-table__name">
               {name(s)}
             </td>
             <td className="styles-table__date">{dateOf(s.updated, i18n.language)}</td>

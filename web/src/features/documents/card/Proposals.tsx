@@ -101,7 +101,7 @@ export function ProposalItem({
           </div>
         ))}
         {!!item.tags?.length && (
-          <div className="card-proposal__field" data-field="tags" title={item.tags.join(", ")}>
+          <div className="card-proposal__field" data-field="tags" data-tip={item.tags.join(", ")}>
             <dt>{t("docs.proposal.tags", { count: item.tags.length })}</dt>
           </div>
         )}

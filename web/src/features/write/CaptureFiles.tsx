@@ -66,7 +66,7 @@ export function CaptureFiles({
         <li key={file.id}>
           <div className="capture-file-row">
             <Icon name="file" />
-            <span className="capture-file-name" title={file.name}>
+            <span className="capture-file-name" data-tip="">
               {file.name}
             </span>
             <Select

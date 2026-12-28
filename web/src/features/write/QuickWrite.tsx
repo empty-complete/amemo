@@ -751,8 +751,10 @@ export function QuickWrite({
             {t("quick.found")}
           </li>
           {chips.map((chip) => (
-            <li key={chip.key} className="pill quick__chip" data-state={chip.state} title={chip.text}>
-              <span className="pill__t">{chip.text}</span>
+            <li key={chip.key} className="pill quick__chip" data-state={chip.state} data-tip="">
+              <span className="pill__t" data-name>
+                {chip.text}
+              </span>
               <button
                 type="button"
                 aria-label={t("edit.remove", { what: chip.text })}

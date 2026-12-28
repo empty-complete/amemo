@@ -456,7 +456,7 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
 function Folder({ path, choose, onChoose }: { path: string; choose: string; onChoose: () => void }) {
   return (
     <div className="wz__folder">
-      <span className="wz__path" title={path}>
+      <span className="wz__path" data-tip="">
         {path}
       </span>
       <Button variant="outline" onPress={onChoose}>

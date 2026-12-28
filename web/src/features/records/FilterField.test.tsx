@@ -54,7 +54,7 @@ test("two kinds named «изделие» are one line that gives both codes; an 
   await user.click(field());
   // the numbers of both kinds together
   const line = await screen.findByRole("option", { name: /^Изделие\s*7$/ });
-  expect(screen.getByTitle("Изделие: основной набор, meteo")).toBeInTheDocument();
+  expect(line.querySelector(".crymenu__name")).toHaveAttribute("data-tip", "Изделие: основной набор, meteo");
   expect(screen.queryByRole("option", { name: /Норма/ })).toBeNull();
   await user.click(line);
   expect(seen).toHaveBeenLastCalledWith({ kind: ["artifact", "part"] });
@@ -133,7 +133,9 @@ test("the authors are «Я», «Агенты», «Каталист», «Друг
   await user.click(field());
   const names = screen.getAllByRole("option").map((o) => o.querySelector(".crymenu__name")?.textContent);
   expect(names.slice(0, 4)).toEqual(["Я", "Агенты", "Каталист", "Другие"]);
-  expect(screen.getByTitle("Другие люди и неизвестный автор")).toHaveAttribute("data-quiet");
+  const others = screen.getByText("Другие", { selector: ".crymenu__name" });
+  expect(others).toHaveAttribute("data-tip", "Другие люди и неизвестный автор");
+  expect(others).toHaveAttribute("data-quiet");
   await user.click(screen.getByRole("option", { name: "Агенты" }));
   await user.click(screen.getByRole("option", { name: "За неделю" }));
   await user.click(screen.getByRole("option", { name: "За год" }));

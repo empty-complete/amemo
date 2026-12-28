@@ -178,14 +178,16 @@ export function CatalystPass({
               key={c.id}
               className="crpass__chip"
               data-outcome={c.outcome}
-              title={c.label}
+              data-tip={truncate(c.label) === c.label ? "" : c.label}
               style={
                 "delay" in c && c.delay != null
                   ? ({ "--crpass-delay": `${c.delay}ms` } as React.CSSProperties)
                   : undefined
               }
             >
-              <span className="crpass__text">{truncate(c.label)}</span>
+              <span className="crpass__text" data-name>
+                {truncate(c.label)}
+              </span>
               <span className="crpass__mark" aria-hidden="true">
                 <Icon name={ICON[c.outcome]} size={12} />
               </span>

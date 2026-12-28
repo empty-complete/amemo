@@ -96,7 +96,7 @@ export function KindsDialog({
         label={`${t("teamwork.kinds.title")}: ${crystal.name}`}
         onOpenChange={(open) => !open && onClose()}
       >
-        <p className="tw-kinds__crystal" title={crystal.name}>
+        <p className="tw-kinds__crystal" data-tip="">
           {crystal.name}
         </p>
         {!editable && <p>{t("teamwork.kinds.admin_only")}</p>}

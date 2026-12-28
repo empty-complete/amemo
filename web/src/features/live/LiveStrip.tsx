@@ -64,7 +64,7 @@ export function LiveStrip({
   const time = line.key === "one" || line.key === "too" ? sinceTime(line.since, i18n.language) : null;
   return (
     <section className="recsync livestrip" data-state="live">
-      <p className="recsync__line" role="status" title={time ? t("live.since", { time }) : undefined}>
+      <p className="recsync__line" role="status" data-tip={time ? t("live.since", { time }) : undefined}>
         <Icon name="pencil" />
         <span>{words(line, t)}</span>
       </p>

@@ -146,7 +146,7 @@ export function RemoteRow({
       <div className="cryrow">
         <span className="cryrow__main">
           <Icon name="crystal" />
-          <span className="cryrow__name" title={crystal.name}>
+          <span className="cryrow__name" data-tip="">
             {crystal.name}
           </span>
           <TeamMark url={remote.url} />

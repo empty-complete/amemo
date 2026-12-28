@@ -35,7 +35,7 @@ export function UnfinishedRow({ item, person }: { item: Unfinished; person: bool
       <div className="cryrow">
         <span className="cryrow__main">
           <Icon name="warn" className="teamunfinished__icon" />
-          <span className="cryrow__name" title={item.url}>
+          <span className="cryrow__name" data-tip={item.crystal_name ? item.url : ""}>
             {item.crystal_name || item.url}
           </span>
         </span>

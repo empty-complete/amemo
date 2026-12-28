@@ -261,7 +261,7 @@ it("keeps the sound of a failed recognition and sends the same one again", async
   await renderWithApp(<DictationButton onTranscript={onTranscript} onBusyChange={busy} />);
   await dictate();
   const line = await screen.findByText("Not recognised");
-  expect(line).toHaveAttribute("title", en.speech.errors.speech_busy);
+  expect(line).toHaveAttribute("data-tip", en.speech.errors.speech_busy);
   expect(line.closest(".dictation")).not.toHaveAttribute("data-busy");
   expect(screen.getByRole("button", { name: "Speak" })).toBeDisabled();
   // the field is free while the sound waits

@@ -307,17 +307,6 @@ kbd {
 .veil {
   display: none;
 }
-/* the short name of the thing under the pointer (Hint.tsx) */
-.frametip {
-  position: fixed;
-  z-index: 700;
-}
-@starting-style {
-  .frametip {
-    opacity: 0;
-    scale: var(--mv-pop);
-  }
-}
 .sr-only {
   position: absolute;
   width: 1px;

@@ -27,7 +27,7 @@ export function RelativeTime({ at, now = Date.now() }: { at: string; now?: numbe
     text = words.format(Math.round(diff / size), unit);
   }
   return (
-    <time dateTime={at} title={d.toLocaleString(i18n.language)}>
+    <time dateTime={at} data-tip={d.toLocaleString(i18n.language)}>
       {text}
     </time>
   );

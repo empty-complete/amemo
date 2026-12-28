@@ -65,7 +65,7 @@ export function MoreStyles({
       <ul className="styles-more__list">
         {items.map((s) => (
           <li key={s.id} className="styles-more__row">
-            <span className="styles-more__name" title={s.id}>
+            <span className="styles-more__name" data-tip={s.id}>
               {s.title}
             </span>
             <span className="styles-more__date">{dateOf(s.updated, i18n.language)}</span>

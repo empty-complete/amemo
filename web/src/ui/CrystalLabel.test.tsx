@@ -10,10 +10,12 @@ const STATION = "atm:0193b7c2-5e1a-7d40-9f2e-000000000001";
 
 afterEach(() => rememberCrystal(null));
 
-test("a label names the crystal for readers too and keeps the full name in the title", () => {
-  render(<CrystalLabel name="Метеоплощадка: полевые наблюдения 2024–2026" />);
-  const label = screen.getByTitle("Метеоплощадка: полевые наблюдения 2024–2026");
-  expect(label).toHaveTextContent("Кристалл: Метеоплощадка: полевые наблюдения 2024–2026");
+test("a label names the crystal for readers too and keeps the full name in the hint", () => {
+  const name = "Метеоплощадка: полевые наблюдения 2024–2026";
+  render(<CrystalLabel name={name} />);
+  const label = screen.getByText(name).closest(".crylabel");
+  expect(label).toHaveAttribute("data-tip", "");
+  expect(label).toHaveTextContent(`Кристалл: ${name}`);
 });
 
 test("with every crystal shown, list rows name their crystal; with one crystal chosen, they do not", async () => {
@@ -23,17 +25,17 @@ test("with every crystal shown, list rows name their crystal; with one crystal c
   const row = (await screen.findByText("Метеостанция МС-1", { selector: ".rowgrid__title" })).closest(
     "li",
   ) as HTMLElement;
-  await waitFor(() => expect(within(row).getByTitle("Работа")).toBeInTheDocument());
+  await waitFor(() => expect(within(row).getByText("Работа")).toBeInTheDocument());
   const sensor = "Датчик температуры Т-1";
   const other = screen.getByText(sensor, { selector: ".rowgrid__title" }).closest("li") as HTMLElement;
-  expect(within(other).getByTitle("Основной")).toBeInTheDocument();
+  expect(within(other).getByText("Основной")).toBeInTheDocument();
   rememberCrystal(WORK);
   await waitFor(() => expect(screen.queryByText(sensor, { selector: ".rowgrid__title" })).toBeNull());
-  expect(screen.queryByTitle("Работа")).not.toBeInTheDocument();
+  expect(screen.queryByText("Работа", { selector: ".crylabel__name" })).not.toBeInTheDocument();
 });
 
 test("with a single crystal the rows carry no label", async () => {
   await renderWithApp(<RecordList folder={null} title="Все записи" />, "/records");
   await screen.findByText("30 записей");
-  expect(screen.queryByTitle("Основной")).not.toBeInTheDocument();
+  expect(screen.queryByText("Основной", { selector: ".crylabel__name" })).not.toBeInTheDocument();
 });

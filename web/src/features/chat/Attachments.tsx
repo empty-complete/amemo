@@ -55,7 +55,7 @@ export function Attachments({
           <li
             className="chat-file"
             key={file.id}
-            title={hint}
+            data-tip={hint}
             data-error={file.problem || undefined}
             data-missing={file.missing || undefined}
             aria-busy={file.checking || uploading === index || undefined}

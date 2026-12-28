@@ -27,7 +27,7 @@ export function FirstLine({ recordRef }: { recordRef: string }) {
   const record = useQuery(q.record(recordRef));
   const line = firstLine(record.data?.payload, i18n.language);
   return line ? (
-    <span className="firstline" title={line}>
+    <span className="firstline" data-tip="">
       {line}
     </span>
   ) : null;

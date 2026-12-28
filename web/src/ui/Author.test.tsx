@@ -14,7 +14,7 @@ test("a text of an agent: the bubble says «агент», its tooltip and the sc
   const { container } = await renderWithApp(
     <Author name="Анна" agent="model:claude-code" model="claude-opus-5-6" effort="xhigh" lang="ru" />,
   );
-  expect(container.querySelector(".author__ai")?.getAttribute("title")).toBe("Opus 5.6 XHigh");
+  expect(container.querySelector(".author__ai")?.getAttribute("data-tip")).toBe("Opus 5.6 XHigh");
   expect(container.querySelector(".author__ai")?.textContent).toBe("агент");
   expect(container.textContent).not.toMatch(/Claude Code/i);
   expect(container.querySelector(".sr-only")?.textContent).toBe(", агент, Opus 5.6 XHigh");
@@ -22,7 +22,7 @@ test("a text of an agent: the bubble says «агент», its tooltip and the sc
 
 test("an unknown model: no tooltip and never the program's name", async () => {
   const { container } = await renderWithApp(<Author name="Анна" agent="model:claude-code" lang="ru" />);
-  expect(container.querySelector(".author__ai")?.hasAttribute("title")).toBe(false);
+  expect(container.querySelector(".author__ai")?.hasAttribute("data-tip")).toBe(false);
   expect(container.querySelector(".sr-only")?.textContent).toBe(", агент");
   expect(container.textContent).not.toMatch(/Claude/);
 });

@@ -367,7 +367,7 @@ export function ReviewPage({
                   key={b.key}
                   type="button"
                   className="rbatchbtn"
-                  title={t("review.batch_hint")}
+                  data-tip={t("review.batch_hint")}
                   aria-label={t("review.batch_in", { reason: t(`review.rg.${b.key}`), n: b.batch })}
                   onClick={() => setBatchFor(b.key)}
                 >

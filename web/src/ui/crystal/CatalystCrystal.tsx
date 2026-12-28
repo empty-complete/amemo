@@ -57,7 +57,7 @@ function CrystalView({
   // состояние словами: для чтения с экрана и в подсказке; внутри подписанной кнопки его говорит кнопка
   const a11y = decorative
     ? ({ "aria-hidden": true } as const)
-    : ({ role: "img", "aria-label": label, title: label } as const);
+    : ({ role: "img", "aria-label": label, "data-tip": label } as const);
   const style = {
     "--cr-size": `${size}px`,
     "--cr-tilt": `${look.tilt}deg`,
