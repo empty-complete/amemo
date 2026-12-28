@@ -44,7 +44,7 @@ function focusNode(fg: Graph, node: N, duration: number) {
 }
 
 export default function Map3D(
-  p: Omit<MapCanvasProps, "onHover" | "initialCamera"> & {
+  p: Omit<MapCanvasProps, "onHover" | "initialCamera" | "labelModel"> & {
     ref?: Ref<Pick<MapCanvasApi, "fit" | "positions" | "view" | "world" | "live">>;
     initialCamera?: Camera3D;
   },

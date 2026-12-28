@@ -31,7 +31,7 @@ import { CrystalLegend } from "./CrystalLegend";
 import { useMapColors } from "./colors";
 import type { MapCanvasApi } from "./MapCanvas";
 import { MapCard } from "./MapCard";
-import { arrowNeighbour, buildMap } from "./model";
+import { arrowNeighbour, buildMap, hubsOf } from "./model";
 import { type MapScope, useLabelMax } from "./prefs";
 import { type AuthorScope, authorHidden } from "./roles";
 import { induced } from "./selection";
@@ -268,7 +268,14 @@ export function MemoryMap(props: MemoryMapProps) {
         hidden.has(id) ? [] : [[id, new Set([...set].filter((n) => !hidden.has(n)))] as const],
       ),
     );
-    return { ...model, nodes, links, byId: new Map(nodes.map((n) => [n.id, n])), neighbours };
+    return {
+      ...model,
+      nodes,
+      links,
+      byId: new Map(nodes.map((n) => [n.id, n])),
+      neighbours,
+      hubs: hubsOf(nodes),
+    };
   }, [model, hidden]);
   // the group's visible part: members on this map and not hidden by the author scope, real links between them
   const selectedIds = picks.filter((id) => shown?.byId.has(id));
@@ -398,12 +405,7 @@ export function MemoryMap(props: MemoryMapProps) {
     if (e.key.startsWith("Arrow")) {
       e.preventDefault();
       const visible = (id: string | null | undefined) => (id && activeModel.byId.has(id) ? id : null);
-      const from =
-        visible(selected) ??
-        visible(activeModel.center) ??
-        activeModel.nodes.find((n) => n.object)?.id ??
-        activeModel.nodes[0]?.id ??
-        null;
+      const from = visible(selected) ?? visible(activeModel.center) ?? activeModel.hubs.keys().next().value;
       if (!from) return;
       if (!visible(selected)) return select(from);
       // arrows follow only visible links: a hidden record is never reached from the keyboard
@@ -491,6 +493,7 @@ export function MemoryMap(props: MemoryMapProps) {
           reducedMotion={reduced}
           onSelect={select}
           onOpen={open}
+          labelModel={activeModel ?? model}
           labelMax={labelMax}
           sessionKey={sessionKey}
           shapes={props.plan?.shapes}

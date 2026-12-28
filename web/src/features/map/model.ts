@@ -30,6 +30,8 @@ export interface MapModel {
   links: Link[];
   byId: Map<string, MapNode>;
   neighbours: Map<string, Set<string>>;
+  /** Up to twelve records in label order, with their zero-based ranks. */
+  hubs: ReadonlyMap<string, number>;
   total: number;
   truncated: boolean;
 }
@@ -44,6 +46,11 @@ export const POINT_RADIUS = 2.6;
  */
 export function nodeRadius(neighbours: number) {
   return Math.min(4 * POINT_RADIUS, POINT_RADIUS + 1.2 * (Math.sqrt(1 + neighbours) - 1));
+}
+
+export function hubsOf(nodes: MapNode[]) {
+  const ranked = [...nodes].sort((a, b) => b.degree - a.degree || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return new Map(ranked.slice(0, 12).map((n, i) => [n.id, i]));
 }
 
 export function buildMap(g: Graph): MapModel {
@@ -88,13 +95,19 @@ export function buildMap(g: Graph): MapModel {
     links,
     byId: new Map(nodes.map((n) => [n.id, n])),
     neighbours,
+    hubs: hubsOf(nodes),
     total: g.total ?? nodes.length,
     truncated: g.truncated,
   };
 }
 
-/** At overview scale only the focus is labelled. Close zoom also reveals ordinary notes. */
+/** At close zoom every record has a label if space permits. */
 export const ATOM_LABEL_ZOOM = 2.5;
+
+/** The same records get labels and reserve room for their markers. */
+export function labelCandidates(model: MapModel, zoom: number) {
+  return (zoom >= ATOM_LABEL_ZOOM ? model.byId : model.hubs).keys();
+}
 
 export function visibleLabels(model: MapModel, selected: string | null, zoom = 1, fitZoom = 0): Set<string> {
   const out = new Set<string>();
@@ -104,7 +117,7 @@ export function visibleLabels(model: MapModel, selected: string | null, zoom = 1
   // Wide screens and compact layouts can fit hundreds of records at reading zoom.
   const fullOverview = model.nodes.length >= 100 && zoom <= fitZoom * 1.05;
   if (zoom < 0.6 || fullOverview) return out;
-  for (const s of model.nodes) if (s.object || zoom >= ATOM_LABEL_ZOOM) out.add(s.id);
+  for (const id of labelCandidates(model, zoom)) out.add(id);
   if (focus) for (const n of model.neighbours.get(focus) ?? []) out.add(n);
   return out;
 }
@@ -239,7 +252,7 @@ export function labelOrder(model: MapModel, selected: string | null, visible: Se
     if (s.id === selected) return 0;
     if (s.id === model.center) return 1;
     if (neighbours?.has(s.id)) return 2;
-    return s.object ? 3 + 1 / (1 + s.degree) : 5;
+    return 3 + (model.hubs.get(s.id) ?? model.hubs.size);
   };
   return Array.from(visible, (id) => model.byId.get(id))
     .filter((s): s is MapNode => !!s)

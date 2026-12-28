@@ -1,8 +1,10 @@
 import type { components } from "../../api/schema";
 import base from "../../mocks/fixtures/graph-base.json";
 import {
+  ATOM_LABEL_ZOOM,
   arrowNeighbour,
   buildMap,
+  labelCandidates,
   labelOrder,
   nodeRadius,
   POINT_RADIUS,
@@ -119,16 +121,32 @@ test("a dense fitted map stays quiet at a high-resolution viewport's actual fit 
   });
   expect(visibleLabels(full, null, 0.78, 0.78).size).toBe(0);
   expect(visibleLabels(full, A3, 0.78, 0.78)).toEqual(new Set([A3]));
-  expect(visibleLabels(full, null, 1.5, 0.78)).toContain(E3);
+  expect(visibleLabels(full, null, 1.5, 0.78).size).toBe(12);
   expect(visibleLabels(graph, null, 1.5, 1.5)).toContain(E3);
 });
 
-test("at reading scale the map labels objects, the selection and its neighbours", () => {
-  const s = model();
-  expect(visibleLabels(s, null).has(A3)).toBe(false);
-  expect(visibleLabels(s, null).has(E3)).toBe(true);
-  expect(visibleLabels(s, A3).has(A3)).toBe(true);
-  expect(labelOrder(s, A3, visibleLabels(s, A3))[0]?.id).toBe(A3);
+test("labels, obstacles and placement share the twelve highest degrees, tied by id", () => {
+  const nodes = [..."mlkjihgfedcba"].map((id) => ({ ...atom(id), degree: 2 }));
+  nodes.unshift({ ...atom("p"), family: "object", degree: 0 });
+  nodes.push({ ...atom("n"), family: "source", degree: 3 });
+  const graph = buildMap({
+    ref: null,
+    nodes,
+    edges: [edge("l", "m", "about")],
+    total: nodes.length,
+    truncated: false,
+  });
+  const best = [..."nabcdefghijk"];
+  expect([...visibleLabels(graph, null, 0.6)]).toEqual(best);
+  expect([...labelCandidates(graph, 1)]).toEqual(best);
+  const close = visibleLabels(graph, null, ATOM_LABEL_ZOOM);
+  expect(close.size).toBe(nodes.length);
+  expect([...labelCandidates(graph, ATOM_LABEL_ZOOM)]).toEqual([...close]);
+  const order = labelOrder(graph, null, close).map((n) => n.id);
+  expect(order.slice(0, 12)).toEqual(best);
+  const centred = { ...graph, center: "p" };
+  const focused = labelOrder(centred, "l", visibleLabels(centred, "l"));
+  expect(focused.map((n) => n.id)).toEqual(["l", "p", "m", ...best]);
 });
 
 test("раскладка подписей: справа, слева, под, над — без наложений, иначе прячет", () => {

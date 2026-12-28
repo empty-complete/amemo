@@ -150,6 +150,34 @@ test("клавиши: стрелка выбирает, Enter открывает,
   expect(decodeURIComponent(router.state.location.pathname)).toBe(`/atom/${A3}`);
 });
 
+test("the first arrow on an overview selects the most connected visible record", async () => {
+  const user = userEvent.setup();
+  const common = { pending: false, status: "verified", author: "owner" };
+  const nodes = [
+    { ...common, ref: E3, label: "Датчик", family: "object", kind_or_class: "artifact", degree: 1 },
+    { ...common, ref: A3, label: "Точность", family: "work", kind_or_class: "parameter", degree: 5 },
+    {
+      ...common,
+      ref: "atm:hidden",
+      label: "Замер",
+      family: "source",
+      kind_or_class: "note",
+      degree: 9,
+      author: "agent",
+    },
+  ];
+  server.use(
+    http.get("/api/v1/graph", () =>
+      HttpResponse.json({ ref: null, nodes, edges: [], total: nodes.length, truncated: false }),
+    ),
+  );
+  await renderWithApp(<MemoryMap author="mine" height={440} />);
+  const best = await screen.findByRole("button", { name: "Точность", pressed: false });
+  screen.getByRole("application").focus();
+  await user.keyboard("{ArrowRight}");
+  expect(best).toHaveAttribute("aria-pressed", "true");
+});
+
 test("событие «запись создана» добавляет атом и выбирает его", async () => {
   await renderWithApp(<MemoryMap centerRef={E3} height={440} />, `/atom/${E3}`);
   await screen.findByRole("application", { name: /19 записей/ });
@@ -183,7 +211,7 @@ test("карточка заметки показывает её слова бе�
     r: 2.6,
   };
   const alone = { center: null, nodes: [node], links: [], byId: new Map(), neighbours: new Map() };
-  const model: MapModel = { ...alone, total: 1, truncated: false };
+  const model: MapModel = { ...alone, hubs: new Map([[node.id, 0]]), total: 1, truncated: false };
   await renderWithApp(<MapCard node={node} model={model} onFollow={() => {}} />);
   const words = "Хомуты — верхний и средний. Отвес не больше 2°. Записал после бури 3 ноября.";
   expect(await screen.findByText(words)).toBeInTheDocument();

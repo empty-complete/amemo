@@ -5,6 +5,8 @@ import type { MapColors } from "./colors";
 import { fillPositions, placeMap, restLength } from "./layout";
 import {
   ATOM_LABEL_ZOOM,
+  type LabelItem,
+  labelCandidates,
   labelOrder,
   type MapModel,
   type MapNode,
@@ -33,6 +35,8 @@ export interface MapCanvasApi {
 export interface MapCanvasProps {
   initialCamera?: Camera2D;
   model: MapModel;
+  /** Visible graph for labels, while the full graph keeps its coordinates. */
+  labelModel: MapModel;
   selected: string | null;
   /** Nodes outside the author scope: kept in the layout, neither drawn nor picked, with their links. */
   hidden?: Set<string>;
@@ -438,7 +442,7 @@ function drawLabels(
   nodes: Map<string, N>,
   fitZoom: number,
 ) {
-  const visible = visibleLabels(p.model, p.selected, scale, fitZoom);
+  const visible = visibleLabels(p.labelModel, p.selected, scale, fitZoom);
   if (!visible.size) return;
   const m = ctx.getTransform().inverse();
   const a = m.transformPoint({ x: 0, y: 0 });
@@ -461,7 +465,7 @@ function drawLabels(
   const size = 12 / scale;
   ctx.font = `500 ${size}px ${p.colors.font}`;
   ctx.textBaseline = "middle";
-  const order = labelOrder(p.model, p.selected, visible);
+  const order = labelOrder(p.labelModel, p.selected, visible);
   const pad = 3 / scale;
   const h = size + 2 * pad;
   const items = order.flatMap((s) => {
@@ -481,18 +485,12 @@ function drawLabels(
     ];
   });
   const closeZoom = scale >= ATOM_LABEL_ZOOM;
-  const obstacles = [...nodes.values()]
-    .filter(
-      (n) =>
-        (n.object || closeZoom) &&
-        n.x != null &&
-        n.y != null &&
-        n.x >= a.x &&
-        n.x <= b.x &&
-        n.y >= a.y &&
-        n.y <= b.y,
-    )
-    .map((n) => ({ id: n.id, x: n.x ?? 0, y: n.y ?? 0, r: paintRadius(n.r, scale), w: 0, h: 0 }));
+  const obstacles: LabelItem[] = [];
+  for (const id of labelCandidates(p.labelModel, scale)) {
+    const n = nodes.get(id);
+    if (!n || n.x == null || n.y == null || n.x < a.x || n.x > b.x || n.y < a.y || n.y > b.y) continue;
+    obstacles.push({ id, x: n.x, y: n.y, r: paintRadius(n.r, scale), w: 0, h: 0 });
+  }
   const bounds = { x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y };
   const placed = placeLabels(
     items,
@@ -500,7 +498,7 @@ function drawLabels(
     obstacles,
     bounds,
     closeZoom ? 32 / scale : 0,
-    p.selected ?? p.model.center,
+    p.selected ?? p.labelModel.center,
   );
   for (const it of items) {
     const b = placed.get(it.id);
