@@ -250,7 +250,6 @@ export function useDeeds({
       const words = [
         t(made.created === false ? "version.own_existing" : "version.own_made"),
         made.kind_changed ? t("version.own_note") : "",
-        made.status === "needs_review" ? t("version.own_review") : "",
       ];
       arriveOwn(made.ref);
       remark(words.filter(Boolean).join(" "));
