@@ -248,7 +248,7 @@ def test_desktop_follows_the_store_move(home, env, monkeypatch, old, new, mark, 
         ours = install.server_entry("stdio", install.amemo_command(env)[0], "claude-desktop", env)
         msix.write_text(json.dumps({"mcpServers": {"amemo": ours}}))
     if mark:
-        (msix.parent / ".user-data-left.claude_pzs8sxrjxfjjc").touch()
+        (msix.parent / (".user-data-left.claude_pzs8sxrjxfjjc" if new else ".user-data-left.old")).touch()
     if new:
         moved.write_text('{"preferences":{"theme":"dark"}}')
     expected = {"new": moved, "plain": plain, "old": msix}[active]

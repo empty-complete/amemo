@@ -135,9 +135,8 @@ def desktop_files(env: Mapping[str, str], system: str | None = None) -> tuple[Pa
     plain = roaming / "Claude" / DESKTOP_CONFIG
     package = local / "Packages" / MSIX_FAMILY
     msix = package / "LocalCache" / "Roaming" / "Claude" / DESKTOP_CONFIG if package.is_dir() else None
-    mark = ".user-data-left." + MSIX_FAMILY.lower()
     moved = (data / DESKTOP_CONFIG).is_file() or any(
-        p is not None and (p.parent / mark).is_file() for p in (msix, plain))
+        mark.is_file() for p in (msix, plain) if p is not None for mark in p.parent.glob(".user-data-left.*"))
     return plain, msix, data / DESKTOP_CONFIG if moved else None
 
 

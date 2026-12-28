@@ -57,7 +57,8 @@ impl Machine<'_> {
     }
 
     fn claude_data(&self) -> PathBuf {
-        self.folder("LOCALAPPDATA", "AppData/Local").join("Claude-Data").join(CLAUDE_PACKAGE.to_ascii_lowercase())
+        let data = self.folder("LOCALAPPDATA", "AppData/Local").join("Claude-Data");
+        data.join(CLAUDE_PACKAGE.to_ascii_lowercase())
     }
 
     /// `desktop_files` и `desktop_target` в platforms.py: после переезда прежние настройки уже не действуют.
@@ -65,8 +66,11 @@ impl Machine<'_> {
         let current = self.claude_data().join(CLAUDE_CONFIG);
         let copy = self.claude_package().join("LocalCache/Roaming/Claude");
         let plain = self.roaming().join("Claude");
-        let mark = format!(".user-data-left.{}", CLAUDE_PACKAGE.to_ascii_lowercase());
-        if current.is_file() || copy.join(&mark).is_file() || plain.join(&mark).is_file() {
+        let left = |dir: &Path| entries(dir).iter().any(|entry| {
+            entry.file_name().unwrap_or_default().to_string_lossy().starts_with(".user-data-left.")
+                && entry.is_file()
+        });
+        if current.is_file() || left(&copy) || left(&plain) {
             current
         } else if copy.join(CLAUDE_CONFIG).is_file() {
             copy.join(CLAUDE_CONFIG)
@@ -102,7 +106,9 @@ impl Machine<'_> {
                     || switched("amemo@amemo") == Some(true)
                     || self.account_plugin(!(self.on_path)("claude"), switched("amemo@synced") != Some(false))
             }
-            "claude-desktop" => has(&self.claude_config(), "/mcpServers/amemo") || self.account_plugin(true, true),
+            "claude-desktop" => {
+                has(&self.claude_config(), "/mcpServers/amemo") || self.account_plugin(true, true)
+            }
             "codex" => codex_has(&self.folder("CODEX_HOME", ".codex").join("config.toml")),
             "cursor" => has(&self.home.join(".cursor/mcp.json"), "/mcpServers/amemo"),
             "vscode" => {
@@ -297,13 +303,15 @@ mod tests {
         ].into_iter().enumerate() {
             let home = root.join(index.to_string());
             let data = home.join("AppData/Local/Claude-Data/claude_pzs8sxrjxfjjc");
-            let copy = home.join("AppData/Local/Packages").join(CLAUDE_PACKAGE).join("LocalCache/Roaming/Claude");
+            let package = home.join("AppData/Local/Packages").join(CLAUDE_PACKAGE);
+            let copy = package.join("LocalCache/Roaming/Claude");
             fs::create_dir_all(&data).unwrap();
             if old {
                 write(copy.join(CLAUDE_CONFIG), server);
             }
             if mark {
-                write(copy.join(".user-data-left.claude_pzs8sxrjxfjjc"), "");
+                let suffix = if new.is_some() { "claude_pzs8sxrjxfjjc" } else { "old" };
+                write(copy.join(format!(".user-data-left.{suffix}")), "");
             }
             if let Some(text) = new {
                 write(data.join(CLAUDE_CONFIG), text);
@@ -331,8 +339,10 @@ mod tests {
             assert!(!rpm_id(bad));
         }
         assert!(!rpm_id(&format!("plugin_{}", "a".repeat(65))));
-        for text in ["{".to_owned(), listed.replace("amemo", "other"), listed.replace("plugin_Aa00Bb11", "plugin_../x"),
-                     format!("{listed}{}", " ".repeat(PLUGIN_JSON_LIMIT))] {
+        for text in [
+            "{".to_owned(), listed.replace("amemo", "other"), listed.replace("plugin_Aa00Bb11", "plugin_../x"),
+            format!("{listed}{}", " ".repeat(PLUGIN_JSON_LIMIT)),
+        ] {
             write(manifest.clone(), &text);
             assert_eq!(seen(&home, &[]), neither);
         }
