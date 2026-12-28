@@ -3616,8 +3616,8 @@ const scenes = {
     await memory.locator(".uifold__trigger").first().click();
     await shot(page, "41-catalyst-settings", { memory: await box(memory) });
   },
-  // 45. Каталист контуром (демо /ui/lab/crystal): выбранное состояние в 160, 128, 32, 20 и 16 px, сетка всех
-  // состояний в 128, 32, 20 и 16 px (неподвижный кадр на t = 0,6 с) и полоса из шести кадров движения каждого
+  // 45. Каталист контуром (демо /ui/lab/crystal): выбранное состояние в 160, 128, 32, 20 и 16 px, три кружка, сетка
+  // всех состояний в 16, 20, 24, 32 и 128 px (неподвижный кадр на t = 0,6 с) и полоса кадров движения каждого
   // состояния (?strip=1)
   async "45-crystal"(page) {
     await crystalScene(page);
@@ -7599,6 +7599,9 @@ async function crystalScene(page) {
     await clipShot(page, spot, `45-crystal-spot-${state}-${theme}-${viewportName}.png`);
     console.log(`45-crystal-spot-${state}`);
     if (state === "idle") {
+      // кружок у фигуры: новое, нужен человек, увидено — во всех размерах
+      await clipShot(page, page.getByTestId("crystal-dots"), `45-crystal-dots-${theme}-${viewportName}.png`);
+      console.log("45-crystal-dots");
       // обход на кристалле: снимок хода 34 из 120, плашки на точках пути — до сетки
       await clipShot(page, page.getByTestId("crystal-pass"), `45-crystal-pass-${theme}-${viewportName}.png`);
       console.log("45-crystal-pass");
@@ -7613,7 +7616,7 @@ async function crystalScene(page) {
       await page.setViewportSize(size);
       console.log("45-crystal-grid");
     }
-    // шесть кадров движения состояния одной полосой
+    // кадры движения состояния одной полосой
     await open(page, `/ui/lab/crystal?state=${state}&strip=1`, 300);
     const strip = page.getByTestId("crystal-strip");
     await strip.waitFor();

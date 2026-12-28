@@ -8,6 +8,7 @@ import { chatHandlers } from "../../mocks/handlers-chat";
 import { resetUpdates } from "../../mocks/handlers-u";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import { CatalystCrystal } from "../../ui/crystal/CatalystCrystal";
 import { finishJob, followJob, openedJob, ownerKey, rememberRetry } from "../chat/results";
 import { passRequest } from "../maintenance/api";
 import synthetic from "../maintenance/synthetic.json";
@@ -511,7 +512,7 @@ test("pause stops the pass and Run resumes it, without closing the window", asyn
   expect(calls).toEqual([{ paused: true }, "stop", { paused: false }, "run"]);
 });
 
-test("a ready conversation survives a pause, the dot goes out on sight", async () => {
+test("a ready conversation survives a pause, its circle is a ring once it is seen", async () => {
   const job = { thread: "thread", id: "read" };
   followJob(ownerKey(session.base, session.agent), job, "Estimate");
   finishJob(job.id, "partial");
@@ -520,17 +521,18 @@ test("a ready conversation survives a pause, the dot goes out on sight", async (
   const { bar: footer } = await bar();
   try {
     const figure = await within(footer).findByRole("button", { name: /Ready: “Estimate”/ });
-    expect(figure.querySelector("[data-dot=ready]")).toBeInTheDocument();
+    expect(figure.querySelector("[data-dot=new]")).toBeInTheDocument();
     followJob(ownerKey(session.base, session.agent), job, "Estimate");
     act(() => finishJob(job.id, "completed"));
     await user.click(figure);
     await screen.findByRole("button", { name: "Open" });
-    expect(figure.querySelector("[data-dot]")).toBeNull();
+    expect(figure.querySelector("[data-dot=seen]")).toBeInTheDocument();
     await user.keyboard("{Escape}");
     await waitFor(() => expect(figure).toHaveFocus());
     expect(figure).toHaveAccessibleName(/Estimate/);
     act(() => openedJob(job.id));
     await waitFor(() => expect(figure).toHaveAccessibleName("Catalyst: Paused"));
+    expect(figure.querySelector("[data-dot]")).toBeNull();
   } finally {
     act(() => openedJob(job.id));
   }
@@ -630,6 +632,7 @@ test.each([89, 90])("the meter, account and figure use the same threshold at %s"
     <>
       <StatusBar onChat={() => {}} />
       <UsageFigure provider="claude" />
+      <CatalystCrystal size={40} />
     </>,
   );
   await screen.findByText(`${n} % used`);
@@ -639,7 +642,9 @@ test.each([89, 90])("the meter, account and figure use the same threshold at %s"
   const meters = () => document.querySelectorAll(".sbar__meter[data-high]");
   await waitFor(() => expect(meters()).toHaveLength(n === 90 ? 2 : 0));
   const figure = await screen.findByRole("button", { name: /^Catalyst/ });
-  await waitFor(() => expect(!!figure.querySelector("[data-dot=high]")).toBe(n === 90));
+  // yellow in the bar and wherever else he stands
+  await waitFor(() => expect(!!figure.querySelector("[data-dot=needs]")).toBe(n === 90));
+  expect(document.querySelectorAll(".cr[data-dot=needs]")).toHaveLength(n === 90 ? 2 : 0);
   await user.click(figure);
   const run = await screen.findByRole("button", { name: "Run" });
   if (n === 90) expect(run).toBeDisabled();

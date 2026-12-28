@@ -2,7 +2,7 @@
 // стадия хранителя («answering» — модель пишет ответ), запросы Каталисту (ключ мутации `keeper-work`, в том числе
 // новые запросы команды), задания Каталиста (`GET /catalyst/jobs`: идущие — «думает», ждущие решения — «нужен
 // человек»), сигналы диктовки с громкостью и предложений, ждущих подтверждения. Порядок важности — в `crystalState`.
-// Само время тоже вход: «готово» гаснет через 1,2 с, долгий покой переходит в сон.
+// Само время тоже вход: «готово» гаснет через 1,2 с.
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
@@ -131,18 +131,14 @@ export function useCatalystCrystalState({ attention = true } = {}): { state: Cry
     doneAt: signals.doneAt,
   };
 
-  // последнее событие: любое изменение работы, потока, диктовки или вспышки
-  const marker = `${input.running}|${input.streaming}|${input.dictating}|${input.attention}|${input.doneAt}`;
-  const last = useRef({ marker, at: Date.now() });
-  if (last.current.marker !== marker) last.current = { marker, at: Date.now() };
-  input.lastActivityAt = last.current.at;
-
-  const [now, setNow] = useState(() => Date.now());
-  const state = crystalState(input, Math.max(now, last.current.at));
-  const wait = nextChangeIn(input, Date.now());
+  // «готово» кончается само: тогда — ещё одно рисование
+  const [, again] = useState(0);
+  const now = Date.now();
+  const state = crystalState(input, now);
+  const wait = nextChangeIn(input, now);
   useEffect(() => {
     if (wait == null) return;
-    const timer = window.setTimeout(() => setNow(Date.now()), wait + 20);
+    const timer = window.setTimeout(() => again((n) => n + 1), wait + 20);
     return () => clearTimeout(timer);
   }, [wait]);
   return { state, level: signals.level };

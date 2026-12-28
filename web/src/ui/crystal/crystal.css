@@ -1,11 +1,8 @@
-/* Каталист: рисунок владельца контуром в цвете текста. Позы — по data-state и data-eyes (видны и в неподвижном
-   кадре), периоды движения — переменные --cr-* из look.ts. Движение только transform и opacity; поворот граней
-   пишет turn.ts. Слои: svg — наклон; __body — парение, кивок, подскок, дыхание; __eyes — поза глаз;
-   __look — взгляд в сторону; __eye — моргание. */
+/* Каталист: рисунок владельца контуром в цвете текста. Позы — по data-state и data-eyes (видны и в кадре для
+   снимка). Рёбра поворачивает turn.ts, моргание начинает blink.ts (data-blink); здесь — глаза, парение,
+   подскок, наклон и кружок. */
 
 .cr {
-  /* размах взгляда в сторону, в единицах рисунка */
-  --cr-glance-x: 4px;
   position: relative;
   display: inline-block;
   flex: none;
@@ -23,65 +20,39 @@
   width: 100%;
   height: 100%;
   overflow: visible;
-  transform: rotate(var(--cr-tilt));
-  transition:
-    transform 500ms var(--ease),
-    opacity 400ms var(--ease);
+  transition: rotate 500ms var(--ease);
 }
-.cr[data-dim] .cr__svg {
-  opacity: 0.5;
+/* не подключён: приглушён, глаза закрыты */
+.cr[data-state="sleeping"] {
+  color: var(--muted);
 }
-/* в строке состояния знак — приглушённого цвета: спящий вполсилы был бы не виден (контраст не ниже 3) */
-.cr[data-dim][data-tier="flat"] .cr__svg {
-  opacity: 0.8;
+/* ошибка: накренён */
+.cr[data-state="error"] .cr__svg {
+  rotate: 10deg;
 }
-.cr__body,
-.cr__eyes,
-.cr__look {
-  transform-box: view-box;
-  transform-origin: 64px 64px;
+/* маленький знак: рёбра видны, только пока он поворачивается, иначе они слились бы в пятно */
+.cr[data-tier="flat"] .cr__inner {
+  opacity: 0;
+  transition: opacity 400ms var(--ease);
 }
-/* кивок — вокруг нижней вершины, как голова на шее */
-.cr__body {
-  transform-origin: 64px 118px;
+.cr[data-tier="flat"]:is([data-turn], [data-turned]) .cr__inner {
+  opacity: 0.65;
 }
+
+/* ---- глаза: место одно и то же всегда, меняется только форма ---- */
 .cr__eye {
   transform-box: fill-box;
   transform-origin: center;
-}
-/* малый знак: передние рёбра видны вполсилы и только у повёрнутого кристалла, иначе они слились бы в пятно */
-.cr[data-tier="flat"] .cr__inner {
-  opacity: 0;
-  transition: opacity 300ms var(--ease);
-}
-.cr[data-tier="flat"][data-turned] .cr__inner {
-  opacity: 0.45;
-}
-
-/* ---- позы: в любом уровне эффектов ---- */
-.cr__eyes {
   transition: transform 160ms var(--ease);
 }
-/* «отвечает»: глаза опущены к тексту ответа */
-.cr[data-eyes="low"] .cr__eyes {
-  transform: translateY(6px);
+.cr[data-eyes="voice"] .cr__eye {
+  transform: scaleY(calc(1 + var(--cr-level) * 0.4));
 }
-.cr[data-eyes="wide"] .cr__eyes {
-  transform: scale(1.28);
+.cr[data-eyes="half"] .cr__eye {
+  transform: scaleY(0.6);
 }
-/* в строке состояния глаза не задевают контур: широкие и «слушает» растут только вверх-вниз, «думает» поднимает
-   их меньше, взгляд в сторону короче */
-.cr[data-tier="flat"] {
-  --cr-glance-x: 1.5px;
-}
-.cr[data-tier="flat"][data-eyes="wide"] .cr__eyes {
-  transform: scaleY(1.15);
-}
-.cr[data-tier="flat"][data-state="listening"] .cr__eyes {
-  transform: scaleY(calc(1 + var(--cr-level) * 0.35));
-}
-.cr[data-state="listening"] .cr__eyes {
-  transform: scale(calc(1 + var(--cr-level) * 0.4));
+.cr[data-eyes="wide"] .cr__eye {
+  transform: scaleY(1.34);
 }
 /* «брови»: верхние концы сходятся к середине */
 .cr[data-eyes="slant"] .cr__eye--l {
@@ -94,50 +65,34 @@
 .cr[data-eyes="closed"] .cr__eye {
   transform: rotate(90deg) scaleY(0.85);
 }
-
-/* ---- моргание: «спокойные» и «все». Ключевые кадры transform, длина моргания — BLINK_S из look.ts через
-   функцию хода linear() (--cr-blink-ease); где linear() нет, глаза не моргают, а не сжимаются плавно ---- */
-@supports (animation-timing-function: linear(0, 1)) {
-  .cr:is([data-motion="all"], [data-motion="calm"]):not([data-eyes="slant"], [data-eyes="closed"]) .cr__eye {
-    animation: cr-blink var(--cr-blink) var(--cr-blink-ease) infinite;
-  }
-}
-.cr:is([data-motion="all"], [data-motion="calm"])[data-state="done"] .cr__eye {
-  animation: cr-blink-once 0.5s var(--ease) 1 both;
+.cr[data-blink] .cr__eye {
+  transform: scaleY(0.1);
+  transition-duration: 60ms;
 }
 
 /* ---- движение: только «все» ---- */
-.cr[data-motion="all"][data-state="idle"] .cr__body {
-  animation: cr-float var(--cr-floatT) ease-in-out infinite alternate;
+.cr[data-motion="all"][data-state="idle"] .cr__svg {
+  animation: cr-float 4s ease-in-out infinite alternate;
 }
-.cr[data-motion="all"][data-state="idle"] .cr__look {
-  animation: cr-glance var(--cr-glance) ease-in-out infinite;
+.cr[data-motion="all"][data-state="done"] .cr__svg {
+  animation: cr-hop 350ms var(--ease);
 }
-.cr[data-motion="all"][data-state="answering"] .cr__body {
-  animation: cr-nod-soft var(--cr-nod) ease-in-out infinite;
+@keyframes cr-float {
+  to {
+    translate: 0 calc(var(--cr-up) * -1);
+  }
 }
-/* биение — на слое взгляда: опущенные глаза (поза на __eyes) остаются опущенными */
-.cr[data-motion="all"][data-state="answering"] .cr__look {
-  animation: cr-pulse var(--cr-pulse) ease-in-out infinite alternate;
+@keyframes cr-hop {
+  35% {
+    translate: 0 calc(var(--cr-size) * -0.031);
+  }
 }
-.cr[data-motion="all"][data-state="attention"] .cr__body {
-  animation: cr-nod var(--cr-nod) ease-in-out infinite;
-}
-.cr[data-motion="all"][data-state="done"] .cr__body {
-  animation: cr-hop var(--cr-hop) var(--ease) 1 both;
-}
-.cr[data-motion="all"][data-state="sleeping"] .cr__body {
-  animation: cr-breathe var(--cr-breathe) ease-in-out infinite alternate;
-}
-
 /* «выключены» (и системное «уменьшить движение», useCrystalMotion): смена позы без плавного перехода */
-.cr[data-motion="off"] :is(.cr__svg, .cr__eyes, .cr__inner) {
+.cr[data-motion="off"] :is(.cr__svg, .cr__eye, .cr__inner) {
   transition: none;
 }
-
 /* скрытое окно — движение стоит; неподвижный кадр для снимков — всё на времени --cr-t */
-.cr[data-hidden] *,
-.cr[data-still] * {
+.cr:is([data-hidden], [data-still]) * {
   animation-play-state: paused !important;
 }
 .cr[data-still] * {
@@ -150,86 +105,29 @@
   }
 }
 
-@keyframes cr-blink {
-  from {
-    transform: scaleY(1);
-  }
-  to {
-    transform: scaleY(0.12);
-  }
+/* ---- кружок: синий — новое, жёлтый — нужен человек или кончается лимит, кольцо — увидено и ещё ждёт ---- */
+.cr__dot {
+  position: absolute;
+  top: 17%;
+  left: 78%;
+  width: var(--cr-dot);
+  height: var(--cr-dot);
+  margin: calc(var(--cr-dot) / -2);
+  border-radius: 50%;
+  background: var(--focus);
+  transition: scale 320ms var(--sp-pop);
 }
-@keyframes cr-blink-once {
-  0%,
-  100% {
-    transform: scaleY(1);
-  }
-  45% {
-    transform: scaleY(0.12);
-  }
+.cr[data-tier="flat"] .cr__dot {
+  top: 1px;
+  left: calc(100% - 1px);
 }
-@keyframes cr-float {
-  from {
-    transform: translateY(0);
-  }
-  to {
-    transform: translateY(calc(var(--cr-float) * -1));
-  }
+.cr__dot[data-kind="needs"] {
+  background: var(--warn);
 }
-@keyframes cr-glance {
-  0%,
-  82%,
-  100% {
-    transform: translateX(0);
-  }
-  86%,
-  94% {
-    transform: translateX(var(--cr-glance-x));
-  }
+.cr__dot[data-kind="seen"] {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--focus);
 }
-@keyframes cr-nod-soft {
-  0%,
-  100% {
-    transform: rotate(0);
-  }
-  50% {
-    transform: rotate(3deg) translateY(1px);
-  }
-}
-@keyframes cr-nod {
-  0%,
-  80%,
-  100% {
-    transform: rotate(0);
-  }
-  87% {
-    transform: rotate(5deg) translateY(2px);
-  }
-}
-@keyframes cr-pulse {
-  from {
-    transform: scale(1);
-  }
-  to {
-    transform: scale(1.12);
-  }
-}
-@keyframes cr-hop {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  40% {
-    transform: translateY(-9px);
-  }
-  70% {
-    transform: translateY(1px);
-  }
-}
-@keyframes cr-breathe {
-  from {
-    transform: scale(1);
-  }
-  to {
-    transform: scale(1.025);
-  }
+.cr:not([data-dot]) > .cr__dot {
+  scale: 0;
 }

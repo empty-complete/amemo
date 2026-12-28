@@ -6,6 +6,8 @@ import { api, data } from "../../api/client";
 import { ApiError } from "../../api/errors";
 import { q } from "../../api/queries";
 import { CatalystCrystal } from "../../ui/crystal/CatalystCrystal";
+import type { Dot } from "../../ui/crystal/look";
+import { crystalSignals } from "../../ui/crystal/signals";
 import type { CrystalState } from "../../ui/crystal/state";
 import { useCatalystCrystalState } from "../../ui/crystal/useCatalystCrystalState";
 import { dayText, modelTitle } from "../../ui/format";
@@ -224,7 +226,8 @@ export function Keeper({
   };
   const state = (): CrystalState => {
     if (problem) return problem === "failed" || problem === "signin" ? "error" : "sleeping";
-    if (result) return "done";
+    // the moment a work is done, then a message that waits
+    if (result) return crystal.state === "done" ? "done" : "attention";
     if (query.isPending) return "idle";
     if (crystal.state === "listening" || crystal.state === "answering") return crystal.state;
     if (paused) return "sleeping";
@@ -286,7 +289,17 @@ export function Keeper({
   const label = hint ? t("statusbar.catalyst_tip", { state: hint }) : title;
   const usage = place.phone && available && part === "usage";
   const deed = signedOut ? "sign_in" : "retry";
-  const dot = !problem && (result && !result.seen ? "ready" : high ? "high" : null);
+  // blue — a thing is ready, yellow — he needs the person or a limit is near, a ring — ready, seen and not opened
+  const dot = ((): Dot | null => {
+    if (problem) return problem === "signin" ? "needs" : null;
+    if (result && !result.seen) return "new";
+    return high ? "needs" : result ? "seen" : null;
+  })();
+  // everywhere he stands the circle is the same
+  useEffect(() => {
+    crystalSignals.set({ dot });
+    return () => crystalSignals.set({ dot: null });
+  }, [dot]);
   return (
     <>
       <SmallWindow
@@ -298,8 +311,8 @@ export function Keeper({
         tone={problem ? (problem === "disconnected" ? "muted" : "warn") : undefined}
         item={
           <>
-            <span className="sbar__figure" data-dot={dot || undefined} data-problem={problem ?? undefined}>
-              <CatalystCrystal state={state()} level={crystal.level} size={24} decorative />
+            <span className="sbar__figure" data-problem={problem ?? undefined}>
+              <CatalystCrystal state={state()} level={crystal.level} size={24} dot={dot} decorative />
             </span>
             {signedOut && !place.phone && <span className="sbar__state">{t("statusbar.disconnected")}</span>}
           </>

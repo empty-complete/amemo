@@ -2,20 +2,16 @@
 import { type ReactNode, type RefObject, useLayoutEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { CatalystCrystal } from "../../ui/crystal/CatalystCrystal";
-import { CrystalEnv } from "../../ui/crystal/effects";
 import { Icon } from "../../ui/icons";
 import { MOD_KEY } from "../../ui/platform";
 import type { Answer } from "./answer";
 import { Lit, marksOf } from "./lit";
 import type { Row } from "./rows";
 
-const STILL = { motion: "off" } as const;
 /** Catalyst is his figure in every row that speaks of him; here he does not move. */
 export const Sign = ({ icon }: { icon: Row["icon"] }) =>
   icon === "catalyst" ? (
-    <CrystalEnv.Provider value={STILL}>
-      <CatalystCrystal state="idle" size={20} decorative />
-    </CrystalEnv.Provider>
+    <CatalystCrystal state="idle" size={20} still decorative />
   ) : (
     <Icon name={icon} />
   );
