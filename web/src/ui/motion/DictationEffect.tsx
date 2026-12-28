@@ -1,4 +1,4 @@
-import { lazy, useEffect, useRef, useState } from "react";
+import { lazy, type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { crystalSignals } from "../crystal/signals";
 import { EffectBoundary } from "./EffectBoundary";
@@ -18,8 +18,8 @@ const DictationSceneLive = lazy(() => import("./lazy/DictationSceneLive"));
 
 export type VoicePhase = "recording" | "transcribing";
 
-/** The ordinary recording indicator: a short bar under the microphone, its length the voice level («off»). */
-function LevelMeter({ read, active }: { read: () => number; active: boolean }) {
+/** The ordinary recording indicator: a short bar under the microphone, its length the voice level. */
+function LevelMeter({ read, active, state }: { read: () => number; active: boolean; state?: string }) {
   const bar = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     if (!active) return;
@@ -32,7 +32,7 @@ function LevelMeter({ read, active }: { read: () => number; active: boolean }) {
     return () => cancelAnimationFrame(raf);
   }, [read, active]);
   return (
-    <span className="fx-voice" aria-hidden="true" data-fx="meter">
+    <span className="fx-voice" aria-hidden="true" data-fx={state ? "scene" : "meter"} data-state={state}>
       <span className="fx-meter" data-testid="fx-level-meter">
         <span ref={bar} className="fx-meter__bar" />
       </span>
@@ -58,7 +58,7 @@ export function DictationEffect({
   /** Dictation has ended: the scene collapses back into the field; nothing else is drawn. */
   closing?: boolean;
   stream: MediaStream | null;
-  text: string;
+  text: ReactNode;
   anchor: HTMLElement | null;
   onStop: () => void;
 }) {
@@ -123,11 +123,17 @@ export function DictationEffect({
   }, [scene, phase, closing]);
 
   const state = phase === "transcribing" ? "processing" : speaking ? "speaking" : "listening";
-  const meterForm = <LevelMeter read={meter.read} active={phase === "recording" && visible} />;
+  const meterForm = (
+    <LevelMeter
+      read={meter.read}
+      active={phase === "recording" && visible}
+      state={scene ? state : undefined}
+    />
+  );
   if (!scene || !card) return closing ? null : meterForm;
   return (
     <>
-      <span className="fx-voice" aria-hidden="true" data-fx="scene" data-state={state} />
+      {meterForm}
       {createPortal(
         <EffectBoundary fallback={null}>
           <DictationSceneLive

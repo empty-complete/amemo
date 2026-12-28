@@ -1,4 +1,4 @@
-import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { VoiceRing } from "voice-ring";
 import { stillVoice } from "../effects";
 import { barValue, drawFrame, type Geometry, Lane, laneCount, stillLanes } from "../spectrum";
@@ -17,7 +17,7 @@ export interface SceneProps {
   running: boolean;
   still: boolean;
   dark: boolean;
-  text: string;
+  text: ReactNode;
   /** Dictation has ended: the scene collapses back into the field, the microphone goes home. */
   closing?: boolean;
   onStop: () => void;
@@ -25,7 +25,7 @@ export interface SceneProps {
 
 export const SCENE_HEIGHT = 208; // the scene grows over what is below the card, to this height
 const TOP = 18; // above the ring
-const GAP = 12; // between the ring and the text line
+const GAP = 12; // above and below the words
 const EDGE = 12; // the microphone's distance from the scene's corner
 const RING = 1.04; // the ring's radius over the core's
 
@@ -72,7 +72,8 @@ export default function DictationSceneLive(p: SceneProps) {
       }
       setHome(mic);
       // the ring is large and centred, with room for two lines of text under it and the microphone in the corner
-      const ring = Math.max(18, Math.min(height * 0.28, width * 0.2, 96));
+      const foot = EDGE + (mic?.h ?? 44) + GAP + 48;
+      const ring = Math.max(18, Math.min((height - foot - GAP - TOP) / 2, width * 0.2, 96));
       const cy = TOP + ring;
       setGeo({
         width,
@@ -80,7 +81,7 @@ export default function DictationSceneLive(p: SceneProps) {
         cx: width / 2,
         cy,
         r: ring / RING,
-        foot: height - (cy + ring + GAP),
+        foot,
         mic: mic && { x: EDGE + mic.w / 2, y: height - EDGE - mic.h / 2, r: Math.max(mic.w, mic.h) / 2 },
       });
     };
@@ -95,9 +96,11 @@ export default function DictationSceneLive(p: SceneProps) {
     if (!wrap || !home || !geo) return;
     // The panel has room above the field. Its bottom edge stays in place.
     const bottom = p.card.classList.contains("chat-compose") ? p.card.offsetHeight : geo.height;
+    const send = p.card.querySelector(".field-row__send");
+    const edge = send ? p.card.getBoundingClientRect().right - send.getBoundingClientRect().right : EDGE;
     const shift = p.closing ? 0 : bottom - EDGE - home.h - home.y;
     p.card.style.setProperty("--scene-shift", `${shift}px`);
-    wrap.style.transform = p.closing ? "" : `translate(${EDGE - home.x}px, ${shift}px)`;
+    wrap.style.transform = p.closing ? "" : `translate(${edge - home.x}px, ${shift}px)`;
   }, [wrap, home, geo, p.closing, p.card]);
   useLayoutEffect(
     () => () => {
@@ -216,7 +219,7 @@ export default function DictationSceneLive(p: SceneProps) {
         )}
       </button>
       <p className="fx-scene__text" style={{ top: geo.height - geo.foot }}>
-        {p.text.length > 80 ? `…${p.text.slice(-80)}` : p.text}
+        <span>{p.text}</span>
       </p>
     </div>
   );

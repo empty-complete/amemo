@@ -138,8 +138,7 @@
 /* up to two lines; when the words run longer the oldest go out at the top, the newest stay seen */
 .fx-scene__text {
   position: absolute;
-  left: 72px;
-  right: 72px;
+  inset-inline: var(--s-md);
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
@@ -147,14 +146,15 @@
   margin: 0;
   overflow: hidden;
   color: var(--foreground);
-  font-size: var(--t-body, 1rem);
+  font-size: var(--t-body);
   line-height: 24px;
-  text-align: center;
+  text-align: start;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
-@media (max-width: 40rem) {
-  /* the microphone takes 52px of the corner; the text keeps clear of it on both sides */
-  .fx-scene__text {
-    left: 56px;
-    right: 56px;
-  }
+.fx-scene__text > span {
+  flex: none;
+}
+.fx-scene__text > span > span {
+  color: var(--muted);
 }

@@ -763,7 +763,7 @@ export function QuickWrite({
             className="quick__text"
             data-home-input={home ? "" : undefined}
             aria-label={t("quick.text")}
-            placeholder={t(home ? "capture.placeholder" : "quick.text")}
+            placeholder={t(speech.recording ? "talk.speak" : home ? "capture.placeholder" : "quick.text")}
             enterKeyHint={enterKeyHint}
             rows={1}
             value={draft.text}

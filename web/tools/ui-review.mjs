@@ -6842,7 +6842,8 @@ const scenes = {
           await page.waitForTimeout(900);
         });
         // the loud take waits for the line of what has been said so far under the ring
-        if (name === "loud") await page.locator(".fx-scene__text").filter({ hasText: /\S/ }).waitFor();
+        if (name === "loud")
+          await page.locator(".fx-scene__text").filter({ hasNotText: t("talk.speak") }).waitFor();
         const scene = page.locator(".fx-scene");
         const grown = await box(scene);
         if (!grown || grown.height < 190) throw new Error(`сцена диктовки ниже 200 px: ${grown?.height}`);

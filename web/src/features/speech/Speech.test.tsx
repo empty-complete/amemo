@@ -104,7 +104,7 @@ afterEach(() => {
   else Reflect.deleteProperty(navigator, "mediaDevices");
 });
 
-it("Escape finishes into the selection, Enter sends the next dictation with the typed words", async () => {
+it("Escape keeps selected words, Enter sends them with both dictations", async () => {
   state();
   answers({ text: "new words" }, { text: "later" });
   device(microphone, "speech");
@@ -116,8 +116,8 @@ it("Escape finishes into the selection, Enter sends the next dictation with the 
   await screen.findByRole("button", { name: "Finish" });
   expect(screen.getByRole("button", { name: "Add a file" })).toBeDisabled();
   fireEvent.keyDown(field, { key: "Escape" });
-  await waitFor(() => expect(field).toHaveValue("one new words three"));
-  expect(readQuickDrafts()[0]?.text).toBe("one new words three");
+  await waitFor(() => expect(field).toHaveValue("one two three new words"));
+  expect(readQuickDrafts()[0]?.text).toBe("one two three new words");
   expect(db.submits).toBe(0);
   await userEvent.click(screen.getByRole("button", { name: "Speak" }));
   await screen.findByRole("button", { name: "Finish" });
@@ -125,7 +125,7 @@ it("Escape finishes into the selection, Enter sends the next dictation with the 
   fireEvent.keyDown(field, { key: "Enter" });
   await waitFor(() => expect(field).toHaveValue(""));
   expect(db.submits).toBe(1);
-  expect(JSON.stringify(db.views)).toContain("one new words three later");
+  expect(JSON.stringify(db.views)).toContain("one two three new words later");
 });
 
 it("dictation in the sheet survives closing with Escape and never submits by itself", async () => {

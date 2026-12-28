@@ -27,23 +27,19 @@ export function useFieldSpeech(
   function onTranscript(words: string, submit = false) {
     const area = field.current;
     if (!area || !words.trim()) return;
-    const before = area.value.slice(0, area.selectionStart);
-    const after = area.value.slice(area.selectionEnd);
-    const start = before && !/\s$/u.test(before) ? `${before} ` : before;
-    const end = after && !/^\s/u.test(after) ? ` ${after}` : after;
-    const text = start + words + end;
-    const at = start.length + words.length + end.length - after.length;
+    const before = area.value;
+    const text = before + (before && !/\s$/u.test(before) ? " " : "") + words;
     pending.current = submit ? text : null;
     edit(text);
     requestAnimationFrame(() => {
       if (field.current !== area || area.value !== text) return;
       area.focus();
-      area.setSelectionRange(at, at);
+      area.setSelectionRange(text.length, text.length);
     });
   }
 
   return {
-    button: { ref, onTranscript, onPhaseChange: setPhase, resumeKey },
+    button: { ref, draft: value, onTranscript, onPhaseChange: setPhase, resumeKey },
     recording,
     busy,
     phase,
