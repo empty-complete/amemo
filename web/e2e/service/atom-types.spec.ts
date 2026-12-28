@@ -1,39 +1,64 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { openSearch } from "../find";
 import { openPlace } from "../settings";
-import { activateSampleLibrary } from "./sample-crystal";
 
-test("Settings lists atom kinds in place and a row opens its exact ordinary list by keyboard", async ({
+type Kind = { code: string; start?: { ru?: string } };
+const kindsOf = async (page: Page, view = "") =>
+  (await (await page.request.get(`/api/v1/templates?target=atom${view}`)).json()) as Kind[];
+
+test("the settings list the kinds by name; a kind opens in place, its number leads to its records", async ({
   page,
 }, testInfo) => {
   const atoms = await openPlace(page, "atoms");
   const settings = page.getByRole("dialog", { name: "Настройки" });
-  await atoms.getByRole("button", { name: /^Виды/ }).press("Enter");
-  const kinds = settings.getByRole("region", { name: "Виды", exact: true });
-  const row = kinds.getByRole("link", { name: /^Вопрос/ });
-  const search = new URL(await row.evaluate((el) => (el as HTMLAnchorElement).href)).search;
-  const count = (await (await page.request.get(`/api/v1/records${search}`)).json()).total;
-  await expect(row).toContainText(String(count));
+  await atoms.getByRole("button", { name: /^Виды записей/ }).press("Enter");
+  const list = settings.getByRole("list", { name: "Виды записей", exact: true });
+  await expect(list.getByRole("button")).toHaveCount((await kindsOf(page, "&view=library")).length);
+  await expect(list.getByRole("button").first()).toHaveText("Заметка");
   await page.screenshot({ path: testInfo.outputPath("ru-settings-kinds.png") });
-  await row.focus();
-  await page.keyboard.press("Enter");
+
+  // by the keyboard into the page of a kind and back to its row
+  const row = list.getByRole("button", { name: "Вопрос", exact: true });
+  await row.press("Enter");
+  const kind = settings.getByRole("region", { name: "Вопрос", exact: true });
+  await expect(kind.getByRole("textbox", { name: "Текст новой записи" })).toBeVisible();
+  // a kind out of the box keeps its name
+  await expect(kind.getByRole("textbox", { name: "Название", exact: true })).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath("ru-settings-kind.png") });
+  await kind.getByRole("button", { name: "Виды записей", exact: true }).press("Enter");
+  await expect(row).toBeFocused();
+
+  await row.press("Enter");
+  const number = kind.getByRole("link", { name: /^\d+ запис/ });
+  const count = Number.parseInt(await number.innerText(), 10);
+  await number.press("Enter");
   await expect(settings).toHaveCount(0);
   await expect(page).toHaveURL(/\/records\?/);
   expect(new URL(page.url()).searchParams.get("target")).toBe("atom");
   // the chosen kind stands as a chip beside the «Фильтры» pill
   await expect(page.locator("main .record-filter__edit").filter({ hasText: /Вопрос/ })).toBeVisible();
   await expect(page.locator("main .page-head .count")).toHaveText(new RegExp(`^${count} `));
-
-  // the full table stays at /kinds: tiles after «Настроить шаблоны» in tab order
-  await page.goto("./kinds");
-  const catalogue = page.getByRole("region", { name: "Виды записей" });
-  await expect(catalogue.getByRole("link", { name: /Вопрос/ })).toContainText(/Открытый вопрос/);
-  await page.getByRole("link", { name: "Настроить шаблоны" }).focus();
-  await page.keyboard.press("Tab");
-  await expect(catalogue.locator("ul a").first()).toBeFocused();
 });
 
-test("the English catalogue on a narrow screen: and every tile agrees with its public list", async ({
+test("a text typed on the page of a kind is in the service once its field is left", async ({ page }) => {
+  const place = await openPlace(page, "atoms/kinds/lesson");
+  const text = place.getByRole("textbox", { name: "Текст новой записи" });
+  const leave = async () => {
+    const saved = page.waitForResponse(
+      (r) => r.request().method() === "PUT" && r.url().endsWith("/api/v1/templates/lesson/page"),
+    );
+    await text.blur();
+    expect((await saved).ok()).toBe(true);
+    return (await kindsOf(page)).find((x) => x.code === "lesson")?.start;
+  };
+  await text.fill("Что сделали:");
+  expect(await leave()).toEqual({ ru: "Что сделали:" });
+  // the sample stays as it was
+  await text.fill("");
+  expect(await leave()).toBeUndefined();
+});
+
+test("the English list and page of a kind on a narrow screen: they fit, the kind is deleted", async ({
   page,
 }, testInfo) => {
   await page.addInitScript(() => {
@@ -42,7 +67,6 @@ test("the English catalogue on a narrow screen: and every tile agrees with its p
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("./");
-  // A published type with its own bilingual definition and no records in the sample vault.
   const path = "/api/v1/packs/mine/templates/field_reading";
   await page.evaluate(() => fetch("/api/v1/session"));
   const created = await page.request.put(path, {
@@ -57,66 +81,53 @@ test("the English catalogue on a narrow screen: and every tile agrees with its p
     },
   });
   expect(created.ok()).toBe(true);
-  const home = await activateSampleLibrary(page);
-  // the catalogue left the column for Settings; its full table stays at /kinds
-  await page.goto("./kinds");
-  const region = page.getByRole("region", { name: "Record types" });
-  const vocab = (await (await page.request.get("/api/v1/vocab/kind")).json()) as { code: string }[];
-  const tiles = region.locator("ul a");
-  await expect(tiles).toHaveCount(vocab.length);
-  const links = await tiles.evaluateAll((elements) =>
-    elements.map((el) => ({
-      href: (el as HTMLAnchorElement).href,
-      text: el.textContent,
-    })),
-  );
-  expect(links.map((l) => new URL(l.href).searchParams.get("kind")).sort()).toEqual(
-    vocab.map((v) => v.code).sort(),
-  );
-  for (const link of links) {
-    const { search } = new URL(link.href);
-    expect(new URLSearchParams(search).get("crystal")).toBe(home);
-    const list = await (await page.request.get(`/api/v1/records${search}`)).json();
-    expect(link.text).toMatch(new RegExp(`(?:^|\\D)${list.total} records?$`));
-    expect(
-      list.items.every(
-        (r: { target: string; kind_or_class: string }) =>
-          r.target === "atom" && r.kind_or_class === new URL(link.href).searchParams.get("kind"),
-      ),
-    ).toBe(true);
-  }
-  const custom = region.getByRole("link", { name: /Field reading/ });
-  await expect(custom).toContainText("A measurement taken on site.");
-  await expect(custom).toContainText("0 records");
-  await expect(region.getByRole("link", { name: /Question/ })).toContainText("An open question");
-  await expect(region.getByRole("link", { name: /Term/ })).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-  await page.screenshot({ path: testInfo.outputPath("en-dark-narrow.png") });
+  const place = await openPlace(page, "kinds");
+  const row = place.getByRole("button", { name: "Field reading", exact: true });
+  await expect(row).toBeVisible();
+  await expect(place.getByRole("button", { name: "Question", exact: true })).toBeVisible();
+  const fits = async () =>
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await fits();
+  await page.screenshot({ path: testInfo.outputPath("en-dark-narrow-kinds.png") });
+  await row.click();
+  await expect(place.getByRole("textbox", { name: "Name", exact: true })).toHaveValue("Field reading");
+  await expect(place.getByRole("textbox", { name: "Text of a new record" })).toBeVisible();
+  await fits();
+  await page.screenshot({ path: testInfo.outputPath("en-dark-narrow-kind.png") });
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.screenshot({ path: testInfo.outputPath("en-dark-desktop.png") });
-  await custom.press("Enter");
-  await expect(page.getByRole("main").getByRole("heading", { name: "Field reading" })).toBeVisible();
-  await expect(page.locator("main .page-head .count")).toHaveText("0 records");
-  await expect(page.getByText("No such records", { exact: true })).toBeVisible();
-  expect((await page.request.delete(path)).ok()).toBe(true);
-  await activateSampleLibrary(page);
+  await page.screenshot({ path: testInfo.outputPath("en-dark-desktop-kind.png") });
+
+  await place.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
+  const question = page.getByRole("alertdialog", { name: "Delete the kind “Field reading”?" });
+  await question.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(place.getByRole("button", { name: "Question", exact: true })).toBeVisible();
+  await expect(row).toHaveCount(0);
+  expect((await kindsOf(page)).some((x) => x.code === "field_reading")).toBe(false);
 });
 
-test("the search opens record types and the full editor opens «Мои виды» in Settings", async ({ page }) => {
+test("the full editor opens the page of its kind, the search and an old address open the list", async ({
+  page,
+}) => {
   await page.goto("./new?kind=question");
   const kind = page.getByRole("button", { name: /Вид: вопрос/i });
   await kind.click();
   await page.getByRole("button", { name: "Настроить виды", exact: true }).click();
   const settings = page.getByRole("dialog", { name: "Настройки" });
-  await expect(settings.getByRole("region", { name: "Мои виды" })).toBeVisible();
-  // the way back over the page leads to «Виды»
-  await expect(settings.getByRole("button", { name: "Виды", exact: true })).toBeVisible();
+  await expect(settings.getByRole("region", { name: "Вопрос", exact: true })).toBeVisible();
+  // the way back over the page leads to the list
+  await expect(settings.getByRole("button", { name: "Виды записей", exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(settings).toBeHidden();
   await expect(kind).toBeVisible();
+  const list = settings.getByRole("region", { name: "Виды записей", exact: true });
   await (await openSearch(page)).fill("Виды записей");
   await page.getByRole("option", { name: "Виды записей", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Виды записей", level: 1 })).toBeVisible();
+  await expect(list).toBeVisible();
+  await page.goto("./kinds");
+  await expect(list).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(settings).toBeHidden();
   await page.keyboard.press("Control+n");
   const capture = page.getByRole("dialog");
   await expect(capture.getByRole("textbox")).toBeFocused();

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
+import { openPlace } from "../settings";
 import { relation } from "./parts";
 
 // Schemas and kinds through the app: a question is answered with a decision (new or already there), and a crystal with
@@ -107,9 +108,9 @@ test("a crystal with «Исследование» shows its own kinds and asks f
   await expect(wizard).toHaveCount(0);
   await expect(settings.getByRole("alert")).toHaveCount(0);
 
-  // «Виды записей» of this crystal lists its own kinds, in Russian
+  // «Виды в этом кристалле» lists its own kinds, in Russian
   await row.getByRole("button", { name: "Виды записей" }).click();
-  const kinds = page.getByRole("dialog", { name: /Виды записей/ });
+  const kinds = page.getByRole("dialog", { name: /Виды в этом кристалле/ });
   await expect(kinds.getByText("Гипотеза", { exact: true })).toBeVisible();
   await expect(kinds.getByText("Опыт", { exact: true })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("ru-lab-kinds.png") });
@@ -204,12 +205,10 @@ test("a deviation departs from a PDF: «Было» is one document record of the
   expect(second.body.links).toContainEqual(expect.objectContaining({ rel: "supersedes", dst: record }));
 });
 
-test("own kinds go into a crystal: «Добавить в кристалл» opens the wizard on the library", async ({
-  page,
-}) => {
-  await page.goto("./kinds");
-  await page.getByRole("link", { name: "Настроить шаблоны" }).click();
-  await page.getByRole("button", { name: "Добавить в кристалл" }).click();
-  const settings = page.getByRole("dialog", { name: "Настройки" });
-  await expect(settings.getByRole("radio", { name: "Свой набор" })).toBeChecked();
+test("own kinds go into a crystal from its row: «Добавить виды» has «Свой набор»", async ({ page }) => {
+  const place = await openPlace(page, "storage");
+  await place.locator(".cryrow__item").first().getByRole("button", { name: "Добавить виды" }).click();
+  const wizard = place.getByRole("region", { name: "Виды записей кристалла" });
+  await wizard.getByText("Свой набор", { exact: true }).click();
+  await expect(wizard.getByRole("radio", { name: "Свой набор" })).toBeChecked();
 });
