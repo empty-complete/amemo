@@ -296,6 +296,6 @@ export function useAnswer(
     ...base,
     say: count ? undefined : t("find.nothing"),
     count,
-    more: !all && shown.many < MOST && section !== "actions" && more[section],
+    more: shown.many < MOST && section !== "all" && section !== "actions" && more[section],
   };
 }
