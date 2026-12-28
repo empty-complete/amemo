@@ -67,6 +67,8 @@ function fresh() {
     card: clone(cardFx) as Card,
     objects: clone(objectsFx) as Record<string, Obj>,
     templates: clone(templatesFx) as Template[],
+    /** What the person added to a kind out of the box (PUT /templates/{code}/page), by its code. */
+    kindPages: {} as Record<string, Pick<components["schemas"]["TemplateView"], "start" | "added">>,
     folders: folderPaths(),
     events: [] as Event[],
     graph: { nodes: [] as GNode[], edges: [] as GEdge[] },
