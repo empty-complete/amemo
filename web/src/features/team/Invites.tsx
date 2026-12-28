@@ -17,6 +17,7 @@ import {
 } from "../../api/queries/teamInvites";
 import type { TeamPlace } from "../../api/queries/teamSection";
 import { Check } from "../../ui/Check";
+import { Cure } from "../../ui/Cure";
 import { formatDate } from "../../ui/format";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
@@ -299,6 +300,9 @@ export function RemoveMember({
   const name = member.name ?? member.agent;
   const names = chain.slice(0, CHAIN_NAMES).map((m) => m.name ?? m.agent);
   const more = chain.length - names.length;
+  const unheard = invites.failed
+    ? teamError(invites.failed, t) || errorText(invites.failed, t("region.offline"))
+    : "";
   return (
     <Confirm
       title={t("team.section.remove_title", { name })}
@@ -311,12 +315,9 @@ export function RemoveMember({
         onDone();
       }}
     >
-      {fresh && invites.failed && (
+      {fresh && unheard && (
         <p className="crymerge__error" role="alert">
-          {teamError(invites.failed, t) || errorText(invites.failed, t("region.offline"))}{" "}
-          <Button size="sm" variant="ghost" onPress={() => void invites.retry()}>
-            {t("team.retry")}
-          </Button>
+          {unheard} <Cure text={unheard} retry={() => void invites.retry()} />
         </p>
       )}
       {chain.length > 0 && (
@@ -415,19 +416,19 @@ export function DeviceFor({
     }
   };
   if (made) return <>{children(made)}</>;
+  const unlisted = listed.error
+    ? teamError(listed.error, t) || errorText(listed.error, t("region.offline"))
+    : "";
   return (
     <div className="teamsec__add">
       {open ? (
         <>
           <CloseEarlier tokens={tokens} off={off} onChange={setOff} />
-          {listed.error ? (
+          {unlisted && (
             <p className="crymerge__error" role="alert">
-              {teamError(listed.error, t) || errorText(listed.error, t("region.offline"))}{" "}
-              <Button size="sm" variant="ghost" onPress={() => void listed.refetch()}>
-                {t("team.retry")}
-              </Button>
+              {unlisted} <Cure text={unlisted} retry={() => void listed.refetch()} />
             </p>
-          ) : null}
+          )}
           <Button
             size="sm"
             variant="ghost"

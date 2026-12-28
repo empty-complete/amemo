@@ -15,6 +15,7 @@ import {
   versionsApi,
   versionsQ,
 } from "../../api/queries/versions";
+import { Cure } from "../../ui/Cure";
 import { Fold } from "../../ui/Fold";
 import { Radios } from "../../ui/Radios";
 import { RegionState } from "../../ui/RegionState";
@@ -338,17 +339,14 @@ export function MergeStep({
           {askFailed && (
             <>
               {" "}
-              <button
-                type="button"
-                className="linkbtn"
-                onClick={() => {
+              <Cure
+                text={failure}
+                retry={() => {
                   setFailure("");
                   setAskFailed(false);
                   void asked.refetch();
                 }}
-              >
-                {t("region.retry")}
-              </button>
+              />
             </>
           )}
         </p>

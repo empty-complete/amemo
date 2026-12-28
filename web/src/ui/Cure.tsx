@@ -11,7 +11,7 @@ export function Cure({
 }: {
   text: string;
   retry?: () => void;
-  variant?: "ghost" | "outline";
+  variant?: "ghost" | "outline" | "secondary";
 }) {
   const { t } = useTranslation();
   const help = cure(text);

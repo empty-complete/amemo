@@ -3085,7 +3085,6 @@
       "hidden_rest": "Notes and the rest are in «All».",
       "offline_all": "Offline: «All» unavailable, only the important.",
       "crystal_failed": "News of «{{name}}» did not load. The list is incomplete.",
-      "retry": "Retry",
       "unseen_ask_one": "You have not seen {{count}} event. Mark everything as read?",
       "unseen_ask_few": "You have not seen {{count}} events. Mark everything as read?",
       "unseen_ask_many": "You have not seen {{count}} events. Mark everything as read?",
