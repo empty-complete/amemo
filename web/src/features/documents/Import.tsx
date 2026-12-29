@@ -119,7 +119,7 @@ export default function Import({ initial: file, onClose }: { initial: File; onCl
       {inspect.isPending && <RegionState state="loading" />}
       {error && <Fault role="alert">{errorText(error, t("region.offline"))}</Fault>}
       <WindowFoot>
-        {preview?.new ? (
+        {!none && preview && preview.new > 0 ? (
           <Button size="sm" isPending={run.isPending} onPress={() => run.mutate()}>
             {t("docs.import.do.add", { count: preview.new })}
           </Button>
