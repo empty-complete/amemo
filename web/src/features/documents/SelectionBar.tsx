@@ -73,9 +73,6 @@ export function SelectionBar({
   const { refs, left } = chosenCards(rows);
   const cards = refs.map((ref) => ref.slice(4));
   const zotero = useZoteroOn();
-  const ids = rows.filter((r) => !r.records && !r.cloud).map((r) => r.id);
-  const cloud = rows.filter((r) => r.cloud).length;
-  const cited = rows.length - ids.length - cloud;
   const error = (e: unknown) =>
     failed(
       e instanceof ApiError && e.code === "document_cited"
@@ -83,11 +80,28 @@ export function SelectionBar({
         : errorText(e, t("region.offline")),
     );
   const remove = useMutation({
-    mutationFn: async () => {
-      if (ids.length) data(await api.POST("/documents/remove", { body: { ids } }));
+    mutationFn: async (chosen: DocumentRowData[]) => {
+      const local = chosen.filter((r) => !r.cloud);
+      const cloud = chosen.length - local.length;
+      if (!local.length) return { cloud, ids: null, count: 0, cited: 0 };
+      const send = async (ids: string[]) => {
+        const { removed } = data(await api.POST("/documents/remove", { body: { ids } }));
+        return { ids, count: removed, cloud, cited: local.length - removed };
+      };
+      try {
+        return await send(local.map((r) => r.id));
+      } catch (e) {
+        // A citation refuses the whole batch. Only then try the part shown without references.
+        if (!(e instanceof ApiError && e.code === "document_cited")) throw e;
+        const rest = local.filter((r) => !r.records);
+        if (!rest.length || rest.length === local.length) throw e;
+        return send(rest.map((r) => r.id));
+      }
     },
-    onSuccess: () => {
-      const count = ids.length;
+    onSuccess: (result) => {
+      const { cloud } = result;
+      if (!result.ids) return remark(t("docs.page.cloud_stay", { count: cloud }));
+      const { ids, count, cited } = result;
       const removed = cited
         ? t("docs.page.partial", { count, left: cited })
         : count === 1
@@ -145,7 +159,12 @@ export function SelectionBar({
   return (
     <section className={here ? "docs-select" : undefined} aria-label={label} hidden={!here}>
       {every && (
-        <Check checked={every.on} disabled={every.busy} onChange={every.pick}>
+        <Check
+          checked={every.on}
+          indeterminate={rows.length > 0 && (!every.on || every.cut)}
+          disabled={every.busy}
+          onChange={every.pick}
+        >
           {label}
         </Check>
       )}
@@ -154,9 +173,9 @@ export function SelectionBar({
       <Button
         size="sm"
         variant="outline"
-        isDisabled={!ids.length || every?.busy}
+        isDisabled={!rows.length || every?.busy}
         isPending={remove.isPending}
-        onPress={() => remove.mutate()}
+        onPress={() => remove.mutate(rows)}
       >
         {t("docs.page.remove")}
       </Button>

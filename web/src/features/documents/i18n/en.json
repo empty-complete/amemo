@@ -304,7 +304,7 @@
       "removed_many_docs_many": "{{count}} documents removed, files stay",
       "removed_many_docs_other": "{{count}} documents removed, files stay",
       "partial": "{{count}} removed. {{left}} are quoted by records",
-      "cited": "Not removed: records quote it",
+      "cited": "Not removed: records refer to them",
       "kept": "The copies stay in amemo",
       "retracted": "Retracted",
       "not_found": "Not found",

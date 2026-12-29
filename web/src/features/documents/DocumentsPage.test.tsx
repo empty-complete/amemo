@@ -280,6 +280,7 @@ test("shift selects a range and cited rows stay when the others are removed and 
     http.get("/api/v1/documents", () => HttpResponse.json({ items, cursor: null, no_card: 0 })),
     http.post("/api/v1/documents/remove", async ({ request }) => {
       asks.push(await request.json());
+      if (asks.length === 1) return problem(409, "Cited", "", "document_cited");
       return HttpResponse.json({ removed: 2, kept: { files: 1, copies: 0, waiting: 0 } });
     }),
     http.post("/api/v1/documents/restore", async ({ request }) => {
@@ -295,13 +296,17 @@ test("shift selects a range and cited rows stay when the others are removed and 
     </>,
   );
   await user.click(await screen.findByRole("checkbox", { name: "1" }));
+  const all = screen.getByRole("checkbox", { name: "Выбрано 1" });
+  expect(all.closest(".uicheck")).toHaveAttribute("data-indeterminate");
   fireEvent.click(screen.getByRole("checkbox", { name: "3" }), { shiftKey: true });
+  expect(all).toBeChecked();
+  expect(all.closest(".uicheck")).not.toHaveAttribute("data-indeterminate");
   const bar = screen.getByRole("region", { name: "Выбрано 3" });
   await user.click(within(bar).getByRole("button", { name: "Убрать из списка" }));
   expect(await screen.findByText("Убрано 2. На 1 ссылаются записи")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Вернуть" }));
   const ids = [id(1), id(3)];
-  await waitFor(() => expect(asks).toEqual([{ ids }, { ids }]));
+  await waitFor(() => expect(asks).toEqual([{ ids: [id(1), id(2), id(3)] }, { ids }, { ids }]));
   expect(screen.getAllByText("14 записей")).toHaveLength(1);
 });
 

@@ -95,6 +95,27 @@ test("export counts only cards and reports excluded rows and missing paths", asy
   expect(requests).toMatchObject([{ source: { refs: [`atm:${row(1).id}`, `atm:${row(3).id}`] } }]);
 });
 
+test("the service decides whether a cited selection can be removed", async () => {
+  const rows = [row(1, { records: 3 }), row(2, { records: 1 })];
+  const calls: unknown[] = [];
+  server.use(
+    http.post("*/api/v1/documents/remove", async ({ request }) => {
+      calls.push(await request.json());
+      return problem(409, "Cited", "", "document_cited");
+    }),
+  );
+  await renderWithApp(
+    <>
+      <SelectionBar rows={rows} done={() => {}} clear={() => {}} />
+      <UndoToasts />
+    </>,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Убрать из списка" }));
+  expect(await screen.findByText("Не убрано: на них ссылаются записи")).toBeVisible();
+  expect(calls).toEqual([{ ids: [row(1).id, row(2).id] }]);
+  expect(screen.queryByRole("button", { name: "Вернуть" })).toBeNull();
+});
+
 test("a cloud card stays and does not block removing another card", async () => {
   const calls: unknown[] = [];
   const rows = [row(1, { cloud: true }), row(2)];
