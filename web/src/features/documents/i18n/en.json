@@ -492,7 +492,6 @@
     "pair": {
       "title": "Two cards of one work",
       "changed": "Files changed",
-      "done": "Duplicates",
       "empty": "No more duplicates",
       "stays": "Stays",
       "joins": "Goes into it",

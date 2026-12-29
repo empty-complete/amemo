@@ -184,6 +184,7 @@ test("a busy catalogue can be retried without an offline warning", async () => {
   await user.type(await screen.findByLabelText("Ссылка или DOI"), "10.1234/abc");
   await user.click(screen.getByRole("button", { name: "Найти" }));
   expect(await screen.findByText("Сервис занят")).toBeVisible();
+  expect(screen.getByLabelText("Ссылка или DOI")).toHaveAccessibleDescription("Сервис занят");
   expect(screen.queryByText("Найти работу можно только через сеть.")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Повторить" }));
   expect(await screen.findByRole("link", { name: "Открыть" })).toBeVisible();
@@ -207,7 +208,42 @@ test("the DOI window finds before adding and never adds an existing card", async
   expect(asked).toEqual([]);
   await user.click(screen.getByRole("button", { name: "Найти" }));
   expect(await screen.findByRole("link", { name: "Открыть" })).toBeInTheDocument();
+  expect(screen.getByRole("dialog", { name: "Уже есть" })).toHaveTextContent(ROW.label);
   expect(asked).toEqual([{ identifier: "10.1234/abc", preview: true }]);
+});
+
+test("the lookup wheel stays in Find and a reference becomes a title with publication details", async () => {
+  mock([]);
+  const bib = {
+    title: ROW.label,
+    author: [{ family: "Ветров", given: "А." }],
+    issued: { "date-parts": [[2023]] },
+    "container-title": "Погода",
+  };
+  let release = () => {};
+  const wait = new Promise<void>((done) => {
+    release = done;
+  });
+  server.use(
+    http.post("/api/v1/documents/add", async () => {
+      await wait;
+      return HttpResponse.json({ added: [], refused: [], preview: { line: "[1] Ветров", bib } });
+    }),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<DocumentsPage />);
+  await screen.findByText("Файлы останутся на своём месте");
+  await user.click(screen.getByRole("button", { name: "Добавить" }));
+  await user.click(await screen.findByRole("menuitem", { name: "По ссылке или DOI…" }));
+  await user.type(await screen.findByLabelText("Ссылка или DOI"), "10.1234/abc");
+  const find = screen.getByRole("button", { name: "Найти" });
+  await user.click(find);
+  await waitFor(() => expect(find.querySelector(".setwheel")).toBeInTheDocument());
+  release();
+  expect(await screen.findByText(ROW.label)).toBeVisible();
+  expect(screen.getByText("Ветров А. · 2023 · Погода")).toBeVisible();
+  expect(screen.queryByText(/\[1\]/)).toBeNull();
+  expect(screen.getByRole("button", { name: "Отмена" })).toHaveClass("button--outline");
 });
 
 test("care folds after the first of three, excludes requests and focuses the safe choice", async () => {

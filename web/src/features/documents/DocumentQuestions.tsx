@@ -60,7 +60,7 @@ export default function DocumentQuestions({ kind, close }: { kind: Kind; close: 
   const pair = kind === "duplicates";
   const current = rows?.[0];
   const finished = pair && rows?.length === 0;
-  const heading = finished ? "done" : pair ? "title" : "changed";
+  const heading = finished ? "empty" : pair ? "title" : "changed";
   const focus = pair && current?.id;
   useEffect(() => {
     if (focus || finished) title.current?.focus();
@@ -77,7 +77,6 @@ export default function DocumentQuestions({ kind, close }: { kind: Kind; close: 
     >
       {list.isPending && <RegionState state="loading" />}
       {list.error && <Fault role="alert">{errorText(list.error, t("region.offline"))}</Fault>}
-      {finished && <p>{t("docs.pair.empty")}</p>}
       {pair && current && (
         <Pair
           key={current.id}
@@ -94,7 +93,7 @@ export default function DocumentQuestions({ kind, close }: { kind: Kind; close: 
       {!pair && rows?.map((row) => <Changed key={row.id} item={row} />)}
       {(!pair || finished) && (
         <WindowFoot>
-          <Button size="sm" onPress={close}>
+          <Button size="sm" variant="outline" onPress={close}>
             {t("docs.page.done")}
           </Button>
         </WindowFoot>

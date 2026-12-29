@@ -2,7 +2,7 @@
 import { Button } from "@heroui/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
@@ -14,6 +14,7 @@ import { recordPath } from "../record/ref";
 import { Fault, Row } from "../settings/Row";
 import { failed, remark } from "../write/submitQueue";
 import { addAll, newDocuments } from "./addBytes";
+import { type Bib, names, nameText, plainText, yearOf } from "./card/bib";
 import { DocumentMenu } from "./DocumentMenu";
 import { IMPORT_TYPES } from "./importTypes";
 import { reportAdded } from "./jobUndo";
@@ -35,6 +36,12 @@ type Props = {
   onImport: (file: File) => void;
   onFolder: (job: string) => void;
 };
+
+function detailsOf(bib: Bib) {
+  const by = names(bib.author ?? bib.editor).map(nameText).join(", ");
+  const where = plainText(bib["container-title"] || bib.publisher);
+  return [by, yearOf(bib), where].filter(Boolean).join(" · ");
+}
 
 export function AddDocument({ onImport, onFolder }: Props) {
   const { t } = useTranslation();
@@ -98,9 +105,19 @@ export function AddDocument({ onImport, onFolder }: Props) {
   const code = preview.error instanceof ApiError ? preview.error.code : null;
   const invalid = code === "identifier_invalid";
   const offline = code === "lookup_offline" || (preview.error instanceof ApiError && !preview.error.status);
+  const faultId = useId();
+  let fault = add.error && errorText(add.error, t("region.offline"));
+  if (invalid) fault = t("docs.page.invalid");
+  else if (offline) fault = t("docs.page.offline");
+  else if (code === "lookup_busy") fault = t("docs.page.busy");
+  else if (preview.error) fault = errorText(preview.error, t("docs.page.read_failed"));
+  const bib = answer?.bib;
+  const title = plainText(bib?.title) || answer?.line?.replace(/^\[\d+\]\s*/, "");
+  const details = bib && !answer?.known && detailsOf(bib);
+  const busy = preview.isPending || add.isPending;
   const send = () => {
     const value = path.trim();
-    if (!value) return;
+    if (!value || busy) return;
     if (!link) add.mutate({ paths: [value] });
     else if (answer?.bib) add.mutate({ identifier: value, details: answer.bib });
     else preview.mutate(value);
@@ -143,20 +160,19 @@ export function AddDocument({ onImport, onFolder }: Props) {
       />
       <Leaving>
         {dialog && (
-          <Window title={t("docs.page.title")} onOpenChange={(open) => !open && setDialog(undefined)}>
-            <Row
-              label={t(link ? "docs.page.id" : "docs.path")}
-              info={link && t("docs.page.id_info")}
-              fault={
-                invalid ? t("docs.page.invalid") : add.error && errorText(add.error, t("region.offline"))
-              }
-            >
+          <Window
+            title={t(answer?.known ? "docs.page.known" : "docs.page.title")}
+            onOpenChange={(open) => !open && setDialog(undefined)}
+          >
+            <Row label={t(link ? "docs.page.id" : "docs.path")} info={link && t("docs.page.id_info")}>
               <input
                 className="fld"
                 aria-label={t(link ? "docs.page.id" : "docs.path")}
                 placeholder={link ? "10.5555/…" : undefined}
                 value={path}
-                disabled={preview.isPending || add.isPending}
+                disabled={busy}
+                aria-invalid={invalid || undefined}
+                aria-describedby={fault ? faultId : undefined}
                 onChange={(e) => {
                   setPath(e.target.value);
                   preview.reset();
@@ -166,34 +182,34 @@ export function AddDocument({ onImport, onFolder }: Props) {
                   if (e.key === "Enter" && !answer?.known) send();
                 }}
               />
+              {fault && (
+                <span className="fielderr" id={faultId} role="alert">
+                  {fault}
+                </span>
+              )}
             </Row>
-            {answer?.known && <p>{t("docs.page.known")}</p>}
-            {answer?.line && <p>{answer.line}</p>}
+            {offline && <p>{t("docs.page.network")}</p>}
+            {title && (
+              <div className="docs-add__work">
+                <strong>{title}</strong>
+                {details && <p>{details}</p>}
+              </div>
+            )}
             {answer?.bib?.status === "retracted" && <Fault>{t("docs.page.retracted")}</Fault>}
-            {preview.isSuccess && !answer?.line && (
+            {preview.isSuccess && !title && !answer?.known && (
               <Row label={t("docs.page.nothing")} hint={t("docs.page.verify")} />
             )}
-            {preview.error &&
-              !invalid &&
-              (offline ? (
-                <Row label={t("docs.page.offline")} hint={t("docs.page.network")} />
-              ) : (
-                <Fault role="alert">
-                  {code === "lookup_busy"
-                    ? t("docs.page.busy")
-                    : errorText(preview.error, t("docs.page.read_failed"))}
-                </Fault>
-              ))}
             <WindowFoot>
+              <Button size="sm" variant="outline" isDisabled={busy} onPress={() => setDialog(undefined)}>
+                {t("docs.page.cancel")}
+              </Button>
               {answer?.known ? (
-                <Link {...recordPath(`atm:${answer.known}`)}>{t("docs.file.do.open")}</Link>
+                <Link className="pillbtn" {...recordPath(`atm:${answer.known}`)}>
+                  {t("docs.file.do.open")}
+                </Link>
               ) : (
-                <Button
-                  size="sm"
-                  isDisabled={!path.trim()}
-                  isPending={preview.isPending || add.isPending}
-                  onPress={send}
-                >
+                <Button size="sm" isDisabled={!path.trim()} isPending={busy} onPress={send}>
+                  {busy && <span className="setwheel" aria-hidden="true" />}
                   {!link || answer?.bib
                     ? t("docs.do.add")
                     : preview.error && !invalid

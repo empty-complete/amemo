@@ -329,6 +329,13 @@
   }
 }
 
+.docs-add__work {
+  overflow-wrap: anywhere;
+}
+.docs-add__work strong {
+  font-weight: 600;
+}
+
 /* «Указать» and «Найти» in a browser */
 .docs-add__path {
   display: flex;

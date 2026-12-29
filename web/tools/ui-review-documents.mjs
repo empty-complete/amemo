@@ -233,7 +233,13 @@ async function fixtures(page, state, json) {
   await route("documents/add", (r) => {
     if (has("look")) return pause(r);
     if (has("offline") || has("bad")) return error(r, has("bad") ? "identifier_invalid" : "lookup_offline");
-    const bib = { title: names[0], status: has("retracted") ? "retracted" : null };
+    const bib = {
+      title: names[0],
+      author: [{ family: authors[0], given: "И." }],
+      issued: { "date-parts": [[2020]] },
+      "container-title": "Материалы",
+      status: has("retracted") ? "retracted" : null,
+    };
     const preview = has("none") ? {} : { line: lines[0].text, bib, known: has("known") ? id(0) : null };
     return json(r, { preview, added: [], refused: [] });
   });

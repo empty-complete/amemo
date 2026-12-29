@@ -81,8 +81,8 @@ test("the card with more records stays by default and the title receives focus a
   await user.click(radios[0]);
   expect(radios[0]).toBeChecked();
   await user.click(screen.getByRole("button", { name: "Объединить" }));
-  expect(await screen.findByText("Повторов больше нет")).toBeInTheDocument();
-  expect(screen.getByText("Повторы")).toHaveFocus();
+  await waitFor(() => expect(screen.getByText("Повторов больше нет")).toHaveFocus());
+  expect(screen.getByRole("button", { name: "Готово" })).toHaveClass("button--outline");
   expect(answers).toEqual([{ survivor: item.ref, retired: `atm:${b}`, choices: {}, review_item: item.id }]);
 });
 
