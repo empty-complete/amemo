@@ -147,16 +147,14 @@
     "retry_short": "Try again",
     "drafts": {
       "title": "Write while amemo is stopped",
-      "lead": "What you save here goes to memory after start-up.",
       "text": "Thought",
-      "save": "Save on device",
+      "save": "Save",
       "new": "New draft",
       "saving": "Saving…",
-      "saved": "Saved on device",
+      "saved": "Saved",
       "failed": "Not saved: {{message}}. The text stays here.",
       "list": "Drafts on this device",
       "state": {
-        "pending": "Goes to memory when amemo starts",
         "typing": "Unfinished, stays a draft",
         "private": "Private, stays on this device",
         "unbound": "Not linked to a crystal: open it to keep it",

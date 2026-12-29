@@ -224,11 +224,13 @@ for (const lang of ["ru", "en"] as const) {
         const shot = await page.screenshot({ path: `setup-shots/${lang}-${theme}-start-${state}.png` });
         await info.attach(`${lang}-${theme}-start-${state}`, { body: shot, contentType: "image/png" });
         if (state !== "paused") continue;
-        // мысль, записанная, пока amemo стоит: «Сохранено на устройстве» и строка черновика под полем
-        const save = lang === "en" ? "Save on device" : "Сохранить на устройстве";
+        // мысль, записанная, пока amemo стоит, не повторяется под полем
+        const save = lang === "en" ? "Save" : "Сохранить";
+        const saved = lang === "en" ? "Saved" : "Сохранено";
         await page.getByRole("textbox").fill("Проверить крепление датчика на мачте\nпосле ветра");
         await page.getByRole("button", { name: save }).click();
-        await expect(page.getByRole("listitem")).toHaveCount(1);
+        await expect(page.getByRole("button", { name: saved })).toBeDisabled();
+        await expect(page.getByRole("listitem")).toHaveCount(0);
         await axe(page);
         await page.screenshot({ path: `setup-shots/${lang}-${theme}-start-draft.png` });
       }

@@ -602,9 +602,6 @@ li[data-state="done"] .wz__num-dot {
   color: var(--muted);
   font-size: var(--t-meta);
 }
-.st__drafts .wz__error button {
-  text-decoration: underline;
-}
 .st__list {
   margin: 0;
   padding: 0;
