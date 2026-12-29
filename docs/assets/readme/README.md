@@ -29,7 +29,7 @@ GitHub theme with `<picture>`.
 
 | Scene | What it shows |
 |---|---|
-| `write` | A thought typed on the Capture screen, <kbd>Ctrl</kbd>+<kbd>Enter</kbd>, the title of the saved thought as a link, and Undo |
+| `write` | A thought typed on the Capture screen, <kbd>Enter</kbd>, the title of the saved thought as a link, and Undo |
 | `source` | The search window, the record, the quote highlighted on the PDF page, then the dark theme |
 | `review` | <kbd>J</kbd> moves between questions in New, <kbd>2</kbd> answers and Undo takes the question’s place |
 | `card` | The values of a station; a press on one opens the record it came from |

@@ -182,7 +182,7 @@ const scenes = {
     await click(page, field);
     await typeIn(page, sample.write);
     await pause(page, 1400);
-    await key(page, "Control+Enter", "Ctrl + Enter");
+    await key(page, "Enter", "Enter ↵");
     await page.locator(".capture-receipt a").waitFor();
     await pause(page, 3200);
     return start;
