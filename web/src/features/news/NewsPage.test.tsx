@@ -454,6 +454,16 @@ test("a partial undo of three leaves only the changed row without a button", asy
   expect(screen.getByText("Менялась позже")).toBeVisible();
 });
 
+test("a group of one thing has the button of the thing only", async () => {
+  needsMock.show("usual");
+  const visit = new Visit();
+  visit.open.add("done");
+  visit.open.add(needsMock.done.find((item) => item.group === "tidied")?.day + "/tidied");
+  await renderWithApp(<Done visit={visit} fresh={0} />);
+  expect(await screen.findByRole("button", { name: "Вернуть" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Вернуть всё" })).toBeNull();
+});
+
 test("a new link between presses requires a new question", async () => {
   needsMock.show("usual");
   const user = userEvent.setup();

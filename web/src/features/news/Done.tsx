@@ -163,6 +163,7 @@ function Section({ day, entry, visit }: { day: string; entry: Group; visit: Visi
       heading={heading}
       open={open && !!active.length}
       remove={group === "linked" ? "links" : undefined}
+      single={proposal.n === 1}
       undo={undo}
     >
       {(title, actions, result) => (

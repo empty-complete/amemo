@@ -25,6 +25,7 @@ export function Batch({
   n,
   remove,
   mixed,
+  single,
   open,
   take,
   undo,
@@ -38,6 +39,8 @@ export function Batch({
   n: number;
   remove?: "links" | "records";
   mixed?: number;
+  /** The only thing of a group has its own button: the one for all would say the same. */
+  single?: boolean;
   open: boolean;
   take: (signal: AbortSignal) => Promise<Restored>;
   undo: (id: string, signal: AbortSignal) => Promise<Restored>;
@@ -122,7 +125,7 @@ export function Batch({
             <Word label={t(remove ? "news.remove" : "news.back")} busy={wheel === "take"} onClick={perform} />
           </>
         ) : (
-          <Word label={t(remove ? "news.removeAll" : "news.backAll")} onClick={() => start(true)} />
+          !single && <Word label={t(remove ? "news.removeAll" : "news.backAll")} onClick={() => start(true)} />
         )}
       </div>
     ),
