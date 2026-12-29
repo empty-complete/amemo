@@ -10,7 +10,7 @@ const PLACE: Record<"atoms" | "objects" | "links" | "review_open", LinkProps> = 
   links: { to: "/", search: { view: "map" } },
   review_open: { to: "/news" },
 };
-const ROWS = ["atoms", "objects", "links", "review_open", "pending_proposals"] as const;
+const ROWS = ["atoms", "objects", "links", "review_open"] as const;
 
 export function StatsTable({ stats }: { stats: Stats }) {
   const { t, i18n } = useTranslation();
@@ -23,7 +23,9 @@ export function StatsTable({ stats }: { stats: Stats }) {
             return (
               <tr key={key}>
                 <th scope="row">{t(`talk.counts.${key}`)}</th>
-                <td>{key === "pending_proposals" ? count : <Link {...PLACE[key]}>{count}</Link>}</td>
+                <td>
+                  <Link {...PLACE[key]}>{count}</Link>
+                </td>
               </tr>
             );
           })}
