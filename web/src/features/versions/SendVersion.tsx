@@ -5,14 +5,14 @@ import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { refreshVersions, versionsApi, versionsQ } from "../../api/queries/versions";
-import { Fold } from "../../ui/Fold";
+import { refreshVersions, type VersionChange, versionsApi, versionsQ } from "../../api/queries/versions";
 import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
+import { textOf } from "../../ui/textOf";
 import { Window, WindowFoot } from "../../ui/Window";
 import { DiffFields } from "../review/DiffFields";
-import { fromServiceChanges } from "../review/diff";
-import { OutgoingFields, OutgoingFile } from "../team/Outgoing";
+import { fromServiceChanges, repeatsTitle } from "../review/diff";
+import { OutgoingFile } from "../team/Outgoing";
 import { versionError } from "./words";
 import "./i18n/load";
 import "./versions.css";
@@ -20,6 +20,19 @@ import "./versions.css";
 /** All the personal records the text names: the list carries at most 50; mentions_total (newer services) counts all. */
 const mentionsTotal = (p: { mentions: unknown[]; mentions_total?: number | null }) =>
   Math.max(p.mentions_total ?? 0, p.mentions.length);
+
+/** What will change there, the title said once: not again by a short text, nor by the first paragraph on both sides. */
+function onceTitled(changes: VersionChange[], title: string): VersionChange[] {
+  return changes.flatMap((c) => {
+    if (repeatsTitle(c, changes)) return [];
+    if (c.field !== "body" || !c.from || !c.to) return [c];
+    const named = changes.find((x) => x.field === "label" && x.slot === c.slot);
+    const from = textOf({ label: named?.from ?? title, body: c.from });
+    const to = textOf({ label: named?.to ?? title, body: c.to });
+    if (from === c.from || to === c.to) return [c];
+    return from === to ? [] : [{ ...c, from, to }];
+  });
+}
 
 export function SendVersion({
   recordRef,
@@ -49,17 +62,11 @@ export function SendVersion({
   const p = seen.data;
   // New tags have a line of their own. Keep the removed ones and the additions already in the crystal.
   const tags = new Set(p?.new_tags);
-  const changes = fromServiceChanges(p?.changes ?? [])
+  const renamed = !!p?.changes.some((c) => c.field === "label" && c.to === label);
+  const changes = fromServiceChanges(onceTitled(p?.changes ?? [], label))
     .map((c) => (c.field === "tags" ? { ...c, added: c.added?.filter((x) => !tags.has(x)) } : c))
     .filter((c) => c.field !== "tags" || c.added?.length || c.removed?.length);
   const changed = changes.length > 0 || !!p?.new_tags.length;
-  const body: Record<string, unknown> = { ...p?.body };
-  if (Array.isArray(body.tags)) {
-    const named = new Set([...tags, ...changes.flatMap((c) => (c.field === "tags" ? (c.added ?? []) : []))]);
-    const rest = body.tags.filter((x) => !named.has(x));
-    if (rest.length) body.tags = rest;
-    else delete body.tags;
-  }
   const send = async () => {
     if (!p) return;
     setBusy(true);
@@ -80,7 +87,7 @@ export function SendVersion({
   };
   // the one button beside a reason: the merge, another try, or nothing to do here
   const merge = p?.blocked === "places_open" && onMerge;
-  const way = merge ? "versions.act.merge" : p?.blocked === "offline" ? "region.retry" : "window.close";
+  const way = merge ? "versions.send.merge" : p?.blocked === "offline" ? "region.retry" : "window.close";
   const go = () => {
     if (p?.blocked === "offline") void seen.refetch();
     else {
@@ -112,7 +119,7 @@ export function SendVersion({
       busy={busy}
       onOpenChange={(open) => !open && onClose()}
     >
-      {label && <p className="vsend__record">{label}</p>}
+      {label && !renamed && <p className="vsend__record">{label}</p>}
       {seen.isPending ? (
         <RegionState state="loading" />
       ) : seen.isError || !p ? (
@@ -140,9 +147,6 @@ export function SendVersion({
               {t("versions.send.new_tags", { tags: p.new_tags.map((x) => `#${x}`).join(", ") })}
             </p>
           )}
-          <Fold summary={t("recordCard.record")}>
-            <OutgoingFields body={body} />
-          </Fold>
           {p.files.length > 0 && (
             <div className="vsend__files">
               <span className="vsend__note">{t("versions.send.files_title")}</span>

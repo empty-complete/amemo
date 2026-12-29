@@ -619,7 +619,7 @@ test("a refused save of mine stops the merge: nothing is written, the choices st
   expect(screen.getByRole("radio", { checked: true })).toBeInTheDocument();
 });
 
-test("sending with places both changed says «Сначала объедините.» and offers «Объединить»", async () => {
+test("sending with places both changed says «Сначала объедините.» with «Объединить»", async () => {
   const user = userEvent.setup();
   versionsMock.state = "apart_same";
   const onMerge = vi.fn();
@@ -635,7 +635,7 @@ test("sending with places both changed says «Сначала объединит�
   );
   const dialog = await screen.findByRole("dialog", { name: V.send.title });
   expect(await within(dialog).findByText(V.send.blocked.places_open)).toBeInTheDocument();
-  await user.click(within(dialog).getByRole("button", { name: V.act.merge }));
+  await user.click(within(dialog).getByRole("button", { name: V.send.merge }));
   expect(onMerge).toHaveBeenCalled();
   expect(calls("send")).toHaveLength(0);
 });
@@ -669,7 +669,7 @@ test("a merge opened from the versions carries no base", async () => {
   expect(calls("merge/preview").every((c) => !("base" in (c.body as object)))).toBe(true);
 });
 
-test("the send window prints the text that leaves", async () => {
+test("the send window prints what leaves, each thing once", async () => {
   versionsMock.state = "mine_newer";
   await renderWithApp(
     <SendVersion recordRef={VERSIONED} crystal={LAB} head={R.mine3} onClose={() => {}} onDone={vi.fn()} />,
@@ -677,11 +677,8 @@ test("the send window prints the text that leaves", async () => {
   const dialog = await screen.findByRole("dialog", { name: V.send.title });
   await within(dialog).findByText(V.send.files_title);
   expect(within(dialog).getByText(V.send.changes)).toBeVisible();
-  const record = within(dialog).getByRole("button", { name: M.recordCard.record });
-  expect(record).toHaveAttribute("aria-expanded", "false");
-  await userEvent.click(record);
-  expect(dialog.querySelector(".teamout__fields")).toBeVisible();
-  expect(dialog.querySelector(".teamout__fields")).toHaveTextContent("Толщина стекла 6 мм.");
+  expect(dialog.querySelector(".diff ins")).toHaveTextContent("8");
+  expect(dialog.querySelector(".diff del")).toHaveTextContent("6");
   expect(dialog.querySelector(".diff__slot")?.parentElement).toHaveClass("sr-only");
   expect(dialog.textContent?.match(/закалка/g)).toHaveLength(1);
   // a file leaves with its kind and date of retrieval: each is printed in plain words, no codes
@@ -697,6 +694,38 @@ test("the send window prints the text that leaves", async () => {
   ).toHaveTextContent("паспорт-стекла.pdf · PDF");
   expect(page).toHaveTextContent(new Date("2026-12-20T10:00:00Z").toLocaleDateString("ru"));
   expect(page).not.toHaveTextContent(/\bweb\b|2026-12-20T/);
+});
+
+test("a new title is said once in the send window: not by the short text, nor by the first paragraph", async () => {
+  const change = { slot: "ru", kind: "text", added: [], removed: [] };
+  const [was, now] = ["Стекло 6 мм", "Стекло 8 мм"];
+  server.use(
+    http.post("/api/v1/records/:ref/versions/send/preview", () =>
+      HttpResponse.json({
+        crystal: LAB,
+        digest: "sha256:3f1c",
+        body: {},
+        changes: [
+          { ...change, field: "body", from: `${was}.\n\nХранить лёжа.`, to: `${now}.\n\nХранить стоя.` },
+          { ...change, field: "label", from: was, to: now },
+          { ...change, field: "summary_plain", from: was, to: now },
+        ],
+        new_tags: [],
+        files: [],
+        mentions: [],
+        blocked: null,
+      }),
+    ),
+  );
+  await renderWithApp(
+    <SendVersion recordRef={VERSIONED} label={now} crystal={LAB} head={R.mine3} onClose={() => {}} />,
+  );
+  const dialog = await screen.findByRole("dialog", { name: V.send.title });
+  await within(dialog).findByText(V.send.changes);
+  expect(dialog.textContent?.match(/Стекло/g)).toHaveLength(1);
+  expect([...dialog.querySelectorAll(".diff ins")].at(-1)).toHaveTextContent("8");
+  expect(dialog).toHaveTextContent("Хранить");
+  expect(dialog).toHaveTextContent("стоя");
 });
 
 test("in a suggestion the sides are «Сейчас» and its author; Ctrl+Enter goes to the open place, then saves", async () => {

@@ -129,6 +129,7 @@
       "only_text": "Only this text leaves.",
       "seen_by": "Everyone in “{{crystal}}” will see it. It cannot be taken back",
       "do": "Send",
+      "merge": "Merge",
       "blocked": {
         "reader": "You can only read here.",
         "offline": "No connection to the server.",
