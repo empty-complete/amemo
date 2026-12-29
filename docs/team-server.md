@@ -23,8 +23,8 @@ Catalyst (the talk with him, his accounts and background work), dictation, draft
 other owner-only features of a personal crystal are **off** on a team server for everyone. Members use Catalyst in
 their own amemo. There he only reads a cloud crystal until the member lets him write in it (Settings → Catalyst → Crystals); then
 he comes to the server as `model:keeper.<member's name>`, with the role of that member and the checks of any model. He
-may revert only his own batches of links. On a server of 0.1.0a19 he makes links and leaves the texts alone. Each
-refused route answers `403 off_in_team` with the reason.
+may revert only his own batches of links. On a server of 0.1.0 alpha 19 he makes links and leaves the texts alone.
+Each refused route answers `403 off_in_team` with the reason.
 
 ## Requirements
 
@@ -252,8 +252,8 @@ without the header it is `model:member.<member's name>`, a name no other member'
 both the model and the member, and stay drafts until a person reviews them. The names `model:amemo-…` (the program)
 and `model:member.…` cannot be sent in the header. A reader's token cannot write through HTTP or MCP. The same program
 works for every member: the server puts the member at the end of its name (`model:claude-code` of `person:anna` is
-`model:claude-code.anna`), and the screens show «Claude Code». amemo 0.1.0a20 sends this name itself, so it works with a
-server of 0.1.0a19 too. A name an agent used before without the member stays that member's. A name that already belongs
+`model:claude-code.anna`), and the screens show «Claude Code». amemo 0.1.0 alpha 20 sends this name itself, so it works
+with a server of alpha 19 too. A name an agent used before without the member stays that member's. A name that already belongs
 to another member's agent gets `409 model_taken`. A record with the basis «author's statement» is the word of a person:
 it is sent as theirs also after their Catalyst corrected a letter in it, and its signature says `agent`.
 
@@ -637,8 +637,8 @@ What needs an answer comes apart from the news: `GET /api/v1/needs` gives a pers
 them. An edit, another version, an import or a contradiction goes to the authors of the texts it is about, a departure
 from a decision to the author of that decision, a request for access and a new id of a member to the administrators.
 The questions of an author who does not write here any more go to the administrators too. A reader and a model get
-none. The member's own amemo brings these questions with each exchange (amemo 0.1.0a20 on both sides) and sends the
-answer to the server, `POST /api/v1/needs/{key}`; `POST /api/v1/needs/answers/{id}/undo` takes it back.
+none. The member's own amemo brings these questions with each exchange (amemo 0.1.0 alpha 20 on both sides) and sends
+the answer to the server, `POST /api/v1/needs/{key}`; `POST /api/v1/needs/answers/{id}/undo` takes it back.
 
 ## The crystal page, links and neighbours
 
@@ -720,8 +720,8 @@ and the key is the same. After several such changes the former owners sign in tu
 new one. «Передачу подписать некому.» means that nobody can any more: the members who joined before connect to a new
 address with an invitation.
 
-The signatures need amemo 0.1.0a20 on the server and on the members' computers. A server of 0.1.0a19 changes the owner
-without one, and a member's amemo of 0.1.0a19 stays with the first owner it remembered.
+The signatures need amemo 0.1.0 alpha 20 on the server and on the members' computers. A server of alpha 19 changes the
+owner without one, and a member's amemo of alpha 19 stays with the first owner it remembered.
 
 ### A server made again from a bundle
 
@@ -853,10 +853,10 @@ The sender or an administrator takes a file back with `DELETE /api/v1/sync/objec
 and the members learn it from the journal. When two members hold one work, their cards become a pair and are compared
 by fields: the summary of the crystal counts «Документы: N изменено», «Документы: N новее» and «Нужно посмотреть: N».
 
-Members need amemo 0.1.0a19 for records with cards; an older member's exchange stops with a sign from the server (the
-first card in the crystal sets it), and their data stays whole. An older server is named in the window as «Обновите
+Members need amemo 0.1.0 alpha 19 for records with cards; an older member's exchange stops with a sign from the server
+(the first card in the crystal sets it), and their data stays whole. An older server is named in the window as «Обновите
 сервер.» (Update the server), and nothing is sent to it. The same words stop an edit of a card on a server that would
-erase such a field (0.1.0a19).
+erase such a field (0.1.0 alpha 19).
 
 ## Known limits
 
