@@ -142,6 +142,7 @@ html:not([data-w="wide"]) .news-back {
   padding: var(--s-md) 3rem 0;
 }
 html[data-w="slim"] .news-over:has(+ .rec) {
+  --hang: 0px;
   padding-inline: 1rem;
 }
 .news-over:has(+ .rec) > .news-record {

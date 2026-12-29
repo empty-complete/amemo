@@ -119,6 +119,7 @@ export type RowProps = {
   id: string;
   inside?: boolean;
   atRecord?: boolean;
+  shownField?: string;
 };
 
 export function openSettings(row: Need) {
@@ -144,7 +145,7 @@ export function openSettings(row: Need) {
   requestAnimationFrame(focus);
 }
 
-export function NeedRow({ row, visit, id, inside, atRecord }: RowProps) {
+export function NeedRow({ row, visit, id, inside, atRecord, shownField }: RowProps) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const qc = useQueryClient();
@@ -329,6 +330,10 @@ export function NeedRow({ row, visit, id, inside, atRecord }: RowProps) {
   const question = inside && !both ? cut(v.name) : ask;
   const error = again || (guard.error && t(guard.error)) || (save.error && dialog ? t("news.failed") : "");
   let facts = v.facts;
+  if (shownField) {
+    const { fields, value } = values(row, "edit");
+    if (!value && fields?.length === 1 && fields[0] === shownField) facts = [];
+  }
   if (open && group && !["import", "versions", "declined"].includes(kind)) facts = [];
   if (said?.when) facts = [];
   if (again) facts = facts.slice(1);

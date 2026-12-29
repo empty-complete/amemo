@@ -1,6 +1,8 @@
 import { render, screen, waitFor } from "@testing-library/react";
+import { HttpResponse, http } from "msw";
 import { samples } from "../../mocks/needSamples";
 import { needsMock } from "../../mocks/needs";
+import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { fieldDiff } from "../review/diff";
 import { type Need, recordOf, versionOf } from "./kinds";
@@ -12,11 +14,22 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("above its record an edit only names the author and the request", async () => {
+test("above its record an edit names the changed field once, beside the difference", async () => {
   needsMock.show("edit");
   const row = needsMock.rows[0] as Need;
+  row.values = { fields: ["label"], value: null };
+  server.use(
+    http.get("/api/v1/review/items/:id", () =>
+      HttpResponse.json({
+        current: { payload: { label: { ru: "Было" } } },
+        proposed: { payload: { label: { ru: "Стало" } } },
+      }),
+    ),
+  );
   await renderWithApp(<Question from="news" name={row.key} record={recordOf(row)} />);
   expect(await screen.findByRole("heading", { name: "Codex предлагает правку" })).toBeVisible();
+  expect(await screen.findByText("Название", { selector: "dt" })).toBeVisible();
+  expect(screen.getAllByText("Название")).toHaveLength(1);
 });
 
 test("a reply lights its passage in the second record and leaves the rest alone", async () => {
