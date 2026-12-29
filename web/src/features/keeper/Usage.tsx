@@ -21,6 +21,7 @@ import { type Provider, providerOf, useProviders } from "./api";
 import { useDeed } from "./deed";
 import { Money } from "./Money";
 import { noticeText, refusedText, useAnswers } from "./notices";
+import { isOwn } from "./own";
 import { Failed, OneOf, Toggle } from "./parts";
 import { type Spent, useSpent } from "./state";
 import { type Bar, barsOf, moneyText, partOf, partText, spentRows, sureText } from "./usage";
@@ -47,9 +48,11 @@ export function Usage({ go }: Pick<PageProps, "go">) {
         }}
       />
     );
-  const client = connections.data?.agents.find((a) => a.slot === "linker")?.client ?? "";
+  const agent = connections.data?.agents.find((a) => a.slot === "linker");
+  // a model of the person's own has no limit: the one that goes on is of who works in the background
+  const linker = isOwn(agent) ? status.data?.executors.linker : agent;
   // null — amemo knows of no limit of the model he works with
-  const provider = connections.data && listed.data && (providerOf(listed.data.providers, client) ?? null);
+  const provider = linker && listed.data && (providerOf(listed.data.providers, linker.client) ?? null);
   const key = provider?.accounts.find((a) => a.active && a.kind === "api_key");
   return (
     <>

@@ -2,6 +2,7 @@
 import { HttpResponse, http } from "msw";
 import { type ComponentProps, useState } from "react";
 import { vi } from "vitest";
+import type { components } from "../api/schema";
 import { KeeperSettings } from "../features/keeper/KeeperSettings";
 import { type MaintenanceChange, type MaintenanceStatus, passRequest } from "../features/maintenance/api";
 import synthetic from "../features/maintenance/synthetic.json";
@@ -31,6 +32,17 @@ export function catalyst(scene?: CatalystScene, talk: Partial<Talk> = {}) {
   );
   return sent;
 }
+
+/** A model of the person's own that answers in the panel, for the scene of catalyst(). */
+export const ownModel = (part: Partial<components["schemas"]["OwnModel"]> = {}) => ({
+  address: "http://localhost:11434/v1",
+  name: "local:8b",
+  hint: null,
+  result: "answers" as const,
+  checked_at: new Date().toISOString(),
+  active: true,
+  ...part,
+});
 
 /** The background work in a state of its own; what a page changes is kept. Before catalyst(), which writes down what is
  * sent. */

@@ -8,7 +8,7 @@ import { q } from "../../api/queries";
 import { dayText } from "../../ui/format";
 import { Leaving } from "../../ui/Leaving";
 import { Select } from "../../ui/Select";
-import { useConnections } from "../chat/api";
+import { keeperOf, useConnections } from "../chat/api";
 import {
   heldOf,
   MAINTENANCE_KEY,
@@ -28,6 +28,7 @@ import { Confirm } from "../team/Confirm";
 import { type Provider, programOf, providerOf, usable, useAgent, useModelsOf, useProviders } from "./api";
 import { AwayWords, useAway } from "./away";
 import { useDeed } from "./deed";
+import { isOwn } from "./own";
 import { comeIntoView, Failed, OneOf, Toggle } from "./parts";
 import { type Pass, usePasses } from "./state";
 import { momentText, outcome, reasonText, untilDay } from "./words";
@@ -60,11 +61,12 @@ function standsSince(passes: Pass[] = []) {
 
 export function Background({ go, back }: Pick<PageProps, "go" | "back">) {
   const { t } = useTranslation();
-  const { owner } = useConnections();
+  const { query: connections, owner } = useConnections();
   const { data: listed } = useProviders(owner);
   const status = useMaintenance(usePassRequested() !== null);
   const actions = useMaintenanceActions();
   const checker = useAgent("reviewer");
+  const mover = useAgent("linker");
   const { faultOf, run } = useDeed();
   const [came, setCame] = useState(false);
   if (!status.data && status.error) return <Failed error={status.error} again={status.refetch} />;
@@ -80,6 +82,16 @@ export function Background({ go, back }: Pick<PageProps, "go" | "back">) {
   const reason = s?.publication.reason ?? "";
   const waits = s?.independent_review && !off && OF_CHECKER.includes(reason);
   const stuck = waits ? reasonText(t, reason) : undefined;
+  // an own model only answers: then who works in the background is chosen here
+  const apart = isOwn(keeperOf(connections.data));
+  const kept = s?.executors.linker.source === "env";
+  const works = mover.isPending ? mover.variables.provider.id : (worker?.id ?? "");
+  const hands = (listed?.providers ?? []).filter((p) => usable(p) || p === worker);
+  const nobody: [string, string][] = works ? [] : [["", t("keeper.background.who_none")]];
+  const move = (id: string) => {
+    const provider = hands.find((p) => p.id === id);
+    if (provider && id !== works) void run("who", () => mover.mutateAsync({ provider, background: true }));
+  };
   const set = (at: string, body: MaintenanceChange) => void run(at, () => change.mutateAsync(body));
   const second = async (on: boolean) => {
     const now = await change.mutateAsync({ independent_review: on });
@@ -101,6 +113,17 @@ export function Background({ go, back }: Pick<PageProps, "go" | "back">) {
           fault={faultOf("on")}
           set={(enabled) => set("on", { enabled })}
         />
+        {apart && (
+          <OneOf
+            label={t("keeper.background.who")}
+            info={t(kept ? "keeper.locked" : "keeper.background.who_info")}
+            value={s && listed && works}
+            options={[...nobody, ...hands.map((p): [string, string] => [p.id, p.name])]}
+            disabled={off || kept}
+            fault={faultOf("who")}
+            set={move}
+          />
+        )}
         <OneOf
           label={t("keeper.background.when")}
           info={t("keeper.background.when_info")}

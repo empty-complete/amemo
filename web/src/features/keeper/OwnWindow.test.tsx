@@ -6,7 +6,7 @@ import { HttpResponse, http } from "msw";
 import { db } from "../../mocks/db";
 import type { CatalystScene } from "../../mocks/handlers-chat";
 import { server } from "../../mocks/node";
-import { catalyst, catalystPage, rowOf } from "../../test/catalyst";
+import { catalyst, catalystPage, ownModel, rowOf } from "../../test/catalyst";
 import { choose, selectTrigger } from "../../test/select";
 
 const CHECK = "POST /chat/own-model/check";
@@ -133,11 +133,8 @@ test("outside: where the question goes is said at once, and no key is left when 
 });
 
 test("the saved model is changed: an empty key is the one that is kept, a change drops what was found", async () => {
-  const checked_at = new Date().toISOString();
-  const model = { address: ROUTER, name: "qwen/qwen3-32b", hint: "…1234", checked_at };
-  const { user, sent, inside, press } = await opened({
-    model: { ...model, result: "answers", active: true },
-  });
+  const model = ownModel({ address: ROUTER, name: "qwen/qwen3-32b", hint: "…1234" });
+  const { user, sent, inside, press } = await opened({ model });
   const name = inside.getByLabelText("Имя модели");
   expect(name).toHaveValue("qwen/qwen3-32b");
   await press("Проверить");

@@ -115,6 +115,9 @@
     "followups_info": "**What to ask next.**\nPress one and it is sent.\nAlmost free of the limit.",
     "background": {
       "on": "Work in the background",
+      "who": "Who works",
+      "who_info": "Your own model\nonly answers questions.",
+      "who_none": "Nobody",
       "when": "When",
       "when_info": "Once a day costs the least:\nthe work runs in a quiet minute\nwhile amemo is open.",
       "when_now": "At once",

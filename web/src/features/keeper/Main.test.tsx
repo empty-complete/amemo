@@ -11,7 +11,7 @@ import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
 import { rightsMock } from "../../mocks/rights";
 import { sampleTalk, type Talk } from "../../mocks/talk";
-import { catalyst, catalystPage, rowOf, working } from "../../test/catalyst";
+import { catalyst, catalystPage, ownModel, rowOf, working } from "../../test/catalyst";
 import { renderWithApp } from "../../test/render";
 import { choose, selectTrigger } from "../../test/select";
 import { ownerKey, rememberRetry } from "../chat/results";
@@ -269,15 +269,7 @@ test("switched off once, he is switched on here", async () => {
   await waitFor(() => expect(line()).toBeNull());
 });
 
-/** A model of the person's own answers, and somebody else goes on in the background. */
-const ownModel = (): components["schemas"]["OwnModel"] => ({
-  address: "http://localhost:11434/v1",
-  name: "local:8b",
-  hint: null,
-  result: "answers",
-  checked_at: new Date().toISOString(),
-  active: true,
-});
+/** Who goes on in the background while an own model answers. */
 const behind = (part: Partial<MaintenanceStatus["executors"]["linker"]>) => {
   const executors = structuredClone(synthetic.idle.executors) as MaintenanceStatus["executors"];
   Object.assign(executors.linker, part);
