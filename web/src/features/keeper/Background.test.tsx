@@ -147,41 +147,43 @@ test("an own model needs no sign-in when the background worker has not been chos
   expect(screen.queryByRole("button", { name: "Войти" })).toBeNull();
 });
 
-test.each(["provider", "own", "default"])("a missing worker with Catalyst off and on: %s", async (who) => {
+test.each(["provider", "own"])("a missing worker is told without a run: %s", async (who) => {
   const user = userEvent.setup();
+  const own = who === "own";
   const executors = structuredClone(synthetic.idle.executors) as MaintenanceStatus["executors"];
   Object.assign(executors.linker, { available: false, reason: "executor_missing" });
   working({ executors });
-  const sent = catalyst(who === "own" ? { model: ownModel() } : undefined);
-  if (who === "default") await api.PUT("/chat/agents", { body: { slot: "linker", profile: null } });
-  await api.PUT("/catalyst/settings", { body: { enabled: false } });
+  const sent = catalyst(own ? { model: ownModel() } : undefined);
+  if (own) await api.PUT("/catalyst/settings", { body: { enabled: false } });
   sent.length = 0;
   const { providers } = data(await api.GET("/chat/providers"));
   const missing = providers.map((p) =>
-    p.id === "claude" || who === "default"
-      ? { ...p, installed: false, account: { state: "missing", label: null } }
-      : p,
+    p.id === "claude" ? { ...p, installed: false, account: { state: "missing", label: null } } : p,
   );
   server.use(http.get("/api/v1/chat/providers", () => HttpResponse.json({ providers: missing })));
   const { back } = await catalystPage("background");
   // This switch appears only once the list of programs is in.
   await toggle("Вторая модель проверяет");
-  const now = rowOf(await screen.findByText("Каталист выключен"));
-  expect(screen.queryByText("Программа не установлена")).toBeNull();
-  await user.click(within(now).getByRole("button", { name: "Включить" }));
+  if (own) {
+    // switched off by the person: that is said first
+    expect(rowOf(await screen.findByText("Каталист выключен"))).toBeVisible();
+    expect(screen.queryByText("Программа не установлена")).toBeNull();
+    await user.click(await press("Включить"));
+  }
   const why = await screen.findByText("Программа не установлена");
   expect(rowOf(why)).toHaveTextContent("Последний раз");
   expect(screen.queryByRole("button", { name: "Войти" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Запустить" })).toBeNull();
-  if (who === "own") {
+  if (own) {
+    // the worker is chosen on this very page; the page above holds the own model that answers
     expect(selectTrigger("Кто работает")).toHaveTextContent("Claude");
     expect(within(rowOf(why)).queryByRole("button")).toBeNull();
-    expect(back).not.toHaveBeenCalled();
+    expect(sent).toEqual([["PUT /catalyst/settings", { enabled: true }]]);
   } else {
     await user.click(await press("Выбрать"));
     expect(back).toHaveBeenCalledOnce();
+    expect(sent).toEqual([]);
   }
-  expect(sent).toEqual([["PUT /catalyst/settings", { enabled: true }]]);
 });
 
 test("signed out: the row says so, and after [Войти] and the way back the run is as before", async () => {

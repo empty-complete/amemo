@@ -5,8 +5,6 @@ import { useSpending } from "./spending";
 
 export type Power = {
   state: "reading" | "none" | "off" | "on";
-  /** The switch itself, even when the program is missing and state is «none». */
-  switchedOff: boolean;
   pending: boolean;
   turnOn: () => Promise<void>;
 };
@@ -43,10 +41,9 @@ export function useKeeper(list: boolean, picked?: string) {
   };
   const power: Power = {
     state: state(),
-    switchedOff: enabled === false,
     pending: save.isPending || spend.isPending,
     turnOn: async () => {
-      if (!keeper && provider && usable(provider)) await save.mutateAsync({ provider });
+      if (!keeper && provider) await save.mutateAsync({ provider });
       if (enabled === false) await spend.mutateAsync({ enabled: true });
     },
   };

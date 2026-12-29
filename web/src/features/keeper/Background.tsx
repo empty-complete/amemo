@@ -292,7 +292,6 @@ function Now({
 
   const { linker } = s?.executors ?? {};
   const { state, reason } = connections.data?.activity ?? {};
-  const off = power.state === "off" || (power.state === "none" && power.switchedOff);
   // An own model can answer alone. The row above already offers the choice of a background worker.
   const unassigned = power.state === "on" && linker?.reason === "agent_not_connected";
   const missing = linker?.reason === "executor_missing";
@@ -307,12 +306,6 @@ function Now({
 
   const now = (): Said => {
     if (!s) return {};
-    if (off)
-      return {
-        now: true,
-        value: t("keeper.idle"),
-        act: button(t("keeper.turn_on"), () => run("now", power.turnOn), power.pending),
-      };
     if (running) {
       const role = s.runs.find((r) => r.state === "running")?.role ?? "running";
       const { total, seen: n } = (progress?.running && progress) || {};
@@ -338,6 +331,12 @@ function Now({
         act: button(t("keeper.stop"), leave),
       };
     if (power.state === "reading") return {};
+    if (power.state === "off")
+      return {
+        now: true,
+        value: t("keeper.idle"),
+        act: button(t("keeper.turn_on"), () => run("now", power.turnOn), power.pending),
+      };
     if (assigned && out) {
       const since = standsSince(passes.data);
       const why = [
@@ -408,7 +407,7 @@ function Now({
         {said.act ?? <Gray />}
       </Row>
       <Leaving>
-        {asks && !off && !missing && (
+        {asks && !missing && (
           <Confirm
             calm
             title={t("keeper.background.spend")}
