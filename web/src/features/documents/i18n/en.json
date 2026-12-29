@@ -37,7 +37,8 @@
       "choose": "Choose file",
       "same": "Is it {{name}}?",
       "other": "This is another file.",
-      "kept": "Copy kept."
+      "kept": "Copy kept.",
+      "saved": "Copy saved"
     },
     "jobs": {
       "read": "{{done}} of {{total}} read",
