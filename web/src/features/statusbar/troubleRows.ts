@@ -3,7 +3,6 @@ import type { Migration } from "../../api/queries/migrations";
 import type { IconName } from "../../ui/icons";
 import { MCP_ADDRESS } from "../settings/store";
 import { type Crystal, linkState, type Remote } from "../team/state";
-import { readable } from "../team/words";
 import { percent, timeOf } from "./limits";
 import type { Point } from "./points";
 
@@ -73,7 +72,6 @@ export function words(t: TFunction, e: Entry, lang: string, app: boolean) {
       case 1:
         return t("statusbar.cannot_change");
       case 2:
-        if (r?.error && readable(r.error)) return r.error;
         return t(`team.state.${r?.state}`, { defaultValue: "" });
       case 3:
         return t("statusbar.old_version");

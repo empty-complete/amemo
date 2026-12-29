@@ -761,6 +761,12 @@ test.each([
   if (order === 8) expect(row.head).toBe("Moving: Build");
 });
 
+test("an error of the server is told in our words only", () => {
+  const crystal = { name: "Build", remote: remote({ state: "conflict", error: "the base differs" }) };
+  const row = words(i18n.getFixedT("en"), { order: 2, id: "sample", crystal } as Entry, "en", false);
+  expect(row.sentence).toBe("The server answered with an error.");
+});
+
 test("one trouble per crystal, heaviest first, one More and no automatic navigation", async () => {
   const user = userEvent.setup();
   resetUpdates({ state: "failed" });
