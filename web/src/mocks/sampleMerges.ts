@@ -120,11 +120,8 @@ export const handlersMerges = [
     const { a, b, reason = "" } = (await request.json()) as { a: string; b: string; reason?: string };
     if (!db.views[a] || !db.views[b] || a === b) return problem(409, "changed_since");
     const id = newId("task");
-    const both = [
-      [a, b],
-      [b, a],
-    ] as const;
-    for (const [ref, target] of both) {
+    for (const ref of [a, b]) {
+      const target = ref === a ? b : a;
       const view = db.views[ref];
       if (!view) continue;
       const other = { ref: target, label: db.views[target]?.payload.label.ru ?? null };

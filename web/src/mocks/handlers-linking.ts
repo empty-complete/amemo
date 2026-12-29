@@ -214,8 +214,8 @@ export const handlersLinking = [
     if (!edge) return HttpResponse.json({ veto_id, retired_link_id: null, withdrawn: 0 });
     const { reason } = (await request.json()) as { reason: string };
     const { src, dst, rel } = edge;
-    const vetoes = (db.show.vetoes ??= []);
-    vetoes.unshift({
+    db.show.vetoes ??= [];
+    db.show.vetoes.unshift({
       veto_id,
       src,
       dst,

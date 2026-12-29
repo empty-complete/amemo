@@ -30,13 +30,14 @@ export function unknownCrystal(url: URL) {
   const id = named.find((one) => one && !db.crystals.some((c) => c.id === one));
   return id ? problem(404, "crystal_not_found", `no crystal ${id}`) : undefined;
 }
+const countAtoms = (id: string) =>
+  db.records.filter((r) => r.target === "atom" && crystalIdOf(r.ref) === id && (!db.show || live(r))).length;
 const view = (c: (typeof db.crystals)[number]) => ({
   id: c.id,
   name: c.name,
   main: c.main,
   ...(c.purpose ? { purpose: c.purpose } : {}),
-  atoms: db.records.filter((r) => r.target === "atom" && crystalIdOf(r.ref) === c.id && (!db.show || live(r)))
-    .length,
+  atoms: countAtoms(c.id),
   created_at: c.created_at,
   ...(c.remote !== undefined ? { remote: c.remote } : {}),
 });
