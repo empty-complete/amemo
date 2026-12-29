@@ -123,6 +123,8 @@
   min-height: 3.5rem;
   border-bottom: 1px solid var(--separator);
   padding-block: var(--s-xs);
+}
+.docs-task:has(> .iconbtn) {
   padding-inline-end: calc(2rem + var(--s-xs));
 }
 /* Reserve the menu column even when the button moves to the next line. */
@@ -386,6 +388,10 @@
   }
 }
 @container (max-width: 41.99rem) {
+  .docs-offer b {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
   .docs-filters__set {
     display: none;
   }
@@ -423,7 +429,10 @@
     display: flex;
     min-width: 0;
   }
-  .docs-row__meta > span:not(:empty) ~ span:not(:empty)::before {
+  .docs-row[data-removed] .docs-row__by {
+    display: none;
+  }
+  .docs-row:not([data-removed]) .docs-row__meta > span:not(:empty) ~ span:not(:empty)::before {
     content: "·";
     margin-inline: var(--s-xs);
     color: var(--muted);
@@ -438,7 +447,8 @@
     max-width: 100%;
   }
   .docs-row[data-removed] .docs-row__state {
-    flex-shrink: 1;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }
 
@@ -558,6 +568,9 @@
 }
 
 /* lit-31: a file of a cloud crystal — who sent it, cloud removal and the member's copy */
+.file-block .file-state-in_cloud {
+  margin-inline-start: 0;
+}
 .cloud-file__from,
 .cloud-file__ask,
 .cloud-file__taken {
@@ -568,6 +581,9 @@
   margin: var(--s-xs) 0 0;
   font-size: 0.875rem;
   color: var(--muted);
+}
+.cloud-file__from + .file-block__do:not(:empty) {
+  margin-top: var(--s-xs);
 }
 .cloud-file .file-block__do {
   gap: var(--s-xs);
