@@ -49,6 +49,8 @@ export function About({ crystal }: { crystal: string }) {
   const admin = page.role === "admin";
   const date = page.fetched_at ? dayText(page.fetched_at, i18n.language) : null;
   const reread = () => qc.invalidateQueries({ queryKey: ["crystal-about", crystal] });
+  const topicKey = (topic: Page["topics"][number]) => JSON.stringify([topic.tag, topic.folder, topic.name]);
+  const selected = page.brief ? page.topics.find((topic) => topicKey(topic) === opened) : undefined;
   const refresh = async () => {
     setBusy(true);
     try {
@@ -64,22 +66,9 @@ export function About({ crystal }: { crystal: string }) {
         <h1>{page.crystal.name}</h1>
         {page.role && <span className="about__role">{roleName(t, page.role)}</span>}
       </header>
-      <p className="about__meta">
-        {date && <span>{t("about.of", { date })}</span>}
-        <Button size="sm" variant="ghost" isPending={busy} onPress={() => void refresh()}>
-          {t("about.refresh")}
-        </Button>
-        {page.no_connection && <span>{t("about.no_link")}</span>}
-        {page.closed && <span>{t("about.closed")}</span>}
-      </p>
-      {page.about && (
-        <div>
-          <h2>{t("about.what")}</h2>
-          <p className="about__text">{page.about}</p>
-        </div>
-      )}
-      <p>{t("about.records", { count: page.records })}</p>
-      {page.owner && <p>{t("about.owner", { name: page.owner.name ?? "" })}</p>}
+      {page.about && <Row label={t("about.what")} hint={<span className="about__text">{page.about}</span>} />}
+      {page.owner && <Row label={t("about.owner_label")} value={page.owner.name} />}
+      <Row label={t("about.record_count")} value={page.records} />
       {admin && page.owner && page.handover && (
         <Handover
           crystal={crystal}
@@ -96,14 +85,14 @@ export function About({ crystal }: { crystal: string }) {
           <h2>{t("about.topics")}</h2>
           <ul className="about__topics">
             {page.topics.map((topic) => (
-              <li key={`${topic.tag ?? ""}/${topic.folder ?? ""}`}>
+              <li key={topicKey(topic)}>
                 {page.brief ? (
                   // «кратко» (net-9): the list of the topic comes from the server when the person opens it
                   <Button
                     size="sm"
-                    variant={opened === topic.name ? "secondary" : "ghost"}
-                    aria-expanded={opened === topic.name}
-                    onPress={() => setOpened(opened === topic.name ? null : topic.name)}
+                    variant={selected === topic ? "secondary" : "ghost"}
+                    aria-expanded={selected === topic}
+                    onPress={() => setOpened(selected === topic ? null : topicKey(topic))}
                   >
                     {topic.name} · {topic.n}
                   </Button>
@@ -115,24 +104,36 @@ export function About({ crystal }: { crystal: string }) {
                     {topic.name} · {topic.n}
                   </Link>
                 )}
-                <Unfold open={!!page.brief && opened === topic.name}>
-                  <FarTopic
-                    crystal={crystal}
-                    tag={topic.folder ? null : (topic.tag ?? topic.name)}
-                    folder={topic.folder}
-                  />
-                </Unfold>
               </li>
             ))}
           </ul>
+          <Unfold open={!!selected}>
+            {selected && (
+              <FarTopic
+                key={topicKey(selected)}
+                crystal={crystal}
+                tag={selected.folder ? null : (selected.tag ?? selected.name)}
+                folder={selected.folder}
+              />
+            )}
+          </Unfold>
         </div>
       )}
+      <Row
+        label={t("about.updated")}
+        value={date}
+        fault={page.closed ? t("about.closed") : page.no_connection && t("about.no_link")}
+      >
+        <Button size="sm" variant="ghost" isPending={busy} onPress={() => void refresh()}>
+          {t("about.refresh")}
+        </Button>
+      </Row>
       {page.brief && <FarRecent crystal={crystal} />}
       {admin && <Edit crystal={crystal} page={page} onDone={setFresh} />}
       <Neighbours crystal={crystal} page={page} admin={admin} onChange={() => void refresh()} />
       {admin &&
         page.url &&
-        (page.brief && !links ? (
+        (!links ? (
           // in brief every request to the server is a press: the page itself asks nothing (spec, rule 7)
           <Button size="sm" variant="ghost" onPress={() => setLinks(true)}>
             {t("about.links")}
@@ -239,6 +240,7 @@ function Neighbours({
 }) {
   const { t } = useTranslation();
   const [seen, setSeen] = useState<Record<string, Public | string>>({});
+  const [adding, setAdding] = useState(false);
   const [paste, setPaste] = useState("");
   const [found, setFound] = useState<Public | null>(null);
   const [failure, setFailure] = useState("");
@@ -252,7 +254,15 @@ function Neighbours({
     );
   return (
     <div className="about__neighbours">
-      <h2>{admin ? t("about.seen_by_all") : t("about.neighbours")}</h2>
+      {admin ? (
+        <Row label={t("about.seen_by_all")}>
+          <Button size="sm" variant="ghost" aria-expanded={adding} onPress={() => setAdding(!adding)}>
+            {t(adding ? "about.cancel" : "about.add")}
+          </Button>
+        </Row>
+      ) : (
+        <h2>{t("about.neighbours")}</h2>
+      )}
       <ul>
         {list.map((n) => {
           const looked = seen[n.id];
@@ -327,7 +337,7 @@ function Neighbours({
           );
         })}
       </ul>
-      {admin && (
+      {admin && adding && (
         <form
           className="about__add"
           onSubmit={async (e) => {
@@ -341,6 +351,7 @@ function Neighbours({
               await aboutApi.addNeighbour(crystal, found);
               setFound(null);
               setPaste("");
+              setAdding(false);
               onChange();
             } catch (err) {
               setFailure(errorText(err, t("about.no_link")));

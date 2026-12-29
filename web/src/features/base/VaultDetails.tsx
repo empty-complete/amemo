@@ -14,7 +14,7 @@ import { BackupFiles } from "./BackupFiles";
 
 type Base = components["schemas"]["Base"];
 
-function Facts({ base }: { base: Base }) {
+export function Facts({ base }: { base: Base }) {
   const { t } = useTranslation();
   const { copy, message } = useCopy(t("record.copy_failed"));
   const packs = base.packs.map((p) => `${p.name === "mine" ? t("basepage.mine") : p.name} ${p.version}`);
@@ -46,13 +46,12 @@ function Facts({ base }: { base: Base }) {
   );
 }
 
-export function VaultDetails({ base }: { base?: Base }) {
+export function VaultDetails() {
   const { t, i18n } = useTranslation();
   const backups = useQuery(q.backups());
   const missing = t("basepage.unavailable");
   return (
     <div className="vault-details__body">
-      {base && <Facts base={base} />}
       <section aria-label={t("basepage.backups")}>
         <BackupFiles />
         {backups.data ? (

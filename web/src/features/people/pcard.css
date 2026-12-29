@@ -359,6 +359,7 @@
   display: flex;
   flex: 1;
   flex-direction: column;
+  justify-content: space-between;
   gap: 13px;
   min-height: 0;
   margin-top: 92px;
@@ -400,9 +401,6 @@
   font-size: 10.5px;
   font-weight: 400;
   line-height: 1.5;
-}
-.pcard__behind .pcard__number {
-  margin-top: auto;
 }
 
 /* signed a moment ago: the stripes run in and the seal comes down */
@@ -556,10 +554,12 @@
 }
 .people__own .pcard__behind {
   gap: var(--s-2xs);
-  margin-top: var(--s-xl);
+  margin-top: calc(var(--s-md) + var(--s-lg));
   padding: var(--s-sm) var(--s-md);
 }
 .people__own .pcard__dots {
+  align-self: flex-start;
+  width: auto;
   max-width: 100%;
   height: 4rem;
 }

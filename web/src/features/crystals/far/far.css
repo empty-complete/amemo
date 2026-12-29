@@ -50,3 +50,6 @@
   display: grid;
   gap: 6px;
 }
+.far__group > .button {
+  justify-self: start;
+}

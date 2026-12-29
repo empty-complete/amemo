@@ -247,7 +247,7 @@ export default ({
         .getByRole("button", { name: /^ветер/ })
         .click();
       await page
-        .locator(".about__topics")
+        .locator(".about .far__group")
         .getByRole("button", { name: t("far.more") })
         .waitFor();
       await shot(page, "far-topic");
@@ -746,34 +746,9 @@ export default ({
       await check.waitFor();
       await shot(page, "people-claim");
       await check.click();
-      await page.getByRole("dialog", { name: t("people.claim.check"), exact: true }).waitFor();
+      const question = t("people.claim.says", { name: "Анна Петрова (2)", before: "Анна Петрова" });
+      await page.getByRole("dialog", { name: question, exact: true }).waitFor();
       await shot(page, "people-claim-check");
-    },
-    // the bundles as a page of their own: what to take, the bundle that is ready, the import
-    async "bundles-page"(page) {
-      const id = "0193b7c2-0000-7000-8000-00000000f401";
-      await page.route(
-        (u) => u.pathname === "/api/v1/bundles/export",
-        (route) =>
-          json(route, {
-            id,
-            summary: { counts: { atoms: 24, links: 31, objects: 3 }, warnings: [], missing_files: 1 },
-            download: `/api/v1/bundles/${id}/download`,
-            report: null,
-          }),
-      );
-      await open(page, "/ui/bundles");
-      await page.locator(".bform").waitFor();
-      await shot(page, "bundles-page-export");
-      await page
-        .locator(".bform")
-        .getByRole("button", { name: t("bundles.build"), exact: true })
-        .click();
-      await page.locator(".bdone").waitFor();
-      await shot(page, "bundles-page-done");
-      await open(page, "/ui/bundles?tab=import");
-      await page.locator(".bimport").waitFor();
-      await shot(page, "bundles-page-import");
     },
   };
 };

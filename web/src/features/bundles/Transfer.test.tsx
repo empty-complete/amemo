@@ -39,7 +39,9 @@ test("export counts records, includes private ones by choice and names omissions
   );
   await renderWithApp(<ExportPage />);
   expect(await screen.findByRole("button", { name: "Выгрузить 3" })).toBeEnabled();
-  expect(selectTrigger("Для чего").querySelector(".brand")).toHaveTextContent("amemo");
+  expect(selectTrigger("Для чего")).toHaveTextContent("amemo");
+  expect(selectTrigger("Для чего").querySelector(".brand")).toBeNull();
+  expect(screen.getByText("Не войдут: 1 устаревшая, 1 личная")).toBeVisible();
   expect(body).toBeUndefined();
   await user.click(screen.getByRole("button", { name: "Взять и их" }));
   await user.click(await screen.findByRole("button", { name: "Выгрузить 5" }));
@@ -58,6 +60,33 @@ test("export counts records, includes private ones by choice and names omissions
   expect(dialog.closest(".modal-overlay")).toHaveAttribute("inert");
   await leave.done();
   expect(dialog).not.toBeInTheDocument();
+  saved.mockRestore();
+});
+
+test("the project chip filters both the count and the file", async () => {
+  const user = userEvent.setup();
+  const project = "atm:0193b7c2-0000-7000-8000-0000000000c1";
+  const saved = vi.spyOn(auth, "saveFile").mockResolvedValue(true);
+  let body: unknown;
+  server.use(
+    http.get("/api/v1/records/counts", () =>
+      HttpResponse.json({ project: { items: [{ id: project, name: "Кампус", n: 1 }] } }),
+    ),
+    http.post("/api/v1/bundles/count", async ({ request }) => {
+      const { selection } = (await request.json()) as { selection: { project?: string } };
+      return HttpResponse.json({ records: selection.project === project ? 1 : 3 });
+    }),
+    http.post("/api/v1/bundles/export", async ({ request }) => {
+      body = await request.json();
+      return HttpResponse.json({ id: "b2", summary: {}, download: "/archive" });
+    }),
+  );
+  await renderWithApp(<ExportPage />);
+  await user.type(screen.getByRole("combobox", { name: "Что выгрузить" }), "Кампус");
+  await user.click(await screen.findByRole("option", { name: /Кампус/ }));
+  await user.keyboard("{Escape}");
+  await user.click(await screen.findByRole("button", { name: "Выгрузить 1" }));
+  await waitFor(() => expect(body).toMatchObject({ selection: { project } }));
   saved.mockRestore();
 });
 
@@ -121,9 +150,11 @@ test("a repeat import offers Done and a failed trial never offers Add", async ()
   const drop = screen.getByRole("region", { name: "Перетащите файл сюда" });
   fireEvent.drop(drop, { dataTransfer: { files: [file] } });
   await screen.findByText("Уже есть все записи: 3");
+  expect(screen.queryByText("Новых")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Готово" }));
   await pick();
   await screen.findByText("Не всё прошло проверку");
+  expect(screen.queryByText("Уже есть")).toBeNull();
   expect(screen.queryByRole("button", { name: /^Добавить/ })).toBeNull();
   expect(requests).toBe(2);
 });
@@ -166,7 +197,7 @@ test("choosing a file and changing its destination run trials only, Add writes t
     client.setQueryData(q.crystals().queryKey, all);
   });
   await user.click(await screen.findByRole("button", { name: "Добавить 5" }));
-  expect(await screen.findByText("Новых записей в «Работа»: 4")).toBeInTheDocument();
+  expect(await screen.findByText("Добавлено 4 записи в кристалл «Работа»")).toBeInTheDocument();
   expect(screen.getByText("Предложены как правки")).toBeVisible();
   expect(sent.at(-1)).toEqual([work, false]);
 });

@@ -17,15 +17,8 @@
   font-weight: 600;
   letter-spacing: -0.01em;
 }
-.about__role,
-.about__meta {
+.about__role {
   color: var(--muted);
-}
-.about__meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
 }
 .about__text {
   white-space: pre-wrap;
@@ -37,13 +30,9 @@
   list-style: none;
   padding: 0;
 }
-/* each topic on its own mark: a topic of two words is one topic. The mark is the name alone: an opened topic takes the
-   whole line and its records stand under the mark, on the ground of the page */
+/* A topic's records open under all the chips. */
 .about__topics > li {
   min-width: 0;
-}
-.about__topics > li:has([aria-expanded="true"]) {
-  flex-basis: 100%;
 }
 .about__topics > li > :is(a, button, span) {
   padding: 0 var(--s-xs);
@@ -125,9 +114,4 @@
 .moved .fld {
   min-width: 0;
   flex: 1 1 14rem;
-}
-.moved .moved__statement {
-  flex-basis: 100%;
-  font-family: var(--font-mono, monospace);
-  font-size: 0.8125rem;
 }

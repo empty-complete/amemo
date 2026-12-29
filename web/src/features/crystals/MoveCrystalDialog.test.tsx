@@ -70,7 +70,7 @@ test("one record: its own crystal stands dimmed; a refused move says so and can 
   expect(screen.queryByText("Не перенесено: нет связи")).toBeNull();
 });
 
-test("from the list: every crystal says how many of the chosen it has, the button counts those that move", async () => {
+test("one heading for current counts and a confirmation for records actually moved", async () => {
   seed();
   const station = "atm:0193b7c2-5e1a-7d40-9f2e-000000000001";
   const sensor = "atm:0193b7c2-5e1a-7d40-9f2e-000000000002";
@@ -92,13 +92,11 @@ test("from the list: every crystal says how many of the chosen it has, the butto
   await user.click(await screen.findByRole("menuitem", { name: "Перенести в кристалл" }));
   const dialog = await screen.findByRole("dialog", { name: "Перенести 3 записи в кристалл" });
   const options = within(dialog).getAllByRole("radio");
-  expect(options.map((o) => o.closest("label")?.textContent)).toEqual([
-    "Основной сейчас здесь: 1",
-    "Лаборатория",
-    "Работа сейчас здесь: 2",
-  ]);
+  expect(within(dialog).getAllByText("сейчас здесь")).toHaveLength(1);
+  const labels = options.map((o) => o.closest("label")?.textContent);
+  expect(labels).toEqual(["Основной 1", "Лаборатория", "Работа 2"]);
   await user.click(within(dialog).getByText("Работа"));
-  await user.click(within(dialog).getByRole("button", { name: "Перенести 1 запись" }));
+  await user.click(within(dialog).getByRole("button", { name: "Перенести" }));
   expect(await screen.findByText("1 запись перенесена в «Работа»")).toBeInTheDocument();
   await waitFor(() => expect(db.placement[humidity]).toBe(WORK));
   expect(screen.queryByRole("toolbar", { name: "Выбранные записи" })).not.toBeInTheDocument();

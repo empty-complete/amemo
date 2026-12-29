@@ -171,7 +171,7 @@ test("gone, closed and never opened say so", async () => {
   expect(await screen.findByText(F.no_link)).toBeInTheDocument();
 });
 
-test("«Своя версия» names what is left out first, then takes the text", async () => {
+test("«Сохранить у себя» names what is left out first, then takes the text", async () => {
   const sent: unknown[] = [];
   server.use(
     record(shown("fresh")),
@@ -200,11 +200,15 @@ test("«Своя версия» names what is left out first, then takes the tex
   await renderWithApp(<FarRecord crystal={ID} wire={WIRE} />);
   await userEvent.click(await screen.findByRole("button", { name: F.own }));
   expect(await screen.findByText("Не войдут: ссылки 3, источники 2")).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: F.own }));
+  expect(screen.getByRole("alertdialog", { name: "Сохранить у себя" })).toHaveTextContent(
+    /Отмена\s*Сохранить/,
+  );
+  expect(sent).toEqual([{ sure: false }]);
+  await userEvent.click(screen.getByRole("button", { name: F.save }));
   await waitFor(() => expect(sent).toEqual([{ sure: false }, { sure: true }]));
 });
 
-test("«Своя версия» names the chats that read the personal crystal before it takes the text", async () => {
+test("«Сохранить у себя» names the apps that can read the personal crystal", async () => {
   const sent: unknown[] = [];
   server.use(
     record({

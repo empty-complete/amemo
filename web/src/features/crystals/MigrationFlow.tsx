@@ -1,8 +1,3 @@
-// «Переезд из другого приложения» in the settings section «Кристаллы» (Figma M-01…M-07): the app (Obsidian, Notion,
-// Evernote) and its source (a folder on the machine of the local service, or uploaded files); a preview in one line,
-// with what is taken and what cannot be carried under «Подробно», and a foot with the target, its name and the button;
-// the run in the background with «Остановить»; the result and the notes that were not brought in. A stopped or broken
-// run continues by starting it again into the same crystal. Numbers are the service's.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -25,14 +20,14 @@ import { Cure } from "../../ui/Cure";
 import { Field, type Wrong } from "../../ui/Field";
 import { Fold, Unfold } from "../../ui/Fold";
 import { formatSize } from "../../ui/format";
-import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
-import { useAnew } from "../../ui/motion/useAnew";
 import { useFolderPicker } from "../../ui/pickFolder";
 import { Radios } from "../../ui/Radios";
 import { RegionState } from "../../ui/RegionState";
 import { Select } from "../../ui/Select";
 import { useCopy } from "../../ui/useCopy";
+import { Window, WindowFoot } from "../../ui/Window";
+import { DiscardText } from "../settings/DiscardText";
 import { PageRow, Row } from "../settings/Row";
 import { settingsWindow } from "../settings/store";
 import { type Crystal, rememberCrystal, sortCrystals, useCrystal } from "./choice";
@@ -44,14 +39,6 @@ import { serviceText } from "./serviceText";
 /** What was chosen: the app, the source as the service takes it and how to show it (kind is absent in a run saved
  * before Notion and Evernote — it was Obsidian). */
 type Picked = { kind?: MigrationKind; source: MigrationSource; label: string; zip: boolean };
-type Step =
-  | { kind: "source"; app?: MigrationKind }
-  | { kind: "busy"; picked?: Picked }
-  // taken: the name the service refused, said again at its field
-  | { kind: "preview"; picked: Picked; preview: MigrationPreview; taken?: string }
-  | { kind: "run"; picked: Picked; id: string; rejected?: boolean }
-  | { kind: "error"; picked?: Picked; message: string; retry: () => void; empty?: boolean };
-
 /** The run on this device, so the section finds it again after the window was closed. */
 export const savedRun = () => readRun<Picked>();
 const saveRun = (run: SavedRun<Picked> | null) => writeRun(run);
@@ -82,10 +69,10 @@ const ACCEPT: Record<MigrationKind, string> = {
   evernote: ".enex,.zip,application/zip",
 };
 const kindOf = (picked?: Picked): MigrationKind => picked?.kind ?? "obsidian";
-/** «Как?» next to the first line: the export steps of each program live in the guide, not on the screen. */
-const IMPORT_HELP = "https://github.com/empty-complete/amemo/blob/main/docs/import";
-const importHelp = (lang: string, app: MigrationKind) =>
-  `${IMPORT_HELP}${lang.startsWith("ru") ? ".ru" : ""}.md#${app}`;
+
+type Target =
+  | { name: string }
+  | { crystal: string; overwrite?: boolean; replace_other?: boolean; again_of?: string };
 
 export function MigrationFlow({
   onExit,
@@ -94,284 +81,205 @@ export function MigrationFlow({
   onExit: () => void;
   initial?: { picked: Picked; preview: MigrationPreview };
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const session = useQuery(q.session());
-  const local = !!session.data?.local;
-  const [step, setStep] = useState<Step>(() => {
-    if (initial) return { kind: "preview", ...initial };
-    const run = savedRun();
-    return run ? { kind: "run", picked: run.picked, id: run.id } : { kind: "source" };
-  });
-  const fail = (e: unknown, picked: Picked | undefined, retry: () => void) =>
-    setStep({
-      kind: "error",
-      picked,
-      message: errorText(e, t("region.offline")),
-      retry,
-      // a folder without notes gives the same answer again: the way out is another folder
-      empty: e instanceof ApiError && e.code === "migration_empty",
-    });
-
-  const inspect = async (picked: Picked) => {
-    setStep({ kind: "busy", picked });
+  const picker = useFolderPicker();
+  const file = useRef<HTMLInputElement>(null);
+  const [app, setApp] = useState(kindOf(initial?.picked));
+  const [picked, setPicked] = useState(initial?.picked);
+  const [preview, setPreview] = useState(initial?.preview);
+  const [name, setName] = useState<string>();
+  const [into, setInto] = useState<string | null>(null);
+  const [taken, setTaken] = useState<string>();
+  const [run, setRun] = useState(() => (initial ? null : savedRun()));
+  const [rejected, setRejected] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [discard, ask] = useState(false);
+  const [failure, fail] = useState<{ text: string; retry?: () => void }>();
+  const [empty, setEmpty] = useState(!!initial && !initial.preview.counts.notes);
+  const zip = app === "obsidian" ? "migrate.zip" : `migrate.zip_${app}`;
+  const start = async (source: Picked, target: Target) => {
+    setBusy(true);
+    fail(undefined);
     try {
-      setStep({
-        kind: "preview",
-        picked,
-        preview: await migrationApi.inspect(kindOf(picked), picked.source),
-      });
+      const { id } = await migrationApi.start(kindOf(source), source.source, target);
+      saveRun({ id, picked: source });
+      setRun({ id, picked: source });
     } catch (e) {
-      fail(e, picked, () => void inspect(picked));
+      if ("name" in target && e instanceof ApiError && e.code === "crystal_exists") setTaken(target.name);
+      else fail({ text: errorText(e, t("region.offline")) });
+    } finally {
+      setBusy(false);
     }
   };
-  // one upload per file; several .enex make one Evernote source
-  const upload = async (app: MigrationKind, files: File[]) => {
-    setStep({ kind: "busy", picked: { kind: app, source: { upload_id: "" }, label: "", zip: true } });
+  const change = (source?: Picked) => {
+    setPicked(source);
+    setPreview(undefined);
+    setEmpty(false);
+    setTaken(undefined);
+    fail(undefined);
+  };
+  const inspect = async (source: Picked) => {
+    change(source);
+    setBusy(true);
+    try {
+      const result = await migrationApi.inspect(kindOf(source), source.source);
+      if (result.counts.notes) setPreview(result);
+      else setEmpty(true);
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "migration_empty") setEmpty(true);
+      else fail({ text: errorText(e, t("region.offline")), retry: () => void inspect(source) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  // Each .enex is uploaded once. Their ids together are one Evernote source.
+  const upload = async (files: File[]) => {
+    change();
+    setBusy(true);
     try {
       const ids: string[] = [];
-      for (const file of files) ids.push(await migrationApi.upload(file));
+      for (const f of files) ids.push(await migrationApi.upload(f));
       const source = { upload_id: ids.length === 1 ? (ids[0] as string) : ids };
       await inspect({ kind: app, source, label: files.map((f) => f.name).join(", "), zip: true });
     } catch (e) {
-      fail(e, undefined, () => void upload(app, files));
-    }
-  };
-  const start = async (
-    picked: Picked,
-    target:
-      | { name: string }
-      | { crystal: string; overwrite?: boolean; replace_other?: boolean; again_of?: string },
-    preview?: MigrationPreview,
-  ) => {
-    setStep({ kind: "busy", picked });
-    try {
-      const run = await migrationApi.start(kindOf(picked), picked.source, target);
-      saveRun({ id: run.id, picked });
-      setStep({ kind: "run", picked, id: run.id });
-    } catch (e) {
-      if (preview && "name" in target && e instanceof ApiError && e.code === "crystal_exists")
-        setStep({ kind: "preview", picked, preview, taken: target.name });
-      else fail(e, picked, () => void start(picked, target, preview));
+      fail({ text: errorText(e, t("region.offline")), retry: () => void upload(files) });
+      setBusy(false);
     }
   };
   const leave = () => {
-    saveRun(null);
+    if (run) saveRun(null);
     onExit();
   };
-
-  // the status line of the header: the step, or the state of the run
-  const runId = step.kind === "run" ? step.id : "";
-  const run = useQuery({ ...migrationQuery(runId), enabled: !!runId });
-  const left = leftOut(run.data?.report);
-  const status =
-    step.kind === "source"
-      ? t("migrate.step_source")
-      : step.kind === "preview"
-        ? t("migrate.step_preview")
-        : step.kind !== "run" || !run.data
-          ? ""
-          : run.data.state === "running"
-            ? t("migrate.step_run")
-            : run.data.state === "done"
-              ? step.rejected && left
-                ? t("migrate.not_in", { count: left })
-                : t("migrate.state_done")
-              : t(run.data.state === "failed" ? "migrate.state_failed" : "migrate.state_stopped");
-  const app: MigrationKind | undefined =
-    step.kind === "source" ? undefined : "picked" in step && step.picked ? kindOf(step.picked) : undefined;
-  // the next step, or the run in another state, takes the place of the last one
-  const place = useRef<HTMLDivElement>(null);
-  useAnew(place, step.kind === "run" ? `${run.data?.state} ${!!step.rejected}` : step.kind);
-  let body: ReactNode;
-  if (step.kind === "source")
-    body = (
-      <SourceStep
-        local={local}
-        app={step.app ?? "obsidian"}
-        onApp={(next) => setStep({ kind: "source", app: next })}
-        onFolder={inspect}
-        onFiles={upload}
-      />
-    );
-  else if (step.kind === "busy") body = <RegionState state="loading" />;
-  else if (step.kind === "error")
-    body = (
-      <div className="migr__empty" role="alert">
-        <Icon name="warn" />
-        <strong>{t("migrate.failed")}</strong>
-        <p>{step.message}</p>
-        <div className="migr__actions">
-          {step.empty ? (
-            <Button size="sm" variant="secondary" onPress={() => setStep({ kind: "source", app })}>
-              {t("migrate.other_folder")}
-            </Button>
+  const query = useQueryClient();
+  const close = () => {
+    if (discard) ask(false);
+    else if (rejected) setRejected(false);
+    else if (run) {
+      const state = query.getQueryData(migrationQuery(run.id).queryKey)?.state;
+      if (state === "done") leave();
+      else onExit(); // closing a running or interrupted move keeps it available
+    } else if (name !== undefined || into !== null) ask(true);
+    else onExit();
+  };
+  const other = empty && !picked?.zip;
+  return (
+    <Window title={t("migrate.entry")} busy={busy || picker.open} onOpenChange={close}>
+      <div hidden={discard}>
+        <fieldset className="migr" disabled={busy || picker.open}>
+          {failure && (
+            <div className="migr__empty" role="alert">
+              <strong>{t("migrate.failed")}</strong>
+              <p>{failure.text}</p>
+              {failure.retry && <Cure text={failure.text} retry={failure.retry} variant="secondary" />}
+            </div>
+          )}
+          {run ? (
+            <RunStep
+              id={run.id}
+              app={kindOf(run.picked)}
+              rejected={rejected}
+              onRejected={setRejected}
+              onAgain={(crystal, again) => void start(run.picked, { crystal, again_of: again })}
+              onLeave={leave}
+            />
           ) : (
             <>
-              <Cure text={step.message} retry={step.retry} variant="secondary" />
-              <Button size="sm" variant="ghost" onPress={() => setStep({ kind: "source", app })}>
-                {t("migrate.change")}
-              </Button>
-            </>
-          )}
-        </div>
-      </div>
-    );
-  else if (step.kind === "preview")
-    body = (
-      <PreviewStep
-        picked={step.picked}
-        preview={step.preview}
-        taken={step.taken}
-        local={local}
-        onChange={() => setStep({ kind: "source", app: kindOf(step.picked) })}
-        onFiles={(files) => upload(kindOf(step.picked), files)}
-        onStart={(target) => void start(step.picked, target, step.preview)}
-      />
-    );
-  else
-    body = (
-      <RunStep
-        id={step.id}
-        app={kindOf(step.picked)}
-        rejected={!!step.rejected}
-        onRejected={(on) => setStep({ ...step, rejected: on })}
-        onAgain={(crystal, again) => void start(step.picked, { crystal, again_of: again })}
-        onLeave={leave}
-      />
-    );
-  return (
-    <section className="migr" aria-labelledby="migr-title">
-      <div className="migr__head">
-        <IconButton
-          icon="chev"
-          label={t("migrate.back")}
-          className="migr__back"
-          onPress={step.kind === "run" && step.rejected ? () => setStep({ ...step, rejected: false }) : leave}
-        />
-        <h3 id="migr-title">{app ? t("migrate.title_from", { app: APP[app] }) : t("migrate.title")}</h3>
-        {status && <span className="migr__status">{status}</span>}
-      </div>
-      <div ref={place}>{body}</div>
-    </section>
-  );
-}
-
-function SourceStep({
-  local,
-  app,
-  onApp,
-  onFolder,
-  onFiles,
-}: {
-  local: boolean;
-  app: MigrationKind;
-  onApp: (app: MigrationKind) => void;
-  onFolder: (picked: Picked) => void;
-  onFiles: (app: MigrationKind, files: File[]) => void;
-}) {
-  const { t, i18n } = useTranslation();
-  const [path, setPath] = useState("");
-  const [wrong, setWrong] = useState<Wrong | null>(null);
-  const file = useRef<HTMLInputElement>(null);
-  const picker = useFolderPicker();
-  // the keys of Obsidian are the first ones of the flow; the other apps add their suffix
-  const k = (key: string) => (app === "obsidian" ? `migrate.${key}` : `migrate.${key}_${app}`);
-  const take = (folder: string) =>
-    onFolder({ kind: app, source: { path: folder }, label: folder, zip: false });
-  return (
-    <form
-      className="migr__body"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (path.trim()) take(path.trim());
-        else setWrong({ text: t("migrate.folder_none") });
-      }}
-    >
-      <Radios
-        label={t("migrate.app_label")}
-        value={app}
-        onChange={onApp}
-        options={MIGRATION_KINDS.map((kind) => ({
-          value: kind,
-          label: APP[kind],
-          detail: t(`migrate.app_hint_${kind}`),
-        }))}
-      />
-      <p className="migr__muted">
-        {t(k("intro"))}{" "}
-        <a href={importHelp(i18n.language, app)} target="_blank" rel="noreferrer">
-          {t("migrate.how")}
-        </a>
-      </p>
-      {local && (
-        <Field label={t("migrate.folder")} wrong={wrong}>
-          {(input) => (
-            <span className="migr__pick">
-              <input
-                {...input}
-                className="fld"
-                placeholder={t(k("folder_placeholder"))}
-                value={path}
-                spellCheck={false}
-                autoComplete="off"
-                onChange={(e) => {
-                  setWrong(null);
-                  setPath(e.target.value);
-                }}
-              />
-              {/* only the desktop app has a folder dialog: what it answers goes on at once */}
-              {picker.available && (
+              <Row label={t("migrate.app_label")}>
+                <Select
+                  label={t("migrate.app_label")}
+                  value={app}
+                  onChange={(v) => {
+                    if (v === app) return;
+                    change();
+                    setApp(v as MigrationKind);
+                  }}
+                >
+                  {MIGRATION_KINDS.map((kind) => (
+                    <option key={kind} value={kind}>
+                      {APP[kind]}
+                    </option>
+                  ))}
+                </Select>
+              </Row>
+              {session.data?.local && picker.available && (
+                <Row
+                  label={t("migrate.folder")}
+                  hint={picked && !picked.zip && <PathText text={picked.label} />}
+                >
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    aria-label={t(other ? "migrate.other_folder" : "migrate.folder_pick")}
+                    onPress={async () => {
+                      const path = await picker.pick(picked && !picked.zip ? picked.label : null);
+                      if (path) void inspect({ kind: app, source: { path }, label: path, zip: false });
+                    }}
+                  >
+                    {t(other ? "migrate.other_folder" : "migrate.pick")}
+                  </Button>
+                </Row>
+              )}
+              {picker.failed && <p className="migr__error">{t("migrate.folder_failed")}</p>}
+              <Row label={t(zip)} hint={picked?.zip && <PathText text={picked.label} />}>
                 <Button
                   size="sm"
                   variant="secondary"
-                  aria-label={t("migrate.folder_pick")}
-                  isDisabled={picker.open}
-                  onPress={async () => {
-                    const chosen = await picker.pick(path);
-                    if (!chosen) return;
-                    setPath(chosen);
-                    take(chosen);
-                  }}
+                  aria-label={t("migrate.zip_pick")}
+                  onPress={() => file.current?.click()}
                 >
                   {t("migrate.pick")}
                 </Button>
+                <input
+                  ref={file}
+                  type="file"
+                  accept={ACCEPT[app]}
+                  multiple={app === "evernote"}
+                  hidden
+                  aria-label={t(zip)}
+                  onChange={(e) => {
+                    const files = Array.from(e.target.files ?? []);
+                    e.target.value = "";
+                    if (files.length) void upload(files);
+                  }}
+                />
+              </Row>
+              {i18n.exists(`migrate.skipped_${app}`) && (
+                <p className="migr__muted migr__meta">{t(`migrate.skipped_${app}`)}</p>
               )}
-            </span>
+              {empty && (
+                <div className="migr__warn" role="alert">
+                  <Icon name="warn" />
+                  {t(picked?.zip ? "migrate.empty_zip" : "migrate.empty")}
+                </div>
+              )}
+              {picked && preview?.counts.notes ? (
+                <Preview
+                  picked={picked}
+                  preview={preview}
+                  name={name ?? preview.name}
+                  onName={(v) => {
+                    setName(v);
+                    setTaken(undefined);
+                  }}
+                  taken={taken}
+                  into={into}
+                  setInto={setInto}
+                  onStart={(target) => void start(picked, target)}
+                />
+              ) : (
+                <WindowFoot>
+                  <Button size="sm" isDisabled isPending={busy}>
+                    {t("migrate.start")}
+                  </Button>
+                </WindowFoot>
+              )}
+            </>
           )}
-        </Field>
-      )}
-      {picker.failed && <p className="migr__muted migr__meta">{t("migrate.folder_typed")}</p>}
-      <Row label={t(k("zip"))}>
-        <Button
-          size="sm"
-          variant="secondary"
-          aria-label={t("migrate.zip_pick")}
-          onPress={() => file.current?.click()}
-        >
-          {t("migrate.pick")}
-        </Button>
-        <input
-          ref={file}
-          type="file"
-          accept={ACCEPT[app]}
-          multiple={app === "evernote"}
-          hidden
-          aria-label={t(k("zip"))}
-          onChange={(e) => {
-            const files = Array.from(e.target.files ?? []);
-            if (files.length) onFiles(app, files);
-          }}
-        />
-      </Row>
-      {i18n.exists(k("skipped")) && <p className="migr__muted migr__meta">{t(k("skipped"))}</p>}
-      {local && (
-        <div className="migr__foot">
-          <Button type="submit" size="sm">
-            {t("migrate.folder_next")}
-          </Button>
-        </div>
-      )}
-    </form>
+        </fieldset>
+      </div>
+      {discard && <DiscardText back={() => ask(false)} close={onExit} />}
+    </Window>
   );
 }
 
@@ -384,19 +292,6 @@ function PathText({ text }: { text: string }) {
       <span data-part>{text.slice(0, at)}</span>
       <span data-part>{text.slice(at)}</span>
     </span>
-  );
-}
-
-function SourceLine({ picked, onChange }: { picked: Picked; onChange: () => void }) {
-  const { t } = useTranslation();
-  return (
-    <div className="migr__source">
-      <Icon name={picked.zip ? "zip" : "folder"} />
-      <PathText text={picked.label} />
-      <Button size="sm" variant="ghost" onPress={onChange}>
-        {t("migrate.change")}
-      </Button>
-    </div>
   );
 }
 
@@ -484,25 +379,24 @@ function Warning({ text, example, all }: { text: string; example?: string; all: 
   );
 }
 
-function PreviewStep({
+function Preview({
   picked,
   preview,
+  name,
+  onName,
   taken,
-  local,
-  onChange,
-  onFiles,
+  into,
+  setInto,
   onStart,
 }: {
   picked: Picked;
   preview: MigrationPreview;
-  /** The name the service refused: it stands in the field with the reason under it. */
+  name: string;
+  onName: (name: string) => void;
   taken?: string;
-  local: boolean;
-  onChange: () => void;
-  onFiles: (files: File[]) => void;
-  onStart: (
-    target: { name: string } | { crystal: string; overwrite?: boolean; replace_other?: boolean },
-  ) => void;
+  into: string | null;
+  setInto: (id: string | null) => void;
+  onStart: (target: Target) => void;
 }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
@@ -515,73 +409,33 @@ function PreviewStep({
   );
   // only a crystal that already holds notes of this source is chosen for the person; otherwise they choose
   const holder = (preview.holders ?? []).find((h) => own.some((x) => x.id === h.id))?.id ?? "";
-  /** null — a new crystal; "" — an existing one, not chosen yet. */
-  const [into, setInto] = useState<string | null>(null);
-  // kept while the person looks at an existing crystal
-  const [name, setName] = useState(taken ?? preview.name);
-  const file = useRef<HTMLInputElement>(null);
-  const kind = kindOf(picked);
-  const c = preview.counts;
-  if (!c.notes) {
-    return (
-      <div className="migr__body">
-        <SourceLine picked={picked} onChange={onChange} />
-        <div className="migr__empty">
-          <Icon name="warn" />
-          <strong>{t(picked.zip ? "migrate.empty_zip" : "migrate.empty")}</strong>
-          <p>
-            {kind === "obsidian"
-              ? t("migrate.empty_text", { count: c.files ?? 0 })
-              : t("migrate.empty_text_export", { count: c.files ?? 0 })}
-          </p>
-          <div className="migr__actions">
-            {local && (
-              <Button size="sm" variant="secondary" onPress={onChange}>
-                {t("migrate.other_folder")}
-              </Button>
-            )}
-            <Button size="sm" variant="ghost" onPress={() => file.current?.click()}>
-              {t(kind === "evernote" ? "migrate.files_upload" : "migrate.zip_upload")}
-            </Button>
-            <input
-              ref={file}
-              type="file"
-              accept={ACCEPT[kind]}
-              multiple={kind === "evernote"}
-              hidden
-              aria-label={t("migrate.zip_pick")}
-              onChange={(e) => {
-                const files = Array.from(e.target.files ?? []);
-                if (files.length) onFiles(files);
-              }}
-            />
-          </div>
-        </div>
-      </div>
-    );
-  }
+  const [last, remember] = useState(into);
+  const target = own.find((x) => x.id === last)?.id ?? holder;
   const where = (
-    <Radios
-      label={t("migrate.target")}
-      value={into === null ? "new" : "into"}
-      onChange={(v) => setInto(v === "into" ? holder : null)}
-      options={[
-        { value: "new", label: t("migrate.target_new") },
-        { value: "into", label: t("migrate.target_into"), disabled: !own.length },
-      ]}
-    />
+    <>
+      <span>{t("migrate.target")}</span>
+      <Radios
+        row
+        label={t("migrate.target")}
+        value={into === null ? "new" : "into"}
+        onChange={(v) => setInto(v === "into" ? target : null)}
+        options={[
+          { value: "new", label: t("migrate.target_new") },
+          { value: "into", label: t("migrate.target_into"), disabled: !own.length },
+        ]}
+      />
+    </>
   );
   return (
     <div className="migr__body">
-      <SourceLine picked={picked} onChange={onChange} />
       {into === null ? (
         <NewStep
-          app={APP[kind]}
+          app={APP[kindOf(picked)]}
           preview={preview}
           crystals={crystals}
           name={name}
-          onName={setName}
-          taken={taken === name}
+          onName={onName}
+          taken={taken === name.trim()}
           where={where}
           onStart={(name) => onStart({ name })}
         />
@@ -592,7 +446,10 @@ function PreviewStep({
           crystal={into}
           crystals={own}
           where={where}
-          onCrystal={setInto}
+          onCrystal={(id) => {
+            remember(id);
+            setInto(id);
+          }}
           onStart={(crystal, overwrite, replaceOther) =>
             onStart({ crystal, overwrite, replace_other: replaceOther })
           }
@@ -654,7 +511,20 @@ function SourceFacts({ preview }: { preview: MigrationPreview }) {
   );
 }
 
-/** Into a new crystal: its name, and the button with the number of the notes it gets. */
+function Summary({ preview, left }: { preview: MigrationPreview; left: number }) {
+  const { t, i18n } = useTranslation();
+  const { notes = 0, links = 0 } = preview.counts;
+  return (
+    <>
+      <p>
+        {i18n.language.startsWith("ru")
+          ? t("migrate.summary", { notes, links })
+          : sum([t("migrate.notes_n", { count: notes }), t("migrate.links_n", { count: links })])}
+      </p>
+      {left > 0 && <p>{t("migrate.left", { count: left })}</p>}
+    </>
+  );
+}
 function NewStep({
   app,
   preview,
@@ -676,7 +546,10 @@ function NewStep({
   onStart: (name: string) => void;
 }) {
   const { t, i18n } = useTranslation();
-  const [wrong, setWrong] = useState<Wrong | null>(taken ? { text: t("migrate.name_taken") } : null);
+  const [wrong, setWrong] = useState<Wrong | null>(null);
+  useEffect(() => {
+    if (taken) setWrong({ text: t("migrate.name_taken") });
+  }, [taken, t]);
   const c = preview.counts;
   const n = (x: number | undefined) => (x ?? 0).toLocaleString(i18n.language);
   const atoms = c.atoms ?? 0;
@@ -695,13 +568,15 @@ function NewStep({
   };
   return (
     <>
-      <p>
-        {sum([
-          t("migrate.notes_n", { count: atoms }),
-          !!c.folders && t("migrate.folders_n", { count: c.folders }),
-          !!c.files && t("migrate.files_n", { count: c.files }),
-        ])}
-      </p>
+      <Summary
+        preview={preview}
+        left={
+          (c.rejected ?? 0) +
+          stays.length +
+          (preview.cloud_list?.length ?? 0) +
+          (preview.away_list?.length ?? 0)
+        }
+      />
       {elsewhere > 0 && (
         <>
           <Line name={t("migrate.into_elsewhere")} value={n(elsewhere)} />
@@ -713,6 +588,7 @@ function NewStep({
         </>
       )}
       <Fold summary={t("migrate.details")}>
+        <Line name={t("migrate.folders")} value={n(c.folders)} />
         <SourceFacts preview={preview} />
         {(c.rejected ?? 0) > 0 && (
           <Warning
@@ -755,11 +631,7 @@ function NewStep({
           )}
         </Field>
         <Button type="submit" size="sm" isDisabled={!atoms && !elsewhere}>
-          {atoms
-            ? t("migrate.start", { count: atoms })
-            : elsewhere
-              ? t("migrate.into_start", { count: elsewhere })
-              : t("migrate.into_nothing")}
+          {atoms || elsewhere ? t("migrate.start") : t("migrate.into_nothing")}
         </Button>
       </form>
     </>
@@ -823,15 +695,7 @@ function IntoStep({
   // cloud notes are skipped before the check: listed once, under their own line
   const cloudPaths = new Set((into?.cloud_list ?? []).map((x) => x.path));
   const refused = crystal ? (against.data?.rejected ?? []).filter((r) => !cloudPaths.has(r.path)) : [];
-  const label = !into
-    ? t("migrate.into_choose")
-    : first
-      ? t("migrate.start", { count: work })
-      : work
-        ? t("migrate.into_start", { count: work })
-        : into.links
-          ? t("migrate.into_links", { count: into.links })
-          : t("migrate.into_nothing");
+  const label = into && !work && !into.links ? t("migrate.into_nothing") : t("migrate.start");
   const totals = into
     ? sum([
         into.new + apart > 0 && t("migrate.new_n", { n: n(into.new + apart) }),
@@ -851,6 +715,10 @@ function IntoStep({
       ) : (
         into && (
           <section className="migr__changes" aria-label={t("migrate.into_title")}>
+            <Summary
+              preview={against.data ?? preview}
+              left={refused.length + into.cloud + into.away + (overwrite ? 0 : into.edited)}
+            />
             {totals && <p>{totals}</p>}
             {changesElsewhere.length > 0 && (
               <>
@@ -1006,6 +874,7 @@ function RunStep({
   const navigate = useNavigate();
   const run = useQuery(migrationQuery(id));
   const [stopping, setStopping] = useState(false);
+  const [stopError, setStopError] = useState("");
   const copy = useCopy(t("migrate.copy_failed"));
   const state = run.data?.state;
   // the new crystal is chosen in the switcher once its notes are in
@@ -1033,9 +902,7 @@ function RunStep({
   const crystal = m.crystal.name;
   const n = (x: number | undefined) => (x ?? 0).toLocaleString(lang);
   if (m.state === "running") {
-    const { phase, done, total } = m.progress;
-    const order = ["files", "notes", "links"] as const;
-    const at = order.indexOf(phase);
+    const { done, total } = m.progress;
     return (
       <div className="migr__body">
         <strong>{t("migrate.running", { crystal })}</strong>
@@ -1050,31 +917,20 @@ function RunStep({
           <span style={{ width: `${total ? Math.min(100, (done / total) * 100) : 0}%` }} />
         </div>
         <p className="migr__muted migr__meta">{t("migrate.of", { done: n(done), total: n(total) })}</p>
-        <h4 className="migr__sub">{t("migrate.order")}</h4>
-        {order.map((p, i) => (
-          <Line
-            key={p}
-            name={t(`migrate.phase_${p}`)}
-            quiet={i !== at}
-            value={
-              i < at ? t("migrate.phase_done") : i === at ? t("migrate.phase_now") : t("migrate.phase_later")
-            }
-          />
-        ))}
-        <p className="migr__muted migr__meta">{t("migrate.background")}</p>
-        <div className="migr__actions">
-          <Button size="sm" variant="secondary" onPress={() => settingsWindow.close()}>
-            {t("migrate.close")}
-          </Button>
+        {stopError && <p role="alert">{stopError}</p>}
+        <WindowFoot>
           <Button
             size="sm"
             variant="ghost"
             isPending={stopping}
             onPress={async () => {
               setStopping(true);
+              setStopError("");
               try {
                 await migrationApi.stop(id);
                 await run.refetch();
+              } catch (e) {
+                setStopError(errorText(e, t("region.offline")));
               } finally {
                 setStopping(false);
               }
@@ -1082,7 +938,7 @@ function RunStep({
           >
             {t("migrate.stop")}
           </Button>
-        </div>
+        </WindowFoot>
       </div>
     );
   }
@@ -1094,6 +950,7 @@ function RunStep({
           <Icon name="warn" />
           <strong>{t(failed ? "migrate.failed_in" : "migrate.stopped", { crystal })}</strong>
         </div>
+        {m.progress.brought != null && <p>{t("migrate.brought", { count: m.progress.brought })}</p>}
         {failed && m.error && <p className="migr__error">{m.error}</p>}
         <p className="migr__muted migr__meta">{t("migrate.resume_hint", { crystal })}</p>
         <div className="migr__actions">

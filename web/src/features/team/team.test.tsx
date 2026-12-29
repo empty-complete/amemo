@@ -184,10 +184,7 @@ test("a crystal in brief takes a new address too, and a refused key opens the co
   );
   await renderWithApp(<SettingsView initial={`storage/c-${TEAM}`} />);
   await user.click(await within(await teamRow()).findByRole("button", { name: "Новый адрес" }));
-  await user.type(
-    await within(await teamRow()).findByLabelText("Адрес или заявление"),
-    "https://new.example.org",
-  );
+  await user.type(await within(await teamRow()).findByLabelText("Новый адрес"), "https://new.example.org");
   await user.click(within(await teamRow()).getByRole("button", { name: "Перейти" }));
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).getByDisplayValue("https://new.example.org")).toBeInTheDocument();

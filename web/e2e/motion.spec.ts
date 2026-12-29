@@ -175,7 +175,7 @@ test("a fold opens and closes by its height with what is in it", async ({ page }
   const speed = await open(page);
   await page.goto("./base");
   const fold = page.locator(".vault-details");
-  const button = fold.getByRole("button", { name: "Служебные сведения", exact: true });
+  const button = fold.getByRole("button", { name: "Бэкапы", exact: true });
   const body = fold.locator(".vault-details__body");
   const height = () => fold.locator(".uifold__panel").evaluate((el) => el.getBoundingClientRect().height);
   await expect(button).toBeVisible();

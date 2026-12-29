@@ -5,10 +5,10 @@ import base from "../../mocks/fixtures/base.json";
 import { problem } from "../../mocks/handlers-b";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
-import { BasePage } from "./BasePage";
+import ServiceDetails from "./ServiceDetails";
 
 async function openDetails() {
-  fireEvent.click(await screen.findByText("Служебные сведения"));
+  fireEvent.click(await screen.findByText("Бэкапы"));
 }
 
 test.each([
@@ -17,8 +17,8 @@ test.each([
   [undefined, Array(3).fill("Нет данных")],
 ])("preserves reported counts and missing fields: %j", async (counts, expected) => {
   server.use(http.get("/api/v1/base", () => HttpResponse.json({ ...base, counts })));
-  await renderWithApp(<BasePage />, "/base");
-  expect((await screen.findAllByRole("definition")).map((e) => e.textContent)).toEqual(expected);
+  await renderWithApp(<ServiceDetails />, "/base");
+  expect((await screen.findAllByRole("definition")).slice(0, 3).map((e) => e.textContent)).toEqual(expected);
 });
 
 test("the service data: number, version, packs, one copy of them; a failed backup list hides none of it", async () => {
@@ -31,7 +31,7 @@ test("the service data: number, version, packs, one copy of them; a failed backu
     }),
   );
   const user = userEvent.setup();
-  await renderWithApp(<BasePage />, "/base");
+  await renderWithApp(<ServiceDetails />, "/base");
   await openDetails();
   expect(await screen.findByRole("alert")).toHaveTextContent("Не удалось прочитать");
   await screen.findByText(base.base_id);
@@ -63,7 +63,7 @@ test("the service data: number, version, packs, one copy of them; a failed backu
 
 test("an empty backup list says so", async () => {
   server.use(http.get("/api/v1/backups", () => HttpResponse.json([])));
-  await renderWithApp(<BasePage />, "/base");
+  await renderWithApp(<ServiceDetails />, "/base");
   await openDetails();
   expect(await screen.findByText("Бэкапов пока нет")).toBeVisible();
 });
@@ -71,7 +71,7 @@ test("an empty backup list says so", async () => {
 test("the open notice of the backup and the line under it do not say the same number twice", async () => {
   localStorage.removeItem("amemo.remember.backup-notice");
   server.use(http.get("/api/v1/backups/outside", () => HttpResponse.json({ outside_files: 3 })));
-  await renderWithApp(<BasePage />, "/base");
+  await renderWithApp(<ServiceDetails />, "/base");
   await openDetails();
   expect(await screen.findByText("Бэкап без файлов: 3.")).toBeVisible();
   expect(screen.queryByText("Файлов вне бэкапа: 3")).not.toBeInTheDocument();
@@ -82,16 +82,17 @@ test("the open notice of the backup and the line under it do not say the same nu
 
 test("a failed base read offers a retry without displaying zero counts", async () => {
   server.use(http.get("/api/v1/base", () => problem(503, "Сбой", "Сбой")));
-  await renderWithApp(<BasePage />, "/base");
+  await renderWithApp(<ServiceDetails />, "/base");
   expect(await screen.findByRole("alert")).toHaveTextContent("Не удалось прочитать");
   expect(screen.queryByRole("definition")).not.toBeInTheDocument();
-  expect(screen.getByRole("heading", { name: "О кристалле" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Бэкапы" })).toBeVisible();
   server.resetHandlers();
   fireEvent.click(screen.getByRole("button", { name: "Повторить" }));
   expect((await screen.findAllByRole("definition"))[0]).toHaveTextContent("31");
 });
 
 test("the ordinary sample overview reports all three stored categories", async () => {
-  await renderWithApp(<BasePage />, "/base");
-  expect((await screen.findAllByRole("definition")).map((e) => e.textContent)).toEqual(["31", "2", "10"]);
+  await renderWithApp(<ServiceDetails />, "/base");
+  const counts = (await screen.findAllByRole("definition")).slice(0, 3);
+  expect(counts.map((e) => e.textContent)).toEqual(["31", "2", "10"]);
 });

@@ -36,7 +36,7 @@ export default ({ t, open, shot, find }) => ({
       (route) => route.fulfill({ json: { outside_files: 4812 } }),
     );
     await open(page, "/ui/base");
-    await page.getByText(t("basepage.details")).click();
+    await page.getByRole("button", { name: t("basepage.backups"), exact: true }).click();
     const notice = page.locator(".backup-files__notice");
     await notice.waitFor({ timeout: 5000 });
     await notice.scrollIntoViewIfNeeded();

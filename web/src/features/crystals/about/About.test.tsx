@@ -43,8 +43,10 @@ test("a reader sees what it is about, topics, the number and the owner; no editi
   server.use(http.get(`/api/v1/crystals/${ID}/about`, () => HttpResponse.json(page("reader"))));
   await renderWithApp(<About crystal={ID} />);
   expect(await screen.findByText("Ножи и рецепты")).toBeInTheDocument();
-  expect(screen.getByText("Записей: 412")).toBeInTheDocument();
-  expect(screen.getByText("Владелец: Анна")).toBeInTheDocument();
+  expect(screen.getByText(A.record_count).closest(".settings__row")).toHaveTextContent("412");
+  expect(screen.getByText(A.updated)).toBeVisible();
+  expect(screen.getByText(A.owner_label).closest(".settings__row")).toHaveTextContent("Анна");
+  expect(screen.getByText("Анна")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "ножи · 38" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: A.edit })).toBeNull();
 });
@@ -79,6 +81,12 @@ test("an administrator creates a link: it is shown once with «Скопиров�
     }),
   );
   await renderWithApp(<About crystal={ID} />);
+  const links = await screen.findByRole("button", { name: A.links });
+  expect(screen.queryByLabelText(A.whom)).toBeNull();
+  expect(screen.queryByLabelText(A.crystal_link)).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: A.add }));
+  expect(screen.getByLabelText(A.crystal_link)).toBeVisible();
+  await userEvent.click(links);
   await userEvent.type(await screen.findByLabelText(A.whom), "Вера");
   await userEvent.click(screen.getByRole("button", { name: A.make }));
   await waitFor(() => expect(made).toEqual([{ label: "Вера" }]));
@@ -107,8 +115,8 @@ test("«Новый адрес» stands only for the owner whose id this amemo re
   // count there
   remembered = SAMPLE_IDS.file;
   await renderWithApp(<About crystal={ID} />);
-  expect(await screen.findByText("Владелец: Анна")).toBeInTheDocument();
-  await screen.findByRole("button", { name: A.make });
+  expect(await screen.findByText("Анна")).toBeInTheDocument();
+  await screen.findByRole("button", { name: A.links });
   expect(screen.queryByRole("button", { name: A.new_address })).toBeNull();
   // the former owner signed the change: every amemo follows to this one
   remembered = id;
@@ -135,7 +143,7 @@ test.each([
   unmount();
   role = "reader"; // it is the business of the administrators
   await renderWithApp(<About crystal={ID} />);
-  expect(await screen.findByText("Владелец: Анна")).toBeInTheDocument();
+  expect(await screen.findByText("Анна")).toBeInTheDocument();
   expect(screen.queryByText(line)).toBeNull();
 });
 
@@ -216,6 +224,7 @@ test("«Закрыть» takes the link off the screen: the answer 204 has no bo
     }),
   );
   await renderWithApp(<About crystal={ID} />);
+  await userEvent.click(await screen.findByRole("button", { name: A.links }));
   expect(await screen.findByText("Вера")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: A.close }));
   await waitFor(() => expect(screen.queryByText("Вера")).toBeNull());
@@ -280,6 +289,7 @@ test("closing a link with waiting requests asks: «Заявки по ней: 2»
     }),
   );
   await renderWithApp(<About crystal={ID} />);
+  await userEvent.click(await screen.findByRole("button", { name: A.links }));
   await userEvent.click(await screen.findByRole("button", { name: A.close }));
   expect(closed).toEqual([]); // nothing closes without the answer
   expect(screen.getByText("Заявки по ней: 2")).toBeInTheDocument();
@@ -312,10 +322,25 @@ test("a crystal in brief: its server is asked for the links only after «Ссы�
   await waitFor(() => expect(asked).toBe(1));
 });
 
+test("a topic opens below all the chips", async () => {
+  server.use(
+    http.get(`/api/v1/crystals/${ID}/about`, () => HttpResponse.json({ ...page("reader"), brief: true })),
+    http.get(`/api/v1/crystals/${ID}/far/recent`, () => HttpResponse.json({ items: [] })),
+    http.get(`/api/v1/crystals/${ID}/far/records`, () =>
+      HttpResponse.json({ state: "fresh", items: [{ wire: ID, label: "Точилка" }], next_cursor: "2" }),
+    ),
+  );
+  await renderWithApp(<About crystal={ID} />);
+  await userEvent.click(await screen.findByRole("button", { name: "ножи · 38" }));
+  const record = await screen.findByRole("link", { name: "Точилка" });
+  expect(record.closest(".about__topics")).toBeNull();
+  expect(screen.getByRole("button", { name: "Показать ещё" })).toBeVisible();
+});
+
 test("the role is a word of the team section, not a code", async () => {
   server.use(http.get(`/api/v1/crystals/${ID}/about`, () => HttpResponse.json(page("admin"))));
   server.use(http.get(`/api/v1/crystals/${ID}/about/links`, () => HttpResponse.json([])));
   await renderWithApp(<About crystal={ID} />);
-  expect(await screen.findByText("администратор")).toBeInTheDocument();
+  expect(await screen.findByText(/^администратор$/i)).toBeInTheDocument();
   expect(screen.queryByText("admin")).toBeNull();
 });

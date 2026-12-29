@@ -1,6 +1,6 @@
 // Страница человека (net-4): из «Людей» и по нажатию на имя у записи. Сверху его Pass Card, та же, что у него дома.
-// «Знакомы» — где писал; «Имя у меня» — своё имя для него, только здесь; «Похожее имя» · «Разные люди»; меню «Один
-// человек с…» и «Убрать»; убранный — «Вернуть». Строки «Id», «раньше», «по словам» стоят, только когда кристалл
+// «Общие кристаллы» — где писал; «Имя у меня» — своё имя для него, только здесь; «Похожее имя» · «Разные люди»; меню «Один
+// человек с…» и «Скрыть у себя»; убранный — «Вернуть». Строки «Номер», «раньше», «по словам» стоят, только когда кристалл
 // назвал id (net-6); карточки других его id — словами: чужой рисунок рядом сошёл бы за второго человека.
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -11,6 +11,7 @@ import { ApiError } from "../../api/errors";
 import { q } from "../../api/queries";
 import { type TeamPeople, teamApi } from "../../api/queries/teamSection";
 import { dayText } from "../../ui/format";
+import { More } from "../../ui/More";
 import { RegionState } from "../../ui/RegionState";
 import { Window, WindowFoot } from "../../ui/Window";
 import { shownId } from "../settings/identity/api";
@@ -126,7 +127,7 @@ function SameAs({ page, onDone }: { page: Page; onDone: () => void }) {
   );
 }
 
-/** «Мой прежний id» (net-13): on a card of nobody here, its id goes into `was` of the own draft; it leaves the
+/** «Мой прежний номер» (net-13): on a card of nobody here, its id goes into `was` of the own draft; it leaves the
  * computer only with «Показать» or «Готово». */
 function OldId({ page }: { page: Page }) {
   const { t } = useTranslation();
@@ -240,7 +241,7 @@ function FromServer({ page, onDone }: { page: Page; onDone: () => void }) {
   );
 }
 
-/** «Тот же id: Анна (2)»: the service says it only to an administrator of the crystal. Who has left is known to the
+/** «Тот же номер: Анна (2)»: the service says it only to an administrator of the crystal. Who has left is known to the
  * server alone, so the line stands while both are members; a press opens «Команда», where the extra one is removed. */
 function SameId({ who, twin }: { who: string; twin: NonNullable<Page["same_id"]> }) {
   const { t } = useTranslation();
@@ -424,9 +425,11 @@ function Body({ p }: { p: Page }) {
               <SameAs page={p} onDone={() => void refresh()} />
               <FromServer page={p} onDone={() => void refresh()} />
               <OldId page={p} />
-              <Button size="sm" variant="ghost" onPress={() => act.mutate(() => remove(p.who))}>
-                {t("people.remove")}
-              </Button>
+              <More
+                deeds={[
+                  { id: "hide", label: t("people.remove"), run: () => act.mutate(() => remove(p.who)) },
+                ]}
+              />
             </>
           )}
         </WindowFoot>

@@ -14172,6 +14172,7 @@ components:
             phase: { type: string, enum: [files, notes, links] }
             done: { type: integer }
             total: { type: integer }
+            brought: { type: integer, description: "Notes written so far, excluding attachments, links and skipped notes" }
         report: { $ref: "#/components/schemas/MigrationReport" }
         error: { type: string }
         started_at: { type: [string, "null"], format: date-time }

@@ -47,7 +47,8 @@ export function CrystalsSection(props: PageProps) {
   const migrating = useMigrationOpen();
   return (
     <Suspense fallback={<GrayRows />}>
-      {migrating ? <MigrationFlow onExit={() => migrationView.set(false)} /> : <Crystals {...props} />}
+      <Crystals {...props} />
+      <Leaving>{migrating && <MigrationFlow onExit={() => migrationView.set(false)} />}</Leaving>
     </Suspense>
   );
 }

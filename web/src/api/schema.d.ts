@@ -14710,6 +14710,8 @@ export interface components {
                 phase: "files" | "notes" | "links";
                 done: number;
                 total: number;
+                /** @description Notes written so far, excluding attachments, links and skipped notes */
+                brought?: number;
             };
             report?: components["schemas"]["MigrationReport"];
             error?: string;

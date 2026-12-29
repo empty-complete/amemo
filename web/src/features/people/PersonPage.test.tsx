@@ -26,23 +26,24 @@ beforeEach(() => {
 });
 afterEach(() => act(() => personPage.enable(false)));
 
-test("the page: «Знакомы», «Похожее имя» · «Разные люди», «Имя у меня», «Убрать» and «Вернуть»", async () => {
+test("the page lists shared crystals and lets a person hide and restore a contact", async () => {
   const user = userEvent.setup();
   await renderWithApp(<PersonPage />);
   act(() => personPage.open(SECOND));
   expect(await screen.findByRole("heading", { name: "Анна Петрова (2)" })).toBeInTheDocument();
-  expect(screen.getByText("Знакомы: Кухня")).toBeInTheDocument();
-  expect(screen.getByText("С подписью: 40 из 52")).toBeInTheDocument();
+  expect(screen.getByText("Общие кристаллы: Кухня")).toBeInTheDocument();
+  expect(screen.getByText("Подписано записей 40 из 52")).toBeInTheDocument();
   expect(screen.getByText(`Похожее имя: Анна Петрова · Лаборатория · с ${MARCH}`)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: ru.people.different })).toBeInTheDocument();
   const field = screen.getByRole("textbox", { name: ru.people.my_name });
   await user.type(field, "Аня с кухни{Enter}");
   await waitFor(() => expect(peopleMock.rows.find((r) => r.who === SECOND)?.label).toBe("Аня с кухни"));
   expect(await screen.findByRole("heading", { name: "Аня с кухни" })).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: ru.people.remove }));
+  await user.click(screen.getByRole("button", { name: "Ещё" }));
+  await user.click(await screen.findByRole("menuitem", { name: ru.people.remove }));
   expect(await screen.findByText(ru.people.removed)).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: ru.people.return }));
-  expect(await screen.findByRole("button", { name: ru.people.remove })).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Ещё" })).toBeInTheDocument();
 });
 
 test("a person opened again: the focus is on the window with their name, not in «Имя у меня»", async () => {
@@ -96,6 +97,13 @@ describe("the words of a card", () => {
     const css = readFileSync(resolve(process.cwd(), "src/features/people/pcard.css"), "utf8");
     expect(css).toMatch(/\.pcard__said :is\(p, input\),\s+\.pcard__whole \{\s+pointer-events: auto;/);
     expect(css).toMatch(/\.pcard__said p,\s+\.pcard__whole \{\s+user-select: text;/);
+  });
+
+  test("the back aligns the pattern with the text and shares the available space evenly", () => {
+    const css = readFileSync(resolve(process.cwd(), "src/features/people/pcard.css"), "utf8");
+    expect(css).toMatch(/\.pcard__behind \{[^}]*justify-content: space-between;/);
+    expect(css).toMatch(/\.people__own \.pcard__dots \{[^}]*align-self: flex-start;[^}]*width: auto;/);
+    expect(css).not.toMatch(/\.pcard__behind \.pcard__number \{[^}]*margin-top: auto;/);
   });
 
   test("what the face had to cut stands whole on the back, and nothing else does", async () => {
@@ -152,7 +160,7 @@ test("«Один человек с…» joins two rows, «Разделить» p
   await waitFor(() => expect(screen.queryByRole("button", { name: ru.people.separate })).toBeNull());
 });
 
-test("«Id» stands in the form of the Profile and is copied so; a former id is its first four characters", async () => {
+test("«Номер» copies the Profile number and shortens the former number to four characters", async () => {
   const user = userEvent.setup();
   const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
   const NOW = "jv5yl7W5ArXzS7iJxD_Ki5yBmxfvkNLuY4VYsRPR9C0";
@@ -183,7 +191,7 @@ test("«Id» stands in the form of the Profile and is copied so; a former id is 
   await renderWithApp(<PersonPage />);
   act(() => personPage.open("u-anna"));
   expect(shownId(NOW)).toMatch(/^([2-9A-Z]{4}-){4}[2-9A-Z]{4}$/);
-  expect(await screen.findByText(`Id: ${shownId(NOW)}`)).toBeInTheDocument();
+  expect(await screen.findByText(`Номер: ${shownId(NOW)}`)).toBeInTheDocument();
   expect(screen.queryByText(NOW, { exact: false })).toBeNull();
   expect(screen.getByText(`раньше: ${shownId(WAS).slice(0, 4)} · до ${MARCH}`)).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Скопировать" }));
@@ -229,7 +237,7 @@ test("a former id by both cards without a row of its own: «Разделить»
   await waitFor(() => expect(screen.queryByText(/^раньше:/)).toBeNull());
 });
 
-test("«Мой прежний id» on a card of nobody here puts its id into the own draft", async () => {
+test("«Мой прежний номер» on a card of nobody here puts its id into the own draft", async () => {
   const user = userEvent.setup();
   const OLD = "K7QFxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxA";
   server.use(
@@ -414,7 +422,7 @@ test("a look at a person asks a crystal kept in brief nothing; the button with i
   const first = await renderWithApp(<PersonPage />);
   act(() => personPage.open(BORIS));
   const close = await screen.findByRole("button", { name: `${ru.people.from_server} · ${TEAM_NAME}` });
-  expect(await screen.findByRole("button", { name: "Тот же id: Анна (2)" })).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Тот же номер: Анна (2)" })).toBeInTheDocument();
   expect(asked).toEqual([]);
   await user.click(close);
   const open = await screen.findByRole("button", { name: `${ru.people.to_server} · ${TEAM_NAME}` });
@@ -449,7 +457,7 @@ function Settings() {
   return <span data-testid="settings">{useSettingsWindow() ?? ""}</span>;
 }
 
-test("«Тот же id» leads the administrator to «Команда» and goes when one of the two has left", async () => {
+test("«Тот же номер» opens «Команда» while both are members", async () => {
   const user = userEvent.setup();
   connectTeam({ role: "admin" });
   const twin = { crystal: "Метеостанция", crystal_id: TEAM, uid: ME, name: "Анна", num: 2 };
@@ -461,7 +469,7 @@ test("«Тот же id» leads the administrator to «Команда» and goes 
     </>,
   );
   act(() => personPage.open(BORIS));
-  await user.click(await screen.findByRole("button", { name: "Тот же id: Анна (2)" }));
+  await user.click(await screen.findByRole("button", { name: "Тот же номер: Анна (2)" }));
   expect(screen.getByTestId("settings").textContent).toBe(teamOf(TEAM));
   await waitFor(() => expect(screen.queryByRole("heading", { name: "Борис" })).toBeNull());
   act(() => settingsWindow.close());
@@ -472,5 +480,5 @@ test("«Тот же id» leads the administrator to «Команда» and goes 
   act(() => personPage.open(BORIS));
   expect(await screen.findByRole("heading", { name: "Борис" })).toBeInTheDocument();
   await waitFor(() => expect(client.getQueryData(["team", TEAM, "members"])).toBeDefined());
-  expect(screen.queryByRole("button", { name: /^Тот же id/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Тот же номер/ })).toBeNull();
 });

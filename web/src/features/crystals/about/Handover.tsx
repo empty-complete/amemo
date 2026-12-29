@@ -84,8 +84,8 @@ export function MakeOwner({
   const locked = key === "locked" && !fresh;
   return (
     <Confirm
-      title={t("about.make_owner")}
-      text={name}
+      title={t("about.owner_question", { name })}
+      text={t("about.owner_loss")}
       extra={fresh ? t("about.unsigned_id") : undefined}
       action={t("about.appoint")}
       ready={key !== undefined}

@@ -1,18 +1,9 @@
-.basepage,
 .vault-overview {
   display: grid;
   max-width: 64rem;
   gap: var(--s-lg);
   min-width: 0;
   overflow-wrap: anywhere;
-}
-/* on the phone the switcher goes under the heading instead of breaking it */
-.basepage .page-head {
-  flex-wrap: wrap;
-  margin-bottom: var(--s-xs);
-}
-.basepage .page-head h1 {
-  white-space: nowrap;
 }
 .vault-scope {
   display: flex;

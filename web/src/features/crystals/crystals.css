@@ -221,3 +221,10 @@
   padding: 0 0.25rem;
   color: var(--muted);
 }
+
+.crymove__counts {
+  align-self: flex-end;
+  padding-inline-end: var(--s-md);
+  color: var(--muted);
+  font-size: var(--t-meta);
+}

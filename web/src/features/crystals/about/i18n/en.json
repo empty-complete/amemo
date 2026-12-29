@@ -10,7 +10,6 @@
     "look": "Look",
     "seen_by_all": "Neighbours · seen by all",
     "open": "Open",
-    "of": "of {{date}}",
     "refresh": "Refresh",
     "no_link": "No connection",
     "closed": "Access closed",
@@ -29,9 +28,11 @@
     "remove": "Remove",
     "make_owner": "Make owner",
     "new_owner": "New owner: {{name}} · {{date}}",
-    "appoint": "Appoint",
+    "owner_question": "Make {{name}} the owner?",
+    "owner_loss": "You stop being the owner.",
+    "appoint": "Hand over",
     "unsigned": "Without the password the change is not signed.",
-    "unsigned_id": "With a new id the change is not signed.",
+    "unsigned_id": "With a new number the change is not signed.",
     "handover": "Sign the hand-over",
     "handover_own": "Sign the hand-over in your amemo.",
     "handover_ask": "{{name}} signs the hand-over in their amemo.",
@@ -39,10 +40,13 @@
     "handover_nobody": "Nobody can sign the hand-over.",
     "new_address": "New address",
     "address": "Address",
-    "address_or_statement": "Address or statement",
     "sign": "Sign",
-    "statement": "Statement",
+    "statement": "Signed address",
     "close_asks": "Requests by it: {{count}}",
-    "keep": "Keep"
+    "keep": "Keep",
+    "done": "Done",
+    "owner_label": "Owner",
+    "record_count": "Records",
+    "updated": "Updated"
   }
 }

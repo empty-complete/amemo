@@ -1,42 +1,53 @@
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { readError } from "../../api/errors";
 import { q } from "../../api/queries";
-import { RegionState } from "../../ui/RegionState";
-import { CrystalSelect } from "../crystals/CrystalSelect";
-import { useCrystal } from "../crystals/choice";
-import { VaultDetails } from "./VaultDetails";
-import "./base.css";
 import { Fold } from "../../ui/Fold";
+import { Icon } from "../../ui/icons";
+import { RegionState } from "../../ui/RegionState";
+import { CrystalPill } from "../crystals/CrystalSelect";
+import { useCrystal } from "../crystals/choice";
+import { settingsWindow } from "../settings/store";
+import { Facts, VaultDetails } from "./VaultDetails";
+import "./base.css";
 
 const categories = ["atoms", "objects", "links"] as const;
 
-export function BasePage() {
-  const { t } = useTranslation();
-  return (
-    <section className="basepage" aria-labelledby="base-title">
-      <div className="page-head">
-        <h1 id="base-title">{t("nav.base")}</h1>
-        <CrystalSelect />
-      </div>
-      <VaultOverview />
-    </section>
-  );
-}
-
-/** Состав кристалла, выбранного переключателем (как на других страницах), и служебные сведения: страница /base
- * («О кристалле»). «Все кристаллы» — сумма по всем, и страница так и говорит. */
-export function VaultOverview() {
+export default function ServiceDetails() {
   const { t, i18n } = useTranslation();
-  const { id, crystals } = useCrystal();
+  const { id: initial, crystals } = useCrystal();
+  const [picked, setPicked] = useState<string | null | undefined>();
+  const id = picked === undefined ? initial : picked;
+  const crystal = crystals.find((c) => c.id === id) ?? null;
   const base = useQuery(q.base(id));
   const all = !id && crystals.length > 1;
   const counts: Record<string, unknown> | undefined = base.data?.counts;
   const [expanded, setExpanded] = useState(false);
   return (
     <div className="vault-overview">
-      {/* «Все кристаллы» is said by the switcher beside the heading; a crystal says its name here */}
+      <div>
+        <CrystalPill
+          label={t("crystals.switcher")}
+          all={t("crystals.all")}
+          crystals={crystals}
+          crystal={crystal}
+          onSelect={setPicked}
+        />
+        {crystal?.remote && (
+          <Link
+            to="/crystal/$id"
+            params={{ id: crystal.id }}
+            className="crysel__about"
+            aria-label={t("crystals.about_page")}
+            data-tip={t("crystals.about_page")}
+            onClick={() => settingsWindow.close()}
+          >
+            <Icon name="info" />
+          </Link>
+        )}
+      </div>
       {!all && (
         <p className="vault-scope">
           <span>{t("basepage.scope")}</span>
@@ -63,13 +74,14 @@ export function VaultOverview() {
           })}
         </dl>
       )}
+      {base.data && <Facts base={base.data} />}
       <Fold
         className="vault-details"
         open={expanded}
         onOpenChange={setExpanded}
-        summary={t("basepage.details")}
+        summary={t("basepage.backups")}
       >
-        {expanded && <VaultDetails base={base.data} />}
+        {expanded && <VaultDetails />}
       </Fold>
     </div>
   );

@@ -5,7 +5,7 @@
     "nothing": "Nothing here",
     "crystal": "Crystal “{{name}}”",
     "refresh": "Refresh",
-    "own": "Own version",
+    "own": "Save to mine",
     "saved_offline": "of {{date}} · No connection",
     "no_link": "No connection",
     "gone": "The record is gone there · of {{date}}",
@@ -19,6 +19,8 @@
     "topic": "Crystal “{{name}}” · topic “{{topic}}”",
     "group": "Crystal “{{name}}” · {{count}}",
     "not_found": "Nothing found",
-    "none": "Nothing in other people’s crystals"
+    "none": "Nothing in other people’s crystals",
+    "save": "Save",
+    "offline": "Crystal {{name}} · no connection"
   }
 }

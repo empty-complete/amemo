@@ -340,7 +340,7 @@ beside it takes it off that server only. Without a connection the line is «Уй
 «Убрать» sends it again. An administrator removes a card from the server and closes its id («Убрать с сервера» on the
 person's page, `DELETE /api/v1/team/people/{id}`) and opens it again («Вернуть на сервер» in the same place, `PUT`;
 access log `people_close`, `people_open`); the card itself returns when the member shows it again. The closed ids stand
-in `GET /api/v1/team/people` (`closed`). Two members with one id show the administrator «Тот же id: Анна (2)» on the
+in `GET /api/v1/team/people` (`closed`). Two members with one id show the administrator «Тот же номер: Анна (2)» on the
 person's page; a press opens «Команда». Readers lay their own card only; agents' tokens get 403 on every card address,
 and cards are not in search, MCP or the Catalyst.
 
@@ -351,7 +351,7 @@ brought by others. Servers never talk to each other. An administrator sees «Ч�
 with `PUT /api/v1/team/people {brought: false}`, which removes the brought cards (access log `people_brought`). At home
 they stand under «Нет общих записей» until the person meets them; «Очистить» removes them, and «Получать» off reads
 no new ones (the switch stands under «Люди» while a server with cards is connected). A person who lost the key names the old id on
-the new card («Раньше вы были» · «Да»); somebody who knew the old id sees «Говорит: раньше …» · «Проверить» with the
+the new card («Раньше вы были» · «Да»); somebody who knew the old id sees «Анна Петрова – это Анна П.?» · «Проверить» with the
 old card and joins the two by «Один человек»; a claim alone changes no name, record or right. A person who finds
 the old key and enters it («Ввести другой ключ» in the menu of «Личный ключ») needs no such press: the old card is
 signed as a pointer to the new id, the shown new card names the old one, and everybody who has both cards sees one row.
@@ -370,7 +370,7 @@ Every member's amemo checks each signature again over its own copy (`signatures`
 /api/v1/sync/changes`, the keys in the person document). A right signature shows nothing. A text the server changed,
 or one that names another author, says «Подпись не подходит» ("The signature does not match") in the grey line of the
 record and at the row of that version, whatever the reason. New id requests appear in **New**. The settings show the
-full id for comparison before the administrator decides. The page of a person says «С подписью: 40 из 52» ("Signed: 40 of 52"): their
+full id for comparison before the administrator decides. The page of a person says «Подписано записей 40 из 52» ("Signed records 40 of 52"): their
 texts in this computer's cloud crystals since their id is known here. «Один человек с…» between a person and the card
 of another id accepts that id here, so its signatures under that person carry no mark; «Разделить» takes it back. Both
 stay on that computer.
@@ -693,7 +693,8 @@ closed link and an unknown hash all answer `404`. Every request, answer and answ
 Before the old address goes away, the owner opens «О кристалле» in their own amemo, presses «Новый адрес», types the
 new address and presses «Подписать». Their amemo signs `{crystal, url, n, id}` with the owner's private key and puts
 the statement on the server (`PUT /api/v1/about/moved`; anyone reads it without signing in at
-`GET /api/v1/about/moved`). The text under «Заявление» can also be copied and sent to the members.
+`GET /api/v1/about/moved`). Press «Скопировать» beside «Адрес с подписью» to send it manually.
+If the server does not answer, «Повторить» signs the address again.
 
 Each member's amemo remembers the owner's id from the first page that names it and never takes another id from a
 later page alone: only the signature of the remembered owner under «Назначить владельцем» leads to the next one. Only a
@@ -704,7 +705,7 @@ one press is enough. A server that does not know the key opens the connect windo
 новую ссылку» (Ask for a new link) says what to do. The copy keeps its connection row and its unsent edits, and the
 token of the old address is never sent to the new one. If the old address is already silent, a member can press «Новый
 адрес» on that page and paste the address the owner sent: the statement is read there and checked the same way. The
-same field takes the text under «Заявление» itself; then nobody is asked. A crystal kept in brief has «Новый адрес» at
+same field takes the copied signed address; then nobody is asked. A crystal kept in brief has «Новый адрес» at
 any time and stays in brief at the new address.
 
 The owner can be changed before the move or after it, as long as the former owner signs the change: the server keeps
@@ -763,7 +764,7 @@ If a local copy already exists, leave it on when joining and turn it off on the 
 - An opened record is kept on the member's computer as a page (at most 200 a crystal, 1.5 MiB each, the oldest goes).
   A page is not a record: it is in no search, map, hint, chat or backup, and it is removed when the crystal is kept in
   full again or disconnected.
-- «Своя версия» takes the text of a page into a personal crystal. Links to records that are not on the computer and
+- “Save to mine” takes the text of a page into a personal crystal. Links to records that are not on the computer and
   sources whose files are not there are named before anything is written.
 - When the server cannot be reached, the kept pages and «Недавние» are still read; everything else says «Нет связи».
 

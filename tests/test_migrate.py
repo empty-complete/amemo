@@ -236,6 +236,7 @@ def test_an_interrupted_import_continues(kb, store, docs, vault, monkeypatch):
 
     def progress(state):
         if state["phase"] == "notes":
+            assert state["brought"] == 2
             stop.set()                                     # после первой пачки заметок
     with pytest.raises(writer.Interrupted):
         writer.write(kb, store, docs, source, crystal=target["id"], agent=PERSON, progress=progress, cancel=stop)

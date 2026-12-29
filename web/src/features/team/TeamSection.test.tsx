@@ -300,6 +300,10 @@ test("«Назначить владельцем»: an administrator who is not t
   await admin();
   const members = await screen.findByRole("region", { name: W.members });
   await memberAction(user, members, about.about.make_owner);
+  const dialog = await screen.findByRole("alertdialog", { name: "Сделать владельцем: Борис?" });
+  expect(asked).toEqual([]);
+  expect(within(dialog).getByText("Вы перестанете быть владельцем.")).toBeInTheDocument();
+  await user.click(within(dialog).getByRole("button", { name: "Передать" }));
   await waitFor(() => expect(asked).toEqual([{ uid: BORIS }]));
   expect(await within(members).findByRole("status")).toHaveTextContent("Новый владелец: Борис");
 });
@@ -341,7 +345,7 @@ test.each([
   await admin();
   const members = await screen.findByRole("region", { name: W.members });
   await memberAction(user, members, about.about.make_owner);
-  const dialog = await screen.findByRole("alertdialog", { name: about.about.make_owner });
+  const dialog = await screen.findByRole("alertdialog", { name: "Сделать владельцем: Борис?" });
   expect(within(dialog).getByText(new RegExp(shownId(to)))).toBeInTheDocument();
   expect([signed, plain]).toEqual([[], []]);
   const field = await within(dialog).findByLabelText("Пароль");
@@ -390,8 +394,8 @@ test("an id only the server vouches for is named as new, and the change goes uns
   await admin();
   const members = await screen.findByRole("region", { name: W.members });
   await memberAction(user, members, about.about.make_owner);
-  const dialog = await screen.findByRole("alertdialog", { name: about.about.make_owner });
-  expect(within(dialog).getByText(`Новый id: ${shownId(fresh)}`)).toBeInTheDocument();
+  const dialog = await screen.findByRole("alertdialog", { name: "Сделать владельцем: Борис?" });
+  expect(within(dialog).getByText(`Новый номер: ${shownId(fresh)}`)).toBeInTheDocument();
   expect(within(dialog).getByText(about.about.unsigned_id)).toBeInTheDocument();
   expect(within(dialog).queryByLabelText("Пароль")).toBeNull();
   await user.click(within(dialog).getByRole("button", { name: about.about.appoint }));

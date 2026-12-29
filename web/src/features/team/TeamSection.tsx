@@ -247,7 +247,7 @@ function Members({
     try {
       const known = place.kind === "server" ? null : await aboutApi.ownerTo(place.crystal, m.uid);
       const to = known?.to ?? known?.new;
-      if (to) setNaming({ member: m, to, fresh: !known?.to });
+      if (to || (me && me === owner.uid)) setNaming({ member: m, to: to ?? "", fresh: !known?.to });
       else await change(m);
     } catch (e) {
       setFailure(teamError(e, t) || errorText(e, t("region.offline")));
@@ -406,6 +406,14 @@ function Members({
               await qc.invalidateQueries({ queryKey: ["session"] });
               await qc.invalidateQueries({ queryKey: ["crystals"] });
             }}
+          />
+        ) : naming && !naming.to ? (
+          <Confirm
+            title={t("about.owner_question", { name: naming.member.name ?? naming.member.agent })}
+            text={t("about.owner_loss")}
+            action={t("about.appoint")}
+            onClose={() => setNaming(null)}
+            run={() => change(naming.member)}
           />
         ) : naming ? (
           <MakeOwner

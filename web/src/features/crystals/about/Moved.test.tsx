@@ -20,13 +20,14 @@ const me = (id: string | null) =>
     }),
   );
 
-test("the owner signs a new address: the statement is shown for «Скопировать»", async () => {
+test("the owner signs a new address: copy the signed text offline and retry without showing it", async () => {
+  const user = userEvent.setup();
   const sent: unknown[] = [];
   server.use(
     me(SAMPLE_IDS.made),
     http.post(`/api/v1/crystals/${ID}/about/moved`, async ({ request }) => {
       sent.push(await request.json());
-      return HttpResponse.json({ statement: '{"signed":"s","sig":"g","public":"p"}', put: true });
+      return HttpResponse.json({ statement: '{"signed":"s","sig":"g","public":"p"}', put: sent.length > 1 });
     }),
   );
   await renderWithApp(<MovedSign crystal={ID} owner={SAMPLE_IDS.made} />);
@@ -36,8 +37,14 @@ test("the owner signs a new address: the statement is shown for «Скопиро
   await userEvent.click(screen.getByRole("button", { name: A.sign }));
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]).toMatchObject({ url: "https://new.example.org" });
-  expect(await screen.findByLabelText(A.statement)).toHaveValue('{"signed":"s","sig":"g","public":"p"}');
-  await userEvent.click(screen.getByRole("button", { name: A.copy }));
+  expect(await screen.findByText(A.statement)).toBeInTheDocument();
+  expect(screen.getByText(A.no_link)).toBeInTheDocument();
+  expect(screen.queryByRole("textbox")).toBeNull();
+  await user.click(screen.getByRole("button", { name: A.copy }));
+  expect(await navigator.clipboard.readText()).toBe('{"signed":"s","sig":"g","public":"p"}');
+  await user.click(screen.getByRole("button", { name: "Повторить" }));
+  expect(await screen.findByText(A.done)).toBeInTheDocument();
+  expect(sent[1]).toMatchObject({ url: "https://new.example.org" });
 });
 
 test("someone who is not the owner sees no form", async () => {
@@ -58,7 +65,7 @@ test("a member pastes the new address: a checked statement leads to «Перей
   );
   await renderWithApp(<MovedLook crystal={ID} onFound={(url) => found.push(url)} />);
   await userEvent.click(await screen.findByRole("button", { name: A.new_address }));
-  await userEvent.type(screen.getByLabelText(A.address_or_statement), "https://new.example.org");
+  await userEvent.type(screen.getByLabelText(A.new_address), "https://new.example.org");
   await userEvent.click(screen.getByRole("button", { name: "Перейти" }));
   await waitFor(() => expect(found).toEqual(["https://new.example.org"]));
 });
@@ -77,7 +84,7 @@ test("a member pastes the statement itself: it goes as a statement, not as an ad
   );
   await renderWithApp(<MovedLook crystal={ID} onFound={(url) => found.push(url)} />);
   await userEvent.click(await screen.findByRole("button", { name: A.new_address }));
-  await userEvent.click(screen.getByLabelText(A.address_or_statement));
+  await userEvent.click(screen.getByLabelText(A.new_address));
   await userEvent.paste(statement);
   await userEvent.click(screen.getByRole("button", { name: "Перейти" }));
   await waitFor(() => expect(found).toEqual(["https://new.example.org"]));

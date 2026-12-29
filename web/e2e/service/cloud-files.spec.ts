@@ -94,9 +94,10 @@ test("«Открыть» of a file that is not here brings it first; a taken fil
   await expect(block.getByText("Файл убран из облака.")).toBeVisible();
 });
 
-test("a bundle takes files only with «Приложить файлы»; the ones not here are counted", async ({ page }) => {
+test("«Вместе с документами» includes files and counts missing ones", async ({ page }) => {
+  await page.addInitScript(() => Reflect.deleteProperty(window, "showSaveFilePicker"));
   await page.goto("./bundles");
-  const tick = page.getByRole("checkbox", { name: "Приложить файлы" });
+  const tick = page.getByRole("switch", { name: "Вместе с документами" });
   await expect(tick).not.toBeChecked();
   const sent = page.waitForRequest((r) => r.url().endsWith("/bundles/export") && r.method() === "POST");
   await page.route(/\/api\/v1\/bundles\/export$/, async (route) => {
@@ -105,9 +106,9 @@ test("a bundle takes files only with «Приложить файлы»; the ones
     body.summary = { ...body.summary, missing_files: 2 };
     await route.fulfill({ response: answer, json: body });
   });
-  await page.getByText("Приложить файлы", { exact: true }).click();
+  await tick.check();
   await expect(tick).toBeChecked();
-  await page.getByRole("button", { name: "Собрать подборку" }).click();
+  await page.getByRole("button", { name: /^Выгрузить [0-9]/ }).click();
   expect((await sent).postDataJSON().with_files).toBe(true);
-  await expect(page.getByText("Не найдено: 2")).toBeVisible();
+  await expect(page.getByText(/^Не вошли: (?:[2-9]|\d{2,})$/)).toBeVisible();
 });
