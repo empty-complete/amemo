@@ -721,6 +721,7 @@ test("a new title is said once in the send window: not by the short text, nor by
         new_tags: [],
         files: [],
         mentions: [],
+        mentions_total: 0,
         blocked: null,
       }),
     ),

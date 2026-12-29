@@ -81,7 +81,8 @@ test("split in one press: exact fragments, a qualifier, links on the page and un
 
 test("× takes a part out, and a split that is begun asks before it closes", async () => {
   const text = `Крепление. ${DERIVED_TEXT}`;
-  const view = { ref: A3, revision: 1, text, can_edit: true, as_parent: [], molecules: [], labels: {} };
+  const parts = { as_parent: [], as_child: null, molecules: [], labels: {} };
+  const view = { ref: A3, revision: 1, text, can_edit: true, ...parts };
   server.use(http.get("/api/v1/records/:ref/derived", () => HttpResponse.json(view)));
   const dialog = await opened("split");
   await userEvent.click(within(dialog).getByRole("button", { name: "Убрать часть 1" }));
