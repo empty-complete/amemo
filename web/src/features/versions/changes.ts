@@ -112,6 +112,10 @@ type Place = string | [string, string];
 const crumb = (place: [string, string]) =>
   place.every((s) => /^[^\p{L}\d\n]*[\p{L}\d]?[^\p{L}\d\n]*$/u.test(s)) && place.some((s) => s.trim());
 
+/** Other words on both sides, and one side begins with the sign that belongs to the word before: «верхний, средний». */
+const torn = (place: [string, string]) =>
+  place.every((s) => s.trim()) && place.some((s) => /^[,.;:!?…)»”]/u.test(s));
+
 /** The word at the end of a text with the signs after it; nothing when a line begins there. */
 function lastWord(text: string): string {
   const row = units(text);
@@ -122,11 +126,13 @@ function lastWord(text: string): string {
 
 /**
  * Two paragraphs, as a person reads their change: a lone space or sign between two changes belongs to both, a change
- * of one letter or one sign takes the word before it. Every letter of both texts stays in the pieces.
+ * of one letter or one sign takes the word before it, and so does one that begins with the comma of that word. Every
+ * letter of both texts stays in the pieces.
  */
 export function words(a: string, b: string): Piece[] {
   const places: Place[] = [];
   const found = pieces(units(a), units(b), (token) => (token.trim() ? 10 : 1));
+  const takesWord = (place: [string, string]) => crumb(place) || torn(place);
   found.forEach((p, k) => {
     const last = places[places.length - 1];
     if (p.op !== "same") {
@@ -141,12 +147,12 @@ export function words(a: string, b: string): Piece[] {
   return places.flatMap((place, k): Piece[] => {
     if (typeof place === "string") {
       const next = places[k + 1];
-      const moved = Array.isArray(next) && crumb(next) ? lastWord(place) : "";
+      const moved = Array.isArray(next) && takesWord(next) ? lastWord(place) : "";
       const text = place.slice(0, place.length - moved.length);
       return text ? [{ text, op: "same" }] : [];
     }
     const before = places[k - 1];
-    const word = typeof before === "string" && crumb(place) ? lastWord(before) : "";
+    const word = typeof before === "string" && takesWord(place) ? lastWord(before) : "";
     const [del, add] = [word + place[0], word + place[1]];
     return [
       ...(del ? [{ text: del, op: "del" as const }] : []),
