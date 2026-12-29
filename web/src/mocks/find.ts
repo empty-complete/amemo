@@ -3,34 +3,15 @@
 import { delay, HttpResponse, http } from "msw";
 import type { components } from "../api/schema";
 import { byCrystal, unknownCrystal } from "./crystals";
-import { db } from "./db";
 import { documentRows, problem } from "./documents";
-import { filterSummaries, ofAuthors, writtenSince } from "./handlers";
-import { placeOf, textOf, wordsOf } from "./place";
+import { matchingRecords, ofAuthors } from "./handlers";
 import { tagCounts } from "./tags";
 
 type S = components["schemas"];
 
-const OUT = ["rejected", "deprecated", "superseded"];
-
 function records(q: string, url: URL): S["FoundRecord"][] {
-  const text = q.toLowerCase();
-  const words = text.length > 1 ? wordsOf(text) : [];
-  const steps: ((label: string, ref: string) => boolean)[] = [
-    (label) => label === text,
-    (label) => label.startsWith(text),
-    (label) => label.includes(text),
-    (label, ref) => words.length > 0 && words.every((word) => `${label} ${textOf(ref)}`.search(word) >= 0),
-  ];
-  const holds = ofAuthors(url.searchParams.getAll("author"));
-  const rows = filterSummaries(db.records, url)
-    .filter(writtenSince(url))
-    .filter((r) => !OUT.includes(r.status) && holds(r.agent))
-    .map((r) => ({ ...r, step: steps.findIndex((is) => is(r.label.toLowerCase(), r.ref)) }))
-    .filter((r) => r.step >= 0)
-    .sort((a, b) => a.step - b.step || b.recorded_at.localeCompare(a.recorded_at));
-  return byCrystal(rows, url.searchParams.getAll("crystal")).map((r) => {
-    const place = text && !r.label.toLowerCase().includes(text) ? placeOf(r.ref, r.label, words) : undefined;
+  return matchingRecords(q, url).map((r) => {
+    const { place } = r;
     return {
       ref: r.ref,
       label: r.label,

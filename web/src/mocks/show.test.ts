@@ -277,6 +277,22 @@ test("the map and both record pages share links written, withdrawn and restored"
   expect((await read(link.dst)).some((l) => l.id === id)).toBe(true);
 });
 
+test("full search keeps the window's text matches, places and time filter", async () => {
+  prepareShow("sample");
+  const query = "q=психрометр иней";
+  const window = await call<S["Found"]>(`find?${query}`);
+  const full = await call<{ items: S["SearchHit"][] }>(`search?${query}`);
+  expect(window.records?.items.length).toBeGreaterThan(0);
+  for (const { ref, place } of window.records?.items ?? []) {
+    const hit = full.items.find((item) => item.ref === ref);
+    expect(hit?.recorded_at).toBeTruthy();
+    expect(hit?.place).toEqual(place);
+    expect(hit?.snippet).toBeTruthy();
+  }
+  const since = new Date().toISOString();
+  expect(await call(`search?${query}&since=${since}`)).toMatchObject({ items: [] });
+});
+
 test("the paper, the reader and the file agree on the document", async () => {
   prepareShow("sample");
   const { items } = await call<S["DocumentRows"]>("documents");

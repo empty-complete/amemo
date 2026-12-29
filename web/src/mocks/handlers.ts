@@ -18,7 +18,7 @@ import { keyHandlers } from "./keys";
 import { needsMock } from "./needs";
 import { isObjectKind } from "./objects";
 import { peopleHandlers } from "./people";
-import { placeOf, wordsOf } from "./place";
+import { placeOf, textOf, wordsOf } from "./place";
 import { rightsMock } from "./rights";
 import { tagCounts } from "./tags";
 import { otherVersion } from "./versions";
@@ -127,6 +127,31 @@ function byScope<T extends { ref: string }>(items: T[], url: URL): T[] {
   const holds = ofAuthors(url.searchParams.getAll("author"));
   const writer = new Map(db.records.map((r) => [r.ref, r.agent]));
   return items.filter((i) => holds(writer.has(i.ref) ? writer.get(i.ref) : "person:sample"));
+}
+
+/** The same results and order when the person opens the full list from the search window. */
+export function matchingRecords(q: string, url: URL) {
+  const text = q.toLowerCase();
+  const words = text.length > 1 ? wordsOf(text) : [];
+  const step = (title: string, ref: string) => {
+    const label = title.toLowerCase();
+    if (label === text) return 0;
+    if (label.startsWith(text)) return 1;
+    if (label.includes(text)) return 2;
+    const full = `${label} ${textOf(ref)}`;
+    return words.length && words.every((word) => full.search(word) >= 0) ? 3 : -1;
+  };
+  const holds = ofAuthors(url.searchParams.getAll("author"));
+  const rows = filterSummaries(db.records, url)
+    .filter(writtenSince(url))
+    .filter((r) => live(r) && holds(r.agent))
+    .map((r) => ({ ...r, step: step(r.label, r.ref) }))
+    .filter((r) => r.step >= 0)
+    .sort((a, b) => a.step - b.step || b.recorded_at.localeCompare(a.recorded_at));
+  return byCrystal(rows, url.searchParams.getAll("crystal")).map((r) => ({
+    ...r,
+    place: r.step === 3 ? placeOf(r.ref, r.label, words) : undefined,
+  }));
 }
 
 /** GET /folders like the service: one crystal's folders (empty ones stay with the main crystal), counts by author,
@@ -351,18 +376,38 @@ export const handlers = [
     const kinds = url.searchParams.getAll("kind");
     if (q === "ошибка") return problem(503, "Служба недоступна", "База не отвечает");
     // выбор объекта (@объект, «о чём»): ищем по всем атомам видов-объектов базы, а не по образцам выдачи
-    const entities = url.searchParams.get("target") === "entity";
-    if (db.show || entities) {
+    if (db.show) {
+      const rows = matchingRecords(q === "*" ? "" : q.replace(/\s+/g, " "), url);
+      const items = rows.slice(0, Number(url.searchParams.get("limit") ?? 10)).map((r, i) => ({
+        ref: r.ref,
+        revision: db.views[r.ref]?.revision ?? 1,
+        crystal: r.crystal,
+        author: mockAuthor(r.agent),
+        label: r.label,
+        recorded_at: r.recorded_at,
+        place: r.place,
+        snippet: r.place?.text ?? textOf(r.ref).slice(0, 130),
+        value: r.value,
+        status: r.status,
+        merged: r.merged,
+        asks: r.asks,
+        review_state: db.views[r.ref]?.review_state ?? "none",
+        kind: r.kind_or_class,
+        score: 1 - i / 100,
+        matches: [],
+        other_version: otherVersion(r.ref),
+      }));
+      return HttpResponse.json({ ...search, items, candidate_count: rows.length });
+    }
+    if (url.searchParams.get("target") === "entity") {
       const w = q === "*" ? "" : q.toLowerCase();
-      const rows = db.show ? filterSummaries(byScope(db.records, url), url) : db.records;
-      const hits = byCrystal(rows, db.show ? url.searchParams.getAll("crystal") : [])
+      const hits = db.records
         .filter(live)
-        .filter((r) => (!entities || isObjectKind(r.kind_or_class)) && r.label.toLowerCase().includes(w))
+        .filter((r) => isObjectKind(r.kind_or_class) && r.label.toLowerCase().includes(w))
         .slice(0, Number(url.searchParams.get("limit") ?? 10))
         .map((r, i) => ({
           ref: r.ref,
-          revision: db.show ? (db.views[r.ref]?.revision ?? 1) : 1,
-          ...(db.show ? { crystal: r.crystal } : {}),
+          revision: 1,
           label: r.label,
           snippet: "",
           status: r.status,
