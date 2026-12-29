@@ -15,11 +15,11 @@ import { Confirm } from "../team/Confirm";
 import { saveFile } from "../write/drafts";
 import { remark, say } from "../write/submitQueue";
 import { useDeed } from "./deed";
-import { helperLine, helperName, helpersOf, newHelper, OWN_TASK, works } from "./helpers";
 import { comeIntoView, Failed, Toggle } from "./parts";
 import { siteOf, siteText } from "./sites";
 import { useSites, useTeam } from "./state";
 import { Lines, Typed } from "./Typed";
+import { helperLine, helperName, helpersOf, newHelper, OWN_TASK, works } from "./team";
 import { bare } from "./words";
 
 export function Helpers({ go }: Pick<PageProps, "go">) {

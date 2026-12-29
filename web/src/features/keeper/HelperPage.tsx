@@ -15,6 +15,9 @@ import { Confirm } from "../team/Confirm";
 import { remark, say } from "../write/submitQueue";
 import { useProviders, WAYS } from "./api";
 import { useDeed } from "./deed";
+import { Failed, Toggle } from "./parts";
+import { type Connection, type Helper, type LocalPatch, useSpending, useTeam } from "./state";
+import { Lines } from "./Typed";
 import {
   choiceKey,
   chosenOf,
@@ -27,10 +30,7 @@ import {
   OWN_TASK,
   switched,
   TASK,
-} from "./helpers";
-import { Failed, Toggle } from "./parts";
-import { type Connection, type Helper, type LocalPatch, useSpending, useTeam } from "./state";
-import { Lines } from "./Typed";
+} from "./team";
 import { bare } from "./words";
 import "./catalyst.css";
 

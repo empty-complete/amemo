@@ -16,7 +16,7 @@ import { Confirm } from "../team/Confirm";
 import { remark, say } from "../write/submitQueue";
 import { useNotices } from "./api";
 import { useDeed } from "./deed";
-import { type Kept, type Sheet, useMemory } from "./memory";
+import { type Kept, type Sheet, useMemory } from "./kept";
 import { noticeText } from "./notices";
 import { ProfileConsent } from "./ProfileConsent";
 import { Failed, Toggle } from "./parts";

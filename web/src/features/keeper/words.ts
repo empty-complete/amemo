@@ -1,6 +1,6 @@
 // Times, numbers and outcomes of «Каталист» in words: one place for his pages, the status bar and the card in the panel.
 import type { TFunction } from "i18next";
-import { dayText } from "../../ui/format";
+import { dayText, soonDay } from "../../ui/format";
 import { reasonBase } from "../maintenance/api";
 import { timeOf, untilReset } from "../statusbar/limits";
 import type { Pass } from "./state";
@@ -35,8 +35,6 @@ function latelyText(t: TFunction, at: string, now: number): string {
   return dayOf(then) === dayOf(new Date(today - DAY / 2)) ? t("keeper.yesterday", { time }) : "";
 }
 const dateText = (lang: string, at: string) => `${dayText(at, lang)}, ${timeOf(at)}`;
-/** A limit starts anew within weeks: its day needs no year, also at the end of December. */
-const soonText = (at: Date, lang: string) => at.toLocaleDateString(lang, { day: "numeric", month: "long" });
 
 /** When something happened: «Сегодня, 09:12», «25 декабря, 09:30». */
 export const momentText = (t: TFunction, lang: string, at: string, now = Date.now()) =>
@@ -60,7 +58,7 @@ export function resetText(
   if (left < DAY) return t("statusbar.resets_in", { time: t("statusbar.h", { n: Math.round(left / HOUR) }) });
   const day = new Date(at);
   return t("keeper.reset", {
-    day: left < 7 * DAY ? t(`statusbar.day_${day.getDay()}`) : soonText(day, lang),
+    day: left < 7 * DAY ? t(`statusbar.day_${day.getDay()}`) : soonDay(day, lang),
   });
 }
 
@@ -68,7 +66,7 @@ export function resetText(
 export function untilDay(t: TFunction, lang: string, at: string, now = Date.now()): string {
   const day = new Date(at);
   if (dayOf(day) === dayOf(new Date(now))) return timeOf(at);
-  return day.getTime() - now < 7 * DAY ? t(`keeper.until.${day.getDay()}`) : soonText(day, lang);
+  return day.getTime() - now < 7 * DAY ? t(`keeper.until.${day.getDay()}`) : soonDay(day, lang);
 }
 
 export const reasonText = (t: TFunction, code: string) => bare(t(`maintenance.reason.${reasonBase(code)}`));

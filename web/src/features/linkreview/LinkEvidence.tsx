@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { Author } from "../../ui/Author";
+import { dayText } from "../../ui/format";
 import { pickText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { atomId, proposalsFor, useLinkHistory } from "./api";
@@ -22,7 +23,6 @@ export function LinkEvidence({ recordRef, name, link }: { recordRef: string; nam
     : undefined;
   const reason = p?.reason || pickText(link.note, i18n.language);
   const at = link.created_at ?? p?.decided_at;
-  const locale = i18n.language.startsWith("en") ? "en-GB" : "ru";
   return (
     <section className="lev" aria-label={t("linkhistory.title", { other: link.other.label })}>
       {reason && <p>{reason.split(/(?<=[.!?…])\s+/u, 1)[0]}</p>}
@@ -51,7 +51,7 @@ export function LinkEvidence({ recordRef, name, link }: { recordRef: string; nam
         ) : (
           t("page.unchecked")
         )}
-        {at && <> · {new Date(at).toLocaleDateString(locale, { day: "numeric", month: "short" })}</>}
+        {at && <> · {dayText(at, i18n.language, { month: "short" })}</>}
       </p>
     </section>
   );

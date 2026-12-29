@@ -1,7 +1,7 @@
 // The name of a helper for the heading over its page.
 import { useTranslation } from "react-i18next";
-import { helperName } from "./helpers";
 import { useTeam } from "./state";
+import { helperName } from "./team";
 import "./i18n/load";
 
 export function HelperName({ id }: { id: string }) {

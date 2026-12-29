@@ -33,11 +33,11 @@ import {
 } from "./api";
 import { AwayWords, useAway } from "./away";
 import { useDeed } from "./deed";
-import { helpersOf, works } from "./helpers";
 import { KeyWindow } from "./KeyWindow";
-import { useMemory } from "./memory";
+import { useMemory } from "./kept";
+import { weekText } from "./spent";
 import { lengthOf, useSpending, useSpent, useTeam } from "./state";
-import { weekText } from "./usage";
+import { helpersOf, works } from "./team";
 import { bare, reasonText, resetText } from "./words";
 import "../rights/i18n/load";
 import "./catalyst.css";

@@ -2,10 +2,10 @@ import { i18n } from "../../app/i18n";
 import { sampleHelper } from "../../mocks/catalystTeam";
 import { catalystUsage } from "../../mocks/catalystUsage";
 import { samplePasses } from "../../mocks/handlers-linking";
-import { chosenOf, helpersOf, newHelper, works } from "./helpers";
 import { siteOf, siteText } from "./sites";
+import { barsOf, moneyText, partOf, partText, spentRows, weekText } from "./spent";
 import type { Pass } from "./state";
-import { barsOf, moneyText, partOf, partText, spentRows, weekText } from "./usage";
+import { chosenOf, helpersOf, newHelper, works } from "./team";
 import { brought, momentText, outcome, passLine, resetText, tokensText, untilDay } from "./words";
 import "./i18n/load";
 

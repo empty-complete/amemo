@@ -17,8 +17,8 @@ const card = async () => within(await screen.findByRole("region", { name: "Со�
 test("he is silent when he has nothing to say", async () => {
   catalyst();
   const { client } = await renderWithApp(<NoticeCard />);
-  const read = () => client.getQueriesData({ queryKey: ["catalyst-notices"] })[0]?.[1];
-  await waitFor(() => expect(read()).toEqual({ open: null, agreed: [] }));
+  const read = () => client.getQueriesData({ queryKey: ["catalyst-notices"] }).map(([, list]) => list);
+  await waitFor(() => expect(read()).toContainEqual({ open: null, agreed: [] }));
   expect(screen.queryByRole("region")).toBeNull();
 });
 

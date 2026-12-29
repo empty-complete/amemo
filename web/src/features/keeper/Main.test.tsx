@@ -286,7 +286,7 @@ test("«Кристаллы»: the row says how many he sees, the page closes one
   await user.click(await way(/^Кристаллы\s*Все 2$/));
   const page = within(await screen.findByRole("region", { name: "Кристаллы" }));
   await page.findByRole("button", { name: /Свои$/ });
-  await choose(user, "Ещё кристалл", "Дневник");
+  await choose(user, "Отдельный кристалл", "Дневник");
   await user.click(await screen.findByRole("option", { name: "Нет" }));
   await waitFor(() => expect(rightsMock.state.version).toBe(1));
   first.unmount();

@@ -95,7 +95,9 @@ test("signed out: the row says so, and after [Войти] and the way back the r
   catalyst();
   await catalystPage("background");
   expect(await screen.findByText("Не подключён")).toBeInTheDocument();
-  expect(rowOf(screen.getByText("Сейчас"))).toHaveTextContent("Claude Code вышел из аккаунта.");
+  await waitFor(() =>
+    expect(rowOf(screen.getByText("Сейчас"))).toHaveTextContent("Claude Code вышел из аккаунта."),
+  );
   await user.click(await press("Войти"));
   expect(await screen.findByText("claude /login")).toBeInTheDocument();
   // the program called itself signed in all the time: only the person who comes back has done it

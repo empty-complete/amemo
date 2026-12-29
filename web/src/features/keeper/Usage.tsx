@@ -22,8 +22,8 @@ import { useDeed } from "./deed";
 import { Money } from "./Money";
 import { noticeText, refusedText, useAnswers } from "./notices";
 import { Failed, OneOf, Toggle } from "./parts";
+import { type Bar, barsOf, moneyText, partOf, partText, spentRows, sureText } from "./spent";
 import { type Spent, useSpent } from "./state";
-import { type Bar, barsOf, moneyText, partOf, partText, spentRows, sureText } from "./usage";
 import { readText, resetText, tokensText, untilDay } from "./words";
 import "./catalyst.css";
 

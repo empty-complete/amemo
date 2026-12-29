@@ -134,6 +134,10 @@ export function dayText(at: Date | string | number, lang: string, parts: Intl.Da
   return d.toLocaleString(lang, { day: "numeric", month: "long", ...year, ...parts });
 }
 
+/** A day of the next weeks needs no year, also at the end of December: «3 января». */
+export const soonDay = (at: Date, lang: string) =>
+  at.toLocaleDateString(lang, { day: "numeric", month: "long" });
+
 export function formatTime(at: string, lang = "ru") {
   return new Intl.DateTimeFormat(lang.startsWith("en") ? "en" : "ru", {
     hour: "2-digit",
