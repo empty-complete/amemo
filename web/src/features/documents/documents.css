@@ -279,10 +279,22 @@
 .docs-row__meta {
   display: contents;
 }
-.docs-row__by > span {
+.docs-row__by {
+  display: grid;
+  grid-template-columns: auto minmax(0, max-content) max-content;
+  align-items: center;
+  justify-content: start;
+  white-space: nowrap;
+}
+.docs-row__by > [role="img"] {
   display: inline-flex;
   margin-inline-end: var(--s-2xs);
-  vertical-align: middle;
+}
+.docs-row__author {
+  grid-column: 2;
+}
+.docs-row__year {
+  grid-column: 3;
 }
 .docs-row__by,
 .docs-row__records,
@@ -291,7 +303,7 @@
   color: var(--muted);
 }
 .docs-row__label,
-.docs-row__by,
+.docs-row__author,
 .docs-row__state,
 .docs-offer b {
   overflow: hidden;
@@ -304,6 +316,10 @@
 }
 .docs-row__state[data-state="retracted"] {
   color: var(--danger);
+}
+.docs-row__state .roundsign {
+  vertical-align: middle;
+  margin-inline-end: var(--s-2xs);
 }
 .docs-row__state:is([data-state="not_found"], [data-state="zotero_trash"]) {
   color: var(--warning);

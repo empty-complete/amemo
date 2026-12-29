@@ -55,7 +55,6 @@ export function DocumentRow({
   const cancel = () => clearTimeout(timer.current);
   useEffect(() => () => clearTimeout(timer.current), []);
   const icon = doc.kind === "web" ? "link" : (TYPE_ICONS[doc.type ?? ""] ?? "file");
-  const by = [doc.author, doc.year].filter(Boolean).join(", ");
   const state = rowState(doc);
   const label = (
     <span className="docs-row__label" data-tip="">
@@ -125,13 +124,23 @@ export function DocumentRow({
         </Link>
       )}
       <span className="docs-row__meta">
-        <span className="docs-row__by muted" data-tip="">
+        <span className="docs-row__by muted">
           {doc.cloud && (
             <span role="img" aria-label={t("source.state.in_cloud")} data-tip={t("source.state.in_cloud")}>
               <Icon name="cloud" size={14} />
             </span>
           )}
-          {by}
+          {doc.author && (
+            <span className="docs-row__author" data-tip="">
+              {doc.author}
+            </span>
+          )}
+          {doc.year && (
+            <span className="docs-row__year">
+              {doc.author && ", "}
+              {doc.year}
+            </span>
+          )}
         </span>
         {onRestore ? (
           <span className="docs-row__state" data-tip="">
