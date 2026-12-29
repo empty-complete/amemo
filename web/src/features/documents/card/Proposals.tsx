@@ -1,12 +1,12 @@
-// What a program or a registry proposes for the bibliography (literature, lit-18; design 5.4): a line for each, with the
-// value it stands in the place of and where it comes from. «Принять» writes a revision of the card and keeps the origin
-// of the value; another value is typed in its field. «Нет» closes the proposal: the same value from the same source is
-// not offered again. «Принять все» takes every one at once.
+// A proposal can cover several fields. Its two buttons act on all of them together (literature, lit-18).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../../api/client";
 import { errorText } from "../../../api/errors";
 import type { components } from "../../../api/schema";
+import { IconButton } from "../../../ui/IconButton";
+import { FactRow } from "../../record/Facts";
 import { landOwnSaves } from "../../write/afterOwnSaves";
 import { DATES, dateText, fieldKey, languageName, NAMES, names, nameText, plainText } from "./bib";
 import { cardKey } from "./query";
@@ -38,41 +38,37 @@ function Line({
 }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
-  const { tags, fields } = item;
-  return (
-    <li className="rec__from card-line" data-proposal={item.id}>
-      <span className="card-line__what" data-tip="">
-        {fields.map((f, i) => {
-          const was = said(f.name, f.current, lang);
-          return (
-            <span key={f.name}>
-              {i > 0 && ", "}
-              <span className="muted">
-                {t(`docs.field.${fieldKey(f.name, code)}`, { defaultValue: f.name })}:
-              </span>{" "}
-              {was && <del>{was}</del>} {said(f.name, f.value, lang)}
-            </span>
-          );
-        })}
-        {!!tags?.length && (
-          <span>
-            {fields.length > 0 && ", "}
-            <span className="muted">{t("docs.proposal.tags")}:</span> {tags.join(", ")}
+  const origin = t(`docs.proposal.origin.${item.origin}`, { defaultValue: item.origin });
+  const accept = t("docs.proposal.do.accept");
+  const no = t("docs.proposal.do.no");
+  const rows = item.fields.map((f) => ({
+    key: f.name,
+    name: t(`docs.field.${fieldKey(f.name, code)}`, { defaultValue: f.name }),
+    was: said(f.name, f.current, lang),
+    value: said(f.name, f.value, lang),
+  }));
+  if (item.tags?.length)
+    rows.push({ key: "tags", name: t("docs.proposal.tags"), was: "", value: item.tags.join(", ") });
+  return rows.map(({ key, name, was, value }, i) => (
+    <div key={key} className="facts__row card-proposal" data-proposal={item.id}>
+      <dt>{name}</dt>
+      <dd>
+        <span>
+          {was && <del>{was}</del>} {value}{" "}
+          {i === rows.length - 1 && <span className="muted">{origin}</span>}
+        </span>
+        {i === rows.length - 1 && (
+          <span className="card-proposal__actions">
+            <IconButton icon="check" label={accept} isDisabled={busy} onPress={onAccept} />
+            <IconButton icon="cross" label={no} isDisabled={busy} onPress={onDecline} />
           </span>
         )}
-      </span>
-      <span className="muted">{t(`docs.proposal.origin.${item.origin}`, { defaultValue: item.origin })}</span>
-      <button type="button" className="smallbtn" disabled={busy} onClick={onAccept}>
-        {t("docs.proposal.do.accept")}
-      </button>
-      <button type="button" className="smallbtn" disabled={busy} onClick={onDecline}>
-        {t("docs.proposal.do.no")}
-      </button>
-    </li>
-  );
+      </dd>
+    </div>
+  ));
 }
 
-export function Proposals({ card, code }: { card: string; code: string }) {
+export function Proposals({ card, code, file }: { card: string; code: string; file?: ReactNode }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const list = useQuery({
@@ -99,11 +95,12 @@ export function Proposals({ card, code }: { card: string; code: string }) {
   });
   const items = list.data?.items ?? [];
   const err = list.error ?? accept.error ?? decline.error;
-  if (!items.length && !err) return null;
+  if (!file && !items.length && !err) return null;
   const busy = accept.isPending || decline.isPending;
   return (
     <>
-      <ul className="card-lines" aria-label={t("docs.proposal.title")}>
+      <dl className="facts" aria-label={items.length ? t("docs.proposal.title") : undefined}>
+        {file}
         {items.map((p) => (
           <Line
             key={p.id}
@@ -114,17 +111,19 @@ export function Proposals({ card, code }: { card: string; code: string }) {
             onDecline={() => decline.mutate([p.id])}
           />
         ))}
-      </ul>
-      {items.length > 1 && (
-        <button
-          type="button"
-          className="smallbtn"
-          disabled={busy}
-          onClick={() => accept.mutate(items.map((p) => p.id))}
-        >
-          {t("docs.proposal.do.all")}
-        </button>
-      )}
+        {items.length > 1 && (
+          <FactRow name="">
+            <button
+              type="button"
+              className="smallbtn"
+              disabled={busy}
+              onClick={() => accept.mutate(items.map((p) => p.id))}
+            >
+              {t("docs.proposal.do.all")}
+            </button>
+          </FactRow>
+        )}
+      </dl>
       {err && <p role="alert">{errorText(err, t("chat.offline"))}</p>}
     </>
   );

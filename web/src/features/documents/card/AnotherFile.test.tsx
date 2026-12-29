@@ -79,7 +79,7 @@ afterEach(() => {
   delete (window as { __TAURI__?: unknown }).__TAURI__;
 });
 
-test("a document made from a DOI says «Файла нет» and receives its file by «Выбрать»", async () => {
+test("a document made from a DOI receives a file by «Выбрать» in the file row", async () => {
   const sent = way();
   const card: S["DocumentCard"] = {
     id: CARD,
@@ -117,7 +117,10 @@ test("a document made from a DOI says «Файла нет» and receives its fil
     payload: { kind: "document", label: { ru: "Ветер" }, bib: card.bib },
   } as unknown as S["RecordView"];
   await renderWithApp(<CardLines view={view} may />);
-  expect(await screen.findByText(ru.docs.card.no_file)).toBeInTheDocument();
+  const field = await screen.findByText(ru.docs.file.title, { selector: "dt" });
+  expect(field.closest("dl")).toHaveClass("facts");
+  expect(field.nextElementSibling).toHaveTextContent(ru.docs.do.choose);
+  expect(screen.queryByText(ru.docs.card.no_file)).toBeNull();
   const pdf = new File(["%PDF-1.4"], "ветер.pdf", { type: "application/pdf" });
   await userEvent.upload(screen.getByLabelText(ru.docs.do.choose, { selector: "input" }), pdf);
   await waitFor(() =>
@@ -127,7 +130,7 @@ test("a document made from a DOI says «Файла нет» and receives its fil
     ]),
   );
   // the record names its file now: that line is of its sources
-  await waitFor(() => expect(screen.queryByText(ru.docs.card.no_file)).toBeNull());
+  await waitFor(() => expect(field).not.toBeInTheDocument());
 });
 
 test("«Это другой файл.»: «Ещё файл» adds that very file to the card and counts its quotes", async () => {
