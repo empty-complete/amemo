@@ -120,6 +120,17 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
     let labels: LabelOffset[] | undefined;
     let panEnd: ReturnType<typeof setTimeout> | undefined;
     let panning = false;
+    const pressed = new Set<number>();
+    // An animated fit ends a zoom on every frame. Measure once the camera stops.
+    const rest = (wait: number) => {
+      clearTimeout(panEnd);
+      if (!panning) return;
+      panEnd = setTimeout(() => {
+        panning = false;
+        relabel.current = true;
+        g.autoPauseRedraw(false);
+      }, wait);
+    };
     g.backgroundColor("rgba(0,0,0,0)")
       .nodeId("id")
       .nodeLabel((n) => {
@@ -178,18 +189,13 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
       .onZoom(() => {
         // зум от колеса или перетаскивания фона — карта «тронуто»
         if (performance.now() - fit.current.at > 600) touched.current = true;
-        clearTimeout(panEnd);
         panning = true;
+        clearTimeout(panEnd);
+        // The library does not tell the end of a gesture whose first finger lies on a record. With nothing pressed
+        // a camera that has not moved for longer than the library waits after the wheel (150 ms) is at rest too.
+        if (!pressed.size) rest(250);
       })
-      .onZoomEnd(() => {
-        if (!panning) return;
-        // An animated fit ends a zoom on every frame. Measure once the camera stops.
-        panEnd = setTimeout(() => {
-          panning = false;
-          relabel.current = true;
-          g.autoPauseRedraw(false);
-        }, 50);
-      })
+      .onZoomEnd(() => rest(50))
       .onNodeDrag((n) => {
         touched.current = true; // a moved map is not refitted when it settles
         engine.grab(n.id);
@@ -235,8 +241,16 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
     // force-graph finds the pressed record on its hover canvas, which it repaints at most every 800 ms. A press soon
     // after the camera moved (a large map still easing into its first fit) read the old picture there, found no
     // record and panned instead of dragging. Setting the hit painter again flushes the pending repaint first.
-    const freshHits = () => g.nodePointerAreaPaint(paintHitArea);
-    el.addEventListener("pointerdown", freshHits, { capture: true });
+    const press = (event: PointerEvent) => {
+      if (event.button === 0) pressed.add(event.pointerId);
+      g.nodePointerAreaPaint(paintHitArea);
+    };
+    const release = (event: PointerEvent) => {
+      if (pressed.delete(event.pointerId) && !pressed.size) rest(250);
+    };
+    el.addEventListener("pointerdown", press, { capture: true });
+    window.addEventListener("pointerup", release, { capture: true });
+    window.addEventListener("pointercancel", release, { capture: true });
     let resizeT: ReturnType<typeof setTimeout> | undefined;
     const ro = new ResizeObserver(() => {
       const { clientWidth: width, clientHeight: height } = el;
@@ -257,7 +271,9 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
       clearTimeout(panEnd);
       clearTimeout(resizeT);
       ro.disconnect();
-      el.removeEventListener("pointerdown", freshHits, { capture: true });
+      el.removeEventListener("pointerdown", press, { capture: true });
+      window.removeEventListener("pointerup", release, { capture: true });
+      window.removeEventListener("pointercancel", release, { capture: true });
       engine.stop();
       physics.current = null;
       g._destructor();
@@ -514,7 +530,8 @@ function layoutLabels(
     if (!n || n.x == null || n.y == null) return [];
     let text = clip(s.label, p.labelMax ?? LABEL_DEFAULT);
     const selected = s.id === p.selected;
-    const important = selected || (p.labelModel.hubs.get(s.id) ?? keep) < keep;
+    const important =
+      selected || s.id === p.labelModel.center || (p.labelModel.hubs.get(s.id) ?? keep) < keep;
     const room = bounds.w - 2 * pad;
     let width = ctx.measureText(text).width;
     while (important && width > room && text.length > 2) {

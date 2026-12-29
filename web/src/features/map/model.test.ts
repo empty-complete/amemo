@@ -182,21 +182,73 @@ test("a crowded cluster keeps its largest names inside the canvas without coveri
   }
 });
 
-test("a hub may cover one small unnamed dot, only a selection keeps its name in a crowd", () => {
-  const bounds = { x: 0, y: 0, w: 60, h: 16 };
+test("a large point without free room is named where it covers the least, never a named point", () => {
+  const strip = { x: 0, y: 0, w: 60, h: 16 };
   const hub = { id: "hub", x: 6, y: 8, r: 5, w: 40, h: 12, keep: true };
   const dot = { id: "dot", x: 24, y: 8, r: 2, w: 10, h: 12 };
   const pair = [dot, { ...dot, id: "extra", x: 40 }];
-  expect(placeLabels([hub], 2, [dot], bounds).get("hub")?.side).toBe("right");
-  const rawRadius = nodeRadius(1);
-  const enlarged = { ...dot, rawRadius, r: paintRadius(rawRadius, 0.3) };
-  expect(placeLabels([hub], 2, [enlarged], bounds).get("hub")?.side).toBe("right");
-  expect(placeLabels([hub, dot], 2, [enlarged], bounds).get("hub")).toBeNull();
-  expect(placeLabels([hub], 2, pair, bounds).get("hub")).toBeNull();
-  expect(placeLabels([hub], 2, [{ ...dot, r: 5 }], bounds).get("hub")).toBeNull();
-  expect(placeLabels([hub, dot], 2, [dot], bounds).get("hub")).toBeNull();
+  expect(placeLabels([hub], 2, pair, strip).get("hub")?.side).toBe("right");
+  expect(placeLabels([{ ...hub, keep: false }], 2, [dot], strip).get("hub")).toBeNull();
+  expect(placeLabels([hub, { ...dot, keep: true }], 2, [dot], strip).get("hub")).toBeNull();
+  // a covered point has no name of its own
+  const both = placeLabels([hub, dot], 2, [dot], strip);
+  expect(both.get("hub")?.side).toBe("right");
+  expect(both.get("dot")).toBeNull();
   const selected = { ...hub, keep: false, selected: true };
-  expect(placeLabels([selected], 2, pair, bounds).get("hub")?.side).toBe("right");
+  expect(placeLabels([selected], 2, pair, strip).get("hub")?.side).toBe("right");
+
+  const middle = { ...hub, x: 50, y: 30 };
+  const room = { x: 0, y: 24, w: 100, h: 12 };
+  const right = [64, 74, 84].map((x) => ({ ...dot, id: `r${x}`, x, y: 30 }));
+  const left = { ...dot, id: "left", x: 30, y: 30 };
+  expect(placeLabels([middle], 2, [...right, left], room).get("hub")?.side).toBe("left");
+  const rawRadius = nodeRadius(1);
+  const enlarged = { ...left, rawRadius, r: paintRadius(rawRadius, 0.3) };
+  expect(placeLabels([middle], 2, [...right.slice(1), enlarged], room).get("hub")?.side).toBe("left");
+  const large = { ...left, rawRadius: nodeRadius(8), r: 5 };
+  expect(placeLabels([middle], 2, [...right.slice(1), large], room).get("hub")?.side).toBe("right");
+});
+
+test("a name leaves its point only past other names, not past records", () => {
+  const bounds = { x: 0, y: 0, w: 200, h: 400 };
+  const far = { id: "far", x: 60, y: 30, r: 8, w: 195, h: 18, keep: true };
+  const hub = { ...far, id: "hub", y: 200 };
+  const dots = Array.from({ length: 40 }, (_, i) => ({ id: `d${i}`, x: 100, y: i * 10, r: 2, w: 0, h: 0 }));
+  expect(placeLabels([far, hub], 3, dots, bounds).get("hub")?.y).toBe(211);
+  const twin = { ...hub, id: "twin" };
+  expect(placeLabels([hub, twin], 3, dots, bounds).get("twin")?.y).toBe(171);
+});
+
+test("on a map of two thousand records the five largest keep their names beside their points", () => {
+  const bounds = { x: 0, y: 0, w: 1000, h: 650 };
+  const dots = Array.from({ length: 2000 }, (_, i) => ({
+    id: `d${i}`,
+    x: 10 + (i % 50) * 20,
+    y: 8 + Math.floor(i / 50) * 16,
+    r: 2.6,
+    w: 0,
+    h: 0,
+  }));
+  const hubs = [
+    [150, 100],
+    [420, 110],
+    [700, 320],
+    [300, 480],
+    [800, 560],
+  ].map(([x = 0, y = 0], i) => ({ id: `hub${i}`, x, y, r: 10, w: 217, h: 18, keep: true }));
+  const placed = placeLabels(hubs, 3, [...dots, ...hubs], bounds);
+  const boxes = hubs.map((h) => placed.get(h.id)).filter((b) => b != null);
+  expect(boxes).toHaveLength(5);
+  for (const hub of hubs) {
+    const box = placed.get(hub.id);
+    if (!box) continue;
+    expect(Math.abs(box.y + box.h / 2 - hub.y)).toBeLessThanOrEqual(22);
+    for (const other of hubs) {
+      if (other === hub) continue;
+      expect(overlap(box, { x: other.x - other.r, y: other.y - other.r, w: 20, h: 20 })).toBe(false);
+      expect(boxes.filter((b) => overlap(box, b))).toEqual([box]);
+    }
+  }
 });
 
 test("раскладка подписей: справа, слева, под, над — без наложений, иначе прячет", () => {

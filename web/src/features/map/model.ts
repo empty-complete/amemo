@@ -158,9 +158,14 @@ export interface Placed {
 const hits = (a: { x: number; y: number; w: number; h: number }, b: typeof a) =>
   a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
+/** What a name costs by the records it covers: a small one 1, a larger or a nameable one 3. */
+const SMALL = 1;
+const LARGE = 3;
+
 /**
  * Жадная раскладка подписей в порядке важности (порядок входа): справа → слева → под → над → по диагоналям.
- * Под именем крупной точки допустима одна мелкая без подписи. Выбранная точка всегда с именем.
+ * Крупная и выбранная точки всегда с именем: без свободного места оно стоит там, где закрывает меньше всего, и не
+ * закрывает точку с именем. Остальные имена чужих точек не закрывают.
  */
 export function placeLabels(
   items: LabelItem[],
@@ -177,17 +182,24 @@ export function placeLabels(
       b.y + b.h <= bounds.y + bounds.h);
   const out = new Map<string, Placed | null>();
   const boxes: Placed[] = [];
-  const named = new Set(items.map((s) => s.id));
+  const nameable = new Set(items.map((s) => s.id));
+  // Records that have a name or are sure to get one. Nothing covers them.
+  const named = new Set(items.filter((s) => s.keep || s.selected).map((s) => s.id));
   const small = nodeRadius(1);
   const discs = obstacles.map((s) => ({
     id: s.id,
-    minor: (s.rawRadius ?? s.r) <= small && !named.has(s.id),
+    cost: (s.rawRadius ?? s.r) <= small && !nameable.has(s.id) ? SMALL : LARGE,
     x: s.x - s.r - 1,
     y: s.y - s.r - 1,
     w: 2 * s.r + 2,
     h: 2 * s.r + 2,
   }));
+  const covered = new Set<string>();
   for (const it of items) {
+    if (covered.has(it.id)) {
+      out.set(it.id, null);
+      continue;
+    }
     const d = (it.r + gap) * 0.7;
     const tries: Placed[] = [
       { side: "right", x: it.x + it.r + gap, y: it.y - it.h / 2, w: it.w, h: it.h },
@@ -201,29 +213,36 @@ export function placeLabels(
     ];
     const keep = it.keep || it.selected;
     const clear = (b: Placed) => inside(b) && !boxes.some((p) => hits(b, p));
-    let spare: Placed | undefined;
-    const fits = (b: Placed) => {
-      if (!clear(b)) return false;
-      let dot = false;
+    let ok: Placed | undefined;
+    let best = Number.POSITIVE_INFINITY;
+    const weigh = (b: Placed) => {
+      if (!clear(b)) return;
+      let cost = 0;
       for (const p of discs) {
         if (p.id === it.id || !hits(b, p)) continue;
-        if (!keep || spare || dot || !p.minor) return false;
-        dot = true;
+        if (!keep || named.has(p.id)) return;
+        cost += p.cost;
       }
-      if (dot) spare = b;
-      return !dot;
+      if (cost >= best) return;
+      best = cost;
+      ok = b;
     };
-    let ok = tries.find(fits) ?? spare;
+    for (const b of tries) weigh(b);
     if (!ok && keep) {
       const start = it.x - it.w / 2;
       const x = bounds ? Math.max(bounds.x, Math.min(start, bounds.x + bounds.w - it.w)) : start;
-      for (let i = 0; !ok && i <= boxes.length * 2; i++) {
+      // Line by line past the names already there. The first line without a name is the last one on its side: records
+      // do not send a name away from its own.
+      const sides = new Set(["below", "above"] as const);
+      for (let i = 0; !ok && sides.size && i <= boxes.length * 2; i++) {
         const offset = it.r + gap + i * (it.h + separation);
-        const below: Placed = { side: "below", x, y: it.y + offset, w: it.w, h: it.h };
-        const above: Placed = { ...below, side: "above", y: it.y - offset - it.h };
-        if (fits(below)) ok = below;
-        else if (fits(above)) ok = above;
-        else ok = spare;
+        for (const side of sides) {
+          const y = side === "below" ? it.y + offset : it.y - offset - it.h;
+          const b: Placed = { side, x, y, w: it.w, h: it.h };
+          if (boxes.some((p) => hits(b, p))) continue;
+          sides.delete(side);
+          weigh(b);
+        }
       }
       // The selected record comes first, even on a canvas too narrow for a name beside it.
       if (!ok && it.selected) {
@@ -234,6 +253,8 @@ export function placeLabels(
     }
     out.set(it.id, ok ?? null);
     if (ok) {
+      named.add(it.id);
+      for (const p of discs) if (p.id !== it.id && hits(ok, p)) covered.add(p.id);
       boxes.push({
         ...ok,
         x: ok.x - separation,
