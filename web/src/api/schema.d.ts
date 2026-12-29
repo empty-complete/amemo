@@ -11892,6 +11892,8 @@ export interface components {
                 retry: number | null;
                 /** @description The first words of the request */
                 text: string | null;
+                /** @description The kind of the job (CatalystJob.intent): its name stands where there is no text */
+                intent?: string;
                 clients: string[];
                 cost: number | null;
                 total_cost?: number | null;

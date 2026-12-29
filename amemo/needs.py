@@ -675,8 +675,8 @@ def _paid(call: Call) -> list[Row]:
     moves only if what it needs comes back), and one that waits by itself while a paid key could go on (catalyst.jobs):
     answered at the job."""
     out = []
-    for job, version, proposal, message, at, state, held, client in call.conn.execute(
-            "SELECT j.id, j.version, j.proposal, j.context->>'message', j.created_at, j.state, j.held, "
+    for job, version, proposal, message, at, state, held, intent, client in call.conn.execute(
+            "SELECT j.id, j.version, j.proposal, j.context->>'message', j.created_at, j.state, j.held, j.intent, "
             "(SELECT u.client FROM catalyst_step s JOIN catalyst_usage u ON u.attempt_id=s.attempt_id "
             "AND u.billing_event='reserved' WHERE s.job=j.id AND s.reason=j.proposal->>'switch' "
             "ORDER BY u.recorded_at DESC LIMIT 1) FROM catalyst_job j WHERE j.owner = %s "
@@ -694,7 +694,8 @@ def _paid(call: Call) -> list[Row]:
             out.append(Row("paid", question, at, who, values={
                 "id": str(job), "version": version, "proposal": question, "reason": held or asked.get("switch", "lost"),
                 "retry": None if still else asked.get("retry"),
-                "text": None if (message or "/").startswith("/") else _cut(message, WORDS),
+                # a command is no title: the page names such a job by its kind
+                "text": None if (message or "/").startswith("/") else _cut(message, WORDS), "intent": intent,
                 "clients": asked.get("clients", []), "cost": asked.get("cost"),
                 "total_cost": asked.get("total_cost")}, stamp=_stamp(version) if held else None))
     return out

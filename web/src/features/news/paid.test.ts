@@ -141,6 +141,12 @@ test.each<[string, boolean, "left" | "right", string, string]>([
   open.mockRestore();
 });
 
+test("a job without words of its own is named by its kind", () => {
+  const { row } = paid("lost");
+  row.values = { ...row.values, text: null, intent: "deep_revision", clients: [] };
+  expect(describeNeed(row, i18n.t, "ru").facts.map((f) => f.text)).toEqual(["Проверка"]);
+});
+
 async function waitForLimit(date?: Date, late = false) {
   const { act, row, visit, id } = paid();
   const proposal = {

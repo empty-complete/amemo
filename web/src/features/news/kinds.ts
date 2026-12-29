@@ -222,8 +222,9 @@ export function describeNeed(row: Need, t: TFunction, lang: string, inside = fal
           : ways.right === "resume"
             ? t("news.goOn", { why })
             : why;
+      const named = t(`dialogue.job_kind.${v.intent}`, { defaultValue: t("dialogue.job_kind.chat") });
       fact(
-        v.text && `«${v.text}»`,
+        v.text ? `«${v.text}»` : named,
         client && t("news.apiKey", { name: client.charAt(0).toUpperCase() + client.slice(1) }),
         !client || cost == null ? "" : t(price, { price: usd(cost, lang) }),
       );
