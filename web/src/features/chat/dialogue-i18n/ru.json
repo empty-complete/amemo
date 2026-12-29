@@ -326,6 +326,7 @@
     "waiting_subscription": "Продолжится {{when}}: лимит исчерпан",
     "waiting_runs": "Продолжится {{when}}: запуски на сегодня кончились",
     "waiting_client": "Продолжится {{when}}: {{program}} не отвечает",
+    "waiting_signin": "Повторит {{when}}: нужен вход в {{program}}",
     "waiting_budget": "Продолжится {{when}}: сумма ключа на сутки истрачена",
     "waiting_soon": "Сейчас продолжится",
     "programs": "Claude Code или Codex",

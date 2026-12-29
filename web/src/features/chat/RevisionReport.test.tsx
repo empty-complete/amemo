@@ -274,7 +274,7 @@ test("проверка ждёт: одна фраза, одно действие 
   given = { clients: [], switch: "provider_refused" };
   await renderWithApp(<RevisionReport id={ID} owner="owner-waits-signin" />);
   expect(await screen.findByRole("button", { name: "Войти" })).toBeVisible();
-  expect(names()).toEqual(["Остановить", "Войти"]);
+  expect(names()).toEqual(["Остановить", "Войти", "Продолжить"]);
 });
 
 test("отчёт сравнивается с прошлым под «Подробнее»; удаление спрашивает", async () => {

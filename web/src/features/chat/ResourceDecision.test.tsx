@@ -38,7 +38,7 @@ const question: NonNullable<Proposal> = {
   cost: 28,
 };
 
-test("лимит подписки: две равные кнопки, оплата не отправляется по умолчанию", async () => {
+test("лимит подписки: равные кнопки, платная последняя, оплата не отправляется по умолчанию", async () => {
   await renderWithApp(
     <ResourceDecision job={job({ ...question, clients: ["codex-api"] })} refresh={() => {}} />,
   );
@@ -46,6 +46,7 @@ test("лимит подписки: две равные кнопки, оплат�
   // цена стоит в самой кнопке: нажатие, которое тратит деньги, называет сумму
   expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([
     "Остановить",
+    "Продолжить",
     expect.stringMatching(/^Продолжить за деньги, до 0,28\s\$ за шаг$/),
   ]);
   for (const button of screen.getAllByRole("button")) {
@@ -91,20 +92,80 @@ test("в разговоре предупреждение об оплате на�
   expect(document.body).not.toHaveTextContent("Sample-Model");
 });
 
-test.each([
-  ["provider_failed", "Codex не отвечает"],
-  ["provider_timeout", "Codex не отвечает"],
-  ["runs_limit", "На сегодня хватит"],
-  ["amount_spent", "Утверждённой суммы не хватит"],
-] as const)("причина %s — своя короткая фраза", async (reason, text) => {
+test("молчащая программа названа по имени из шага", async () => {
+  const steps = [refusedStep("codex", "provider_failed")];
   await renderWithApp(
     <ResourceDecision
-      job={job({ ...question, switch: reason }, "waiting_user", { steps: [refusedStep("codex", reason)] })}
+      job={job({ ...question, switch: "provider_failed" }, "waiting_user", { steps })}
       refresh={() => {}}
     />,
   );
-  expect(await screen.findByText(text)).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: PAY })).toBeVisible();
+  expect(await screen.findByText("Codex не отвечает")).toBeInTheDocument();
+});
+
+// Everything the service can make a job wait for or ask, and what the card shows: the words, then the buttons
+// in their order. S «Остановить», L «Войти», R «Продолжить», P «Продолжить за деньги». The whole table, with
+// what stands in «Новое» and what wakes each, is WAYS in tests/test_catalyst_connections.py.
+const KEY = ["codex-api"] as const;
+const NO = [] as const;
+const FREE = "Claude Code или Codex";
+const LIMIT = "Продолжится в 14:30: лимит исчерпан";
+const SILENT = `Продолжится в 14:30: ${FREE} не отвечает`;
+const SIGN = `Повторит в 14:30: нужен вход в ${FREE}`;
+const LETTER: Record<string, string> = { Остановить: "S", Войти: "L", Продолжить: "R" };
+test.each([
+  // it waits by itself, and the time is known
+  ["provider_timeout", NO, { waiting: "retry" }, SILENT, "S"],
+  ["provider_limit", KEY, { waiting: "subscription" }, LIMIT, "SP"],
+  ["provider_limit", NO, { waiting: "subscription" }, LIMIT, "S"],
+  ["runs_limit", KEY, { waiting: "subscription" }, "Продолжится в 14:30: запуски на сегодня кончились", "SP"],
+  ["amount_spent", KEY, { waiting: "subscription" }, LIMIT, "SP"],
+  ["provider_refused", KEY, { waiting: "subscription" }, SIGN, "SLRP"],
+  ["provider_refused", NO, { waiting: "subscription" }, SIGN, "SLR"],
+  ["provider_failed", KEY, { waiting: "subscription" }, SILENT, "SP"],
+  ["provider_failed", NO, { waiting: "subscription" }, SILENT, "S"],
+  ["key_budget", NO, { waiting: "budget" }, "Продолжится в 14:30: сумма ключа на сутки истрачена", "S"],
+  // left by 0.1.0a19: a sign-in later than its deadline, and a wait for the sum without a question
+  ["provider_refused", NO, { waiting: "subscription", late: true }, SIGN, "SLR"],
+  [null, NO, { waiting: "budget" }, "Ожидает бюджета", "S"],
+  // it asks, and only an answer or a change moves it
+  ["provider_refused", KEY, {}, `Нужен вход в ${FREE}`, "SLP"],
+  ["provider_refused", NO, {}, `Нужен вход в ${FREE}`, "SL"],
+  ["provider_timeout", KEY, {}, `${FREE} не отвечает`, "SRP"],
+  ["provider_failed", NO, { manual: true }, `${FREE} не отвечает`, "SR"],
+  ["provider_limit", KEY, { manual: true }, "Лимит подписки исчерпан", "SRP"],
+  ["provider_limit", NO, { manual: true }, "Лимит подписки исчерпан", "SR"],
+  ["provider_refused", KEY, { manual: true }, `Нужен вход в ${FREE}`, "SLRP"],
+  ["provider_refused", NO, { manual: true }, `Нужен вход в ${FREE}`, "SLR"],
+  ["provider_refused", KEY, { manual: true, signed_in: true }, "Сейчас продолжится", "SR"],
+  ["amount_spent", KEY, { manual: true }, "Утверждённой суммы не хватит", "SRP"],
+  ["key_changed", KEY, {}, "Подключения изменились", "SP"],
+  ["independent_review", KEY, {}, "Ответ не проверен: нужна вторая модель", "SP"],
+  ["independent_review", NO, { manual: true }, "Ответ не проверен: нужна вторая модель", "SR"],
+  ["runs_limit", KEY, { manual: true }, "На сегодня хватит", "SP"],
+  ["runs_limit", NO, { manual: true }, "На сегодня хватит", "S"],
+  ["key_budget", NO, { manual: true }, "Не хватает бюджета на ключ API", "SR"],
+  // the answer of a paid step did not come: it is never sent again
+  [null, NO, {}, "Оплата могла пройти", "S"],
+] as const)("у ожидания всегда есть выход: %s %j %j", async (reason, clients, more, words, buttons) => {
+  const waits = "waiting" in more;
+  const proposal = reason && {
+    ...question,
+    switch: reason,
+    clients: [...clients],
+    ...more,
+    ...(waits && { retry: at(22, 14, 30, 0) }),
+  };
+  const steps = reason || waits ? [] : [refusedStep("codex-api", "unconfirmed_dispatch")];
+  await renderWithApp(
+    <ResourceDecision
+      job={job(proposal, waits ? "waiting_budget" : "waiting_user", { steps })}
+      refresh={() => {}}
+    />,
+  );
+  expect(await screen.findByText(words, { exact: !!reason || waits })).toBeVisible();
+  const letters = screen.getAllByRole("button").map((b) => LETTER[b.textContent ?? ""] ?? "P");
+  expect(letters.join("")).toBe(buttons);
 });
 
 test("пока ждём подписку, отдельно видна причина нового предложения", async () => {
@@ -118,19 +179,9 @@ test("пока ждём подписку, отдельно видна причи
 });
 
 test.each([
-  ["provider_limit", "Лимит подписки исчерпан"],
-  ["key_budget", "Не хватает бюджета на ключ API"],
-] as const)("после остановки попыток можно продолжить вручную, %s", async (reason, words) => {
-  const clients = reason === "key_budget" ? [] : question.clients;
-  const p = { ...question, switch: reason, manual: true, clients };
-  await renderWithApp(<ResourceDecision job={job(p)} refresh={() => {}} />);
-  expect(await screen.findByText(words)).toBeVisible();
-  expect(screen.getByRole("button", { name: "Продолжить" })).toBeVisible();
-  expect(screen.getAllByRole("button")).toHaveLength(2);
-  expect(screen.queryByText("Сейчас продолжится")).toBeNull();
-});
-
-test("нет входа: «Войти» открывает настройки Каталиста, а задача ждёт и больше не спрашивает", async () => {
+  ["первый вопрос", {}],
+  ["попытки кончились", { manual: true }],
+] as const)("нет входа, %s: «Войти» открывает настройки Каталиста, а задача ждёт", async (_, more) => {
   const sent: unknown[] = [];
   server.use(
     http.post("*/api/v1/catalyst/jobs/:id/actions", async ({ request }) => {
@@ -146,48 +197,17 @@ test("нет входа: «Войти» открывает настройки К
   const open = vi.spyOn(settingsWindow, "open").mockImplementation(() => {});
   await renderWithApp(
     <ResourceDecision
-      job={job({ ...question, switch: "provider_refused" }, "waiting_user", {
+      job={job({ ...question, switch: "provider_refused", ...more }, "waiting_user", {
         steps: [refusedStep("claude-code", "provider_refused")],
       })}
       refresh={() => {}}
     />,
   );
   expect(await screen.findByText("Нужен вход в Claude Code")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: PAY })).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Войти" }));
   expect(open).toHaveBeenCalledWith("keeper");
   await waitFor(() => expect(sent).toEqual(["wait"]));
   open.mockRestore();
-});
-
-test("ожидание подписки: время следующей попытки, ключ API и остановка", async () => {
-  const retry = Math.floor(new Date(2026, 11, 22, 14, 30).getTime() / 1000);
-  await renderWithApp(
-    <ResourceDecision
-      job={job({ ...question, clients: ["codex-api"], waiting: "subscription", retry }, "waiting_budget")}
-      refresh={() => {}}
-    />,
-  );
-  expect(await screen.findByText("Продолжится в 14:30: лимит исчерпан")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: PAY })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Остановить" })).toBeInTheDocument();
-});
-
-test("временный сбой повторяется сам: ключ API не предлагается", async () => {
-  const retry = Math.floor(new Date(2026, 11, 22, 10, 5).getTime() / 1000);
-  await renderWithApp(
-    <ResourceDecision
-      job={job(
-        { ...question, switch: "provider_failed", clients: [], waiting: "retry", retry },
-        "waiting_budget",
-      )}
-      refresh={() => {}}
-    />,
-  );
-  expect(
-    await screen.findByText("Продолжится в 10:05: Claude Code или Codex не отвечает"),
-  ).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: PAY })).toBeNull();
 });
 
 test.each([
@@ -222,27 +242,6 @@ test("лимит сбросится позже срока задачи: так �
   expect(screen.getByRole("button", { name: "Остановить" })).toBeInTheDocument();
 });
 
-test("свои запуски Каталиста кончились: заголовок про запуски, а не про подписку", async () => {
-  await renderWithApp(
-    <ResourceDecision
-      job={job(
-        { ...question, switch: "runs_limit", waiting: "subscription", retry: at(22, 14, 30, 0) },
-        "waiting_budget",
-      )}
-      refresh={() => {}}
-    />,
-  );
-  expect(await screen.findByText("Продолжится в 14:30: запуски на сегодня кончились")).toBeInTheDocument();
-});
-
-test("независимой проверке остался только ключ: свой вопрос", async () => {
-  await renderWithApp(
-    <ResourceDecision job={job({ ...question, switch: "independent_review" })} refresh={() => {}} />,
-  );
-  expect(await screen.findByText("Ответ не проверен: нужна вторая модель")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: PAY })).toBeInTheDocument();
-});
-
 test("ключ уже выбран для задачи: ожидание не предлагает его снова", async () => {
   await renderWithApp(
     <ResourceDecision
@@ -266,21 +265,6 @@ test("в списке настроек каждый блок говорит, к�
   );
   expect(await screen.findByRole("group", { name: "Сравнение · 22 дек., 09:12" })).toBeInTheDocument();
   expect(screen.getByText("Сравнение · 22 дек., 09:12")).toBeInTheDocument();
-});
-
-test("ждёт, потому что нет входа: только вход и остановка", async () => {
-  await renderWithApp(
-    <ResourceDecision
-      job={job(
-        { ...question, switch: "provider_refused", waiting: "subscription", retry: at(22, 14, 30, 0) },
-        "waiting_budget",
-      )}
-      refresh={() => {}}
-    />,
-  );
-  expect(await screen.findByText("Нужен вход в Claude Code или Codex")).toBeInTheDocument();
-  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Остановить", "Войти"]);
-  expect(document.body.textContent).not.toMatch(/Продолжится/);
 });
 
 test("вход в программу подтверждает задача, даже если сама программа уже видит вход", async () => {
@@ -315,21 +299,6 @@ test("вход в программу подтверждает задача, да
   await waitFor(() => expect(sent).toEqual(["resume"]));
 });
 
-test("после трёх сбоев ожидание говорит, что программа не отвечает", async () => {
-  await renderWithApp(
-    <ResourceDecision
-      job={job(
-        { ...question, switch: "provider_failed", waiting: "subscription", retry: at(22, 14, 30, 0) },
-        "waiting_budget",
-      )}
-      refresh={() => {}}
-    />,
-  );
-  expect(
-    await screen.findByText("Продолжится в 14:30: Claude Code или Codex не отвечает"),
-  ).toBeInTheDocument();
-});
-
 test("время на открытой странице идёт: прошедшее время сменяется на «сейчас»", async () => {
   vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
   vi.setSystemTime(new Date(2026, 11, 22, 10, 0));
@@ -345,18 +314,6 @@ test("время на открытой странице идёт: прошедш
     vi.advanceTimersByTime(21_000);
   });
   expect(screen.getByText("Сейчас продолжится")).toBeInTheDocument();
-});
-
-test("подключения изменились после ответа: вопрос задаётся снова, ждать нечего", async () => {
-  await renderWithApp(
-    <ResourceDecision
-      job={job({ ...question, switch: "key_changed" }, "waiting_user", { switch: "ask" })}
-      refresh={() => {}}
-    />,
-  );
-  expect(await screen.findByText("Подключения изменились")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: PAY })).toBeInTheDocument();
-  // nothing is left to wait for
 });
 
 test.each([
