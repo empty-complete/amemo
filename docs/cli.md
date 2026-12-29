@@ -101,7 +101,7 @@ crystals itself; you can choose others there, in Settings → Crystals. `amemo s
 crystal.
 
 `amemo crystal list` shows the crystals with record counts. `create NAME` adds one, `rename ID NAME` renames it,
-`move ID REF...` moves records into it without a new revision. `merge ID --into ID` moves all records into another
+`move ID REF...` moves records into it without a new version. `merge ID --into ID` moves all records into another
 crystal and closes the first one. There is no delete. The main crystal and the crystals that receive new records
 cannot be merged away. `publish ID REF...` moves personal records into a connected cloud crystal, `kinds ID` shows
 and sets the kinds of records a crystal accepts. Only a person changes crystals. The main crystal and the database
@@ -116,7 +116,7 @@ answers whether a crystal the server names is the same crystal made again from t
 
 `amemo remote sync [NAME]` exchanges now. `--off --confirm` keeps the crystal in brief: the connection stays and the
 copy on this computer is removed; `--move-to CRYSTAL` takes the records that were not sent into a personal crystal.
-`--on` makes the copy again. `--resend-lost` sends again the revisions a server lost when it was restored from a
+`--on` makes the copy again. `--resend-lost` sends again the versions a server lost when it was restored from a
 backup; a version that waited for a decision waits there again, and so does an edit of a program over the text of a
 person. A waiting version stays here when it would not wait there, when another version of yours already waits there,
 and when another member wrote it: it leaves from their own computer. A text the server refuses stays here too, and
