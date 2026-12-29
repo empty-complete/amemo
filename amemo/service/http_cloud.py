@@ -275,7 +275,7 @@ TEXT = {
                      "Введите здесь код, который покажет amemo."),
            "keep": "Не закрывайте эту страницу. Она обновится сама.",
            "code_prompt": "Введите код, который показывает amemo на вашем компьютере.",
-           "code": "Код из amemo", "enter": "Войти", "code_wrong": "Код не подошёл. Осталось попыток: {left}.",
+           "enter": "Войти", "code_wrong": "Код не подошёл. Осталось попыток: {left}.",
            "refused": "Вход не начат. Начните его в amemo на компьютере: «Настройки → Приложения».",
            "done": "Вход завершён. Эту страницу можно закрыть.",
            "expired": "Время вышло. Вернитесь в {client} и начните вход снова.",
@@ -287,7 +287,7 @@ TEXT = {
                      "Type here the code that amemo shows."),
            "keep": "Keep this page open. It updates itself.",
            "code_prompt": "Type the code that amemo shows on your computer.",
-           "code": "Code from amemo", "enter": "Sign in", "code_wrong": "The code is wrong. Tries left: {left}.",
+           "enter": "Sign in", "code_wrong": "The code is wrong. Tries left: {left}.",
            "refused": "The sign-in did not start. Start it in amemo on your computer: “Settings → Apps”.",
            "done": "Sign-in is complete. You can close this page.",
            "expired": "Time is up. Go back to {client} and start the sign-in again.",
@@ -301,23 +301,54 @@ def _lang(request: Request) -> str:
     return chosen if chosen in TEXT else "ru"
 
 
+# цвета, шрифты и углы — те же, что у окон программы (web/src/styles/theme.css); на телефоне карточка — вся страница
+STYLE = (
+    ":root{color-scheme:light dark;--bg:#faf9f6;--card:#fff;--fg:#302f2b;--muted:#6d6a64;--line:#d7d4cb;"
+    "--field:#f3f2ee;--press:oklch(22% .012 265);--ink:oklch(98.5% .003 265);--focus:oklch(56% .19 255);"
+    "--bad:#b3392b;--bad-ink:#fff}"
+    "@media (prefers-color-scheme:dark){:root{--bg:#1b1b1a;--card:#252523;--fg:#eeede9;--muted:#aaa8a1;--line:#484744;"
+    "--field:#343431;--press:oklch(95% .005 265);--ink:oklch(16% .01 265);--focus:oklch(72% .14 255);"
+    "--bad:#ef8a7d;--bad-ink:#1b1b1a}}"
+    "*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:1rem/1.5 'Segoe UI',system-ui,"
+    "-apple-system,Roboto,'Noto Sans','Helvetica Neue',Arial,sans-serif}"
+    "main{width:min(27rem,100%);margin:12vh auto;padding:24px;background:var(--card);border:1px solid var(--line);"
+    "border-radius:14px}h1{font-size:1.25rem;line-height:1.25;font-weight:600;margin:0 0 20px}"
+    ".brand{font:600 1.5rem/1 Georgia,'Times New Roman',serif;letter-spacing:-.05em}"
+    "p{margin:0;text-wrap:pretty}.muted{color:var(--muted);font-size:.875rem}"
+    "dl{display:flex;justify-content:space-between;gap:16px;margin:0 0 16px;padding:0 0 12px;"
+    "border-bottom:1px solid var(--line)}dt{color:var(--muted)}dd{margin:0;font-weight:600;overflow-wrap:anywhere}"
+    "ol{margin:0 0 16px;padding-left:1.5rem}li{margin:0 0 8px;text-wrap:pretty}"
+    "form{display:flex;flex-direction:column;gap:12px}"
+    "input.code{width:100%;height:3rem;padding:0 12px;border:1px solid var(--line);border-radius:.5rem;"
+    "background:var(--field);color:inherit;font:600 1.375rem/1 'Cascadia Mono',ui-monospace,'SF Mono','Roboto Mono',"
+    "Menlo,Consolas,monospace;letter-spacing:.12em;text-align:center;text-transform:uppercase}"
+    "button{height:2.75rem;border:0;border-radius:.5rem;background:var(--press);color:var(--ink);font:inherit;"
+    "font-weight:600;cursor:pointer}:is(input,button):focus-visible{outline:2px solid var(--focus);outline-offset:1px}"
+    ".bad{display:flex;align-items:center;gap:8px;color:var(--bad)}.bad i{flex:none;width:1.125rem;height:1.125rem;"
+    "border-radius:50%;background:var(--bad);color:var(--bad-ink);font-size:.8125rem;line-height:1.125rem;"
+    "font-weight:600;font-style:normal;text-align:center}"
+    "@media (max-width:480px){body{background:var(--card)}main{margin:0;padding:32px 16px;border:0}}"
+)
+
+
 def _page(language: str, kind: str, *, client: str | None = None, handle: str | None = None,
           refresh: str | None = None, detail: str | None = None, status: int = 200) -> HTMLResponse:
     t = TEXT[language]
     e = html.escape
-    body = [f"<h1>{e(t['title'])}</h1>"]
+    body = [f"<h1>{e(t['title']).replace('amemo', '<span class=brand>amemo</span>')}</h1>"]
     if kind == "waiting":
         # что нажать сейчас и куда пойдёт код: человек видит дорогу целиком, прежде чем уйти с этой страницы
         body += [f"<dl><dt>{e(t['client'])}</dt><dd>{e(client or '')}</dd></dl>",
-                 f"<ol>{''.join(f'<li>{e(step)}</li>' for step in t['steps'])}</ol>",
+                 f"<ol>{''.join(f'<li>{e(step)}</li>' for step in t['steps']).replace(' →', '&nbsp;→')}</ol>",
                  f"<p class=muted>{e(t['keep'])}</p>"]
     elif kind == "code":
-        body += [f"<p>{e(t['code_prompt'])}</p>"]
-        if detail:
-            body.append(f"<p class=warn>{e(detail)}</p>")
-        body.append(f'<form method="post" action="{WAIT}"><input type="hidden" name="request" value="{e(handle or "")}">'
-                    f'<label for=code>{e(t["code"])}</label><input id=code name=code class=code autocomplete=off '
-                    f'inputmode=text maxlength=9 required autofocus><button type=submit>{e(t["enter"])}</button></form>')
+        wrong = f'<p class=bad id=wrong role=alert><i aria-hidden=true>!</i>{e(detail)}</p>' if detail else ""
+        body.append(f'<form method="post" action="{WAIT}">'
+                    f'<input type="hidden" name="request" value="{e(handle or "")}">'
+                    f'<label for=code>{e(t["code_prompt"])}</label>'
+                    f'<input id=code name=code class=code autocomplete=off inputmode=text '
+                    f'maxlength=9 required autofocus{" aria-describedby=wrong" if wrong else ""}>{wrong}'
+                    f'<button type=submit>{e(t["enter"])}</button></form>')
     else:
         body.append(f"<p>{e(t.get(kind, t['error']).format(client=client or t['app']))}</p>")
         if detail:
@@ -325,17 +356,7 @@ def _page(language: str, kind: str, *, client: str | None = None, handle: str | 
     meta = f'<meta http-equiv="refresh" content="3;url={e(refresh)}">' if refresh else ""
     page = (f'<!doctype html><html lang="{language}"><head><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width, initial-scale=1">{meta}<title>{e(t["title"])}</title>'
-            "<style>:root{color-scheme:light dark;--bg:#f7f7f5;--fg:#1d1d1b;--muted:#6b6b66;--card:#fff}"
-            "@media (prefers-color-scheme:dark){:root{--bg:#141413;--fg:#eceae4;--muted:#a3a19a;--card:#1f1f1d}}"
-            "body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}"
-            "main{max-width:28rem;margin:10vh auto;padding:24px 16px;background:var(--card);border-radius:16px}"
-            "h1{font-size:1.25rem;margin:0 0 12px}dt{color:var(--muted);font-size:.875rem}dd{margin:0 0 12px}"
-            "ol{margin:0 0 12px;padding-left:1.25rem}li{margin:0 0 4px}"
-            ".code{font:600 1.5rem/1.2 ui-monospace,monospace;letter-spacing:.1em}.muted{color:var(--muted)}"
-            "form{display:flex;flex-direction:column;gap:12px}input.code{width:10ch;padding:8px}"
-            "button{padding:10px;border-radius:10px;border:0;background:var(--fg);color:var(--bg);font:inherit}"
-            ".warn{color:#c0392b}"
-            f"</style></head><body><main>{''.join(body)}</main></body></html>")
+            f"<style>{STYLE}</style></head><body><main>{''.join(body)}</main></body></html>")
     return HTMLResponse(page, status_code=status, headers=PAGE_HEADERS)
 
 

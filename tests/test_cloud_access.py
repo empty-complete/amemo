@@ -288,12 +288,22 @@ def test_the_sign_in_page_names_the_app_and_where_to_go():
              "en": ("Settings → Apps", "“Look”", "“Allow”", "Go back to Claude")}
     for language, (place, look, allow, back) in words.items():
         pages = {kind: http_cloud._page(language, kind, client="Claude", handle="amow_x").body.decode()
+                 .replace("&nbsp;", " ")
                  for kind in ("waiting", "code", "refused", "done", "expired", "unknown", "error")}
         assert place in pages["waiting"] and place in pages["refused"]
         assert look in pages["waiting"] and allow in pages["waiting"] and back in pages["expired"]
         for kind, page in pages.items():
             text = re.sub(r"<style>.*?</style>|<[^>]+>", " ", page, flags=re.S).lower()
             assert not re.search(r"\b(чат|chat)", text) and "{" not in text, (language, kind)   # not «начат»
+
+
+def test_the_code_page_asks_for_the_code_once():
+    """One label over the field, and a wrong code is told under it, tied to the field."""
+    from amemo.service import http_cloud
+
+    page = http_cloud._page("ru", "code", client="Claude", handle="amow_x", detail="Код не подошёл.").body.decode()
+    assert page.count("Введите код") == 1 and page.count("<label for=code>") == 1
+    assert "aria-describedby=wrong" in page and "id=wrong role=alert" in page
 
 
 def test_deny_redirects_with_access_denied(svc):
