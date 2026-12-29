@@ -746,7 +746,8 @@ export default ({
       await check.waitFor();
       await shot(page, "people-claim");
       await check.click();
-      await page.getByRole("dialog", { name: t("people.claim.check"), exact: true }).waitFor();
+      const question = t("people.claim.says", { name: "Анна Петрова (2)", before: "Анна Петрова" });
+      await page.getByRole("dialog", { name: question, exact: true }).waitFor();
       await shot(page, "people-claim-check");
     },
     // the bundles as a page of their own: what to take, the bundle that is ready, the import

@@ -340,7 +340,7 @@ beside it takes it off that server only. Without a connection the line is «Уй
 «Убрать» sends it again. An administrator removes a card from the server and closes its id («Убрать с сервера» on the
 person's page, `DELETE /api/v1/team/people/{id}`) and opens it again («Вернуть на сервер» in the same place, `PUT`;
 access log `people_close`, `people_open`); the card itself returns when the member shows it again. The closed ids stand
-in `GET /api/v1/team/people` (`closed`). Two members with one id show the administrator «Тот же id: Анна (2)» on the
+in `GET /api/v1/team/people` (`closed`). Two members with one id show the administrator «Тот же номер: Анна (2)» on the
 person's page; a press opens «Команда». Readers lay their own card only; agents' tokens get 403 on every card address,
 and cards are not in search, MCP or the Catalyst.
 
@@ -351,7 +351,7 @@ brought by others. Servers never talk to each other. An administrator sees «Ч�
 with `PUT /api/v1/team/people {brought: false}`, which removes the brought cards (access log `people_brought`). At home
 they stand under «Нет общих записей» until the person meets them; «Очистить» removes them, and «Получать» off reads
 no new ones (the switch stands under «Люди» while a server with cards is connected). A person who lost the key names the old id on
-the new card («Раньше вы были» · «Да»); somebody who knew the old id sees «Говорит: раньше …» · «Проверить» with the
+the new card («Раньше вы были» · «Да»); somebody who knew the old id sees «Анна Петрова – это Анна П.?» · «Проверить» with the
 old card and joins the two by «Один человек»; a claim alone changes no name, record or right. A person who finds
 the old key and enters it («Ввести другой ключ» in the menu of «Личный ключ») needs no such press: the old card is
 signed as a pointer to the new id, the shown new card names the old one, and everybody who has both cards sees one row.
@@ -370,7 +370,7 @@ Every member's amemo checks each signature again over its own copy (`signatures`
 /api/v1/sync/changes`, the keys in the person document). A right signature shows nothing. A text the server changed,
 or one that names another author, says «Подпись не подходит» ("The signature does not match") in the grey line of the
 record and at the row of that version, whatever the reason. New id requests appear in **New**. The settings show the
-full id for comparison before the administrator decides. The page of a person says «С подписью: 40 из 52» ("Signed: 40 of 52"): their
+full id for comparison before the administrator decides. The page of a person says «Подписано записей 40 из 52» ("Signed records 40 of 52"): their
 texts in this computer's cloud crystals since their id is known here. «Один человек с…» between a person and the card
 of another id accepts that id here, so its signatures under that person carry no mark; «Разделить» takes it back. Both
 stay on that computer.
