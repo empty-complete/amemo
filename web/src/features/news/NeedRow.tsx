@@ -277,6 +277,9 @@ export function NeedRow({ row, visit, id, inside, atRecord }: RowProps) {
       return;
     }
     if (action === "show" && !open) visit.toggle(key);
+    submit(action);
+  };
+  const submit = (action: Action) => {
     void guard.run(
       action,
       async (signal) => {
@@ -461,7 +464,7 @@ export function NeedRow({ row, visit, id, inside, atRecord }: RowProps) {
             close={() => setDialog(null)}
             refuse={() => {
               setDialog(null);
-              act("left", dialog);
+              submit("left");
             }}
             allowed={(text, host, until) => {
               setCode({ text, host, until });

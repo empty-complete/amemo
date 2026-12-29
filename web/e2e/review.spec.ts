@@ -60,6 +60,19 @@ test("on a phone the gaps above and below the answers match", async ({ page }) =
   expect(pair.y - text.y - text.height).toBeCloseTo(box.y + box.height - pair.y - pair.height, 0);
 });
 
+test("refusing access in the dialog sends the decision and answers the row", async ({ page }) => {
+  await page.goto("./news?needs=signin");
+  await page.getByRole("button", { name: /^Выбрать доступ,/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Доступ для Claude" });
+  const sent = page.waitForRequest(
+    (r) => r.method() === "POST" && r.url().includes("/api/v1/cloud-access/requests/"),
+  );
+  await dialog.getByRole("button", { name: "Отклонить" }).click();
+  expect((await sent).postDataJSON()).toEqual({ decision: "deny" });
+  await expect(dialog).toBeHidden();
+  await expect(page.locator(".need > .need-actions")).toHaveText("Отказано");
+});
+
 test("one answer stays on Back and leaves on a new visit", async ({ page }) => {
   await page.goto("./news?needs=edit");
   const row = page.locator(".need");
