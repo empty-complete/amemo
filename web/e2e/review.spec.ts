@@ -55,6 +55,7 @@ test("on a phone the gaps above and below the answers match", async ({ page }) =
   await page.goto("./news?needs=signin");
   const row = page.locator(".need");
   await expect(row).toBeVisible();
+  await expect(row.locator(".need-title")).toHaveCSS("text-wrap", "balance");
   const text = await row.locator(".need-text").boundingBox();
   const pair = await row.locator(".need-actions").boundingBox();
   const box = await row.boundingBox();

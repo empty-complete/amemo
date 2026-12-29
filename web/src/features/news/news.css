@@ -583,6 +583,9 @@ html[data-w="slim"] .news-over:has(+ .rec) {
   .need-title {
     -webkit-line-clamp: 3;
   }
+  .need:not(.need-child) > .need-text .need-title {
+    text-wrap: balance;
+  }
   .need:not(.need-child) > .need-actions,
   .need:not(.need-child) > .need-actions[data-one],
   .need > .unfold {
