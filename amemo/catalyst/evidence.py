@@ -19,7 +19,9 @@ def answer(value):
     if isinstance(value, dict) and isinstance(value.get("findings"), list):
         for item in value["findings"]:
             if isinstance(item, dict) and isinstance(item.get("status"), str) and "unverified" in item:
-                item["confirmed"] = not item["unverified"] and status(item["status"]) in ACCEPTED
+                # Older research answers used this service code for checked quotations.
+                reviewed = item.get("research") is True and item["status"] == "reviewed"
+                item["confirmed"] = not item["unverified"] and (reviewed or status(item["status"]) in ACCEPTED)
     return value
 
 

@@ -41,12 +41,14 @@ def test_forged_evidence_is_removed_without_relocating_duplicate_quotes():
 
 
 @pytest.mark.parametrize("word,accepted", [(" Supported ", True), ("resolved", True), ("disputed", False),
-                                            ("подтверждено", False), ("refuted", False)])
+                                            ("подтверждено", False), ("refuted", False), ("reviewed", False)])
 def test_only_accepted_status_with_checked_evidence_is_confirmed(word, accepted):
     item = {**finding("Candidate", []), "kind": "гипотеза", "status": word, "confirmed": True}
     value = evidence.answer({"findings": [{**item, "unverified": False}, {**item, "unverified": True}]})
     assert [f["confirmed"] for f in value["findings"]] == [accepted, False]
-    assert all(code in evidence.STATUS for code in evidence.ACCEPTED)
+    research = evidence.answer({"findings": [{**item, "research": True, "unverified": False}]})
+    assert research["findings"][0]["confirmed"] == (accepted or word == "reviewed")
+    assert all(code in evidence.STATUS for code in evidence.ACCEPTED) and "reviewed" not in evidence.STATUS
 
 
 def test_an_exact_quote_with_a_miscounted_place_is_found_by_its_text():
