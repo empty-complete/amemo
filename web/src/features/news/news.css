@@ -378,6 +378,9 @@ html[data-w="slim"] .news-over:has(+ .rec) {
 .need-child > .need-text {
   display: contents;
 }
+.need-child:has(.need-title[data-both]) {
+  padding-block: var(--s-xs);
+}
 .need-child h2 {
   min-width: 0;
   font-size: inherit;

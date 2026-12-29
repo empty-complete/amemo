@@ -42,6 +42,8 @@ test("at 1024 a group keeps its heading and answers in place while opening", asy
   await title.click();
   const child = group.locator(".need-child").first();
   await expect(child).toBeVisible();
+  await expect(child).toHaveCSS("padding-top", "8px");
+  await expect(child).toHaveCSS("padding-bottom", "8px");
   await child.locator(".news-word").last().hover();
   expect([await title.boundingBox(), await actions.boundingBox()]).toEqual(before);
   await expect(group.locator(".need-items")).toHaveCSS("margin-top", "12px");
