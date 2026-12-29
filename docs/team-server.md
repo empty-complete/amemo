@@ -736,8 +736,8 @@ by themselves, and one crystal link brings everybody back:
    автор». Anybody else gets «Принять». The amemo of an author without a personal key, and a server without its public
    address (`AMEMO_PUBLIC_URL`), cannot sign or check the request: then it is «Принять» first and «Это автор» after the
    member's «Подключить».
-4. The member presses «Подключить» and answers «Это кристалл «…», созданный заново?» (Is this the same crystal, made
-   again?). After the yes the new copy comes from the server, and the old one stays readable with everything in it.
+4. The member presses «Подключить» and answers «Это кристалл «…», созданный заново?» (Is this …, made
+   anew?). After the yes the new copy comes from the server, and the old one stays readable with everything in it.
 
 One record that two servers hold (one bundle on both, or a record published into a second crystal with the mark
 «Отметка: есть и в кристалле …») is one row in a member's amemo while the texts are equal; different texts show both

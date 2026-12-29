@@ -178,14 +178,6 @@
   }
 }
 
-/* the «i» beside a refusal: the longer reason in its title («Сервер уже знает ваш id.») */
-.teamdlg__info {
-  display: inline-flex;
-  margin-inline-start: var(--s-2xs);
-  vertical-align: middle;
-  color: var(--muted);
-  cursor: help;
-}
 /* «Закрыть прежние» with one box per computer */
 .teamsec__close {
   display: flex;
@@ -230,6 +222,27 @@
 .teamdlg__lines {
   display: grid;
   gap: 4px;
+}
+.teamdlg__lines > li {
+  display: flex;
+  gap: var(--s-xs);
+  min-width: 0;
+  font-size: var(--t-label);
+  line-height: 20px;
+}
+.teamdlg__lines > li > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--muted);
+}
+.teamdlg__lines > li > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* a question that is a step of its own: it takes the focus, so the reader hears it */
+.teamdlg__question {
+  margin: 0;
+  outline: none;
 }
 
 /* publish (net-2): records whose version the crystal holds already, each with «Отправить версию» */

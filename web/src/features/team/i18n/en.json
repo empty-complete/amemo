@@ -3,7 +3,7 @@
     "connect_title": "Connect a crystal",
     "code": "Code",
     "detached": "The copy is here, the exchange goes on.",
-    "rebuilt_question": "Is this “{{name}}”, made again?",
+    "rebuilt_question": "Is this {{name}}, made anew?",
     "connect_do": "Connect",
     "receiving": "Receiving records: {{count}}",
     "received_one": "{{count}} record received",
@@ -249,18 +249,16 @@
       "identity_mismatch": "Enter the key file in Settings first.",
       "connect_unfinished": "The connection is not finished.",
       "connect_failed": "Invitation accepted, but the connection was not saved here. Ask for a new code.",
-      "rebuilt_question": "Answer whether this is the same crystal. The invitation code is not spent.",
       "identity_taken_member": "You are here already: add this computer from the first one.",
-      "taken_info": "The server already knows your id.",
+      "taken_info": "The server already knows your number.",
       "too_many": "Wait a minute.",
       "tomorrow": "Try tomorrow.",
       "finish": "Finish",
       "crystal_not_its_own": "The server named a crystal that is not its own.",
       "bad_name": "This name cannot be used.",
       "no_name": "Enter a name.",
-      "no_link": "Paste the invitation link.",
       "no_code": "Enter the code.",
-      "identity_remote": "This amemo has another id. Ask for an invitation for a new member.",
+      "identity_remote": "This amemo has another number. Ask for an invitation for a new member.",
       "used": "This invitation is already used.",
       "hidden_character": "Remove the hidden character.",
       "proof_invalid": "The signature was not accepted, update amemo.",
@@ -316,12 +314,12 @@
     },
     "pair": {
       "found": "{{name}} · crystals: {{count}}",
-      "done": "{{crystal}}: connected",
-      "no_link": "{{crystal}}: no connection",
-      "waits": "{{crystal}}: waits for the first computer",
-      "closed": "{{crystal}}: access closed",
-      "other_id": "{{crystal}}: another id",
-      "new_link": "A new link is needed."
+      "no_link": "No connection: {{crystal}}",
+      "waits": "Waits for the first computer: {{crystal}}",
+      "closed": "Access closed: {{crystal}}",
+      "other_id": "Another number: {{crystal}}",
+      "new_link": "A new link is needed.",
+      "all": "The crystals are connected"
     },
     "ask": {
       "page": {
@@ -371,6 +369,7 @@
     "copy_info": "Without a copy you can only see records while connected.",
     "read_admin": "You are an admin",
     "login_title": "Sign in to “{{name}}”",
-    "wrong_crystal": "This invitation is for another crystal."
+    "wrong_crystal": "This invitation is for another crystal.",
+    "received_of": "{{done}} of {{total}}"
   }
 }

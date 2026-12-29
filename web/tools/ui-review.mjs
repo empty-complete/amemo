@@ -3007,7 +3007,7 @@ const scenes = {
     await dialog.getByText(t("team.everywhere")).waitFor();
     await shot(page, "40-team-connect-everywhere");
     await dialog.getByRole("button", { name: t("team.connect_do"), exact: true }).click();
-    // the window has another title from here on: «Кристалл «…» подключён»
+    // the window keeps its title until every record is here, then says «Кристалл «…» подключён»
     await page.getByRole("dialog").locator(".teamdlg__progress").waitFor();
     await shot(page, "40-team-connect-receiving");
     await page
@@ -3085,7 +3085,7 @@ const scenes = {
       rebuilt: { crystal: teamId(3), name: "Метеостанция", url: TEAM_URL, by: "address", matched: 27 },
     };
     await follow(invite);
-    await dialog.getByRole("radiogroup").waitFor();
+    await press("team.yes").waitFor();
     await shot(page, "40-team-connect-rebuilt");
     await leave();
     more = {};

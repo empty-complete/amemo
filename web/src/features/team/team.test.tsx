@@ -296,7 +296,7 @@ test("in the desktop app the server page opens in the browser through the app", 
 
 // --- connect ---
 
-test("connect: a pasted link is checked at once, the server names the crystal and role, then the first exchange", async () => {
+test("connect: a pasted link is checked at once, the server names the crystal, then the exchange", async () => {
   const user = userEvent.setup();
   await renderWithApp(<SettingsView initial="storage" />);
   await user.click(await screen.findByRole("button", { name: "Добавить" }));
@@ -305,7 +305,7 @@ test("connect: a pasted link is checked at once, the server names the crystal an
   await user.click(within(dialog).getByLabelText(ru.team.link));
   await user.paste("https://team.example.org/join#m3f9a1c0e5b7d2a4c");
   expect(await within(dialog).findByText(/Метеостанция/)).toBeInTheDocument();
-  expect(within(dialog).getByText(/участник/)).toBeInTheDocument();
+  expect(within(dialog).getByText(ru.team.read_write)).toBeInTheDocument();
   expect(within(dialog).queryByLabelText(ru.team.code)).toBeNull();
   await user.click(within(dialog).getByRole("button", { name: ru.team.connect_do }));
   await waitFor(() => expect(within(dialog).getByRole("status")).toHaveTextContent(/Получено|Получаю/), {
