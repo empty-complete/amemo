@@ -1486,7 +1486,7 @@
       "import_busy": "Another import is still running.",
       "export_changed": "The file was changed elsewhere.",
       "not_yours": "Only the person who sent the file or an administrator can take it back.",
-      "file_taken": "The author took the file back.",
+      "file_taken": "The file was removed from the cloud.",
       "file_closed": "The file is closed.",
       "not_sent": "The file is not in the cloud crystal.",
       "migration_invalid": "This is not an export of the program, or the file is damaged.",

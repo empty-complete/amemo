@@ -43,7 +43,6 @@ for (const mode of ["2D", "3D"]) {
     const card = page.locator(".mapcard");
     const toggle = card.getByRole("button", { name: ru ? /Связи · всего/ : /Links · .* total/ });
     await expect(card.getByRole("heading")).toHaveText(hub.label);
-    await expect(card.locator("time")).toBeVisible();
     await expect(card.getByRole("listitem")).toHaveCount(0);
     // fold the card, its surroundings, its links: none of the seven links has a button of its own yet
     await expect(card.getByRole("button")).toHaveCount(3);

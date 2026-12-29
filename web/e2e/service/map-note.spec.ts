@@ -45,7 +45,7 @@ test("write a note about a record of the map and return to the same selection", 
   await page.goto(`./?center=${encodeURIComponent(note)}`);
   await expect(page.locator(".home canvas").first()).toBeVisible();
   await page.getByRole("application").press("ArrowRight");
-  await expect(card).toContainText("Сравнить показания при той же влажности.");
+  await expect(card.getByRole("heading")).toHaveText("Связанная мысль о точности");
   await expect(card).not.toContainText("Проверено");
 });
 

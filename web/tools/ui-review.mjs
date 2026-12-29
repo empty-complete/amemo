@@ -3740,7 +3740,7 @@ const scenes = {
     const row = await openCloud(page);
     await row.locator(".vsum").waitFor();
     await shot(page, "65-versions-summary-line");
-    await row.getByRole("button", { name: t("versions.summary.open") }).click();
+    await row.locator(".vsum").getByRole("button", { name: t("versions.summary.open") }).click();
     await row.locator(".vsum__rows").waitFor();
     await shot(page, "65-versions-summary");
     await row.locator('[data-row="newer"]').getByRole("button").click();
@@ -5546,7 +5546,7 @@ const scenes = {
     await shot(page, "72-migration-folder-picked");
     await page.locator(".migr__back").click();
   },
-  // 105–106. «Люди» (net-4): раздел настроек со списком людей, страница человека по нажатию на строку
+  // 105. «Люди» (net-4): раздел настроек, пока людей ещё нет; список и человека снимает сцена 108
   async "105-people"(page) {
     await openPlace(page, "profile/people");
     const win = page.locator(".setwin");
@@ -5554,10 +5554,6 @@ const scenes = {
     await people.waitFor();
     await page.waitForTimeout(300);
     await shot(page, "105-people", { list: await box(people) });
-    await people.locator(".setitem__name button").last().click();
-    await page.locator(".people__page").waitFor();
-    await page.waitForTimeout(300);
-    await shot(page, "106-person");
   },
   // 107. Pass Card (net-12, net-13): «Показать Pass Card» в окне подключения — выключен, включён — сама карточка;
   // ответ сервера подменён (RemotePreview с people), карточка своя, из сцены 00
@@ -5656,7 +5652,8 @@ const scenes = {
     await card.waitFor();
     await page.waitForTimeout(300);
     await shot(page, "108-person-card", { card: await box(card) });
-    await card.getByRole("button", { name: t("pcard.back"), exact: true }).click();
+    // the words of the card may be selected and stand over the middle of the button
+    await card.getByRole("button", { name: t("pcard.back"), exact: true }).click({ position: { x: 12, y: 12 } });
     await page.waitForTimeout(400);
     await shot(page, "108-person-card-back");
   },
@@ -5835,7 +5832,7 @@ const scenes = {
     await card.waitFor();
     await page.waitForTimeout(300);
     await shot(page, "84-pass-card", { card: await box(card) });
-    await card.getByRole("button", { name: t("pcard.back"), exact: true }).click();
+    await card.getByRole("button", { name: t("pcard.back"), exact: true }).click({ position: { x: 12, y: 12 } });
     await page.waitForTimeout(400);
     await shot(page, "84-pass-card-back");
     await win.getByRole("button", { name: t("people.card.edit"), exact: true }).click();
@@ -5906,7 +5903,7 @@ const scenes = {
     const dialog = page.locator(".modal__in");
     await dialog.getByLabel(t("identity.password"), { exact: true }).fill(KEY_PASSWORD);
     await dialog.getByRole("button", { name: t("identity.next"), exact: true }).click();
-    await dialog.getByText(t("identity.words_number"), { exact: true }).waitFor({ timeout: 60_000 });
+    await dialog.locator(".keydlg__words").waitFor({ timeout: 60_000 });
     await shot(page, "82-key-words", { dialog: await box(dialog) });
     await dialog.getByRole("button", { name: t("identity.written"), exact: true }).click();
     await dialog.locator("input").first().waitFor();
@@ -6678,7 +6675,7 @@ async function openKinds(page, name) {
   await openStorage(page);
   const rows = page.locator('.setwin [data-to^="storage/c-"]');
   await (name ? rows.filter({ hasText: name }) : rows.first()).click();
-  await page.getByText(t("storage.kinds"), { exact: true }).waitFor();
+  await page.getByRole("combobox", { name: t("storage.kinds") }).waitFor();
   if (name === LAB) {
     await page.getByRole("combobox", { name: t("storage.kinds") }).fill("Гипотеза");
     await page.getByRole("option", { name: /Гипотеза/ }).waitFor();

@@ -149,7 +149,7 @@ def test_item_body_cannot_change(kb, column, value):
 
 
 @pytest.mark.parametrize("sql", ["DELETE FROM review_item", "TRUNCATE review_item CASCADE",
-                                 "DELETE FROM verification", "TRUNCATE verification"])
+                                 "DELETE FROM verification", "TRUNCATE verification CASCADE"])
 def test_delete_and_truncate_are_forbidden(kb, sql):
     record, rev = _atom(kb)
     item = _item(kb, rev, record)

@@ -6,6 +6,7 @@ from samples import make_pdf
 
 TEXT = "<p>Средняя скорость ветра на высоте десяти метров составила 4,2 м/с.</p>"
 QUOTE = "Средняя скорость ветра на высоте десяти метров составила 4,2 м/с."
+OTHER = "<p>Приложение к отчёту: описание площадки и порядок наблюдений, без измерений.</p>"
 CHANGED = "<p>Скорость ветра пересчитана по новым данным трёх станций: теперь это 3,9 м/с.</p>"
 
 
@@ -35,9 +36,9 @@ def _items(pg):
 def test_cover_pages_do_not_move_a_quote_from_an_unread_page(pg, store, tmp_path, monkeypatch):
     from amemo import review
 
-    file = make_pdf(tmp_path / "away" / "report.pdf", [TEXT, "", "", "", TEXT, ""])
+    file = make_pdf(tmp_path / "away" / "report.pdf", [TEXT, OTHER, OTHER, OTHER, TEXT, OTHER])
     old = _cited(pg, store, file, page=5)
-    make_pdf(file, [TEXT, "", "", "", CHANGED, ""])
+    make_pdf(file, [TEXT, OTHER, OTHER, OTHER, CHANGED, OTHER])
     with monkeypatch.context() as patch:
         patch.setattr(moved, "arrived", lambda *args, **kwargs: None)
         new = objects.add_file(pg, store, file, agent="person:ann", only=objects.COVER_PAGES).version
