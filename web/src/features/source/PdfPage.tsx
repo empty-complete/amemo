@@ -346,8 +346,10 @@ export default function PdfPage({
       viewport: el.clientHeight,
       size,
     };
-    const moved = !prev || prev.size !== size || prev.height !== height || prev.left !== left;
-    if (moved && current === target && (panel || zoom) && quoteX.current !== undefined) {
+    const resized = prev?.n === current && (prev.height !== height || prev.left !== left);
+    const moved = resized || prev?.size !== size;
+    // увеличенный лист читатель двигает сам: возврат к странице цитаты место не меняет
+    if ((panel ? moved : zoom && resized) && current === target && quoteX.current !== undefined) {
       el.scrollLeft = quoteLeft(sheet, quoteX.current);
     } else if (size && !zoom && (!panel || moved)) {
       const gap = Math.max(0, (el.clientWidth - size.read * scale) / 2);
