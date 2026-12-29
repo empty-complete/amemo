@@ -1,13 +1,13 @@
-// «Отозвать: Ноутбук» (net-6; spec «Отозвать»): access closes at once on every connected server, without the secret;
-// with the password (locked) a cancel is signed as well. The result: per crystal «закрыто» or «ждёт связи», then
-// «Пароль простой?» (the key was saved as a file) or «Ключ был открыт» (never saved) with «Новый ключ».
+// Access closes on each connected server. Keep the places still open until the person presses «Готово».
 import { Button } from "@heroui/react";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../../api/client";
 import { InfoTip } from "../../../ui/InfoTip";
-import { type Computer, type KeyState, keyError, withWindow } from "./api";
+import { Leaving } from "../../../ui/Leaving";
+import { type Computer, type Identity, type KeyState, keyError, withWindow } from "./api";
 import { KeyDialog } from "./KeyDialog";
+import { NewKey } from "./NewKey";
 
 export type RevokeResult = {
   crystals: { crystal: string; name: string; state: "closed" | "waiting" | "unknown" }[];
@@ -19,13 +19,13 @@ export function RevokeComputer({
   name,
   keyState,
   onClose,
-  onNewKey,
+  onRenewed,
 }: {
   computer: Computer;
   name: string;
   keyState: KeyState;
   onClose: () => void;
-  onNewKey: (stolen: boolean) => void;
+  onRenewed: (next: Identity | null) => void;
 }) {
   const { t } = useTranslation();
   const field = useId();
@@ -33,6 +33,7 @@ export function RevokeComputer({
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<RevokeResult | null>(null);
+  const [renew, setRenew] = useState<"ask" | "done">();
   const locked = keyState === "locked";
   const revoke = async () => {
     setBusy(true);
@@ -48,6 +49,7 @@ export function RevokeComputer({
           }),
         ),
       );
+      setPassword("");
       setDone(out as unknown as RevokeResult);
     } catch (e) {
       setFailure(keyError(e, t));
@@ -57,35 +59,53 @@ export function RevokeComputer({
   };
   if (done) {
     const stolen = done.after === "key_was_open";
+    const open = done.crystals.filter((c) => c.state !== "closed");
     return (
-      <KeyDialog
-        title={t("identity.revoke_title", { name })}
-        onClose={onClose}
-        actions={
-          <>
-            <Button size="sm" variant="ghost" onPress={onClose}>
+      <>
+        <KeyDialog
+          title={t("identity.revoked", { name })}
+          busy={open.length > 0}
+          onClose={onClose}
+          actions={
+            <Button size="sm" variant="outline" onPress={onClose}>
               {t("identity.done")}
             </Button>
-            <Button size="sm" onPress={() => onNewKey(stolen)}>
-              {t("identity.new_key")}
-            </Button>
-          </>
-        }
-      >
-        <ul className="keydlg__list" role="status">
-          {done.crystals.map((c) => (
-            <li key={c.crystal}>
-              {c.state === "closed"
-                ? t("identity.closed_in", { crystal: c.name })
-                : c.state === "unknown"
-                  ? t("identity.close_there", { crystal: c.name })
-                  : t("identity.waits_in", { crystal: c.name })}
-            </li>
-          ))}
-          <li className="muted">{t("identity.rest")}</li>
-        </ul>
-        <p>{stolen ? t("identity.key_was_open") : t("identity.simple_password")}</p>
-      </KeyDialog>
+          }
+        >
+          {open.length > 0 && (
+            <ul className="keydlg__list" role="status">
+              {open.map((c) => (
+                <li key={c.crystal}>
+                  {t(c.state === "unknown" ? "identity.close_there" : "identity.no_link", {
+                    crystal: c.name,
+                  })}
+                </li>
+              ))}
+            </ul>
+          )}
+          {renew !== "done" && (
+            <div className="keycomp__code">
+              {stolen && <span>{t("identity.key_was_open")}</span>}
+              <Button size="sm" variant="outline" onPress={() => setRenew("ask")}>
+                {t("identity.new_key")}
+              </Button>
+            </div>
+          )}
+        </KeyDialog>
+        <Leaving>
+          {renew === "ask" && (
+            <NewKey
+              stolen={stolen}
+              unsaved={keyState === "open"}
+              onClose={() => setRenew(undefined)}
+              onDone={(next) => {
+                setRenew("done");
+                onRenewed(next);
+              }}
+            />
+          )}
+        </Leaving>
+      </>
     );
   }
   return (

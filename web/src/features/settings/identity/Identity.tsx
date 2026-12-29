@@ -83,7 +83,6 @@ export function Identity({ onMake, children }: { onMake: () => void; children: R
   const copy = useCopy(t("identity.copy_failed"));
   const [open, setOpen] = useState<Open>(null);
   const [revoking, setRevoking] = useState<Computer | null>(null);
-  const [stolen, setStolen] = useState(false);
   const [note, setNote] = useState("");
   const settle = (next: Shown | null, line: string) => {
     if (next) qc.setQueryData(IDENTITY, next);
@@ -270,11 +269,7 @@ export function Identity({ onMake, children }: { onMake: () => void; children: R
               setRevoking(null);
               void qc.invalidateQueries({ queryKey: IDENTITY });
             }}
-            onNewKey={(was) => {
-              setRevoking(null);
-              setStolen(was);
-              setOpen("new");
-            }}
+            onRenewed={(next) => settle(next, "")}
           />
         ) : open === "save" ? (
           <SaveKey shown={shown} locked={state === "locked"} onClose={() => setOpen(null)} onSaved={settle} />
@@ -290,16 +285,9 @@ export function Identity({ onMake, children }: { onMake: () => void; children: R
           />
         ) : open === "new" ? (
           <NewKey
-            stolen={stolen}
             unsaved={state === "open"}
-            onClose={() => {
-              setStolen(false);
-              setOpen(null);
-            }}
-            onDone={(next) => {
-              setStolen(false);
-              settle(next, "");
-            }}
+            onClose={() => setOpen(null)}
+            onDone={(next) => settle(next, "")}
           />
         ) : null}
       </Leaving>
