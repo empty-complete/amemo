@@ -85,10 +85,19 @@ test("the limit is read here also when the bar below is off, and the switch stay
   const user = userEvent.setup();
   usagePolling.set(false);
   catalyst();
+  // looks at the question and leaves the answer to the mock
+  const asked = new Set<string | null>();
+  server.use(
+    http.get("*/api/v1/chat/usage", ({ request }) => {
+      asked.add(new URL(request.url).searchParams.get("once"));
+    }),
+  );
   // the journal knows of no window: a bar can come only from what was read now
   spent({ limits: [] });
   await catalystPage("usage");
   expect(await screen.findByRole("meter", { name: "Неделя" })).toHaveAttribute("value", "33");
+  // and the passes of Catalyst do not read it after that
+  expect([...asked]).toEqual(["true"]);
   const below = () => screen.getByRole("switch", { name: "Показывать лимит внизу" });
   expect(below()).not.toBeChecked();
   await user.click(below());

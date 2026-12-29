@@ -67,7 +67,9 @@ export function useUsage(always = false) {
   const key = ["provider-usage", ...scope];
   const query = useQuery({
     queryKey: key,
-    queryFn: async () => data(await api.GET("/chat/usage")),
+    // once: the passes of Catalyst do not follow a question of the page alone
+    queryFn: async () =>
+      data(await api.GET("/chat/usage", { params: { query: background ? {} : { once: true } } })),
     enabled: enabled && owner,
     refetchInterval: (query) => pollEvery(query.state.data?.providers, background),
     staleTime: EVERY,

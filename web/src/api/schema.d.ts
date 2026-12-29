@@ -5046,7 +5046,7 @@ export interface paths {
         };
         /**
          * Usage of each signed-in provider account against its limits; only the signed-in vault owner.
-         * @description Read through the clients' documented ways only — Claude Code `claude -p /usage --output-format stream-json` (usage_report), Codex `codex app-server` account/rateLimits/read. Other providers and API-key accounts are unsupported. A read is kept 5 minutes; refresh=true reads again. The answer waits for the clients at most 3 seconds; one that is still silent is read on in the background and stands as reading.
+         * @description Read through the clients' documented ways only — Claude Code `claude -p /usage --output-format stream-json` (usage_report), Codex `codex app-server` account/rateLimits/read. Other providers and API-key accounts are unsupported. A read is kept 5 minutes; refresh=true reads again. The answer waits for the clients at most 3 seconds; one that is still silent is read on in the background and stands as reading. For a day after this question the passes of Catalyst read the limit too; one with once=true does not count for them.
          */
         get: operations["getProviderUsage"];
         put?: never;
@@ -25543,6 +25543,7 @@ export interface operations {
         parameters: {
             query?: {
                 refresh?: boolean;
+                once?: boolean;
             };
             header?: never;
             path?: never;

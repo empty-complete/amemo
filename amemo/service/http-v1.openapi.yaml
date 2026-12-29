@@ -5291,9 +5291,11 @@ paths:
         Read through the clients' documented ways only — Claude Code `claude -p /usage --output-format stream-json`
         (usage_report), Codex `codex app-server` account/rateLimits/read. Other providers and API-key accounts are
         unsupported. A read is kept 5 minutes; refresh=true reads again. The answer waits for the clients at most 3
-        seconds; one that is still silent is read on in the background and stands as reading.
+        seconds; one that is still silent is read on in the background and stands as reading. For a day after this
+        question the passes of Catalyst read the limit too; one with once=true does not count for them.
       parameters:
         - { name: refresh, in: query, required: false, schema: { type: boolean, default: false } }
+        - { name: once, in: query, required: false, schema: { type: boolean, default: false } }
       responses:
         "200": { description: Usage, content: { application/json: { schema: { $ref: "#/components/schemas/ProviderUsageList" } } } }
         default: { $ref: "#/components/responses/Problem" }
