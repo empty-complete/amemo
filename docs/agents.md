@@ -8,7 +8,7 @@ and skills, the explorer panel in a chat and the background work of Catalyst. Th
 
 ## MCP tools
 
-The MCP server gives an agent 24 tools over the same operations as the HTTP API. A few more tools serve the plugin
+The MCP server gives an agent 26 tools over the same operations as the HTTP API. A few more tools serve the plugin
 hooks, the panel in the chat and Catalyst's background work; an agent does not need them.
 
 | Tool | What it does |
@@ -140,7 +140,7 @@ sign-in; make a key again from the same row.
 | Gemini CLI, Cursor, Kimi Code | the address of the amemo service on this computer |
 | VS Code | the same address, added by VS Code itself (`code --add-mcp`); it asks you before it starts the server. Without the `code` command amemo gives a link that VS Code opens |
 | Claude Code, Codex inside WSL | the program’s own `mcp add` command, run in the distribution |
-| Orca IDE | its own plugin `amemo-orca-plugin.zip` from the releases page: memory search and the review queue in the right sidebar; on Windows the setup wizard offers it |
+| Orca IDE | its own plugin `amemo-orca-plugin.zip` from the releases page: memory search, the state of the service and prompts for an agent in the right sidebar; on Windows the setup wizard offers it |
 | Claude Cloud, ChatGPT Cloud: the site and the phone | an address on the internet, see below |
 | Any other app | an access key: Settings → Apps → Another app |
 
@@ -300,8 +300,8 @@ What the direct installation writes:
 Ask "Find my notes about the seminar and show me the records you opened." In an
 [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview) host, `amemo_explore` opens a panel with the
 records the assistant recently opened in this conversation or MCP session. The panel follows new reads while it is
-open. Select a note to keep reading its revision while the list updates, follow a link, or search for another record.
-Your clicks appear under "Opened by you". A text-only host receives the references and revision numbers at the time of
+open. Select a note to keep reading its version while the list updates, follow a link, or search for another record.
+Your clicks appear under "Opened by you". A text-only host receives the references and version numbers at the time of
 the call.
 
 - **Claude Cowork on your computer.** Upload the plugin as described above, enable amemo and interactive connectors in
@@ -313,7 +313,7 @@ the call.
   [OpenAI connection guide](https://developers.openai.com/plugins/deploy/connect-chatgpt)
 - **What is shared.** Successful opens with `amemo_browse(ref=…)` and `amemo_get` enter the list. Search hits and
   neighbours enter it when opened. The visible panel asks amemo for updates through the host, and the server checks
-  access to the revisions each time. Private and retired notes are left out. The host receives the displayed contents.
+  access to the versions each time. Private and retired notes are left out. The host receives the displayed contents.
 - **Limits.** The panel shows up to 20 recent reads. ChatGPT supplies a conversation ID; other hosts can use an MCP
   session or a stdio connection. A host without either can show chosen reads with `amemo_explore(read_ids=[…])`. The
   server keeps the list in memory until it restarts.
@@ -330,7 +330,8 @@ shows it as Catalyst of yours. There it links records of the same crystal, whoev
 the title and the kind only of records that you or your agents wrote; an edit of a text that a person typed or checked
 waits there for a person. It splits and merges records only in your own crystals. A link it made in a cloud crystal you
 can remove, like any of its links. On a server of 0.1.0a19 it only makes links. It checks every proposal in a separate
-run. To have another model check them, turn on **Second model checks** in Settings → Catalyst → **Background work** and choose the model.
+run. To have another model check them, turn on **Second model checks** in Settings → Catalyst → **Background work** and
+choose the model.
 
 The first background agent turns this work on. If you turned it off yourself, it stays off. A pass runs once a day, in
 a quiet minute while the amemo app for Windows is open; days on which the computer was off are caught up by one pass.
@@ -420,14 +421,29 @@ When you send a spoken change, the panel model receives the transcribed request,
 the title, the language and the full draft, including any selection. The audio stays on this computer. If the
 title or text contains `<private>` anywhere, amemo sends nothing. You decide whether to apply the suggestion.
 
+**Files in a question.** The panel takes up to five files of 20 MB, a picture of 5 MB, and says at once when a file
+cannot be read. amemo takes the text out on this computer (UTF-8 text, PDF text, DOCX, XLSX, PPTX), leaves out
+`<private>…</private>` and gives the model whole pages, up to 40,000 characters in all, only with the question. The
+originals stay with the conversation until you delete it; exchange and backups leave them out. Not every model reads
+pictures. They wait in the open page, which makes them smaller, up to 7 MB together. The service drops a picture after
+the exchange, and the page sends it again with the next question. After a reload **The picture was not kept** stands in
+its place.
+
+**Jobs for money.** A check of a crystal, a review of articles and a search on the web take the connections in the order
+set in **Usage** → **Connections and spending**. Without a subscription, or when a key stands first, they spend within
+**Jobs by key per day**. At the limit of a subscription a job waits for the next free try, or you let it go on for
+money: Catalyst names the most the remaining steps can cost when it knows the prices, and asks again when the key has
+changed or the sum is not enough. When nobody knows the time of the reset, it tries six times and then waits for
+**Go on**.
+
 The row **Account** in Settings → Catalyst lists the accounts of whoever answers. **Claude Code sign-in** is the
 program's own sign-in on this computer, that is, your subscription. amemo removes `ANTHROPIC_API_KEY` and
 `ANTHROPIC_AUTH_TOKEN` from every Claude Code process it starts, so a key set for other programs does not move
 Catalyst to API billing. If you are signed out, **Sign in** opens `claude /login` in a terminal (Windows) or shows the
 command. For Claude and OpenAI you can add an API key: **Account** → **Add a key…**; it needs no sign-in. amemo first
-asks the provider about the key and does not keep one that it refused. The key is stored in the amemo database, shown only by its last
-four characters and left out of backups. Work with a key is billed to the API; **Jobs by key per day** in **Usage**
-sets how much jobs may spend, at first nothing. Answers and background work are not held by this sum.
+asks the provider about the key and does not keep one that it refused. The key is stored in the amemo database, shown
+only by its last four characters and left out of backups. Work with a key is billed to the API; **Jobs by key per day**
+in **Usage** sets how much jobs may spend, at first nothing. Answers and background work are not held by this sum.
 
 Catalyst keeps its own notes in its own crystal. The entry **Catalyst** under the folders of the library shows them,
 and the author filter **Catalyst** of the library shows its other records. The switch **Remember while working** in
