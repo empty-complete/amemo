@@ -5,7 +5,7 @@ import { MENU } from "./store";
 export interface Turn {
   /** the list is shown */
   menu: boolean;
-  /** the list came back by «‹ Настройки»: it takes the focus */
+  /** the list came back by «‹ Настройки»: it moves in from the left and takes the focus */
   back: boolean;
   show: (menu: boolean) => void;
   up: () => void;

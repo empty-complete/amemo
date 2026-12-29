@@ -389,6 +389,24 @@ test("a phone: the list first, then the place alone, «‹ Настройки» 
   expect(menu().getByRole("button", { name: "Общие" })).toHaveFocus();
 });
 
+test("a phone slides between the list and the same place in both directions", async () => {
+  phone();
+  const user = userEvent.setup();
+  const played = watchPlays();
+  await renderWithApp(<SettingsView />);
+  const profile = await menu().findByRole("button", { name: "Профиль" });
+  await user.click(profile);
+  await user.click(screen.getByRole("button", { name: "Настройки" }));
+  expect(profile).toHaveFocus();
+  await user.click(profile);
+  const pages = played.filter(({ el }) => el.matches(".setview__page, .setview__nav"));
+  expect(pages.map(({ el, from }) => [el.className, from.translate])).toEqual([
+    ["setview__page", "8px 0"],
+    ["setview__nav", "-8px 0"],
+    ["setview__page", "8px 0"],
+  ]);
+});
+
 test("a phone: an address of a place opens the place, not the list", async () => {
   phone();
   await renderWithApp(<SettingsView initial="hotkeys" />);
