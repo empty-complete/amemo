@@ -1,10 +1,10 @@
-// The form of a deviation (specification 2026-12-14-amemo-team-screens-design, part 2): «Было», «Что не так», «Решили»,
-// «К чему относится». It is the editor of a new record of this kind: its text lies in the draft of the page from the
-// first letter, and ends as any other (write/land.ts). While something is lacking, «Готово» sends nothing: one line under
-// the first empty field says what, and the cursor is in it.
+// The form of a deviation (specification 2026-12-14-amemo-team-screens-design, part 2): the title as in any record,
+// then «Было», «Что не так», «Решили», «К чему относится». It is the editor of a new record of this kind: its text
+// lies in the draft of the page from the first letter, and ends as any other (write/land.ts). While something is
+// lacking, «Готово» sends nothing: one line under the first empty field says what, and the cursor is in it.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import { Field, type Wrong } from "../../ui/Field";
@@ -26,6 +26,7 @@ import type { Draft } from "../write/proposal";
 import type { EditorSession, Ending } from "../write/RecordEditor";
 import { notSaved, onlyPressed, type Session, setAside, touch } from "../write/session";
 import { failed } from "../write/submitQueue";
+import { longTitle } from "../write/title";
 import { useAutoGrow } from "../write/useAutoGrow";
 import { useAllowedKinds } from "./allowed";
 import { type Deviation, firstSentence, inputOf, isFile, missing, nameOf, noDeviation } from "./deviation";
@@ -87,7 +88,6 @@ export function DeviationForm({
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const qc = useQueryClient();
-  const heading = useId();
   const [d, setD] = useState<Draft>(initial);
   const latest = useRef(d);
   const v = d.deviation ?? noDeviation();
@@ -272,11 +272,30 @@ export function DeviationForm({
 
   return (
     <div ref={form}>
-      <h1 id={heading} className="rec__title">
-        {t("teamwork.deviation.title")}
-      </h1>
+      {/* until it is written it follows «Решили» */}
+      <textarea
+        className="title title--edit"
+        data-long={longTitle(title)}
+        rows={1}
+        aria-label={t("edit.title")}
+        aria-invalid={issues?.label ? true : undefined}
+        placeholder={t("edit.title_ph")}
+        value={title}
+        maxLength={200}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" || e.metaKey || e.ctrlKey) return;
+          e.preventDefault();
+          form.current?.querySelector<HTMLElement>(".tw-form :is(input, textarea)")?.focus();
+        }}
+        onChange={(e) => type({ named: true }, { label: e.target.value.replace(/\n+/g, " ") })}
+      />
+      {issues?.label && (
+        <p className="fielderr" role="alert">
+          {issues.label}
+        </p>
+      )}
       {under}
-      <section className="tw-form" aria-labelledby={heading}>
+      <section className="tw-form" aria-label={t("teamwork.deviation.title")}>
         {other.length > 0 && (
           <p className="fielderr" role="alert">
             {other.join(" ")}
@@ -348,17 +367,6 @@ export function DeviationForm({
               value={v.about}
               onChange={(x) => type({ about: x })}
               search={t("teamwork.deviation.about_search")}
-            />
-          )}
-        </Field>
-        <Field label={t("teamwork.deviation.label")} wrong={said(issues?.label)}>
-          {(input) => (
-            <input
-              {...input}
-              className="fld"
-              value={title}
-              maxLength={200}
-              onChange={(e) => type({ named: true }, { label: e.target.value })}
             />
           )}
         </Field>

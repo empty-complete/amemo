@@ -19,8 +19,10 @@ test("стили «Нового», формы и видов — в ленивы�
   expect(css).not.toMatch(/\.tw-band\b/);
 });
 
-test("после места до формы 24, кнопка «Вписать текстом» у левого края", () => {
+test("форма стоит по сетке новой записи, после места до неё 24, «Вписать текстом» под словами поля", () => {
   const css = here("team-work.css");
   expect(css).toMatch(/\.tw-form \{[^}]*margin-top: var\(--s-lg\)/);
+  expect(css).toMatch(/\.tw-form \.uifield \{[^}]*grid-template-columns: var\(--name\) minmax\(0, 1fr\)/);
+  expect(css).toMatch(/\.tw-form \{[^}]*--name: calc\(var\(--word\)/);
   expect(css).toMatch(/\.tw-form__switch \{[^}]*justify-self: start;[^}]*padding-inline-start: 0/);
 });
