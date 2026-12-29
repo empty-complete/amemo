@@ -695,8 +695,8 @@ closed link and an unknown hash all answer `404`. Every request, answer and answ
 Before the old address goes away, the owner opens «О кристалле» in their own amemo, presses «Новый адрес», types the
 new address and presses «Подписать». Their amemo signs `{crystal, url, n, id}` with the owner's private key and puts
 the statement on the server (`PUT /api/v1/about/moved`; anyone reads it without signing in at
-`GET /api/v1/about/moved`). Press «Скопировать» beside «Адрес с подписью» to send it manually.
-If the server does not answer, «Повторить» signs the address again.
+`GET /api/v1/about/moved`). When the server accepts the statement, amemo shows «Готово».
+If delivery fails, press «Скопировать» beside «Адрес с подписью» to send it manually or «Повторить» to sign it again.
 
 Each member's amemo remembers the owner's id from the first page that names it and never takes another id from a
 later page alone: only the signature of the remembered owner under «Назначить владельцем» leads to the next one. Only a
