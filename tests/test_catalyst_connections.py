@@ -372,6 +372,21 @@ def test_the_closed_day_of_a_key_nobody_agreed_to_is_waited_for(monkeypatch, ope
         "waiting_budget", "key_budget", True, 1_800_000_000)
 
 
+def test_only_a_wait_without_a_reset_marks_its_time_as_an_estimate(monkeypatch):
+    kept = []
+    monkeypatch.setattr(jobs, "change", lambda conn, job, state, proposal: kept.append(proposal))
+    monkeypatch.setattr(jobs, "_extend", lambda *_: None)
+    conn = SimpleNamespace(execute=lambda *_: None)
+    row = {"id": "job", "reset_at": None, "waits": 0}
+    jobs._wait(conn, row, {"step": "read", "switch": "provider_limit"})
+    assert kept[0]["retry_estimated"] is True
+    reset = datetime(2099, 1, 1, tzinfo=timezone.utc)
+    jobs._wait(conn, {**row, "reset_at": reset}, kept[0])
+    assert kept[1]["retry"] == int(reset.timestamp()) and "retry_estimated" not in kept[1]
+    jobs._wait(conn, {**row, "waits": 6}, kept[0])
+    assert kept[2]["manual"] and "retry_estimated" not in kept[2]
+
+
 def test_price_of_the_unfinished_steps(monkeypatch):
     def options(_registry, kind, _snap):
         return SimpleNamespace(role=kind, connections=[

@@ -107,12 +107,14 @@ test("в разговоре предупреждение об оплате на�
 });
 
 test.each([
-  ["ru", "Лимит Claude кончился, ответ в 17:00"],
-  ["en", "Claude limit used up, answer at 17:00"],
-])("время ответа названо с аккаунтом, который исчерпал лимит: %s", async (language, words) => {
+  ["ru", {}, "Лимит Claude кончился, ответ в 14:45"],
+  ["en", {}, "Claude limit used up, answer at 14:45"],
+  ["ru", { retry_estimated: true }, "Лимит Claude кончился, повторит в 14:45"],
+  ["en", { retry_estimated: true }, "Claude limit used up, tries again at 14:45"],
+] as const)("час ответа или новой попытки: %s %j", async (language, marks, words) => {
   await i18n.changeLanguage(language);
   const steps = [{ ...refusedStep("claude-code", "provider_limit"), step: "earlier" }];
-  const proposal = { ...question, waiting: "subscription" as const, retry: at(22, 17, 0, 0) };
+  const proposal = { ...question, ...marks, waiting: "subscription" as const, retry: at(22, 14, 45, 0) };
   await renderWithApp(
     <ResourceDecision job={job(proposal, "waiting_budget", { steps })} refresh={() => {}} />,
   );

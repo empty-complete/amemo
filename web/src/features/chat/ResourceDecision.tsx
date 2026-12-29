@@ -166,11 +166,10 @@ export function ResourceDecision({
     if (!p.retry || !ahead) return t(`dialogue.resource.${p.will_ask ? "asking_soon" : "waiting_soon"}`);
     // a passing failure is tried again by itself, whatever stood in the way; a key nobody agreed to is only offered
     const kind = waiting === "retry" ? "waiting_client" : p.will_ask ? "waiting_ask" : waitKind(p.switch);
-    return t(`dialogue.resource.${kind}`, {
-      when: when(t, i18n.language, p.retry, clock, kind === "waiting_subscription"),
-      program,
-      limit,
-    });
+    const time = when(t, i18n.language, p.retry, clock, kind === "waiting_subscription");
+    if (kind === "waiting_subscription" && p.retry_estimated)
+      return t("dialogue.resource.waiting_estimated", { limit, when: time });
+    return t(`dialogue.resource.${kind}`, { when: time, program, limit });
   };
   const send = (action: Action) => {
     // repeated presses while the answer is sent are ignored; the button keeps the focus
