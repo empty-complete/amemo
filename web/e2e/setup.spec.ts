@@ -143,14 +143,15 @@ test("мастер от языка до «Готово»", async ({ page }) => {
   await expect(page.getByText(/Not chosen/)).toBeVisible();
   await page.getByRole("button", { name: "Skip" }).click();
 
-  await expect(page.getByRole("heading", { name: "Connect programs" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Connect apps" })).toBeVisible();
   await expect(page.getByRole("checkbox", { name: "Claude Code connected" })).toBeDisabled();
-  await expect(page.getByRole("checkbox", { name: "Claude", exact: true })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Claude on the computer" })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "ChatGPT and Codex" })).toBeChecked();
   await expect(page.getByText("Gemini CLI")).toHaveCount(0); // it is not on this computer
   await page.getByRole("button", { name: "Install" }).click();
 
   await expect(page.getByRole("heading", { name: "amemo is ready" })).toBeVisible();
-  await expect(page.getByText("Restart the programs that are open now.")).toBeVisible();
+  await expect(page.getByText("Restart the apps that are open now.")).toBeVisible();
   await expect(page.getByRole("checkbox")).toHaveCount(1); // the last question is the start with Windows
   await expect(page.getByLabel("Start when I sign in to Windows")).toBeChecked();
   await page.getByRole("button", { name: "Open amemo" }).click();

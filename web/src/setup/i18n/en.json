@@ -53,28 +53,32 @@
   },
   "docs": {
     "title": "Documents folder",
-    "lead": "amemo quotes files from here: standards, calculations, letters.",
+    "lead": "The files your records refer to are here.",
     "none": "Not chosen — you can set it later in Settings",
     "choose": "Choose…",
     "clear": "Not now"
   },
   "agents": {
-    "title": "Connect programs",
+    "title": "Connect apps",
     "lead": "amemo becomes the memory of your agents.",
-    "none": "No programs found. Connect them later in Settings.",
+    "none": "No apps found. Connect them later in Settings.",
     "connected": "connected",
-    "info": "amemo adds itself to the settings of the programs you tick."
+    "info": "amemo adds itself to the settings of the apps you tick.",
+    "name": {
+      "claude-desktop": "Claude on the computer",
+      "codex": "ChatGPT and Codex"
+    }
   },
   "install": {
     "title": "Installing amemo",
     "lead": "This takes a few minutes. You can minimize the window.",
     "stages": {
-      "download": "Downloading the program and model",
+      "download": "Program and model",
       "database": "Database",
       "restore": "Restoring from the backup",
       "store": "File copies",
       "search": "Search by meaning",
-      "agents": "Connecting programs"
+      "agents": "Connecting apps"
     },
     "state": {
       "waiting": "waiting",
@@ -83,7 +87,8 @@
       "skipped": "not chosen",
       "failed": "error"
     },
-    "bytes": "{{received}} of {{total}} · {{rate}}/s · {{left}} left",
+    "bytes": "{{received}} of {{total}} · {{left}} left",
+    "rate": "{{rate}}/s",
     "failed": "Installation stopped",
     "retry": "Try again"
   },
@@ -102,10 +107,10 @@
   },
   "done": {
     "title": "amemo is ready",
-    "restart": "Restart the programs that are open now.",
+    "restart": "Restart the apps that are open now.",
     "left": "Not connected: {{names}}. Connect in Settings.",
     "autostart": "Start when I sign in to Windows",
-    "autostartInfo": "Otherwise programs see amemo only while it is open.",
+    "autostartInfo": "Otherwise apps see amemo only while it is open.",
     "open": "Open amemo"
   },
   "size": {
@@ -134,7 +139,7 @@
     },
     "paused": {
       "title": "amemo is paused",
-      "lead": "Programs cannot see it for now."
+      "lead": "Apps cannot see it for now."
     },
     "retry": "Try again",
     "resume": "Resume",

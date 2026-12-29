@@ -5,8 +5,8 @@
 
 export type Lang = "ru" | "en";
 
-/** Программы, которые подключает мастер, и их имена на экране: места этого компьютера на странице «Приложения»
- * (amemo/agents/families.py) в её порядке и Orca IDE — у неё свой шаг. */
+/** Приложения этого компьютера в порядке страницы «Приложения» (amemo/agents/families.py) и Orca IDE.
+ * Имена, которые зависят от языка, мастер берёт из agents.name, остальные — отсюда. */
 export const PROGRAMS = {
   "claude-code": "Claude Code",
   "claude-desktop": "Claude",

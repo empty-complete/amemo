@@ -142,7 +142,8 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
   const wrong = check?.installed ? "installed" : check && !check.ansiSafe ? "ansi" : null;
   const instead = check?.installed ?? check?.fallback;
   const dataOk = !!check && !wrong && check.free >= need && !looking;
-  // что вышло с программами: какие не подключились и подключилась ли хоть одна
+  // что вышло с приложениями: какие не подключились и подключилось ли хоть одно
+  const appName = (id: AgentId) => t(`agents.name.${id}`, { defaultValue: PROGRAMS[id] });
   const refused = progress.agents?.left ?? [];
   const connectedNow =
     progress.agents?.state === "done" && agents.some((a) => a !== "orca" && !refused.includes(a));
@@ -269,7 +270,7 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
               }
             />
             <label htmlFor={`agent-${id}`} className="wz__row-title">
-              {PROGRAMS[id]} {connected && <span className="wz__found">{t("agents.connected")}</span>}
+              {appName(id)} {connected && <span className="wz__found">{t("agents.connected")}</span>}
             </label>
           </li>
         ))}
@@ -287,27 +288,24 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
                 <StageMark state={state} />
                 <div>
                   <p className="wz__row-title">{t(`install.stages.${s}`)}</p>
-                  <p className="wz__meta">
-                    {p?.total && state === "running" ? (
-                      <>
-                        <progress
-                          value={p.received ?? 0}
-                          max={p.total}
-                          aria-label={t(`install.stages.${s}`)}
-                        />
-                        <span className="wz__num">
-                          {t("install.bytes", {
-                            received: size(p.received ?? 0, t, i18n.language),
-                            total: size(p.total, t, i18n.language),
-                            rate: size(p.rate ?? 0, t, i18n.language),
-                            left: left(p.rate ? (p.total - (p.received ?? 0)) / p.rate : 0, t),
-                          })}
-                        </span>
-                      </>
-                    ) : (
-                      t(`install.state.${state}`)
-                    )}
+                  <p className={state === "failed" || state === "skipped" ? "wz__meta" : "sr-only"}>
+                    {t(`install.state.${state}`)}
                   </p>
+                  {!!p?.total && state === "running" && (
+                    <p className="wz__meta">
+                      <progress value={p.received ?? 0} max={p.total} aria-label={t(`install.stages.${s}`)} />
+                      <span className="wz__num">
+                        {t("install.bytes", {
+                          received: size(p.received ?? 0, t, i18n.language),
+                          total: size(p.total, t, i18n.language),
+                          left: left(p.rate ? (p.total - (p.received ?? 0)) / p.rate : 0, t),
+                        })}
+                      </span>
+                      <span className="sr-only">
+                        {t("install.rate", { rate: size(p.rate ?? 0, t, i18n.language) })}
+                      </span>
+                    </p>
+                  )}
                   {state === "failed" && p?.message && <p className="wz__error">{p.message}</p>}
                 </div>
               </li>
@@ -331,7 +329,7 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
         </span>
         {refused.length > 0 && (
           <p className="wz__note" data-state="warning">
-            {t("done.left", { names: refused.map((a) => PROGRAMS[a]).join(", ") })}
+            {t("done.left", { names: refused.map(appName).join(", ") })}
           </p>
         )}
       </>

@@ -39,39 +39,47 @@ test("Orca can be skipped even after it asks for permission, without granting ac
   expect(install.mock.calls).toEqual([[null]]);
 });
 
-test("only the programs of this computer are offered, and a connected one says so and stays", async () => {
+test("only the apps of this computer are offered, and a connected one says so and stays", async () => {
   const user = userEvent.setup();
   const { asked } = await open("agents", "left=1");
   const names = screen.getAllByRole("listitem").filter((row) => row.querySelector("input"));
   expect(names.map((row) => row.textContent?.trim())).toEqual([
     "Claude Code connected",
-    "Claude",
-    "Codex",
+    "Claude on the computer",
+    "ChatGPT and Codex",
     "Cursor",
   ]);
   expect(screen.getByRole("checkbox", { name: /Claude Code/ })).toBeDisabled();
-  await user.click(screen.getByRole("checkbox", { name: "Codex" }));
+  await user.click(screen.getByRole("checkbox", { name: "ChatGPT and Codex" }));
   await user.click(screen.getByRole("button", { name: "Install" }));
 
   // no step after the installation asks for anything more, and the program that refused is named
   expect(await screen.findByRole("heading", { name: "amemo is ready" })).toBeVisible();
   expect(asked.map((c) => c.agents)).toEqual([["claude-code", "claude-desktop", "cursor"]]);
   expect(screen.getByText("Not connected: Cursor. Connect in Settings.")).toBeVisible();
-  expect(screen.getByText("Restart the programs that are open now.")).toBeVisible();
+  expect(screen.getByText("Restart the apps that are open now.")).toBeVisible();
   // the last screen asks one thing
   expect(screen.getAllByRole("checkbox")).toHaveLength(1);
   expect(screen.getByRole("checkbox", { name: "Start when I sign in to Windows" })).toBeChecked();
 });
 
-test("without programs there is nothing to tick and nothing to restart", async () => {
+test("without apps there is nothing to tick and nothing to restart", async () => {
   const user = userEvent.setup();
   const { asked } = await open("agents", "none=1");
   expect(screen.queryByRole("checkbox")).toBeNull();
-  expect(screen.getByText("No programs found. Connect them later in Settings.")).toBeVisible();
+  expect(screen.getByText("No apps found. Connect them later in Settings.")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Install" }));
   expect(await screen.findByRole("heading", { name: "amemo is ready" })).toBeVisible();
   expect(asked.map((c) => c.agents)).toEqual([[]]);
   expect(screen.queryByText(/Restart/)).toBeNull();
+});
+
+test("the download keeps the rate and routine stage states for screen readers", async () => {
+  await open("install", "freeze=download");
+  expect(await screen.findByText("180 MB of 420 MB · 13 s left")).toBeVisible();
+  expect(screen.getByText("18 MB/s")).toHaveClass("sr-only");
+  expect(screen.getByText("running")).toHaveClass("sr-only");
+  for (const waiting of screen.getAllByText("waiting")) expect(waiting).toHaveClass("sr-only");
 });
 
 test("a crystal begins with the chosen backup, and nothing goes on before it is read", async () => {
