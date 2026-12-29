@@ -353,9 +353,10 @@ text, and all it did is one package that **Undo** takes back. What it did not un
 stays in the text. Notes from before the update, pasted text, documents, imports, records of programs and what came by
 exchange command nothing.
 
-A pass starts a model only when there is something to read, to check or to judge. amemo starts Claude Code and Codex
-at most 40 times a day, answers in the chat included (the field `runs` in `PUT /api/v1/catalyst/settings`). A pass
-that starts by itself leaves a part of these runs to you and goes on later; a pass you ask for is not stopped. Passes
+A pass starts a model only when there is something to read, to check or to judge. amemo counts the starts of Claude
+Code and Codex in 24 hours, answers in the chat included, and holds its own work at 40 (the field `runs` in `PUT
+/api/v1/catalyst/settings`). A pass that starts by itself leaves a part of these runs to you and goes on later; a
+voice edit is refused at the limit; a question in the chat and a pass you ask for are not stopped. Passes
 that start by themselves also take at most 10 % of the weekly limit of your subscription (**Catalyst per week** in
 **Usage**, the field `week_share`: 5, 10, 20, 50, or null for no ceiling), and none starts when 90 % of the week is
 used. `amemo maintain status` says so, and the work goes on after the reset. No provider tells which program spent a
