@@ -173,8 +173,9 @@ other records.
 
 Open **Documents** in the left column and choose **Add** → **Files…** or **Folder…**. In a browser, choose files
 in the system dialog or enter a path for a folder. The file stays in place. amemo keeps its card, location,
-fingerprint and quotes. **Keep copy** saves a copy, and a backup carries it. When a copy is not needed any more, the page
-says how much space it takes and offers to remove it.
+fingerprint and quotes. **Keep copy** saves a copy. **Auto backup** and `amemo backup create --snapshot` carry it, a
+plain `amemo backup create` holds the database only. When a copy is not needed any more, the page says how much space
+it takes and offers to remove it.
 
 - **A card for any document:** an article, a book, a standard, a report, a letter, a drawing. It is there even when
   only the file name is known. For a card without a file, choose **Add** → **By link or DOI…**, enter the link,
