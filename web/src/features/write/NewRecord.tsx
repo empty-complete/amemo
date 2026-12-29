@@ -356,8 +356,8 @@ export function NewRecord({
     (waiting.server && !online ? offlineSaid(t) : null) ??
     (before && { ...words(before.waits, waiting, before.why), stands: true });
   const said = reads ? inReading : inWriting;
-  const { waits, draft: read, seen, server } = waiting;
-  const drops = !!waits && sessionLine(waits, read?.session?.why, { seen, server }).drop;
+  const { waits, seen, server } = waiting;
+  const drops = !!waits && sessionLine(waits, { seen, server }).drop;
   const hint = main ? t("session.own_hint", { crystal: main.name }) : undefined;
   const home = { word: t("session.own"), hint };
   // on a page of a server nobody has a crystal of their own

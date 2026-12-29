@@ -26,7 +26,7 @@ export function useTextWords() {
   const { t } = useTranslation();
   return (waits: Waits, typed: Typed, why?: string): Said => {
     const { key, name, seen, server, since, mine, replaced, lost } = typed;
-    const { text, sign, why: hint } = sessionLine(waits, why, { seen, server });
+    const { text, sign, why: hint } = sessionLine(waits, { seen, server });
     let words = text;
     let reason = hint && t(hint);
     if (waits === "closed") reason = lostWords(lost ?? "closed", name);
@@ -56,7 +56,7 @@ export function useTextSaid(typed: Typed, deeds: TextDeeds): Said | null {
   const { key, draft, mark, waits, can, seen, name, server } = typed;
   if (!key || !waits) return null;
   const s = draft?.session;
-  const { act } = sessionLine(waits, s?.why, { seen, server });
+  const { act } = sessionLine(waits, { seen, server });
   const runs: Record<Act, (() => void) | undefined> = {
     // one nobody answered has had its time to undo
     go: can ? () => void endText(qc, key, "press", { name }, !!s?.silent) : undefined,

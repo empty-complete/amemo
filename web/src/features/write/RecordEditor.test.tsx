@@ -179,6 +179,8 @@ test("пустой заголовок — строка говорит, чего 
   expect(screen.getByRole("button", { name: "Нет названия." })).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Исправить" }));
   expect(await screen.findByText("Нужен заголовок")).toBeInTheDocument();
+  expect(screen.getByText("Не записалось", { selector: ".sessline__words" })).toBeInTheDocument();
+  expect(screen.queryByText("amemo не принимает этот текст.")).toBeNull();
   const title = screen.getByRole("textbox", { name: "Название" });
   expect(title).toHaveAttribute("aria-invalid", "true");
   await waitFor(() => expect(title).toHaveFocus());

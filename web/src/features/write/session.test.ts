@@ -79,15 +79,15 @@ test.each<[string, Draft, number, Partial<Around>, ReturnType<typeof standing>]>
   expect(standing(draft, { revision }, { ...quiet, ...around })).toEqual(says);
 });
 
-test("the mark explains a waiting save, an older draft, or a refusal with no reason", () => {
+test("the mark explains a waiting save and an older draft, but never invents a refusal reason", () => {
   expect(sessionLine("failed").why).toBe("drafts.why.silent");
   expect(sessionLine("typed").why).toBe("drafts.why.silent");
   expect(sessionLine("old").why).toBe("session.mine_why");
-  expect(sessionLine("refused").why).toBe("drafts.why.rejected");
+  expect(sessionLine("refused").why).toBeUndefined();
 });
 
 const line = (waits: Waits, at?: { seen: boolean; server: boolean }) => {
-  const { act, sign, drop } = sessionLine(waits, "нет названия", at);
+  const { act, sign, drop } = sessionLine(waits, at);
   return [act?.word ?? null, act?.does ?? null, sign, drop];
 };
 test("each line has one button, and ✕ only where the text does not go by itself", () => {
