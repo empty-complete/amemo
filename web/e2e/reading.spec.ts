@@ -327,6 +327,11 @@ test("record rows have one Tab stop and a layout set by the width of the page", 
   await page.keyboard.press("Escape");
   await expect(page.locator(".record-list__choose")).toBeFocused();
   const head = page.locator(".record-list > .page-head");
+  const filters = head.getByRole("button", { name: "Фильтры", exact: true });
+  await expect(filters.locator("svg")).toBeVisible();
+  await expect(filters.locator("span")).toHaveText("Фильтры");
+  if (width < 640) await expect(filters.locator("span")).toBeHidden();
+  else await expect(filters.locator("span")).toBeVisible();
   expect(await head.evaluate((el) => el.clientWidth)).toBe(width);
   const inset = width < 640 ? "16px" : "48px";
   await expect(head).toHaveCSS("padding-left", inset);
