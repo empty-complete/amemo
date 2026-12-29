@@ -997,6 +997,22 @@ test("a joining names a missing field and undo gives it back with its waiting re
   expect(laidDown(MAST)?.ref).toBe(VALUE);
 });
 
+test("undoing a personal copy restores a waiting field absent from the kind in the source", async () => {
+  const seen = noAccess();
+  server.use(http.post("/api/v1/records/away", () => HttpResponse.json({ done: [], skipped: [] })));
+  const draft = fromPayload(views[N1].payload, note, "atom");
+  const source = sourceOf(draft, "ru").replace("kind: note", "kind: artifact");
+  const asked = asking({ session: { ...HELD.session, source } });
+  const { user } = await openPage();
+  await takeOwn(user);
+  await waitFor(() => expect(loadDraft(KEY)).toBeNull());
+  expect(seen.made).toMatchObject([{ payload: { kind: "artifact" } }]);
+  expect(keysOf(ASIDE)).toEqual([]);
+  await press(user, "Отменить");
+  await waitFor(() => expect(loadDraft(KEY)).toMatchObject({ kind: "note", asked, session: { source } }));
+  expect(loadDraft(MAST)?.label).toBe(NAME);
+});
+
 test("an own record takes the field that waits: with the link, or a line says there is none", async () => {
   const seen = noAccess();
   server.use(http.post("/api/v1/records/away", () => HttpResponse.json({ done: [], skipped: [] })));

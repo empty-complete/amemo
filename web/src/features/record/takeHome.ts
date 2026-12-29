@@ -57,16 +57,18 @@ export function taken(key: string, whole: Draft | null): () => void {
   let former = left;
   for (const a of whole?.asked ?? []) remark(noLink(a));
   if (left && !aside) {
-    const came = left.asked ?? [];
-    // the text that comes back has their links too: nobody else keeps the addresses
-    former = came.reduce(
-      (to, { key: one, at }) => {
-        const now = cameOf(one, left.session?.by ?? "");
-        return now?.is === "made" ? withRef(to, at, now.ref) : to;
-      },
-      withAsked(left, []),
-    );
-    for (const a of came) takeAway(a.key);
+    // Undo restores the original fields, including those the kind in the source could not take.
+    const waits: Asked[] = [];
+    let next = left;
+    for (const a of left.asked ?? []) {
+      const now = cameOf(a.key, left.session?.by ?? "");
+      if (now?.is !== "made") waits.push(a);
+      else {
+        next = withRef(next, a.at, now.ref);
+        takeAway(a.key);
+      }
+    }
+    former = withAsked(next, waits);
   }
   if (!aside) dropDraft(key, mark);
   return () => {
