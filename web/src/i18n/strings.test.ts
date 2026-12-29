@@ -40,6 +40,8 @@ function glossaryText(key: string, text: string) {
   if (key === "page.kinds.object" && /^(объект|object)$/iu.test(text)) return "";
   if (key === "codes.invalid_git_object") return text.replace(/объект|\bobject\b/iu, "");
   if (key === "bundles.counts") return text.replaceAll("{{objects}}", "");
+  // the person has to find this very word on the page of Tailscale
+  if (key === "apps.site.forbidden_why") return text.replace("Funnel", "");
   return text;
 }
 

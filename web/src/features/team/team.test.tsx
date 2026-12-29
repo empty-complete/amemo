@@ -970,9 +970,9 @@ test("publish: a changed text needs a new press with the latest digest, files an
   expect(file).not.toBeChecked();
   // a file has one row, also while it goes
   expect(screen.getByText(/вид\.png/)).toBeVisible();
-  const page = screen.getByText("https://example.org/source");
-  expect(page).toHaveClass("teamout__url");
-  expect(page.closest("li")?.textContent).toBe("https://example.org/source");
+  const address = screen.getByText("https://example.org/source");
+  expect(address).toHaveClass("teamout__url");
+  expect(address.closest("li")?.textContent).toBe("https://example.org/source");
   expect(screen.getByText("Справочник")).toBeVisible();
   const mark = screen.getByRole("checkbox", { name: /Лаборатория/ });
   expect(mark).toBeChecked();
