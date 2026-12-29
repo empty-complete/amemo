@@ -13473,7 +13473,7 @@ export interface components {
                 digest?: string;
             }[];
             counts?: {
-                /** @description Visible library records in use, excluding document cards */
+                /** @description Library rows except cards and Catalyst memory, counted once across crystals */
                 atoms?: number;
                 objects?: number;
                 links?: number;

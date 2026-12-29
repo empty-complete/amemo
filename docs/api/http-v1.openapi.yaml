@@ -13197,7 +13197,7 @@ components:
         counts:
           type: object
           properties:
-            atoms: { type: integer, description: "Visible library records in use, excluding document cards" }
+            atoms: { type: integer, description: "Library rows except cards and Catalyst memory, counted once across crystals" }
             objects: { type: integer }
             links: { type: integer }
         review_open: { type: integer, description: "Questions about records that wait for the person (the tab «Вам» of the review); GET /needs has the other questions too and counts a group as one" }
