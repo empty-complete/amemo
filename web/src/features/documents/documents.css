@@ -452,14 +452,28 @@
   display: grid;
   gap: var(--s-xs);
 }
-/* lit-9: «Указать», «Найти» and the actions under «Ещё» */
 .file-block__same {
   display: grid;
   gap: var(--s-xs);
   justify-items: start;
+  min-width: 0;
+  overflow-wrap: anywhere;
   margin: 0;
   padding: 0;
   border: 0;
+}
+.file-block__same[data-single] small {
+  display: block;
+}
+.file-block__same[data-single] {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+.file-block__same[data-single] .file-block__do {
+  gap: var(--s-xs);
+}
+.file-block__find:empty {
+  display: none;
 }
 /* «Выделения» (lit-36) */
 .highlights__list {

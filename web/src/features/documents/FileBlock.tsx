@@ -220,8 +220,8 @@ export function FileBlock({
             ) : (
               <span className="muted">{[pages, size].filter(Boolean).join(", ")}</span>
             )}
-            {/* «Открыть» looks again even if the last look found nothing. CloudFile fetches remote bytes. */}
             {file.digest &&
+              !lost &&
               !remote &&
               (app ? (
                 <button type="button" className="smallbtn" onClick={() => open.mutate(file.n)}>
@@ -237,7 +237,7 @@ export function FileBlock({
                   {t("docs.file.do.open")}
                 </FileLink>
               ))}
-            {app && file.digest && (
+            {app && !lost && file.digest && (
               <button type="button" className="smallbtn" onClick={() => reveal.mutate(file.n)}>
                 {t("docs.file.do.reveal")}
               </button>

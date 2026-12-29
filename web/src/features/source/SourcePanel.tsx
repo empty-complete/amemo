@@ -518,7 +518,7 @@ export function SourcePanel({
           <Icon name="file" />
           {t("source.open_page")}
         </Link>
-        {now.here && !now.changed && (
+        {now.here && !now.away && !now.looking && (
           <EditionLinks id={s.object} version={s.object_version} name={s.object_name} />
         )}
       </footer>
