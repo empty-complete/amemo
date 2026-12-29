@@ -385,13 +385,12 @@ export function TeamAsks({ place }: { place: TeamPlace }) {
       ? `${t("team.asks.waits")} · ${t("team.asks.author", { count: ask.records ?? 0 })}`
       : t("team.asks.waits");
   // the number that signed the request over the one accepted here; the same number stands once
-  const numbers = (ask: TeamAsk) => {
-    const both = [
-      { word: "team.asks.number_asks", id: ask.person_id },
-      { word: "team.asks.number_was", id: ask.accepted_id === ask.person_id ? null : ask.accepted_id },
-    ].filter((n) => n.id);
-    return both.length ? both : [{ word: "team.asks.number", id: ask.uid ?? "" }];
-  };
+  const numbers = sure
+    ? [
+        { word: "team.asks.number_asks", id: shownId(sure.person_id) },
+        { word: "team.asks.number_was", id: sure.accepted_id !== sure.person_id && shownId(sure.accepted_id) },
+      ].filter((n) => n.id)
+    : [];
   // the role chosen in the row; a held invitation keeps its own one, which the server names (ask.role)
   const chosen = (ask: TeamAsk) => roles[ask.id] ?? "reader";
   // an author proven by the signature is accepted at once; a claimed one and a removed one — in the window
@@ -487,11 +486,13 @@ export function TeamAsks({ place }: { place: TeamPlace }) {
               }
             }}
           >
-            <Group dense>
-              {numbers(sure).map(({ word, id }) => (
-                <Row key={word} label={t(word)} value={shownId(id) || id} />
-              ))}
-            </Group>
+            {numbers.length > 0 && (
+              <Group dense>
+                {numbers.map(({ word, id }) => (
+                  <Row key={word} label={t(word)} value={id} />
+                ))}
+              </Group>
+            )}
           </Confirm>
         )}
       </Leaving>

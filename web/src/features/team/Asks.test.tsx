@@ -303,8 +303,8 @@ test("a refused join of a known person: the two numbers stand once, in the windo
   await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
   await userEvent.click(screen.getByRole("button", { name: S.readmit }));
   dialog = await screen.findByRole("alertdialog");
-  // nobody signed it and no number is accepted: the one the server knows the person by
-  expect(within(dialog).getByText("0193b7c2-0000-7000-8000-00000000a0a0")).toBeInTheDocument();
+  expect(dialog).not.toHaveTextContent("0193b7c2-0000-7000-8000-00000000a0a0");
+  expect(dialog.querySelector(".settings__row")).toBeNull();
   await userEvent.click(within(dialog).getByRole("button", { name: S.readmit }));
   await waitFor(() =>
     expect(answered).toEqual([

@@ -349,7 +349,6 @@
       "readmit": "Readmit",
       "waits": "Asks to be let in",
       "closed": "Access closed on {{date}}",
-      "number": "Number",
       "number_asks": "Number in the request",
       "number_was": "Earlier number",
       "claims_one": "Claims to be the author of {{count}} record",
