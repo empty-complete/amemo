@@ -293,7 +293,7 @@ test("an answer of an own model that cannot search says so", async () => {
   const said = turns.map((turn, i) => ({ ...turn, ...blind, files: i ? files : [] }));
   const { panel } = await start(usual({ turns: said }));
   expect(await panel.findByText("Без поиска в записях")).toBeVisible();
-  expect(panel.getByText("замеры.txt · 12 из 80 страниц · Без поиска в записях")).toBeVisible();
+  expect(panel.getByText("замеры.txt · Прочитано страниц: 12 из 80 · Без поиска в записях")).toBeVisible();
 });
 
 test("a file that cannot go stays in the field with its reason, the others leave with the question", async () => {
@@ -320,7 +320,7 @@ test("a file that cannot go stays in the field with its reason, the others leave
   expect(asked).toHaveTextContent("замеры.txt");
   expect(asked).not.toHaveTextContent("прибор.bin");
   expect(await panel.findByText(REPLY)).toBeInTheDocument();
-  expect(await panel.findByText("замеры.txt · 12 из 80 страниц")).toBeVisible();
+  expect(await panel.findByText("замеры.txt · Прочитано страниц: 12 из 80")).toBeVisible();
   expect(asks).toEqual([[file.id]]);
   expect(panel.getByText("Такой файл не читается")).toBeInTheDocument();
 });

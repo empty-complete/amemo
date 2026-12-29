@@ -344,7 +344,7 @@
     "ontology": "Crystal schema"
   },
   "finding_sources": "Sources",
-  "pages_read": "{{read}} of {{total}} pages",
+  "pages_read": "Pages read: {{read}} of {{total}}",
   "pages_cut": "Pages not read in full",
   "records_cut": "Records shortened: {{count}}",
   "revision_details": "Details",

@@ -507,7 +507,7 @@ test("ответ одной модели называет каждый файл,
   };
   // biome-ignore lint/suspicious/noExplicitAny: the history job is assembled by hand for this test
   await renderWithApp(<Result job={job as any} thread="t" refresh={() => {}} />);
-  expect(await screen.findByText("Отчёт.pdf · 12 из 80 страниц")).toBeInTheDocument();
+  expect(await screen.findByText("Отчёт.pdf · Прочитано страниц: 12 из 80")).toBeInTheDocument();
   expect(screen.getByText("Записка.md · Страницы прочитаны не целиком")).toBeInTheDocument();
   expect(screen.getByText("Скан.pdf · В файле нет текста")).toBeInTheDocument();
   expect(screen.queryByText(/Полный\.txt/)).toBeNull();
