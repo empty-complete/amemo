@@ -141,8 +141,8 @@
       "title": "Proposal",
       "tags": "Tags",
       "do": {
-        "accept": "Accept",
-        "no": "No",
+        "accept": "Accept: {{fields}}",
+        "no": "No: {{fields}}",
         "all": "Accept all"
       },
       "origin": {

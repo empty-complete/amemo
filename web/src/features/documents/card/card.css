@@ -7,19 +7,30 @@
   color: var(--muted);
 }
 
-/* Keep the two actions together at the edge even when a value takes several lines. */
-.facts__row.card-proposal > dd {
+/* One answer for the whole proposal, centred beside all its fields. */
+.card-proposal + .card-proposal {
+  border-top: 1px solid var(--border);
+}
+.card-proposal > dd {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  column-gap: var(--s-xs);
-  padding-block: 0;
+  column-gap: var(--s-md);
+  margin: 0;
+}
+.card-proposal > dd > dl {
+  margin: 0;
 }
 .card-proposal__actions {
   display: flex;
+  align-items: center;
+  justify-self: end;
 }
-.rec[data-room="phone"] .facts__row.card-proposal > dd {
-  padding-block: 0;
+.card-proposal__actions > .muted {
+  margin-inline-end: var(--s-xs);
+}
+.rec[data-room="phone"] .card-proposal > dd {
+  grid-template-columns: minmax(0, 1fr);
 }
 .rec[data-room="phone"] .card-proposal__actions .iconbtn {
   width: 2.75rem;

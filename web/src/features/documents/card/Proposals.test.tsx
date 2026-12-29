@@ -47,26 +47,34 @@ function mock(asked: { path: string; body: unknown }[]) {
 
 afterEach(resetQueue);
 
-test("each field has a row, with one pair of buttons per proposal and the old value struck out", async () => {
+test("one pair of buttons names and accepts both fields of the first proposal together", async () => {
   const asked: { path: string; body: unknown }[] = [];
   mock(asked);
   await renderWithApp(<Proposals card={CARD} code="book" />);
   const title = await screen.findByText("Название", { selector: "dt" });
-  expect(title.closest("dl")).toHaveClass("facts");
+  const first = title.closest("[data-proposal]") as HTMLElement;
+  expect(first).toHaveAttribute("data-proposal", P1);
+  expect(first.closest("dl")).toHaveClass("facts");
   expect(title.nextElementSibling).toHaveTextContent("wind-2019 Wind loads");
   expect(screen.getByText("wind-2019").tagName).toBe("DEL");
-  const year = screen.getByText("Год", { selector: "dt" });
-  expect(year.nextElementSibling).toHaveTextContent("2019 Zotero");
-  expect(screen.getByText("Zotero")).toHaveClass("muted");
-  const second = screen.getByText("Издатель", { selector: "dt" }).nextElementSibling as HTMLElement;
-  expect(second).toHaveTextContent("Стройиздат Агент");
-  expect(screen.getAllByRole("button", { name: "Принять" })).toHaveLength(2);
-  expect(within(second).getByRole("button", { name: "Принять" })).toHaveClass("iconbtn");
-  expect(within(second).getByRole("button", { name: "Нет" })).toHaveClass("iconbtn");
+  const year = within(first).getByText("Год", { selector: "dt" });
+  expect(year.nextElementSibling).toHaveTextContent("2019");
+  expect(within(first).getByText("Zotero")).toHaveClass("muted");
+  expect(within(first).getAllByRole("button")).toHaveLength(2);
+  const accept = within(first).getByRole("button", { name: "Принять: Название, Год" });
+  expect(accept).toHaveClass("iconbtn");
+  expect(accept.closest(".facts__row")).toBeNull();
+  expect(within(first).getByRole("button", { name: "Нет: Название, Год" })).toHaveClass("iconbtn");
+  const second = first.nextElementSibling as HTMLElement;
+  expect(second).toHaveAttribute("data-proposal", P2);
+  expect(within(second).getByText("Издатель").nextElementSibling).toHaveTextContent("Стройиздат");
+  expect(within(second).getByText("Агент")).toHaveClass("muted");
+  expect(within(second).getByRole("button", { name: "Принять: Издатель" })).toBeVisible();
+  expect(within(second).getByRole("button", { name: "Нет: Издатель" })).toBeVisible();
   // another value is typed in its field on the page
   expect(screen.queryByRole("button", { name: "Править" })).toBeNull();
-  await userEvent.click(within(second).getByRole("button", { name: "Принять" }));
-  expect(asked).toEqual([{ path: "accept", body: { items: [{ id: P2 }] } }]);
+  await userEvent.click(accept);
+  expect(asked).toEqual([{ path: "accept", body: { items: [{ id: P1 }] } }]);
 });
 
 test("«Нет» closes one proposal; «Принять все» takes every open one", async () => {
@@ -74,8 +82,7 @@ test("«Нет» closes one proposal; «Принять все» takes every open
   mock(asked);
   const user = userEvent.setup();
   await renderWithApp(<Proposals card={CARD} code="book" />);
-  const first = await screen.findByText("Год", { selector: "dt" });
-  await user.click(within(first.nextElementSibling as HTMLElement).getByRole("button", { name: "Нет" }));
+  await user.click(await screen.findByRole("button", { name: "Нет: Название, Год" }));
   expect(asked.at(-1)).toEqual({ path: "decline", body: { ids: [P1] } });
   const all = screen.getByRole("button", { name: "Принять все" });
   expect(all.closest("dd")).toBeInTheDocument();
@@ -114,5 +121,6 @@ test("proposed tags are named before one takes them", async () => {
   await renderWithApp(<Proposals card={CARD} code="book" />);
   const tags = await screen.findByText("Теги", { selector: "dt" });
   expect(tags.nextElementSibling).toHaveTextContent("ветер, снег");
+  expect(screen.getByRole("button", { name: "Принять: Теги" })).toBeVisible();
   expect(screen.queryByRole("button", { name: "Принять все" })).toBeNull();
 });
