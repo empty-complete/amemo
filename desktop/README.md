@@ -95,7 +95,9 @@ commands of the app, the service, a foreign site, a window, the keys, the clipbo
 The table is in the summary of the job `check`; one open way, or a WebView2 older than Chromium 152, is red. By
 itself: `gh workflow run desktop.yml --ref <branch> -f thief=true`.
 
-`Cargo.lock` as cargo resolved it on the runner is the artifact `desktop-cargo-lock` of the job `build`.
+`src-tauri/Cargo.lock` holds the packages every build is made of; `advisories.yml` looks them through. After a change of
+`Cargo.toml` commit the new one: it is the artifact `desktop-cargo-lock` of the job `build`. To take newer packages,
+run `cargo update` there.
 
 The wizard pages alone run in a browser with a mock of the app (`cd web; npm run dev:setup`, parameters in
 `web/src/setup/mock.ts`).
