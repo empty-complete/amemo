@@ -294,7 +294,7 @@ test.each([
     "По нему отвечает не этот amemo.",
     () => cloudMock.starts({ state: "error", detail: "the address does not answer as this amemo" }),
   ],
-  ["Внутренняя ошибка службы.", startFails],
+  ["Не получилось.", startFails],
 ])("«%s»: the address is not kept, the earlier one is back when the window closes", async (said, trouble) => {
   const user = userEvent.setup();
   trouble();

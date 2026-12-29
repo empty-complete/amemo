@@ -85,7 +85,7 @@
     },
     "bytes": "{{received}} of {{total}} · {{rate}}/s · {{left}} left",
     "failed": "Installation stopped",
-    "retry": "Retry"
+    "retry": "Try again"
   },
   "carousel": {
     "label": "What amemo does",

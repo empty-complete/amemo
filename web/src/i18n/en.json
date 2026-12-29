@@ -92,7 +92,7 @@
   },
   "dialogue": {
     "ask": "Ask Catalyst",
-    "select": "Select node",
+    "select": "Select",
     "badge": "New results and decisions: {{count}}"
   },
   "chat": {
@@ -330,7 +330,7 @@
     "read": "Could not read",
     "search": "Could not search",
     "loading": "Loading",
-    "retry": "Retry",
+    "retry": "Try again",
     "reload": "Reload",
     "offline": "amemo is not answering",
     "broken": "The page did not open"
@@ -765,7 +765,7 @@
     "found": "Recognised",
     "link": "Link: {{what}}",
     "not_found": "Not found: {{what}}",
-    "retry": "Retry",
+    "retry": "Try again",
     "storage_read_error": "Could not read the drafts on this device.",
     "storage_error": "The draft was not saved on the device. Keep it open and retry.",
     "unconfirmed": "No answer; the draft is kept. Retry: it will not be saved twice.",
@@ -1191,7 +1191,7 @@
       "415": "Unsupported media type",
       "421": "Foreign service address",
       "422": "Rejected by the check",
-      "500": "Internal service error",
+      "500": "It did not work",
       "501": "Not done yet",
       "503": "The service is unavailable",
       "507": "No space left"
@@ -1270,7 +1270,7 @@
       "timeout": "No answer in 15 s. Narrow the depth or selection.",
       "body_timeout": "The service did not get the request body in time.",
       "quota_exceeded": "No space left for bundles and uploads.",
-      "internal": "Internal service error.",
+      "internal": "It did not work.",
       "update_unsupported": "Update amemo the way you installed it.",
       "backup_required": "Make a backup first.",
       "no_update": "No updates.",
@@ -1515,7 +1515,7 @@
       "agent_not_connected": "Catalyst is not connected.",
       "agent_changed": "The connection changed.",
       "runs_limit": "No runs left for today.",
-      "usage_limit": "Model limit reached.",
+      "usage_limit": "Limit used up.",
       "private_text": "The text has a private part.",
       "spoken_too_long": "The text exceeds 12,000 characters.",
       "catalyst_denied": "Catalyst cannot read this record.",

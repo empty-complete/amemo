@@ -187,7 +187,7 @@ test("a refused check gives the service error instead of blaming the release sit
   await renderWithApp(<UpdatesSection />);
   await userEvent.click(await screen.findByRole("button", { name: "Найти обновление" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Не проверено");
-  expect(screen.getByRole("tooltip")).toHaveTextContent("Внутренняя ошибка службы.");
+  expect(screen.getByRole("tooltip")).toHaveTextContent("Не получилось.");
 });
 
 test("the service's own line about the button is not repeated: the row has the button", () => {

@@ -268,7 +268,7 @@
     "go_on": "Continue",
     "name": "Name",
     "everywhere": "The name changes everywhere.",
-    "retry": "Retry",
+    "retry": "Try again",
     "you_author_one": "You wrote {{count}} record",
     "you_author_few": "You wrote {{count}} records",
     "you_author_many": "You wrote {{count}} records",

@@ -93,7 +93,7 @@ test("a failed device write keeps the text and offers Retry", async () => {
   const alert = await within(panel).findByRole("alert");
   expect(alert).toHaveTextContent("disk full");
   expect(field).toHaveValue("Keep me");
-  await userEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+  await userEvent.click(within(alert).getByRole("button", { name: "Try again" }));
   expect(await within(panel).findByText("Saved on device")).toBeVisible();
 });
 

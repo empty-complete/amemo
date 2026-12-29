@@ -6,7 +6,7 @@
     "available": "{{v}} is out",
     "install": "Update",
     "check": "Check",
-    "retry": "Retry",
+    "retry": "Try again",
     "retry_app": "amemo restarts and tries again",
     "app_restarting": "amemo installs the new version and restarts",
     "app_none": "No new version for Windows yet",

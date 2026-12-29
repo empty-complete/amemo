@@ -359,7 +359,7 @@ test("the copy of a saved thought names the same records as its submission", asy
 
 test.each([
   { status: 422, code: "check_rejected", message: "Отклонено проверкой." },
-  { status: 500, code: "internal", message: "Внутренняя ошибка службы." },
+  { status: 500, code: "internal", message: "Не получилось." },
   { status: 507, code: "quota_exceeded", message: "Место под подборки и загрузки исчерпано." },
 ])("a $status refusal keeps the thought editable on the device", async ({ status, code, message }) => {
   deviceHandlers();

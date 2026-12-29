@@ -92,7 +92,7 @@
     "closed": "Access closed",
     "revoked_at": "revoked {{date}}",
     "offline": "waiting for connection: {{crystal}}",
-    "retry": "Retry",
+    "retry": "Try again",
     "revoke_title": "Revoke: {{name}}",
     "revoke_line": "Access closes at once.",
     "revoke_locked": "Without the password only access is closed.",

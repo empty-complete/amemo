@@ -26,7 +26,7 @@ const options = { app: false, write: true };
 const current = "0.1.0a1";
 const offer = "Есть 0.1.0a2";
 const restarting = "amemo перезапустится";
-const refusal = "Внутренняя ошибка службы.";
+const refusal = "Не получилось.";
 const refused = (status: UpdateStatus, action: Press["action"]) => ({
   action,
   button: action,

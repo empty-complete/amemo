@@ -102,14 +102,15 @@
 .modal__foot:empty {
   display: none;
 }
-/* A pair stays together, even with an explanation before it. A single Done keeps its natural width. */
+/* A pair stays together, even with an explanation before it, and a word is never broken: a button is 168 px and
+   grows with its words. On a phone the two share the row, or stand one under the other. A single Done keeps its
+   natural width. */
 .modal__foot:has(> button:nth-of-type(2)):not(:has(> button:nth-of-type(3), > .iconbtn)) > button {
-  flex: var(--foot-button, 0 1 10.5rem);
-  min-width: 0;
+  flex: var(--foot-button, 0 0 auto);
+  min-width: var(--foot-least, 10.5rem);
+  max-width: 100%;
   /* the first of the two has a border: without one here its pair would be two pixels narrower */
   border: 1px solid transparent;
-  white-space: normal;
-  overflow-wrap: anywhere;
 }
 .modal__foot:not(:has(> .iconbtn)) > button:first-of-type:nth-last-of-type(2) {
   border: 1px solid var(--border);
@@ -117,6 +118,7 @@
 @media (max-width: 44rem) {
   .modal__foot {
     --foot-button: 1 1 0;
+    --foot-least: max-content;
   }
 }
 @media (pointer: coarse), (max-width: 44rem) {
