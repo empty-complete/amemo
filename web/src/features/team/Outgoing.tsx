@@ -11,16 +11,25 @@ import { readable } from "../review/diff";
 type Out = components["schemas"]["OutgoingRecord"];
 type OutFile = Out["files"][number];
 
-/** A stored file is named by its type («PDF»); a page and a message by their kind in plain words. */
+/** A stored file is named by its type («PDF»). */
 function fileWord(f: OutFile): string {
   if (f.kind !== "file") return "";
   const ext = /\.([a-z0-9]{2,5})$/i.exec(f.name ?? "")?.[1];
   return (ext ?? (f.media_type === "application/pdf" ? "pdf" : "")).toUpperCase();
 }
 
-/** A file as it leaves: its name, kind or type, date of retrieval and address, in plain words. */
+/** A page has its name and address together, even in the preview of a version. */
 export function OutgoingFile({ f, className }: { f: OutFile; className: string }) {
   const { t, i18n } = useTranslation();
+  if (f.kind === "web") {
+    if (!f.name || f.name === f.url) return <span className={className}>{f.url || f.object}</span>;
+    return (
+      <>
+        {f.name}
+        {f.url && <span className={className}> · {f.url}</span>}
+      </>
+    );
+  }
   const date = f.retrieved_at ? new Date(f.retrieved_at) : null;
   const parts = [
     f.kind === "file" && /\.pdf$/i.test(f.name ?? "")

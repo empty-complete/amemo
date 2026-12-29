@@ -769,14 +769,14 @@ test("publish: the whole chain is named before the only press that sends it", as
     { ref: "atm:p3", label: "Площадка", kind: "object", person: false, refers: [] },
   ];
   await renderWithApp(<PublishDialog refs={[A3]} label="Погрешность" onClose={() => {}} />);
-  const dialog = await screen.findByRole("dialog", { name: "Опубликовать в «Метеостанция»" });
+  const dialog = await screen.findByRole("dialog", { name: "Опубликовать в кристалл «Метеостанция»" });
   const list = await within(dialog).findByRole("list", { name: ru.team.publish.out.title });
   for (const title of ["Погрешность", "Метеостанция МС-1", "Площадка"])
     expect(within(list).getByText(title, { selector: ".teamout__name" })).toBeVisible();
   expect(within(dialog).queryByRole("radio")).toBeNull();
   expect(within(dialog).queryByRole("checkbox")).toBeNull();
   expect(dialog.querySelector('.modal__lead .roundsign[data-tone="warning"]')).toBeInTheDocument();
-  expect(within(dialog).getByText("Увидят все в «Метеостанция». Отозвать нельзя")).toBeVisible();
+  expect(within(dialog).getByText("Увидят все участники. Отозвать нельзя")).toBeVisible();
   expect(db.placement["atm:p3"]).not.toBe(TEAM);
   await user.click(within(dialog).getByRole("button", { name: "Опубликовать 3" }));
   await waitFor(() => expect(db.placement["atm:p3"]).toBe(TEAM));
@@ -916,6 +916,14 @@ test("publish: a changed text needs a new press with the latest digest, files an
                 send,
                 digests: [pdf],
               },
+              {
+                object: "obj:0193b7c2-0000-7000-8000-0000000f0f03",
+                name: null,
+                kind: "web",
+                media_type: "text/html",
+                url: "https://example.org/source",
+                retrieved_at: "2026-12-20T10:00:00Z",
+              },
             ],
             refused: [],
             new_tags: [],
@@ -943,6 +951,9 @@ test("publish: a changed text needs a new press with the latest digest, files an
   expect(file).not.toBeChecked();
   // a file has one row, also while it goes
   expect(screen.getByText(/вид\.png/)).toBeVisible();
+  const page = screen.getByText("https://example.org/source");
+  expect(page).toHaveClass("teamout__url");
+  expect(page.closest("li")?.textContent).toBe("https://example.org/source");
   expect(screen.getByText("Справочник")).toBeVisible();
   const mark = screen.getByRole("checkbox", { name: /Лаборатория/ });
   expect(mark).toBeChecked();
