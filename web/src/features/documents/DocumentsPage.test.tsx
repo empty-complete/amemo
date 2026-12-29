@@ -293,13 +293,20 @@ test("losing the connection leaves the first page readable and retries the missi
   const { container } = await renderWithApp(<DocumentsPage />);
   const page = within(container);
   await userEvent.click(await page.findByRole("button", { name: "Показать ещё 40" }));
-  expect(await page.findByText("Нет связи с amemo")).toBeVisible();
-  expect(page.getByRole("link", { name: ROW.label })).toBeVisible();
+  const fault = await page.findByText("Нет связи с amemo");
+  expect(fault).toBeVisible();
+  const first = page.getByRole("link", { name: ROW.label });
+  expect(first).toBeVisible();
   expect(container.querySelectorAll(".docs-row")).toHaveLength(1);
-  await userEvent.click(page.getByRole("button", { name: "Повторить" }));
+  const retry = page.getByRole("button", { name: "Повторить" });
+  expect(first.compareDocumentPosition(fault)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(first.compareDocumentPosition(retry)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  await userEvent.click(retry);
   expect(await page.findByRole("link", { name: "Погода" })).toBeVisible();
   expect(page.getByRole("link", { name: ROW.label })).toBeVisible();
   expect(container.querySelectorAll(".docs-row")).toHaveLength(2);
+  expect(page.queryByText("Нет связи с amemo")).toBeNull();
+  expect(next).toBe(2);
 });
 
 test("care folds after the first of three, excludes requests and focuses the safe choice", async () => {

@@ -338,8 +338,9 @@ async function documentsPage(page, state, { t, open, openMenu, phone }) {
   const kind = state.split("-")[0];
   if (state === "list-offline") {
     await press(page, "docs.page.more");
-    await page.getByText(t("docs.page.disconnected")).waitFor();
-    await rows.first().scrollIntoViewIfNeeded();
+    const fault = page.getByText(t("docs.page.disconnected"));
+    await fault.waitFor();
+    await fault.scrollIntoViewIfNeeded();
   }
   if (state === "list-what") await head.locator(".infotip__btn").click();
   if (state === "list-whole") {
