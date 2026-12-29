@@ -669,7 +669,7 @@ test("«Продолжить перенос» continues the same run: the servic
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[1]).toMatchObject({ again_of: expect.any(String), crystal: expect.any(String) });
     // the service keeps the choice of the first run: the crystal was created by it
-    expect(await screen.findByText(/^Перенесено \d+ заметок$/)).toBeInTheDocument();
+    expect(await screen.findByText("Перенесено 208 заметок")).toBeInTheDocument();
   } finally {
     server.events.removeListener("request:start", listen);
   }

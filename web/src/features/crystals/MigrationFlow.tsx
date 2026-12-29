@@ -1011,15 +1011,18 @@ function RunStep({
       </div>
     );
   }
-  const brought = (c.atoms ?? 0) + (c.revised ?? 0) + (c.same ?? 0);
+  const written = (c.atoms ?? 0) + (c.revised ?? 0);
+  const brought = m.progress.brought ?? written + (m.existing ? 0 : (c.same ?? 0));
   const links = !!c.links && t("migrate.links_n", { count: c.links });
   // the title follows the choice the run was started with, not a guess from the numbers
   const totals = m.existing
-    ? sum([
-        !!c.atoms && t("migrate.new_n", { n: n(c.atoms) }),
-        !!c.revised && t("migrate.changed_n", { n: n(c.revised) }),
-        links,
-      ])
+    ? brought > written
+      ? sum([t("migrate.notes_n", { count: brought }), links])
+      : sum([
+          !!c.atoms && t("migrate.new_n", { n: n(c.atoms) }),
+          !!c.revised && t("migrate.changed_n", { n: n(c.revised) }),
+          links,
+        ])
     : [crystal, sum([!!c.files && t("migrate.files_n", { count: c.files }), links])]
         .filter(Boolean)
         .join(" · ");

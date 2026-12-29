@@ -5408,14 +5408,18 @@ def migration_start(conn: psycopg.Connection, runs, state: Path, *, agent: str, 
                              local_owner=local_owner)
     target = _migration_target(conn, agent=agent, can_write=can_write, name=name, crystal=crystal)
     existing = target.pop("existing")
+    previous = 0
     if before is not None:
         existing = bool(before.get("existing"))
+        if (before["state"] in ("interrupted", "failed") and before["crystal"]["id"] == target["id"]
+                and before["source"] == read.kind):
+            previous = before["progress"].get("brought", 0)
         if overwrite is None:
             overwrite = bool(before.get("overwrite"))
         if replace_other is None:
             replace_other = bool(before.get("replace_other"))
     return runs.start(read, crystal=target, agent=agent, owner=owner, existing=existing, overwrite=bool(overwrite),
-                      replace_other=bool(replace_other))
+                      replace_other=bool(replace_other), previous=previous)
 
 
 def migration_get(runs, run_id, *, owner: str) -> dict:

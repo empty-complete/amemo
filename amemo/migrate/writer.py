@@ -879,7 +879,7 @@ def _attach(body: dict, files: list[dict]) -> dict:
 
 def write(conn: psycopg.Connection, store, docs, source: Source, *, crystal, agent: str,
           progress: Callable[[dict], None] | None = None, cancel: threading.Event | None = None,
-          overwrite: bool = False, replace_other: bool = False) -> dict:
+          overwrite: bool = False, replace_other: bool = False, previous: int | None = None) -> dict:
     """Перенести source в действующий кристалл crystal (правила — у plan); ответ — итоговый отчёт. overwrite — взять
     текст из источника и для записей, правленных в amemo (edited); replace_other — заменить записи другого
     хранилища с теми же путями (other) вместо новых записей рядом. Каждая правка начинается с ревизии, которую
@@ -887,7 +887,9 @@ def write(conn: psycopg.Connection, store, docs, source: Source, *, crystal, age
     и сообщает (kept). Переименования тегов, записанные в ревизиях записи, применяются к тегам источника."""
     crystal = crystals.as_id(crystal)
     name = crystals.require_active(conn, crystal)
-    state = {"phase": "files", "done": 0, "total": len(source.attachments) + len(source.notes), "brought": 0}
+    state = {"phase": "files", "done": 0, "total": len(source.attachments) + len(source.notes)}
+    if previous is not None:
+        state["brought"] = previous
 
     def tick(phase: str, n: int = 1) -> None:
         """Ход после шага; остановка — между шагами: записанное до неё остаётся, повторный запуск его пропустит."""
@@ -913,6 +915,10 @@ def write(conn: psycopg.Connection, store, docs, source: Source, *, crystal, age
         tick("files")
 
     planned = plan(conn, source, crystal)
+    # Служба знает число записанных до остановки. Без истории запуска его дают совпадения в этом кристалле.
+    if previous is None:
+        previous = sum(1 for _, p in planned.items() if p.what == "same" and p.home in (None, crystal))
+    state["brought"] = previous
     ids: dict[str, uuid.UUID] = {}
     counts = {"atoms": 0, "revised": 0, "same": 0, "kept": 0, "retired": 0, "elsewhere": 0, "same_elsewhere": 0}
     kept: list[dict] = []
@@ -983,7 +989,7 @@ def write(conn: psycopg.Connection, store, docs, source: Source, *, crystal, age
         for folder, refs in placed.items():
             folders.move_many(conn, refs, folder, agent=agent)
         # Шаги включают вложения, связи и пропуски. При остановке нужны только записанные заметки.
-        state["brought"] = counts["atoms"] + counts["revised"] + counts["elsewhere"]
+        state["brought"] = previous + counts["atoms"] + counts["revised"]
         tick("notes", len(part))
 
     wanted = [(ids[a], ids[b]) for a, b in pairs(source, set(ids), _tail_links(source, planned))]
