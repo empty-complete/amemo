@@ -310,11 +310,7 @@ function Neighbours({
                   {t("about.open")}
                 </Link>
               ) : (
-                <NeighbourAsk
-                  crystal={n.crystal}
-                  link={n.link}
-                  via={crystal}
-                />
+                <NeighbourAsk crystal={n.crystal} link={n.link} via={crystal} />
               )}
               {typeof looked === "string" && <p role="alert">{looked}</p>}
               {looked && typeof looked !== "string" && (

@@ -683,9 +683,7 @@ export function ConnectDialog({
               {t("team.everywhere")}
             </small>
           )}
-          {joining?.people && (
-            <ConnectCard value={card} name={shownName} onChange={setCard} />
-          )}
+          {joining?.people && <ConnectCard value={card} name={shownName} onChange={setCard} />}
           {joining && (
             <Row label={t("team.local_copy")} info={t("team.copy_info")}>
               <Switch
