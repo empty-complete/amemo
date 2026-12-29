@@ -378,7 +378,7 @@ test("full search keeps the window's text matches, places and time filter", asyn
 test("a snapshot and file permissions are visible on the next read", async () => {
   prepareShow("sample");
   const saved = await call<S["Backup"]>("backups/snapshot", { with_files: true });
-  expect((await call<S["Backup"][]>("backups"))[0]).toMatchObject({ name: saved.name });
+  expect((await call<S["Backup"][]>("backups"))[0]).toMatchObject({ name: saved.name, kind: "snapshot" });
   const manual = (await call<S["DocumentRows"]>("documents")).items.find((r) => r.state === "in_place");
   const file = `objects/${manual?.object}`;
   for (const allowed of [true, false]) {

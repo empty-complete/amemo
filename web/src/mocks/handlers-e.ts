@@ -363,8 +363,8 @@ export const handlersE = [
     if (!db.show) return;
     const created_at = new Date().toISOString();
     const snapshots: components["schemas"]["Backup"][] = (db.show.snapshots ??= []);
-    const name = `amemo-${created_at.slice(0, 19).replaceAll(":", "-")}-${snapshots.length + 1}.dump`;
-    snapshots.unshift({ name, created_at, size: backups[0]?.size });
+    const name = `amemo-${created_at.slice(0, 19).replaceAll(":", "-")}-${snapshots.length + 1}`;
+    snapshots.unshift({ name, created_at, kind: "snapshot" });
     db.save();
     return HttpResponse.json({ name, created_at, outside_files: 0, carried: 0, missing: 0 });
   }),
