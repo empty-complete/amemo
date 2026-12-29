@@ -19,6 +19,10 @@ ACTIVE = ("draft", "needs_review", "auto_verified", "verified")
 OFF = "keeper_writes_off"
 
 
+class BasisUnavailable(api.Forbidden):
+    """A record read for this note is no longer available to memory."""
+
+
 def allowed(conn) -> bool:
     """Whether the owner lets the keeper write its own notes (on by default)."""
     row = conn.execute("SELECT keeper_writes FROM maintenance_state WHERE id = 1").fetchone()
@@ -122,7 +126,7 @@ def write(conn, store, docs, text, *, title=None, run_id=None, owner=None, parti
             basis = {now.get(revision) for revision in basis}
         _, visible = memory_policy.eligible(conn, owner, partition, needed=basis)
         if not basis.issubset(visible):
-            raise api.Forbidden("memory basis unavailable")
+            raise BasisUnavailable("memory basis unavailable")
         # the words of the owner are kept as theirs, whatever Catalyst himself may do in this crystal
         with rights.pressed(conn, [target]) if owner_statement else contextlib.nullcontext():
             result = api.submit(conn, store, docs, agent=owner if owner_statement else authorship.KEEPER_AGENT,
