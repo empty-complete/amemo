@@ -1,0 +1,317 @@
+import { afterEach, expect, test, vi } from "vitest";
+import type { components } from "../api/schema";
+import { readLocale } from "../app/i18n";
+import { readTheme } from "../app/theme";
+import { appsPage, resetApps, row } from "../test/apps";
+import { readEffectsChoice } from "../ui/motion/effects";
+import { resetConnections } from "./connections";
+import { db } from "./db";
+import { chatHandlers } from "./handlers-chat";
+import { deviceDrafts } from "./handlers-d";
+import { documentSettings } from "./handlers-e";
+import { resetUpdates } from "./handlers-u";
+import { needsMock } from "./needs";
+import { server } from "./node";
+import { peopleMock } from "./people";
+import { prepareShow, showMode, startShow } from "./show";
+import { TEAM } from "./team";
+import { CLOUD_REF, R, VERSIONED } from "./versions";
+
+type S = components["schemas"];
+
+afterEach(() => {
+  sessionStorage.clear();
+  localStorage.clear();
+  deviceDrafts.clear();
+  documentSettings.docs = { path: null, exists: false, locked: false };
+  resetConnections();
+  resetUpdates();
+  vi.useRealTimers();
+});
+
+// setup.ts checks the JSON of every call against the OpenAPI contract.
+async function call<T>(path: string, body?: unknown): Promise<T> {
+  const response = await fetch(`${location.origin}/api/v1/${path}`, {
+    method: body === undefined ? "GET" : "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  expect(response.ok, path).toBe(true);
+  return response.json();
+}
+
+test("a tab remembers the walkthrough, with the local owner and no duplicate people", async () => {
+  expect(showMode(new URLSearchParams())).toBeNull();
+  expect(showMode(new URLSearchParams("?show"))).toBe("sample");
+  expect(showMode(new URLSearchParams())).toBe("sample");
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const now = new Date();
+  now.setFullYear(now.getFullYear() + 5);
+  vi.setSystemTime(now);
+  startShow("sample");
+  expect([readLocale(), readTheme(), readEffectsChoice()]).toEqual(["ru", "system", "all"]);
+  expect(await call("session")).toMatchObject({ local: true, person: { name: "Мария Лунина" } });
+  expect(await call("identity")).toMatchObject({ card_step: "passed" });
+  expect(await call("people/me")).toMatchObject({ card: { verified: true, name: "Мария Лунина" } });
+  expect(peopleMock.own.card?.sig).toBeTruthy();
+  const members = await call<{ members: { name: string }[] }>(`crystals/${TEAM}/team/members`);
+  const names = [db.person.name, ...peopleMock.rows.map((r) => r.name)];
+  expect(names).toEqual(["Мария Лунина", "Анна Белова", "Тимур Ким"]);
+  expect(members.members.map((m) => m.name)).toEqual(names);
+  expect(db.crystals.map((c) => c.name)).toEqual([
+    "Основной",
+    "Входящие",
+    "Каталист",
+    "От агентов",
+    "Метеостанция",
+  ]);
+  expect(db.records.length).toBeGreaterThanOrEqual(15);
+  expect(new Set(db.records.map((r) => r.ref)).size).toBe(db.records.length);
+  const recent = now.getTime() - 366 * 86_400_000;
+  for (const row of db.records) {
+    expect(Date.parse(row.recorded_at)).toBeGreaterThanOrEqual(recent);
+    expect(db.views[row.ref]?.recorded_at).toBe(row.recorded_at);
+  }
+  expect(db.records.filter((row) => row.kind_or_class === "person").map((row) => row.label)).toEqual([
+    "Иван Орлов",
+    "Иван Орлов",
+  ]);
+  const places = (await call<S["Connections"]>("connections")).families.flatMap((f) => f.places);
+  expect(places).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ id: "claude-code", state: "connected" }),
+      expect.objectContaining({ id: "claude-web", state: "connected" }),
+      expect.objectContaining({ id: "codex", state: "not_connected" }),
+      expect.objectContaining({ kind: "wsl", state: "connected" }),
+    ]),
+  );
+});
+
+test("the apps page leaves the loading state and shows both Windows and WSL", async () => {
+  prepareShow("sample");
+  await appsPage();
+  expect(row("claude-code")).toHaveTextContent("Claude Code");
+  expect(row("claude-code@wsl:Debian")).toHaveTextContent("Debian");
+  expect(row("claude-web")).toHaveTextContent("Claude Cloud");
+  expect(row("codex")).toHaveTextContent("Codex");
+  resetApps();
+});
+
+test("first launch signs a card, then the apps step stays passed across reloads", async () => {
+  expect(showMode(new URLSearchParams("?show=first"))).toBe("first");
+  prepareShow("first");
+  expect(await call("identity")).toMatchObject({ card_step: "due" });
+  expect(await call("people/me")).toMatchObject({ card: null });
+  const { window } = await call<{ window: string }>("identity/window", { for: "card" });
+  expect(await call("people/me/sign", { window })).toMatchObject({ card: { verified: true } });
+  expect(await call("identity")).toMatchObject({ card_step: "passed" });
+  expect(await call("connections")).toMatchObject({ wizard_due: true });
+  await call("connections/wizard", {});
+  prepareShow("first");
+  expect(await call("connections")).toMatchObject({ wizard_due: false });
+  expect(await call("identity")).toMatchObject({ card_step: "passed" });
+});
+
+test("news names records that open, including one pair, and an answer can be undone", async () => {
+  prepareShow("sample");
+  const { items } = await call<S["Needs"]>("needs");
+  expect(items.length).toBeGreaterThan(10);
+  const all = items.flatMap((row) => [row, ...row.items]);
+  for (const row of all) {
+    for (const r of row.refs) expect(db.views[r.ref]?.payload.label.ru).toBe(r.title);
+  }
+  const pair = all.find((row) => row.refs[0]?.title === "Иван Орлов");
+  expect(pair?.refs).toHaveLength(2);
+  const key = pair?.key ?? "";
+  const { undo } = await call<{ undo: string }>(`needs/${key}`, { answer: "right" });
+  expect(needsMock.gone.has(key)).toBe(true);
+  await call(`needs/answers/${undo}/undo`, {});
+  expect(needsMock.gone.has(key)).toBe(false);
+});
+
+test("a capture and an edit use submit and survive a new page in the same tab", async () => {
+  prepareShow("sample");
+  const crystal = db.crystals.find((c) => c.purpose === "inbox")?.id;
+  const proposal = (ru: string) => ({
+    target: "atom",
+    payload: { kind: "note", label: { ru }, body: { ru }, summary_plain: { ru } },
+  });
+  const written = await call<{ changeset_id: string }>("submit", { crystal, proposals: [proposal("Обход")] });
+  const ref = db.records[0]?.ref ?? "";
+  expect(db.placement[ref]).toBe(crystal);
+  const out = await call<{ changeset_id: string; retired: string[] }>(
+    `changesets/${written.changeset_id}/revert`,
+    {},
+  );
+  expect(out.retired).toEqual([ref]);
+  expect(db.views[ref]?.status).toBe("deprecated");
+  await call(`changesets/${out.changeset_id}/revert/undo`, {});
+  await call("submit", { proposals: [{ ...proposal("Обход мачты"), record_id: ref.slice(4) }] });
+  const denied = await fetch(`${location.origin}/api/v1/changesets/${written.changeset_id}/revert`, {
+    method: "POST",
+    body: "{}",
+  });
+  expect(denied.status).toBe(409);
+  prepareShow("sample");
+  expect(await call(`records/${ref}`)).toMatchObject({
+    revision: 2,
+    payload: { body: { ru: "Обход мачты" } },
+  });
+  expect(db.records[0]?.label).toBe("Обход мачты");
+  const history = await call<S["VersionGraph"]>(`records/${ref}/versions`);
+  const [head, old] = history.nodes;
+  const diff = await call<S["VersionCompare"]>(
+    `records/${ref}/versions/compare?from=${old?.id}&to=${head?.id}`,
+  );
+  expect(diff.changes[0]).toMatchObject({ from: "Обход", to: "Обход мачты" });
+  const map = await call<{ nodes: { ref: string }[]; edges: unknown[] }>("graph?limit=all");
+  expect(new Set(map.nodes.map((n) => n.ref))).toEqual(new Set(db.records.map((r) => r.ref)));
+  expect(map.edges.length).toBeGreaterThan(15);
+  expect(db.views[VERSIONED]?.sources.length).toBeGreaterThan(0);
+});
+
+test("the paper, the reader and the file agree on the document", async () => {
+  prepareShow("sample");
+  const { items } = await call<S["DocumentRows"]>("documents");
+  expect(items.length).toBeGreaterThanOrEqual(6);
+  expect(items.every((r) => r.author && r.year && db.views[`atm:${r.card}`])).toBe(true);
+  expect(items.map((r) => r.state)).toEqual(expect.arrayContaining(["not_found", "changing"]));
+  const manual = items.find((r) => r.name?.endsWith(".pdf"));
+  const doc = await call<S["DocumentCard"]>(`documents/${manual?.card}`);
+  expect(doc.bib).toMatchObject({ title: "Руководство МС-1", author: [{ literal: "Метеоприбор" }] });
+  const file = doc.files[0];
+  const content = `objects/${file?.object}/versions/${file?.version}`;
+  const pdf = await fetch(`${location.origin}/api/v1/${content}/content`);
+  expect(pdf.headers.get("content-type")).toContain("application/pdf");
+  expect((await pdf.arrayBuffer()).byteLength).toBeGreaterThan(100);
+  await Promise.all(
+    [
+      `documents/${file?.object}`,
+      `documents/${file?.object}/graph`,
+      `documents/${doc.card}/atoms`,
+      `documents/${doc.card}/proposals`,
+      `documents/${doc.card}/highlights`,
+      `objects/${file?.object}`,
+      `objects/${file?.object}/around`,
+      `${content}/text`,
+    ].map((path) => call(path)),
+  );
+  expect(await call("zotero")).toMatchObject({ enabled: true, zotero: { state: "ready" } });
+  expect(await call("zotero/read", {})).toMatchObject({ enabled: true });
+  expect(await call("zotero/send/preview", { records: [doc.card] })).toMatchObject({ create: 1, files: 1 });
+  await call("zotero/send", { records: [doc.card], files: "none" });
+  const list = await call<S["ReferenceList"]>("references/list", { refs: [VERSIONED], style: "ieee" });
+  expect(list.text).toContain("Руководство МС-1");
+});
+
+test("compare, take, undo and join use the two actual texts of the station", async () => {
+  prepareShow("sample");
+  const path = `records/${VERSIONED}/versions`;
+  const graph = await call<S["VersionGraph"]>(path);
+  expect(graph.versions.map((v) => v.crystal?.id)).toContain(TEAM);
+  expect(graph.nodes.map((n) => n.who.agent ?? n.who.name)).toEqual(
+    expect.arrayContaining(["Мария Лунина", "Анна Белова", "model:claude-code"]),
+  );
+  const compare = await call<S["VersionCompare"]>(`${path}/compare?from=${R.mine3}&to=${R.lab3}`);
+  expect(compare.changes[0]?.to).toContain("почти всегда");
+  expect(await call(`${path}/send/preview`, {})).toMatchObject({ crystal: { id: TEAM } });
+  const taken = await call<S["VersionActionResult"]>(`${path}/take`, { revision: R.lab3, head: R.mine3 });
+  expect(db.views[VERSIONED]?.payload).toEqual(db.views[CLOUD_REF]?.payload);
+  await call("versions/undo", { changeset: taken.changeset_id });
+  expect(db.views[VERSIONED]?.revision).toBe(3);
+  const choices = [{ id: "p1", take: "text", text: "Утром выше 90 %." }];
+  const preview = await call<S["VersionMergePreview"]>(`${path}/merge/preview`, { choices });
+  expect(preview.result.open).toBe(0);
+  await call(`${path}/merge`, { choices, digest: preview.result.digest });
+  expect(await call(`records/${VERSIONED}`)).toMatchObject({ revision: 4, payload: preview.result.payload });
+  expect((await call<S["VersionGraph"]>(path)).nodes[0]?.parents).toEqual([R.mine3, R.lab3]);
+});
+
+function talkScene() {
+  const { talk, scene } = prepareShow("sample");
+  server.use(...chatHandlers(talk, scene));
+  return talk;
+}
+
+test("a reply grows, can be stopped, then the next reply cites a real record", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  const talk = talkScene();
+  const path = "chat/conversations/linker";
+  const send = async (id: string) => {
+    const body = { message: "Что известно?", client_key: id, thread: talk.thread.id };
+    const pending = call<S["ChatTurn"]>(path, body);
+    await vi.waitFor(async () => {
+      expect(await call("chat/agents")).toMatchObject({ asking: { id, stage: "answering" } });
+    });
+    return { pending };
+  };
+  const id = crypto.randomUUID();
+  const first = await send(id);
+  const events = () => call<{ text: string }>(`${path}/turns/${id}/events`);
+  const start = await events();
+  await vi.advanceTimersByTimeAsync(1400);
+  const later = await events();
+  expect(later.text.length).toBeGreaterThan(start.text.length);
+  expect(await call(`${path}/stop`, { client_key: id })).toEqual({ stopped: true });
+  expect(await first.pending).toMatchObject({ cut: true, answer: later.text });
+  const next = await send(crypto.randomUUID());
+  await vi.advanceTimersByTimeAsync(4200);
+  const reply = await next.pending;
+  expect(reply.answer).toContain("[1]");
+  expect(reply.answer).not.toContain(start.text);
+  expect(db.views[reply.sources[0]?.ref ?? ""]).toBeDefined();
+});
+
+test("the owner's words go to the inbox once, a folded note waits for a click", async () => {
+  const { thread } = talkScene();
+  const path = "chat/conversations/linker";
+  const message = (message: string) => ({ thread: thread.id, message, client_key: crypto.randomUUID() });
+  const before = db.records.length;
+  const said = message("Запиши: Сверить В-2.");
+  const answer = await call<S["ChatTurn"]>(path, said);
+  await call(path, said);
+  const ref = answer.offer?.record ?? "";
+  expect(db.placement[ref]).toBe(db.crystals.find((c) => c.purpose === "inbox")?.id);
+  expect(db.records[0]).toMatchObject({ ref, label: "Сверить В-2." });
+  const folded = await call<S["ChatTurn"]>(path, message("Зафиксируй вывод"));
+  expect(folded.offer?.state).toBe("offered");
+  expect(db.records).toHaveLength(before + 1);
+  await call(`${path}/turns/${folded.id}/note`, { text: folded.offer?.text });
+  expect(db.records).toHaveLength(before + 2);
+});
+
+test("the sidebar, record tabs, search and settings all have contract answers", async () => {
+  const talk = talkScene();
+  const crystal = `crystals/${TEAM}`;
+  const refs = db.records.filter((row) => row.kind_or_class === "person").map((row) => row.ref);
+  const pages = [
+    "session identity people people/me asks base crystals projects folders tags needs catalyst/done",
+    "records records/counts?by=kind,tag,author records?limit=200 changes drafts live/drafts",
+    "search?q=В-2 suggest?q=В-2 find?q=В-2 search/far similar?ref=" + VERSIONED,
+    "graph graph/roles review/queue review/stats duplicates/candidates duplicates/clear enrichment/proposals",
+    "templates vocab/kind vocab/property vocab/rel objects tasks speech updates connections",
+    "settings/documents documents documents/care documents/care/jobs documents/jobs documents/types",
+    "zotero/collections references/styles references/styles/find?q=gost backups backups/outside autobackup",
+    "cloud-access cloud-access/grants cloud-access/requests rights?who=* rights/agents rights/notice",
+    "maintenance maintenance/lessons maintenance/progress maintenance/passes link-proposals link-vetoes",
+    "chat/agents chat/usage chat/own-model chat/starters chat/threads/linker chat/providers",
+    "chat/providers/claude/models chat/providers/openai/models catalyst/usage catalyst/consent catalyst/team",
+    "catalyst/memory catalyst/settings catalyst/research/browser catalyst/jobs catalyst/notices",
+    "catalyst/policy chat/providers/opencode/models",
+    "catalyst/dialogue/badge catalyst/dialogue/mentions catalyst/destinations",
+    `chat/conversations/linker?thread=${talk.thread.id} catalyst/jobs/${talk.jobs[0]?.job.id}`,
+    `live/drafts/${VERSIONED} records/${CLOUD_REF} rights/crystals/${TEAM} people/${peopleMock.rows[0]?.who}`,
+    `merges/preview?survivor=${refs[0]}&retired=${refs[1]}`,
+    `review/items/${db.reviewItems[0]?.id} graph?ref=${VERSIONED}`,
+    ..."history kind links properties derived versions".split(" ").map((p) => `records/${VERSIONED}/${p}`),
+    ..."news kinds sync/records sync/plan versions ontology about about/owner about/links"
+      .split(" ")
+      .map((p) => `${crystal}/${p}`),
+    ..."members log tokens invitations ids asks authors people settings"
+      .split(" ")
+      .map((p) => `${crystal}/team/${p}`),
+    `${crystal}/far/recent ${crystal}/far/records ${crystal}/far/records/${CLOUD_REF.slice(4)}`,
+  ];
+  await Promise.all(pages.flatMap((paths) => paths.split(" ")).map((path) => call(path)));
+  await call(`catalyst/dialogue/threads/${talk.thread.id}`, {});
+});
