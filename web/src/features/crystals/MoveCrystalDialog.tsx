@@ -42,11 +42,12 @@ export function MoveCrystalDialog({
   const shown = sortCrystals(crystals, i18n.language).filter((c) => !c.remote || here(c.id) > 0);
   const [to, setTo] = useState<string | null>(null);
   const target = shown.find((c) => c.id === to);
-  // the button counts the records that will move
+  // Only the records that actually move count in the confirmation.
+  const mixed = known && new Set(places).size > 1;
   const moving = target ? count - here(target.id) : count;
   const option = (c: Crystal) => {
     const n = here(c.id);
-    const reason = n === count ? t("crystals.now_here") : n > 0 ? t("crystals.now_here_n", { n }) : "";
+    const reason = n === count ? t("crystals.now_here") : n > 0 ? n.toLocaleString(i18n.language) : "";
     return {
       value: c.id,
       disabled: n === count,
@@ -85,6 +86,7 @@ export function MoveCrystalDialog({
       onOpenChange={(open) => !open && onClose()}
     >
       <div className="mv">
+        {mixed && <small className="crymove__counts">{t("crystals.now_here")}</small>}
         <Radios
           rows={{ list: "mv__tree", item: "mv__row" }}
           label={t("crystals.list")}
@@ -99,7 +101,7 @@ export function MoveCrystalDialog({
           {t("crystals.cancel")}
         </Button>
         <Button size="sm" isDisabled={!target} onPress={confirm}>
-          {single ? t("crystals.move_do_single") : t("crystals.move_do", { count: moving })}
+          {t("crystals.move_do_single")}
         </Button>
       </WindowFoot>
     </Window>

@@ -99,6 +99,13 @@ describe("the words of a card", () => {
     expect(css).toMatch(/\.pcard__said p,\s+\.pcard__whole \{\s+user-select: text;/);
   });
 
+  test("the back aligns the pattern with the text and shares the available space evenly", () => {
+    const css = readFileSync(resolve(process.cwd(), "src/features/people/pcard.css"), "utf8");
+    expect(css).toMatch(/\.pcard__behind \{[^}]*justify-content: space-between;/);
+    expect(css).toMatch(/\.people__own \.pcard__dots \{[^}]*align-self: flex-start;[^}]*width: auto;/);
+    expect(css).not.toMatch(/\.pcard__behind \.pcard__number \{[^}]*margin-top: auto;/);
+  });
+
   test("what the face had to cut stands whole on the back, and nothing else does", async () => {
     const about = "Метеоролог, наблюдаю облака и ветер";
     const site = "https://station.example.org/archive/2026/observations/clouds/morning";
