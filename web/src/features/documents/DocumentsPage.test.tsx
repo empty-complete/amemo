@@ -85,6 +85,27 @@ test.each(["", "/care"])("failed documents%s keeps search and can be retried", a
   expect(await screen.findByText("Файлы останутся на своём месте")).toBeInTheDocument();
 });
 
+test("dropping a list over Export keeps the choice of paths underneath Import", async () => {
+  mock([]);
+  server.use(http.post("*/api/v1/references/import/inspect", () => HttpResponse.json({ entries: 0 })));
+  const user = userEvent.setup();
+  await renderWithApp(<DocumentsPage />);
+  await screen.findByText("Файлы останутся на своём месте");
+  await user.click(screen.getByRole("button", { name: "Ещё" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Экспорт…" }));
+  const exporting = await screen.findByRole("dialog", { name: "Экспорт" });
+  const paths = within(exporting).getByRole("switch", { name: "Пути к файлам" });
+  await user.click(paths);
+  expect(paths).toBeChecked();
+  const file = new File(["example"], "works.bib");
+  fireEvent.drop(exporting, { dataTransfer: { types: ["Files"], files: [file] } });
+  const importing = await screen.findByRole("dialog", { name: "Импорт" });
+  expect(exporting).toBeInTheDocument();
+  await user.click(within(importing).getByRole("button", { name: "Закрыть" }));
+  expect(await screen.findByRole("dialog", { name: "Экспорт" })).toBe(exporting);
+  expect(paths).toBeChecked();
+});
+
 test("one add menu opens a browser folder field only on request", async () => {
   const asked: unknown[] = [];
   mock(asked);
