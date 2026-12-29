@@ -5,6 +5,7 @@ import { useSyncExternalStore } from "react";
 import { auth } from "../../api/auth";
 import { api, data } from "../../api/client";
 import { ApiError } from "../../api/errors";
+import { refreshAfterMerge } from "../../api/queries/duplicates";
 import type { components } from "../../api/schema";
 import { newNoteFolder } from "../../app/shell/folderTree";
 import {
@@ -441,6 +442,7 @@ function arrived(qc: QueryClient, to: To, id: string, turn: Turn) {
   forget(id);
   void qc.invalidateQueries({ queryKey: threadsKey(to.scope) });
   if (offer?.state === "written") wrote(qc);
+  joined(qc, turn.question);
   if (!isShown(to.owner, turn.thread))
     readyAnswer(to.owner, { id: turn.id, thread: turn.thread, title: turn.question });
 }
@@ -464,6 +466,7 @@ function failed(qc: QueryClient, to: To, id: string, error: unknown) {
   // the question stands in its talk by now: the service says why it has no answer
   if (thread) void qc.invalidateQueries({ queryKey: historyKey(to.scope, thread) });
   void qc.invalidateQueries({ queryKey: threadsKey(to.scope) });
+  joined(qc, q.text);
 }
 
 /** The talk has no room for one more: the question goes on in a new one by itself, and nothing is said about it. */
@@ -519,6 +522,15 @@ export async function stop(qc: QueryClient, scope: readonly unknown[], id: strin
   // asked in another window, or before this page was loaded: nobody here waits for its answer
   if (!q && thread) await qc.invalidateQueries({ queryKey: historyKey(scope, thread) });
   if (!q) void qc.invalidateQueries({ queryKey: ["chat-agents", ...scope] });
+}
+
+/** Wider than the words the service joins duplicates at (DUPLICATES_ASK of agents/chat.py): a question taken for an
+ * order by mistake costs one more reading. */
+const JOINS = /(?:объедин|убер|убра|merge|join)[\s\S]*(?:дубл|повтор|dup)/i;
+/** The question is over. An order to join duplicates, also one that failed midway, may have changed any record of the
+ * page and the outcome of the pairs on his earlier cards. */
+export function joined(qc: QueryClient, question: string) {
+  if (JOINS.test(question)) refreshAfterMerge(qc);
 }
 
 /** A record was written, put away or brought back: the lists of the page are read again. */
