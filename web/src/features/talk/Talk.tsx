@@ -53,6 +53,7 @@ import { takeWaitBack, useWait } from "./wait";
 
 const none: never[] = [];
 const FIRST = ["week", "open", "conflicts"] as const;
+const FIELDS = 'input, textarea, [contenteditable="true"]';
 
 /** A question as it was asked: its words, its files, the records it was about. */
 const sameOf = (row: Row) => ({ text: questionOf(row), files: filesOf(row), ...aboutOf(row.id) });
@@ -278,9 +279,19 @@ export function Talk({
       else panel.current?.querySelector<HTMLElement>(".talk__off button")?.focus({ preventScroll: true });
     },
   }));
+  // The accounts can be read for seconds: a cursor the person has put elsewhere meanwhile, or types with, stays there.
+  const stood = useRef<Element | null>(null);
   useEffect(() => {
-    if (!takes.current || power.state === "reading" || (coarse() && !drawn.current)) return;
+    if (!takes.current) return;
+    if (power.state === "reading") {
+      stood.current ??= document.activeElement;
+      return;
+    }
+    if (coarse() && !drawn.current) return;
     takes.current = false;
+    const [was, at] = [stood.current, document.activeElement];
+    stood.current = null;
+    if (was && at && at !== document.body && (at !== was || at.matches(FIELDS))) return;
     const bubbles = panel.current?.querySelectorAll<HTMLElement>("[data-bubble]");
     if (coarse() && !off) bubbles?.[bubbles.length - 1]?.focus({ preventScroll: true });
     else handle.current?.focus();

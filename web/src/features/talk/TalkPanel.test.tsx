@@ -613,15 +613,45 @@ test("a talk is renamed in its place, and a deleted one comes back whole", async
   expect(await panel.findByText("Почему мачта два метра?")).toBeInTheDocument();
 });
 
-test("the open talk stays readable while the accounts are checked after disconnecting", async () => {
-  let release = () => {};
-  const wait = new Promise<void>((resolve) => {
-    release = resolve;
+/** The accounts are read until the test lets them come. */
+function reading() {
+  let come = () => {};
+  const wait = new Promise<void>((done) => {
+    come = done;
   });
-  const { panel, client } = await start(
+  return { accounts: http.get("/api/v1/chat/providers", () => wait), release: () => come() };
+}
+
+test("the button that comes late leaves the cursor in the name that is being typed", async () => {
+  const { accounts, release } = reading();
+  const none = {
+    enabled: false,
+    paused: false,
+    independent_review: false,
+    catalyst_enabled: true,
+    activity: { state: "disconnected", reason: null },
+    agents: [],
+  };
+  const { panel, user } = await start(
     usual(),
-    http.get("/api/v1/chat/providers", () => wait),
+    accounts,
+    http.get("/api/v1/chat/agents", () => HttpResponse.json(none)),
   );
+  await user.click(await panel.findByRole("button", { name: /^Разговоры\. Открыт/ }));
+  await user.click(await screen.findByRole("menuitem", { name: "Переименовать" }));
+  const name = panel.getByRole("textbox", { name: "Название разговора" });
+  await user.clear(name);
+  await user.keyboard("Датч");
+  release();
+  expect(await panel.findByRole("button", { name: "Включить" })).toBeVisible();
+  expect(name).toHaveFocus();
+  await user.keyboard("ики{Enter}");
+  expect(await panel.findByRole("button", { name: "Разговоры. Открыт: Датчики" })).toBeInTheDocument();
+});
+
+test("the open talk stays readable while the accounts are checked after disconnecting", async () => {
+  const { accounts, release } = reading();
+  const { panel, client } = await start(usual(), accounts);
   await fieldOf(panel);
   const question = panel.getByText("Какая погрешность у Т-1?");
   try {
