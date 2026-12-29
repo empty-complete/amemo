@@ -154,13 +154,12 @@
   }
 }
 
-/* the server refused records (remote.rejected): attention, not only colour — the icon and the words say it */
+/* Open the records the server refused. */
 .teamrow__rejected {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-2xs);
-  margin-inline-end: var(--s-sm);
   color: var(--danger);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 /* the raw reason of the server, behind «Подробнее» */
 .teamraw {

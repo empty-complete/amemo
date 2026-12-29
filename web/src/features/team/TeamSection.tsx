@@ -223,7 +223,7 @@ function Actions({
       <Button isIconOnly size="sm" variant="ghost" aria-label={label}>
         <Icon name="more" />
       </Button>
-      <Dropdown.Popover>
+      <Dropdown.Popover placement="bottom end">
         <Dropdown.Menu onAction={(key) => items.find((item) => item.name === key)?.run()}>
           {items.map(({ name, disabled }) => (
             <Dropdown.Item key={name} id={name} textValue={name} isDisabled={disabled}>

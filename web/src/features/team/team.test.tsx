@@ -407,8 +407,8 @@ test("a crystal connected already is said before joining", async () => {
   expect(within(dialog).queryByRole("button", { name: ru.team.connect_do })).toBeNull();
 });
 
-test("opening a refusal from New shows just the refused records, in our words", async () => {
-  connectTeam({ rejected: 1 });
+test.each(["New", "exchange"])("opening a refusal from %s shows just the refused records", async (from) => {
+  connectTeam({ rejected: 2 });
   team.records = [
     { ref: A3, label: "Замер ветра", state: "unsent", reason: null, item: null },
     { ref: OTHER, label: "Отчёт за ноябрь", state: "rejected", reason: "kind unknown", item: null },
@@ -421,10 +421,15 @@ test("opening a refusal from New shows just the refused records, in our words", 
       item: null,
     },
   ];
-  settingsWindow.open(refusedOf(TEAM));
+  if (from === "New") settingsWindow.open(refusedOf(TEAM));
   onTestFinished(() => settingsWindow.close());
   await renderWithApp(<SettingsView initial={`storage/c-${TEAM}`} />);
   const row = await teamRow();
+  expect(within(row).queryByRole("img", { name: S.in_sync })).toBeNull();
+  if (from === "exchange") {
+    expect(row).not.toHaveTextContent("Отчёт за ноябрь");
+    await userEvent.click(within(row).getByRole("link", { name: "Не принято: 2" }));
+  }
   expect(await within(row).findByRole("button", { name: "Отчёт за ноябрь" })).toBeVisible();
   expect(row).toHaveTextContent("Отчёт за ноябрьСервер не принял запись.");
   expect(row).toHaveTextContent("Иней на мачтеОна ссылается на личную запись.");

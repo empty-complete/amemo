@@ -2,7 +2,7 @@
 import { Button, Dropdown, Label } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { Link } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../api/errors";
@@ -11,6 +11,7 @@ import { desktop, openLink } from "../../ui/desktop";
 import { Icon } from "../../ui/icons";
 import { Leaving } from "../../ui/Leaving";
 import { RelativeTime } from "../../ui/RelativeTime";
+import { sentence } from "../kinds/shown";
 import { recordPath } from "../records/RecordLinks";
 import { useSetsRights } from "../rights/rights";
 import { AgentRow, FolderRow, KindsRow, RecordsRow } from "../settings/CrystalRows";
@@ -18,6 +19,7 @@ import { PageHead } from "../settings/PageHead";
 import { crystalPage, type PageProps } from "../settings/places";
 import { Fault, Group, Item, PageRow, Row, Switch } from "../settings/Row";
 import { refusedOf, settingsWindow, useSettingsWindow } from "../settings/store";
+import { intoView } from "../settings/turn";
 import { CrystalSummary } from "../versions/lazy";
 import { ConnectDialog, MovedLook } from "./lazy";
 import { refusal, StateIcon } from "./marks";
@@ -107,13 +109,22 @@ export function RemoteRow({
   person: boolean;
   onStatus: (text: string) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const remote = crystal.remote;
   const place = useSettingsWindow();
   const refused = place === refusedOf(crystal.id);
   const records = useQuery({ ...teamQ.records(crystal.id), enabled: refused });
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!refused || records.isPending) return;
+    const frame = requestAnimationFrame(() => {
+      list.current?.focus({ preventScroll: true });
+      intoView(list.current);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [refused, records.isPending]);
   const setsRights = useSetsRights();
   const [reconnecting, setReconnecting] = useState(false);
   // «Перейти» (net-17): the connect window on the address of the owner's checked statement
@@ -176,10 +187,11 @@ export function RemoteRow({
     remote.role && t("storage.cloud_lead", { access: t(accessKey(remote.role)).toLocaleLowerCase() });
   const attention = [
     remote.unsent > 0 && t("team.unsent", { count: remote.unsent }),
-    remote.rejected > 0 && t("team.rejected", { count: remote.rejected }),
     remote.reading &&
       t("team.reading", { percent: Math.floor((100 * remote.reading.done) / remote.reading.of) }),
-  ].filter(Boolean);
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <div data-team-crystal={crystal.id}>
       <PageHead lead={lead}>
@@ -188,7 +200,7 @@ export function RemoteRow({
             <Button isIconOnly size="sm" variant="ghost" aria-label={t("team.menu", { name: crystal.name })}>
               <Icon name="more" />
             </Button>
-            <Dropdown.Popover>
+            <Dropdown.Popover placement="bottom end">
               <Dropdown.Menu
                 onAction={(key) => {
                   if (key === "rename") onRename?.();
@@ -216,18 +228,24 @@ export function RemoteRow({
           why={state === "revoked" && loginHint(t, remote.key)}
           fault={state === "offline" ? t("storage.offline") : state === "revoked" && t("storage.expired")}
           hint={
-            attention.length > 0 && (
-              <span
-                className={remote.rejected ? "teamrow__rejected" : undefined}
-                data-attention={remote.rejected || undefined}
-              >
-                {attention.join(" · ")}
-              </span>
+            remote.rejected > 0 ? (
+              <>
+                <Link
+                  className="teamrow__rejected"
+                  data-attention={remote.rejected}
+                  onPress={() => settingsWindow.open(refusedOf(crystal.id))}
+                >
+                  {sentence(t("team.rejected", { count: remote.rejected }), i18n.language)}
+                </Link>
+                {attention && ` · ${attention}`}
+              </>
+            ) : (
+              attention
             )
           }
           value={
             <>
-              <StateIcon state={state} />
+              {(state !== "in_sync" || !remote.rejected) && <StateIcon state={state} />}
               {state === "detached"
                 ? t("team.not_connected")
                 : state === "exchanging"
@@ -295,7 +313,7 @@ export function RemoteRow({
         </div>
       )}
       {refused && (
-        <div className="teamsec__part" data-need={crystal.id} tabIndex={-1}>
+        <div ref={list} className="teamsec__part" data-need={crystal.id} tabIndex={-1}>
           {records.isError && <p role="alert">{t("region.offline")}</p>}
           <ul className="setlist">
             {records.data?.records
