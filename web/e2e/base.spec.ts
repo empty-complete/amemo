@@ -4,7 +4,6 @@ import { openColumn } from "./frame";
 
 const labels = {
   ru: {
-    title: "О кристалле",
     scope: "Весь кристалл",
     details: "Служебные сведения",
     packs: "Пакеты",
@@ -13,7 +12,6 @@ const labels = {
     main: "Основной",
   },
   en: {
-    title: "About this crystal",
     scope: "Entire crystal",
     details: "Service details",
     packs: "Packs",
@@ -49,11 +47,12 @@ for (const locale of ["ru", "en"] as const) {
     await crystals.getByRole("button", { name: copy.details, exact: true }).click();
     await expect(settings.getByRole("heading", { name: copy.details })).toBeVisible();
     await page.goto("./records");
-    await (await openSearch(page)).fill(copy.title);
-    await page.getByRole("option", { name: copy.title, exact: true }).click();
+    const reading = page.url();
+    await (await openSearch(page)).fill(copy.details);
+    await page.getByRole("option", { name: copy.details, exact: true }).click();
     const main = page.locator(".setwin");
     await expect(main.getByRole("heading", { name: copy.details })).toBeVisible();
-    await expect(page).not.toHaveURL(/\/base/);
+    await expect(page).toHaveURL(reading);
     await expect(main.getByText(copy.scope, { exact: true })).toBeVisible();
     await expect(main.getByText("Метеоплощадка (образец)", { exact: true })).toBeVisible();
     const metricNames =

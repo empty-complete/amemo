@@ -154,9 +154,10 @@ export const corePlugin: Plugin = {
     },
     {
       id: "amemo.base",
-      title: { ru: "О кристалле", en: "About this crystal" },
+      title: { ru: "Служебные сведения", en: "Service details" },
       icon: "crystal",
-      run: ({ navigate }) => navigate("/base"),
+      words: "о кристалле about this crystal хранилище",
+      run: () => settingsWindow.open("storage/service"),
     },
     // only the person of their own app has the section
     {

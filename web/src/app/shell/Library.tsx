@@ -25,6 +25,8 @@ import { DraftsEntry } from "../../features/drafts/DraftsEntry";
 import { useTypedTitles } from "../../features/drafts/typedTitles";
 import { recordPath } from "../../features/record/ref";
 import { useReferenceWindow } from "../../features/references/open";
+import { crystalPage } from "../../features/settings/places";
+import { settingsWindow } from "../../features/settings/store";
 import { useOff } from "../../features/team/off";
 import { type LinkState, LOOK, linkState } from "../../features/team/state";
 import { stateText } from "../../features/team/words";
@@ -729,7 +731,7 @@ export function Library() {
           run: () =>
             of.c.remote
               ? navigate({ to: "/crystal/$id", params: { id: of.c.id } })
-              : navigate({ to: "/base", search: { crystal: of.c.id } as never }),
+              : settingsWindow.open(`storage/${crystalPage(of.c.id)}`),
         },
         // an empty folder stands in the main crystal only
         ...(person && of.c.main ? [newFolder(null, null)] : []),

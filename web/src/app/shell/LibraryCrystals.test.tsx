@@ -2,6 +2,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { rememberCrystal } from "../../features/crystals/choice";
+import { settingsWindow } from "../../features/settings/store";
 import { db, MAIN_CRYSTAL } from "../../mocks/db";
 import { renderWithApp } from "../../test/render";
 import { collapseAll } from "./folderTree";
@@ -89,6 +90,20 @@ test("with three crystals the crystals are the top level and hold their own fold
   expect(await link(/^Проекты 1$/)).toBeVisible();
   // a crystal with nothing in it cannot be expanded
   expect(within(nav()).queryByRole("button", { name: "Раскрыть «Команда»" })).toBeNull();
+});
+
+test("About an own crystal opens its settings over the page being read", async () => {
+  threeCrystals();
+  const open = vi.spyOn(settingsWindow, "open").mockImplementation(() => {});
+  try {
+    const { router } = await renderWithApp(<Library />, "/documents");
+    fireEvent.contextMenu(await link(/^Работа 1$/));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "О кристалле" }));
+    await waitFor(() => expect(open).toHaveBeenCalledWith(`storage/c-${WORK}`));
+    expect(router.state.location.pathname).toBe("/documents");
+  } finally {
+    open.mockRestore();
+  }
 });
 
 test("choosing a crystal in the tree is the choice of the screens, a folder is only an address", async () => {

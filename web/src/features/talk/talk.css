@@ -315,6 +315,14 @@
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
+.tbub__stats button {
+  padding: 0;
+  color: var(--link);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+  cursor: pointer;
+}
 .tbub__stats + .tbub__time {
   position: static;
   display: block;
