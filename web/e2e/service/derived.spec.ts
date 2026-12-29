@@ -77,14 +77,15 @@ test("split: preview exact fragments, apply, part and whole link each other, Bac
   const parts = relation(page, "Состоит из").getByRole("link");
   await expect(parts).toHaveCount(1);
   const dialog = await more(page, /Разделить на части/);
-  const fragments = dialog.getByRole("list", { name: "Фрагменты исходного текста" });
-  await expect(fragments.getByText("Проверить крепление.")).toBeVisible();
+  const texts = dialog.getByRole("textbox", { name: /^Часть / });
+  await expect(texts.first()).toBeVisible();
   // the label is a fragment of the record text too: keep only the two body sentences as parts
-  const boxes = dialog.getByRole("checkbox", { name: "Включить эту часть" });
-  const count = await boxes.count();
-  for (let i = 0; i < count - 2; i++) await tick(boxes.nth(i), false);
-  const last = dialog.getByRole("textbox", { name: `Часть ${count}` });
-  await last.fill(`После испытания крепления сравнить два покрытия.`);
+  for (let left = await texts.count(); left > 2; left--) {
+    await dialog.getByRole("button", { name: "Убрать часть 1" }).click();
+    await expect(texts).toHaveCount(left - 1);
+  }
+  await expect(texts.first()).toHaveValue("Проверить крепление.");
+  await texts.last().fill(`После испытания крепления сравнить два покрытия.`);
   await page.screenshot({ path: info.outputPath("split-preview.png") });
   await dialog.getByRole("button", { name: "Разделить" }).click();
   await expect(page.getByText("Разделено на 2 записи")).toBeVisible();
@@ -216,16 +217,17 @@ for (const lang of ["ru", "en"] as const) {
       data: { ref: made.note, version: 1, reason: "other tab" },
     });
     expect(bumped.status(), await bumped.text()).toBe(200);
-    await group.getByRole("button", { name: en ? "Dissolve group" : "Распустить группу" }).click();
+    await group.getByRole("button", { name: en ? "Dissolve the group" : "Распустить группу" }).click();
     await expect(group).toContainText(en ? /The group changed/ : /Группа изменилась/);
-    await group.getByRole("button", { name: en ? "Dissolve group" : "Распустить группу" }).click();
+    await group.getByRole("button", { name: en ? "Dissolve the group" : "Распустить группу" }).click();
     await expect(group).toBeHidden();
     const restored = page.waitForResponse((response) => response.url().endsWith("/restore"));
     await page.getByRole("button", { name: en ? "Undo" : "Отменить", exact: true }).click();
     expect((await restored).ok()).toBe(true);
     // the group has its row in the same menu
     await ofParts(page, en ? /^Coating$/ : /^Покрытие$/);
-    await expect(group).toContainText(en ? "3 records" : "3 записи");
+    const members = group.getByRole("list", { name: en ? "Members" : "Состав" });
+    await expect(members.getByRole("listitem")).toHaveCount(3);
     const before = page.url();
     await group.getByRole("link", { name: en ? "Show on map" : "Показать на карте" }).click();
     await expect(page).toHaveURL(/molecule=/);

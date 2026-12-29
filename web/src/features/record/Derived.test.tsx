@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { useState } from "react";
 import { i18n } from "../../app/i18n";
-import { resetDerived } from "../../mocks/handlers-derived";
+import { DERIVED_TEXT, resetDerived } from "../../mocks/handlers-derived";
 import { server } from "../../mocks/node";
 import { holdLeaving } from "../../test/leaving";
 import { renderWithApp } from "../../test/render";
@@ -11,7 +11,7 @@ import { resetQueue } from "../write/submitQueue";
 import { UndoToasts } from "../write/UndoToast";
 import { type DerivedDialog, DerivedWindows } from "./Derived";
 import { RecordPage } from "./RecordPage";
-import { parts, requestKey, segments } from "./segments";
+import { requestKey, segments } from "./segments";
 
 const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
 const problem = (status: number, code: string) =>
@@ -43,17 +43,11 @@ async function opened(first: DerivedDialog) {
   return screen.findByRole("dialog");
 }
 
-test("fragments are code-point offsets and parts follow the cuts", () => {
+test("fragments are code-point offsets", () => {
   const text = "😀 Первое. Второе!\nТретье";
   const segs = segments(text);
   expect(segs.map((s) => s.quote)).toEqual(["😀 Первое.", "Второе!", "Третье"]);
   expect(Array.from(text).slice(segs[1]?.start, segs[1]?.end).join("")).toBe("Второе!");
-  const p = parts(text, segs, new Set([1]));
-  expect(p.map((x) => x.quote)).toEqual(["😀 Первое. Второе!", "Третье"]);
-  expect(parts(text, segs, new Set([0, 1]), new Set([1])).map((x) => x.quote)).toEqual([
-    "😀 Первое.",
-    "Третье",
-  ]);
   const k = requestKey("split", { a: 1 }, "1234abcd-xx");
   expect(k).toMatch(/^[A-Za-z0-9:_.-]{8,200}$/);
   expect(requestKey("split", { a: 1 }, "1234abcd-xx")).toBe(k);
@@ -65,12 +59,12 @@ test("split in one press: exact fragments, a qualifier, links on the page and un
   const dialog = await opened("split");
   // a record that is not cut says nothing about parts
   expect(screen.queryByText("Состоит из")).toBeNull();
-  const fragments = within(dialog).getByRole("list", { name: "Фрагменты исходного текста" });
-  expect(within(fragments).getByText("Проверить крепление.")).toBeInTheDocument();
+  expect(within(dialog).getByRole("textbox", { name: "Часть 1" })).toHaveValue("Проверить крепление.");
   const second = within(dialog).getByRole("textbox", { name: "Часть 2" });
   await userEvent.clear(second);
   await userEvent.type(second, "После испытания крепления сравнить два покрытия.");
-  expect(within(dialog).getByRole("button", { name: /Здесь граница/ })).toBeDisabled();
+  // fewer than two parts are no split
+  expect(within(dialog).queryByRole("button", { name: /^Убрать часть/ })).toBeNull();
   await userEvent.click(within(dialog).getByRole("button", { name: "Разделить" }));
   expect(await screen.findByText("Разделено на 2 записи")).toBeInTheDocument();
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -83,6 +77,28 @@ test("split in one press: exact fragments, a qualifier, links on the page and un
   await userEvent.click(screen.getByRole("button", { name: "Отменить" }));
   expect(await screen.findByText(/^Разделение отменено: 2 части/)).toBeInTheDocument();
   await waitFor(() => expect(screen.queryByText("Состоит из")).toBeNull());
+});
+
+test("× takes a part out, and a split that is begun asks before it closes", async () => {
+  const text = `Крепление. ${DERIVED_TEXT}`;
+  const view = { ref: A3, revision: 1, text, can_edit: true, as_parent: [], molecules: [], labels: {} };
+  server.use(http.get("/api/v1/records/:ref/derived", () => HttpResponse.json(view)));
+  const dialog = await opened("split");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Убрать часть 1" }));
+  const texts = () =>
+    within(dialog)
+      .getAllByRole("textbox")
+      .map((x) => (x as HTMLTextAreaElement).value);
+  expect(texts()).toEqual(["Проверить крепление.", "После испытания сравнить два покрытия."]);
+  await userEvent.type(within(dialog).getByRole("textbox", { name: "Часть 2" }), " Дважды.");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Отмена" }));
+  expect(within(dialog).getByRole("alert")).toHaveTextContent("Набранное пропадёт.");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Назад" }));
+  expect(texts()[1]).toBe("После испытания сравнить два покрытия. Дважды.");
+  await userEvent.click(within(dialog).getByRole("textbox", { name: "Часть 2" }));
+  await userEvent.keyboard("{Escape}");
+  await userEvent.click(within(dialog).getByText("Закрыть"));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
 
 test("the window of the parts has time to leave", async () => {
@@ -126,7 +142,8 @@ test("group: create from linked records, membership and reasoning, map link, sta
   await userEvent.click(pick);
   const options = await screen.findAllByRole("option");
   await userEvent.click(options.at(-1) as HTMLElement);
-  expect(await within(group).findByText("3 записи")).toBeInTheDocument();
+  const members = await within(group).findByRole("list", { name: "Состав" });
+  await waitFor(() => expect(within(members).getAllByRole("listitem")).toHaveLength(3));
   await userEvent.click(within(group).getByRole("button", { name: "Распустить группу" }));
   expect(await within(group).findByText(/Группа изменилась/)).toBeInTheDocument();
   server.resetHandlers();
@@ -147,6 +164,7 @@ test("English labels", async () => {
   await i18n.changeLanguage("en");
   await renderWithApp(<Page first="split" />, `/atom/${A3}`);
   const dialog = await screen.findByRole("dialog", { name: "Split into parts" });
-  expect(within(dialog).getByText(/The original stays whole/)).toBeInTheDocument();
+  expect(within(dialog).getByRole("textbox", { name: "Part 1" })).toBeInTheDocument();
+  expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeInTheDocument();
   expect(within(dialog).getByRole("button", { name: "Split" })).toBeInTheDocument();
 });
