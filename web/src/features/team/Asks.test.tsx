@@ -385,7 +385,7 @@ test("a signed request of an author is accepted at once with the chosen role; a 
   ]);
 });
 
-test("the id of a signed request was declined meanwhile: «Этот id здесь отклонён», and the row is a claim", async () => {
+test("the id of a signed request was declined meanwhile: «Этот номер здесь отклонён», and the row is a claim", async () => {
   let proven = true;
   server.use(
     http.get(`/api/v1/crystals/${TEAM}/team/asks`, () =>

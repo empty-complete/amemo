@@ -83,7 +83,7 @@ export function teamError(e: unknown, t: T): string {
   if (!(e instanceof ApiError) || !e.code || !TEAM_CODES.includes(e.code)) return "";
   const tt = t as TFunction;
   if (e.code === "owner") return tt("team.section.owner_first");
-  if (e.code === "barred") return e.title; // «Этот id здесь отклонён», the common words of the code
+  if (e.code === "barred") return e.title; // «Этот номер здесь отклонён», the common words of the code
   return e.code === "last_admin" ? tt("team.section.last_admin") : tt(`team.error.${e.code}`);
 }
 
