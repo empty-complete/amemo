@@ -76,7 +76,6 @@ export default function Watch() {
     if (id) void refresh.current();
   }, [id]);
 
-  const asked = (id && askedOf(id)) || profile;
   const account = (of: string) => {
     const provider = providerOf(providers.data?.providers, of.split(":")[0] ?? "");
     return JSON.stringify([of, provider?.account.label, provider?.accounts.find((a) => a.active)?.id]);
@@ -88,7 +87,10 @@ export default function Watch() {
       return;
     }
     if (wait?.id === stuck.id || !providers.isFetched) return;
-    const client = asked.split(":")[0] ?? "";
+    const sent = askedOf(stuck.id);
+    const client = stuck.client ?? sent?.split(":")[0];
+    const asked = sent ?? profile;
+    if (!client || asked.split(":")[0] !== client) return;
     const limit = limitOf(usage.query.data?.providers, client);
     if (limit)
       setWait({

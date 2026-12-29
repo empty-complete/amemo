@@ -677,25 +677,61 @@ test("with no program left the last work still says what it does and can be stop
   await waitFor(() => expect(sent).toEqual([expect.objectContaining({ action: "cancel" })]));
 });
 
-test("a limit with no reset names the account without promising a time", async () => {
-  const unanswered = sampleTalk().unanswered.filter((q) => q.reason === "usage_limit");
-  const { panel } = await start(
-    usual({ unanswered: unanswered.map((q) => ({ ...q, created_at: new Date().toISOString() })) }),
-    http.get("/api/v1/chat/usage", () => HttpResponse.json({ providers: [] })),
-  );
-  expect(await panel.findByText("Лимит Claude кончился")).toBeVisible();
+test("stopping a review with Enter puts focus on the new no-answer line", async () => {
+  const jobs = sampleTalk().jobs;
+  const job = jobs[0]?.job;
+  if (!job) throw new Error("no job");
+  job.intent = "research";
+  job.state = "waiting_user";
+  job.proposal = {
+    id: crypto.randomUUID(),
+    step: "critique",
+    switch: "provider_limit",
+    clients: ["codex-api"],
+    cost: 28,
+  };
+  job.steps = job.steps.map((s) => ({ ...s, step: "literature", role: "literature", result: {} }));
+  const stop = http.post("/api/v1/catalyst/jobs/:id/actions", async ({ request }) => {
+    const { action } = (await request.json()) as { action: string };
+    if (action !== "cancel") return problem(409, "invalid_transition");
+    job.state = "partial";
+    job.version++;
+    job.proposal = null;
+    return HttpResponse.json({ id: job.id, state: job.state, version: job.version });
+  });
+  const { panel, user } = await start(usual({ jobs }), stop);
+  (await panel.findByRole("button", { name: "Остановить" })).focus();
+  await user.keyboard("{Enter}");
+  const line = await panel.findByText("Нет ответа");
+  await waitFor(() => expect(line).toHaveFocus());
+});
+
+function spentClaude(read_at: string) {
+  const resets_at = new Date(Date.now() + 2 * 3_600_000).toISOString();
+  const windows = [{ kind: "session", percent: 100, resets_at, minutes: 300, scope: null }];
+  const row = { provider: "claude", name: "Claude", client: "claude-code", state: "ok", read_at, windows };
+  return http.get("/api/v1/chat/usage", () => HttpResponse.json({ providers: [row] }));
+}
+
+test.each([
+  ["codex", "Лимит OpenAI кончился"],
+  [undefined, "Лимит модели кончился"],
+] as const)("a limit from history names only the original client (%s)", async (client, words) => {
+  const limited = sampleTalk().unanswered.filter((q) => q.reason === "usage_limit");
+  const created_at = new Date().toISOString();
+  const unanswered = limited.map((q) => ({ ...q, id: crypto.randomUUID(), client, created_at }));
+  const app = await start(usual({ unanswered }), spentClaude(created_at));
+  await waitFor(() => expect(app.client.isFetching()).toBe(0));
+  expect(await app.panel.findByText(words)).toBeVisible();
 });
 
 test("a question that ran into a limit waits, and another model answers it by itself", async () => {
   const talk = sampleTalk();
   const limited = talk.unanswered.find((question) => question.reason === "usage_limit");
   const read_at = new Date().toISOString();
-  const resets_at = new Date(Date.now() + 2 * 3_600_000).toISOString();
-  const windows = [{ kind: "session", percent: 100, resets_at, minutes: 300, scope: null }];
-  const row = { provider: "claude", name: "Claude", client: "claude-code", state: "ok", read_at, windows };
   const { panel, client, user } = await start(
     usual({ unanswered: limited ? [{ ...limited, created_at: read_at }] : [] }),
-    http.get("/api/v1/chat/usage", () => HttpResponse.json({ providers: [row] })),
+    spentClaude(read_at),
   );
   expect(await panel.findByText(/Лимит Claude кончился,/)).toBeInTheDocument();
   expect(panel.getByRole("button", { name: "Сменить аккаунт" })).toBeInTheDocument();

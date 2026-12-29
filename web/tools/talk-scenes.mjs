@@ -53,6 +53,7 @@ const lonely = (id, minutes, question, state, reason = null) => ({
   id,
   thread: TALK,
   task: "ask",
+  client: "claude-code",
   created_at: ago(minutes),
   question,
   state,

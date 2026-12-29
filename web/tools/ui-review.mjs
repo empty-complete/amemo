@@ -4890,6 +4890,33 @@ const scenes = {
     const button = await box(retry);
     if (phone && (!button || button.height < 44)) throw new Error("«Повторить» ниже 44 px");
     await shot(page, "79-catalyst-no-answer", { button });
+    // У обзора без ответа повтор открывает слова и цену в той же рамке, в том числе на телефоне.
+    const review = dialogueJob(4, "partial", [dialogueStep(1, "literature", "completed", null)], null);
+    const research = await catalystChat(page, {
+      items: [
+        {
+          message: "Как меняли высоту мачты?",
+          research: { action: "literature_review", words: "mast height" },
+          job: { ...review.job, intent: "research" },
+        },
+      ],
+    });
+    const reply = research.locator(".tmsg[data-wide] .tbub").filter({ hasText: t("talk.no_answer") });
+    await reply.getByRole("button", { name: t("chat.retry_send") }).click();
+    const card = reply.getByRole("region", { name: t("dialogue.deeds.literature_review") });
+    await card.getByRole("button", { name: t("research.more") }).click();
+    await card.getByLabel(t("research.cost")).fill("0.5");
+    await card.scrollIntoViewIfNeeded();
+    await reply.evaluate((el) => {
+      const bubble = getComputedStyle(el);
+      const line = getComputedStyle(el.querySelector(".cat-result__state"));
+      const form = getComputedStyle(el.querySelector(".cat-card"));
+      if (line.fontSize !== bubble.fontSize || line.lineHeight !== bubble.lineHeight)
+        throw new Error("Размер строки «Нет ответа» отличается от размера ответа");
+      if (form.borderWidth !== "0px" || form.padding !== "0px")
+        throw new Error("У обзора в ответе есть вторая рамка");
+    });
+    await shot(page, "79-catalyst-research-no-answer", { card: await box(card) });
     const report = await openReport(await catalystChat(page, { reports: REPORT_STOPPED }));
     await shot(page, "79-catalyst-revision-stopped", { report: await box(report) });
     // a revision that waits for the subscription says so, not «Ожидает бюджета»

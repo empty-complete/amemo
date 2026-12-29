@@ -353,6 +353,7 @@ class Activity:
 def _question(asking, state, *, stage=None, reason=None):
     """A question without an answer, as the page sees it: in work (stage), or why it has none."""
     return {"id": asking.id, "thread": asking.thread, "question": asking.question, "task": asking.task,
+            "client": asking.profile.partition(":")[0],
             "created_at": asking.created_at, "state": state, "stage": stage, "reason": reason,
             **({"files": asking.files} if asking.files else {})}
 

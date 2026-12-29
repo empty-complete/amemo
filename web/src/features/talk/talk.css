@@ -167,6 +167,10 @@
   /* the cloud becomes the bubble: its upper left corner stays */
   transform-origin: 0 0;
 }
+.tbub > .cat-ui {
+  font-size: inherit;
+  line-height: inherit;
+}
 .tmsg[data-wide] .tbub {
   width: min(35rem, 100% - 1.5rem);
 }
@@ -1006,12 +1010,12 @@ button.tnote__place:not(:disabled)[aria-expanded="true"] {
 .tdeed .cat-ui.cat-card {
   position: relative;
 }
-/* a card inside a card has no frame, and so no way from it to its × */
-.cat-card .cat-card > .tnote__top {
+/* a nested card has no frame, and so no way from it to its × */
+:is(.cat-card, .tbub) .cat-card > .tnote__top {
   top: -5px;
   right: 0;
 }
-.tdeed .cat-ui.cat-card:not(.cat-card .cat-card) {
+.tdeed .cat-ui.cat-card:not(:is(.cat-card, .tbub) .cat-card) {
   gap: var(--s-2xs) var(--s-xs);
   padding: 11px 12px 10px 16px;
   border-color: var(--border);
@@ -1481,7 +1485,7 @@ button.tnote__place:not(:disabled)[aria-expanded="true"] {
 [data-w="slim"] .tfiles {
   margin-right: 6px;
 }
-[data-w="slim"] :is(.tnote, .tdeed .cat-ui.cat-card:not(.cat-card .cat-card)) {
+[data-w="slim"] :is(.tnote, .tdeed .cat-ui.cat-card:not(:is(.cat-card, .tbub) .cat-card)) {
   padding: 11px 6px 6px 16px;
 }
 [data-w="slim"] .tdeed .cat-acts > .button,
@@ -1549,7 +1553,7 @@ button.tnote__place:not(:disabled)[aria-expanded="true"] {
     top: 0;
     right: 6px;
   }
-  .cat-card .cat-card > .tnote__top {
+  :is(.cat-card, .tbub) .cat-card > .tnote__top {
     top: -11px;
   }
   :is(.tnote__t, h4):has(+ .tnote__top) {

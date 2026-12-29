@@ -10,7 +10,7 @@ import { PROVIDERS_KEY } from "../keeper/api";
 import { settingsWindow } from "../settings/store";
 import { Acts } from "./Card";
 import "./ResourceDecision.css";
-import { asks, budgetText, type DialogueJob, heldText, modelLimit, waitKind, when } from "./jobState";
+import { asks, budgetText, type DialogueJob, heldText, jobLimit, waitKind, when } from "./jobState";
 
 type Action = "confirm" | "wait" | "resume" | "cancel";
 
@@ -142,6 +142,7 @@ export function ResourceDecision({
   });
   if (!asks(job)) return null;
   const waiting = p?.waiting && job.state === "waiting_budget" ? p.waiting : null;
+  const renewed = waiting && (p?.switch === "amount_spent" || p?.switch === "key_changed");
   const held = p ? null : (job.held ?? null);
   const interrupted = p ? [] : job.steps.filter((step) => step.reason === "unconfirmed_dispatch");
   const refused = job.steps.filter((step) => step.reason && step.reason === p?.switch).at(-1);
@@ -154,8 +155,7 @@ export function ResourceDecision({
     if (!p) return null;
     if (connected) return t("dialogue.resource.waiting_soon");
     const clock = Math.max(now, Date.now());
-    const limited = job.steps.findLast((s) => s.step === p.step && s.reason === "provider_limit");
-    const limit = modelLimit(t, limited?.connection.client);
+    const limit = jobLimit(t, job);
     if (waiting && p.late && !signIn)
       return p.retry
         ? t("dialogue.resource.switch_late", { limit, when: when(t, i18n.language, p.retry, clock, true) })
@@ -167,11 +167,12 @@ export function ResourceDecision({
     if (!p.retry || !ahead) return t(`dialogue.resource.${p.will_ask ? "asking_soon" : "waiting_soon"}`);
     // a passing failure is tried again by itself, whatever stood in the way; a key nobody agreed to is only offered
     const kind = waiting === "retry" ? "waiting_client" : p.will_ask ? "waiting_ask" : waitKind(p.switch);
-    return t(`dialogue.resource.${kind}`, {
-      when: when(t, i18n.language, p.retry, clock, kind === "waiting_subscription"),
-      program,
-      limit,
-    });
+    const time = when(t, i18n.language, p.retry, clock, kind === "waiting_subscription");
+    if (renewed && !job.steps.some((step) => step.reason === "provider_limit"))
+      return t("dialogue.resource.waiting_until", { when: time });
+    if (kind === "waiting_subscription" && p.retry_estimated)
+      return t("dialogue.resource.waiting_estimated", { limit, when: time });
+    return t(`dialogue.resource.${kind}`, { when: time, program, limit });
   };
   const send = (action: Action) => {
     // repeated presses while the answer is sent are ignored; the button keeps the focus
@@ -195,7 +196,6 @@ export function ResourceDecision({
     : waiting
       ? signIn || (resume && !paid && !p.late && !p.will_ask)
       : connected || (p.manual ? !COUNTED.includes(p.switch) : !signIn && TRIED.includes(p.switch));
-  const renewed = waiting && (p?.switch === "amount_spent" || p?.switch === "key_changed");
   return (
     <fieldset ref={box} className="resource-decision" aria-label={title ?? t("dialogue.resource.question")}>
       {title && <p className="resource-decision__job">{title}</p>}
@@ -248,12 +248,12 @@ export function ResourceDecision({
         )}
         {canResume && (
           <Button {...outlined} onPress={() => send("resume")}>
-            {t("dialogue.resource.resume")}
+            {t(paid ? "chat.retry_send" : "dialogue.resource.resume")}
           </Button>
         )}
         {paid && (
           <Button {...outlined} aria-describedby={price} onPress={() => send("confirm")}>
-            {t(canResume ? "dialogue.resource.paid" : "dialogue.resource.resume")}
+            {t("dialogue.resource.resume")}
           </Button>
         )}
       </Acts>

@@ -43,6 +43,7 @@ export function sampleTalk(now = Date.now()): Talk {
     thread,
     question: "",
     task: "ask",
+    client: "claude-code",
     created_at: ago(minutes),
     state,
     stage: null,

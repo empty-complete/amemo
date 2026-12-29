@@ -10,6 +10,13 @@ type T = (key: string, o?: Record<string, unknown>) => string;
 export const modelLimit = (t: T, client?: string) =>
   client ? t("chat.limit", { name: clientName(client) }) : t("chat.errors.usage_limit");
 
+/** The earliest reset belongs to the whole job. Only one distinct client can be named reliably. */
+export function jobLimit(t: T, job: DialogueJob) {
+  const refused = job.steps.filter((s) => s.reason === "provider_limit");
+  const clients = new Set(refused.map((s) => s.connection.client));
+  return modelLimit(t, clients.size === 1 ? [...clients][0] : undefined);
+}
+
 /** The state of a Catalyst job in words. A job in waiting_budget says what it waits for: the subscription, a
  *  retry of its own, or amemo's own runs of the day. «Ожидает бюджета» stays for the sum of a key only. */
 export function stateText(

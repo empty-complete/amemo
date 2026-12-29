@@ -145,6 +145,16 @@ test("задача остановлена после пяти отказов: о
   expect(document.body.textContent).not.toMatch(/ключ API/);
 });
 
+test("после остановки на двух лимитах нет имени последней программы", async () => {
+  const steps = ["claude-code", "codex"].map((client, i) => ({
+    ...step(i + 1, "failed", "provider_limit", client),
+    state: "failed" as const,
+  }));
+  const { job } = asked(JOB, "cancelled", steps);
+  await renderWithApp(<Result job={job} thread="t" refresh={() => {}} />);
+  expect(await screen.findByText("Лимит модели кончился")).toBeVisible();
+});
+
 test("проверить некому: ответ не проверен", async () => {
   const failed = step(1, "failed", "independence_unavailable");
   const { job } = asked(JOB, "partial", [{ ...failed, state: "failed" }]);

@@ -634,7 +634,7 @@ def _wait(conn, row, proposal, *, runs_at=None, budget_at=None):
     resets = [at for at in (row["reset_at"], runs_at) if at and at > now]
     retry = min(resets) if resets else now + timedelta(minutes=WAITS[min(row["waits"], len(WAITS) - 1)])
     exhausted = not resets and row["waits"] >= 6
-    proposal = {k: v for k, v in proposal.items() if k != "signed_in"}      # a new wait can be woken again
+    proposal = {k: v for k, v in proposal.items() if k not in ("signed_in", "retry_estimated")}
     if budget_at and (proposal.get("waiting") == "budget" or exhausted or budget_at <= retry):
         # The day of the key is closed: the wait names no key, so an answer given for one stays as it is.
         # Checking the rolling budget does not lift a refusal of the subscription.
@@ -649,6 +649,8 @@ def _wait(conn, row, proposal, *, runs_at=None, budget_at=None):
         question = {k: v for k, v in proposal.items() if k not in ("waiting", "retry", "late")}
         change(conn, row["id"], "waiting_user", {**question, "id": str(uuid7()), "manual": True})
         return
+    if not resets:
+        proposal["retry_estimated"] = True
     change(conn, row["id"], "waiting_budget", {**proposal, "id": str(uuid7()), "waiting": "subscription",
                                                "retry": int(retry.timestamp())})
     conn.execute("UPDATE catalyst_job SET waits=%s,retry_at=%s,offered=offered OR %s WHERE id=%s",

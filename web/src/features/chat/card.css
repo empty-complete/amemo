@@ -1,6 +1,6 @@
 /* The parts of a card of the talk (Card.tsx); its frame is .cat-ui.cat-card of keeper/catalyst-ui.css. */
-/* a card inside a card has no second frame */
-.cat-card .cat-ui.cat-card {
+/* a card inside a card or a bubble has no second frame */
+:is(.cat-card, .tbub) .cat-ui.cat-card {
   padding: 0;
   border: 0;
   background: none;

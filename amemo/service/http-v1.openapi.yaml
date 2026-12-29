@@ -9613,6 +9613,9 @@ components:
           minimum: 0
           maximum: 1000000000000
           description: When the next try comes (Unix seconds); with late, when the client said its limit resets
+        retry_estimated:
+          type: boolean
+          description: The retry was scheduled without a known reset time
         will_ask:
           type: boolean
           description: With waiting budget — nobody agreed to this key, so at that time the job asks about it
@@ -13757,6 +13760,7 @@ components:
       type: object
       required: [id, thread, question, task, created_at, state, stage, reason]
       properties:
+        client: { type: string, description: "Client used for this question, without the model" }
         files: { type: array, items: { $ref: "#/components/schemas/ChatAttachment" } }
         id: { type: string, format: uuid, description: "The client_key it was sent with" }
         thread: { type: string, format: uuid }

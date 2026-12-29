@@ -435,8 +435,9 @@ its place.
 set in **Usage** → **Connections and spending**. Without a subscription, or when a key stands first, they spend within
 **Jobs by key per day**. At the limit of a subscription a job waits for the next free try, or you let it go on for
 money: Catalyst names the most the remaining steps can cost when it knows the prices, and asks again when the key has
-changed or the sum is not enough. When nobody knows the time of the reset, it tries six times and then waits for
-**Continue**. When both options are available, **Continue** retries the subscription and **Pay** approves the key.
+changed or the sum is not enough. When the reset time is unknown, it tries six times and then waits for your choice.
+Under a price, **Continue** approves the key and **Try again** retries the subscription.
+Without a paid offer, **Continue** retries the subscription.
 In **New**, **Wait** begins new tries. A job can always be stopped.
 
 The row **Account** in Settings → Catalyst lists the accounts of whoever answers. **Claude Code sign-in** is the

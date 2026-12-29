@@ -253,7 +253,8 @@ def test_a_question_is_kept_from_its_start(connected, pg):  # noqa: F811
     turn = talk(pg, works, "Сколько вентилей?", key=key, thread=first["thread"], activity=activity)
     asking = during["asking"]
     assert asking == {"id": key, "thread": first["thread"], "question": "Сколько вентилей?", "task": "ask",
-                      "created_at": turn["created_at"], "state": "working", "stage": "working", "reason": None}
+                      "client": "codex", "created_at": turn["created_at"], "state": "working",
+                      "stage": "working", "reason": None}
     assert [t["id"] for t in during["chat"]["turns"]] == [first["id"]] and during["chat"]["unanswered"] == [asking]
     after = opened(pg, first["thread"], activity=activity)
     assert after["turns"] == [first, turn] and after["unanswered"] == []
@@ -268,7 +269,7 @@ def test_a_question_without_an_answer_stays_and_is_asked_again(connected, pg):  
     [chat_] = chat.threads(pg, "ann", "linker", owner=OWNER)["threads"]
     assert failed.value.extra["question_thread"] == chat_["id"]     # the page learns where its first question stands
     [kept] = opened(pg, chat_["id"], activity=activity)["unanswered"]
-    assert (kept["id"], kept["question"]) == (key, "Где насосы?")
+    assert (kept["id"], kept["question"], kept["client"]) == (key, "Где насосы?", "codex")
     assert (kept["state"], kept["reason"], kept["stage"]) == ("failed", "auth_required", None)
     # a service that has just started knows nothing of the failure: the question is there, whole and cut off
     [kept] = opened(pg, chat_["id"], activity=chat.Activity())["unanswered"]

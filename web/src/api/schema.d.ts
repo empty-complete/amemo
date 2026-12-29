@@ -9433,6 +9433,8 @@ export interface components {
             waiting?: "subscription" | "retry" | "budget";
             /** @description When the next try comes (Unix seconds); with late, when the client said its limit resets */
             retry?: number;
+            /** @description The retry was scheduled without a known reset time */
+            retry_estimated?: boolean;
             /** @description With waiting budget — nobody agreed to this key, so at that time the job asks about it */
             will_ask?: boolean;
             /** @description Earlier services could stop retrying at the deadline */
@@ -14157,6 +14159,8 @@ export interface components {
             unanswered?: components["schemas"]["ChatQuestion"][];
         };
         ChatQuestion: {
+            /** @description Client used for this question, without the model */
+            client?: string;
             files?: components["schemas"]["ChatAttachment"][];
             /**
              * Format: uuid
