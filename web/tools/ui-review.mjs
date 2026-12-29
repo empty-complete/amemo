@@ -4432,12 +4432,17 @@ const scenes = {
     await page.route("**/api/v1/crystals/*/team/asks", (route) => json(route, { asks: [ask] }));
     await open(page, "/ui/news");
     await page.locator(".need-actions button").click();
-    const ids = page.locator(".teamsec__item[data-need] .teamdlg__id");
-    await ids.nth(1).waitFor();
+    const asks = page.locator(".teamask[data-need]");
+    await asks.waitFor();
     await atWidths(page, phone, async (s) => {
-      await ids.first().scrollIntoViewIfNeeded();
+      await asks.scrollIntoViewIfNeeded();
       await shot(page, "49-news-known" + s);
     });
+    // the two numbers to compare by voice stand in the window of the answer, one under the other
+    await asks.getByRole("button", { name: t("team.asks.is_author"), exact: true }).click();
+    const sure = page.getByRole("alertdialog");
+    await sure.getByText(t("team.asks.number_was"), { exact: true }).waitFor();
+    await atWidths(page, phone, (s) => shot(page, "49-news-known-sure" + s));
   },
   async "49-news-access"(page) {
     const { rows } = await newsScene(page, "signin");

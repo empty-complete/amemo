@@ -10,11 +10,6 @@
   font-size: var(--t-meta) !important;
   line-height: 18px;
 }
-.teamdlg__id {
-  font-family: var(--mono);
-  overflow-wrap: anywhere;
-  user-select: text;
-}
 .teamdlg__record {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -147,9 +142,40 @@
   font-size: var(--t-meta);
   white-space: nowrap;
 }
-.teamrow__meta.teamdlg__id {
-  flex-basis: 100%;
+/* who asks to be let in, whose number is new: the name and the number are never cut for the buttons beside them */
+.teamask :is(.setitem__name > span:first-child, .setitem__sub) {
+  overflow-wrap: anywhere;
   white-space: normal;
+}
+.teamask .setitem__act > .button:not(.button--icon-only) {
+  width: auto;
+  min-width: 7rem;
+}
+.teamask__role {
+  width: var(--set-btn);
+  text-align: center;
+}
+.teamask__said {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--foreground);
+  font-size: var(--t-label);
+  line-height: 20px;
+}
+@container settings (max-width: 29.99rem) {
+  /* what is known of the person stands over the answers, and the role has a line of its own */
+  .teamask .setitem__more {
+    order: 0;
+  }
+  .teamask .setitem__act {
+    flex-wrap: wrap;
+  }
+  .teamask .setitem__act > :is(.uisel, .teamask__role) {
+    flex: 1 0 100%;
+  }
+  .teamask__role {
+    text-align: start;
+  }
 }
 /* what is shown once: the whole of it, in the look of a field; one press marks it */
 .teammade.fld {

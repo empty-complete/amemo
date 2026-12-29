@@ -669,8 +669,8 @@ key: the window shows the id of the new owner, and the key signs the change (see
 A person from outside asks only through a crystal link: they paste it into «Подключить кристалл» (Connect a crystal),
 see the crystal's page and press «Попросить» (Ask) with a name and an optional message. Their amemo makes the
 invitation code itself and sends only its hash (`POST /api/v1/asks` without a sign-in). An administrator sees
-it in «Новое» (New) and under «Ждёт вас» (Waiting for you) in «Команда» (`GET /api/v1/team/asks`) with the name, the
-message and the label of the link, and answers «Впустить» with a role (reader by default) or «Отклонить»
+it in «Новое» (New) and under «Ждёт вас» (Waits for you) in «Команда» (`GET /api/v1/team/asks`) with the name and the
+message (the label of the link is behind the sign beside the name), and answers «Впустить» with a role (reader by default) or «Отклонить»
 (`POST /api/v1/team/asks/{id}`). Accepting turns the hash into an ordinary invitation for 30 days; the asker's amemo learns the answer by itself (`POST
 /api/v1/asks/look`, every five minutes the first day, then hourly) and joins with the code it kept. «Отозвать»
 withdraws a request (`POST /api/v1/asks/withdraw`). Closing a link closes its waiting requests. An answer given
@@ -678,10 +678,11 @@ through `/api/v1/needs` can be taken back, an accepted one until the person has 
 
 The asker's amemo signs the request with the person's own key, for this server, this crystal and this link, valid for
 five minutes. When the id of the key is accepted here for a person the server knows, the row says so without «Называет
-себя» (Calls themselves): «Анна · автор 128 записей» with «Впустить», or «Анна · доступ закрыт 3 декабря» with
+себя» (Calls themselves): «Просит впустить · автор 128 записей» with «Впустить», or «Доступ закрыт 3 декабря» with
 «Вернуть». An active member hears «Вы уже здесь» (You are here already). The code of such a request then lets in only
 the same id. A request signed by an id that is not accepted here names only an author: «Называет себя автором 128
-записей» with «Это автор». Any other request is «Называет себя: Анна».
+записей» with «Это автор»; the window of that answer shows the number in the request over the earlier one. Any other
+request has the words «Называет себя: Анна» behind the sign.
 
 Limits: 5 new requests a day from one address (IPv6 per /48), 20 waiting per link (a new one pushes out the oldest),
 100 waiting per crystal; beyond that the asker sees «Заявки не принимаются» (Requests are not accepted). A wrong or
@@ -732,7 +733,7 @@ by themselves, and one crystal link brings everybody back:
    `POST /api/v1/about/links`), then sends it to all members.
 2. A member pastes the link into the window that «Перейти» or «Подключить кристалл» opens and presses «Попросить».
 3. An administrator answers under «Ждёт вас». A person whose records the bundle holds stands there as «Называет себя автором
-   128 записей», because the bundle alone proves nothing about them: compare the id in the window and press «Это
+   128 записей», because the bundle alone proves nothing about them: compare the numbers in the window and press «Это
    автор». Anybody else gets «Принять». The amemo of an author without a personal key, and a server without its public
    address (`AMEMO_PUBLIC_URL`), cannot sign or check the request: then it is «Принять» first and «Это автор» after the
    member's «Подключить».

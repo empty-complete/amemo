@@ -1,4 +1,4 @@
-// «Новые id» of the administrator (net-6; spec 2026-12-24-amemo-person-keys-design, «Команда, администратор»): the
+// «Новый номер» of the administrator (net-6; spec 2026-12-24-amemo-person-keys-design, «Команда, администратор»): the
 // first id of a member waits quietly and is accepted by itself in a few days; another id of a member with an accepted
 // one waits for «Принять» or «Отклонить». «Отклонить» closes the access of that computer.
 import { Button } from "@heroui/react";
@@ -38,28 +38,36 @@ export function NewIds({ api, place }: { api: TeamApi; place: TeamPlace }) {
         <Group title={t("team.ids.title")}>
           {rows.map((row) => {
             const key = `${row.uid}:${row.id}`;
+            const who = row.name || row.computer;
             return (
-              <ul key={key} className="setlist" data-need={key} tabIndex={-1}>
+              <ul key={key} className="setlist teamask" data-need={key} tabIndex={-1}>
                 <Item
-                  name={
-                    row.first
-                      ? t("team.ids.first", { name: row.name ?? "", id: row.shown, count: row.days ?? 0 })
-                      : [row.name ?? "", row.shown, row.computer].filter(Boolean).join(" · ")
-                  }
-                  state={row.stolen && t("team.ids.stolen")}
+                  name={who || row.shown}
+                  state={who && [row.shown, row.name && row.computer].filter(Boolean).join(" · ")}
                   action={
                     <>
                       {!row.first && (
-                        <Button size="sm" variant="ghost" onPress={() => setDeclining(row)}>
+                        <Button size="sm" variant="outline" onPress={() => setDeclining(row)}>
                           {t("team.ids.decline")}
                         </Button>
                       )}
-                      <Button size="sm" isPending={busy === row.id} onPress={() => void decide(row, true)}>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        isPending={busy === row.id}
+                        onPress={() => void decide(row, true)}
+                      >
                         {t("team.ids.accept")}
                       </Button>
                     </>
                   }
-                />
+                >
+                  {(row.first || row.stolen) && (
+                    <p className="teamdlg__note">
+                      {row.first ? t("team.ids.first", { count: row.days ?? 0 }) : t("team.ids.stolen")}
+                    </p>
+                  )}
+                </Item>
               </ul>
             );
           })}
