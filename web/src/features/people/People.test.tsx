@@ -23,6 +23,12 @@ function many() {
   }
 }
 
+test("an empty list leaves the introduction to the page heading", async () => {
+  peopleMock.rows = [];
+  await renderWithApp(<People />);
+  expect(await screen.findByText("Пока никого нет")).toBeVisible();
+});
+
 test("a short list needs no search, opens a person and brings a hidden one back", async () => {
   const user = userEvent.setup();
   await renderWithApp(
