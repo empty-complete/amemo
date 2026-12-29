@@ -230,6 +230,25 @@ def test_turning_recognition_on_downloads_the_languages_at_once(serve, kb, home,
     assert saved(home) == {"ocr": "tesseract"}
 
 
+def test_recognition_switched_off_during_its_download_stays_off(serve, kb, home, monkeypatch):
+    """Языки качаются долго; выключатель, нажатый за это время ещё раз, — последнее слово человека."""
+    from amemo import doc_settings
+
+    (_tessdata(home) / "rus.traineddata").unlink()
+    client = person(serve)
+
+    def download(lang, folder):
+        off = client.put(PATH, json={"ocr": "none"})
+        assert off.status_code == 200, off.text
+        (folder / f"{lang}.traineddata").write_bytes(b"x")
+
+    monkeypatch.setattr(doc_settings, "_download", download)
+    late = client.put(PATH, json={"ocr": "tesseract"})
+    assert late.status_code == 200 and late.json()["ocr"]["mode"] == "none"
+    assert late.json()["ocr"]["installed"] == ["eng", "rus"] and saved(home) == {"ocr": "none"}
+    assert client.put(PATH, json={"ocr": "tesseract"}).json()["ocr"]["mode"] == "tesseract"
+
+
 def test_a_language_installed_from_the_command_line_is_kept(serve, kb, home, monkeypatch):
     """C12, C18: язык, поставленный `amemo ocr install deu`, — среди выбора; его можно оставить и снять, а не
     теряется при любой галочке."""

@@ -894,12 +894,19 @@ async def document_settings(request: Request) -> JSONResponse:
     if request.method == "PUT":
         session.person_only(request, "changing the documents, search and recognition settings")
         body = await _body(request)
+        state.doc_asked = turn = getattr(state, "doc_asked", 0) + 1
         def run():
             # недостающие языки — до блокировки (загрузка долгая); само изменение — под LOCK и к настройкам, какие
-            # они сейчас: параллельное сохранение из другого окна не теряется (M6)
+            # они сейчас: параллельное сохранение из другого окна не теряется (M6). Пока языки качались, человек мог
+            # выбрать другое: ключ, записанный более поздним запросом, остаётся за ним
             doc_settings.fetch(state.settings, body)
             with doc_settings.LOCK:
-                state.settings = doc_settings.change(state.settings, body)
+                written = state.doc_written = getattr(state, "doc_written", {})
+                fresh = {k: v for k, v in body.items() if written.get(k, 0) < turn}
+                if body and not fresh:
+                    return
+                state.settings = doc_settings.change(state.settings, fresh)
+                written.update(dict.fromkeys(fresh, turn))
                 state.store.docs = state.settings.docs      # objects.locate ищет файлы без копии уже в новой папке
         try:
             await run_in_threadpool(run)
