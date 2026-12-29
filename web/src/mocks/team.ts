@@ -45,6 +45,7 @@ type SyncRecord = {
   state: "unsent" | "sent" | "rejected" | "diverged" | "lost";
   reason: string | null;
   item: string | null;
+  issues?: { code: string; message: string }[];
 };
 type PublishRow = { ref: string; label: string; kind: string | null; person: boolean; refers?: string[] };
 
