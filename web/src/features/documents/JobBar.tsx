@@ -10,6 +10,8 @@ import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import { Icon } from "../../ui/icons";
+import { Leaving } from "../../ui/Leaving";
+import { RowsMove, shortOrder } from "../../ui/motion/RowsMove";
 import { remark } from "../write/submitQueue";
 import { jobUndo } from "./jobUndo";
 import { Lookup } from "./Lookup";
@@ -75,10 +77,12 @@ export function JobBar({ folder }: { folder?: string }) {
   // the last finished job that could not read some files says how many, until the next job
   const last = items.find((j) => j.kind !== "lookup" && j.state !== "running" && j.state !== "stopped");
   const missed = last && last.failed > 0 ? last : undefined;
-  if (!shown.length && !missed && !act.error && !opened) return null;
+  const bar = useRef<HTMLDivElement>(null);
+  const order = shortOrder(shown, (j) => j.id, Number(!!missed) + Number(!!(act.error ?? away.error)));
   const n = (v: number) => v.toLocaleString(i18n.language);
-  return (
-    <div className="job-bar" role="status" aria-live="polite">
+  const rows = shown.length || missed || act.error || opened ? (
+    <div ref={bar} className="job-bar" role="status" aria-live="polite">
+      {order !== null && <RowsMove list={bar} order={order} />}
       {shown.map((j) => (
         <div key={j.id} className="job-bar__row" data-state={j.state}>
           {j.kind === "lookup" ? (
@@ -123,7 +127,12 @@ export function JobBar({ folder }: { folder?: string }) {
       {(act.error ?? away.error) && (
         <p role="alert">{errorText(act.error ?? away.error, t("chat.offline"))}</p>
       )}
-      {opened && <Lookup cards={[]} job={opened} onClose={() => setOpened(null)} />}
     </div>
+  ) : null;
+  return (
+    <>
+      {rows}
+      <Leaving>{opened && <Lookup cards={[]} job={opened} onClose={() => setOpened(null)} />}</Leaving>
+    </>
   );
 }

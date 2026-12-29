@@ -9,6 +9,7 @@ import type { Deed } from "../../ui/ChoiceBar";
 import { formatSize } from "../../ui/format";
 import { InfoTip } from "../../ui/InfoTip";
 import { Icon } from "../../ui/icons";
+import { Leaving } from "../../ui/Leaving";
 import { More } from "../../ui/More";
 import { inDesktop, pickFiles } from "../../ui/pickFiles";
 import { recalled } from "../../ui/remember";
@@ -236,34 +237,36 @@ export function Care({ care, show }: { care: CareState; show: (code: DocumentFil
           <Icon name={expanded ? "down" : "chev"} />
         </Button>
       )}
-      {deleting && <DeleteHeld line={deleting} close={() => setDeleting(undefined)} />}
-      {question && (
-        <Suspense fallback={null}>
-          <Questions kind={question} close={() => setQuestion(undefined)} />
-        </Suspense>
-      )}
-      {path !== undefined && (
-        <Window title={t("docs.held.do.pick")} onOpenChange={(open) => !open && setPath(undefined)}>
-          <input
-            className="fld"
-            aria-label={t("docs.path")}
-            value={path}
-            onChange={(e) => setPath(e.target.value)}
-          />
-          <WindowFoot>
-            <Button
-              size="sm"
-              isDisabled={!path.trim()}
-              onPress={() => {
-                find({ paths: [path.trim()] });
-                setPath(undefined);
-              }}
-            >
-              {t("docs.file.do.find")}
-            </Button>
-          </WindowFoot>
-        </Window>
-      )}
+      <Leaving>
+        {deleting ? (
+          <DeleteHeld line={deleting} close={() => setDeleting(undefined)} />
+        ) : question ? (
+          <Suspense fallback={null}>
+            <Questions kind={question} close={() => setQuestion(undefined)} />
+          </Suspense>
+        ) : path !== undefined ? (
+          <Window title={t("docs.held.do.pick")} onOpenChange={(open) => !open && setPath(undefined)}>
+            <input
+              className="fld"
+              aria-label={t("docs.path")}
+              value={path}
+              onChange={(e) => setPath(e.target.value)}
+            />
+            <WindowFoot>
+              <Button
+                size="sm"
+                isDisabled={!path.trim()}
+                onPress={() => {
+                  find({ paths: [path.trim()] });
+                  setPath(undefined);
+                }}
+              >
+                {t("docs.file.do.find")}
+              </Button>
+            </WindowFoot>
+          </Window>
+        ) : null}
+      </Leaving>
     </div>
   );
 }
