@@ -13,7 +13,7 @@ test("антология берёт записи человека и сравн�
   await renderWithApp(<ExportForm refs={refs} />, "/bundles");
   await choose(user, "Для чего", "Чтение");
   expect(screen.queryByRole("textbox")).toBeNull();
-  await user.click(screen.getByRole("button", { name: `Выгрузить ${refs.length}` }));
+  await user.click(screen.getByRole("button", { name: `Скачать ${refs.length}` }));
   expect(await screen.findByRole("heading", { name: /Подборка собрана/ })).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Скачать zip" })).toHaveAttribute(
     "href",
@@ -30,7 +30,7 @@ test("антология берёт записи человека и сравн�
 test("пустой отбор — словами", async () => {
   const user = userEvent.setup();
   await renderWithApp(<ExportForm refs={["atm:missing"]} />, "/bundles");
-  await user.click(screen.getByRole("button", { name: "Выгрузить 1" }));
+  await user.click(screen.getByRole("button", { name: "Скачать 1" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Под условия отбора не подошла ни одна запись");
 });
 
@@ -46,11 +46,11 @@ test("отказ экспорта — словами, как везде; без 
     ),
   );
   await renderWithApp(<ExportForm refs={["atm:one"]} />, "/bundles");
-  await user.click(await screen.findByRole("button", { name: "Выгрузить 1" }));
+  await user.click(await screen.findByRole("button", { name: "Скачать 1" }));
   // the text of the code is a whole sentence: no «.: target ontology changed» after it
   expect(await screen.findByRole("alert")).toHaveTextContent(/Добавьте их в настройках кристалла\.$/);
   server.use(http.post("/api/v1/bundles/export", () => HttpResponse.error()));
-  await user.click(screen.getByRole("button", { name: "Выгрузить 1" }));
+  await user.click(screen.getByRole("button", { name: "Скачать 1" }));
   await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("amemo не отвечает"));
 });
 
@@ -58,18 +58,18 @@ test("the picked records use the export rows, with documents off until requested
   const user = userEvent.setup();
   const refs = db.records.slice(0, 5).map((r) => r.ref);
   await renderWithApp(<ExportForm refs={refs} />, "/bundles");
-  expect(await screen.findByText("Выбрано: 5")).toBeVisible();
+  expect(screen.queryByText(/^Выбрано:/)).toBeNull();
   expect(screen.queryByRole("checkbox")).toBeNull();
   expect(screen.getByRole("switch", { name: "Вместе с документами" })).not.toBeChecked();
   expect(selectTrigger("Для чего")).toHaveTextContent("amemo");
   await choose(user, "Для чего", "Obsidian");
-  await user.click(screen.getByRole("button", { name: "Выгрузить 5" }));
+  await user.click(screen.getByRole("button", { name: "Скачать 5" }));
   expect(await screen.findByText("5 записей · 0 файлов")).toBeInTheDocument();
 });
 
 test("an empty selection cannot export the entire base", async () => {
   await renderWithApp(<ExportForm refs={[]} />, "/bundles");
-  expect(await screen.findByRole("button", { name: "Выгрузить 0" })).toBeDisabled();
+  expect(await screen.findByRole("button", { name: "Скачать 0" })).toBeDisabled();
 });
 
 test("files left out of the bundle are named under the numbers", async () => {
@@ -91,7 +91,7 @@ test("files left out of the bundle are named under the numbers", async () => {
   );
   await renderWithApp(<ExportForm refs={["atm:one"]} />, "/bundles");
   await user.click(screen.getByRole("switch", { name: "Вместе с документами" }));
-  await user.click(screen.getByRole("button", { name: "Выгрузить 1" }));
+  await user.click(screen.getByRole("button", { name: "Скачать 1" }));
   expect(await screen.findByText("Предупреждения")).toBeInTheDocument();
   expect(screen.getByText("Нет на месте, не вошли: отчёт.pdf v1")).toBeInTheDocument();
   expect(screen.getByText("Не найдено: 1")).toBeInTheDocument();
@@ -107,7 +107,7 @@ test("an explicit selection includes put-away records too", async () => {
     }),
   );
   await renderWithApp(<ExportForm refs={refs} />, "/bundles");
-  await userEvent.click(await screen.findByRole("button", { name: "Выгрузить 1" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Скачать 1" }));
   await screen.findByRole("alert");
   expect(selection).toEqual({
     refs,

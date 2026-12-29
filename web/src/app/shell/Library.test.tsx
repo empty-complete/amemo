@@ -371,9 +371,8 @@ test("заметки в дереве выбирают отметкой и про
   await user.pointer({ keys: "[MouseRight]", target: lb });
   await user.click(await screen.findByRole("menuitem", { name: /^Поделиться/ }));
   const dlg = await screen.findByRole("dialog", { name: "Выгрузить в файл" });
-  expect(within(dlg).getByText("Выбрано: 2")).toBeInTheDocument();
   expect(within(dlg).getByRole("switch", { name: "Вместе с документами" })).not.toBeChecked();
-  expect(within(dlg).getByRole("button", { name: "Выгрузить 2" })).toBeVisible();
+  expect(within(dlg).getByRole("button", { name: "Скачать 2" })).toBeVisible();
   const leave = holdLeaving();
   await user.keyboard("{Escape}");
   expect(dlg.closest(".modal-overlay")).toHaveAttribute("inert");

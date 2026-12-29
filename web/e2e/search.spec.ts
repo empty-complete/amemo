@@ -215,7 +215,9 @@ test("все отобранные — в папку одним запросом,
   expect(refs).toHaveLength(n);
   await deed(bar, "Скачать");
   const dialog = page.getByRole("dialog", { name: "Выгрузить в файл" });
-  await expect(dialog.getByText(`Выбрано: ${n}`)).toBeVisible();
+  const download = dialog.getByRole("button", { name: `Скачать ${n}` });
+  await expect(download).toBeVisible();
+  await expect(download).toHaveCSS("min-width", "168px");
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(bar).toContainText(`Выбрано ${n}`);
@@ -225,7 +227,7 @@ test("все отобранные — в папку одним запросом,
   await expect(files).not.toBeChecked();
   await files.click();
   const request = page.waitForRequest((r) => r.url().endsWith("/bundles/export"));
-  await dialog.getByRole("button", { name: `Выгрузить ${n}` }).click();
+  await download.click();
   expect((await request).postDataJSON()).toMatchObject({
     format: "bundle",
     selection: { refs },

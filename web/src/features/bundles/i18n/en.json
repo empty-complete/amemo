@@ -3,7 +3,7 @@
     "any_status": "All but rejected"
   },
   "transfer": {
-    "picked": "Chosen: {{n}}",
+    "download": "Download {{n}}",
     "agents": "Agents",
     "what": "What to export",
     "all": "All records",
