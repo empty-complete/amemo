@@ -208,6 +208,8 @@ function SheetSource({ s, whenMarked }: { s: Source; whenMarked?: MarkedAction }
   const checked = s.verdict === "fuzzy" || s.verdict === "moved";
   const found = checked && s.page ? sheets[s.page - 1] : undefined;
   const name = found ?? (sheet || (sheets[0] ?? ""));
+  const missing = s.verdict === "not_found";
+  const anchor = s.verdict === "fuzzy" ? s.anchor : checked || missing || !range ? s.quote : undefined;
   return (
     <SheetPreview
       key={name}
@@ -215,8 +217,9 @@ function SheetSource({ s, whenMarked }: { s: Source; whenMarked?: MarkedAction }
       version={s.object_version}
       sheets={sheets}
       cited={[{ sheet: name, range: sheet && sheet !== name ? "" : range }]}
-      anchor={s.verdict === "fuzzy" ? s.anchor : checked || !range ? s.quote : undefined}
-      whenMarked={whenMarked?.(name)}
+      anchor={anchor}
+      fallbackRange={missing}
+      whenMarked={!s.quote || anchor ? whenMarked?.(name) : undefined}
     />
   );
 }

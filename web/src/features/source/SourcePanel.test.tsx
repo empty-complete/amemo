@@ -134,6 +134,28 @@ test.each(["B4:C4", ""])("a replacement is offered only on the marked sheet (%s)
   expect(screen.queryByRole("button", { name: "Взять эту цитату" })).toBeNull();
 });
 
+test.each([
+  { quote: "Нет таких слов", cells: ["99", "88"], missing: true },
+  { quote: "97 87", cells: ["97", "87"], missing: false },
+])("only a matching quote clears the warning on a cited range: $quote", async ({ quote, cells, missing }) => {
+  const book = { ...fileView("copy"), sheets: ["В-2"] };
+  server.use(http.get("/api/v1/objects/:id", () => HttpResponse.json(book)));
+  const s = source({
+    object_name: "Замеры.xlsx",
+    verdict: "not_found",
+    quote,
+    selectors: [
+      { type: "sheet", value: "В-2" },
+      { type: "range", value: "B4:C4" },
+    ] as unknown as Source["selectors"],
+  });
+  await renderWithApp(<SourcePage source={s} />);
+  const table = await screen.findByRole("table", { name: "Лист В-2" });
+  expect([...table.querySelectorAll("td[data-cited]")].map((cell) => cell.textContent)).toEqual(cells);
+  if (missing) expect(screen.getByText("Цитаты нет")).toBeVisible();
+  else expect(screen.queryByText("Цитаты нет")).toBeNull();
+});
+
 test("a moved quote opens its new sheet without marking its old range", async () => {
   const s = source({
     object: "0193b7c2-5e1a-7d40-9f2e-0000000000a2",
