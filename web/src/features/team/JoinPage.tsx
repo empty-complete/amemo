@@ -1,4 +1,4 @@
-import { Button } from "@heroui/react";
+import { Button, buttonVariants } from "@heroui/react";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { auth } from "../../api/auth";
@@ -8,6 +8,7 @@ import { Field, type Wrong } from "../../ui/Field";
 import { More } from "../../ui/More";
 import { useCopy } from "../../ui/useCopy";
 import { LinkRefused, type LinkTrouble, LinkWait, OWN_SERVICE } from "./LinkCard";
+import "./link-card.css";
 
 type Joined = components["schemas"]["TeamJoined"];
 type Seen = components["schemas"]["TeamInvitationPreview"];
@@ -231,7 +232,7 @@ export function JoinPage() {
             {t(`join.${failure}`)}
           </p>
         )}
-        <div className="signin__foot">
+        <div className="signin__foot" data-choice={(again && !here) || undefined}>
           {!again ? (
             <>
               <Button type="button" size="sm" variant="outline" onPress={() => setAgain(true)}>
@@ -248,17 +249,17 @@ export function JoinPage() {
           ) : (
             <>
               {message && <span role="status">{message}</span>}
-              <Button type="button" size="sm" variant="outline" onPress={() => setHere(true)}>
-                {t("join.here")}
-              </Button>
               <a
-                className="pillbtn"
+                className={buttonVariants({ size: "sm", variant: "outline" })}
                 href={`${OWN_SERVICE}/ui/#open=${encodeURIComponent(link)}`}
                 target="_blank"
                 rel="noreferrer"
               >
                 {t("join.open_app")}
               </a>
+              <Button type="button" size="sm" onPress={() => setHere(true)}>
+                {t("join.here")}
+              </Button>
             </>
           )}
         </div>

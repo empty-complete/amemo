@@ -51,7 +51,7 @@ test("a closed link says that it does not work and leads to amemo", async () => 
   expect(screen.getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual([`${OWN_SERVICE}/ui/`]);
 });
 
-test("«Попросить здесь»: the code stays in this browser, only its hash goes; the same link shows the answer and «Войти»", async () => {
+test("«Попросить доступ»: the code stays in this browser, only its hash goes; the same link shows the answer and «Войти»", async () => {
   const sent: Record<string, string>[] = [];
   let state = "waiting";
   server.use(
@@ -75,7 +75,12 @@ test("«Попросить здесь»: the code stays in this browser, only it
   window.localStorage.clear();
   window.history.replaceState(null, "", "/ui/about#secret-code-2");
   const first = render(<AboutLinkPage />);
-  await userEvent.click(await screen.findByRole("button", { name: team.team.ask.here }));
+  const ask = await screen.findByRole("button", { name: "Попросить доступ" });
+  expect(ask).toHaveClass("button--primary");
+  const open = screen.getByRole("link", { name: main.join.open_app });
+  expect(open).toHaveClass("button--outline");
+  expect(open.nextElementSibling).toBe(ask);
+  await userEvent.click(ask);
   await userEvent.type(screen.getByLabelText(team.team.ask.name), "Вера");
   await userEvent.click(screen.getByRole("button", { name: team.team.ask.do }));
   expect(await screen.findByText("Ждёт ответа")).toBeInTheDocument();
@@ -102,7 +107,7 @@ test("«Попросить здесь»: the code stays in this browser, only it
   expect(screen.getByRole("button", { name: team.team.ask.drop })).toBeVisible();
 });
 
-test("«Попросить здесь» without network: the form keeps the text, and the next press sends the same hash", async () => {
+test("«Попросить доступ» without network: the form keeps the text, and the next press sends the same hash", async () => {
   const sent: Record<string, string>[] = [];
   let down = true;
   server.use(

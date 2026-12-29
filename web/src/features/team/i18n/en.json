@@ -334,7 +334,7 @@
       "withdraw": "Withdraw",
       "drop": "Remove",
       "to": "To: {{host}}",
-      "here": "Ask here"
+      "here": "Ask for access"
     },
     "asks": {
       "title": "Requests: {{count}}",
