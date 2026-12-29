@@ -40,7 +40,7 @@ export const groupOf = (row: Need) => row.items.length > 0;
 export const joins = (row: Need) => row.kind === "edit" && !groupOf(row) && row.refs.length > 1;
 // time can help these, another press the ones after them; for the rest only a change of what they name does
 const TIMED = ["provider_limit", "provider_refused", "provider_failed", "provider_timeout"];
-const AGAIN = ["independent_review", "amount_spent", "key_changed", "replan_limit"];
+const AGAIN = ["independent_review", "amount_spent", "key_changed", "replan_limit", "ready"];
 /** What the buttons of a job that waits do: the left one spends nothing, the right one lets it go on. A wait
  *  is offered only where time can help, and going on only where it does not bring the same question back. */
 export function waysOf({ reason, retry, clients }: NonNullable<S["NeedValues"]["paid"]>) {
@@ -227,7 +227,7 @@ export function describeNeed(row: Need, t: TFunction, lang: string, inside = fal
       question =
         ways.right === "confirm"
           ? t("news.forMoney", { why })
-          : ways.right === "resume"
+          : ways.right === "resume" && v.reason !== "ready" // these words ask already
             ? t("news.goOn", { why })
             : why;
       const named = t(`dialogue.job_kind.${v.intent}`, { defaultValue: t("dialogue.job_kind.chat") });

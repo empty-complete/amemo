@@ -153,6 +153,24 @@ def page_plan(conn, registry, row):
     return None
 
 
+def open_steps(conn, row):
+    """The steps of the plan that still have to run: all of them while more than one page is left; on the last page
+    without those whose answer is stored (its review stays: a second look can follow it)."""
+    left = conn.execute(
+        "SELECT i.atom::text FROM catalyst_snapshot_item i WHERE i.report=%s AND NOT EXISTS "
+        "(SELECT FROM catalyst_revision_unit u WHERE u.report=i.report AND u.atom=i.atom) LIMIT 2",
+        (row["context"]["report"],),
+    ).fetchall()
+    if not left:
+        return set()
+    answered = set()
+    if len(left) == 1:
+        answered = {name for (name,) in conn.execute(
+            "SELECT split_part(step,'/',2) FROM catalyst_step WHERE job=%s AND split_part(step,'/',1)=%s "
+            "AND (status='completed' OR response IS NOT NULL)", (row["id"], left[0][0]))}
+    return set(row["plan"]) - (answered - {"reviewer"})
+
+
 def commit_unit(conn, report, atom, crystal, state, checks, reason=None):
     conn.execute(
         "INSERT INTO catalyst_revision_unit(report,atom,outcome,reason,checks) VALUES (%s,%s,%s,%s,%s)",

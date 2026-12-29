@@ -302,6 +302,7 @@
     "switch_amount_spent": "The agreed sum won’t cover the next step",
     "switch_key_changed": "Connections changed",
     "records": "Records changed",
+    "ready": "The settings are back. Continue the check?",
     "resume": "Continue",
     "question": "How to continue the job",
     "switch_independent_review": "Answer not checked: a second model is needed",

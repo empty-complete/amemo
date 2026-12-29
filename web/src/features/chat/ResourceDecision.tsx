@@ -39,6 +39,7 @@ const PROGRAMS: Record<string, string> = { "claude-code": "Claude Code", codex: 
 const TRIED = ["provider_limit", "provider_refused", "provider_failed", "provider_timeout"];
 // asked before any try: only another number or another connection helps
 const COUNTED = ["runs_limit", "key_budget"];
+const AGAIN = ["replan_limit", "ready"];
 
 /** Stop first, then the ways forward, the paid one last: ResourceDecision.test.tsx has a table of every state.
  *  A report without a paid option can retry its subscription at once. */
@@ -185,10 +186,11 @@ export function ResourceDecision({
   const outlined = { size: "sm", type: "button", variant: "outline", "aria-disabled": busy } as const;
   // the key is offered wherever the question names it, unless it was agreed already or the sign-in is back
   const paid = !connected && !!p?.clients.length && (!waiting || job.switch !== "paid");
-  // the service itself tries a job it holds, each minute: a press adds only a new count of its plans
+  // the service itself tries a job it holds, each minute: a press adds only a new count of its plans, or the
+  // person's yes to a check that can spend
   const canResume = !p
     ? held
-      ? held === "replan_limit" && (job.state === "paused" || job.state === "waiting_budget")
+      ? AGAIN.includes(held) && (job.state === "paused" || job.state === "waiting_budget")
       : resume && job.state === "waiting_budget"
     : waiting
       ? signIn || (resume && !paid && !p.late)

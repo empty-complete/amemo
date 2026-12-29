@@ -7,8 +7,8 @@ import pytest
 
 from amemo import crystals, needs, records
 from amemo.agents import accounts
-from amemo.catalyst import recovery
-from amemo.catalyst.revision import findings, reports
+from amemo.catalyst import jobs, recovery
+from amemo.catalyst.revision import findings, passes, reports
 from amemo.maintenance import executors
 from amemo.maintenance.attest import ModelEvidence
 from merge_support import link
@@ -281,28 +281,71 @@ def test_revoked_pages_disappear_from_both_sides_and_job_respects_budget(audit, 
     assert audit.client.get(DIALOGUE + "/threads/" + receipt["thread"]).json()["items"] == []
 
 
-def test_a_check_the_service_holds_says_why_and_goes_on_when_the_settings_are_back(audit, pg):
+def test_a_check_the_service_holds_says_why_and_asks_before_it_spends_again(audit, pg):
     offer = audit.preview([note(pg, "Only page")])
     audit.start(offer)
     settings, report = API + "/settings", REPORTS + "/" + offer["report"]
-    mode = audit.client.get(settings).json()["mode"]
-    audit.client.put(settings, json={"mode": "economy"}).raise_for_status()
-    assert not audit.tick() and not audit.calls
-    job = audit.client.get(report).json()["job"]
-    assert (job["state"], job["held"], job["proposal"]) == ("paused", "method_changed", None)
-    (asked,) = needs._paid(needs.Call(pg, None, "person:ann", owner=audit.state.catalyst_owner))
-    assert asked.values["id"] == job["id"] and asked.values["reason"] == "method_changed"
-    assert asked.values["text"] is None and asked.values["intent"] == "deep_revision"
-    # it is tried again each minute, as every job the service holds; the consent covers the same check only
-    assert pg.execute("SELECT retry_at>now() FROM catalyst_job").fetchone() == (True,)
-    audit.client.put(settings, json={"mode": mode}).raise_for_status()
-    pg.execute("UPDATE catalyst_job SET retry_at=now()")
-    assert not audit.tick()     # the first try only puts it back in the queue
+    usual = audit.client.get(settings).json()["mode"]
+
+    def tried(mode):
+        """The service looks again after the mode was saved: no step runs, the report and the news say why."""
+        audit.client.put(settings, json={"mode": mode}).raise_for_status()
+        pg.execute("UPDATE catalyst_job SET retry_at=now()")
+        assert not audit.tick() and not audit.tick() and not audit.calls
+        job = audit.client.get(report).json()["job"]
+        assert (job["state"], job["proposal"]) == ("paused", None)
+        (asked,) = needs._paid(needs.Call(pg, None, "person:ann", owner=audit.state.catalyst_owner))
+        assert (asked.values["id"], asked.values["reason"]) == (job["id"], job["held"])
+        assert asked.values["text"] is None and asked.values["intent"] == "deep_revision"
+        assert pg.execute("SELECT retry_at>now() FROM catalyst_job").fetchone() == (True,)
+        return job
+
+    assert tried("economy")["held"] == "method_changed"
+    assert tried(usual)["held"] == "ready"
+    assert tried("economy")["held"] == "method_changed"     # changed once more before the press
+    job = tried(usual)
+    assert job["held"] == "ready" and tried(usual)["version"] == job["version"]
+    audit.client.post(API + "/jobs/" + job["id"] + "/actions", json=dict(
+        action="resume", action_key="go", expected_version=job["version"])).raise_for_status()
     # the paid answer of a page is lost: its step stays inside, the job says it, and nothing sends the page again
     pg.execute("UPDATE catalyst_job SET state='waiting_user'")
     lost = [audit.client.get(url).json() for url in (report, API + "/jobs/" + job["id"])]
     assert [j["held"] for j in (lost[0]["job"], lost[1])] == ["unconfirmed_dispatch"] * 2
     pg.execute("UPDATE catalyst_job SET state='queued'")
+    assert audit.finish(offer)["state"] == "completed"
+
+
+def test_a_held_check_goes_on_by_itself_when_no_open_step_can_go_to_a_key(audit, pg, monkeypatch):
+    monkeypatch.setattr(executors, "available", lambda client, env=None: None if client == "claude-code"
+                        else "executor_missing")
+    settings = API + "/settings"
+    now = audit.client.get(settings).json()
+    # the first step of a page goes to the key, the others to the subscription
+    roles = {role: next(c for c in now["choices"][role]
+                        if c["client"] == ("codex-api" if role == "linker" else "claude-code"))
+             for role in passes.CHECKS}
+    audit.client.put(settings, json={"roles": roles}).raise_for_status()
+    offer = audit.preview([note(pg, "Only page")])
+    job = audit.start(offer)["id"]
+    assert audit.tick()
+    assert pg.execute("SELECT step LIKE '%/linker' AND status='completed' FROM catalyst_step").fetchall() == [(True,)]
+    audit.client.put(settings, json={"mode": "economy"}).raise_for_status()
+    assert not audit.tick()
+    audit.client.put(settings, json={"mode": now["mode"]}).raise_for_status()
+
+    def tried():
+        pg.execute("UPDATE catalyst_job SET retry_at=now()")
+        assert jobs.claim(pg, audit.state.catalyst_registry, audit.state.catalyst_owner, job, lambda: True) is None
+        return pg.execute("SELECT state,held FROM catalyst_job").fetchone()
+
+    with pg.transaction(force_rollback=True):
+        # with the paid answer lost the page can never end: nothing more is spent on it
+        pg.execute("UPDATE catalyst_step SET status='interrupted',uncertain=true,response=NULL")
+        assert tried() == ("waiting_user", None)
+    with pg.transaction(force_rollback=True):
+        pg.execute("UPDATE catalyst_step SET status='failed',response=NULL")
+        assert tried() == ("paused", "ready")       # the step on the key would run again
+    assert tried() == ("queued", None)
     assert audit.finish(offer)["state"] == "completed"
 
 

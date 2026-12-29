@@ -671,9 +671,9 @@ def _login(call: Call) -> list[Row]:
 
 
 def _paid(call: Call) -> list[Row]:
-    """A job that stands still until the person answers, whatever they answered before, one the service holds (it
-    moves only if what it needs comes back), and one that waits by itself while a paid key could go on (catalyst.jobs):
-    answered at the job."""
+    """A job that stands still until the person answers, whatever they answered before, one the service holds (what it
+    needs must come back, and a check that can spend then asks before it goes on), and one that waits by itself while
+    a paid key could go on (catalyst.jobs): answered at the job."""
     out = []
     for job, version, proposal, message, at, state, held, intent, client in call.conn.execute(
             "SELECT j.id, j.version, j.proposal, j.context->>'message', j.created_at, j.state, j.held, j.intent, "

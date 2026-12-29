@@ -9468,7 +9468,7 @@ export interface components {
              * @enum {string|null}
              */
             switch?: "paid" | "wait" | "ask" | null;
-            /** @description Why the service, not the person, holds the job (its input or connections changed), or unconfirmed_dispatch – a check of a crystal lost the answer of a paid step: it is never sent again */
+            /** @description Why the service, not the person, holds the job (its input or connections changed), as its last try found; ready – nothing stands in the way of a check of a crystal any more, but a step of it can go to a key, so it goes on only after resume; or unconfirmed_dispatch – a check of a crystal lost the answer of a paid step: it is never sent again */
             held?: string | null;
             /** @description A paid key was offered in this job */
             offered?: boolean;

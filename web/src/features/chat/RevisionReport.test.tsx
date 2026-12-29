@@ -301,6 +301,8 @@ test.each<[string, string, object, string | RegExp, boolean]>([
   ["ответ потерян", "waiting_user", { held: "unconfirmed_dispatch" }, /Оплата могла пройти/, false],
   // the service holds it and tries again by itself
   ["другие настройки", "paused", { held: "method_changed" }, /^Настройки изменились/, false],
+  // the settings are back, and a key can be spent: only the press goes on
+  ["прежние настройки", "paused", { held: "ready" }, "Настройки снова прежние. Продолжить проверку?", true],
 ])("проверка стоит, и видно почему: %s", async (name, state, more, words, goes) => {
   const value = report(true);
   const sent: unknown[] = [];

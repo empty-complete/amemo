@@ -48,6 +48,8 @@ const HELD: Record<string, string> = {
   finding_unavailable: "records",
   input_changed: "records",
   replan_limit: "records",
+  // what it waited for is back, but a check that can spend on a key asks first
+  ready: "ready",
   // a check does not show its steps: the answer of a paid one is lost
   unconfirmed_dispatch: "lost",
 };

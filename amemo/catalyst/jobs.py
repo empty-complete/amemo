@@ -473,6 +473,13 @@ def hold(conn, registry, row, code):
     conn.execute("UPDATE catalyst_job SET held=%s,retry_at=now()+interval '1 minute' WHERE id=%s", (code, row["id"]))
 
 
+def _may_pay(conn, registry, row, snap, policy):
+    """Whether a step this check still has to run can go to a key."""
+    from .revision import runtime
+    return any(c.client in adapters.PROVIDERS for name in runtime.open_steps(conn, row)
+               for c in resources.ordered(orchestrator.definition(registry, row["plan"][name]["kind"], snap), policy))
+
+
 def change(conn, job, state, proposal=None):
     # The durable dispatch flag is set before releasing a credential. A stopped
     # attempt which never reached that boundary has a known zero charge.
@@ -856,6 +863,13 @@ def settle_signin(conn, attempt):
     return True
 
 
+def _lost(conn, job):
+    """Whether the answer of a paid step did not come: it is never sent again, so nothing after it is paid either."""
+    cut = conn.execute("SELECT attempt_id FROM catalyst_step WHERE job=%s AND status='interrupted' AND uncertain "
+                       "AND response IS NULL", (job,)).fetchall()
+    return any([not settle_signin(conn, attempt) for (attempt,) in cut])
+
+
 def _refuse_before(conn, job, name, n, role, session_id, options, reason):
     """A step refused before any turn is sent: a failed attempt with its reason and a zero charge."""
     attempt = uuid7()
@@ -913,13 +927,18 @@ def claim(conn, registry, owner, job, live):
                     team_runtime.check_roles(conn, owner, row["plan"], snap, job=row["id"])
                     if digest(build(registry, row["intent"], snap, policy)) != digest(row["plan"]):
                         raise Refused("plan_changed")
+                    # nothing stands in the way now, but a check that can spend on a key waits for the person's press
+                    lost = _lost(conn, job)
+                    why = "ready" if row["intent"] == "deep_revision" and not lost and _may_pay(
+                        conn, registry, row, snap, policy) else None
                 except Refused as exc:
                     why = _why(conn, registry, row, exc.code)
+                if why:
                     conn.execute("UPDATE catalyst_job SET held=%s,retry_at=now()+interval '1 minute',"
                                  "version=version+(held<>%s)::int WHERE id=%s", (why, why, job))
                     return None
                 conn.execute("UPDATE catalyst_job SET held=NULL WHERE id=%s", (job,))
-                change(conn, job, "queued")
+                change(conn, job, "waiting_user" if lost else "queued")
             return None
         if row["state"] not in ACTIVE:
             return None

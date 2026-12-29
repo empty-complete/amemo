@@ -255,7 +255,8 @@ def news(client, pg):
 #   0.1.0a19: a limit as a question                         as six tries over        the next tick (a new wait)
 # A check of a crystal (its report) has R beside S in every wait that names no ready key: the sign-in is tried now.
 # HELD by the service (paused; its records, connections or settings changed), also a check of a crystal. It is tried
-# each minute, so the card and «Новое» have S alone: S L without a connection, S R when its records changed too often.
+# each minute and says the reason of the last try, so the card and «Новое» have S alone: S L without a connection,
+# S R when its records changed too often. A check of a crystal that can go to a key asks once all is back (ready): S R.
 # QUEUED while the app is closed: S; the app wakes it. A sign-in just seen: S R, tried at once, not in «Новое».
 # L and W on a question that asks are the answer «wait»: six new tries. «Новое» shows W only where it helps.
 WAYS = [
@@ -290,6 +291,7 @@ WAYS = [
     ("waiting_user",   "provider_limit",     True,  {},               None,   True, "resume wait confirm"),
     ("paused",         "replan_limit",       False, {},               None,   True, "resume"),
     ("paused",         "settings_changed",   False, {},               "paid", True, "resume"),
+    ("paused",         "ready",              False, {},               None,   True, "resume"),
     ("paused",         None,                 False, {},               None,   False, "resume"),     # by the person
 ]
 

@@ -106,6 +106,7 @@ test.each<[string, number | null, boolean, string, string[]]>([
   ["replan_limit", null, false, "Записи изменились. Продолжить?", ["Остановить", "Продолжить"]],
   ["connection_required", null, false, "Каталист не подключён", ["Остановить", "Войти"]],
   ["method_changed", null, false, "Настройки изменились. Посмотрите новую оценку.", ["Остановить"]],
+  ["ready", null, false, "Настройки снова прежние. Продолжить проверку?", ["Остановить", "Продолжить"]],
 ])("a job that waits has a way on in the news (%s, %s, %s)", (reason, retry, key, question, buttons) => {
   const { row } = paid(reason);
   row.who = { uid: null, name: null, agent: null, client: "Codex" };
