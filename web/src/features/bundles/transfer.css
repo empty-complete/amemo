@@ -49,7 +49,8 @@
 }
 @container settings (max-width: 29.99rem) {
   .transfer__foot:has(> .button--outline:first-child + .button:last-child) > .button {
-    flex: 1 1 0;
+    /* from zero the border of one button would make it wider than the other */
+    flex: 1 1 40%;
     min-width: max-content;
   }
   .transfer__drop {
