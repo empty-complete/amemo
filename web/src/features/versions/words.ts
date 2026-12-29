@@ -78,8 +78,9 @@ function didWords(t: T, { did }: VersionNode): string {
 /** A short date: «21 дек.», with the year only when it is not this year; with time «21 дек., 14:02». */
 export function shortDate(at: string | null | undefined, lang: string, withTime = false): string {
   if (!at) return "";
-  const time = withTime ? ({ hour: "2-digit", minute: "2-digit" } as const) : {};
-  return dayText(at, lang.startsWith("en") ? "en" : "ru", { month: "short", ...time });
+  const locale = lang.startsWith("en") ? (withTime ? "en-GB" : "en") : "ru";
+  const day = dayText(at, locale, { month: "short" });
+  return withTime ? `${day}, ${new Date(at).toTimeString().slice(0, 5)}` : day;
 }
 
 const CODES = new Set([

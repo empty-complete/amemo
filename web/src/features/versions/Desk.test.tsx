@@ -168,7 +168,12 @@ test("a bad signature explains what changed under the mark of that version", asy
   await open();
   const bad = await row(R.mine2);
   expect(bad).toHaveTextContent(P.signature);
-  expect(bad).toHaveTextContent(V.after_sign);
+  expect(bad).toHaveAccessibleName(new RegExp(V.after_sign));
+  const sign = bad.querySelector(".infotip") as HTMLElement;
+  expect(sign.querySelector("[role=tooltip]")).toHaveTextContent(V.after_sign);
+  await userEvent.click(sign.querySelector(".infotip__btn") as HTMLElement);
+  expect(sign).toHaveAttribute("data-open");
+  expect(bad).not.toHaveAttribute("aria-current");
   expect(await row(R.lab3)).not.toHaveTextContent(V.after_sign);
 });
 

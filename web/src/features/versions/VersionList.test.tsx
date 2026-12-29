@@ -6,16 +6,17 @@ import { useState } from "react";
 import { renderWithApp } from "../../test/render";
 import { forty, MY } from "../../test/versionGraph";
 import { VersionList } from "./VersionList";
+import { shortDate } from "./words";
 
 const GRAPH = forty();
 
 /** The list as the page has it: what is chosen is seen from then on. */
-function Page({ first = "v40" }: { first?: string }) {
+function Page({ first = "v40", graph = GRAPH }: { first?: string; graph?: typeof GRAPH }) {
   const [chosen, choose] = useState(first);
   const [shown, show] = useState<ReadonlySet<string>>(new Set([first]));
   return (
     <VersionList
-      graph={GRAPH}
+      graph={graph}
       recordRef={MY}
       chosen={chosen}
       compared={undefined}
@@ -48,6 +49,21 @@ const rows = () =>
 const row = (id: string) => document.querySelector(`[data-version="${id}"]`) as HTMLElement;
 const chosen = () => document.querySelector<HTMLElement>(".vs [aria-current]")?.dataset.version;
 const v = (from: number, to: number) => Array.from({ length: from - to + 1 }, (_, i) => `v${from - i}`);
+
+test("only days with several versions show times, even when one version is folded", async () => {
+  const graph = forty();
+  const at = (hours: number) => new Date(new Date().getFullYear(), 11, 26, hours, 5).toISOString();
+  for (const node of graph.nodes) {
+    if (node.id === "v37") node.at = at(14);
+    if (node.id === "v36") node.at = at(13);
+  }
+  await renderWithApp(<Page graph={graph} />);
+  expect(row("v37").querySelector("time")).toHaveTextContent("26 дек., 14:05");
+  expect(row("v38").querySelector("time")?.textContent).not.toContain(":");
+  expect(shortDate(at(14), "en", true)).toBe("26 Dec, 14:05");
+  await userEvent.click(screen.getByRole("button", { name: "Ещё 17" }));
+  expect(row("v36").querySelector("time")).toHaveTextContent("26 дек., 13:05");
+});
 
 test("a run opens at the end one comes from, and no other one with it", async () => {
   await renderWithApp(<Page />);

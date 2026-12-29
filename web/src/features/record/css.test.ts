@@ -128,9 +128,10 @@ test("широкий текст растёт вправо, действия со
   expect(css).toContain(".links[data-writing] .rowgrid__row {\n  margin-inline-end: 0;");
 });
 
-test("причина недействительной подписи на выбранной версии читается как дата", () => {
+test("дата со временем не отнимает место у подписи и кода версии", () => {
   const css = src("versions/versions.css");
-  expect(css).toMatch(/\.vs__row\[aria-current\] > :is\([^)]*\.vs__why\) \{\s*color: var\(--ink-2\)/);
+  expect(css).toContain(".vs__when {\n  grid-column: 1 / -1;");
+  expect(css).toContain(".vs__row > .why {\n  color: var(--warn);");
 });
 
 test("решения стоят рядом одинаковыми по ширине, история телефона – лист от края до края", () => {
