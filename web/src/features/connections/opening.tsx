@@ -149,7 +149,7 @@ export function useOpening(cancel: () => void, own: () => void) {
 
   const policy = s && (pressed || s.enabled) ? policyPage(s) : null;
   const shut = pressed && !start.isPending && (s?.state === "off" || s?.state === "error");
-  const forbidden = !!policy && (shut || policy.only);
+  const forbidden = !!policy && (policy.only || s?.state === "off" || s?.state === "error");
   const bad = start.error
     ? errorText(start.error, t("region.offline"))
     : forbidden
@@ -178,16 +178,38 @@ export function useOpening(cancel: () => void, own: () => void) {
     },
   ];
 
+  if (forbidden && policy) {
+    const foot = (
+      <>
+        {addressPending(s) && (
+          <Button variant="outline" onPress={cancel}>
+            {t("apps.do.cancel")}
+          </Button>
+        )}
+        <Button
+          variant="outline"
+          isPending={start.isPending}
+          onPress={() => {
+            setPressed(true);
+            want(null);
+            start.mutate();
+          }}
+        >
+          {t("apps.do.again")}
+        </Button>
+        <Out onPress={() => openPage(policy.url)}>{t("apps.site.policy")}</Out>
+      </>
+    );
+    return { ready: false, step: 1, steps, waits: false, bad, why, foot };
+  }
   const link = policy ? (
-    !policy.only && <Quiet onPress={() => openPage(policy.url)}>{t("apps.site.policy")}</Quiet>
+    <Quiet onPress={() => openPage(policy.url)}>{t("apps.site.policy")}</Quiet>
   ) : awaits ? (
     <Quiet onPress={() => void copyLink(url ?? "")}>{t("apps.site.copy_link")}</Quiet>
   ) : (
     step === 0 && !shut && <Quiet onPress={own}>{t("apps.mcp.own")}</Quiet>
   );
-  const main = policy?.only ? (
-    <Out onPress={() => openPage(policy.url)}>{t("apps.site.policy")}</Out>
-  ) : bad ? (
+  const main = bad ? (
     <Button onPress={go}>{t("apps.do.again")}</Button>
   ) : (
     !getting && (

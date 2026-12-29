@@ -189,7 +189,7 @@
       "allow_do": "Allow",
       "getting": "Getting the address, up to a few minutes",
       "no_address": "No address",
-      "forbidden": "The Tailscale network forbids public addresses",
+      "forbidden": "Tailscale does not allow public addresses",
       "policy": "Open Tailscale",
       "copy_link": "Copy the link",
       "copy_address": "Copy the address",
