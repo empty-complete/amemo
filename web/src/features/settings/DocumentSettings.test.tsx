@@ -189,48 +189,61 @@ test("recognition is on, but no language is downloaded: the row says why", async
   expect(await screen.findByText("Без языка сканы не читаются.")).toBeInTheDocument();
 });
 
-test("a picked language joins the installed ones and is a chip at once, while it downloads", async () => {
+test.each(["success", "failure"])("folder and switch save during a language download: %s", async (end) => {
   const sent: unknown[] = [];
-  let release: () => void = () => {};
+  let release = () => {};
+  const wait = new Promise<void>((done) => {
+    release = done;
+  });
+  const ocr = { ...view().ocr, mode: "tesseract", languages: ["rus"], installed: ["rus"], working: ["rus"] };
+  let now = view({ ocr });
   server.use(
-    http.get("*/api/v1/settings/documents", () =>
-      HttpResponse.json(
-        view({
-          ocr: {
-            mode: "tesseract",
-            languages: ["rus", "deu"],
-            choices: ["rus", "eng", "deu"],
-            installed: ["rus", "deu"],
-            working: ["rus", "deu"],
-            locked: false,
-          },
-        }),
-      ),
-    ),
+    http.get("*/api/v1/settings/documents", () => HttpResponse.json(now)),
     http.put("*/api/v1/settings/documents", async ({ request }) => {
-      sent.push(await request.json());
-      if (sent.length === 1)
-        await new Promise<void>((done) => {
-          release = done;
-        });
-      return HttpResponse.json(view());
+      const body = (await request.json()) as Record<string, unknown>;
+      sent.push(body);
+      if ("ocr_languages" in body) {
+        const late = view({ ocr: { ...view().ocr, mode: "tesseract" } });
+        await wait;
+        if (end === "failure")
+          return HttpResponse.json(
+            { type: "about:blank", title: "Download failed", status: 502, code: "download_failed" },
+            { status: 502, headers: { "Content-Type": "application/problem+json" } },
+          );
+        now = { ...now, ocr: { ...now.ocr, languages: ["rus", "eng"], installed: ["rus", "eng"] } };
+        return HttpResponse.json(late);
+      }
+      if ("docs" in body) now = { ...now, docs: { path: "/docs", exists: true, locked: false } };
+      if ("ocr" in body) now = { ...now, ocr: { ...now.ocr, mode: "none", working: [] } };
+      return HttpResponse.json(now);
     }),
   );
   const user = userEvent.setup();
   await renderWithApp(<DocumentSettings />);
   await user.click(await screen.findByRole("combobox", { name: "Языки сканов" }));
   await user.click(screen.getByRole("option", { name: "Английский" }));
-  await waitFor(() => expect(sent).toEqual([{ ocr_languages: ["rus", "deu", "eng"] }]));
+  await waitFor(() => expect(sent).toEqual([{ ocr_languages: ["rus", "eng"] }]));
   expect(await screen.findByText("Скачиваем: Английский")).toBeInTheDocument();
   expect(screen.getByRole("combobox", { name: "Языки сканов" })).toBeDisabled();
   const folder = screen.getByRole("textbox", { name: "Папка документов" });
+  const toggle = screen.getByRole("switch", { name: "Распознавать сканы" });
   expect(folder).toBeEnabled();
-  expect(screen.getByRole("switch", { name: "Распознавать сканы" })).toBeEnabled();
+  expect(toggle).toBeEnabled();
   await user.type(folder, "/docs{Enter}");
-  expect(screen.getByText("Скачиваем: Английский")).toBeInTheDocument();
-  expect(sent).toHaveLength(1);
-  release();
   await waitFor(() => expect(sent.at(-1)).toEqual({ docs: "/docs" }));
+  await waitFor(() => expect(folder).toBeEnabled());
+  await user.click(toggle);
+  expect(toggle).not.toBeChecked();
+  await waitFor(() => expect(sent.at(-1)).toEqual({ ocr: "none" }));
+  expect(screen.getByText("Скачиваем: Английский")).toBeInTheDocument();
+  release();
+  if (end === "failure") {
+    expect(await screen.findByText("Не скачался")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Повторить" })).toBeEnabled();
+  }
+  await waitFor(() => expect(screen.queryByText("Скачиваем: Английский")).toBeNull());
+  expect(toggle).not.toBeChecked();
+  expect(folder).toHaveValue("/docs");
 });
 
 test.each([
