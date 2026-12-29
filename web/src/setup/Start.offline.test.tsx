@@ -46,6 +46,7 @@ test("while amemo is paused two thoughts are saved on the device and read back a
   expect(save.mock.calls[0]?.[0]).toMatchObject({ text: first, slot: "en", about: null });
 
   await userEvent.click(within(panel).getByRole("button", { name: "New draft" }));
+  expect(field).toHaveFocus();
   expect(field).toHaveValue("");
   expect(await within(panel).findByRole("button", { name: "First line" })).toBeVisible();
   expect(within(panel).queryByText(/Goes to memory/)).toBeNull();
@@ -61,8 +62,11 @@ test("while amemo is paused two thoughts are saved on the device and read back a
   const again = await screen.findByRole("region", { name: "Write while amemo is stopped" });
   const list = await within(again).findByRole("list", { name: "Drafts on this device" });
   await waitFor(() => expect(within(list).getAllByRole("button")).toHaveLength(2));
-  await userEvent.click(within(list).getByRole("button", { name: /First line/ }));
-  expect(within(again).getByRole("textbox", { name: "Thought" })).toHaveValue(first);
+  within(list).getByRole("button", { name: "First line" }).focus();
+  await userEvent.keyboard("{Enter}");
+  const reopened = within(again).getByRole("textbox", { name: "Thought" });
+  expect(reopened).toHaveFocus();
+  expect(reopened).toHaveValue(first);
   expect(within(again).getByRole("button", { name: "Saved" })).toBeDisabled();
   expect(within(list).queryByRole("button", { name: "First line" })).toBeNull();
   expect(within(list).getByRole("button", { name: "Вторая мысль" })).toBeVisible();

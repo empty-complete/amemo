@@ -23,6 +23,7 @@ const newId = () =>
 export function OfflineDrafts({ bridge, lang }: { bridge: Bridge; lang: Lang }) {
   const { t } = useTranslation();
   const titleId = useId();
+  const field = useRef<HTMLTextAreaElement>(null);
   const [drafts, setDrafts] = useState<DeviceEntry[]>([]);
   const [id, setId] = useState<string | null>(null);
   const [text, setText] = useState("");
@@ -81,6 +82,7 @@ export function OfflineDrafts({ bridge, lang }: { bridge: Bridge; lang: Lang }) 
     setId(d && IN_PLACE.has(d.state) ? d.id : null);
     setText(d?.text ?? "");
     setSaving({ state: d?.state === "pending" ? "saved" : "idle" });
+    field.current?.focus();
   }
 
   // A held copy can share its ID with a different file still waiting for delivery.
@@ -99,6 +101,7 @@ export function OfflineDrafts({ bridge, lang }: { bridge: Bridge; lang: Lang }) 
     <section className="st__card st__drafts" aria-labelledby={titleId}>
       <h2 id={titleId}>{t("start.drafts.title")}</h2>
       <textarea
+        ref={field}
         className="fld"
         aria-label={t("start.drafts.text")}
         rows={5}
