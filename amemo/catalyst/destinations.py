@@ -44,7 +44,7 @@ def listing(conn, owner):
 
 def assign(conn, owner, purpose, crystal):
     """Point the inbox or the agent inbox at another active crystal of this computer. A crystal serves one purpose;
-    a connected team crystal is never a personal destination. Catalyst's memory stays in its own crystal: moving it
+    a connected cloud crystal is never a personal destination. Catalyst's memory stays in its own crystal: moving it
     would change what every earlier chat and unfinished job may read (deviation from plan 01, see the PR)."""
     if not isinstance(purpose, str) or purpose not in NAMES:
         raise api.BadRequest("purpose: inbox, agent_inbox or catalyst")
@@ -63,7 +63,7 @@ def assign(conn, owner, purpose, crystal):
         crystals.require_active(conn, target, lock="FOR UPDATE")
         if conn.execute("SELECT to_regclass('remote') IS NOT NULL").fetchone()[0] and conn.execute(
                 "SELECT 1 FROM remote WHERE crystal=%s", (target,)).fetchone():
-            raise api.Forbidden("a team crystal cannot be a personal destination")
+            raise api.Forbidden("a cloud crystal cannot be a personal destination")
         if conn.execute("SELECT 1 FROM catalyst_destination WHERE crystal=%s AND NOT (owner=%s AND purpose=%s)",
                         (target, owner, purpose)).fetchone():
             raise api.Conflict("destination taken", code="destination_taken")

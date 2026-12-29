@@ -592,16 +592,17 @@ test("«В новый кристалл» goes back to the typed name", async () 
   expect(screen.getByLabelText("Имя нового кристалла")).toHaveValue("Сад 2");
 });
 
-test("a desktop shell that refuses the dialog hides it and asks to type the path", async () => {
+test("the folder dialog can be tried again unless the desktop app lacks the command", async () => {
   asLocalOwner();
-  const invoke = vi.fn(async () => {
-    throw new Error("unavailable");
-  });
+  const invoke = vi.fn().mockRejectedValue("Command pick_folder not found");
+  invoke.mockRejectedValueOnce(new Error("unavailable"));
   vi.stubGlobal("__TAURI__", { core: { invoke } });
   try {
     const user = await openFlow();
     await user.click(await screen.findByRole("button", { name: "Выбрать папку" }));
     expect(await screen.findByText("Окно выбора не открылось: впишите путь.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Выбрать папку" }));
+    expect(invoke).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole("button", { name: "Выбрать папку" })).toBeNull();
     await user.type(screen.getByLabelText("Папка"), "/home/sample/Vault");
     await user.click(screen.getByRole("button", { name: "Дальше" }));

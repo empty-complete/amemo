@@ -144,10 +144,10 @@ def refusal(conn: psycopg.Connection, crystal: uuid.UUID) -> Exception | None:
 
     role, state = row
     if state in ("revoked", "detached"):
-        return api.Forbidden(f"the connection to this team crystal is {state}: records cannot be written into it",
+        return api.Forbidden(f"the connection to this cloud crystal is {state}: records cannot be written into it",
                              reason="access")
     if role not in ("member", "admin"):
-        return api.Forbidden(f"your role in this team crystal is {role or 'unknown'}: you can only read it",
+        return api.Forbidden(f"your role in this cloud crystal is {role or 'unknown'}: you can only read it",
                              reason="role")
     return None
 

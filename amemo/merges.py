@@ -379,7 +379,7 @@ def _check_pair(conn, rows: dict, a: uuid.UUID, b: uuid.UUID) -> None:
             raise MergeError(f"atm:{record_id} is not live (status {status}): only live records are merged",
                              code="merge_retired")
     if duplicates.team_copy(conn, home_a):
-        raise MergeError("the records belong to a connected team crystal: merge them on the team server",
+        raise MergeError("the records belong to a connected cloud crystal: merge them on the team server",
                          code="merge_in_team_copy")
 
 

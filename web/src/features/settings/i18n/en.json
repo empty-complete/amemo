@@ -163,7 +163,7 @@
     "offline": "No connection",
     "expired": "Signed out",
     "login": "Sign in",
-    "again": "Retry",
+    "again": "Try again",
     "disconnect": "Disconnect crystal",
     "cloud_lead": "Cloud crystal · {{access}}",
     "kinds": "Exclude kinds",

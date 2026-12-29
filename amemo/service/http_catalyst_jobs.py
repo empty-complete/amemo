@@ -29,11 +29,11 @@ async def endpoint(request):
             if body is None:
                 # Interrupted submissions can have no model-switch proposal. They
                 # still need an owner decision, and may never be retried implicitly.
-                # and jobs that wait for the subscription: they can be stopped or continued on the key
+                # and jobs that wait by themselves: they can be stopped or continued on the key
                 # a command (a deep revision's «/deep_revision») is no title: the page names the job by its kind
                 rows = conn.execute("SELECT id, CASE WHEN context->>'message' LIKE '/%%' THEN NULL "
                                     "ELSE left(context->>'message', 120) END, thread FROM catalyst_job WHERE owner=%s "
-                                    "AND (state='waiting_user' OR (state='waiting_budget' AND proposal ? 'switch')) "
+                                    "AND state IN ('waiting_user','waiting_budget') "
                                     "ORDER BY created_at, id", (owner,))
                 visible = []
                 for id_, message, thread in rows:

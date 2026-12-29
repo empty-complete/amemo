@@ -1,7 +1,7 @@
 # Install amemo: instructions for a coding agent
 
 You are a coding agent (Claude Code, Codex or similar) with a shell on the user's machine. The user asked you to
-install amemo, a verifiable shared memory for AI agents and people: <https://github.com/empty-complete/amemo>.
+install amemo, a verifiable shared memory for agents and people: <https://github.com/empty-complete/amemo>.
 Follow these steps in order. They work from a bare machine: no Python, no Docker, no WSL, no PostgreSQL.
 
 When you are done, the machine has:

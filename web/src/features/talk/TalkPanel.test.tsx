@@ -612,6 +612,29 @@ test("without an account there is one word and one button to the settings", asyn
   expect(screen.getByTestId("settings")).toHaveTextContent("keeper");
 });
 
+test("with no program left the last work still says what it does and can be stopped", async () => {
+  const jobs = sampleTalk().jobs.map((item) => ({
+    ...item,
+    created_at: new Date().toISOString(),
+    answered_at: null,
+    job: { ...item.job, state: "running" as const, steps: [] },
+  }));
+  const sent: unknown[] = [];
+  const stop = http.post("/api/v1/catalyst/jobs/:id/actions", async ({ request }) => {
+    sent.push(await request.json());
+    return HttpResponse.json({ id: jobs[0]?.job.id, state: "cancelled", version: 4 });
+  });
+  const { panel, client, user } = await start(usual({ jobs }), stop);
+  await fieldOf(panel);
+  await api.PUT("/chat/agents", { body: { slot: "linker", profile: null } });
+  await client.invalidateQueries({ queryKey: ["chat-agents"] });
+  // the field goes, and with it the stop that stood beside it
+  await waitFor(() => expect(panel.queryByRole("textbox")).toBeNull());
+  expect(await panel.findByText("Идёт разбор")).toBeInTheDocument();
+  await user.click(panel.getByRole("button", { name: "Остановить" }));
+  await waitFor(() => expect(sent).toEqual([expect.objectContaining({ action: "cancel" })]));
+});
+
 test("a question that ran into a limit waits, and another model answers it by itself", async () => {
   const talk = sampleTalk();
   const limited = talk.unanswered.find((question) => question.reason === "usage_limit");

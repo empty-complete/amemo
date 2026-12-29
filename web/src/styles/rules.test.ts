@@ -7,10 +7,11 @@ const files = (end: string) =>
   readdirSync(src, { recursive: true, encoding: "utf8" })
     .filter((f) => f.endsWith(end))
     .map((f) => ({ file: f, text: readFileSync(resolve(src, f), "utf8") }));
+const bare = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, "");
 
 /** Every rule of every sheet: its selector and what is written in it. */
 const rules = files(".css").flatMap(({ file, text }) =>
-  [...text.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{};]+)\{([^{}]*)\}/g)].map(([, name, body]) => ({
+  [...bare(text).matchAll(/([^{};]+)\{([^{}]*)\}/g)].map(([, name, body]) => ({
     file,
     name: (name ?? "").trim(),
     body: body ?? "",
@@ -31,7 +32,7 @@ test("type has only two weights, including classes, SVG and canvas labels", () =
 test("a touch cannot leave the hover background of a row or button behind", () => {
   const shade = /:hover[^{}]*\{[^{}]*background:\s*var\(--(?:quiet|select|hover|surface-)/;
   const mouse = /@media \(hover: hover\) \{[\s\S]*?\n\}/g;
-  const bad = files(".css").filter(({ text }) => shade.test(text.replace(mouse, "")));
+  const bad = files(".css").filter(({ text }) => shade.test(bare(text).replace(mouse, "")));
   expect(bad.map(({ file }) => file)).toEqual([]);
 });
 

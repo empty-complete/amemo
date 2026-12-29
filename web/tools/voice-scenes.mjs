@@ -62,8 +62,8 @@ export default ({ t, open, shot, find, json, fxSpeech, fxCatalyst }) => {
       await page.locator(".rec__text p", { hasText: "Длина троса" }).waitFor();
       await page.keyboard.press("Control+r");
       const strip = page.locator(".voice");
-      // the page turns to writing, and for a moment the strip stands in both
-      await page.locator(".bodyedit .cm-content").waitFor();
+      // without a model only the dictation is left: the page turns to writing, and the strip stands in both a moment
+      if (state === "no-model") await page.locator(".bodyedit .cm-content").waitFor();
       await strip.nth(1).waitFor({ state: "detached" });
       await strip.locator(".dictation__mic[aria-pressed=true]").waitFor();
       if (state === "no-model") {

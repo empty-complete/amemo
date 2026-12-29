@@ -1,4 +1,5 @@
 // The editor of a page behind another tab of amemo (rest.ts): a look elsewhere is not a version of the record.
+import { EditorView } from "@codemirror/view";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createRootRoute,
@@ -11,6 +12,7 @@ import {
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import { onTestFinished } from "vitest";
 import { openHistory } from "../../app/tabs/history";
 import { useShownTab, watchPages } from "../../app/tabs/memory";
 import { tabs } from "../../app/tabs/store";
@@ -127,6 +129,30 @@ test.each([
   await waitFor(() => expect(loadDraft(KEY)).toBeNull());
   expect(seen.sent.map((x) => x.payload.label)).toEqual([{ ru: `${TYPED} М-2` }]);
   expect(lost()).toBe(0);
+});
+
+test("the editor comes back to the same letter and scroll after a look in another tab", async () => {
+  // Both mounts need the desktop scroll box. The test runner leaves the page styles out.
+  const style = document.createElement("style");
+  style.textContent = ".rec__page { overflow-y: auto }";
+  document.head.append(style);
+  onTestFinished(() => style.remove());
+  typedService();
+  const { mine } = await typing();
+  const body = async () =>
+    EditorView.findFromDOM(await screen.findByRole("textbox", { name: "Текст записи" }));
+  const view = await body();
+  const page = view?.dom.closest<HTMLElement>(".rec__page");
+  if (!view || !page) throw new Error("Missing editor");
+  act(() => view.dispatch({ selection: { anchor: 7 } }));
+  page.scrollTop = 123;
+  await show(tabs.open("/ui/records").id);
+  await noEditor();
+  await show(mine);
+  const back = await body();
+  expect(back?.state.selection.main.head).toBe(7);
+  expect(back?.dom.closest(".rec__page")).not.toBe(page);
+  await waitFor(() => expect(back?.dom.closest(".rec__page")?.scrollTop).toBe(123));
 });
 
 test("a correction from Documents rests with its tab before the first keystroke", async () => {

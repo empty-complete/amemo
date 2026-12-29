@@ -264,7 +264,8 @@ test("уже подключён — «Уже подключён» и «Откр�
   await renderWithApp(<ConnectDialog onClose={closed} />);
   await paste(LINK);
   expect(await screen.findByText(ru.team.already)).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: ru.team.open })).toBeInTheDocument();
+  // the field that had the focus is gone: the button takes it, so that Escape still closes the window
+  await waitFor(() => expect(screen.getByRole("button", { name: ru.team.open })).toHaveFocus());
   await userEvent.keyboard("{Escape}");
   expect(closed).toHaveBeenCalledOnce();
 });

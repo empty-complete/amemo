@@ -270,7 +270,7 @@ def refusals(conn: psycopg.Connection, kinds: list[tuple[str, str, uuid.UUID | N
         elif rules.team and not agent.startswith("person:") and kind in rules.personal:
             out.append(("personal_kind", label,
                         f"Records of kind {kind} stay in the personal crystal: a model does not write them into a "
-                        "team crystal", {"kind": kind, "personal": list(rules.personal)}))
+                        "cloud crystal", {"kind": kind, "personal": list(rules.personal)}))
     return out
 
 

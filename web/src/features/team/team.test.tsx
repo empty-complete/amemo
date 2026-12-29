@@ -106,7 +106,7 @@ const CASES: [LinkState, Record<string, unknown>, RegExp | null][] = [
     /ошибкой\. Не проходит — напишите администратору/,
   ],
   ["detached", { state: "detached", sync: false }, /Не подключён.*Войти/],
-  ["ontology_changed", { state: "ontology_changed", unsent: 1 }, /Примите схему сервера/],
+  ["ontology_changed", { state: "ontology_changed", unsent: 1 }, /Примите виды сервера/],
   ["off", { sync: false, state: null }, null],
 ];
 
@@ -223,14 +223,14 @@ test("«Отправить снова» says that some versions stay here, on th
   expect(await screen.findByText(ru.team.do.stayed)).toBeInTheDocument();
 });
 
-test("a stop on a changed server schema offers to take it", async () => {
+test("a stop on changed kinds of the server offers to take it", async () => {
   const user = userEvent.setup();
   connectTeam({ state: "ontology_changed", unsent: 2 });
   await renderWithApp(<SettingsView initial={`storage/c-${TEAM}`} />);
   const row = await teamRow();
-  expect(row).toHaveTextContent("Схема сервера изменилась");
-  await user.click(within(row).getByRole("button", { name: "Принять схему сервера" }));
-  expect(await screen.findByText("Схема сервера принята.")).toBeInTheDocument();
+  expect(row).toHaveTextContent("Виды на сервере изменились");
+  await user.click(within(row).getByRole("button", { name: "Принять виды сервера" }));
+  expect(await screen.findByText("Виды сервера приняты.")).toBeInTheDocument();
 });
 
 test("exchange now from the crystal page; offline says why", async () => {

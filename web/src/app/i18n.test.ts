@@ -111,6 +111,14 @@ test("the page starts with one language; the other comes with the choice, and it
   expect(i18n.t("nav.settings", { lng: "en" })).toBe(common);
 });
 
+test("the name of a record in a comparison is its title", async () => {
+  const { i18n, loadLocale } = await import("./i18n");
+  await loadLocale("ru");
+  await loadLocale("en");
+  expect(i18n.t("review.field.label", { lng: "ru" })).toBe("Название");
+  expect(i18n.t("review.field.label", { lng: "en" })).toBe("Title");
+});
+
 test("no module adds a bundle directly: every feature goes through addStrings", () => {
   const sources = import.meta.glob(["../**/*.{ts,tsx}", "!../**/*.test.{ts,tsx}", "!./i18n.ts"], {
     query: "?raw",

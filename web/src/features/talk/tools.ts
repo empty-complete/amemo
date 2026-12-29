@@ -11,6 +11,8 @@ export type Tools = {
   thread: string | null;
   /** He can be asked now: he is there and answers nothing else. */
   free: boolean;
+  /** No program answers: there is no field, and no stop beside it. */
+  off: boolean;
   /** The same question once more: as it was where it has no answer yet, as a new one where it has. */
   again: (row: Row) => void;
   /** The service gives an exchange back with its card or group. */

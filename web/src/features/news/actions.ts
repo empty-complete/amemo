@@ -5,7 +5,7 @@ import { refuseSignIn, revokeGrant } from "../cloud/api";
 import { withDoor, withWindow } from "../settings/identity/api";
 import { settingsWindow } from "../settings/store";
 import { pause } from "./guard";
-import { type Action, choice, keyOnly, type Need, type S, values } from "./kinds";
+import { type Action, choice, type Need, type S, values, waysOf } from "./kinds";
 import { type Answer, mark, needs, openItems, type Visit } from "./state";
 
 export const undoAnswer = async (id: string, key?: string, signal?: AbortSignal) =>
@@ -25,7 +25,7 @@ export const refresh = (qc: QueryClient) => {
 const seen = (key: string, signal: AbortSignal) =>
   api.POST("/needs/{key}/seen", { params: { path: { key } }, signal });
 
-async function job(row: Need, action: "confirm" | "cancel" | "wait", signal: AbortSignal) {
+async function job(row: Need, action: "confirm" | "cancel" | "wait" | "resume", signal: AbortSignal) {
   const v = values(row, "paid");
   return data(
     await api.POST("/catalyst/jobs/{id}/actions", {
@@ -102,9 +102,17 @@ async function answer(row: Need, action: Action, signal: AbortSignal): Promise<A
         }
         break;
       case "paid": {
-        if (!yes && keyOnly(values(row, "paid").reason)) return { action: await stop(row, signal) };
-        const receipt = await job(row, yes ? "confirm" : "wait", signal);
-        if (yes) return { action, undo: "stop" };
+        const v = values(row, "paid");
+        const way = waysOf(v)[yes ? "right" : "left"] ?? "cancel";
+        if (way === "cancel") return { action: await stop(row, signal) };
+        if (way === "sign") {
+          // for a sign-in the job waits, as after «Войти» in the talk; without a connection it waits already
+          if (v.reason !== "connection_required") await job(row, "wait", signal);
+          settingsWindow.open("keeper");
+          return { action };
+        }
+        const receipt = await job(row, way, signal);
+        if (way !== "wait") return { action, undo: "stop" };
         // The wait has already been accepted. A missing time does not reopen the question.
         if (receipt.state === "waiting_budget") {
           const current = await currentJob(row, signal).catch(() => undefined);

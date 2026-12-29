@@ -4911,7 +4911,7 @@ const scenes = {
       });
     }
     // the wait in its forms: the subscription today, tomorrow, after the job's deadline; a retry of its own;
-    // amemo's own runs of the day; a job the service holds, and one with no model to go on with
+    // amemo's own runs of the day; the sum of a key; a job the service holds, one with no model to go on with
     for (const [name, item] of WAITS()) {
       const waiting = await catalystChat(page, { items: [item] });
       const wait = waiting.locator(".resource-decision");
@@ -5849,7 +5849,10 @@ const scenes = {
     await shot(page, "84-pass-card-edit", { dialog: await box(edit) });
     await edit.getByRole("button", { name: t("people.card.cancel"), exact: true }).click();
     // a new word is not dropped without a question
-    await edit.getByRole("button", { name: t("window.close"), exact: true }).last().click();
+    await edit
+      .getByRole("button", { name: t("window.close"), exact: true })
+      .last()
+      .click();
     await edit.waitFor({ state: "detached" });
   },
   // 80–83. «Личный ключ» (net-5): строка с ключом (его сделала подпись в сцене 00), окно «Сохранить ключ» (окно системы
@@ -6196,6 +6199,8 @@ const questionItem = (reason) =>
     clients: ["codex-api"],
     cost: 28,
     total_cost: 56,
+    // a limit asks only when its own tries are over, the runs of a day only when there are none
+    ...(reason.endsWith("_limit") && { manual: true }),
   });
 const waitingItem = (extra = {}, reason = "provider_limit", clients = ["codex-api"]) =>
   dialogueJob(2, "waiting_budget", [dialogueStep(1, "dialectician", "failed", reason)], {
@@ -6220,6 +6225,7 @@ const WAITS = () => [
   ["waiting-late", waitingItem({ retry: dayAt(3, 9), late: true })],
   ["retry", waitingItem({ waiting: "retry", retry: ahead(3) }, "provider_failed", [])],
   ["runs", waitingItem({}, "runs_limit")],
+  ["budget", waitingItem({ switch: "key_budget", waiting: "budget" }, "provider_limit", [])],
   ["waiting-signin", waitingItem({}, "provider_refused")],
   ["held", heldItem()],
   ["blocked", dialogueJob(2, "waiting_user", [], null)],

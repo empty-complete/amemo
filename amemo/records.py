@@ -400,7 +400,7 @@ def resolve_many(conn: psycopg.Connection, refs: Sequence[str]) -> dict[str, uui
     keys = list({k for _, k in asked.values() if k is not None})
     seen = visibility.sql("atom")
     there = {r[0] for r in conn.execute(f"SELECT id FROM atom WHERE id = ANY(%s) AND {seen}", (ids,))} if ids else set()
-    # the order of resolve: the main crystal, the own ones, the copies of team crystals, the least id
+    # the order of resolve: the main crystal, the own ones, the copies of cloud crystals, the least id
     named = dict(conn.execute(
         f"SELECT DISTINCT ON (key) key, id FROM atom WHERE key = ANY(%s) AND {seen} ORDER BY key, "
         f"crystal = amemo_main_crystal() IS TRUE DESC, {_team_last(conn)}, id", (keys,)).fetchall()) if keys else {}
@@ -646,8 +646,8 @@ def _check_closed(conn, body: dict, crystal: uuid.UUID | None, label: str) -> No
         if prefix in ("atm", "ent"):
             row = conn.execute("SELECT crystal FROM atom WHERE id = %s", (rest,)).fetchone()
             if row is None or row[0] != home:
-                raise RecordError(f"{label}: cross_crystal: {ref} is not a record of this team crystal — publish it "
-                                  "into the team crystal first")
+                raise RecordError(f"{label}: cross_crystal: {ref} is not a record of this cloud crystal — publish it "
+                                  "into the cloud crystal first")
         elif prefix == "obj":
             if scope[0] == "client":
                 owned = conn.execute("SELECT 1 FROM sync_object WHERE object_id = %s AND remote = %s",
@@ -926,10 +926,10 @@ def _plan_link(conn, payload: dict, refs: dict, label: str, crystal=None) -> _Li
         homes = conn.execute("SELECT crystal FROM atom WHERE id = ANY(%s::uuid[]) ORDER BY id = %s::uuid DESC",
                              ([src, dst], src)).fetchall()
         if len(homes) == 2 and homes[0][0] != homes[1][0] and _closed(conn, homes[0][0]) is not None:
-            # the record of the team crystal is src (first); the other end is named, so the editor offers to publish
+            # the record of the cloud crystal is src (first); the other end is named, so the editor offers to publish
             # it instead of only failing
-            raise RecordError(f"link {rel}: cross_crystal: atm:{dst} — a record of a team crystal cannot link to a "
-                              "record of another crystal; publish it into the team crystal first")
+            raise RecordError(f"link {rel}: cross_crystal: atm:{dst} — a record of a cloud crystal cannot link to a "
+                              "record of another crystal; publish it into the cloud crystal first")
     except RecordError as e:
         raise RecordError(f"{label}: {e}") from e
     ends = [(src, dst)] + ([(dst, src)] if concept[0].get("symmetric") else [])

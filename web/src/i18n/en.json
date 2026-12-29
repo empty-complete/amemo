@@ -92,7 +92,7 @@
   },
   "dialogue": {
     "ask": "Ask Catalyst",
-    "select": "Select node",
+    "select": "Select",
     "badge": "New results and decisions: {{count}}"
   },
   "chat": {
@@ -330,7 +330,7 @@
     "read": "Could not read",
     "search": "Could not search",
     "loading": "Loading",
-    "retry": "Retry",
+    "retry": "Try again",
     "reload": "Reload",
     "offline": "amemo is not answering",
     "broken": "The page did not open"
@@ -438,33 +438,16 @@
     "open_page": "Source page",
     "open_file": "Open file",
     "show_in_folder": "Show in folder",
-    "quote_missing": "Could not find the quote on the page",
     "no_preview": "No preview",
     "which": "Source {{n}}",
     "none": "This record has no sources.",
-    "props": "File properties",
-    "path": "Path",
     "copy_path": "Copy path",
     "path_copied": "Path copied",
-    "versions": "Versions",
-    "cited_by": "Cited by",
     "unparsed": "Not parsed yet",
     "ask_agent": "Ask an agent",
-    "pages": "Pages",
     "sheets": "Sheets",
-    "status": {
-      "parsed": "parsed",
-      "partial": "partly parsed",
-      "skipped": "not parsed"
-    },
-    "v_line": "version {{n}} · {{date}} · {{size}}",
-    "v_cited_one": "{{count}} record checked",
-    "v_cited_few": "{{count}} records checked",
-    "v_cited_many": "{{count}} records checked",
-    "v_cited_other": "{{count}} records checked",
     "brief": "About the file",
     "sheet_label": "Sheet {{name}}",
-    "nothing_unparsed": "Everything in the file is parsed.",
     "preview": "Preview",
     "zoom_in": "Zoom in",
     "zoom_fit": "Fit width",
@@ -475,11 +458,9 @@
     "page_prev": "Previous page",
     "page_next": "Next page",
     "goto_page": "Go to page",
-    "goto_ph": "#",
     "full": "Full screen",
     "full_exit": "Exit full screen",
     "docx": "Document",
-    "this_record": "this record",
     "slide": "slide {{n}}",
     "slide_of": "Slide {{n}} of {{count}}",
     "no_slides": "The slides have no text",
@@ -500,7 +481,6 @@
     },
     "check": {
       "unchecked": "Not checked",
-      "file_not_found": "File not found",
       "file_changed": "File changed"
     },
     "page_printed": "p. {{n}}",
@@ -785,7 +765,7 @@
     "found": "Recognised",
     "link": "Link: {{what}}",
     "not_found": "Not found: {{what}}",
-    "retry": "Retry",
+    "retry": "Try again",
     "storage_read_error": "Could not read the drafts on this device.",
     "storage_error": "The draft was not saved on the device. Keep it open and retry.",
     "unconfirmed": "No answer; the draft is kept. Retry: it will not be saved twice.",
@@ -1109,7 +1089,7 @@
   "issue": {
     "rejected": "The check rejected the record: {{first}}",
     "code": {
-      "schema": "Does not match the schema",
+      "schema": "Breaks a rule of its kind",
       "unknown_code": "The loaded packs have no such code",
       "ref_unknown": "A reference to a record that does not exist",
       "template": "A template rule is not met",
@@ -1211,7 +1191,7 @@
       "415": "Unsupported media type",
       "421": "Foreign service address",
       "422": "Rejected by the check",
-      "500": "Internal service error",
+      "500": "It did not work",
       "501": "Not done yet",
       "503": "The service is unavailable",
       "507": "No space left"
@@ -1290,7 +1270,7 @@
       "timeout": "No answer in 15 s. Narrow the depth or selection.",
       "body_timeout": "The service did not get the request body in time.",
       "quota_exceeded": "No space left for bundles and uploads.",
-      "internal": "Internal service error.",
+      "internal": "It did not work.",
       "update_unsupported": "Update amemo the way you installed it.",
       "backup_required": "Make a backup first.",
       "no_update": "No updates.",
@@ -1517,7 +1497,7 @@
       "crystal_itself": "This is the same crystal.",
       "binding_unwritable": "The folder's binding file cannot be written.",
       "source_new_file": "A new file goes only with a new record.",
-      "ontology_invalid": "Check the schema and preview it again.",
+      "ontology_invalid": "Check the record kinds and preview again.",
       "key_taken": "The key of the record is taken.",
       "edition_overlap": "The dates of the editions overlap.",
       "tag_rename": "Rename the tag back in Settings.",
@@ -1535,7 +1515,7 @@
       "agent_not_connected": "Catalyst is not connected.",
       "agent_changed": "The connection changed.",
       "runs_limit": "No runs left for today.",
-      "usage_limit": "Model limit reached.",
+      "usage_limit": "Limit used up.",
       "private_text": "The text has a private part.",
       "spoken_too_long": "The text exceeds 12,000 characters.",
       "catalyst_denied": "Catalyst cannot read this record.",
@@ -1583,28 +1563,16 @@
     "part_n": "Part {{n}}",
     "keep_part": "Include this part",
     "qualifiers": "Carry qualifiers and conditions into each part.",
-    "preview": "Check before splitting",
-    "fragment": "Original fragment",
-    "child_text": "Part text",
-    "check": "Check",
     "apply": "Split",
-    "split_done_one": "Done: {{count}} new part",
-    "split_done_other": "Done: {{count}} new parts",
-    "split_keeps": "Links are not copied to parts. Undo on the original's page.",
-    "group_title": "New group",
     "name": "Name",
-    "rationale": "Why together",
     "pick": "Linked records",
     "no_candidates": "This record has no linked records — link them first.",
-    "create": "Create group",
     "loading": "Loading…",
     "dissolved": "The group is dissolved — its members are kept for restore",
     "member_list": "Members",
     "remove": "Remove",
     "remove_named": "Remove “{{name}}” from the group",
-    "reason": "Reason (kept in history)",
     "add_pick": "Add a linked record",
-    "add": "Add",
     "dissolve": "Dissolve group",
     "restore": "Restore group",
     "history": "Group history",
@@ -1615,22 +1583,6 @@
       "update": "Renamed",
       "dissolve": "Dissolved",
       "restore": "Restored"
-    },
-    "rel": {
-      "answers": "answers",
-      "refines": "refines",
-      "example_of": "example of",
-      "depends_on": "depends on",
-      "contradicts": "contradicts",
-      "see_also": "see also",
-      "supersedes": "supersedes",
-      "part_of": "part of",
-      "derived_from": "split from"
-    },
-    "warn": {
-      "parent_inactive": "The record is not active — it cannot be split",
-      "stale_revision": "The record changed — open the split again",
-      "already_split": "This version is already split"
     },
     "err": {
       "forbidden": "Only the signed-in owner of this crystal can do this",
@@ -1653,8 +1605,6 @@
     "members_many": "{{count}} records",
     "parts_count_few": "{{count}} parts",
     "parts_count_many": "{{count}} parts",
-    "split_done_few": "Done: {{count}} new parts",
-    "split_done_many": "Done: {{count}} new parts",
     "map_badge_one": "Group “{{name}}” · {{count}} of {{total}} on this map",
     "map_badge_few": "Group “{{name}}” · {{count}} of {{total}} on this map",
     "map_badge_many": "Group “{{name}}” · {{count}} of {{total}} on this map",
@@ -1734,40 +1684,7 @@
     }
   },
   "linkhistory": {
-    "title": "History of the link to “{{other}}”",
-    "class": {
-      "manual": "Made by a person: {{who}}",
-      "accepted": "Established: checked by another model against both texts.",
-      "unknown": "Status unknown: a machine link with no review.",
-      "reviewed": "Established: Catalyst checked both texts. No other model checked."
-    },
-    "state": {
-      "pending": "Waiting",
-      "published": "Published",
-      "rejected": "Rejected by the reviewer",
-      "stale": "Out of date: a note changed after the check",
-      "withdrawn": "Withdrawn by the owner",
-      "not_made": "Not made",
-      "countered": "Replaced by the reviewer's corrected proposal"
-    },
-    "pending": {
-      "owner_withdrawn": "you withdrew it"
-    },
-    "reason": "Reason",
-    "this_note": "This note",
-    "other_note": "Other note",
-    "version": "version {{n}}",
-    "proposed_by": "Proposed by",
-    "reviewed_by": "Checked by",
-    "no_review": "not checked yet",
-    "model_hidden": "not shown",
-    "verdict": {
-      "accept": "accepted",
-      "reject": "rejected",
-      "defer": "left until more data",
-      "counter": "proposed a correction"
-    },
-    "rules": "Linking rules {{v}}"
+    "title": "History of the link to “{{other}}”"
   },
   "keeper": {
     "login_command": "Run in a terminal:",
@@ -1850,7 +1767,6 @@
     "open_own": "Open amemo",
     "here": "Join here",
     "copy_link": "Copy link",
-    "you": "You are {{name}} there",
     "tomorrow": "Try tomorrow",
     "not_yours": "This link is for your amemo.",
     "bad_name": "This name cannot be used.",
@@ -2095,7 +2011,7 @@
       "conflict": "The server answered with an error.",
       "detached": "The crystal is disconnected. The copy is kept.",
       "off": "In brief.",
-      "ontology_changed": "The server's schema changed while changes are unsent here. Exchange stopped."
+      "ontology_changed": "The server's record kinds changed while changes are unsent here. Exchange stopped."
     },
     "do": {
       "parked_one": "{{count}} document of the server is set aside: {{reason}}.",
@@ -2116,9 +2032,9 @@
       "conflict": "Reason: {{error}}. If it stays, write to the administrator.",
       "conflict_plain": "If it stays, write to the administrator.",
       "detached": "To continue the exchange, connect the crystal again.",
-      "ontology_changed": "Take the server’s schema to send changes.",
-      "adopt_ontology": "Take the server's schema",
-      "adopted": "The server's schema is taken."
+      "ontology_changed": "Take the server's record kinds to send changes.",
+      "adopt_ontology": "Take the server's kinds",
+      "adopted": "The server's kinds are taken."
     },
     "reading": "Read from the server: {{percent}}%",
     "unsent_one": "{{count}} record not sent",
@@ -2141,16 +2057,13 @@
       "sent_tip": "The record is sent. The server has not answered yet.",
       "rejected": "Not accepted",
       "rejected_tip": "The server did not accept the record: {{reason}}",
-      "rejected_text": "The server did not accept the record. Reason: {{reason}}",
       "rejected_plain": "The server did not accept the record.",
       "rejected_no_reason": "no reason given",
       "diverged": "Divergence",
       "diverged_tip": "Changed here and on the server. Choose the text.",
       "lost": "Not on the server",
-      "lost_tip": "The server lost this version. It is kept here.",
       "file_left": "Without the file",
       "file_left_tip": "The file could not be read and did not go: {{files}}",
-      "edit_resend": "Correct",
       "resend": "Send again",
       "move_personal": "Move to a personal crystal",
       "compare": "Compare the texts"
@@ -2201,7 +2114,6 @@
     "consequences": "Edition {{version}}, citations: {{revisions}}. The file is not deleted.",
     "protected": "Records cite this document, so it cannot be removed.",
     "cancel": "Cancel",
-    "identifier": "Link or DOI",
     "context": "Quotation context",
     "prefix": "Immediately preceding text",
     "suffix": "Immediately following text",

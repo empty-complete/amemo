@@ -30,11 +30,11 @@ test("решения заданий видны в разговоре, а не т
           job(1, "research", "other", "Свойства меди"),
           job(2, "deep_revision", "rev"),
           job(3, "chat", "open", "Вопрос в открытом разговоре"),
-          // stopped at the day's money: nothing to answer here, so it has no card
+          // it waits for the key's sum for the day: nothing to answer, but it can be stopped
           {
             ...job(4, "chat", "other", "Без вопроса"),
             state: "waiting_budget",
-            proposal: null,
+            proposal: { ...question, switch: "key_budget", clients: [], waiting: "budget", retry: 1 },
           },
         ],
         active: 0,
@@ -48,5 +48,7 @@ test("решения заданий видны в разговоре, а не т
   expect(within(list).getAllByRole("button", { name: /^Продолжить за деньги/ })).toHaveLength(1);
   // the revision answers in its report, the open conversation shows its own job
   expect(within(list).queryByText(/Вопрос в открытом разговоре/)).toBeNull();
-  expect(within(list).getAllByRole("article")).toHaveLength(1);
+  expect(within(list).getAllByRole("article")).toHaveLength(2);
+  const waits = within(list).getByRole("group", { name: "Без вопроса" });
+  expect(within(waits).getAllByRole("button")).toHaveLength(1);
 });

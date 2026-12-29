@@ -1,8 +1,8 @@
 # amemo for Orca IDE
 
 Open **amemo** in Orca's right sidebar. Search the local memory, open a result
-to read the matched revision and its sources, or check the service and review
-queue in **Status**. The worker sends GET requests to
+to read the matched version and its sources, or see in **Status** that the
+service answers and how many records wait for a check. The worker sends GET requests to
 `http://127.0.0.1:8767/api/v1/` and expects the local, no-auth configuration.
 Start the amemo service on that port on the machine running Orca Desktop.
 

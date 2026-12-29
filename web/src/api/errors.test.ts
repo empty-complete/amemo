@@ -183,7 +183,7 @@ test("отказ проверки называет нарушение, а не �
     { code: "schema", severity: "violation", message: "label: required", ref: "@n0" },
   ];
   const err = await problem({ status: 422, code: "check_rejected", detail: "1 issue", issues }, 422);
-  expect(problemText(err)).toBe("Проверка отклонила запись: Не по схеме: required");
+  expect(problemText(err)).toBe("Проверка отклонила запись: Не по правилам вида: required");
 });
 
 test.each([

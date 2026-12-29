@@ -31,6 +31,7 @@ import { HAND, livingHands } from "./hands";
 import { endText, type Fate, landText, nextTry, tryAgain } from "./land";
 import { type Draft, emptyDraft, fromPayload, type Template } from "./proposal";
 import { type Session, type SessionState, touch } from "./session";
+import { sourceOf } from "./source";
 import { flushAll, resetQueue, undo, usePending, wayOf } from "./submitQueue";
 
 const KEY = draftKey("edit", N1);
@@ -145,6 +146,22 @@ test("letters typed after a packet nobody answered go over it, not beside it", a
     { ru: TYPED },
     { ru: `${TYPED} М-2` },
   ]);
+});
+
+test("after a lost answer the next edit uses the other language from the confirmed revision", async () => {
+  const seen = typedService();
+  seen.answers = "lost";
+  lay();
+  const copied = { label: { ru: TYPED, en: "Mast" } };
+  saveDraft(KEY, { ...(loadDraft(KEY) as Draft), copied });
+  const qc = known();
+  await unanswered(qc);
+  const label = { ru: TYPED, en: "Main mast" };
+  seen.revisions[1] = { ...seen.revisions[1], label };
+  typeOn({ label: "Мачта М-2" });
+  seen.answers = "ok";
+  expect(await landText(qc, KEY, {}, true)).toBe("written");
+  expect(seen.revisions.at(-1)?.label).toEqual({ ru: "Мачта М-2", en: label.en });
 });
 
 test("a text another window took meanwhile is not sent by this one", async () => {
@@ -407,6 +424,19 @@ const lines = () => {
   return result.current;
 };
 const labels = (seen: Service) => seen.sent.map((x) => (x.payload.label as { ru: string }).ru);
+
+test("a change in the source left in another window checks the field before taking its record", async () => {
+  const seen = typedService();
+  ask();
+  const left = loadDraft(KEY) as Draft;
+  const source = sourceOf(left, "ru").replace("kind: note", "kind: artifact");
+  saveDraft(KEY, { ...left, session: { ...touch(undefined, of, "held"), source } });
+  layDown(MAST, made);
+  expect(await endText(known(), KEY, "press", {}, true)).toBe("written");
+  expect(lines().map((x) => x.toast)).toContain(`Нет поля для связи с «${NAME}»`);
+  expect(seen.sent[0]?.payload.kind).toBe("artifact");
+  expect(laidDown(MAST)?.ref).toBe(VALUE);
+});
 
 test.each([
   ["over a record", KEY],

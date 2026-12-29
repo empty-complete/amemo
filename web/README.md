@@ -21,7 +21,7 @@ For `npm run dev`, start the service with the dev server's origin allowed, so th
 and may write:
 
 ```bash
-AMEMO_UI_ORIGINS=http://127.0.0.1:5173 python -m amemo.service   # `amemo serve` once the CLI ships
+AMEMO_UI_ORIGINS=http://127.0.0.1:5173 amemo serve
 ```
 
 The proxy never rewrites `Origin`: that would let any page write to the base through the dev server.

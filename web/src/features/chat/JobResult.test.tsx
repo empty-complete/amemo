@@ -5,6 +5,7 @@ import type { components } from "../../api/schema";
 import { problem } from "../../mocks/documents";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import { choose } from "../../test/select";
 import JobResult, { Result } from "./JobResult";
 import "./dialogue-i18n/CatalystTexts";
 
@@ -167,13 +168,13 @@ test.each([
   ["subscription", "runs_limit", "Ждёт новых запусков"],
   ["subscription", "provider_refused", "Ждёт входа в Claude Code или Codex"],
   ["subscription", "provider_failed", "Ждёт ответа Claude Code или Codex"],
+  ["budget", "key_budget", "Ожидает бюджета"],
+  [null, null, "Ожидает бюджета"],
 ] as const)("состояние ожидания по причине: %s / %s", async (waiting, reason, text) => {
   const { stateText } = await import("./jobState");
   const t = (await import("i18next")).default.t;
   await renderWithApp(<p>{stateText(t, "waiting_budget", { waiting, switch: reason })}</p>);
   expect(await screen.findByText(text)).toBeInTheDocument();
-  await renderWithApp(<p>{stateText(t, "waiting_budget", null)}</p>);
-  expect(await screen.findByText("Ожидает бюджета")).toBeInTheDocument();
 });
 
 test("ключ предлагали, но задачу остановили: строка отказа без совета подключить ключ", async () => {
@@ -404,6 +405,56 @@ test("один клик записывает по отпечатку, отмен
   expect(sent.at(-1)).toBe(changeset);
   expect(screen.getByRole("link", { name: "Записано в «От агентов»" })).toBeVisible();
   expect(screen.getByText(finding.claim, { selector: "p" })).toBeVisible();
+});
+
+test("отказ прошлого нажатия уходит со следующим: источник не открылся, правка записана", async () => {
+  const user = userEvent.setup();
+  const source = (n: number, quote: string) => ({
+    atom: `0193b7c2-0000-7000-8000-0000000000a${n}`,
+    revision: `0193b7c2-0000-7000-8000-0000000000b${n}`,
+    crystal: "0193b7c2-0000-7000-8000-0000000000c1",
+    number: 1,
+    field: "body",
+    language: "ru",
+    start: 0,
+    end: quote.length,
+    quote,
+  });
+  const evidence = [source(1, "Утром"), source(2, "Днём")];
+  const finding = { ...FINDING, claim: "Замеры утром точнее", evidence };
+  const reviewed = { ...step(2, "completed", null), step: "reviewer", role: "reviewer", label: "Рецензент" };
+  const job = {
+    id: "0193b7c2-0000-7000-8000-0000000000ea",
+    state: "completed",
+    version: 3,
+    proposal: null,
+    steps: [step(1, "completed", null), { ...reviewed, result: { findings: [finding] } }],
+  };
+  server.use(
+    http.post("/api/v1/catalyst/dialogue/:job/proposal", async ({ request }) => {
+      const { source: from } = (await request.json()) as { source: number };
+      if (from) return problem(409, "selection_changed");
+      return HttpResponse.json({
+        id: "0193b7c2-0000-7000-8000-00000000f002",
+        fingerprint: "checked",
+        before: "Утром",
+        after: finding.claim,
+        destination: source(1, "").crystal,
+        dependencies: [],
+        destination_name: "Дом",
+      });
+    }),
+    http.post("/api/v1/catalyst/dialogue/:job/confirm", () =>
+      HttpResponse.json({ atom: JOB, revision: crypto.randomUUID(), changeset: crypto.randomUUID() }),
+    ),
+  );
+  await renderWithApp(<Result job={job as unknown as Job} thread="t" refresh={() => {}} />);
+  await user.click(await screen.findByRole("button", { name: "Предложить правку" }));
+  await choose(user, "Источник", "Днём");
+  expect(await screen.findByRole("alert")).toHaveTextContent(/Выделенный текст изменился/);
+  await user.click(screen.getByRole("button", { name: "Подтвердить запись" }));
+  expect(await screen.findByText("Записано в «Дом»")).toBeVisible();
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 test("ответ одной модели называет каждый файл, прочитанный не целиком или без текста, сокращённые записи и как сохранить", async () => {

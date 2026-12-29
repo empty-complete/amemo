@@ -158,6 +158,23 @@ test("Catalyst's notes are one node under the tree, not among the owner's record
   expect(within(nav()).queryByRole("link", { name: "Вывод Каталиста о датчиках" })).toBeNull();
 });
 
+test("with a crystal of Catalyst in the column his name stands there once", async () => {
+  keeperNote();
+  db.crystals.push({
+    id: WORK,
+    name: "Каталист",
+    main: false,
+    created_at: "2026-12-01T10:00:00Z",
+    purpose: "catalyst",
+  });
+  await renderWithApp(<Library />);
+  // his notes lie elsewhere here, as those of an older amemo: the one row counts and opens them all
+  expect(await link(/^Каталист 1$/)).toHaveAttribute("href", expect.stringMatching(/\?author=memory$/));
+  expect(within(nav()).getAllByRole("link", { name: /^Каталист/ })).toHaveLength(1);
+  fireEvent.click(within(nav()).getByRole("button", { name: "Раскрыть «Каталист»" }));
+  expect(await link(/^Вывод Каталиста о датчиках/)).toBeVisible();
+});
+
 test("with «Каталист» chosen its own notes stay in their node, not in the tree", async () => {
   keeperNote();
   const user = userEvent.setup();

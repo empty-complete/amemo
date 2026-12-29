@@ -85,7 +85,7 @@
     },
     "bytes": "{{received}} of {{total}} · {{rate}}/s · {{left}} left",
     "failed": "Installation stopped",
-    "retry": "Retry"
+    "retry": "Try again"
   },
   "carousel": {
     "label": "What amemo does",
@@ -97,7 +97,7 @@
     "map": "Records and their links.",
     "write": "One line: claim, source, page.",
     "source": "The quote highlighted on the PDF page.",
-    "review": "A person confirms or fixes what agents propose.",
+    "review": "Agents check each other; only questions come to you.",
     "card": "Everything about a building, joint or material."
   },
   "done": {
@@ -144,7 +144,7 @@
       "download": "Downloading the new version.",
       "migrate": "Updating the crystal. On failure, the old version returns."
     },
-    "retry_short": "Retry",
+    "retry_short": "Try again",
     "drafts": {
       "title": "Write while amemo is stopped",
       "lead": "What you save here goes to memory after start-up.",

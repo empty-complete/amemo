@@ -947,6 +947,17 @@ test("a field that waits holds its text over a newer record, until that went out
   await waitFor(() => expect(loadDraft(KEY)).toBeNull());
 });
 
+test("the last waiting field is gone: the newer record needs no joining", async () => {
+  typedService({}, [views[N1].payload, THEIRS]);
+  asking({ label: OLD });
+  await openPage();
+  await line("Есть правка");
+  act(() => dropDraft(MAST));
+  await waitFor(() => expect(loadDraft(KEY)).toBeNull());
+  expect(heading()).toHaveTextContent(THEIRS.label.ru);
+  expect(screen.queryByRole("button", { name: JOIN })).toBeNull();
+});
+
 test("a text is joined with the field that waits: with the link, or a line says there is none", async () => {
   const seen = typedService({}, [views[N1].payload, THEIRS]);
   noDispute();
@@ -972,6 +983,36 @@ test("a text is joined with the field that waits: with the link, or a line says 
   expect(seen.sent).toMatchObject([{ base_revision: 2, payload: { label: { ru: TYPED }, about } }]);
 });
 
+test("a joining names a missing field and undo gives it back with its waiting record", async () => {
+  typedService({}, [views[N1].payload, { ...THEIRS, kind: "artifact" }]);
+  noDispute(undefined, "artifact");
+  const asked = asking();
+  layDown(MAST, { ref: VALUE, label: NAME, by: "" });
+  const { user } = await openPage();
+  await press(user, JOIN, await line("Есть правка"));
+  await saveJoined(user);
+  expect(await screen.findByText(`Нет поля для связи с «${NAME}»`)).toBeInTheDocument();
+  await press(user, "Отменить");
+  expect(loadDraft(KEY)?.asked).toEqual(asked);
+  expect(laidDown(MAST)?.ref).toBe(VALUE);
+});
+
+test("undoing a personal copy restores a waiting field absent from the kind in the source", async () => {
+  const seen = noAccess();
+  server.use(http.post("/api/v1/records/away", () => HttpResponse.json({ done: [], skipped: [] })));
+  const draft = fromPayload(views[N1].payload, note, "atom");
+  const source = sourceOf(draft, "ru").replace("kind: note", "kind: artifact");
+  const asked = asking({ session: { ...HELD.session, source } });
+  const { user } = await openPage();
+  await takeOwn(user);
+  await waitFor(() => expect(loadDraft(KEY)).toBeNull());
+  expect(seen.made).toMatchObject([{ payload: { kind: "artifact" } }]);
+  expect(keysOf(ASIDE)).toEqual([]);
+  await press(user, "Отменить");
+  await waitFor(() => expect(loadDraft(KEY)).toMatchObject({ kind: "note", asked, session: { source } }));
+  expect(loadDraft(MAST)?.label).toBe(NAME);
+});
+
 test("an own record takes the field that waits: with the link, or a line says there is none", async () => {
   const seen = noAccess();
   server.use(http.post("/api/v1/records/away", () => HttpResponse.json({ done: [], skipped: [] })));
@@ -981,8 +1022,12 @@ test("an own record takes the field that waits: with the link, or a line says th
   expect(await screen.findByText(`«${NAME}» ещё не записана: связи нет`)).toBeInTheDocument();
   expect(loadDraft(KEY)).toBeNull();
   expect(loadDraft(MAST)?.label).toBe(NAME);
+  expect(keysOf(ASIDE).map((key) => loadDraft(key)?.asked)).toEqual([
+    [{ key: MAST, label: NAME, at: "values.about" }],
+  ]);
   await press(user, "Отменить");
   await waitFor(() => expect(loadDraft(KEY)?.asked).toHaveLength(1));
+  expect(keysOf(ASIDE)).toEqual([]);
   // the record is written by now. Taking the own one back leaves the link in the text
   act(() => layDown(MAST, { ref: VALUE, label: NAME, by: "" }));
   const had = views[N1].payload.about;

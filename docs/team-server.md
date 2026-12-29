@@ -4,8 +4,8 @@ This guide belongs to the release named in its commands. The `release` build tar
 0.1.0 alpha 19; the releases before it build the web interface with Node, which needs about 2 GB of memory or a swap file
 ("Size of the server"): for them read the guide of their own tag.
 
-A team server holds one **team crystal** that several people use over the network: in the browser, through
-`/mcp` for their agents, and from their own amemo (`amemo remote`). One server is one team crystal; a second team
+A team server holds one **cloud crystal** that several people use over the network: in the browser, through
+`/mcp` for their agents, and from their own amemo (`amemo remote`). One server is one cloud crystal; a second team
 gets a second instance with its own database and address.
 
 People have one of three roles:
@@ -19,12 +19,12 @@ People have one of three roles:
 | invite people, change roles, remove members | — | — | yes |
 | record kinds, crystal name and crystals, folder structure, bundle import, updates | — | — | yes |
 
-Catalyst (the keeper chat, its accounts, maintenance passes), dictation, drafts on a device, splits, groups and other
-owner-only features of a personal crystal are **off** on a team server for everyone. Members use Catalyst in their own
-amemo. There he only reads a cloud crystal until the member lets him write in it (Settings → Catalyst → Crystals); then
+Catalyst (the talk with him, his accounts and background work), dictation, drafts on a device, renaming of tags and
+other owner-only features of a personal crystal are **off** on a team server for everyone. Members use Catalyst in
+their own amemo. There he only reads a cloud crystal until the member lets him write in it (Settings → Catalyst → Crystals); then
 he comes to the server as `model:keeper.<member's name>`, with the role of that member and the checks of any model. He
-may revert only his own batches of links. On a server of 0.1.0a19 he makes links and leaves the texts alone. Each
-refused route answers `403 off_in_team` with the reason.
+may revert only his own batches of links. On a server of 0.1.0 alpha 19 he makes links and leaves the texts alone.
+Each refused route answers `403 off_in_team` with the reason.
 
 ## Requirements
 
@@ -206,7 +206,7 @@ docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo 
   neither revoked nor closed, any ordinary invitation lets the author in under their id, and an ordinary invitation an
   administrator (or `amemo team invite`) made **after** the removal brings a removed member back with its role; the
   row in the access log carries the id. An id that waits for «Принять» or came with a bundle proves nothing: the join
-  is refused as above and waits in «Заявки». The signature holds for this server (`AMEMO_PUBLIC_URL`), this crystal and
+  is refused as above and waits under «Ждёт вас». The signature holds for this server (`AMEMO_PUBLIC_URL`), this crystal and
   this code only.
 - If a connection breaks after the server accepted the code but before the answer arrived (a timeout), connecting
   again with the same code from the same device within 15 minutes (`amemo remote add`, Connect a crystal in Settings
@@ -252,8 +252,8 @@ without the header it is `model:member.<member's name>`, a name no other member'
 both the model and the member, and stay drafts until a person reviews them. The names `model:amemo-…` (the program)
 and `model:member.…` cannot be sent in the header. A reader's token cannot write through HTTP or MCP. The same program
 works for every member: the server puts the member at the end of its name (`model:claude-code` of `person:anna` is
-`model:claude-code.anna`), and the screens show «Claude Code». amemo 0.1.0a20 sends this name itself, so it works with a
-server of 0.1.0a19 too. A name an agent used before without the member stays that member's. A name that already belongs
+`model:claude-code.anna`), and the screens show «Claude Code». amemo 0.1.0 alpha 20 sends this name itself, so it works
+with a server of alpha 19 too. A name an agent used before without the member stays that member's. A name that already belongs
 to another member's agent gets `409 model_taken`. A record with the basis «author's statement» is the word of a person:
 it is sent as theirs also after their Catalyst corrected a letter in it, and its signature says `agent`.
 
@@ -313,7 +313,7 @@ keep the file.
 ### People of the crystals
 
 Each member's own amemo has Settings → Profile → «Люди» ("People"): the people who wrote in the cloud crystals of this
-computer («Знакомы: Лаборатория»), each with a number when names are equal («Анна (2)», in the order they appeared
+computer («Общие кристаллы: Лаборатория»), each with a number when names are equal («Анна (2)», in the order they appeared
 here). The search reads the name, «Имя у меня» and «Чем занимаетесь» of all of them; the command «Люди» opens the page.
 A press on an author's name opens the person's page. «Имя у меня» gives a person one's own name for them, «Убрать» hides
 them from the list and «Вернуть» brings them back, «Один человек с…» joins two rows and «Разделить» parts them. All of
@@ -330,9 +330,9 @@ keeps it only for an id it knows for that member (`GET`/`PUT /api/v1/people/card
 member's amemo checks the signature and keeps the card, so it stays when the server is gone; a changed or foreign card
 is not kept. «Изменить» signs the changed card again with the same key, and «Обновить у всех» sends it where the card is
 shown: each server is asked first, so a card taken off there with another computer of the member stays off. It is signed
-again in the last month of its year too, since a card older than a year is not taken. Turned off for every crystal, it
-is removed: «Убрать» lays a revocation, which reaches the others too. It is signed together with the card, and until
-then lies only in the member's own base, so no password is asked. A card shown by an older amemo or changed on another
+again in the last month of its year too, since a card older than a year is not taken. «Не показывать» takes it off every
+crystal: «Убрать» in its window lays a revocation, which reaches the others too. It is signed together with the card,
+and until then lies only in the member's own base, so no password is asked. A card shown by an older amemo or changed on another
 computer has none there: when the key is saved with a password, the window offers a field for it;
 without it the servers drop the card by the token and copies others hold may stay. After «Новый ключ» the card shown
 with the former id stays where the new one is not shown: the Profile names it («Старая карточка: Кухня»), and «Убрать»
@@ -349,8 +349,8 @@ member's amemo brings up to 50 cards it has held for a week to each of its serve
 member's shelf (200 cards, 50 new a day, 2 000 on the server; the oldest goes first); an id of a member here is never
 brought by others. Servers never talk to each other. An administrator sees «Чужие Pass Card: N» and switches them off
 with `PUT /api/v1/team/people {brought: false}`, which removes the brought cards (access log `people_brought`). At home
-they are «Не встречались» until the person meets them; «Очистить» removes them, and «Получать» off reads no new ones
-(the switch stands under «Люди» while a server with cards is connected). A person who lost the key names the old id on
+they stand under «Нет общих записей» until the person meets them; «Очистить» removes them, and «Получать» off reads
+no new ones (the switch stands under «Люди» while a server with cards is connected). A person who lost the key names the old id on
 the new card («Раньше вы были» · «Да»); somebody who knew the old id sees «Говорит: раньше …» · «Проверить» with the
 old card and joins the two by «Один человек»; a claim alone changes no name, record or right. A person who finds
 the old key and enters it («Ввести другой ключ» in the menu of «Личный ключ») needs no such press: the old card is
@@ -362,11 +362,11 @@ signed as a pointer to the new id, the shown new card names the old one, and eve
 A server with the feature `signatures` takes a signature with each new text: the member's amemo signs it with the key
 of that computer, which the member's private key vouched for (`signature` of a record in `POST /api/v1/sync/push` and
 of a proposal in `POST /api/v1/submit`). The role is set by how the text came about (`author`, `agent`, `sender`);
-the request names none. The server checks the signature over the revision it has just stored and keeps it in the same
-transaction: the answer is `signature: "kept"` or `{"refused": "<code>"}`, and the text is accepted either way. An AI
-token may sign only `agent` or `sender`. An older server gets no `signature` field.
+the request names none. The server checks the signature over the version it has just stored and keeps it in the same
+transaction: the answer is `signature: "kept"` or `{"refused": "<code>"}`, and the text is accepted either way. An
+agent’s token may sign only `agent` or `sender`. An older server gets no `signature` field.
 
-Every member's amemo checks each signature again over its own copy (`signatures` of a revision in `GET
+Every member's amemo checks each signature again over its own copy (`signatures` of a version in `GET
 /api/v1/sync/changes`, the keys in the person document). A right signature shows nothing. A text the server changed,
 or one that names another author, says «Подпись не подходит» ("The signature does not match") in the grey line of the
 record and at the row of that version, whatever the reason. New id requests appear in **New**. The settings show the
@@ -375,7 +375,7 @@ texts in this computer's cloud crystals since their id is known here. «Один
 of another id accepts that id here, so its signatures under that person carry no mark; «Разделить» takes it back. Both
 stay on that computer.
 
-A bundle carries the signatures of the shown revisions and `keys.jsonl` (one line per signer: the person, computer and
+A bundle carries the signatures of the shown versions and `keys.jsonl` (one line per signer: the person, computer and
 cancel statements); the format stays `amem.bundle/3`, so an older amemo still reads it. An import keeps a signature only
 when it fits the written text and the record, and an id from a bundle is `waiting`, `by: import`: it is never
 accepted by itself and proves nothing about who the person is.
@@ -552,14 +552,14 @@ doubles after failures, up to 15 minutes), right after an edit and on `amemo rem
   (member): the push goes through the same check as `POST /api/v1/submit`, as the person of the token, keeps the ids
   of the member, and a repeat is answered again without writing anything.
 - **Edits of existing records, status changes and review decisions** go to the server's ordinary API, so they need
-  a connection. An edit made from an older revision than the current one is not refused: it waits as a revision
+  a connection. An edit made from an older version than the current one is not refused: it waits as a version
   with a review item `divergence`, and any member takes or declines it. No text is lost either way.
 - **On the member's device** the copy is guarded by the database: only an applied batch and the device's own unsent
   records change it. A link from a team record to a personal record is refused. `amemo remote status` shows the
   connection state and the unsent, refused and diverged records; `amemo remote sync NAME --off --confirm
   [--move-to CRYSTAL]` removes the copy after unsent records are moved to a personal crystal; records that personal
   records refer to stay, and so does a card with a field no server has, like an abstract typed in the copy.
-  `amemo crystal publish CRYSTAL REF... [--with-links]` moves personal records into the team crystal; they go to the
+  `amemo crystal publish CRYSTAL REF... [--with-links]` moves personal records into the cloud crystal; they go to the
   server at the next exchange and cannot be taken back.
 
 After the server is restored from a backup or rebuilt, a member's amemo stops exchanging (`revoked` after a restore,
@@ -572,7 +572,7 @@ invitation; after a rebuild see [A server made again from a bundle](#a-server-ma
 ### Binding a repository to the crystal
 
 `amemo project bind CRYSTAL` writes `.amemo.toml` at the git root (`crystal = "<id>"`, `name = "…"`); commit it, so
-everyone who works in the repository shares the binding. The id of the team crystal is the same for every member;
+everyone who works in the repository shares the binding. The id of the cloud crystal is the same for every member;
 without a token it gives nothing. `amemo project show` prints the binding and the rules an agent gets.
 
 At the start of a session (with the plugin: with the first prompt) each member's own amemo reads the file — never the
@@ -587,7 +587,7 @@ in one line and records go to the personal crystal.
 
 **A binding works only after you trust it in the amemo app**, like workspace trust in an editor: a repository can
 name any crystal, so the file alone routes nothing. When an agent starts a session in the repository, your amemo
-records a request; open the app, Settings, the crystals section, and under Projects choose Trust or Decline.
+records a request: it stands in «Новое» (New) and in Settings → Crystals, with Allow and Refuse or Decline.
 Until then the agent is told that the project asks to be bound, that you have
 not confirmed it and where you confirm it, and records go to your personal crystal. Trust is granted only there, by
 you signed in to the app: no command or MCP tool grants it, because a model with a shell can run any command a person
@@ -603,14 +603,14 @@ the "project crystal by default" behaviour; a client without a session id passes
 
 ### Kinds of records
 
-A team crystal accepts **decision**, **deviation**, **question** and **note** by default (the pack `team` ships the
+A cloud crystal accepts **decision**, **deviation**, **question** and **note** by default (the pack `team` ships the
 deviation; the others are core kinds). An administrator chooses other kinds among the installed ones:
 `amemo crystal kinds CRYSTAL --allow decision,deviation,question,note,lesson` or `PUT
 /api/v1/crystals/{id}/kinds`. The kinds `person`, `place`, `document`, `project` and the like are not governed by the
 list. They are always allowed. Creating a record of a disallowed kind or changing an existing record to that kind
 fails with `kind_not_allowed`. The list reaches members during synchronisation, so a member's device refuses the
 same record offline. A model never writes a **personal kind** (`person` by default; an administrator may add
-more) into a team crystal: `personal_kind`.
+more) into a cloud crystal: `personal_kind`.
 
 A **deviation** has all three parts and says what it concerns: a `supersedes` link to the record or document it
 departs from ("what it was"), `body` (what did not work and why), `description` (what was decided and done) and
@@ -621,7 +621,7 @@ a deviation from a record of a program asks nobody and stays a draft. A document
 
 ### What is new
 
-Every member has a read mark per crystal; for the team crystal it lives on the server and is the same on every
+Every member has a read mark per crystal; for a cloud crystal it lives on the server and is the same on every
 device. `amemo news [CRYSTAL] [--topic TOPIC] [--all]`, `GET /api/v1/crystals/{id}/news`, the MCP tool `amemo_news`
 and the plugin command `/amemo:news [topic]` list what other people and their models did after the mark: new
 decisions, deviations and open questions, records superseded by a deviation, divergences waiting for a decision and
@@ -637,8 +637,8 @@ What needs an answer comes apart from the news: `GET /api/v1/needs` gives a pers
 them. An edit, another version, an import or a contradiction goes to the authors of the texts it is about, a departure
 from a decision to the author of that decision, a request for access and a new id of a member to the administrators.
 The questions of an author who does not write here any more go to the administrators too. A reader and a model get
-none. The member's own amemo brings these questions with each exchange (amemo 0.1.0a20 on both sides) and sends the
-answer to the server, `POST /api/v1/needs/{key}`; `POST /api/v1/needs/answers/{id}/undo` takes it back.
+none. The member's own amemo brings these questions with each exchange (amemo 0.1.0 alpha 20 on both sides) and sends
+the answer to the server, `POST /api/v1/needs/{key}`; `POST /api/v1/needs/answers/{id}/undo` takes it back.
 
 ## The crystal page, links and neighbours
 
@@ -669,9 +669,9 @@ key: the window shows the id of the new owner, and the key signs the change (see
 A person from outside asks only through a crystal link: they paste it into «Подключить кристалл» (Connect a crystal),
 see the crystal's page and press «Попросить» (Ask) with a name and an optional message. Their amemo makes the
 invitation code itself and sends only its hash (`POST /api/v1/asks` without a sign-in). An administrator sees
-«Ждёт вас» (Waiting for you) in «Команда» (`GET /api/v1/team/asks`) with the name, the message and the label of the link,
-and answers «Впустить» with a role (reader by default) or «Отклонить» (`POST /api/v1/team/asks/{id}`). Accepting turns
-the hash into an ordinary invitation for 30 days; the asker's amemo learns the answer by itself (`POST
+it in «Новое» (New) and under «Ждёт вас» (Waiting for you) in «Команда» (`GET /api/v1/team/asks`) with the name, the
+message and the label of the link, and answers «Впустить» with a role (reader by default) or «Отклонить»
+(`POST /api/v1/team/asks/{id}`). Accepting turns the hash into an ordinary invitation for 30 days; the asker's amemo learns the answer by itself (`POST
 /api/v1/asks/look`, every five minutes the first day, then hourly) and joins with the code it kept. «Отозвать»
 withdraws a request (`POST /api/v1/asks/withdraw`). Closing a link closes its waiting requests. An answer given
 through `/api/v1/needs` can be taken back, an accepted one until the person has joined; then the request waits again.
@@ -698,12 +698,12 @@ the statement on the server (`PUT /api/v1/about/moved`; anyone reads it without 
 Each member's amemo remembers the owner's id from the first page that names it and never takes another id from a
 later page alone: only the signature of the remembered owner under «Назначить владельцем» leads to the next one. Only a
 statement signed by that id, about this crystal, with a larger number and an `https://` address counts; of a former
-owner — the last one they signed before the change. Then the crystal's row in Settings shows «Кристалл переехал:
+owner — the last one they signed before the change. Then the crystal's page in Settings shows «Кристалл переехал:
 <host>» · «Перейти». Nothing moves by itself. «Перейти» signs in at the new address with the key of the computer, so
 one press is enough. A server that does not know the key opens the connect window on the new address, and «Попросите
 новую ссылку» (Ask for a new link) says what to do. The copy keeps its connection row and its unsent edits, and the
 token of the old address is never sent to the new one. If the old address is already silent, a member can press «Новый
-адрес» under the row and paste the address the owner sent: the statement is read there and checked the same way. The
+адрес» on that page and paste the address the owner sent: the statement is read there and checked the same way. The
 same field takes the text under «Заявление» itself; then nobody is asked. A crystal kept in brief has «Новый адрес» at
 any time and stays in brief at the new address.
 
@@ -720,8 +720,8 @@ and the key is the same. After several such changes the former owners sign in tu
 new one. «Передачу подписать некому.» means that nobody can any more: the members who joined before connect to a new
 address with an invitation.
 
-The signatures need amemo 0.1.0a20 on the server and on the members' computers. A server of 0.1.0a19 changes the owner
-without one, and a member's amemo of 0.1.0a19 stays with the first owner it remembered.
+The signatures need amemo 0.1.0 alpha 20 on the server and on the members' computers. A server of alpha 19 changes the
+owner without one, and a member's amemo of alpha 19 stays with the first owner it remembered.
 
 ### A server made again from a bundle
 
@@ -731,7 +731,7 @@ by themselves, and one crystal link brings everybody back:
 1. The owner sets up the server, imports the bundle and makes one crystal link («Ссылки» on «О кристалле»,
    `POST /api/v1/about/links`), then sends it to all members.
 2. A member pastes the link into the window that «Перейти» or «Подключить кристалл» opens and presses «Попросить».
-3. An administrator answers in «Заявки». A person whose records the bundle holds stands there as «Называет себя автором
+3. An administrator answers under «Ждёт вас». A person whose records the bundle holds stands there as «Называет себя автором
    128 записей», because the bundle alone proves nothing about them: compare the id in the window and press «Это
    автор». Anybody else gets «Принять». The amemo of an author without a personal key, and a server without its public
    address (`AMEMO_PUBLIC_URL`), cannot sign or check the request: then it is «Принять» first and «Это автор» after the
@@ -752,8 +752,8 @@ stay, but no copy of the records is made on the member's computer. Choose **Copy
 If a local copy already exists, leave it on when joining and turn it off on the crystal page afterwards.
 
 - A crystal in brief is never asked in the background. Its page, a topic, a record, a file of a source and «Искать в
-  других» are each one click, and only that click reaches the server. In «Записи» the page «О кристалле» stands in
-  place of the list.
+  чужих кристаллах» are each one click, and only that click reaches the server. «О кристалле» opens from the switcher of
+  crystals and from the crystal's page in Settings.
 - The person's key goes to its server when the crystal is connected and with the next such click after the key
   changes. A computer revoked in «Компьютеры» is closed there first, before anything else is asked; «Повторить» in
   the row of the computer does it at once. The own card, its new version and «Убрать» go with the press; without a
@@ -766,6 +766,7 @@ If a local copy already exists, leave it on when joining and turn it off on the 
 - «Своя версия» takes the text of a page into a personal crystal. Links to records that are not on the computer and
   sources whose files are not there are named before anything is written.
 - When the server cannot be reached, the kept pages and «Недавние» are still read; everything else says «Нет связи».
+
 ### Who edits
 
 When a member opens the editor of a record of the cloud crystal (the pencil), the others see «Анна правит» on that
@@ -799,16 +800,16 @@ the server opens a room: the text of the record as a Yjs document (pycrdt on the
 fields as whole values, each held by one person at a time. Messages `ask`, `answer` and `room.*` go through
 `POST /api/v1/live`; the room's changes and cursors come back through the stream. Only people in the room receive them; a
 reader never enters one. A message of at most 3 MiB: a person who comes back sends the document whole. The writer
-freezes a version (`room.freeze`) and sends it with `together {room, version}` in `POST /api/v1/submit`: the revision
+freezes a version (`room.freeze`) and sends it with `together {room, version}` in `POST /api/v1/submit`: the version
 is the writer's, and `atom_revision.together` names who typed with them (`with`) and whether letters of unknown people
 are in it (`more`, after a break). Someone who typed and erased is not named. A model or a token for an agent gets 403
 `person_required`.
 
 A room lives only in the memory of the server process: nothing of it is written to the database, the log or a backup.
-It is made from the current revision of the record; what each person typed before goes in as their own typing. It
+It is made from the current version of the record; what each person typed before goes in as their own typing. It
 closes 15 minutes after its last person left, and with every restart of the server; the first one who comes back then
 makes it again from the whole document of their editor. A document that comes back adds each letter once, however old
-it is, and an erased letter does not return. A revision written from outside while a room is open is merged into it; a
+it is, and an erased letter does not return. A version written from outside while a room is open is merged into it; a
 single field in dispute keeps the room's value, and every editor sees the field with its current value marked,
 and the one of its author under it. A press on one sets it for everybody; a save waits for nobody's choice and writes the
 value that stands in the room. Limits: 50 rooms per server, 20 people per room, 512 KiB of text, 30 changes a second per
@@ -852,10 +853,10 @@ The sender or an administrator takes a file back with `DELETE /api/v1/sync/objec
 and the members learn it from the journal. When two members hold one work, their cards become a pair and are compared
 by fields: the summary of the crystal counts «Документы: N изменено», «Документы: N новее» and «Нужно посмотреть: N».
 
-Members need amemo 0.1.0a19 for records with cards; an older member's exchange stops with a sign from the server (the
-first card in the crystal sets it), and their data stays whole. An older server is named in the window as «Обновите
+Members need amemo 0.1.0 alpha 19 for records with cards; an older member's exchange stops with a sign from the server
+(the first card in the crystal sets it), and their data stays whole. An older server is named in the window as «Обновите
 сервер.» (Update the server), and nothing is sent to it. The same words stop an edit of a card on a server that would
-erase such a field (0.1.0a19).
+erase such a field (0.1.0 alpha 19).
 
 ## Known limits
 
@@ -927,12 +928,13 @@ These are known and accepted for now. Plan around them.
   a database query to every request of every local service, so the check runs at most once a second. Run
   `amemo team init` before starting the service, as in "Start", and this does not arise.
 - **Synchronisation covers the main crystal of the server only.** A crystal an administrator creates on the server
-  besides it is not sent to members, and a link from a team record into such a crystal does not reach their copies.
-- **Kinds, templates and packs are not synchronised; only the list of allowed and personal kinds is.** A record of a
-  kind a member's amemo does not have is kept and shown by its code.
+  besides it is not sent to members, and a link from the main crystal into it does not reach their copies.
+- **The kinds of a cloud crystal come from its server.** The exchange brings them to the members' copies; a member's own
+  kinds stay at home. When they change while a member has unsent changes, the exchange stops until the member presses
+  «Принять виды сервера» (Take the server's kinds) on the crystal's page in Settings; nothing unsent is lost.
 - **The kinds are checked when a record is written through the check.** A bundle import or a migration by an
   administrator brings records of any kind, and an edit that keeps an old kind passes after the list is narrowed.
-- **Upgrading keeps the kinds a team already uses.** A crystal that holds records when this version is installed
+- **Upgrading keeps the kinds a team already uses.** A crystal that holds records when this release is installed
   accepts the default four kinds plus every kind already in it (`upgraded_at` in `GET /api/v1/crystals/{id}/kinds`).
   A queued record of a kind outside the list is rejected with the reason and stays with its author, editable and
   movable to a personal crystal. A device whose server is older and sends no list does not restrict by kind.
@@ -951,25 +953,22 @@ These are known and accepted for now. Plan around them.
   (it fails closed). `amemo project untrust` withdraws this repository only; `--all` withdraws every repository of
   the crystal. At most 20 requests wait; the oldest drop out, and a declined one is not shown again.
 - **A model holding a member's token without `X-Amemo-Agent` acts as that person**: it can accept deviations (and so
-  supersede records), write personal kinds into the team crystal, move the read mark, and with an administrator's
+  supersede records), write personal kinds into the cloud crystal, move the read mark, and with an administrator's
   token change the kinds. It cannot trust a project binding: only the app does that, under your session. Give agents a token only on a device you trust with your
   own access.
-- **News of a status change at the very moment of the read mark may be listed twice**, never missed. A member who
-  never marked anything sees the whole history of the crystal as new.
-- **Records written without a network go to the server with their current revision only.** Earlier local revisions
+- **News of a status change at the very moment of the read mark may be listed twice**, never missed.
+- **Records written without a network go to the server with their current version only.** Earlier local versions
   of such a record stay in the history on the author's device. The author's device keeps its own time and batch of
-  the revisions it sent; other members see the server's.
+  the versions it sent; other members see the server's.
 - **A member whose amemo was offline across a restore of the server** keeps records the server no longer has. They
   are not sent again until the member reconnects (`amemo remote remove`, then `amemo remote add` with a device
   invitation): the first exchange then marks what the server has and sends the rest as new records, each with its
-  current revision only.
-- **After the server is restored and has moved on by two or more edits**, a revision of yours that the restored
-  server lost may not be counted as lost: its number is taken, and the server's revision with that number is set
+  current version only.
+- **After the server is restored and has moved on by two or more edits**, a version of yours that the restored
+  server lost may not be counted as lost: its number is taken, and the server's version with that number is set
   aside. The crystal stays marked incomplete (`partial` in `amemo remote status`), the record is listed as
   incomplete, and your text is never deleted. To resolve it, open the record's history on your device, copy the text
-  of your revision and make it an edit on the server (or a new record); the server's later edits then arrive and
-  your revision stays in the history.
+  of your version and make it an edit on the server (or a new record); the server's later edits then arrive and
+  your version stays in the history.
 - **Uploading a file to a path where another file already lies** answers 409, which tells a member that some file is
   there; the file itself is neither read nor served.
-- **The sync state is not shown on the screens yet.** `amemo remote status` and `GET /api/v1/crystals` show the state
-  and the counts of unsent, refused, diverged, set-aside and lost records.

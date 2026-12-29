@@ -10,7 +10,10 @@ import "../record/record.css";
 
 export function useProposal(name?: string) {
   const { i18n } = useTranslation();
-  const id = mark(name ?? "").split(":").at(-1) ?? "";
+  const id =
+    mark(name ?? "")
+      .split(":")
+      .at(-1) ?? "";
   const { data } = useQuery({ ...q.reviewItem(id), enabled: !!id });
   type Version = { payload?: Record<string, unknown> } | null;
   const current = (data?.current as Version)?.payload;

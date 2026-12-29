@@ -17,7 +17,7 @@ person marked authorship.tag_report. A record is written like a record merge (re
 records._write_revision), not through check.submit: its status, its open review items (moved to the new revision with
 their time), its source verdicts, its vector and the text credit of its writer (catalyst.credits.keep_text) stay.
 Each record is written in its own savepoint; a record that cannot be written is skipped and counted. Records with a
-revision waiting for a decision (pending) and records of a connected team crystal (team) are not changed.
+revision waiting for a decision (pending) and records of a connected cloud crystal (team) are not changed.
 
 tidy() writes the same way (_relabel) one record whose layout a person asked to tidy (amemo/textform.py): the words
 stay, so everything that rests on them stays too. Its changeset is marked authorship.form_report. lay_out() is the same
@@ -206,7 +206,7 @@ def writable(name: str) -> bool:
 
 def _plan(conn, source: str) -> tuple[int, int]:
     """(records a rename of source will rewrite, records that keep it): the selection of _batch, less the records
-    with a revision waiting for a decision (_one), and the records of the connected team crystals (_team_counts)."""
+    with a revision waiting for a decision (_one), and the records of the connected cloud crystals (_team_counts)."""
     change, pending = conn.execute(
         "SELECT count(*) FILTER (WHERE NOT p), count(*) FILTER (WHERE p) FROM ("
         "  SELECT EXISTS (SELECT 1 FROM atom_revision q WHERE q.atom_id = c.atom_id AND q.review_state = 'pending' "
@@ -425,7 +425,7 @@ def _relabel(conn, atom_id, old_id, old_n, payload, body, crystal, changeset, ag
 
 
 def _team_counts(conn, source: str) -> list[tuple[uuid.UUID, str, int]]:
-    """(crystal id, name, records) of the connected team crystals whose records carry source."""
+    """(crystal id, name, records) of the connected cloud crystals whose records carry source."""
     return [(cid, name, n) for cid, name, n in conn.execute(
         "SELECT a.crystal, coalesce(t.crystal_name, cr.name, ''), count(DISTINCT c.atom_id) FROM atom_current c "
         "JOIN atom a ON a.id = c.atom_id JOIN remote t ON t.crystal = a.crystal "

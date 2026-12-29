@@ -2484,9 +2484,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Pass Cards of the team server in the order of seq: the own cards of members, revocations and pointers together; who is a member is not said. Up to 100, next — where to read on. A person, not an AI. 404 on the own service */
+        /** Pass Cards of the team server in the order of seq: the own cards of members, revocations and pointers together; who is a member is not said. Up to 100, next — where to read on. A person, not an agent. 404 on the own service */
         get: operations["listCards"];
-        /** Lay cards {cards, mine}: mine — own ids, the server trusts only those it knows for this uid. A word for each card: kept, same, older, later, removed, off, bad, wait, other. A reader with a card of another — 403; up to 50 cards, 1 MiB (413 too_large), 10 requests a minute (429 too_many). A person, not an AI. 404 on the own service */
+        /** Lay cards {cards, mine}: mine — own ids, the server trusts only those it knows for this uid. A word for each card: kept, same, older, later, removed, off, bad, wait, other. A reader with a card of another — 403; up to 50 cards, 1 MiB (413 too_large), 10 requests a minute (429 too_many). A person, not an agent. 404 on the own service */
         put: operations["putCards"];
         post?: never;
         delete?: never;
@@ -2505,7 +2505,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Remove the cards of this person's ids by the token; a threshold stays (id and n for 365 days). A person, not an AI. 404 on the own service */
+        /** Remove the cards of this person's ids by the token; a threshold stays (id and n for 365 days). A person, not an agent. 404 on the own service */
         delete: operations["removeOwnCards"];
         options?: never;
         head?: never;
@@ -3416,7 +3416,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** The kinds a crystal accepts (allowed) and the kinds a model never writes into a team crystal (personal). Without a stored list a team crystal accepts decision, deviation, question and note, and person is personal; a personal crystal accepts every kind (restricted false). On a team server — an administrator; members get the list with synchronisation (GET /sync/state) */
+        /** The kinds a crystal accepts (allowed) and the kinds a model never writes into a cloud crystal (personal). Without a stored list a cloud crystal accepts decision, deviation, question and note, and person is personal; a personal crystal accepts every kind (restricted false). On a team server — an administrator; members get the list with synchronisation (GET /sync/state) */
         get: operations["getCrystalKinds"];
         /** Choose the kinds allowed in a crystal from GET /vocab/kind. personal always includes person. The list does not restrict person, place, document, project and similar kinds. Creating a record of a disallowed kind or switching to it returns 422 kind_not_allowed. An edit that keeps the kind passes. Only a person can change the list, on a team server only an administrator. A member's device sends changes for a connected crystal to the server */
         put: operations["setCrystalKinds"];
@@ -3436,7 +3436,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** What is new in a crystal after the read mark of the person: new decisions, deviations and open questions, records superseded by a deviation, divergences waiting for a decision, closed questions — made by other people and their models, never by the person or the person's models; all also lists notes and every other new record. Newest first. Reading never moves the mark. A connected team crystal — the answer of the server (the mark lives there, one for every device). Reader */
+        /** What is new in a crystal after the read mark of the person: new decisions, deviations and open questions, records superseded by a deviation, divergences waiting for a decision, closed questions — made by other people and their models, never by the person or the person's models; all also lists notes and every other new record. Newest first. Reading never moves the mark. A connected cloud crystal — the answer of the server (the mark lives there, one for every device). Reader */
         get: operations["getCrystalNews"];
         put?: never;
         post?: never;
@@ -3457,7 +3457,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Mark the news of a crystal as read up to up_to (the cursor of a news answer; without it — up to now). The mark only moves forward. Only a person: a model (X-Amemo-Agent) — 403. A connected team crystal — on the server */
+        /** Mark the news of a crystal as read up to up_to (the cursor of a news answer; without it — up to now). The mark only moves forward. Only a person: a model (X-Amemo-Agent) — 403. A connected cloud crystal — on the server */
         post: operations["markCrystalRead"];
         delete?: never;
         options?: never;
@@ -4408,7 +4408,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «These are different»: the pair is not proposed again by the check, the maintenance pass or the capture hint. Person only (a model — 403). A record of a connected team crystal — decided on the team server */
+        /** «These are different»: the pair is not proposed again by the check, the maintenance pass or the capture hint. Person only (a model — 403). A record of a connected cloud crystal — decided on the team server */
         post: operations["markDistinct"];
         delete?: never;
         options?: never;
@@ -4476,7 +4476,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Undo the merge in which this record is the superseded one; later edits of the survivor stay. A record of a connected team crystal is undone on the team server. Person only; on a team server a member undoes only their own merges */
+        /** Undo the merge in which this record is the superseded one; later edits of the survivor stay. A record of a connected cloud crystal is undone on the team server. Person only; on a team server a member undoes only their own merges */
         post: operations["undoMergeOfRecord"];
         delete?: never;
         options?: never;
@@ -4581,7 +4581,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Merge two live records of one kind and one crystal in one changeset: the survivor gets a revision with the merged text, the other becomes superseded with a merged_into link (its key and id lead to the survivor), its links move to the survivor. Nothing is deleted. Person only (a model — 403). Codes: 409 merge_kind, merge_crystal, merge_retired, merge_in_team_copy; 400 merge_text, merge_self; 404 merge_missing. A record of a connected team crystal — merged on the team server */
+        /** Merge two live records of one kind and one crystal in one changeset: the survivor gets a revision with the merged text, the other becomes superseded with a merged_into link (its key and id lead to the survivor), its links move to the survivor. Nothing is deleted. Person only (a model — 403). Codes: 409 merge_kind, merge_crystal, merge_retired, merge_in_team_copy; 400 merge_text, merge_self; 404 merge_missing. A record of a connected cloud crystal — merged on the team server */
         post: operations["mergeRecords"];
         delete?: never;
         options?: never;
@@ -4717,7 +4717,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** tags.rename: rename a tag in the current revision of every record of the personal crystals, or merge it into the tag that already has that name (only with merge true and the exact spelling of the target the service named); records of a connected team crystal and records with a revision waiting for a decision are skipped and counted. Only the person in the session of the local app — a model, a token and a request without the app cookie get 403 person_required; a team server — 403 off_in_team; no tag — 404 tag_not_found; the name exists — 409 tag_exists with target {tag, count, change, stay}; the existing tag cannot be written after # (a space) — 409 tag_unwritable with target {tag, count}: rename that tag first; a name that is not a tag — 422 tag_invalid */
+        /** tags.rename: rename a tag in the current revision of every record of the personal crystals, or merge it into the tag that already has that name (only with merge true and the exact spelling of the target the service named); records of a connected cloud crystal and records with a revision waiting for a decision are skipped and counted. Only the person in the session of the local app — a model, a token and a request without the app cookie get 403 person_required; a team server — 403 off_in_team; no tag — 404 tag_not_found; the name exists — 409 tag_exists with target {tag, count, change, stay}; the existing tag cannot be written after # (a space) — 409 tag_unwritable with target {tag, count}: rename that tag first; a name that is not a tag — 422 tag_invalid */
         post: operations["renameTag"];
         delete?: never;
         options?: never;
@@ -6100,7 +6100,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Members of the team crystal with their roles and live token counts, removed ones too. An administrator sees everyone; a member who is not one sees themselves and the people they invited («Мои приглашённые»). The person (not a model) */
+        /** Members of the cloud crystal with their roles and live token counts, removed ones too. An administrator sees everyone; a member who is not one sees themselves and the people they invited («Мои приглашённые»). The person (not a model) */
         get: operations["listTeamMembers"];
         put?: never;
         post?: never;
@@ -6855,7 +6855,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** A connected team crystal on the member's own amemo: now — exchange now; resend — send refused records again; resend_lost — send lost revisions again; enable — turn synchronisation on (the copy is downloaded); disable — turn it off and remove the local copy, only with confirm, after unsent records are moved to the personal crystal move_to (409 unsent_records, unsent_links, 400 confirm_required). Records that personal records refer to stay. enable and disable — only a person. Off on a team server */
+        /** A connected cloud crystal on the member's own amemo: now — exchange now; resend — send refused records again; resend_lost — send lost revisions again; enable — turn synchronisation on (the copy is downloaded); disable — turn it off and remove the local copy, only with confirm, after unsent records are moved to the personal crystal move_to (409 unsent_records, unsent_links, 400 confirm_required). Records that personal records refer to stay. enable and disable — only a person. Off on a team server */
         post: operations["syncCrystal"];
         delete?: never;
         options?: never;
@@ -6933,7 +6933,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Publish personal records into a connected team crystal: the same records (ids, revisions, author) move there and go to the server at the next exchange; records they refer to — with with_links, except records about a person (409 chain_required without it). The crystal lacks a kind of the records — 409 kind_missing. Only a person. Off on a team server */
+        /** Publish personal records into a connected cloud crystal: the same records (ids, revisions, author) move there and go to the server at the next exchange; records they refer to — with with_links, except records about a person (409 chain_required without it). The crystal lacks a kind of the records — 409 kind_missing. Only a person. Off on a team server */
         post: operations["publishToCrystal"];
         delete?: never;
         options?: never;
@@ -7129,7 +7129,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Disconnect a team crystal (amemo remote remove): the token of this device is revoked on the server when it answers; a local copy stays readable and guarded (detached), nothing is deleted; connecting the same crystal again resumes the exchange. Only a person. Off on a team server */
+        /** Disconnect a cloud crystal (amemo remote remove): the token of this device is revoked on the server when it answers; a local copy stays readable and guarded (detached), nothing is deleted; connecting the same crystal again resumes the exchange. Only a person. Off on a team server */
         delete: operations["disconnectRemote"];
         options?: never;
         head?: never;
@@ -7602,9 +7602,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Team server (feature keys): the ids of the signed-in person in this crystal, the computers, the statements and the public keys; keys_mark as in GET /sync/state. The person (no model, no token for AI) */
+        /** Team server (feature keys): the ids of the signed-in person in this crystal, the computers, the statements and the public keys; keys_mark as in GET /sync/state. The person (no model, no token for an agent) */
         get: operations["getSyncKeys"];
-        /** Team server (feature keys): present the id, computers, cancels and replaces of the signed-in person. Cancels first; person only for the uid of the token; the first statement of a token counts as its join (how by its invitation), later ones as put (waiting). Writes access_token.key. Nothing new — no change log row. More than 20 computers, or 5 new a day — 429 too_many. The person (no model, no token for AI) */
+        /** Team server (feature keys): present the id, computers, cancels and replaces of the signed-in person. Cancels first; person only for the uid of the token; the first statement of a token counts as its join (how by its invitation), later ones as put (waiting). Writes access_token.key. Nothing new — no change log row. More than 20 computers, or 5 new a day — 429 too_many. The person (no model, no token for an agent) */
         put: operations["putSyncKeys"];
         post?: never;
         delete?: never;
@@ -7620,7 +7620,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Team server: the changes of the team crystal after a position, as amem.sync/1 documents. A batch never splits a transaction and carries everything its documents refer to. Reader */
+        /** Team server: the changes of the cloud crystal after a position, as amem.sync/1 documents. A batch never splits a transaction and carries everything its documents refer to. Reader */
         get: operations["getSyncChanges"];
         put?: never;
         post?: never;
@@ -7639,7 +7639,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Team server: the bytes of a file cited by a revision of the team crystal; the client checks the digest. A file sent without its bytes (files_optional, lit-29) answers 404 not_sent. Reader */
+        /** Team server: the bytes of a file cited by a revision of the cloud crystal; the client checks the digest. A file sent without its bytes (files_optional, lit-29) answers 404 not_sent. Reader */
         get: operations["getSyncObject"];
         /** Team server: a file for a later push, checked against its digest; no object is created until a push cites it. Member */
         put: operations["putSyncObject"];
@@ -8635,10 +8635,10 @@ export interface components {
                 completed_checks: number;
             };
             /**
-             * @description What a revision in waiting_budget waits for (null for a real budget)
+             * @description What a revision in waiting_budget waits for; budget – the key's sum for the day
              * @enum {string|null}
              */
-            waiting?: "subscription" | "retry" | null;
+            waiting?: "subscription" | "retry" | "budget" | null;
             /** @description Why the connections without payment per use cannot run (the proposal's switch) */
             cause?: string | null;
             /** @enum {string|null} */
@@ -8679,10 +8679,10 @@ export interface components {
                 change: "resolved" | "persistent" | "new" | "changed" | "unverified";
             }[];
             /**
-             * @description What a revision in waiting_budget waits for (null for a real budget)
+             * @description What a revision in waiting_budget waits for; budget – the key's sum for the day
              * @enum {string|null}
              */
-            waiting?: "subscription" | "retry" | null;
+            waiting?: "subscription" | "retry" | "budget" | null;
             /** @description Why the connections without payment per use cannot run (the proposal's switch) */
             cause?: string | null;
             /** @enum {string|null} */
@@ -9410,13 +9410,13 @@ export interface components {
             id: string;
             step: string;
             /**
-             * @description Why the connections without payment per use cannot run now; independent_review — independent review leaves only a paid key for the check (there is nothing to wait for); key_changed — the keys or prices differ from those an earlier answer named, or no sign-in is left to wait for: the job asks again before it spends, and «wait» is refused for this question (invalid_transition). amount_spent means the approved sum cannot cover the next turn. key_budget means that waiting cannot free enough budget
+             * @description Why the connections without payment per use cannot run now; independent_review — independent review leaves only a paid key for the check (there is nothing to wait for); key_changed — the keys or prices differ from those an earlier answer named, or no sign-in is left to wait for: the job asks again before it spends, and «wait» is refused for this question (invalid_transition), as for runs_limit with manual (no runs a day at all). amount_spent means the approved sum cannot cover the next turn. key_budget means that the keys have no sum left; without waiting budget no time can free enough
              * @enum {string}
              */
             switch: "provider_refused" | "provider_limit" | "provider_timeout" | "provider_failed" | "runs_limit" | "independent_review" | "key_changed" | "amount_spent" | "key_budget";
             /** @description The paid connections the remaining steps may use, in the owner's order (empty while a temporary failure is retried) */
             clients: ("claude-api" | "codex-api")[];
-            /** @description Automatic retries stopped. Resume asks the service to try again */
+            /** @description Automatic retries stopped. Resume asks the service to try again, wait begins a new round of them */
             manual?: boolean;
             /** @description The service saw a new sign-in after the refusal and scheduled an immediate retry */
             signed_in?: boolean;
@@ -9427,10 +9427,10 @@ export interface components {
             /** @description The upper bound for all remaining steps in US cents, if known */
             total_cost?: number | null;
             /**
-             * @description subscription — automatic at a limit or chosen by the owner; retry — a temporary failure is tried again by itself
+             * @description subscription — automatic at a limit or chosen by the owner; retry — a temporary failure is tried again by itself; budget — a key's sum for the day is spent: when it opens the agreed key goes on, another one is asked about (switch key_budget, no clients)
              * @enum {string}
              */
-            waiting?: "subscription" | "retry";
+            waiting?: "subscription" | "retry" | "budget";
             /** @description When the next try comes (Unix seconds); with late, when the client said its limit resets */
             retry?: number;
             /** @description Earlier services could stop retrying at the deadline */
@@ -9468,7 +9468,7 @@ export interface components {
              * @enum {string|null}
              */
             switch?: "paid" | "wait" | "ask" | null;
-            /** @description Why the service, not the person, holds the job (its input or connections changed) */
+            /** @description Why the service, not the person, holds the job (its input or connections changed), or unconfirmed_dispatch – a check of a crystal lost the answer of a paid step: it is never sent again */
             held?: string | null;
             /** @description A paid key was offered in this job */
             offered?: boolean;
@@ -10176,7 +10176,7 @@ export interface components {
             public: {
                 [key: string]: string;
             };
-            /** @description Other computers of the person that can still vouch for a new one: live tokens, not for AI, whose key is vouched or not presented yet. 0 — a new computer makes a new key itself (absent on an older server) */
+            /** @description Other computers of the person that can still vouch for a new one: live tokens, not for an agent, whose key is vouched or not presented yet. 0 — a new computer makes a new key itself (absent on an older server) */
             live?: number;
             keys_mark: string;
         };
@@ -10219,14 +10219,14 @@ export interface components {
             role: "reader" | "member" | "admin" | null;
             /** @description The name of the signed-in person on this server (feature name): another computer of the same person takes a new name from here */
             name?: string | null;
-            /** @description The kinds the team crystal accepts and the personal kinds (an optional field of amem.sync/1: an older client ignores it) */
+            /** @description The kinds the cloud crystal accepts and the personal kinds (an optional field of amem.sync/1: an older client ignores it) */
             kinds?: {
                 allowed: string[];
                 personal: string[];
                 /** Format: date-time */
                 changed_at: string | null;
             };
-            /** @description What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch; agent_token — POST /team/tokens gives a token for AI; pass_on — GET and PUT /team/settings («Приглашают»); keys — GET and PUT /sync/keys, keys of the person document, key_sets and keys_mark; cards — bodies of document cards (bib, bib_en, bib_by) and checked in a push; signatures — signature of a pushed record and of a proposal in /submit, signatures of a revision document; people — GET and PUT /people/cards, DELETE /people/cards/me and the number people; reopen — answer reopen of POST /records/{ref}/versions/proposals/{id}; card_home — a card edit from a copy keeps the fields a card never sends, except those named in home_removed (POST /submit, a pushed record with base); catalyst — Catalyst of a member (model:keeper.anna) changes a word or the kind of a record of that member and reverts the batches of his own links */
+            /** @description What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch; agent_token — POST /team/tokens gives a token for an agent; pass_on — GET and PUT /team/settings («Приглашают»); keys — GET and PUT /sync/keys, keys of the person document, key_sets and keys_mark; cards — bodies of document cards (bib, bib_en, bib_by) and checked in a push; signatures — signature of a pushed record and of a proposal in /submit, signatures of a revision document; people — GET and PUT /people/cards, DELETE /people/cards/me and the number people; reopen — answer reopen of POST /records/{ref}/versions/proposals/{id}; card_home — a card edit from a copy keeps the fields a card never sends, except those named in home_removed (POST /submit, a pushed record with base); catalyst — Catalyst of a member (model:keeper.anna) changes a word or the kind of a record of that member and reverts the batches of his own links */
             features?: string[];
             /** @description «Приглашают: все» (feature pass_on) */
             pass_on?: boolean;
@@ -11448,9 +11448,9 @@ export interface components {
             atoms_all?: number;
             /** Format: date-time */
             created_at: string;
-            /** @description News of this crystal the person has not read (GET /crystals/{id}/news, default events). A connected team crystal — from the last exchange, without the network; null — unknown */
+            /** @description News of this crystal the person has not read (GET /crystals/{id}/news, default events). A connected cloud crystal — from the last exchange, without the network; null — unknown */
             unread?: number | null;
-            /** @description A team crystal connected on this device (amemo remote): its exchange with the server; null — a personal crystal. Absent on a team server */
+            /** @description A cloud crystal connected on this device (amemo remote): its exchange with the server; null — a personal crystal. Absent on a team server */
             remote?: null | components["schemas"]["CrystalRemote"];
         };
         CrystalRemote: {
@@ -11793,7 +11793,7 @@ export interface components {
             stored: boolean;
             allowed: string[] | null;
             personal: string[];
-            /** @description A team crystal: models never write personal kinds into it */
+            /** @description A cloud crystal: models never write personal kinds into it */
             team: boolean;
             /** Format: date-time */
             changed_at: string | null;
@@ -11886,10 +11886,14 @@ export interface components {
                 version: number;
                 /** Format: uuid */
                 proposal: string;
-                /** @description Why the connections without payment per use cannot run */
+                /** @description Why it waits: CatalystProposal.switch, CatalystJob.held of a job the service holds, or lost – the answer of a paid step did not come, it can only be stopped */
                 reason: string;
+                /** @description When it goes on by itself (Unix seconds); null – only an answer moves it */
+                retry: number | null;
                 /** @description The first words of the request */
                 text: string | null;
+                /** @description The kind of the job (CatalystJob.intent): its name stands where there is no text */
+                intent?: string;
                 clients: string[];
                 cost: number | null;
                 total_cost?: number | null;
@@ -12151,7 +12155,7 @@ export interface components {
             /** @description Pass it to POST /crystals/{id}/read to mark exactly this answer as read */
             cursor: string;
             mark: string | null;
-            /** @description A connected team crystal without a connection: the events of the last exchange (at most five, the default events), not the server's answer */
+            /** @description A connected cloud crystal without a connection: the events of the last exchange (at most five, the default events), not the server's answer */
             offline?: boolean;
             /**
              * Format: date-time
@@ -12282,7 +12286,7 @@ export interface components {
             label: string | null;
         };
         MergeView: {
-            /** @description Merge id: POST /merges/{id}/undo; null on a copy of a team crystal, where POST /records/{ref}/merge/undo undoes it on the server */
+            /** @description Merge id: POST /merges/{id}/undo; null on a copy of a cloud crystal, where POST /records/{ref}/merge/undo undoes it on the server */
             id: string | null;
             /** @description The other record of the merge */
             ref: string;
@@ -13393,16 +13397,16 @@ export interface components {
             links_retired: number;
             skipped: {
                 /**
-                 * @description pending — a revision waits for the person's decision; invalid — the record could not be written; team — a record of a connected team crystal
+                 * @description pending — a revision waits for the person's decision; invalid — the record could not be written; team — a record of a connected cloud crystal
                  * @enum {string}
                  */
                 why: "pending" | "invalid" | "team";
                 count: number;
-                /** @description The name of the team crystal (why team) */
+                /** @description The name of the cloud crystal (why team) */
                 crystal?: string;
                 /**
                  * Format: uuid
-                 * @description The id of the team crystal (why team): the records the link opens are there
+                 * @description The id of the cloud crystal (why team): the records the link opens are there
                  */
                 crystal_id?: string;
             }[];

@@ -34,7 +34,7 @@ async def ontology(request):
             from .. import sync_docs
 
             if home != sync_docs.team_crystal(conn):
-                raise api.Forbidden("only the team crystal is available")
+                raise api.Forbidden("only the cloud crystal is available")
         try:
             if action == "preview":
                 if isinstance(body, dict) and "upload" in body:

@@ -377,7 +377,8 @@ export function NeedRow({ row, visit, id, inside, atRecord }: RowProps) {
             label={guard.wheel && kind === "accepted" ? t("news.connecting") : label}
             name={`${label}, ${full || question}`}
             busy={guard.wheel === action && kind !== "accepted"}
-            keys={buttons.length === 1 ? "1 2" : String(i + 1)}
+            // a stop is for good: alone, it has only the key it has beside another button (NewsPage)
+            keys={buttons.length === 1 && action !== "left" ? "1 2" : String(i + 1)}
             className={inside ? "news-word" : "news-btn"}
             onClick={(el) => act(action, el)}
           />

@@ -38,6 +38,9 @@ export function RegionState(props: Props) {
       </div>
     );
   }
+  // a fault inside the service has no words for a person: the screen says only that it could not read
+  const inside = [t("error.code.internal"), t("error.status.500"), t("error.status.503")];
+  const message = inside.includes(props.message) ? t("region.read") : props.message;
   const offline = props.message === t("region.offline") || props.message === t("statusbar.offline");
   return (
     <div
@@ -46,8 +49,8 @@ export function RegionState(props: Props) {
       data-offline={offline || undefined}
       data-inline={props.inline || undefined}
     >
-      <p>{props.message}</p>
-      <Cure text={props.message} retry={props.retry} variant="outline" />
+      <p>{message}</p>
+      <Cure text={message} retry={props.retry} variant="outline" />
     </div>
   );
 }

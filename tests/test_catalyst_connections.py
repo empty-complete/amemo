@@ -8,7 +8,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from amemo import crystals, db, records
+import contract
+from amemo import crystals, db, needs, records
 from amemo.agents import accounts
 from amemo.catalyst import adapters, jobs, recovery, resources, tariffs
 from amemo.catalyst.dispatch import Connection, Refused
@@ -211,6 +212,144 @@ def due(pg):
     pg.execute("UPDATE catalyst_job SET retry_at=now()")
 
 
+def news(client, pg):
+    """What «Новое» shows of the jobs."""
+    return needs._paid(needs.Call(pg, None, "person:ann", owner=client.app.state.catalyst_owner))
+
+
+# Every way a job of Catalyst can wait or ask (catalyst.jobs makes no other). The buttons: S «Остановить»,
+# L «Войти», R «Продолжить», P «Продолжить за деньги», W «Подождать»; key – the question names a ready key.
+#
+# what it waits for          reason                    key  the card    «Новое»      what wakes it
+# WAITING, the time is known (state waiting_budget; the card says until when)
+#   a passing failure        failed, timeout           –    S           –            its time (3 minutes, twice)
+#   a limit                  limit, runs_limit         yes  S P         W P          its time, changed settings
+#   the same after «wait»                              yes  S P         –            the same
+#   the same                                           no   S           –            the same
+#   beside a new price       amount_spent, key_changed yes  S P         S P          the same
+#   a sign-in after «wait»   refused                   yes  S L R P     –            its time, the sign-in
+#   the same after «wait», «paid»                      no   S L R       –            the same
+#   a client after «wait»    failed, timeout           yes  S P         –            its time
+#   the same after «wait», «paid»                      no   S           –            the same
+#   the day of a key         key_budget                –    S           –            its time, a greater sum
+#   0.1.0a19: the same with no question kept           –    S           –            its time (a minute)
+#   0.1.0a19: a limit later than the deadline (late)        as a limit               its time (the deadline)
+# ASKING, only an answer or the named change moves it (state waiting_user)
+#   a sign-in                refused                   yes  S L P       L P          the sign-in
+#   the same                                           no   S L         S L          the same
+#   three quick tries over   failed, timeout           yes  S R P       W P          –
+#   the same                                           no   S R         S R          –
+#   six tries over, whatever was answered before
+#                            limit, failed, timeout    yes  S R P       W P          –
+#                                                      no   S R         S R          –
+#                            refused                   yes  S L R P     L P          the sign-in
+#                                                      no   S L R       S L          the same
+#                            amount_spent, key_changed yes  S R P       S P          –
+#   a new key or price       amount_spent, key_changed yes  S P         S P          changed connections
+#   the independent check    independent_review        yes  S P         S P          the same
+#   the same                                           no   S R         S R          –
+#   no runs a day at all     runs_limit                yes  S P         S P          that number, connections
+#   the same                                           no   S           S            the same
+#   no key can be paid       key_budget                no   S           S            a greater sum, connections
+#   the paid answer is lost  no question               –    S           S            – (a check: held by that name)
+#   0.1.0a19: a limit as a question                         as six tries over        the next tick (a new wait)
+# A check of a crystal (its report) has R beside S in every wait that names no ready key: the sign-in is tried now.
+# HELD by the service (paused; its records, connections or settings changed), also a check of a crystal. It is tried
+# each minute, so the card and «Новое» have S alone: S L without a connection, S R when its records changed too often.
+# QUEUED while the app is closed: S; the app wakes it. A sign-in just seen: S R, tried at once, not in «Новое».
+# L and W on a question that asks are the answer «wait»: six new tries. «Новое» shows W only where it helps.
+WAYS = [
+    # state           reason                key    more                       answered  in news  resume wait confirm
+    ("waiting_budget", "provider_timeout",   False, {"waiting": "retry"},        None,   False, "resume"),
+    ("waiting_budget", "provider_limit",     True,  {"waiting": "subscription"}, None,   True,  "resume wait confirm"),
+    ("waiting_budget", "provider_limit",     True,  {"waiting": "subscription"}, "wait", False, "resume wait confirm"),
+    ("waiting_budget", "runs_limit",         False, {"waiting": "subscription"}, None,   False, "resume"),
+    ("waiting_budget", "amount_spent",       True,  {"waiting": "subscription"}, "ask",  True,  "resume confirm"),
+    ("waiting_budget", "provider_refused",   True,  {"waiting": "subscription"}, "wait", False, "resume wait confirm"),
+    ("waiting_budget", "provider_failed",    False, {"waiting": "subscription"}, "paid", False, "resume"),
+    ("waiting_budget", "key_budget",         False, {"waiting": "budget"},       "paid", False, "resume"),
+    ("waiting_budget", None,                 False, {},                          "paid", False, "resume"),
+    ("waiting_budget", "provider_limit",     True,  {"waiting": "subscription", "late": True}, None, True,
+     "resume wait confirm"),
+    ("waiting_user",   "provider_refused",   True,  {},               None,   True, "resume wait confirm"),
+    ("waiting_user",   "provider_refused",   False, {},               None,   True, "resume wait"),
+    ("waiting_user",   "provider_refused",   False, {"signed_in": True}, "wait", False, "resume wait"),
+    ("waiting_user",   "provider_timeout",   True,  {},               None,   True, "resume wait confirm"),
+    ("waiting_user",   "provider_failed",    False, {"manual": True}, None,   True, "resume wait"),
+    ("waiting_user",   "provider_limit",     True,  {"manual": True}, "wait", True, "resume wait confirm"),
+    ("waiting_user",   "provider_limit",     False, {"manual": True}, "paid", True, "resume wait"),
+    ("waiting_user",   "provider_refused",   True,  {"manual": True}, "wait", True, "resume wait confirm"),
+    ("waiting_user",   "amount_spent",       True,  {"manual": True}, "ask",  True, "resume confirm"),
+    ("waiting_user",   "key_changed",        True,  {},               "wait", True, "confirm"),
+    ("waiting_user",   "independent_review", True,  {},               None,   True, "confirm"),
+    ("waiting_user",   "independent_review", False, {"manual": True}, "wait", True, "resume"),
+    ("waiting_user",   "runs_limit",         True,  {"manual": True}, None,   True, "resume confirm"),
+    ("waiting_user",   "runs_limit",         False, {"manual": True}, "wait", True, "resume"),
+    ("waiting_user",   "key_budget",         False, {"manual": True}, None,   True, "resume"),
+    ("waiting_user",   None,                 False, {},               "paid", True, ""),
+    ("waiting_user",   "provider_limit",     True,  {},               None,   True, "resume wait confirm"),
+    ("paused",         "replan_limit",       False, {},               None,   True, "resume"),
+    ("paused",         "settings_changed",   False, {},               "paid", True, "resume"),
+    ("paused",         None,                 False, {},               None,   False, "resume"),     # by the person
+]
+
+
+def test_a_job_that_waits_always_has_a_way_on(compare, pg, monkeypatch):
+    """The whole table on one job: it can always be stopped, a standing one is in «Новое», and «wait» gives a time."""
+    client, body, _ = compare
+    signin(monkeypatch)
+    client.post(URL, json=body).raise_for_status()
+    state = client.app.state
+    job, _ = the_job(client, pg)
+    clock = int(pg.execute("SELECT extract(epoch FROM now()+interval '1 hour')").fetchone()[0])
+    for case in WAYS:
+        kept, reason, key, more, answered, shown, ways = case
+        held = reason if kept == "paused" else None
+        proposal = reason and not held and {"id": str(job), "step": "dialectician", "switch": reason, "cost": None,
+                                            "clients": ["codex-api"] if key else [], **more}
+        if "waiting" in more:
+            proposal["retry"] = clock
+        for op in ("cancel", "resume", "wait", "confirm"):
+            with pg.transaction(force_rollback=True):
+                pg.execute("UPDATE catalyst_job SET state=%s,proposal=%s,held=%s,switch=%s,waits=6,"
+                           "retry_at=CASE WHEN %s='waiting_budget' THEN to_timestamp(%s) END WHERE id=%s",
+                           (kept, json.dumps(proposal) if proposal else None, held, answered, kept, clock, job))
+                rows = news(client, pg)
+                assert [r.values["reason"] for r in rows] == ([reason or "lost"] if shown else []), case
+                for row in rows:
+                    contract.component("Need", row.view())
+                    assert (row.values["retry"] is None) == (kept != "waiting_budget"), case
+                listed = the_job(client, pg)[1]
+                contract.component("CatalystJob", listed)
+                try:
+                    jobs.action(pg, state.catalyst_registry, state.catalyst_owner, job, {
+                        "action_key": op, "action": op, "expected_version": listed["version"],
+                        **({"proposal_id": proposal["id"]} if proposal else {})})
+                except Refused as refused:
+                    assert refused.code == "invalid_transition" and op not in ways.split() + ["cancel"], (case, op)
+                    continue
+                assert op in ways.split() + ["cancel"], (case, op)
+                after, ahead, waits, now = pg.execute(
+                    "SELECT state,retry_at>now(),waits,proposal FROM catalyst_job").fetchone()
+                assert after == {"cancel": "cancelled", "wait": "waiting_budget"}.get(op, "queued"), (case, op)
+                if op == "wait":
+                    assert ahead and not {"manual", "signed_in"} & now.keys() and not news(client, pg), case
+                    assert kept == "waiting_budget" or waits == 1, case
+
+
+@pytest.mark.parametrize("opens", [1_800_000_000, None])
+def test_the_closed_day_of_a_key_nobody_agreed_to_is_waited_for(monkeypatch, opens):
+    """Its opening brings the question that names the key. A question comes at once only when no time can help."""
+    monkeypatch.setattr(jobs, "_free", lambda *_: {})
+    monkeypatch.setattr(resources, "admission", lambda *_, **__: ("waiting_budget", opens))
+    definition = SimpleNamespace(role="analyst", connections=[Connection("key", "codex-api", "gpt-5.4")])
+    row = {"id": "job", "owner": "me", "intent": "compare", "switch": "ask", "offered": True, "limits": {},
+           "reset_at": None}
+    assert jobs._pick(None, row, "read", definition, {"order": [], "roles": {}}) == (
+        (None, "waiting_budget", {"waiting": "budget", "budget_at": opens}) if opens else
+        (None, "waiting_user", {"switch": "key_budget", "ready": False, "manual": True}))
+
+
 def test_price_of_the_unfinished_steps(monkeypatch):
     def options(_registry, kind, _snap):
         return SimpleNamespace(role=kind, connections=[
@@ -308,6 +447,12 @@ def test_the_agreed_key_runs_when_its_day_opens_before_the_subscription(compare,
     waiting, = pg.execute("SELECT state='waiting_budget' AND now()<retry_at AND retry_at<reset_at "
                           "AND switch='paid' FROM catalyst_job").fetchone()
     assert waiting
+    # the wait for the key's sum is shown with its time, and it asks nothing
+    (listed,) = client.get("/api/v1/catalyst/jobs").json()["jobs"]
+    asked = listed["proposal"]
+    assert (asked["switch"], asked["waiting"], asked["clients"]) == ("key_budget", "budget", [])
+    assert pg.execute("SELECT floor(extract(epoch FROM retry_at)) FROM catalyst_job").fetchone() == (asked["retry"],)
+    assert not news(client, pg)
     pg.execute("UPDATE catalyst_usage SET recorded_at=recorded_at-interval '25 hours' "
                "WHERE billing_event='settled' AND client='codex-api'")
     pg.execute("UPDATE catalyst_job SET retry_at=now()")
@@ -317,8 +462,6 @@ def test_the_agreed_key_runs_when_its_day_opens_before_the_subscription(compare,
 
 
 def test_a_paid_job_can_be_stopped_after_a_private_revision_changes_the_epoch(compare, pg, monkeypatch):
-    import contract
-
     client, body, calls = compare
     signin(monkeypatch)
     keyed(client, pg)
@@ -392,12 +535,15 @@ def test_waiting_for_the_subscription_survives_four_refusals_and_then_finishes(c
     assert pg.execute("SELECT state FROM catalyst_job").fetchone()[0] in ("completed", "partial")
 
 
-def test_six_automatic_retries_then_an_open_question_until_resume(compare, pg, monkeypatch):
+@pytest.mark.parametrize("reason, answer", [("provider_limit", "resume"), ("provider_refused", "wait")])
+def test_six_automatic_retries_then_an_open_question_until_the_answer(compare, pg, monkeypatch, reason, answer):
     client, body, calls = compare
     signin(monkeypatch)
-    limit = limited(client, calls)
+    keyed(client, pg)
+    limit = limited(client, calls, reason)
     client.post(URL, json=body).raise_for_status()
     run(client)
+    answer_offer(client, pg, "wait")
     for _ in range(6):
         assert the_job(client, pg)[1]["state"] == "waiting_budget"
         due(pg)
@@ -407,8 +553,17 @@ def test_six_automatic_retries_then_an_open_question_until_resume(compare, pg, m
     _, row = the_job(client, pg)
     assert row["state"] == "waiting_user" and row["proposal"]["manual"] and len(calls) == 7
     assert pg.execute("SELECT retry_at FROM catalyst_job").fetchone() == (None,)
+    # «Подождать» said before the tries were over does not hide the question
+    (shown,) = news(client, pg)
+    assert (shown.values["reason"], shown.values["clients"]) == (reason, ["codex-api"])
+    assert shown.who["client"] == "Claude Code"
     limit["limited"] = False
-    answer_offer(client, pg, "resume")
+    answer_offer(client, pg, answer)
+    if answer == "wait":
+        run(client)
+        assert len(calls) == 7 and not news(client, pg)
+        assert pg.execute("SELECT retry_at>now()+interval '14 minutes' FROM catalyst_job").fetchone() == (True,)
+        due(pg)
     run(client, rounds=3)
     assert the_job(client, pg)[1]["state"] in ("completed", "partial")
     assert len(calls) == 9
@@ -424,6 +579,12 @@ def test_no_daily_runs_is_a_question_without_an_automatic_try(compare, pg, monke
     assert row["state"] == "waiting_user" and row["proposal"]["manual"]
     assert row["proposal"]["switch"] == "runs_limit" and not calls
     assert pg.execute("SELECT retry_at FROM catalyst_job").fetchone() == (None,)
+    # a key connected meanwhile is a way on: the question names it by itself
+    keyed(client, pg)
+    the_job(client, pg)
+    run(client)
+    _, row = the_job(client, pg)
+    assert row["state"] == "waiting_user" and row["proposal"]["clients"] == ["codex-api"] and not calls
     client.put("/api/v1/catalyst/settings", json={"runs": 2}).raise_for_status()
     run(client)
     assert the_job(client, pg)[1]["state"] in ("completed", "partial") and len(calls) == 2

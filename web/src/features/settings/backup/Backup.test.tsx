@@ -90,7 +90,8 @@ test("cancel stays off, Enter tries the folder, manual copies work with the swit
 });
 
 test("cancelling the desktop picker leaves backups off until a folder is chosen", async () => {
-  const invoke = vi.fn(async (): Promise<string | null> => "C:\\Copies").mockResolvedValueOnce(null);
+  const invoke = vi.fn(async (): Promise<string | null> => "C:\\Copies");
+  invoke.mockResolvedValueOnce(null).mockRejectedValueOnce("unavailable");
   vi.stubGlobal("__TAURI__", { core: { invoke } });
   try {
     const user = userEvent.setup();
@@ -100,6 +101,10 @@ test("cancelling the desktop picker leaves backups off until a folder is chosen"
     expect(invoke).toHaveBeenCalledWith("pick_folder", { initial: null });
     expect(button).not.toBeChecked();
     expect(screen.queryByRole("textbox")).toBeNull();
+    await user.click(button);
+    const input = await screen.findByRole("textbox");
+    await user.click(input);
+    await user.keyboard("{Escape}");
     await user.click(button);
     expect(await screen.findByText("Делаем…")).toBeVisible();
     expect(autobackupMock.view.folder).toBe("C:\\Copies");

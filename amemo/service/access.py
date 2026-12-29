@@ -43,7 +43,7 @@ OWNER = ("an owner-only feature of a personal crystal (splits, groups, kind over
 DEVICE = "drafts, dictation and pages with scripts belong to the device of a local service, not to a team server"
 RUNS = ("one-run maintenance credentials exist only while maintenance runs, and maintenance is off on a team server "
         "(link review history belongs to Catalyst)")
-LOCAL = ("connecting a team crystal, its exchange and the team section of a connected crystal are done by the "
+LOCAL = ("connecting a cloud crystal, its exchange and the team section of a connected crystal are done by the "
          "member's own amemo, not by the team server")
 HOOK = "the plugin hook reads files on the machine of the service: on a team server that is the server's disk"
 TAGS = ("renaming a tag rewrites every record that carries it; on a team server that is every member's records, "
