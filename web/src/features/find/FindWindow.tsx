@@ -143,7 +143,7 @@ function Inside({ asked }: { asked: Asked }) {
       return (
         met.has("owner") && met.has("home") && met.has("documents") && !mine.some((c) => c.of === "kind")
       );
-    return !mine.length && (id === "actions" || people.length > 0);
+    return !mine.length && (id === "actions" || !!people?.length);
   });
   const sec = sections.includes(section) ? section : "all";
 

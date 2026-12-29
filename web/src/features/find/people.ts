@@ -20,9 +20,10 @@ export interface Met {
   writers: readonly string[];
 }
 
-const NOBODY: readonly Met[] = [];
+export const NOBODY: readonly Met[] = [];
 
-export function usePeople(wanted: boolean): readonly Met[] {
+/** No answer yet (or a failed request) leaves recent names in place. */
+export function usePeople(wanted: boolean): readonly Met[] | undefined {
   const own = usePeopleOn();
   const { data: list } = useQuery({
     ...people.list("", EVERYBODY),
@@ -32,7 +33,8 @@ export function usePeople(wanted: boolean): readonly Met[] {
     retry: false,
   });
   return useMemo(() => {
-    if (!wanted || !list || !own) return NOBODY;
+    if (!wanted || !own) return NOBODY;
+    if (!list) return undefined;
     const order = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
     return list.met
       .map((p): Met => {

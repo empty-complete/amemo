@@ -46,7 +46,7 @@ export function useKnown({
   tab: boolean;
   /** Letters are typed: the folders are asked for. */
   letters: boolean;
-  people: readonly Met[];
+  people: readonly Met[] | undefined;
   chips: readonly Chip[];
   actions: readonly Action[];
 }) {
@@ -148,7 +148,7 @@ export function useKnown({
       }
       if (x.of === "document") return document({ id: x.id, label: x.name, type: x.kind ?? null, year: null });
       if (x.of === "person") {
-        const met = people.find((p) => p.who === x.id);
+        const met = people ? people.find((p) => p.who === x.id) : { who: x.id, name: x.name };
         return met ? { ...person(met), side: t("find.person") } : null;
       }
       const own = byId(x.crystal ?? x.id);
@@ -158,7 +158,7 @@ export function useKnown({
         : { ...folder(own.id, own.name, x.id), side: t("find.folder") };
     },
     people: (s: string) =>
-      people.filter((p) => begins(p.name, s) || (!!p.label && begins(p.label, s))).map(person),
+      (people ?? []).filter((p) => begins(p.name, s) || (!!p.label && begins(p.label, s))).map(person),
     crystals: (s: string) =>
       crystals
         .flatMap((c, i) => [

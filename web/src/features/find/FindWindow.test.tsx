@@ -5,6 +5,7 @@ import { q } from "../../api/queries";
 import { useHotkeys } from "../../app/keys";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
+import { peopleMock } from "../../mocks/people";
 import { renderWithApp } from "../../test/render";
 import { ownerKey, pendingLaunch, takeLaunch } from "../chat/context";
 import { personPage, usePersonPage } from "../people/store";
@@ -231,20 +232,34 @@ test("«Открыть в новой вкладке»: the pages alone, and the 
 
 test("only a populated directory adds People to the search window", async () => {
   act(() => personPage.enable(true));
-  let met: { who: string; name: string }[] = [];
-  server.use(http.get("/api/v1/people", () => HttpResponse.json({ met })));
+  const met = peopleMock.rows;
+  peopleMock.rows = [];
   const { user, client } = await open();
   const tab = () => screen.queryByRole("tab", { name: "Люди" });
   await waitFor(() => expect(client.isFetching({ queryKey: ["people"] })).toBe(0));
   expect(tab()).toBeNull();
-  met = [{ who: "one", name: "Лев" }];
+  peopleMock.rows = met;
   await client.invalidateQueries({ queryKey: ["people"] });
   await user.click(await screen.findByRole("tab", { name: "Люди" }));
-  await row(/^Лев/);
-  met = [];
+  await row(/^Борис/);
+  peopleMock.rows = [];
   await client.invalidateQueries({ queryKey: ["people"] });
   await waitFor(() => expect(tab()).toBeNull());
   expect(screen.getByRole("tab", { name: "Всё" })).toHaveAttribute("aria-selected", "true");
+  expect(screen.queryByRole("option", { name: /^Борис/ })).toBeNull();
+});
+
+test("recent people keep their place until the directory confirms they are gone", async () => {
+  act(() => personPage.enable(true));
+  recent.add(OWNER, { of: "person", id: "gone", name: "Лев" });
+  server.use(http.get("/api/v1/people", () => HttpResponse.error(), { once: true }));
+  const { client } = await open();
+  await row(/^Лев/);
+  await waitFor(() => expect(client.isFetching({ queryKey: ["people"] })).toBe(0));
+  expect(screen.getByRole("option", { name: /^Лев/ })).toHaveAttribute("aria-selected", "true");
+  expect(screen.queryByRole("tab", { name: "Люди" })).toBeNull();
+  await client.invalidateQueries({ queryKey: ["people"] });
+  await screen.findByRole("tab", { name: "Люди" });
   expect(screen.queryByRole("option", { name: /^Лев/ })).toBeNull();
 });
 
