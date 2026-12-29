@@ -75,7 +75,13 @@ export function Place({
         </Focusable>
       </Tip>
       {whole ? (
-        <FrameMenu place={menu} label={t("talk.note.where")} rows={rows} onClose={() => setMenu(null)} />
+        <FrameMenu
+          place={menu}
+          label={t("talk.note.where")}
+          rows={rows}
+          onClose={() => setMenu(null)}
+          className="fmenu--place"
+        />
       ) : (
         <Suspense fallback={null}>
           <Leaving>

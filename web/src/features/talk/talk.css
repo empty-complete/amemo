@@ -1349,6 +1349,17 @@ button.tnote__place:not(:disabled)[aria-expanded="true"] {
   display: grid;
 }
 
+/* The menus open outside the panel. Lift the lists above a dark card, and the active row above the list. */
+[data-theme="dark"] :is(.fmenu--talks, .fmenu--bubble, .fmenu--place, .tmap__names, .talk .suggest) {
+  --overlay: var(--surface-secondary);
+  --quiet: var(--surface-tertiary);
+  --hover: var(--quiet);
+  --select: var(--border);
+}
+[data-theme="dark"] .talk .suggest .palette__opt[data-focused] {
+  background: var(--select);
+}
+
 /* ---- the list of the talks: only the names scroll, renaming and deleting stand still under them ---- */
 .crymenu.fmenu--talks {
   --row: 2.25rem;
