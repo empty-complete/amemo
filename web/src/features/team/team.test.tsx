@@ -410,50 +410,80 @@ test("opening a refusal from New shows just the refused records and the reason",
 // --- turning synchronisation off and disconnecting ---
 
 const OFF = `${ru.team.off_title} Метеостанция`;
-const HOME = `${ru.team.home_title} Метеостанция`;
-/** A row of the window: its name and its number. */
-const line = (dialog: HTMLElement, name: string) =>
-  within(dialog).getByText(name).closest<HTMLElement>(".settings__row");
+const OUT = "Отключить «Метеостанция»?";
+const FIRST = "Сначала отправить 2 записи? Метеостанция";
+const TWO: (typeof team)["records"] = [
+  { ref: A3, label: "Замер ветра", state: "unsent", reason: null, item: null },
+  { ref: OTHER, label: "Отчёт за ноябрь", state: "rejected", reason: "kind unknown", item: null },
+];
 
-test("removing the copy: every number in a row, records not sent can be sent or move", async () => {
+/** What the window asks of the service, in order. */
+function askedOf() {
+  const calls: unknown[] = [];
+  server.use(
+    http.post("/api/v1/crystals/:id/sync", async ({ request }) => {
+      calls.push(await request.clone().json());
+      return undefined;
+    }),
+    http.delete("/api/v1/crystals/:id/remote", () => {
+      calls.push("disconnect");
+      return undefined;
+    }),
+  );
+  return calls;
+}
+
+test("removing the copy: first «Отправить»; what the server did not take moves, and it is said", async () => {
   const user = userEvent.setup();
+  const calls = askedOf();
   connectTeam({ unsent: 2 });
-  team.records = [
-    { ref: A3, label: "Замер ветра", state: "unsent", reason: null, item: null },
-    { ref: OTHER, label: "Отчёт за ноябрь", state: "rejected", reason: "kind unknown", item: null },
-  ];
+  team.records = [...TWO];
   await renderWithApp(<SettingsView initial={`storage/c-${TEAM}`} />);
-  const row = await teamRow();
-  await user.click(within(row).getByRole("switch", { name: "Копия на этом компьютере" }));
+  await user.click(within(await teamRow()).getByRole("switch", { name: "Копия на этом компьютере" }));
+  const first = await screen.findByRole("dialog", { name: FIRST });
+  expect(within(first).getByText("На сервере их ещё нет.")).toBeInTheDocument();
+  expect(within(first).queryByRole("alert")).toBeNull();
+  expect(within(first).queryByRole("button", { name: ru.team.off_do })).toBeNull();
+  // the server took none of them
+  await user.click(within(first).getByRole("button", { name: ru.team.off_send }));
   const dialog = await screen.findByRole("dialog", { name: OFF });
-  await within(dialog).findByText(ru.team.off_removed);
-  expect(line(dialog, ru.team.off_removed)).toHaveTextContent(
-    `${ru.team.off_removed}10${ru.team.off_anchors}`,
+  expect(within(dialog).getByText("На сервере останется всё.")).toBeInTheDocument();
+  expect(within(dialog).getByRole("alert")).toHaveTextContent(
+    "2 записи не отправлены и перейдут в «Основной».",
   );
-  expect(line(dialog, ru.team.off_unsent)).toHaveTextContent(
-    /^Не отправлены2.*Замер ветра, Отчёт за ноябрь$/,
-  );
-  expect(within(dialog).getByText(ru.team.off_seen)).toBeInTheDocument();
-  expect(dialog.querySelector(".infotip")).toBeNull();
-  // the server took none of them: said, not left as it was
-  await user.click(within(dialog).getByRole("button", { name: ru.team.off_send }));
-  expect(await within(dialog).findByRole("alert")).toHaveTextContent("Не получилось отправить: 2");
-  expect(selectTrigger("Перенести в", dialog)).toHaveTextContent(db.crystals[0]?.name ?? "");
   await user.click(within(dialog).getByRole("button", { name: ru.team.off_do }));
   expect(await screen.findByText("«Метеостанция» хранится кратко.")).toBeInTheDocument();
+  expect(calls).toEqual([
+    { action: "now" },
+    { action: "disable", confirm: true, move_to: db.crystals[0]?.id },
+  ]);
 });
 
-test("turning off is blocked while sent records wait for the answer", async () => {
+test("without a connection the red line says where the records not sent stay", async () => {
+  const user = userEvent.setup();
+  connectTeam({ state: "offline", unsent: 2 });
+  team.records = [...TWO];
+  await renderWithApp(<SettingsView initial={`storage/c-${TEAM}`} />);
+  await user.click(within(await teamRow()).getByRole("button", { name: "Отключить" }));
+  const dialog = await screen.findByRole("dialog", { name: OUT });
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+    "Нет связи: 2 записи не отправлены и останутся здесь.",
+  );
+  expect(within(dialog).getByRole("button", { name: "Отключить" })).toBeEnabled();
+});
+
+test("the copy stays while sent records wait for the answer", async () => {
   const user = userEvent.setup();
   connectTeam();
   team.plan = { blocked: "in_flight" };
   await renderWithApp(<SettingsView initial={`storage/c-${TEAM}`} />);
-  const row = await teamRow();
-  await user.click(within(row).getByRole("switch", { name: "Копия на этом компьютере" }));
+  await user.click(within(await teamRow()).getByRole("switch", { name: "Копия на этом компьютере" }));
   const dialog = await screen.findByRole("dialog", { name: OFF });
   expect(await within(dialog).findByText(ru.team.off_blocked)).toBeInTheDocument();
-  expect(within(dialog).getByRole("button", { name: "Обменяться сейчас" })).toBeEnabled();
-  expect(within(dialog).getByRole("button", { name: ru.team.off_do })).toBeDisabled();
+  expect(within(dialog).queryByRole("button", { name: ru.team.off_do })).toBeNull();
+  team.plan = null;
+  await user.click(within(dialog).getByRole("button", { name: "Обменяться сейчас" }));
+  expect(await within(dialog).findByRole("button", { name: ru.team.off_do })).toBeEnabled();
 });
 
 test("disconnect keeps the copy and says so", async () => {
@@ -462,8 +492,10 @@ test("disconnect keeps the copy and says so", async () => {
   await renderWithApp(<SettingsView initial={`storage/c-${TEAM}`} />);
   const row = await teamRow();
   await user.click(within(row).getByRole("button", { name: "Отключить" }));
-  const dialog = await screen.findByRole("dialog", { name: "Отключить кристалл «Метеостанция»?" });
+  const dialog = await screen.findByRole("dialog", { name: OUT });
   expect(await within(dialog).findByText(ru.team.disconnect_text)).toBeInTheDocument();
+  // nothing of the person's own is there to keep
+  expect(within(dialog).queryByRole("checkbox")).toBeNull();
   const leave = holdLeaving();
   await user.click(within(dialog).getByRole("button", { name: "Отключить" }));
   expect(await screen.findByText("Кристалл «Метеостанция» отключён.")).toBeInTheDocument();
@@ -485,78 +517,55 @@ test("disconnect sends future records back to the main crystal", async () => {
   onTestFinished(() => rememberTarget(null));
   await renderWithApp(<SettingsView initial={`storage/c-${TEAM}`} />);
   await user.click(within(await teamRow()).getByRole("button", { name: "Отключить" }));
-  const dialog = await screen.findByRole("dialog", { name: "Отключить кристалл «Метеостанция»?" });
+  const dialog = await screen.findByRole("dialog", { name: OUT });
   await user.click(await within(dialog).findByRole("button", { name: "Отключить" }));
   await screen.findByText("«Метеостанция» отключён, новые записи идут в «Основной»");
   expect(selectTrigger("Новые записи")).toHaveTextContent("Основной");
 });
 
-test("the own records of the copy: bringing them home is a question of its own before disconnecting", async () => {
+test.each([
+  ["off as it opens: only the disconnecting", false],
+  ["on: they go home first, the others leave", true],
+])("«Оставить у себя мои 3 записи», %s", async (_name, ticked) => {
   const user = userEvent.setup();
+  const calls = askedOf();
   connectTeam();
   team.home = 3;
-  const calls: string[] = [];
-  const seen = ({ request }: { request: Request }) => {
-    const path = new URL(request.url).pathname;
-    if (request.method === "POST" && path.endsWith("/sync")) calls.push("sync");
-    if (request.method === "DELETE" && path.endsWith("/remote")) calls.push("remote");
-  };
-  server.events.on("request:start", seen);
   await renderWithApp(<SettingsView initial={`storage/c-${TEAM}`} />);
-  const row = await teamRow();
-  const ask = async () => {
-    await user.click(within(row).getByRole("button", { name: "Отключить" }));
-    const home = await screen.findByRole("dialog", { name: HOME });
-    const where = ru.team.off_home.replace("{{crystal}}", db.crystals[0]?.name ?? "");
-    await within(home).findByText(where);
-    expect(line(home, where)).toHaveTextContent(`${where}3`);
-    expect(line(home, ru.team.off_removed)).toHaveTextContent("9");
-    // the copy goes here too: from then on the server is asked for every record
-    expect(within(home).getByText(ru.team.off_seen)).toBeInTheDocument();
-    return home;
-  };
-  // left in the copy: the question of disconnecting says so
-  const first = await ask();
-  await user.click(within(first).getByRole("button", { name: ru.team.home_stay }));
-  const left = await screen.findByRole("dialog", { name: "Отключить кристалл «Метеостанция»?" });
-  expect(line(left, ru.team.disconnect_own)).toHaveTextContent("3");
-  await user.click(within(left).getByRole("button", { name: ru.team.cancel }));
-  expect(calls).toEqual([]);
-  // brought home: nothing of the person's own is left behind
-  const second = await ask();
-  await user.click(within(second).getByRole("button", { name: ru.team.home_do }));
-  const again = await screen.findByRole("dialog", { name: "Отключить кристалл «Метеостанция»?" });
-  expect(within(again).queryByText(ru.team.disconnect_own)).toBeNull();
-  expect(calls).toEqual(["sync"]);
-  await user.click(await within(again).findByRole("button", { name: "Отключить" }));
+  await user.click(within(await teamRow()).getByRole("button", { name: "Отключить" }));
+  const dialog = await screen.findByRole("dialog", { name: OUT });
+  const keep = await within(dialog).findByRole("checkbox", { name: "Оставить у себя мои 3 записи" });
+  expect(keep).not.toBeChecked();
+  expect(within(dialog).queryByText(ru.team.disconnect_rest)).toBeNull();
+  if (ticked) {
+    await user.click(keep);
+    expect(within(dialog).getByText(ru.team.disconnect_rest)).toBeInTheDocument();
+  }
+  await user.click(within(dialog).getByRole("button", { name: "Отключить" }));
   expect(await screen.findByText("Кристалл «Метеостанция» отключён.")).toBeInTheDocument();
-  expect(calls).toEqual(["sync", "remote"]);
-  server.events.removeListener("request:start", seen);
+  const home = { action: "disable", confirm: true, move_to: null };
+  expect(calls).toEqual(ticked ? [home, "disconnect"] : ["disconnect"]);
 });
 
-test("what «Отправить» sent before the question of the own records is not counted again after it", async () => {
+test("what «Отправить» sent is not counted again by the question of disconnecting", async () => {
   const user = userEvent.setup();
-  connectTeam({ unsent: 1 });
+  connectTeam({ unsent: 2 });
   team.home = 3;
-  team.records = [{ ref: A3, label: "Замер ветра", state: "unsent", reason: null, item: null }];
+  team.records = [...TWO];
   server.use(
     http.post("/api/v1/crystals/:id/sync", () => {
-      team.records = []; // the server took it
+      team.records = []; // the server took them
       return undefined;
     }),
   );
   await renderWithApp(<SettingsView initial={`storage/c-${TEAM}`} />);
-  const row = await teamRow();
-  await user.click(within(row).getByRole("button", { name: "Отключить" }));
-  const home = await screen.findByRole("dialog", { name: HOME });
-  await user.click(await within(home).findByRole("button", { name: ru.team.off_send }));
-  await waitFor(() => expect(within(home).queryByText(ru.team.off_unsent)).toBeNull());
-  const stay = within(home).getByRole("button", { name: ru.team.home_stay });
-  await waitFor(() => expect(stay).toBeEnabled());
-  await user.click(stay);
-  const left = await screen.findByRole("dialog", { name: "Отключить кристалл «Метеостанция»?" });
-  expect(line(left, ru.team.disconnect_own)).toHaveTextContent("3");
-  expect(within(left).queryByText(ru.team.disconnect_unsent)).toBeNull();
+  await user.click(within(await teamRow()).getByRole("button", { name: "Отключить" }));
+  const first = await screen.findByRole("dialog", { name: FIRST });
+  expect(within(first).queryByRole("checkbox")).toBeNull();
+  await user.click(within(first).getByRole("button", { name: ru.team.off_send }));
+  const dialog = await screen.findByRole("dialog", { name: OUT });
+  await user.click(within(dialog).getByRole("checkbox", { name: "Оставить у себя мои 3 записи" }));
+  expect(within(dialog).queryByRole("alert")).toBeNull();
 });
 
 // --- records ---

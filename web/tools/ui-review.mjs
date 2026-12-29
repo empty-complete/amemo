@@ -3161,20 +3161,22 @@ const scenes = {
     await row.waitFor();
     await row.getByRole("switch", { name: t("team.local_copy") }).click();
     const dialog = page.getByRole("dialog");
-    await dialog.getByText(t("team.off_removed")).waitFor();
+    const send = dialog.getByRole("button", { name: t("team.off_send"), exact: true });
+    await send.waitFor();
     await shot(page, "42-team-off-confirm");
     // the server took none of them
-    await dialog.getByRole("button", { name: t("team.off_send") }).click();
+    await send.click();
     await dialog.getByRole("alert").waitFor();
     await shot(page, "42-team-off-not-sent");
     await dialog.getByRole("button", { name: t("team.cancel") }).click();
-    // own records go home first: a question of its own, then the one of disconnecting
     await row.getByRole("button", { name: t("team.disconnect"), exact: true }).click();
-    await dialog.getByText(t("team.off_removed")).waitFor();
-    await shot(page, "42-team-home-first");
-    await dialog.getByRole("button", { name: t("team.home_stay") }).click();
-    await dialog.getByText(t("team.disconnect_own")).waitFor();
+    await send.click();
+    await dialog.getByRole("alert").waitFor();
     await shot(page, "42-team-disconnect-confirm");
+    // the own records stay with the person: one tick in the same window
+    await dialog.getByRole("checkbox").click();
+    await dialog.getByText(t("team.disconnect_rest")).waitFor();
+    await shot(page, "42-team-home-first");
   },
   async "43-team-records"(page) {
     const ref = await find("Проверить крепление мачты");

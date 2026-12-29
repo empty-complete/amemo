@@ -1,22 +1,25 @@
-// «Хранить кратко» (net-9): the copy of a cloud crystal leaves this computer; or disconnecting the crystal. What
-// happens to the records stands in rows with their numbers, from the service's own plan (GET /crystals/{id}/sync/plan),
-// not computed here: how many go, how many return to each personal crystal, how many are not sent and where they move.
-// Nothing is removed without this step. Disconnecting leaves the person's own records in the read-only copy: whether to
-// bring them home is asked first, as a question of its own, by the same removal; the question of disconnecting follows.
+// «Убрать копию»: the copy of a cloud crystal leaves this computer; or disconnecting the crystal. Every number is from
+// the service's own plan (GET /crystals/{id}/sync/plan), not computed here. Records the server does not have are asked
+// about first, as a question of its own: «Сначала отправить 3 записи?». What could not go is said in red with where it
+// stays: nothing is lost, the service moves it to a personal crystal or leaves it in the read-only copy.
+// Disconnecting leaves the person's own records in the copy; «Оставить у себя» brings them home by the same removal.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { errorText } from "../../api/errors";
+import { ApiError, errorText } from "../../api/errors";
 import { refreshTeam, remoteApi, teamQ } from "../../api/queries/team";
+import { Check } from "../../ui/Check";
 import { RegionState } from "../../ui/RegionState";
 import { Select } from "../../ui/Select";
 import { Window, WindowFoot } from "../../ui/Window";
 import { Group, Row } from "../settings/Row";
-import { firstNames } from "./names";
-import type { Crystal } from "./state";
+import { type Crystal, linkState, STOPPED } from "./state";
 import "./i18n/load";
 import "./team-dialogs.css";
+
+const noServer = (e: unknown) =>
+  e instanceof ApiError && (e.code === "unreachable" || e.code === "needs_connection");
 
 export function LeaveDialog({
   crystal,
@@ -35,78 +38,92 @@ export function LeaveDialog({
   const { t } = useTranslation();
   const qc = useQueryClient();
   const ids = useId();
-  const leaving = useQuery({ ...teamQ.plan(crystal.id, "disconnect"), enabled: action === "disconnect" });
-  // «Оставить в копии»: the own records are not brought home
-  const [stay, setStay] = useState(false);
-  const homeward = action === "disconnect" && !stay && !!leaving.data?.home;
-  const removes = action === "disable" || homeward;
-  const removal = useQuery({ ...teamQ.plan(crystal.id, "disable"), enabled: removes });
-  const plan = removes ? removal : leaving;
+  const off = action === "disable";
+  const leaving = useQuery({ ...teamQ.plan(crystal.id, "disconnect"), enabled: !off });
+  // the removal of the copy: the deed itself, or what «Оставить у себя» does before disconnecting
+  const removal = useQuery({ ...teamQ.plan(crystal.id, "disable"), enabled: off || !!leaving.data?.home });
+  const plan = off ? removal : leaving;
   const p = plan.data;
+  const own = !off && removal.data && !removal.data.blocked ? (leaving.data?.home ?? 0) : 0;
+  const [keep, setKeep] = useState(false);
+  const removes = off || (keep && own > 0);
   const personal = crystals.filter((c) => !c.remote);
   const [into, setInto] = useState(personal.find((c) => c.main)?.id ?? personal[0]?.id ?? "");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
+  // the exchange was asked for and did not end the matter; or it found no server
+  const [tried, setTried] = useState(false);
+  const [lost, setLost] = useState(false);
 
-  const run = async (deed: () => Promise<void>) => {
+  const state = crystal.remote ? linkState(crystal.remote) : "off";
+  const offline = lost || state === "offline";
+  const count = p?.unsent_count ?? 0;
+  const first = !tried && !offline && !STOPPED.includes(state) && count > 0;
+  // sent records wait for the answer: until the exchange ends the copy cannot go
+  const waits = !first && off && !!p?.blocked;
+  const unsent = removes ? (removal.data?.unsent_count ?? 0) : count;
+
+  const send = async () => {
+    setBusy(true);
+    setFailure("");
+    let refused: unknown = null;
+    try {
+      await remoteApi.sync(crystal.id, { action: "now" });
+    } catch (e) {
+      refused = e;
+    }
+    refreshTeam(qc);
+    const left = (await plan.refetch()).data;
+    if (!off && removal.data) await removal.refetch();
+    setLost(noServer(refused));
+    // records left behind are told by the question itself; why an exchange does not end is told here
+    if (refused && left?.blocked) setFailure(errorText(refused, t("region.offline")));
+    setTried(true);
+    setBusy(false);
+  };
+  const leave = async () => {
     setBusy(true);
     setFailure("");
     try {
-      await deed();
+      if (removes)
+        await remoteApi.sync(crystal.id, {
+          action: "disable",
+          confirm: true,
+          move_to: removal.data?.move_required ? into : null,
+        });
+      if (!off) await remoteApi.disconnect(crystal.id);
+      refreshTeam(qc);
+      onDone(t(off ? "team.sync_off_done" : "team.disconnected", { name: crystal.name }));
     } catch (e) {
+      // the own records may be home already: the next press only disconnects
+      refreshTeam(qc);
+      await plan.refetch();
       setFailure(errorText(e, t("region.offline")));
     } finally {
       setBusy(false);
     }
   };
-  const remove = () =>
-    run(async () => {
-      await remoteApi.sync(crystal.id, {
-        action: "disable",
-        confirm: true,
-        move_to: p?.move_required ? into : null,
-      });
-      refreshTeam(qc);
-      if (homeward) await leaving.refetch();
-      else onDone(t("team.sync_off_done", { name: crystal.name }));
-    });
-  const disconnect = () =>
-    run(async () => {
-      await remoteApi.disconnect(crystal.id);
-      refreshTeam(qc);
-      onDone(t("team.disconnected", { name: crystal.name }));
-    });
-  const leave = () => {
-    setFailure("");
-    setStay(true);
-  };
-  // «Отправить»: the exchange, then the numbers again; what the server did not take is said, not left as it was
-  const send = () =>
-    run(async () => {
-      await remoteApi.sync(crystal.id, { action: "now" });
-      refreshTeam(qc);
-      const left = (await plan.refetch()).data?.unsent_count;
-      // the question of disconnecting comes next: its numbers were read before the exchange too
-      if (homeward) await leaving.refetch();
-      if (left) setFailure(t("team.off_not_sent", { count: left }));
-    });
 
-  const unsent = p?.unsent.map((u) => u.label || u.ref) ?? [];
-  const title = homeward
-    ? t("team.home_title")
-    : removes
-      ? t("team.off_title")
-      : t("team.disconnect_title", { name: crystal.name });
+  const title = first
+    ? t("team.off_first", { count })
+    : t(off ? "team.off_title" : "team.disconnect_title", { name: crystal.name });
+  const text = first
+    ? t("team.off_first_text", { count })
+    : t(waits ? "team.off_blocked" : off ? "team.off_text" : "team.disconnect_text");
+  const where = personal.find((c) => c.id === into)?.name ?? "";
+  const stays = t(removes ? "team.off_moves" : "team.off_stays", { count: unsent, crystal: where });
+  const red = offline ? t("team.off_offline", { what: stays }) : stays;
+  const left = !first && !waits && unsent > 0 ? red : "";
 
   return (
     <Window
       title={title}
-      label={removes ? `${title} ${crystal.name}` : undefined}
+      label={off || first ? `${title} ${crystal.name}` : undefined}
       describedBy={`${ids}-text`}
       busy={busy}
       onOpenChange={(open) => !open && onClose()}
     >
-      {plan.isPending ? (
+      {plan.isPending || removal.isLoading ? (
         <RegionState state="loading" />
       ) : plan.isError || !p ? (
         <RegionState
@@ -116,45 +133,17 @@ export function LeaveDialog({
         />
       ) : (
         <>
-          <div id={`${ids}-text`}>
-            {removes ? (
-              <div className="teamdlg__found">
-                <strong>{crystal.name}</strong>
-              </div>
-            ) : (
-              <p>
-                {crystal.remote?.sync === false
-                  ? t("team.disconnect_brief")
-                  : t(p.copy_kept ? "team.disconnect_text" : "team.disconnect_empty")}
-              </p>
-            )}
-          </div>
-          <Group>
-            {removes && !!p.removed && (
-              <Row label={t("team.off_removed")} hint={t("team.off_anchors")}>
-                {p.removed}
-              </Row>
-            )}
-            {p.homes?.map((h) => (
-              <Row key={h.crystal} label={t("team.off_home", { crystal: h.name })}>
-                {h.count}
-              </Row>
-            ))}
-            {!removes && !!p.home && <Row label={t("team.disconnect_own")}>{p.home}</Row>}
-            {!!p.unsent_count && (
-              <Row
-                label={t(removes ? "team.off_unsent" : "team.disconnect_unsent")}
-                hint={firstNames(t, unsent, p.unsent_count)}
-              >
-                {p.unsent_count}
-                {!p.blocked && (
-                  <Button size="sm" variant="secondary" isPending={busy} onPress={() => void send()}>
-                    {t("team.off_send")}
-                  </Button>
-                )}
-              </Row>
-            )}
-            {p.move_required && (
+          <p id={`${ids}-text`}>{text}</p>
+          {!first && own > 0 && (
+            <Check checked={keep} onChange={setKeep} disabled={busy}>
+              {t("team.disconnect_keep", { count: own })}
+            </Check>
+          )}
+          {!first && !off && removes && !!removal.data?.removed && (
+            <p className="teamdlg__muted">{t("team.disconnect_rest")}</p>
+          )}
+          {left && removes && personal.length > 1 && (
+            <Group>
               <Row label={t("team.move_to")}>
                 <Select label={t("team.move_to")} value={into} onChange={setInto}>
                   {personal.map((c) => (
@@ -164,34 +153,33 @@ export function LeaveDialog({
                   ))}
                 </Select>
               </Row>
-            )}
-            {p.blocked && (
-              <Row label={t("team.off_blocked")}>
-                <Button size="sm" variant="secondary" isPending={busy} onPress={() => void send()}>
-                  {t("team.now")}
-                </Button>
-              </Row>
-            )}
-          </Group>
-          {removes && <p>{t("team.off_seen")}</p>}
-          {failure && (
+            </Group>
+          )}
+          {(left || failure) && (
             <p className="crymerge__error" role="alert">
-              {failure}
+              {[left, failure].filter(Boolean).join(" ")}
             </p>
           )}
           <WindowFoot>
-            <Button size="sm" variant="ghost" onPress={homeward ? leave : onClose} isDisabled={busy}>
-              {t(homeward ? "team.home_stay" : "team.cancel")}
+            <Button size="sm" variant="ghost" onPress={onClose} isDisabled={busy}>
+              {t("team.cancel")}
             </Button>
-            <Button
-              size="sm"
-              variant={homeward ? "primary" : "danger"}
-              isPending={busy}
-              isDisabled={!!p.blocked || (p.move_required && !into)}
-              onPress={() => void (removes ? remove() : disconnect())}
-            >
-              {t(homeward ? "team.home_do" : removes ? "team.off_do" : "team.disconnect_do")}
-            </Button>
+            {first || waits ? (
+              <Button key="send" size="sm" variant="primary" isPending={busy} onPress={() => void send()}>
+                {t(first ? "team.off_send" : "team.now")}
+              </Button>
+            ) : (
+              <Button
+                key="leave"
+                size="sm"
+                variant="danger"
+                isPending={busy}
+                isDisabled={removes && unsent > 0 && !into}
+                onPress={() => void leave()}
+              >
+                {t(off ? "team.off_do" : "team.disconnect_do")}
+              </Button>
+            )}
           </WindowFoot>
         </>
       )}
