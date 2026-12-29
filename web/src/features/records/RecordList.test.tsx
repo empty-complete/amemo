@@ -8,7 +8,7 @@ import { db, newId } from "../../mocks/db";
 import { problem } from "../../mocks/documents";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
-import { connectTeam, TEAM } from "../../mocks/team";
+import { connectTeam, TEAM, team } from "../../mocks/team";
 import { holdLeaving } from "../../test/leaving";
 import { renderWithApp } from "../../test/render";
 import { draftKey, dropDraft, saveDraft } from "../write/drafts";
@@ -102,6 +102,19 @@ test("a record Catalyst asks about: one word in its row, an edit that waits come
   await renderWithApp(<RecordList folder={null} title="Все записи" />);
   expect(await screen.findByText("Есть правка")).toBeVisible();
   expect(screen.getAllByText("Есть вопрос")).toHaveLength(1);
+});
+
+test("a record the server refused says so in its row, before any other word", async () => {
+  connectTeam();
+  const [first] = db.records;
+  if (!first) throw new Error("no sample record");
+  Object.assign(first, { asks: true });
+  db.placement[first.ref] = TEAM;
+  const { ref, label } = first;
+  team.records = [{ ref, label, state: "rejected", reason: "the kind is unknown", item: null }];
+  await renderWithApp(<RecordList folder={null} title="Все записи" />);
+  expect(await screen.findByText("Не принято")).toBeVisible();
+  expect(screen.queryByText("Есть вопрос")).toBeNull();
 });
 
 test("a title typed over a record and not in it yet names its row; one of another person does not", async () => {

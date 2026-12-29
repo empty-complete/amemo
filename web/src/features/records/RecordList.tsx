@@ -20,7 +20,7 @@ import { CrystalSelect } from "../crystals/CrystalSelect";
 import { rememberCrystal, useCrystal } from "../crystals/choice";
 import { useKindVocab } from "../crystals/kindVocab";
 import { useReferenceWindow } from "../references/open";
-import { linkState } from "../team/state";
+import { linkState, useSyncMarks } from "../team/state";
 import { asRow, away, places, type Summary, subjects, useListRows, useRowNeeds } from "./listRows";
 import { hasFilter, RecordFilters } from "./RecordFilters";
 import { kindLabel, recordPath } from "./RecordLinks";
@@ -103,7 +103,11 @@ export function RecordList({
   const rows = items.slice(0, shown);
   const review = person && !session?.off?.includes("review") && !!rows.length && !filter.away;
   const needs = useRowNeeds(folder, crystal, review, rows);
+  const synced = useSyncMarks();
   const need = (ref: string) => {
+    // what others do not have comes before a question about the text
+    const state = synced.get(ref)?.state;
+    if (state === "rejected" || state === "lost") return t(`team.record.${state}`);
     const key = needs.get(ref);
     return key && t(key);
   };

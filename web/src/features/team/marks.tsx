@@ -6,7 +6,7 @@ import type { SyncRecord } from "../../api/queries/team";
 import { Tip } from "../../ui/IconButton";
 import { Sign } from "../../ui/InfoTip";
 import { Icon, type IconName } from "../../ui/icons";
-import { type LinkState, LOOK, useSyncMarks } from "./state";
+import { type LinkState, LOOK } from "./state";
 import { readable, stateText } from "./words";
 import "./record-i18n/load";
 import "./team.css";
@@ -98,21 +98,5 @@ export function RecordMark({ rec }: { rec: SyncRecord }) {
         </span>
       </Focusable>
     </Tip>
-  );
-}
-
-/** In a list row or a search hit (inside a link): the icon and the word, the sentence in the hint — nothing focusable
- * inside the link. Nothing for an ordinary record. */
-export function RowSyncMark({ recordRef }: { recordRef: string }) {
-  const { t } = useTranslation();
-  const rec = useSyncMarks().get(recordRef);
-  if (!rec) return null;
-  const [icon, tone] = RECORD[rec.state];
-  const tip = [recordTip(t, rec), separateReason(rec)].filter(Boolean).join("\n");
-  return (
-    <span className="recmark recmark--row" data-tone={tone} data-state={rec.state} data-tip={tip}>
-      {icon === "fault" ? <Sign /> : <Icon name={icon} size={14} />}
-      <span className="recmark__word">{t(`team.record.${rec.state}`)}</span>
-    </span>
   );
 }
