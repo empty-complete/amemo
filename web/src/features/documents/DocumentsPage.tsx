@@ -261,6 +261,7 @@ export function DocumentsPage() {
       {docs.error && !docs.isFetchNextPageError && (
         <ReadFault error={docs.error} retry={() => void docs.refetch()} />
       )}
+      {docs.isFetchNextPageError && <ReadFault error={docs.error} retry={() => void docs.fetchNextPage()} />}
       {docs.isLoading && (
         <RegionState
           state="loading"
@@ -307,7 +308,6 @@ export function DocumentsPage() {
           ))}
         </MovingRows>
       )}
-      {docs.isFetchNextPageError && <ReadFault error={docs.error} retry={() => void docs.fetchNextPage()} />}
       {docs.hasNextPage && !docs.isFetchNextPageError && (
         <Button
           size="sm"

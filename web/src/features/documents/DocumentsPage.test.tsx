@@ -300,8 +300,8 @@ test("losing the connection leaves the first page readable and retries the missi
   expect(first).toBeVisible();
   expect(container.querySelectorAll(".docs-row")).toHaveLength(1);
   const retry = docs.getByRole("button", { name: "Повторить" });
-  expect(first.compareDocumentPosition(fault)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-  expect(first.compareDocumentPosition(retry)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(first.compareDocumentPosition(fault)).toBe(Node.DOCUMENT_POSITION_PRECEDING);
+  expect(first.compareDocumentPosition(retry)).toBe(Node.DOCUMENT_POSITION_PRECEDING);
   await userEvent.click(retry);
   expect(await docs.findByRole("link", { name: "Погода" })).toBeVisible();
   expect(docs.getByRole("link", { name: ROW.label })).toBeVisible();
