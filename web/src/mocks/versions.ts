@@ -63,6 +63,7 @@ const PROGRAM: S["VersionPerson"] = {
 
 /** What the mock answers; tests change it, resetVersions() puts it back. */
 export const versionsMock = {
+  news: {} as Record<string, { ref: string; version: string }>,
   sample: null as { cloud: typeof LAB; author: string; synced: string } | null,
   undo: null as { changeset: string; ref: string; revision: number; state: VersionState | null } | null,
   /** null (the default in tests): the record has no other version (RecordView.versions absent); the browser
@@ -314,11 +315,37 @@ function graph(ref: string, revision: string | null = null): S["VersionGraph"] {
         can: i ? ["take"] : [],
       });
     });
-    const named = wanted(nodes, ref, revision);
     const head = rev(view.revision);
+    const versions: S["VersionLine"][] = [{ ...own, ref, crystal: crystalOf(ref), head }];
+    const other = m.news[ref];
+    const remote = other && db.views[other.ref];
+    if (other && remote) {
+      const author = remote.credit?.person;
+      nodes.push(
+        node(other.version, "lab", remote.revision, {
+          who: { ...who(author?.name ?? m.sample.author), uid: author?.uid },
+          at: remote.recorded_at,
+          current: true,
+          can: ["take", "merge"],
+        }),
+      );
+      versions.push({
+        ...own,
+        id: "lab",
+        ref: other.ref,
+        kind: "cloud",
+        crystal: m.sample.cloud,
+        head: other.version,
+        state: "apart_same",
+        connection: m.connection,
+        synced_at: m.sample.synced,
+        can: ["compare"],
+      });
+    }
+    const named = wanted(nodes, ref, revision);
     return {
       shown: named?.id ?? head,
-      versions: [{ ...own, ref, crystal: crystalOf(ref), head }],
+      versions,
       nodes,
       next: null,
       shortened: false,
@@ -489,6 +516,7 @@ function graph(ref: string, revision: string | null = null): S["VersionGraph"] {
 
 /** RecordView.version_count: the rows of «Версии» without the technical ones; revision — a record alone. */
 export function versionCount(ref: string, revision: number): number {
+  if (versionsMock.news[ref]) return revision + 1;
   return recordVersions(ref) ? graph(ref).nodes.filter((n) => !n.technical).length : revision;
 }
 
@@ -598,11 +626,14 @@ function changes(from: string, to: string): S["VersionChange"][] {
   return [{ field: "body", slot: "ru", kind: "text", from, to, added: [], removed: [] }];
 }
 
-function samplePreview(chosen: S["VersionChoice"][]): S["VersionMergePreview"] {
-  const base = point(R.shared);
-  const heads = { mine: ownerHead(), other: R.lab3 };
-  const mine = textAt(point(heads.mine));
-  const other = textAt(point(heads.other));
+function samplePreview(chosen: S["VersionChoice"][], ref: string): S["VersionMergePreview"] {
+  const pair = versionsMock.news[ref];
+  const base = point(R.shared, ref);
+  const heads = pair
+    ? { mine: rev(db.views[ref]?.revision ?? 1), other: pair.version }
+    : { mine: ownerHead(), other: R.lab3 };
+  const mine = textAt(point(heads.mine, ref));
+  const other = textAt(point(heads.other, ref));
   const choice = chosen.find((c) => c.id === "p1");
   const texts = { mine, other, both: [mine, other].join("\n\n"), text: choice?.text ?? "" };
   const ru = texts[choice?.take ?? "mine"];
@@ -616,7 +647,7 @@ function samplePreview(chosen: S["VersionChoice"][]): S["VersionMergePreview"] {
     places: [place],
     texts: { "body.ru": [{ id: place.id }] },
     result: {
-      payload: { ...db.views[VERSIONED]?.payload, body: { ru } },
+      payload: { ...db.views[ref]?.payload, body: { ru } },
       changes: changes(mine, ru),
       digest: resultDigest(chosen.length),
       open: choice ? 0 : 1,
@@ -626,9 +657,12 @@ function samplePreview(chosen: S["VersionChoice"][]): S["VersionMergePreview"] {
   };
 }
 
-export function mergePreview(body: Record<string, unknown> | null = null): S["VersionMergePreview"] {
+export function mergePreview(
+  body: Record<string, unknown> | null = null,
+  ref = VERSIONED,
+): S["VersionMergePreview"] {
   const m = versionsMock;
-  if (m.sample) return samplePreview(chosenOf(body));
+  if (m.sample) return samplePreview(chosenOf(body), ref);
   // no shared past proven (state unknown): no base, every difference is a place
   const unproven = m.state === "unknown";
   const places: S["VersionPlace"][] =
@@ -770,9 +804,9 @@ export const handlersVersions = [
     const same = versionsMock.state === "same" || from === to;
     return HttpResponse.json({ from: point(from), to: point(to), same, changes: same ? [] : CHANGES });
   }),
-  http.post(`${BASE}/merge/preview`, async ({ request }) => {
+  http.post(`${BASE}/merge/preview`, async ({ params, request }) => {
     const body = await record("merge/preview", request);
-    return refused("local") ?? HttpResponse.json(mergePreview(body));
+    return refused("local") ?? HttpResponse.json(mergePreview(body, String(params.ref)));
   }),
   http.post(`${BASE}/merge`, async ({ params, request }) => {
     const body = await record("merge", request);
@@ -786,7 +820,10 @@ export const handlersVersions = [
       choices.length < versionsMock.places
     )
       return problem(400, "choice_missing");
-    if (db.show) return applyVersion(String(params.ref), mergePreview(body).result.payload, true);
+    if (db.show) {
+      const ref = String(params.ref);
+      return applyVersion(ref, mergePreview(body, ref).result.payload, true);
+    }
     return HttpResponse.json(done(String(params.ref)));
   }),
   http.post(`${BASE}/take`, async ({ params, request }) => {

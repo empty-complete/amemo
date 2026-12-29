@@ -156,6 +156,19 @@ test("news names records that open, including one pair, and an answer can be und
   const { items } = await call<S["Needs"]>("needs");
   expect(items.length).toBeGreaterThan(10);
   const all = items.flatMap((row) => [row, ...row.items]);
+  const versions = all.filter((row) => row.kind === "versions");
+  expect(versions).toHaveLength(3);
+  for (const row of versions) {
+    const { version } = row.values as NonNullable<S["NeedValues"]["versions"]>;
+    const path = `records/${row.refs[0]?.ref}/versions`;
+    const graph = await call<S["VersionGraph"]>(`${path}?revision=${version}`);
+    expect(graph.wanted).toMatchObject({ found: true, id: version });
+    const node = graph.nodes.find((n) => n.id === version);
+    expect(node?.who.name).toBe("Анна Белова");
+    const preview = await call<S["VersionMergePreview"]>(`${path}/merge/preview`, {});
+    expect(preview.heads.other).toBe(version);
+    expect(preview.places[0]?.mine).not.toBe(preview.places[0]?.other);
+  }
   for (const row of all) {
     for (const r of row.refs) expect(db.views[r.ref]?.payload.label.ru).toBe(r.title);
   }

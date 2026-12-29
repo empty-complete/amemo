@@ -24,7 +24,7 @@ import { rightsMock } from "./rights";
 import { sampleTalk } from "./talk";
 import { connectTeam, ME, TEAM, TEAM_NAME, team } from "./team";
 import { teamWorkMock } from "./teamWork";
-import { CLOUD_REF, VERSIONED, versionPayload, versionsMock } from "./versions";
+import { CLOUD_REF, R, VERSIONED, versionPayload, versionsMock } from "./versions";
 
 type Mode = "sample" | "first";
 type Need = components["schemas"]["Need"];
@@ -132,6 +132,7 @@ function news() {
   news.set(TEAM, { events });
   teamWorkMock.state.kinds.set(TEAM, { team: true, allowed: null });
   const refs = new Map<string, string>([["Канатная дорога на Чайную гору", road]]);
+  versionsMock.news = {};
   const link = (one: Need["refs"][number]) => {
     if (!one.title) return;
     const known = refs.get(one.title);
@@ -143,6 +144,13 @@ function news() {
     if (row.who?.name === "Ирина Волкова") row.who = ANNA;
     row.refs.forEach(link);
     row.items.forEach(connect);
+    if (row.kind === "declined") row.key = row.key.replace(/:[^:]+$/, `:${R.shared}`);
+    if (row.kind === "versions" && row.refs[0]) {
+      const i = Object.keys(versionsMock.news).length;
+      const version = id(117 + i);
+      versionsMock.news[row.refs[0].ref] = { ref: meteo(`e0${i}`), version };
+      row.values = { ...row.values, version };
+    }
     if (row.kind === "two_values") {
       const values = row.values as NonNullable<components["schemas"]["NeedValues"]["two_values"]>;
       values.sides.forEach(link);
@@ -360,7 +368,8 @@ function records({ refs, pair }: ReturnType<typeof news>) {
     if (!row || !view) return;
     if (crystal === TEAM) {
       const event = teamWorkMock.state.news.get(TEAM)?.events.find((one) => one.ref === ref);
-      const by = event ? (event.by.uid === ANNA.uid ? ANNA : TIMUR) : db.records.length % 2 ? ANNA : TIMUR;
+      const anna = Object.values(versionsMock.news).some((other) => other.ref === ref);
+      const by = (event ? event.by.uid === ANNA.uid : anna || db.records.length % 2) ? ANNA : TIMUR;
       const agent = by === ANNA ? "person:belova" : "person:kim";
       const written = sampleWriter(agent, by);
       Object.assign(row, written);
@@ -379,7 +388,19 @@ function records({ refs, pair }: ReturnType<typeof news>) {
     const event = teamWorkMock.state.news.get(TEAM)?.events.find((one) => one.ref === ref);
     const kind = event?.kind ?? (ref === road ? "project" : label.endsWith("?") ? "question" : "note");
     const text = NOTES[label] ?? `${label}. Сверить с журналом нижней станции на следующем обходе.`;
-    put(ref, label, text, kind, shared.has(ref) ? TEAM : MAIN.id, ref === road ? [meteo("08")] : [road]);
+    const other = versionsMock.news[ref];
+    const crystal = shared.has(ref) && !other ? TEAM : MAIN.id;
+    put(ref, label, text, kind, crystal, ref === road ? [meteo("08")] : [road]);
+    if (other) {
+      const updates: Record<string, string> = {
+        "Как снимать людей с кабины": "До учений проверить радиосвязь с дежурным на обеих станциях.",
+        "Ветер на опоре 5": "На пятой опоре ветер измеряем каждый час, а при порывах каждые десять минут.",
+        "Смена длится двенадцать часов": "Зимой дежурные сменяют друг друга каждые восемь часов.",
+      };
+      put(other.ref, `${label} · Метеостанция`, updates[label] ?? text, kind, TEAM);
+      dateRecord(ref, ago(74));
+      dateRecord(other.ref, ago(26));
+    }
   }
   pair.forEach(({ ref }, i) => {
     const text = i ? "Подписал акт приёмки опор." : "Ведёт монтаж на Чайной горе.";
