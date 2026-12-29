@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { server } from "../../mocks/node";
+import { holdLeaving } from "../../test/leaving";
 import { renderWithApp } from "../../test/render";
 import KindFile from "./KindFile";
 import { OntologyWizard } from "./OntologyWizard";
@@ -213,12 +214,19 @@ test("a previous version needs its preview and an explicit press to replace the 
   const ready = await screen.findByRole("dialog", { name: "Готовые виды" });
   expect(within(ready).getByRole("radio", { name: "Исследования" })).toBeVisible();
   expect(within(ready).queryByText("Дополнительно")).toBeNull();
+  const leave = holdLeaving();
   await user.keyboard("{Escape}");
+  expect(ready.closest(".modal-overlay")).toHaveAttribute("inert");
+  await leave.done();
+  expect(ready).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Вернуть" }));
   const dialog = await screen.findByRole("dialog", { name: "Заменить виды?" });
   expect(applied).toEqual([]);
   await user.click(within(dialog).getByRole("button", { name: "Заменить" }));
   await screen.findByText("Виды заменены");
+  await waitFor(() => expect(dialog.closest(".modal-overlay")).toHaveAttribute("inert"));
+  await leave.done();
+  expect(dialog).not.toBeInTheDocument();
   expect(applied).toEqual([{ preview }]);
 });
 
