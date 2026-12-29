@@ -32,6 +32,12 @@ test("only a whole trailing quantity with the same sign and unit replaces the va
   expect(valueBesideTitle("Power: 2 MW", "2 mW")).toBe("2 mW");
 });
 
+test("a spaced dash separates the title from a positive value", () => {
+  expect(valueBesideTitle("Порог – 20 °C", "20 °C")).toBe("");
+  expect(valueBesideTitle("Порог – 20 °C", "−20 °C")).toBe("−20 °C");
+  expect(valueBesideTitle("Порог − 20 °C", "20 °C")).toBe("20 °C");
+});
+
 test("составные единицы UCUM словами", () => {
   expect(formatValue({ amount: 26, unit: "A.h" })).toBe("26 А·ч");
   expect(unitLabel("A.h", "en")).toBe("A·h");
