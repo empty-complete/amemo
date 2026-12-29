@@ -600,13 +600,14 @@ test("what «Отправить» sent is not counted again by the question of d
 // a code we know is told in our words alone; the text of the server stands behind «Подробнее» where we have none, or
 // where it names the field
 test.each([
-  ["kind_not_allowed", "Сервер не принял запись. Вид не разрешён в этом кристалле. Выберите другой.", false],
-  ["schema", "Сервер не принял запись. Не по правилам вида.", true],
+  ["kind_not_allowed", "Вид не разрешён в этом кристалле. Выберите другой.", false],
+  ["schema", "Не по правилам вида.", true],
   ["brand_new", "Сервер не принял запись.", true],
 ])("a refusal by the code %s: the sentence and the text of the server", async (code, sentence, more) => {
   connectTeam();
   db.placement[A3] = TEAM;
   const issues = [{ code, message: "the kind field is unknown" }];
+  if (code === "kind_not_allowed") issues.unshift({ code: "schema", message: "" });
   const reason = "the kind field is unknown";
   team.records = [{ ref: A3, label: "x", state: "rejected", reason, issues, item: null }];
   await renderWithApp(<RecordPage recordRef={A3} />, `/atom/${A3}`);
