@@ -232,7 +232,9 @@ file gets a new version (`objects.ingest`), only quotations that can no longer b
 `source_changed` question on current and pending revisions. A source without a quote prompts no question.
 A quote of at least 15 characters on its checked page still counts even if the old text was forgotten.
 Shorter quotes and page moves need both texts. When a move is clear, amemo updates the page automatically.
-If the new text is incomplete, the question waits for the file to be read (`moved.arrived`). This skips rejected, deprecated and superseded records.
+If the new text is incomplete, the question waits for the file to be read (`moved.arrived`). An answer from
+Documents covers the file versions shown in the window. Later changes get a new question. This skips
+rejected, deprecated and superseded records.
 
 A new record written by a person (`person:…`) is `verified` at once. Levels 1 to 4 still run and their remarks
 stay in the report. When a person changes a quoted source, the record returns to `draft` for another comparison.

@@ -3731,7 +3731,7 @@ def _catch_up(conn: psycopg.Connection, remote, store) -> None:
 
 
 def review_resolve(conn: psycopg.Connection, item_id, *, agent: str, outcome, note=None, confidence=None,
-                   store=None, choices=None, whole=None, shown=None) -> dict:
+                   store=None, choices=None, whole=None, shown=None, shown_files=None) -> dict:
     """Решить пункт: verification_id, статус записи после решения и id новых пунктов (queued). Права — библиотека:
     человек решает всё (confirmed, refuted), модель — только на сервере команды (_outside_program), только semantic, не
     свой пакет и с уверенностью confidence.
@@ -3773,11 +3773,14 @@ def review_resolve(conn: psycopg.Connection, item_id, *, agent: str, outcome, no
                     number = sync._server_n(conn, row[2], began)[0] if type(began) is int else None
                     sync.require_card_home(conn, remote, cards.home_gone(
                         sync.home_there(conn, remote, row[2], number), waits), agent=agent)
+            if shown_files is not None:
+                review.check_shown_files(shown_files)
             body = {"outcome": outcome, **({"note": note} if note is not None else {}),
                     **({"confidence": confidence} if confidence is not None else {}),
                     **({"choices": choices} if choices is not None else {}),
                     **({"whole": whole} if whole is not None else {}),
-                    **({"shown": shown} if shown is not None else {})}
+                    **({"shown": shown} if shown is not None else {}),
+                    **({"shown_files": shown_files} if shown_files is not None else {})}
             result = sync.forward(conn, remote, "POST", f"/api/v1/review/items/{iid}/resolve", body, agent=agent)
             _catch_up(conn, remote, store)
             return {**result, "warnings": warnings} if warnings else result
@@ -3790,7 +3793,7 @@ def review_resolve(conn: psycopg.Connection, item_id, *, agent: str, outcome, no
                                  "person confirms: a program decides nothing here", code="forbidden")
     result = review.resolve(conn, iid, _enum(outcome, "outcome", OUTCOMES), agent=agent,
                             confidence=_number(confidence, "confidence", low=0, high=1),
-                            note=_note(note), choices=choices, whole=bool(whole), shown=shown)
+                            note=_note(note), choices=choices, whole=bool(whole), shown=shown, shown_files=shown_files)
     return {"verification_id": str(result["verification_id"]), "status": result["status"],
             "queued": [str(q["id"]) for q in result["queued"]], **({"warnings": warnings} if warnings else {})}
 
