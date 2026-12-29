@@ -26,6 +26,19 @@ async function open(step: string, query: string) {
 
 const press = (name: string) => userEvent.click(screen.getByRole("button", { name }));
 
+test("Orca can be skipped even after it asks for permission, without granting access", async () => {
+  const { bridge } = await open("orca", "orca=1");
+  const install = vi.spyOn(bridge, "installOrca");
+  expect(screen.getByRole("button", { name: "Connect" })).toHaveClass("button--primary");
+  expect(screen.getByRole("button", { name: "Skip" })).toHaveClass("button--outline");
+  await press("Connect");
+  expect(await screen.findByRole("button", { name: "Allow" })).toHaveClass("button--primary");
+  expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
+  await press("Skip");
+  expect(screen.getByRole("heading", { name: "amemo is ready" })).toBeVisible();
+  expect(install.mock.calls).toEqual([[null]]);
+});
+
 test("only the programs of this computer are offered, and a connected one says so and stays", async () => {
   const user = userEvent.setup();
   const { asked } = await open("agents", "left=1");

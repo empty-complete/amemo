@@ -10,7 +10,7 @@ one program that is the installer wizard, the amemo window and the tray icon.
   language, the folders, the programs and the start with Windows. Scan recognition is turned on in Settings →
   Documents; the desktop icon is a tick of the NSIS installer. The wizard checks that PostgreSQL can open the data
   folder (8.3 short names for paths outside the ANSI code page) and offers `C:\amemo-data` otherwise.
-- **Restore from a backup** — a link in the step of the data folder: a folder with the auto backup →
+- **Restore from a backup** — a button in the step of the data folder: a folder with the auto backup →
   `src-tauri/src/backup.rs` finds its newest whole copy (Python is not here yet) → `amemo setup --restore FOLDER`
   (`amemo/cli/first_restore.py`) checks every byte and begins the crystal with it. A refusal comes back to that step, and
   the cluster and `amemo.toml` this run made go, so another data folder can be chosen. The app closed in the middle: the

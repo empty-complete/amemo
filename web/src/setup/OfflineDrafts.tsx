@@ -118,7 +118,7 @@ export function OfflineDrafts({ bridge, lang }: { bridge: Bridge; lang: Lang }) 
         <Button className="wz__primary" isDisabled={!text.trim() || writing} onPress={() => void save()}>
           {t("start.drafts.save")}
         </Button>
-        <Button variant="ghost" onPress={() => open(null)}>
+        <Button variant="outline" onPress={() => open(null)}>
           {t("start.drafts.new")}
         </Button>
       </div>

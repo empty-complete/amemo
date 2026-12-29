@@ -3,9 +3,14 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Bridge, OrcaInstall } from "./bridge";
 
-export function OrcaSetup({ bridge }: { bridge: Bridge }) {
+interface Props {
+  bridge: Bridge;
+  result: OrcaInstall | null;
+  onResult: (result: OrcaInstall | null) => void;
+}
+
+export function OrcaSetup({ bridge, result, onResult }: Props) {
   const { t } = useTranslation();
-  const [result, setResult] = useState<OrcaInstall | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -14,9 +19,9 @@ export function OrcaSetup({ bridge }: { bridge: Bridge }) {
     setPending(true);
     setError(null);
     try {
-      setResult(await bridge.installOrca(result?.status === "approval" ? result.fingerprint : null));
+      onResult(await bridge.installOrca(result?.status === "approval" ? result.fingerprint : null));
     } catch (e) {
-      setResult(null);
+      onResult(null);
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setPending(false);
@@ -43,7 +48,7 @@ export function OrcaSetup({ bridge }: { bridge: Bridge }) {
           {error}
         </p>
       )}
-      <Button variant="outline" isPending={pending} onPress={() => void install()}>
+      <Button className="wz__primary" isPending={pending} onPress={() => void install()}>
         {t(result?.status === "approval" ? "orca.approve" : "orca.prepare")}
       </Button>
     </div>

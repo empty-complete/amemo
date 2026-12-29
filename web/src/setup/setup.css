@@ -164,7 +164,8 @@ li[data-state="done"] .wz__num-dot {
 .wz__content > * {
   max-width: 640px;
 }
-.wz[data-step="install"] .wz__content > * {
+.wz[data-step="install"] .wz__content > *,
+.wz__content > .wz__checks {
   max-width: none;
 }
 .wz h1 {
@@ -483,11 +484,14 @@ li[data-state="done"] .wz__num-dot {
   stroke-linejoin: round;
 }
 
-/* готово */
+/* подключение Orca и готово */
 .wz__checks {
   display: flex;
   flex-direction: column;
   gap: var(--s-xs);
+}
+.wz__checks .wz__primary {
+  align-self: flex-end;
 }
 .wz__check {
   display: flex;
@@ -569,6 +573,11 @@ li[data-state="done"] .wz__num-dot {
   background: var(--surface-secondary);
 }
 .st__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-self: flex-end;
+  justify-content: flex-end;
+  gap: var(--s-xs);
   margin-top: var(--s-lg);
 }
 

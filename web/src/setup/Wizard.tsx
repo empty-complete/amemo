@@ -10,6 +10,7 @@ import {
   type FolderCheck,
   type FoundBackup,
   type Lang,
+  type OrcaInstall,
   PROGRAMS,
   type Progress,
   REFUSALS,
@@ -52,6 +53,7 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
   const [agents, setAgents] = useState<AgentId[]>(() => defaults.agents.map((a) => a.id));
   const [progress, setProgress] = useState<Partial<Record<Stage, Progress>>>({});
   const [installState, setInstallState] = useState<InstallState>("idle");
+  const [orca, setOrca] = useState<OrcaInstall | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [autostart, setAutostart] = useState(true);
   const [opening, setOpening] = useState(false);
@@ -119,7 +121,7 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
   }, [step, run]);
 
   const findBackup = async () => {
-    setLooking(true); // и пока открыт выбор папки: «Далее» без ответа начал бы новый кристалл молча
+    setLooking(true); // и пока открыт выбор папки: «Дальше» без ответа начал бы новый кристалл молча
     try {
       const folder = await bridge.pickFolder(null);
       if (!folder) return;
@@ -145,6 +147,7 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
   const connectedNow =
     progress.agents?.state === "done" && agents.some((a) => a !== "orca" && !refused.includes(a));
   const canNext = step !== "data" || dataOk;
+  const skipOrca = step === "orca" && orca?.status !== "installed";
   const next = () => setStep(steps[index + 1] ?? step);
   const back = () => setStep(steps[index - 1] ?? step);
 
@@ -209,7 +212,7 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
           </p>
         )}
         <Button
-          variant="ghost"
+          variant="outline"
           className="wz__link"
           isPending={looking}
           onPress={() => (backup ? setBackup(null) : void findBackup())}
@@ -245,7 +248,7 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
           </div>
         )}
         {docsDir && (
-          <Button variant="ghost" className="wz__link" onPress={() => setDocsDir(null)}>
+          <Button variant="outline" className="wz__link" onPress={() => setDocsDir(null)}>
             {t("docs.clear")}
           </Button>
         )}
@@ -315,7 +318,7 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
       </div>
     );
   } else if (step === "orca") {
-    body = <OrcaSetup bridge={bridge} />;
+    body = <OrcaSetup bridge={bridge} result={orca} onResult={setOrca} />;
   } else {
     body = (
       <>
@@ -407,13 +410,13 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
           </div>
           <footer className="wz__foot">
             {index > 0 && step !== "install" && step !== "orca" && step !== "done" && (
-              <Button variant="ghost" onPress={back}>
+              <Button variant="outline" onPress={back}>
                 {t("nav.back")}
               </Button>
             )}
             <span className="wz__spacer" />
-            {step === "docs" && !docsDir && (
-              <Button variant="ghost" onPress={next}>
+            {((step === "docs" && !docsDir) || skipOrca) && (
+              <Button variant="outline" onPress={next}>
                 {t("nav.skip")}
               </Button>
             )}
@@ -441,7 +444,7 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
                 {t("done.open")}
               </Button>
             )}
-            {step !== "install" && step !== "done" && (
+            {step !== "install" && step !== "done" && !skipOrca && (
               <Button className="wz__primary" isDisabled={!canNext} onPress={next}>
                 {step === "agents" ? t("nav.install") : t("nav.next")}
               </Button>

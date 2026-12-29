@@ -49,15 +49,15 @@ for (const lang of ["ru", "en"] as const) {
 
 const BACKUP = {
   ru: {
-    link: "Восстановить из бэкапа",
+    restore: "Восстановить из бэкапа",
     found: "Бэкап от 26 декабря, 21:40",
     none: "В папке нет бэкапа",
-    next: "Далее",
+    next: "Дальше",
     install: "Установить",
     stage: "Восстановление из бэкапа",
   },
   en: {
-    link: "Restore from a backup",
+    restore: "Restore from a backup",
     found: "Backup of 26 December, 21:40",
     none: "No backup in this folder",
     next: "Next",
@@ -66,7 +66,7 @@ const BACKUP = {
   },
 } as const;
 
-// первый запуск из бэкапа: отказ, найденная копия и её шаг установки (сама ссылка — на снимке шага data)
+// первый запуск из бэкапа: отказ, найденная копия и её шаг установки (сама кнопка — на снимке шага data)
 for (const lang of ["ru", "en"] as const) {
   for (const theme of ["light", "dark"] as const) {
     test(`снимки бэкапа: ${lang}, ${theme}`, async ({ page }, info) => {
@@ -78,13 +78,13 @@ for (const lang of ["ru", "en"] as const) {
         await info.attach(`${lang}-${theme}-${name}`, { body: shot, contentType: "image/png" });
       };
       await open(page, `lang=${lang}&step=data&backup=none&fast=1`, theme);
-      await press(words.link);
+      await press(words.restore);
       await expect(page.getByRole("alert")).toHaveText(words.none);
       await expect(page.getByRole("button", { name: words.next })).toBeEnabled();
       await shoot("2-data-no-backup");
 
       await open(page, `lang=${lang}&step=data&freeze=restore&fast=1`, theme);
-      await press(words.link);
+      await press(words.restore);
       await expect(page.getByRole("status")).toHaveText(words.found);
       await shoot("2-data-backup");
       await press(words.next);
@@ -166,16 +166,16 @@ test("программа не подключилась: установка ко�
 test("папка с символами вне кодировки Windows: подсказка и запасной путь", async ({ page }) => {
   await open(page, "step=data&nonansi=1&fast=1", "light");
   await expect(page.getByRole("alert")).toContainText("Путь не подойдёт");
-  await expect(page.getByRole("button", { name: "Далее" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Дальше" })).toBeDisabled();
   await page.getByRole("button", { name: "Использовать C:\\amemo-data" }).click();
   await expect(page.getByText("C:\\amemo-data", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Далее" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Дальше" })).toBeEnabled();
 });
 
 test("мало места: дальше нельзя", async ({ page }) => {
   await open(page, "step=data&low=1&fast=1", "light");
   await expect(page.getByText(/Мало места/)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Далее" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Дальше" })).toBeDisabled();
 });
 
 test("ошибка установки: сообщение и «Повторить»", async ({ page }) => {
@@ -262,6 +262,8 @@ test("Orca IDE requires consent", async ({ page }) => {
   await axe(page);
   await page.getByRole("button", { name: "Allow" }).click();
   await expect(page.getByRole("status")).toContainText("amemo is in Orca IDE");
+  await expect(page.getByRole("button", { name: "Skip" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Next" })).toHaveClass(/button--primary/);
   await page.getByRole("button", { name: "Next" }).click();
   await expect(page.getByRole("heading", { name: "amemo is ready" })).toBeVisible();
 });
