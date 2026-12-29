@@ -361,7 +361,7 @@
       "author_other": "author of {{count}} records"
     },
     "ask_invite": "Ask for a new link",
-    "always_allowed": "People, places and documents are always allowed.",
+    "always_allowed": "Always takes: {{kinds}}",
     "read_only": "You only read",
     "read_write": "You read and write",
     "local_copy": "Copy on this computer",
