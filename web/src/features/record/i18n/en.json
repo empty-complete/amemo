@@ -28,9 +28,9 @@
     "more": "More",
     "menu": "Menu",
     "retry": "Try again",
-    "failed": "Did not open",
+    "failed": "Could not read",
     "move_offline": "Record not moved: no connection",
-    "text_failed": "The text did not open",
+    "text_failed": "Could not read",
     "add_text": "Add text",
     "versions": "Versions",
     "panel": {

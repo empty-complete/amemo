@@ -5,7 +5,7 @@ import { tabs } from "../../app/tabs/store";
 import { Cure } from "../../ui/Cure";
 import "./i18n/load";
 
-/** «Не открылось · Повторить», in the place of what did not come; «Обновить» for a window out of date. */
+/** «Не удалось прочитать · Повторить» in place of what did not come, «Обновить» for an outdated window. */
 export function Failed({ retry, text }: { retry: () => void; text?: string }) {
   const { t } = useTranslation();
   const words = text ?? t("page.failed");
