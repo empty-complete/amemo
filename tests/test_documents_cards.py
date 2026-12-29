@@ -38,6 +38,11 @@ def rows(kb, store, **kw) -> dict:
         return document_list.rows(kb, store, **kw)
 
 
+def test_citation_count_looks_up_the_current_revision_of_each_citing_record():
+    assert visibility.current_sql("cr.atom_id") in document_list.RECORDS
+    assert "atom_current" not in document_list.RECORDS
+
+
 def test_p5_1_every_added_file_has_a_card_also_when_only_its_name_is_known(start, tmp_path, monkeypatch):
     monkeypatch.setattr(places, "TEMP_ROOTS", ())            # папка тестов сама лежит во временной
     client = start(person=True)
@@ -250,6 +255,8 @@ def test_p6_25_remove_refuses_a_cited_document_and_otherwise_keeps_file_copy_and
             "sources": [{"object": f"obj:{a.object_id}", "object_version": a.n, "digest": a.digest, "quote": text,
                          "selectors": [{"type": "page", "value": "1"}]}]}
     assert check.submit(kb, store, docs, [Proposal("atom", note)], agent=PERSON).state == "approved"
+    assert document_list.card(kb, store, card_a)["records"] == 1
+    assert next(r for r in rows(kb, store)["items"] if r["card"] == str(card_a))["records"] == 1
     with pytest.raises(document_list.Cited) as refused:
         document_list.remove(kb, [str(card_a)], agent=PERSON)
     assert refused.value.records == 1
