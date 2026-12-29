@@ -293,7 +293,7 @@ export default ({ t, open, openPlace, shot, phone, base }) => {
     if (name === "general-loading" || name === "general-failed") {
       await page.goto(base + "/ui/?settings=general");
       const state = name === "general-loading" ? ".setgray" : ".region-msg";
-      return page.locator(`.setwin ${state}`).first().waitFor();
+      return page.locator(`.setview__body ${state}`).first().waitFor();
     }
     await openPlace(page, "general");
     const win = page.locator(".setwin");

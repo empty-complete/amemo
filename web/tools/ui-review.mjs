@@ -3156,7 +3156,7 @@ const scenes = {
     await dialog.getByRole("alert").waitFor();
     await shot(page, "42-team-disconnect-confirm");
     // the own records stay with the person: one tick in the same window
-    await dialog.getByRole("checkbox").click();
+    await dialog.locator(".uicheck").click();
     await dialog.getByText(t("team.disconnect_rest")).waitFor();
     await shot(page, "42-team-home-first");
   },
