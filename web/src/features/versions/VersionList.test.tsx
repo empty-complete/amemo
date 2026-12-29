@@ -60,7 +60,8 @@ test("only days with several versions show times, even when one version is folde
   await renderWithApp(<Page graph={graph} />);
   expect(row("v37").querySelector("time")).toHaveTextContent("26 дек., 14:05");
   expect(row("v38").querySelector("time")?.textContent).not.toContain(":");
-  expect(shortDate(at(14), "en", true)).toBe("26 Dec, 14:05");
+  expect(shortDate(at(14), "en")).toBe("Dec 26");
+  expect(shortDate(at(14), "en", true)).toBe("Dec 26, 14:05");
   await userEvent.click(screen.getByRole("button", { name: "Ещё 17" }));
   expect(row("v36").querySelector("time")).toHaveTextContent("26 дек., 13:05");
 });
