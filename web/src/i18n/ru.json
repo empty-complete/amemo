@@ -834,7 +834,7 @@
   },
   "review": {
     "field": {
-      "label": "Заголовок",
+      "label": "Название",
       "summary_plain": "Суть",
       "body": "Текст",
       "content": "Значения",
