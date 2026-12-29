@@ -204,7 +204,8 @@ export function wholeAddress(typed: string): string | null {
   const text = typed.trim();
   try {
     const url = new URL(text.includes("://") ? text : `https://${text}`);
-    const bare = url.pathname === "/" && !url.search && !url.hash && !url.username && !url.password;
+    const path = url.pathname === "/" || url.pathname === "/mcp";
+    const bare = path && !url.search && !url.hash && !url.username && !url.password;
     return url.protocol === "https:" && bare && url.hostname.includes(".") ? url.origin : null;
   } catch {
     return null;

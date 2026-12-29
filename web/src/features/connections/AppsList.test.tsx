@@ -263,7 +263,7 @@ test("«Свой адрес»: who came by the earlier one says so, and the chan
   expect(within(own).getByRole("alert")).toHaveTextContent("Нужен адрес https без пути.");
   expect(sent).toEqual([]);
   await user.clear(field);
-  await user.type(field, "amemo.example.org");
+  await user.type(field, "https://amemo.example.org/mcp");
   await user.click(save);
   expect(await screen.findByText("https://amemo.example.org/mcp")).toBeInTheDocument();
   expect(sent).toEqual([["cloud-access/address", { address: "https://amemo.example.org" }]]);
