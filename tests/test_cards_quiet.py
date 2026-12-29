@@ -99,6 +99,34 @@ def test_a_card_is_no_row_of_the_library_list_unless_the_kind_document_is_asked(
     assert f"atm:{got}" in {i["ref"] for i in lookup.list_records(kb, kinds=["document"])["items"]}
 
 
+def test_sample_tools_refuse_a_base_with_only_a_document_card_unless_forced(kb, tmp_path, monkeypatch):
+    from contextlib import nullcontext
+    from pathlib import Path
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from amemo import db, settings
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "tools"))
+    import seed_sample
+    import seed_sample_en
+
+    committed(kb, card("Метеостанции", cards_support.SAMPLES["book"]))
+    assert api.base(kb)["counts"]["atoms"] == 0
+    cfg = SimpleNamespace(dsn="", data=tmp_path, docs=tmp_path, agent=PERSON)
+    monkeypatch.setattr(settings, "load", lambda: cfg)
+    monkeypatch.setattr(db, "connect", lambda dsn: nullcontext(kb))
+    monkeypatch.setattr(db, "prepare", lambda conn: None)
+    monkeypatch.setenv("AMEMO_PACKS", "")
+    for tool in (seed_sample, seed_sample_en):
+        seed = Mock(return_value={"records": 1, "open": 0})
+        monkeypatch.setattr(tool, "seed", seed)
+        assert tool.main([]) == 2
+        seed.assert_not_called()
+        assert tool.main(["--force"]) == 0
+        seed.assert_called_once()
+
+
 def test_the_number_beside_a_folder_leaves_out_the_cards_its_list_does_not_show(kb, store, docs):
     got = committed(kb, card("Метеостанции", cards_support.SAMPLES["book"]))
     note = committed(kb, {"kind": "fact", "label": {"ru": "Заметка"}, "summary_plain": {"ru": "Заметка."}})

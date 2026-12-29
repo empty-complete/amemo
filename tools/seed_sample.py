@@ -231,8 +231,7 @@ def main(argv=None) -> int:
         return 2
     with db.connect(s.dsn) as conn:
         db.prepare(conn)
-        counts = api.base(conn)["counts"]
-        if counts["atoms"] + counts.get("entities", 0) and not args.force:
+        if not args.force and conn.execute("SELECT EXISTS (SELECT 1 FROM atom)").fetchone()[0]:
             print("amemo: в базе уже есть записи — образец пишется в пустую базу (или --force)", file=sys.stderr)
             return 2
         try:
