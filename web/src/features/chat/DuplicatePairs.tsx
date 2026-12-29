@@ -88,9 +88,9 @@ function PairCard({ pair }: { pair: Pair }) {
       ) : (
         <Acts>
           <Button size="sm" variant="outline" isDisabled={busy} onPress={different}>
-            {t("dup.chat_different")}
+            {t("dup.state.different")}
           </Button>
-          <Button size="sm" isDisabled={busy} onPress={() => setMerging(true)}>
+          <Button size="sm" variant="outline" isDisabled={busy} onPress={() => setMerging(true)}>
             {t("dup.merge")}
           </Button>
         </Acts>

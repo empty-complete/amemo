@@ -30,7 +30,7 @@
     "read_on": "Read on",
     "pages": "{{read}} of {{total}} pages",
     "without_search": "Without searching records",
-    "hidden": "The answer is hidden: a record in it is closed",
+    "hidden": "The answer is hidden: it held a record you no longer see",
     "lost_picture": "The picture was not kept",
     "think": "Thinking…",
     "search": "Searching records…",
@@ -97,8 +97,7 @@
       "atoms": "Records",
       "objects": "Files",
       "links": "Links",
-      "review_open": "Questions for you",
-      "pending_proposals": "Catalyst’s proposals"
+      "review_open": "Questions for you"
     }
   }
 }

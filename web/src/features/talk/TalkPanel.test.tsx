@@ -482,7 +482,7 @@ test("words that could not be written at once say why on their card; a record ch
     id: crypto.randomUUID(),
     how: "said",
     title: "Трос",
-    text: "Трос",
+    text: "Трос.",
     links: [],
     crystal: null,
     folder: null,
@@ -497,15 +497,22 @@ test("words that could not be written at once say why on their card; a record ch
   const { panel, user } = await start(talk, post);
   const old = within(await panel.findByRole("region", { name: "Новая запись" }));
   expect(old.getByRole("link", { name: "Трос" })).toBeInTheDocument();
-  expect(old.getAllByText("Трос")).toHaveLength(1);
+  expect(old.getAllByText(/^Трос\.?$/)).toHaveLength(1);
   expect(old.queryByRole("button", { name: "Отменить" })).toBeNull();
   await user.type(await fieldOf(panel), "Запиши: Трос провисает.{Enter}");
   await waitFor(() => expect(panel.getAllByRole("region", { name: "Новая запись" })).toHaveLength(2));
   const card = panel.getAllByRole("region", { name: "Новая запись" }).at(-1);
-  expect(card?.querySelector(".tnote__x")).toBeNull();
-  expect(card && within(card).getByRole("button", { name: "Править" })).toBeInTheDocument();
-  expect(card && within(card).getByRole("alert")).not.toBeEmptyDOMElement();
-  expect(card && within(card).getByRole("button", { name: "Записать" })).toBeInTheDocument();
+  if (!card) throw new Error("no card");
+  const offered = within(card);
+  expect(card.querySelector(".tnote__x")).toBeNull();
+  expect(offered.getByRole("button", { name: "Править" })).toBeInTheDocument();
+  expect(offered.getByRole("alert")).not.toBeEmptyDOMElement();
+  expect(offered.getByRole("button", { name: "Записать" })).toBeInTheDocument();
+  const title = offered.getByRole("textbox", { name: "Название" });
+  await user.type(title, ".");
+  expect(card.querySelector(".tnote__x")).toBeNull();
+  await user.type(title, " Ещё");
+  expect(await offered.findByText("Трос.")).toBeInTheDocument();
 });
 
 test("a check begins with its card, about the crystal the person has called; put away, it can be had back", async () => {
@@ -518,7 +525,7 @@ test("a check begins with its card, about the crystal the person has called; put
     const { scope } = (await request.json()) as { scope: { crystals: string[]; atoms: null } };
     looked.push(scope);
     await wait;
-    const cost = { atoms: 25, mode: "incremental", max_calls: 9, max_cost: 0 };
+    const cost = { atoms: 25, mode: "incremental", max_calls: 9, max_cost: 0, days: 6 };
     return HttpResponse.json({ ...cost, report: crypto.randomUUID(), scope, crystal_names: ["Основной"] });
   });
   const text = "Проверь кристалл «Основной»";
@@ -532,6 +539,7 @@ test("a check begins with its card, about the crystal the person has called; put
   ready();
   const ask = within(await panel.findByRole("region", { name: "Проверить кристалл «Основной»?" }));
   expect(ask.getByText("25 записей")).toBeInTheDocument();
+  expect(ask.getByText("Займёт около 6 дней")).toBeInTheDocument();
   expect(panel.queryByText("Проверить записи?")).toBeNull();
   expect(ask.queryByRole("checkbox")).toBeNull();
   expect(looked).toEqual([{ crystals: [MAIN_CRYSTAL], atoms: null }]);
@@ -580,7 +588,7 @@ test("a hidden answer says why in one line, and nothing is offered after it", as
   const last = talk.turns.at(-1);
   if (last) Object.assign(last, { answer: "", sources: [], withheld: true });
   const { panel } = await start(talk);
-  expect(panel.getByText("Ответ скрыт: запись из него закрыта")).toBeInTheDocument();
+  expect(panel.getByText("Ответ скрыт: в нём была запись, которую вы больше не видите")).toBeInTheDocument();
   expect(panel.queryByRole("button", { name: "Когда проверить крепление?" })).toBeNull();
 });
 
@@ -633,6 +641,15 @@ test("with no program left the last work still says what it does and can be stop
   expect(await panel.findByText("Идёт разбор")).toBeInTheDocument();
   await user.click(panel.getByRole("button", { name: "Остановить" }));
   await waitFor(() => expect(sent).toEqual([expect.objectContaining({ action: "cancel" })]));
+});
+
+test("a limit with no reset names the account without promising a time", async () => {
+  const unanswered = sampleTalk().unanswered.filter((q) => q.reason === "usage_limit");
+  const { panel } = await start(
+    usual({ unanswered: unanswered.map((q) => ({ ...q, created_at: new Date().toISOString() })) }),
+    http.get("/api/v1/chat/usage", () => HttpResponse.json({ providers: [] })),
+  );
+  expect(await panel.findByText("Лимит Claude кончился")).toBeVisible();
 });
 
 test("a question that ran into a limit waits, and another model answers it by itself", async () => {

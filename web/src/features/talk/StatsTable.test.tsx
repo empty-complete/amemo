@@ -17,5 +17,5 @@ test("each number leads where one works with it, and the questions to the news, 
   expect(screen.getByRole("link", { name: "749" })).toHaveAttribute("href", expect.stringContaining("map"));
   expect(screen.getByRole("link", { name: "34" })).toHaveAttribute("href", "/news");
   expect(screen.getByRole("row", { name: "Questions for you 34" })).toBeInTheDocument();
-  expect(screen.getByRole("row", { name: "Catalyst’s proposals 7" })).toBeInTheDocument();
+  expect(screen.getAllByRole("row")).toHaveLength(4);
 });

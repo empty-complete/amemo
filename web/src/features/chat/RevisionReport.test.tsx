@@ -78,7 +78,19 @@ test("находка: утверждение и одна причина", async 
   expect(lines?.[1]).toHaveClass("muted");
 });
 
-test("отчёт: дата, одна строка о прочитанном и находки; способ и счётчики — под «Подробнее»", async () => {
+test.each([
+  [true, "Вторая модель не подтвердила"],
+  [false, "Не подтверждено"],
+] as const)("неподтверждённая находка: отдельная модель — %s", async (independent, reason) => {
+  const value = report(independent);
+  value.findings = value.findings.map((item) => ({ ...item, unverified: true }));
+  server.use(http.get(`*/api/v1/catalyst/reports/${ID}`, () => HttpResponse.json(value)));
+  await renderWithApp(<RevisionReport id={ID} owner="owner-unverified" />);
+  expect(await screen.findByText(reason)).toHaveClass("muted");
+  expect(screen.queryByText("Нет паспорта.")).toBeNull();
+});
+
+test("подробности проверки без способа и счётчиков", async () => {
   const user = userEvent.setup();
   await show(false);
   expect(await screen.findByRole("heading", { name: /^Проверка 21 декабря/ })).toBeVisible();
@@ -88,14 +100,14 @@ test("отчёт: дата, одна строка о прочитанном и �
   await user.click(more);
   expect(more).toHaveAttribute("aria-expanded", "true");
   const details = within(more.closest(".cat-more") as HTMLElement);
-  // рецензент на той же модели: независимой проверка не названа
-  expect(details.getByText(/Другая модель выводы не проверяла/)).toBeInTheDocument();
+  expect(details.queryByText(/Модели читали/)).toBeNull();
+  expect(details.queryByRole("definition")).toBeNull();
   expect(details.getByText("Читается только начало записи или выбранный фрагмент.")).toBeInTheDocument();
 });
 
 test("ревизия остановилась: отчёт говорит почему", async () => {
   await show(true, "provider_limit");
-  expect(await screen.findByText("Лимит Claude Code или Codex исчерпан.")).toBeInTheDocument();
+  expect(await screen.findByText("Лимит модели кончился")).toBeInTheDocument();
 });
 
 test("отклонённая находка остаётся свёрнутой после перезагрузки", async () => {
@@ -188,10 +200,11 @@ test("новая редакция документа: находка проси�
   expect(await screen.findByText(/Есть новая редакция документа/)).toBeInTheDocument();
 });
 
-test("взятое из прошлой проверки тоже прочитано, и один раз; нулевых счётчиков нет; цитата без версии", async () => {
+test("прошлое учтено один раз, причина пропуска без счётчика, цитата без версии", async () => {
   const value = report(true);
   // one page read anew together with its neighbour, which was itself taken from the earlier check
   value.coverage = { ...value.coverage, atoms: 3, model: 2, reused: 1, skipped: 1 };
+  value.skip_reasons = { source_unavailable: 1 };
   value.findings = value.findings.map((f) => ({
     ...f,
     evidence: [
@@ -214,10 +227,9 @@ test("взятое из прошлой проверки тоже прочита�
   );
   renderWithApp(<RevisionReport id={ID} owner="owner-counters" />);
   expect(await screen.findByText("Прочитано 2 из 3")).toBeVisible();
-  // zero counters are not shown at all; a non-zero one waits under «Подробнее»
-  expect(screen.queryByText("Осталось")).toBeNull();
-  expect(screen.getByText("Пропущено")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Подробнее" })).toHaveAttribute("aria-expanded", "false");
+  await userEvent.click(screen.getByRole("button", { name: "Подробнее" }));
+  expect(screen.queryByText("Пропущено")).toBeNull();
+  expect(screen.getByText("Недоступный источник")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Датчик влажности В-2" })).toBeInTheDocument();
   expect(screen.queryByText(/v1|\[0, 20\)/)).toBeNull();
 });
@@ -260,7 +272,9 @@ test("проверка ждёт: одна фраза, одно действие 
   };
   const first = await renderWithApp(<RevisionReport id={ID} owner="owner-waits" />);
   expect(await screen.findByText("Сейчас продолжится")).toBeInTheDocument();
-  expect(names()).toEqual(["Остановить", expect.stringMatching(/^Продолжить за деньги, до/)]);
+  expect(names()).toEqual(["Остановить", "Продолжить"]);
+  const paid = screen.getByRole("button", { name: "Продолжить" });
+  expect(paid).toHaveAccessibleDescription(/до 0,28\s\$ за шаг/);
   expect(screen.queryByText(/Прочитано/)).toBeNull();
   expect(screen.queryByRole("button", { name: "Подробнее" })).toBeNull();
   first.unmount();

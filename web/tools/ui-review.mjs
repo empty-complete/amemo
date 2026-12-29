@@ -4821,7 +4821,7 @@ const scenes = {
   async "74-catalyst-revision"(page) {
     const report = await openReport(await catalystChat(page, { reports: REPORT_FULL }));
     await shot(page, "74-catalyst-revision", { report: await box(report) });
-    // «Подробнее»: способ, счётчики и сравнение с прошлой проверкой
+    // Сравнение с прошлой проверкой остаётся под «Подробнее».
     await report.getByRole("button", { name: t("dialogue.revision_details") }).click();
     await report.getByRole("button", { name: new RegExp(`${t("dialogue.revision_compare")}$`) }).click();
     await page.locator(`[role="option"]:has([data-value="${REPORT_BEFORE.id}"])`).click();
@@ -4926,9 +4926,12 @@ const scenes = {
     await made.scrollIntoViewIfNeeded();
     await shot(page, "79-catalyst-replaced", { line: await box(made) });
     const silent = await catalystChat(page, { items: [answeredItem()] });
-    const retry = silent.getByRole("button", { name: t("chat.retry_send") });
+    const bubble = silent.locator(".tbub").filter({ hasText: t("talk.no_answer") });
+    const retry = bubble.getByRole("button", { name: t("chat.retry_send") });
     await retry.waitFor();
-    await shot(page, "79-catalyst-no-answer", { button: await box(retry) });
+    const button = await box(retry);
+    if (phone && (!button || button.height < 44)) throw new Error("«Повторить» ниже 44 px");
+    await shot(page, "79-catalyst-no-answer", { button });
     const report = await openReport(await catalystChat(page, { reports: REPORT_STOPPED }));
     await shot(page, "79-catalyst-revision-stopped", { report: await box(report) });
     // a revision that waits for the subscription says so, not «Ожидает бюджета»

@@ -10,6 +10,7 @@ import { Icon, type IconName } from "../../ui/icons";
 import { Swap } from "../../ui/motion/Swap";
 import { clientName } from "../chat/api";
 import { chatError } from "../chat/chatError";
+import { modelLimit } from "../chat/jobState";
 import { reasonBase } from "../maintenance/api";
 import { settingsWindow } from "../settings/store";
 import { doing, type State, wantsAccount } from "./states";
@@ -147,9 +148,11 @@ export function Him({
   };
   const sorry =
     bad &&
-    (bad.error
-      ? chatError(bad.error)
-      : t([`chat.errors.${reason}`, `maintenance.reason.${reason}`], { defaultValue: t("talk.failed") }));
+    (reason === "usage_limit"
+      ? modelLimit(t, client)
+      : bad.error
+        ? chatError(bad.error)
+        : t([`chat.errors.${reason}`, `maintenance.reason.${reason}`], { defaultValue: t("talk.failed") }));
   const help = cure(sorry ?? "");
   return (
     // biome-ignore lint/a11y/useSemanticElements: he and his words belong together, it is no field of a form

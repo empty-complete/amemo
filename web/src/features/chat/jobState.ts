@@ -1,9 +1,14 @@
 import type { components } from "../../api/schema";
 import { dayText } from "../../ui/format";
+import { clientName } from "./api";
 
 export type DialogueJob = components["schemas"]["CatalystJob"];
 export type RevisionOffer = components["schemas"]["RevisionOffer"];
 type T = (key: string, o?: Record<string, unknown>) => string;
+
+/** A report may omit the refused step. Never name the key offered in its place. */
+export const modelLimit = (t: T, client?: string) =>
+  client ? t("chat.limit", { name: clientName(client) }) : t("chat.errors.usage_limit");
 
 /** The state of a Catalyst job in words. A job in waiting_budget says what it waits for: the subscription, a
  *  retry of its own, or amemo's own runs of the day. «Ожидает бюджета» stays for the sum of a key only. */
@@ -71,10 +76,16 @@ export function waitKind(cause?: string | null) {
   return "waiting_subscription";
 }
 
+/** The same reset hour on a question and on a job, in both languages. */
+export const limitTime = (at: Date, language: string) =>
+  at.toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+
 /** When the next try comes, as a person says it: «в 14:30», «завтра в 09:00», «25 декабря в 09:00». */
-export function when(t: T, language: string, seconds: number, now = Date.now()) {
+export function when(t: T, language: string, seconds: number, now = Date.now(), limit = false) {
   const at = new Date(seconds * 1000);
-  const time = at.toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit" });
+  const time = limit
+    ? limitTime(at, language)
+    : at.toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit" });
   const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const days = Math.round((day(at) - day(new Date(now))) / 86_400_000);
   if (days <= 0) return t("dialogue.resource.when_today", { time });

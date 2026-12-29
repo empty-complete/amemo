@@ -22,11 +22,13 @@ export type RenderResearch = (finding: { report: string; topic: string; claim: s
 
 function RevisionFinding({
   item,
+  independent,
   renderResearch,
   report,
   refresh,
 }: {
   item: Finding;
+  independent?: boolean;
   renderResearch?: RenderResearch;
   report: string;
   refresh: () => Promise<unknown>;
@@ -53,7 +55,7 @@ function RevisionFinding({
     );
   // A structural finding carries the reason in its kind. A newer document takes precedence.
   const reason = item.unverified
-    ? t("dialogue.finding_kind.insufficient_evidence")
+    ? t(independent === false ? "dialogue.not_confirmed" : "dialogue.finding_kind.insufficient_evidence")
     : item.limitations || item.alternative || codeWord(t, "finding_kind", item.kind);
   const atoms = [...new Set(item.evidence.map((s) => "atm:" + s.atom))];
   return (
@@ -243,7 +245,6 @@ export function RevisionReport({
         t(`dialogue.codes.${r.stopped}`, { defaultValue: t("dialogue.states.failed") }));
   const state =
     DONE.includes(r.state) || stopped ? null : stateText(t, r.state, { waiting: r.waiting, switch: r.cause });
-  const counters = COVERAGE.filter((field) => r.coverage[field] > 0);
   const reasons = Object.entries(r.skip_reasons).filter(([, count]) => count > 0);
   const compare = others.filter((other) => other.id !== id);
   return (
@@ -292,6 +293,7 @@ export function RevisionReport({
         <RevisionFinding
           key={item.topic}
           item={item}
+          independent={r.independent}
           renderResearch={renderResearch}
           report={id}
           refresh={() => report.refetch()}
@@ -300,24 +302,10 @@ export function RevisionReport({
       {!asking && (
         <More open={details} onOpenChange={setDetails}>
           <p>{t("dialogue.revision_" + r.mode)}</p>
-          <p>
-            {t(r.independent === false ? "dialogue.revision_method_same_model" : "dialogue.revision_method")}
-          </p>
           <p>{t("dialogue.revision_reads")}</p>
-          <dl>
-            {counters.map((field) => (
-              <div key={field}>
-                <dt>{t("dialogue.coverage_" + field)}</dt>
-                <dd>{r.coverage[field]}</dd>
-              </div>
-            ))}
-            {reasons.map(([reason, count]) => (
-              <div key={reason}>
-                <dt>{t("dialogue." + reason, { defaultValue: t("dialogue.coverage_skipped") })}</dt>
-                <dd>{count}</dd>
-              </div>
-            ))}
-          </dl>
+          {reasons.map(([reason]) => (
+            <p key={reason}>{t("dialogue." + reason, { defaultValue: t("dialogue.coverage_skipped") })}</p>
+          ))}
           {compare.length > 0 && (
             <Select label={t("dialogue.revision_compare")} value={against} onChange={setAgainst}>
               <option value="">{t("dialogue.revision_compare_none")}</option>
@@ -375,6 +363,3 @@ export function RevisionReport({
     </Card>
   );
 }
-
-// the counters under «Подробнее»; what was read of the whole stands in the line of the report itself
-const COVERAGE = ["structural", "reused", "skipped", "pending", "uncertain", "completed_checks"] as const;

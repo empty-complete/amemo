@@ -189,7 +189,7 @@ export function TalkField({
         </span>
         {held.press && (
           <IconButton
-            className="tic"
+            className="talk__stop"
             icon="stop"
             label={t("talk.stop")}
             placement="top"

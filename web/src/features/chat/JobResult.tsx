@@ -12,15 +12,16 @@ import { Icon } from "../../ui/icons";
 import { Select } from "../../ui/Select";
 import { Body } from "../record/Body";
 import { wikiTarget } from "../record/ref";
+import { Bubble } from "../talk/Bubble";
 import "../talk/i18n/load";
-import { spoken } from "../talk/rows";
+import { type Row, spoken } from "../talk/rows";
 import { wrote } from "../talk/sent";
 import { remark } from "../write/submitQueue";
 import { BrowserPanel, type Citation } from "./BrowserPanel";
 import { Acts, Card, Choice } from "./Card";
 import { chatError } from "./chatError";
 import type { Source } from "./context";
-import { ANSWERED, asks, type DialogueJob, stateText } from "./jobState";
+import { ANSWERED, asks, type DialogueJob, modelLimit, stateText } from "./jobState";
 import { type OntologyAnswer, OntologyProposal } from "./OntologyProposal";
 import { type Researched, ResearchFinding } from "./ResearchOffer";
 import { ResourceDecision } from "./ResourceDecision";
@@ -69,6 +70,7 @@ function FindingCard({
   refresh,
   saving = true,
   written,
+  files,
   again,
 }: {
   job: string;
@@ -79,6 +81,7 @@ function FindingCard({
   /** Only a reviewed finding may be saved. */
   saving?: boolean;
   written?: Saved;
+  files?: ReactNode;
   again?: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -274,6 +277,7 @@ function FindingCard({
           />
         </Card>
       )}
+      {files}
       <Acts>
         <IconButton icon="copy" label={t("talk.copy")} placement="top" onPress={copy} />
         {canSave && (
@@ -369,11 +373,9 @@ function Again({
           onPress={() => ask.mutate()}
         />
       ) : (
-        <Acts>
-          <Button size="sm" isPending={ask.isPending} onPress={() => ask.mutate()}>
-            {t("chat.retry_send")}
-          </Button>
-        </Acts>
+        <Button size="sm" variant="outline" isPending={ask.isPending} onPress={() => ask.mutate()}>
+          {t("chat.retry_send")}
+        </Button>
       )}
       {ask.error && <p role="alert">{chatError(ask.error)}</p>}
     </>
@@ -414,6 +416,7 @@ function dropped(job: DialogueJob) {
 }
 
 export function Result({
+  row,
   job,
   thread,
   message = "",
@@ -422,6 +425,7 @@ export function Result({
   refresh,
   onEdit,
 }: {
+  row?: Row;
   job: DialogueJob;
   thread: string;
   /** The words of the question. */
@@ -444,20 +448,40 @@ export function Result({
   const over = ANSWERED.includes(job.state);
   const empty = over && !proposal && !result?.findings?.length && !result?.sources?.length;
   // an answer speaks for itself, and a job that asks says so in its question: neither has a state line above it
-  const state = empty
-    ? t("dialogue.no_answer")
-    : job.state === "completed" || asks(job)
-      ? null
-      : stateText(t, job.state, job.proposal);
+  const state = empty || job.state === "completed" || asks(job) ? null : stateText(t, job.state);
   // once a key was offered or chosen in this job, the advice to connect a key is left out
   const advised = job.switch || job.offered || job.ended === "key_budget";
   const reasons = refusals(job).flatMap((shown) => {
+    if (shown.reason === "provider_limit") return [modelLimit(t, shown.connection.client)];
     if (shown.reason?.startsWith("independence_")) return [t("dialogue.resource.switch_independent_review")];
     if (shown.reason === "browser_isolation_unavailable") return [t("research.isolation")];
     const short = advised && t(`dialogue.refused.${shown.reason}`, { defaultValue: "" });
     return [short || t(`error.code.${shown.reason}`, { defaultValue: t("chat.offline") })];
   });
-  return (
+  const files = (
+    <>
+      {/* each file read in part, cut inside a page or without text: its name and how much the model got */}
+      {result?.read?.map(
+        (r, i) =>
+          (r.pages < r.total || r.total === 0 || r.cut) && (
+            <p key={JSON.stringify([i, r])} className="muted">
+              {[
+                r.name,
+                r.total === 0
+                  ? t("source.verdict.no_text")
+                  : r.pages < r.total
+                    ? t("dialogue.pages_read", { read: r.pages, total: r.total })
+                    : t("dialogue.pages_cut"),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </p>
+          ),
+      )}
+      {!!result?.cut && <p className="muted">{t("dialogue.records_cut", { count: result.cut })}</p>}
+    </>
+  );
+  const body = (
     <>
       {state && (
         <p role="status" className="cat-result__state">
@@ -486,6 +510,7 @@ export function Result({
           item={reviewed || single ? item : { ...item, unverified: true, confirmed: false }}
           saving={reviewed && over}
           written={job.writes?.find((w) => w.finding === i)}
+          files={i === (result.findings?.length ?? 0) - 1 ? files : null}
           again={
             over && !asked && job.intent !== "research" && i === (result.findings?.length ?? 0) - 1 ? (
               <>
@@ -500,42 +525,33 @@ export function Result({
           refresh={refresh}
         />
       ))}
-      {/* each file read in part, cut inside a page or without text: its name and how much the model got */}
-      {result?.read?.map(
-        (r, i) =>
-          (r.pages < r.total || r.total === 0 || r.cut) && (
-            <p key={JSON.stringify([i, r])} className="muted">
-              {[
-                r.name,
-                r.total === 0
-                  ? t("source.verdict.no_text")
-                  : r.pages < r.total
-                    ? t("dialogue.pages_read", { read: r.pages, total: r.total })
-                    : t("dialogue.pages_cut"),
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </p>
-          ),
+      {!result?.findings?.length && files}
+      {/* Research still opens the card with the words that leave and the price. */}
+      {(empty || (job.state === "failed" && !asked)) && (
+        <Acts>
+          {empty && <span role="status" className="cat-result__state">{t("talk.no_answer")}</span>}
+          {!asked &&
+            (job.intent === "research" ? (
+              <ResearchFinding
+                thread={thread}
+                claim={message}
+                again={research && { ...research, job: job.id }}
+                onStart={refresh}
+              />
+            ) : (
+              <Again job={job.id} refresh={refresh} />
+            ))}
+        </Acts>
       )}
-      {!!result?.cut && <p className="muted">{t("dialogue.records_cut", { count: result.cut })}</p>}
-      {/* research is asked again from its own card: the words that leave and the price stand in it */}
-      {(empty || job.state === "failed") &&
-        !asked &&
-        (job.intent === "research" ? (
-          <Acts>
-            <ResearchFinding
-              thread={thread}
-              claim={message}
-              again={research && { ...research, job: job.id }}
-              onStart={refresh}
-            />
-          </Acts>
-        ) : (
-          <Again job={job.id} refresh={refresh} />
-        ))}
       <ResourceDecision job={job} refresh={refresh} />
     </>
+  );
+  return empty && row ? (
+    <Bubble row={row} menu={false}>
+      <div className="cat-ui cat-result">{body}</div>
+    </Bubble>
+  ) : (
+    <article className="cat-ui cat-card cat-result">{body}</article>
   );
 }
 
@@ -543,6 +559,7 @@ type Item = components["schemas"]["DialogueHistory"]["items"][number];
 
 /** What came of one job of a talk: its report, or its answer. */
 export default function JobResult({
+  row,
   item,
   jobs,
   owner,
@@ -550,6 +567,7 @@ export default function JobResult({
   refresh,
   onEdit,
 }: {
+  row?: Row;
   item: Item;
   /** All the jobs of the talk, in their order. */
   jobs: readonly Item[];
@@ -584,17 +602,16 @@ export default function JobResult({
           )}
         />
       ) : (
-        <article className="cat-ui cat-card cat-result">
-          <Result
-            job={job}
-            thread={thread}
-            message={item.message}
-            research={item.research}
-            asked={later.some((other) => other.again?.includes(job.id) && !dropped(other.job))}
-            refresh={refresh}
-            onEdit={onEdit}
-          />
-        </article>
+        <Result
+          row={row}
+          job={job}
+          thread={thread}
+          message={item.message}
+          research={item.research}
+          asked={later.some((other) => other.again?.includes(job.id) && !dropped(other.job))}
+          refresh={refresh}
+          onEdit={onEdit}
+        />
       )}
       {/* the answer stays: a person often edits a note because of it */}
       {item.stale_atoms && ANSWERED.includes(job.state) && (

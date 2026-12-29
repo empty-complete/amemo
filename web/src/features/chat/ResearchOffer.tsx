@@ -243,7 +243,7 @@ export function ResearchFinding({
     );
   if (topic === null)
     return (
-      <Button size="sm" onPress={() => setTopic(claim.slice(0, QUESTION.max))}>
+      <Button size="sm" variant="outline" onPress={() => setTopic(claim.slice(0, QUESTION.max))}>
         {t("chat.retry_send")}
       </Button>
     );

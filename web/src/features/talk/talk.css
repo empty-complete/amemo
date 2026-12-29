@@ -991,7 +991,8 @@ button.tnote__place:not(:disabled)[aria-expanded="true"] {
   grid-template-columns: minmax(0, 1fr);
   gap: var(--s-xs);
 }
-.tdeed:empty {
+.tdeed:empty,
+.tdeed .cat-result:empty {
   display: none;
 }
 .tdeed .cat-ui.cat-card {
@@ -1211,14 +1212,17 @@ button.tnote__place:not(:disabled)[aria-expanded="true"] {
   min-width: 0;
   text-wrap: balance;
 }
-/* it stands over the round arrow and has a ground: a button, and the same sign */
-.talk__why .iconbtn.tic {
-  margin: -4px 0 -4px auto;
+/* The square has its own row and touch target above the arrow. */
+.iconbtn.talk__stop {
+  flex: none;
+  width: 1.75rem;
+  height: 1.75rem;
+  margin-left: auto;
   border-radius: 50%;
   background: var(--select);
 }
 @media (hover: hover) {
-  .talk__why .iconbtn.tic:hover {
+  .iconbtn.talk__stop:hover {
     background: color-mix(in oklab, var(--foreground) 16%, var(--select));
   }
 }
@@ -1365,10 +1369,15 @@ button.tnote__place:not(:disabled)[aria-expanded="true"] {
   --row: 2.25rem;
   width: 18rem;
 }
-/* the last name in sight is cut through its middle: one sees that more follow */
+/* Leave whole names above the actions, also when a key brings a name into view. */
 .fmenu--talks > .fmenu__list {
-  --names: round(down, 60vh - 2.5 * var(--row) - 1rem, var(--row));
-  max-height: calc(min(var(--names), 12 * var(--row)) + 2.5 * var(--row) + 0.5rem);
+  --actions: 0px;
+  --names: round(down, 60vh - var(--actions) - 1rem, var(--row));
+  max-height: calc(min(var(--names), 12 * var(--row)) + var(--actions));
+  scroll-padding-bottom: var(--actions);
+}
+.fmenu--talks > .fmenu__list:has(.fmenu__line) {
+  --actions: calc(2 * var(--row) + var(--s-xs));
 }
 .crymenu.fmenu--bubble {
   width: 11rem;
@@ -1378,18 +1387,24 @@ button.tnote__place:not(:disabled)[aria-expanded="true"] {
   z-index: 1;
   bottom: 0;
 }
-.fmenu--talks .fmenu__line ~ .fmenu__row:not(:focus) {
-  background: var(--overlay);
-}
 .fmenu--talks .fmenu__line + .fmenu__row {
   bottom: var(--row);
 }
 .fmenu--talks .fmenu__line {
   bottom: calc(2 * var(--row));
-  height: 9px;
+  height: var(--s-xs);
   margin: 0;
   overflow: visible;
   background: var(--overlay);
+}
+/* An opaque ground under both rows, even through their rounded corners and focus colour. */
+.fmenu--talks .fmenu__line::after {
+  content: "";
+  position: absolute;
+  inset: 100% 0 auto;
+  height: calc(2 * var(--row));
+  background: var(--overlay);
+  pointer-events: none;
 }
 /* More names fade out above the actions. */
 .fmenu--talks .fmenu__line::before {
@@ -1419,6 +1434,11 @@ button.tnote__place:not(:disabled)[aria-expanded="true"] {
 [data-w="slim"] .fmenu--talks {
   --row: 2.75rem;
 }
+@media (pointer: coarse) {
+  .crymenu.fmenu--talks {
+    --row: 2.75rem;
+  }
+}
 
 /* ---- a phone: the whole screen ---- */
 [data-w="slim"] .talk__top {
@@ -1428,7 +1448,8 @@ button.tnote__place:not(:disabled)[aria-expanded="true"] {
 [data-w="slim"] .talk__who {
   --field-height: 2.75rem;
 }
-[data-w="slim"] .talk__top .iconbtn {
+[data-w="slim"] .talk__top .iconbtn,
+[data-w="slim"] .iconbtn.talk__stop {
   width: 2.75rem;
   height: 2.75rem;
 }
@@ -1446,11 +1467,22 @@ button.tnote__place:not(:disabled)[aria-expanded="true"] {
 [data-w="slim"] .talk .field-row {
   margin: 4px 0 0 -12px;
 }
+[data-w="slim"] .talk__why + .field-row {
+  margin-top: var(--s-xs);
+}
 [data-w="slim"] .tfiles {
   margin-right: 6px;
 }
 [data-w="slim"] :is(.tnote, .tdeed .cat-ui.cat-card:not(.cat-card .cat-card)) {
   padding: 11px 6px 6px 16px;
+}
+[data-w="slim"] .tdeed .cat-acts > .button,
+[data-w="slim"] .tdeed .cat-choice > .button {
+  min-height: 2.75rem;
+}
+[data-w="slim"] .tdeed .cat-acts > .iconbtn {
+  width: 2.75rem;
+  height: 2.75rem;
 }
 [data-w="slim"] .talk__foot {
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
@@ -1498,6 +1530,7 @@ button.tnote__place:not(:disabled)[aria-expanded="true"] {
   }
   .iconbtn.him__act,
   .him__done,
+  .iconbtn.talk__stop,
   .talk__top .iconbtn,
   .tnote__top > .iconbtn,
   :is(.tnote__foot, .cat-choice) > .iconbtn {

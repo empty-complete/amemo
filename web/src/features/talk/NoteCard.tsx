@@ -85,6 +85,10 @@ type Edits = {
 /** Where the cursor goes in the text: to the letter that was pressed, or to its end. */
 type Spot = { x: number; y: number } | "end";
 
+function repeatsTitle({ title, text }: Offer) {
+  return text.trim().replace(/\.$/, "") === title.trim().replace(/\.$/, "");
+}
+
 /** The text as a record shows it; where one presses it, it is written in. pen: the pencil of the card. */
 function Text({ card, change, write, pen }: Edits & { pen: RefObject<(() => void) | null> }) {
   const { t } = useTranslation();
@@ -124,7 +128,7 @@ function Text({ card, change, write, pen }: Edits & { pen: RefObject<(() => void
         </Suspense>
       </div>
     );
-  if (card.text.trim() === card.title.trim()) return null;
+  if (repeatsTitle(card)) return null;
   return (
     // biome-ignore lint/a11y/useSemanticElements: the text of a record with its links and lists
     <div
@@ -302,7 +306,7 @@ function Frame({ turn, card, tall }: { turn: Turn; card: Offer; tall: RefObject<
               card.title
             )}
           </p>
-          {card.text.trim() !== card.title.trim() && (
+          {!repeatsTitle(card) && (
             <div className="tnote__x">
               <Body text={card.text} target={wikiTarget} />
             </div>

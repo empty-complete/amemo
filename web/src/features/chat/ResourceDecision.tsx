@@ -1,16 +1,16 @@
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import { CRYSTAL_JOBS } from "../../ui/crystal/jobs";
-import { dayText, usd } from "../../ui/format";
+import { usd } from "../../ui/format";
 import { PROVIDERS_KEY } from "../keeper/api";
 import { settingsWindow } from "../settings/store";
 import { Acts } from "./Card";
 import "./ResourceDecision.css";
-import { asks, budgetText, type DialogueJob, heldText, waitKind, when } from "./jobState";
+import { asks, budgetText, type DialogueJob, heldText, modelLimit, waitKind, when } from "./jobState";
 
 type Action = "confirm" | "wait" | "resume" | "cancel";
 
@@ -58,6 +58,7 @@ export function ResourceDecision({
   showModel?: boolean;
 }) {
   const { t, i18n } = useTranslation();
+  const price = useId();
   const [keys] = useState(() => new Map<string, string>());
   const client = useQueryClient();
   const decide = useMutation({
@@ -151,19 +152,24 @@ export function ResourceDecision({
   const said = () => {
     if (!p) return null;
     if (connected) return t("dialogue.resource.waiting_soon");
+    const clock = Math.max(now, Date.now());
+    const limited = job.steps.findLast((s) => s.step === p.step && s.reason === "provider_limit");
+    const limit = modelLimit(t, limited?.connection.client);
     if (waiting && p.late && !signIn)
       return p.retry
-        ? t("dialogue.resource.switch_late", { date: dayText(p.retry * 1000, i18n.language) })
-        : t("dialogue.resource.switch_late_unknown");
-    const clock = Math.max(now, Date.now());
+        ? t("dialogue.resource.switch_late", { limit, when: when(t, i18n.language, p.retry, clock, true) })
+        : t("dialogue.resource.switch_late_unknown", { limit });
+    if (!waiting && p.switch === "provider_limit") return limit;
     const ahead = !!waiting && !!p.retry && p.retry * 1000 > clock;
     if (!waiting && p.switch === "key_budget") return budgetText(t, job.intent);
     if (!waiting || (signIn && !ahead)) return t(`dialogue.resource.switch_${p.switch}`, { program });
     if (!p.retry || !ahead) return t("dialogue.resource.waiting_soon");
     // a passing failure is tried again by itself, whatever stood in the way
-    return t(`dialogue.resource.${waiting === "retry" ? "waiting_client" : waitKind(p.switch)}`, {
-      when: when(t, i18n.language, p.retry, clock),
+    const kind = waiting === "retry" ? "waiting_client" : waitKind(p.switch);
+    return t(`dialogue.resource.${kind}`, {
+      when: when(t, i18n.language, p.retry, clock, kind === "waiting_subscription"),
       program,
+      limit,
     });
   };
   const send = (action: Action) => {
@@ -212,6 +218,15 @@ export function ResourceDecision({
         <p>{t("dialogue.resource.blocked")}</p>
       )}
       {renewed && p && <p>{t(`dialogue.resource.switch_${p.switch}`)}</p>}
+      {p && paid && (
+        <p id={price}>
+          {p.total_cost != null
+            ? t("dialogue.resource.pay", { cost: usd(p.total_cost, i18n.language) })
+            : p.cost != null
+              ? t("dialogue.resource.pay_step", { cost: usd(p.cost, i18n.language) })
+              : t("dialogue.resource.pay_unknown")}
+        </p>
+      )}
       <Acts>
         <Button {...outlined} onPress={() => send("cancel")}>
           {t("dialogue.resource.cancel")}
@@ -234,13 +249,9 @@ export function ResourceDecision({
             {t("dialogue.resource.resume")}
           </Button>
         )}
-        {p && paid && (
-          <Button {...outlined} onPress={() => send("confirm")}>
-            {p.total_cost != null
-              ? t("dialogue.resource.pay", { cost: usd(p.total_cost, i18n.language) })
-              : p.cost != null
-                ? t("dialogue.resource.pay_step", { cost: usd(p.cost, i18n.language) })
-                : t("dialogue.resource.pay_unknown")}
+        {paid && (
+          <Button {...outlined} aria-describedby={price} onPress={() => send("confirm")}>
+            {t(canResume ? "dialogue.resource.paid" : "dialogue.resource.resume")}
           </Button>
         )}
       </Acts>
