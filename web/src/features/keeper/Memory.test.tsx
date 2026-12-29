@@ -36,7 +36,13 @@ test("two switches and the counts of what is kept; «Договорились» 
 test("when his memory crystal is closed the warning opens his crystals", async () => {
   catalyst();
   const id = "0193b7c2-0000-7000-8000-00000000c003";
-  db.crystals.push({ id, name: "Память", main: false, purpose: "catalyst", created_at: "2026-01-10T09:00:00Z" });
+  db.crystals.push({
+    id,
+    name: "Память",
+    main: false,
+    purpose: "catalyst",
+    created_at: "2026-01-10T09:00:00Z",
+  });
   rightsMock.state.chosen.set(`catalyst ${id}`, "read");
   const { go } = await catalystPage("memory");
   const row = rowOf(await screen.findByText("Некуда записывать"));

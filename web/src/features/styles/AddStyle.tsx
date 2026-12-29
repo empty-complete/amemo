@@ -75,11 +75,7 @@ export function AddStyle({
   }
   return (
     <>
-      <FileButton
-        accept={[".csl"]}
-        disabled={disabled || busy}
-        onFiles={([file]) => file && void read(file)}
-      >
+      <FileButton accept={[".csl"]} disabled={disabled || busy} onFiles={([file]) => file && void read(file)}>
         {t("styles.do.file")}
       </FileButton>
       {bad && (

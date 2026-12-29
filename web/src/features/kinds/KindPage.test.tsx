@@ -135,7 +135,8 @@ test("an own kind is a page one writes in: its name, its lines, its text, and no
   expect(lines()).toEqual(["Давление", "Мачта"]);
   expect(await text()).toBe("Погода:");
   expect(screen.getAllByRole("textbox")).toHaveLength(4);
-  for (const name of ["Свойство", "Удалить вид"]) expect(screen.getByRole("button", { name })).toBeInTheDocument();
+  for (const name of ["Свойство", "Удалить вид"])
+    expect(screen.getByRole("button", { name })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Сохранить" })).toBeNull();
 });
 

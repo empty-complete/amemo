@@ -58,7 +58,9 @@ const offGrid = (sheet: Locator, finished: boolean) =>
     // On a page with «…» the buttons and fields end one cell before the edge, beside the menu column.
     const tail = page.querySelector(".setitem:has(.setitem__act > .button) .setitem__menu");
     const beside = tail && box(tail).width > 0 && (box(page).width >= 480 || tail.closest("[data-short]"));
-    const paired = page.querySelector(".settings__ctl > .button:not(.button--icon-only):has(~ [aria-haspopup])");
+    const paired = page.querySelector(
+      ".settings__ctl > .button:not(.button--icon-only):has(~ .button--icon-only[aria-haspopup])",
+    );
     const controlEdge =
       paired && box(page).width >= 480
         ? box(paired).right
