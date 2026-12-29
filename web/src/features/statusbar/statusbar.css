@@ -134,7 +134,7 @@
   }
 }
 .sbar__meter[data-high] > span {
-  background: var(--warning);
+  background: var(--warn-sign);
 }
 .sbar__catalyst {
   justify-content: center;

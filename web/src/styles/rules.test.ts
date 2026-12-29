@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { contrast } from "../features/people/passField";
 
 // Правила, общие для всех экранов (web/DESIGN.md): стили частей их не меняют.
 const src = resolve(process.cwd(), "src");
@@ -81,6 +82,24 @@ test("Catalyst floats at rest and while he thinks, only when all motion is on", 
   expect(rules.filter((r) => r.body.includes("cr-float")).map((r) => r.name)).toEqual([
     '.cr[data-motion="all"]:is([data-state="idle"], [data-state="thinking"]) .cr__svg',
   ]);
+});
+
+test("what a warning fills is yellow in both themes, and its words stay readable", () => {
+  const theme = bare(files("styles/theme.css")[0]?.text ?? "");
+  const rgb = (hex = "#000000") => {
+    const n = Number.parseInt(hex.slice(1), 16);
+    return [n >> 16, (n >> 8) & 255, n & 255] as const;
+  };
+  const all = (name: string) =>
+    [...theme.matchAll(new RegExp(`--${name}: (#\\w{6});`, "g"))].map(([, hex]) => rgb(hex));
+  const ratio = (a: string, b: string, at = 0) => contrast(all(a)[at] ?? rgb(), all(b)[at] ?? rgb());
+  // one yellow for both themes with a dark letter on it; the words have a colour of their own in each
+  expect(all("warn-sign")).toHaveLength(1);
+  expect(ratio("warn-sign", "warn-sign-ink")).toBeGreaterThan(7);
+  for (const at of [0, 1]) expect(ratio("warn", "background", at)).toBeGreaterThan(4.5);
+  const sign = rules.find((r) => r.name === '.roundsign[data-tone="warning"]');
+  expect(sign?.body).toContain("background: var(--warn-sign)");
+  expect(where(rules.filter((r) => /background: var\(--warn(ing)?\)/.test(r.body)))).toEqual([]);
 });
 
 test("the app draws its own hints, including on links and buttons", () => {

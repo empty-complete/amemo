@@ -122,7 +122,7 @@
   left: calc(100% - 1px);
 }
 .cr__dot[data-kind="needs"] {
-  background: var(--warn);
+  background: var(--warn-sign);
 }
 .cr__dot[data-kind="seen"] {
   background: none;

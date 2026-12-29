@@ -219,7 +219,7 @@
   background: var(--foreground);
 }
 .catalyst__bar[data-over] .catalyst__track > i:first-child {
-  background: var(--warn);
+  background: var(--warn-sign);
 }
 .catalyst__sub {
   display: flex;

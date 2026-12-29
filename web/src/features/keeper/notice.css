@@ -31,7 +31,7 @@
   background: var(--focus);
 }
 .catalyst__note[data-tone="limit"] > p > i {
-  background: var(--warn);
+  background: var(--warn-sign);
 }
 .catalyst__note[data-said] > p > i {
   background: var(--ok);
