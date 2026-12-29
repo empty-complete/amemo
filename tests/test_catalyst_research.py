@@ -444,6 +444,26 @@ def test_browser_rules_saved_while_a_cut_off_research_lay_still_end_it_at_the_ne
     assert client.get(BASE + "jobs/" + job).json()["ended"] == "browser_policy_changed"
 
 
+def test_browser_rules_saved_while_a_research_asks_end_it_at_once(case, pg):
+    client, request, _ = case
+    route = BASE + "research/browser"
+
+    def start(name, words):
+        offer = client.post(OFFERS, json={**request, "words": words}).json()
+        begun = client.post(DECISIONS, json={**decision(offer, "once"), "client_key": name})
+        assert begun.status_code == 200, begun.text
+        return begun.json()["id"]
+
+    local, web = start("local", ""), start("web", "MLP perception")
+    asked = {"id": "q", "step": "critique", "switch": "provider_refused", "clients": [], "cost": None}
+    pg.execute("UPDATE catalyst_job SET state='waiting_user',proposal=%s::jsonb", (json.dumps(asked),))
+    client.put(route, json={**client.get(route).json(), "denied": ["blocked.example"]}).raise_for_status()
+    # only the second one was agreed to under the old rules: no answer to its question could move it
+    now = {job: over for job, *over in pg.execute("SELECT id::text,state,ended FROM catalyst_job")}
+    assert now == {local: ["waiting_user", None], web: ["failed", "browser_policy_changed"]}
+    assert client.get(BASE + "jobs/" + web).json()["ended"] == "browser_policy_changed"
+
+
 def test_six_long_records_fit_a_research_after_consent(monkeypatch):
     """Whole records of 4000 Cyrillic characters are cut to the budget of the mode, not refused as plan_limit."""
     from types import SimpleNamespace
