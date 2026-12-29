@@ -1674,7 +1674,8 @@ def crystal_apply(conn: psycopg.Connection, crystal, body, *, agent: str, pool=N
 def _cards(conn, crystal: uuid.UUID, action: str, *, agent: str, objects=None) -> dict:
     """The lines «Документы» of the summary (lit-32, literature 10.9): send_cards — the changed own cards leave as
     edits of the cloud cards in one request (only with a connection); update_cards — the own cards take the fields of
-    the newer cloud cards. One click, no question; «Нужно посмотреть» stays for the cards both changed in one field."""
+    the newer cloud cards. One click, no question; «Документы, нужно посмотреть» stays for the cards both
+    changed in one field."""
     from .. import card_sync, sync
     if action == "update_cards":
         with conn.transaction():
