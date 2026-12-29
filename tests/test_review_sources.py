@@ -158,6 +158,8 @@ def test_moved_quote_and_unquoted_source_need_no_question(kb, store, docs, monke
     (["нагрузка 1"], ["нагрузка 1,2"], "нагрузка 1", 1, None),
     (["нагрузка 1"], ["нагрузка 1 200"], "нагрузка 1", 1, None),
     (["old a", "old quote"], ["new a", "new quote", "new b"], "quote", 2, 2),
+    ([""] * 4 + ["quote"], [""] * 4 + ["quote"], "quote",
+     {"page": 5, "verdict": "moved", "selectors": [{"type": "page", "value": "3"}]}, 5),
     (["old quote", "old quote"], ["new quote", "new a", "new b"], "quote", 1, 1),
     (["old quote"], ["new a", "new quote", "more quote"], "quote", 1, None),
     (["café"], ["cafe\u0301"], "café", 1, 1),
@@ -173,7 +175,8 @@ def test_moved_quote_and_unquoted_source_need_no_question(kb, store, docs, monke
     (["x"], [], "x", 1, None),
 ])
 def test_a_quote_stands_on_its_page_or_has_one_clear_move(old, new, text, page, expected):
-    assert review.quote_page(old, new, text, page) == expected
+    cited = review.cited_page(page) if isinstance(page, dict) else page
+    assert review.quote_page(old, new, text, cited) == expected
 
 
 def test_the_checked_page_takes_precedence_over_the_printed_page(kb, store, docs, monkeypatch):

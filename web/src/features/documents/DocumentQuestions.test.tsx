@@ -191,9 +191,15 @@ test.each([
     }),
   );
   await changedQuestion(true);
-  await userEvent.click(await screen.findByRole("button", { name: "Оставить" }));
-  await userEvent.click(screen.getByRole("button", { name: "Готово" }));
+  const keep = status === 409;
+  if (keep) await userEvent.click(await screen.findByRole("button", { name: "Оставить" }));
+  else {
+    await userEvent.click(await screen.findByRole("button", { name: "Ещё" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Убрать запись" }));
+  }
+  await userEvent.click(await screen.findByRole("button", { name: "Готово" }));
   act(flushAll);
   expect(await screen.findByRole("alert")).toHaveTextContent(why);
-  expect(answers).toEqual([{ outcome: "confirmed", shown_files: [{ object: b, version: 3 }] }]);
+  const outcome = keep ? "confirmed" : "refuted";
+  expect(answers).toEqual([{ outcome, shown_files: [{ object: b, version: 3 }] }]);
 });
