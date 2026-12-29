@@ -146,6 +146,22 @@ test("every place keeps the grid: one right edge, two widths of a control, a nam
   for (const [width, ends] of edges) expect([...ends], `the right edges at ${width}`).toHaveLength(1);
 });
 
+test("search results line up controls and arrows at the right edge", async ({ page }) => {
+  await seed(page);
+  await page.goto("./?settings=menu");
+  await page.getByRole("searchbox", { name: "Найти настройку" }).fill("вид");
+  const list = page.locator(".setview[data-find] .setlist");
+  await expect(list.locator(".setitem__menu > svg").first()).toBeVisible();
+  await expect(list.locator(".setitem__act > *").first()).toBeVisible();
+  await still(page);
+  const ends = await list.evaluate((el) =>
+    [...el.querySelectorAll(".setitem__act:not(:empty), .setitem__menu:not(:empty)")].map((x) =>
+      Math.round(el.getBoundingClientRect().right - x.getBoundingClientRect().right),
+    ),
+  );
+  expect([...new Set(ends)]).toEqual([0]);
+});
+
 test("speech and library progress bars have the theme and height of the search bar", async ({ page }) => {
   await seed(page);
   const sheet = await openPlace(page, "general");

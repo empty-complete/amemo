@@ -67,11 +67,11 @@ async function fixtures(page, state, json) {
     await new Promise((resolve) => page.once("close", resolve));
     await route.abort().catch(() => {});
   };
-  const error = (route, code = "unavailable") =>
+  const error = (route, code = "unavailable", status = 503) =>
     route.fulfill({
-      status: 503,
+      status,
       contentType: "application/problem+json",
-      body: JSON.stringify({ title: "Нет связи", code, status: 503 }),
+      body: JSON.stringify({ title: "Нет связи", code, status }),
     });
   const problem = (route) => (has("loading") ? pause(route) : has("offline") ? route.abort() : error(route));
   const route = (address, fn) => page.route((u) => u.pathname === `/api/v1/${address}`, fn);
@@ -127,7 +127,7 @@ async function fixtures(page, state, json) {
   await answer("zotero/collections", { collections, groups: shared });
   await route("references/styles", (r) => {
     if (style && issue) return problem(r);
-    if (r.request().method() !== "GET") return error(r, "style_invalid");
+    if (r.request().method() !== "GET") return error(r, "style_broken", 422);
     return json(r, { styles, last: has("own-style") || has("own") ? "own" : styles[0].id });
   });
   const lines = names.map((label, i) => {
@@ -312,6 +312,7 @@ async function settingsPage(page, state, { t, openPlace }) {
         mimeType: "text/plain",
         buffer: Buffer.from("example"),
       });
+      await win.getByText(t("styles.bad"), { exact: true }).waitFor();
     }
   }
 }
@@ -415,6 +416,7 @@ async function documentsPage(page, state, { t, open, openMenu, phone }) {
         mimeType: "text/plain",
         buffer: Buffer.from("example"),
       });
+      await win.getByText(t("styles.bad"), { exact: true }).waitFor();
   }
 }
 

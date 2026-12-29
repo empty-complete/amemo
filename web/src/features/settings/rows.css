@@ -553,6 +553,10 @@
 :is(.setview__page, .modal__in, .setlist):is([data-tail], :has(.setitem__menu > *)) .setitem__menu {
   display: flex;
 }
+/* Found rows end in either a control or an arrow. */
+.setview[data-find] .setview__page .setitem__menu:empty {
+  display: none;
+}
 /* the last dot ends where the line of the row ends, the place to press hangs out */
 :is(.settings__ctl, .setitem__menu, .setgroup__act, .setpage__acts)
   > .button--icon-only[aria-haspopup]:last-child {

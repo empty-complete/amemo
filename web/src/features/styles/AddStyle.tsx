@@ -4,7 +4,7 @@
 import { Button } from "@heroui/react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ApiError } from "../../api/errors";
+import { ApiError, errorText } from "../../api/errors";
 import { type StyleTable, styleApi } from "../../api/references";
 import { FileButton } from "../../ui/FileButton";
 
@@ -18,6 +18,8 @@ export function AddStyle({
   disabled?: boolean;
 }) {
   const { t } = useTranslation();
+  const [fileName, setFileName] = useState("");
+  const [bad, setBad] = useState(false);
   const [line, setLine] = useState("");
   const [ask, setAsk] = useState<Ask | null>(null);
   const [busy, setBusy] = useState(false);
@@ -39,8 +41,22 @@ export function AddStyle({
           parent: String(extra.parent ?? ""),
           name: String(extra.name ?? extra.parent),
         });
-      else setLine(t("styles.bad"));
+      else if (code === "style_broken") setBad(true);
+      else setLine(errorText(e, t("region.offline")));
     } finally {
+      setBusy(false);
+    }
+  }
+  async function read(file: File) {
+    setBusy(true);
+    setFileName(file.name);
+    setBad(false);
+    setLine("");
+    setAsk(null);
+    try {
+      await send(await file.text());
+    } catch {
+      setBad(true);
       setBusy(false);
     }
   }
@@ -62,10 +78,18 @@ export function AddStyle({
       <FileButton
         accept={[".csl"]}
         disabled={disabled || busy}
-        onFiles={([file]) => file && void file.text().then((text) => send(text))}
+        onFiles={([file]) => file && void read(file)}
       >
         {t("styles.do.file")}
       </FileButton>
+      {bad && (
+        <span className="styles-set__bad" role="alert">
+          <span className="uifile__name" data-tip="">
+            {fileName}
+          </span>
+          <span className="fielderr">{t("styles.bad")}</span>
+        </span>
+      )}
       {(line || ask) && (
         <p className="styles-set__line" role="status">
           {line}
