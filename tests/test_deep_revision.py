@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from amemo import crystals, records
+from amemo import crystals, needs, records
 from amemo.agents import accounts
 from amemo.catalyst import recovery
 from amemo.catalyst.revision import findings, reports
@@ -289,6 +289,8 @@ def test_a_check_the_service_holds_says_why_and_goes_on_when_the_settings_are_ba
     assert not audit.tick() and not audit.calls
     job = audit.client.get(report).json()["job"]
     assert (job["state"], job["held"], job["proposal"]) == ("paused", "method_changed", None)
+    (asked,) = needs._paid(needs.Call(pg, None, "person:ann", owner=audit.state.catalyst_owner))
+    assert asked.values["id"] == job["id"] and asked.values["reason"] == "method_changed"
     # it is tried again each minute, as every job the service holds; the consent covers the same check only
     assert pg.execute("SELECT retry_at>now() FROM catalyst_job").fetchone() == (True,)
     audit.client.put(settings, json={"mode": mode}).raise_for_status()

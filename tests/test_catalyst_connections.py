@@ -253,8 +253,8 @@ def news(client, pg):
 #   the paid answer is lost  no question               –    S           S            –
 #   0.1.0a19: a limit as a question                         as six tries over        the next tick (a new wait)
 # A check of a crystal (its report) has R beside S in every wait that names no ready key: the sign-in is tried now.
-# HELD by the service (its records, connections or settings changed; no question), also a check of a crystal. It is
-# tried each minute, so the card has S alone: S L without a connection, S R when its records changed too often.
+# HELD by the service (paused; its records, connections or settings changed), also a check of a crystal. It is tried
+# each minute, so the card and «Новое» have S alone: S L without a connection, S R when its records changed too often.
 # QUEUED while the app is closed: S; the app wakes it. A sign-in just seen: S R, tried at once, not in «Новое».
 # L and W on a question that asks are the answer «wait»: six new tries. «Новое» shows W only where it helps.
 WAYS = [
@@ -287,6 +287,9 @@ WAYS = [
     ("waiting_user",   "key_budget",         False, {"manual": True}, None,   True, "resume"),
     ("waiting_user",   None,                 False, {},               "paid", True, ""),
     ("waiting_user",   "provider_limit",     True,  {},               None,   True, "resume wait confirm"),
+    ("paused",         "replan_limit",       False, {},               None,   True, "resume"),
+    ("paused",         "settings_changed",   False, {},               "paid", True, "resume"),
+    ("paused",         None,                 False, {},               None,   False, "resume"),     # by the person
 ]
 
 
@@ -300,20 +303,21 @@ def test_a_job_that_waits_always_has_a_way_on(compare, pg, monkeypatch):
     clock = int(pg.execute("SELECT extract(epoch FROM now()+interval '1 hour')").fetchone()[0])
     for case in WAYS:
         kept, reason, key, more, answered, shown, ways = case
-        proposal = reason and {"id": str(job), "step": "dialectician", "switch": reason, "cost": None,
-                               "clients": ["codex-api"] if key else [], **more}
+        held = reason if kept == "paused" else None
+        proposal = reason and not held and {"id": str(job), "step": "dialectician", "switch": reason, "cost": None,
+                                            "clients": ["codex-api"] if key else [], **more}
         if "waiting" in more:
             proposal["retry"] = clock
         for op in ("cancel", "resume", "wait", "confirm"):
             with pg.transaction(force_rollback=True):
-                pg.execute("UPDATE catalyst_job SET state=%s,proposal=%s,switch=%s,waits=6,"
+                pg.execute("UPDATE catalyst_job SET state=%s,proposal=%s,held=%s,switch=%s,waits=6,"
                            "retry_at=CASE WHEN %s='waiting_budget' THEN to_timestamp(%s) END WHERE id=%s",
-                           (kept, json.dumps(proposal) if proposal else None, answered, kept, clock, job))
+                           (kept, json.dumps(proposal) if proposal else None, held, answered, kept, clock, job))
                 rows = news(client, pg)
                 assert [r.values["reason"] for r in rows] == ([reason or "lost"] if shown else []), case
                 for row in rows:
                     contract.component("Need", row.view())
-                    assert (row.values["retry"] is None) == (kept == "waiting_user"), case
+                    assert (row.values["retry"] is None) == (kept != "waiting_budget"), case
                 listed = the_job(client, pg)[1]
                 contract.component("CatalystJob", listed)
                 try:

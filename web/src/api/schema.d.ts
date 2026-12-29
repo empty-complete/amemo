@@ -11886,7 +11886,7 @@ export interface components {
                 version: number;
                 /** Format: uuid */
                 proposal: string;
-                /** @description Why it waits: CatalystProposal.switch, or lost – the answer of a paid step did not come, it can only be stopped */
+                /** @description Why it waits: CatalystProposal.switch, CatalystJob.held of a job the service holds, or lost – the answer of a paid step did not come, it can only be stopped */
                 reason: string;
                 /** @description When it goes on by itself (Unix seconds); null – only an answer moves it */
                 retry: number | null;

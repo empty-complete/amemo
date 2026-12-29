@@ -2,9 +2,11 @@ import type { TFunction } from "i18next";
 import type { components } from "../../api/schema";
 import { agentName, dayText, formatTime, formatValue, usd } from "../../ui/format";
 import { drawTitle } from "../../ui/textMarks";
+import { heldText } from "../chat/jobState";
 import { sentence } from "../kinds/shown";
 import { backupFault, lastCopy } from "../settings/backup/words";
 import { shownId } from "../settings/identity/api";
+import "../chat/dialogue-i18n/CatalystTexts";
 import "./i18n/load";
 
 export type S = components["schemas"];
@@ -30,18 +32,18 @@ export const titleOf = (row: Need, n = 0) => row.refs[n]?.title || row.refs[n]?.
 export const groupOf = (row: Need) => row.items.length > 0;
 /** An edit of Catalyst that merges two records: the second one is named beside the first. */
 export const joins = (row: Need) => row.kind === "edit" && !groupOf(row) && row.refs.length > 1;
+// time can help these, another press the ones after them; for the rest only a change of what they name does
+const TIMED = ["provider_limit", "provider_refused", "provider_failed", "provider_timeout"];
+const AGAIN = ["independent_review", "amount_spent", "key_changed", "key_budget", "replan_limit"];
 /** What the buttons of a job that waits do: the left one spends nothing, the right one lets it go on. A wait
  *  is offered only where time can help, and going on only where it does not bring the same question back. */
 export function waysOf({ reason, retry, clients }: NonNullable<S["NeedValues"]["paid"]>) {
   const key = clients.length > 0;
-  const signs = reason === "provider_refused";
-  // no runs a day at all, or a paid answer that did not come
-  const stuck = reason === "lost" || (reason === "runs_limit" && retry === null);
-  const waits =
-    !stuck && !["independent_review", "key_changed", "amount_spent", "key_budget"].includes(reason);
+  const signs = reason === "provider_refused" || reason === "connection_required";
+  const waits = TIMED.includes(reason) || (reason === "runs_limit" && retry !== null);
   return {
     left: !key || !waits ? "cancel" : signs ? "sign" : "wait",
-    right: key ? "confirm" : signs ? "sign" : stuck ? null : "resume",
+    right: key ? "confirm" : signs ? "sign" : waits || AGAIN.includes(reason) ? "resume" : null,
   } as const;
 }
 export const whoOf = (row: Need, lang: string) =>
@@ -211,10 +213,9 @@ export function describeNeed(row: Need, t: TFunction, lang: string, inside = fal
       const cost = v.total_cost ?? v.cost;
       const price = v.total_cost == null ? "news.priceStep" : "news.price";
       const ways = waysOf(v);
-      const why = t(`news.why.${v.reason}`, {
-        name: who || word("programs"),
-        defaultValue: word("why.provider_limit"),
-      });
+      const why =
+        t(`news.why.${v.reason}`, { name: who || word("programs"), defaultValue: "" }) ||
+        heldText(t, v.reason);
       question =
         ways.right === "confirm"
           ? t("news.forMoney", { why })

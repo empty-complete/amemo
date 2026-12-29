@@ -101,6 +101,10 @@ test.each<[string, number | null, boolean, string, string[]]>([
   ["runs_limit", null, false, "На сегодня хватит", ["Остановить"]],
   ["key_budget", null, false, "Не хватает бюджета на ключ API. Продолжить?", ["Остановить", "Продолжить"]],
   ["lost", null, false, "Ответ потерян, оплата могла пройти", ["Остановить"]],
+  // held by the service, which tries it each minute
+  ["replan_limit", null, false, "Записи изменились. Продолжить?", ["Остановить", "Продолжить"]],
+  ["connection_required", null, false, "Каталист не подключён", ["Остановить", "Войти"]],
+  ["method_changed", null, false, "Настройки изменились. Посмотрите новую оценку.", ["Остановить"]],
 ])("a job that waits has a way on in the news (%s, %s, %s)", (reason, retry, key, question, buttons) => {
   const { row } = paid(reason);
   row.who = { uid: null, name: null, agent: null, client: "Codex" };
@@ -116,6 +120,8 @@ test.each<[string, boolean, "left" | "right", string, string]>([
   ["provider_refused", false, "right", "wait", "Ждём вход"],
   ["provider_limit", false, "right", "resume", "Продолжается"],
   ["runs_limit", false, "left", "cancel", "Остановлено"],
+  // it is held already, and goes on by itself once a program is connected
+  ["connection_required", false, "right", "", "Ждём вход"],
 ])("the answer reaches the job (%s, %s, %s)", async (reason, key, side, action, said) => {
   const { act, row, visit, id } = paid(reason);
   if (!key) row.values = { ...row.values, clients: [] };
@@ -128,10 +134,10 @@ test.each<[string, boolean, "left" | "right", string, string]>([
     }),
   );
   await act(side);
-  expect(sent).toEqual([expect.objectContaining({ action })]);
+  expect(sent).toEqual(action ? [expect.objectContaining({ action })] : []);
   expect(outcome(row, visit.answers[row.key]?.action ?? null, i18n.t, "ru")).toBe(said);
   // the place to sign in opens by the press itself
-  expect(open.mock.calls).toEqual(action === "wait" ? [["keeper"]] : []);
+  expect(open.mock.calls).toEqual(said === "Ждём вход" ? [["keeper"]] : []);
   open.mockRestore();
 });
 

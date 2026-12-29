@@ -671,29 +671,32 @@ def _login(call: Call) -> list[Row]:
 
 
 def _paid(call: Call) -> list[Row]:
-    """A job that stands still until the person answers, whatever they answered before, and one that waits by itself
-    while a paid key could go on (catalyst.jobs): answered at the job."""
+    """A job that stands still until the person answers, whatever they answered before, one the service holds (it
+    moves only if what it needs comes back), and one that waits by itself while a paid key could go on (catalyst.jobs):
+    answered at the job."""
     out = []
-    for job, version, proposal, message, at, still, client in call.conn.execute(
-            "SELECT j.id, j.version, j.proposal, j.context->>'message', j.created_at, j.state='waiting_user', "
+    for job, version, proposal, message, at, state, held, client in call.conn.execute(
+            "SELECT j.id, j.version, j.proposal, j.context->>'message', j.created_at, j.state, j.held, "
             "(SELECT u.client FROM catalyst_step s JOIN catalyst_usage u ON u.attempt_id=s.attempt_id "
             "AND u.billing_event='reserved' WHERE s.job=j.id AND s.reason=j.proposal->>'switch' "
             "ORDER BY u.recorded_at DESC LIMIT 1) FROM catalyst_job j WHERE j.owner = %s "
-            "AND (j.state='waiting_user' OR (j.state='waiting_budget' AND j.proposal->>'waiting'='subscription' "
+            "AND (j.state='waiting_user' OR (j.state='paused' AND j.held IS NOT NULL) "
+            "OR (j.state='waiting_budget' AND j.proposal->>'waiting'='subscription' "
             "AND j.switch IS DISTINCT FROM 'paid' AND j.switch IS DISTINCT FROM 'wait')) "
             # a sign-in was seen: the next try comes at once
             "AND j.proposal->>'signed_in' IS DISTINCT FROM 'true' ORDER BY j.created_at",
             (call.owner,)).fetchall():
-        asked = proposal or {}
+        asked, held = proposal or {}, held if state == "paused" else None
+        still = state != "waiting_budget"
         if still or asked.get("clients"):
             question = asked.get("id", str(job))
             who = _program(call, None, file_requests.CLIENTS.get(client, client)) if client else None
             out.append(Row("paid", question, at, who, values={
-                "id": str(job), "version": version, "proposal": question, "reason": asked.get("switch", "lost"),
+                "id": str(job), "version": version, "proposal": question, "reason": held or asked.get("switch", "lost"),
                 "retry": None if still else asked.get("retry"),
                 "text": None if (message or "/").startswith("/") else _cut(message, WORDS),
                 "clients": asked.get("clients", []), "cost": asked.get("cost"),
-                "total_cost": asked.get("total_cost")}))
+                "total_cost": asked.get("total_cost")}, stamp=_stamp(version) if held else None))
     return out
 
 

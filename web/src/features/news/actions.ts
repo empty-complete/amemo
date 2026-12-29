@@ -102,14 +102,16 @@ async function answer(row: Need, action: Action, signal: AbortSignal): Promise<A
         }
         break;
       case "paid": {
-        const way = waysOf(values(row, "paid"))[yes ? "right" : "left"] ?? "cancel";
+        const v = values(row, "paid");
+        const way = waysOf(v)[yes ? "right" : "left"] ?? "cancel";
         if (way === "cancel") return { action: await stop(row, signal) };
-        // for a sign-in the job waits, as after «Войти» in the talk
-        const receipt = await job(row, way === "sign" ? "wait" : way, signal);
         if (way === "sign") {
+          // for a sign-in the job waits, as after «Войти» in the talk; without a connection it waits already
+          if (v.reason !== "connection_required") await job(row, "wait", signal);
           settingsWindow.open("keeper");
           return { action };
         }
+        const receipt = await job(row, way, signal);
         if (way !== "wait") return { action, undo: "stop" };
         // The wait has already been accepted. A missing time does not reopen the question.
         if (receipt.state === "waiting_budget") {
