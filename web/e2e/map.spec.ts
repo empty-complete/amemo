@@ -27,7 +27,7 @@ test.describe("English memory map", () => {
     await expect(filters).toHaveAttribute("aria-expanded", "false");
   });
 
-  test("overview and selection name the records shown", async ({ page }) => {
+  test("overview and selection name the records shown", async ({ page, hasTouch }) => {
     await page.goto("./?view=map");
     await expect(page.locator(".home__line")).toHaveText("30 records · 35 links");
     await expect(page.getByRole("application")).toMatchAriaSnapshot(
@@ -42,6 +42,13 @@ test.describe("English memory map", () => {
       await map.press("ArrowRight");
       await expect(page.getByRole("region", { name: card })).toBeVisible();
       await expect(page.getByRole("button", { name: "Whole memory map" })).toBeVisible();
+    }
+    if (hasTouch) {
+      await page.setViewportSize({ width: 1024, height: 768 });
+      await expect(page.locator("html")).toHaveAttribute("data-w", "wide");
+      const back = page.getByRole("button", { name: "Whole memory map" });
+      await expect(back).toHaveCSS("width", "44px");
+      await expect(back).toHaveCSS("height", "44px");
     }
     await page.goto("./review");
     await expect(page.getByRole("heading", { name: "New", level: 1 })).toBeVisible();

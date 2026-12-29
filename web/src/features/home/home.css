@@ -149,6 +149,10 @@
   bottom: var(--map-covered, 0px);
 }
 @media (pointer: coarse) {
+  .home__title .iconbtn {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
   .home__actions button,
   .home__foot .navlink {
     min-height: 44px;
