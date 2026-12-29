@@ -1181,6 +1181,25 @@ test.each([
   shared.leave();
 });
 
+test("the other language of a kept copy stays out of the room and the draft taken out of it", async () => {
+  const body = { ru: "до общего", en: "Leak" };
+  const copied = { body, label: { ru: "Мачта", en: "Mast" } };
+  const joined = { said: [], was: [], texts: body };
+  const initial = { ...emptyDraft(), label: "Мачта", body: body.ru, copied, joined };
+  const onAlone = vi.fn();
+  const { shared, title } = await besideBoris({}, { initial, onAlone }, { body: { en: "Leak at the seam" } });
+  await userEvent.setup().type(title, " М-2");
+  expect(loadDraft("beside-boris")?.session?.state).toBe("shared");
+  expect(loadDraft("beside-boris")?.copied).toBeUndefined();
+  act(() => shared.end("closed"));
+  await waitFor(() => expect(onAlone).toHaveBeenCalledTimes(1));
+  const left = loadDraft("beside-boris");
+  expect(left).toMatchObject({ revision: 5, label: "Мачта М-2", body: "общий #отвес" });
+  expect(left?.copied).toBeUndefined();
+  expect(left?.joined?.texts).toBeUndefined();
+  shared.leave();
+});
+
 test("the texts of a joining are left with what another changed in them", async () => {
   const joined = { said: [], was: [], texts: { ru: "до общего", en: "Leak" } };
   const initial = { ...emptyDraft(), label: "Мачта", body: "до общего", joined };

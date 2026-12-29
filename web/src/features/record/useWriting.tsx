@@ -45,6 +45,7 @@ import {
   toProposal,
   typedSlots,
   upgraded,
+  withoutCopy,
 } from "../write/proposal";
 import { hasPrivate } from "../write/quickDrafts";
 import { type Ending, type NotWritten, RecordEditor, type RecordEditorProps } from "../write/RecordEditor";
@@ -357,7 +358,8 @@ export function useWriting(
       const typed = typedDraft();
       const payload = oneText((from?.payload ?? saved.payload) as Record<string, unknown>);
       if (!typed) return payload;
-      return { ...payload, kind: typed.kind, body: draftTexts(typed, payload, bodySlot as Lang) };
+      const body = draftTexts(withoutCopy(typed), payload, bodySlot as Lang);
+      return { ...payload, kind: typed.kind, body };
     },
     // the typed text is in the shared one: a draft that says nothing more than the record goes, or the next opening
     // of the editor would ask to merge it
@@ -368,7 +370,7 @@ export function useWriting(
         ...fromPayload((from?.payload ?? saved.payload) as never, tpl, view.target),
         revision: from?.n ?? view.revision,
       };
-      const next = { ...left, body, session: undefined };
+      const next = { ...withoutCopy(left), body, session: undefined };
       if (JSON.stringify(next) === JSON.stringify(opened)) dropDraft(editKey);
       else saveDraft(editKey, { ...next, session: touch(left.session, typist(), "shared") });
     },

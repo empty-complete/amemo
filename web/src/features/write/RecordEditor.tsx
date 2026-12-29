@@ -74,6 +74,7 @@ import {
   typedBeside,
   wikiKey,
   withKind,
+  withoutCopy,
   withWords,
 } from "./proposal";
 import { type Parts, RecordForm } from "./RecordForm";
@@ -418,6 +419,10 @@ export function RecordEditor(p: RecordEditorProps) {
   const [before, setBefore] = useState<string | null>(null);
   // the ordinary draft: beside a shared text it holds what was typed here, not the values the others set there
   const plain = useRef(d);
+  if (sharedText && d.copied) {
+    plain.current = withoutCopy(plain.current);
+    setD(withoutCopy(d));
+  }
   if (sharedText && before !== (together?.body ?? "")) setBefore(together?.body ?? "");
   if (!sharedText && before !== null) {
     setBefore(null);

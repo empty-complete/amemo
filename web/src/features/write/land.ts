@@ -46,6 +46,7 @@ import {
   tieLinks,
   typedBeside,
   withoutBeside,
+  withoutCopy,
   withSummary,
 } from "./proposal";
 import { hasPrivate } from "./quickDrafts";
@@ -577,7 +578,8 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
         if (saved && follows) {
           start = fromOf(saved);
           const base = { id: start.id, n: start.n };
-          note(key, was, { sent: undefined, base }, { ...rest, revision: start.n });
+          const next = { ...rest, revision: start.n, copied: undefined, joined: withoutCopy(text).joined };
+          note(key, was, { sent: undefined, base }, next);
         } else note(key, was, { sent: undefined }, rest);
         left = loadDraft(key);
         if (!there() || !left?.session || !sameText(left.session, was)) return end("gone");

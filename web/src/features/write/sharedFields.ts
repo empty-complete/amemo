@@ -22,6 +22,7 @@ import {
   storedValues,
   type Template,
   toProposal,
+  withoutCopy,
 } from "./proposal";
 
 const PUT = 800; // ms: the others see a typed value after this pause
@@ -41,12 +42,13 @@ export function storedKeys(f: FormField): string[] {
  * another way is not a change. gone: emptied fields whose value from has no longer (toProposal). A typed bibliography
  * is none of them: it goes by itself after the text (afterShared.ts). */
 export function ownFields(
-  d: Draft,
+  draft: Draft,
   t: Template | undefined,
   from: Payload,
   gone?: ReadonlySet<string>,
   slot?: string,
 ): Payload {
+  const d = withoutCopy(draft);
   const start = d.joined && slot ? decisionMoved(d, from, slot) : from;
   const made = (x: Draft) => toProposal(x, t, { recordId: "form", base: start, gone }).proposal.payload;
   const [typed, untouched] = [

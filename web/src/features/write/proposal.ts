@@ -191,6 +191,14 @@ export const emptyDraft = (kind = "note", target: "atom" | "entity" = "atom"): D
 
 type TextKey = "label" | "summary_plain" | "body" | "description";
 
+/** Back in the room or over a new revision, the other languages come from there. A change of kind may also
+ * have taken its starting texts from the copy (decisionIn, upgraded). */
+export function withoutCopy(d: Draft): Draft {
+  if (!d.copied) return d;
+  const joined = d.joined?.texts ? { ...d.joined, texts: undefined } : d.joined;
+  return { ...d, copied: undefined, joined };
+}
+
 /** У нового вида нет отдельного поля «Решили»: его слова переходят в текст прямо в редакторе. base — запись, в общем
  * тексте — поля комнаты (без слов, что уже ушли в текст: SharedFields.left), live — его язык. Пока записи нет под
  * рукой, слова ждут в decided (upgraded). */

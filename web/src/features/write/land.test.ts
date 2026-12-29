@@ -148,6 +148,22 @@ test("letters typed after a packet nobody answered go over it, not beside it", a
   ]);
 });
 
+test("after a lost answer the next edit uses the other language from the confirmed revision", async () => {
+  const seen = typedService();
+  seen.answers = "lost";
+  lay();
+  const copied = { label: { ru: TYPED, en: "Mast" } };
+  saveDraft(KEY, { ...(loadDraft(KEY) as Draft), copied });
+  const qc = known();
+  await unanswered(qc);
+  const label = { ru: TYPED, en: "Main mast" };
+  seen.revisions[1] = { ...seen.revisions[1], label };
+  typeOn({ label: "Мачта М-2" });
+  seen.answers = "ok";
+  expect(await landText(qc, KEY, {}, true)).toBe("written");
+  expect(seen.revisions.at(-1)?.label).toEqual({ ru: "Мачта М-2", en: label.en });
+});
+
 test("a text another window took meanwhile is not sent by this one", async () => {
   const seen = typedService();
   lay();
