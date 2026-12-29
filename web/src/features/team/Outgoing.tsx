@@ -4,7 +4,7 @@
 // nothing else.
 import { useTranslation } from "react-i18next";
 import type { components } from "../../api/schema";
-import { Icon } from "../../ui/icons";
+import { Sign } from "../../ui/InfoTip";
 import { type LangString, pickText } from "../../ui/lang";
 import { readable } from "../review/diff";
 
@@ -23,7 +23,9 @@ export function OutgoingFile({ f, className }: { f: OutFile; className: string }
   const { t, i18n } = useTranslation();
   const date = f.retrieved_at ? new Date(f.retrieved_at) : null;
   const parts = [
-    fileWord(f) || t(`review.file_kind.${f.kind}`, { defaultValue: f.kind }),
+    f.kind === "file" && /\.pdf$/i.test(f.name ?? "")
+      ? ""
+      : fileWord(f) || t(`review.file_kind.${f.kind}`, { defaultValue: f.kind }),
     date && !Number.isNaN(date.getTime())
       ? `${t("review.part.retrieved_at")}: ${date.toLocaleDateString(i18n.language)}`
       : "",
@@ -31,8 +33,8 @@ export function OutgoingFile({ f, className }: { f: OutFile; className: string }
   return (
     <>
       {f.name || f.object}
-      <span className={className}> · {parts.join(" · ")}</span>
-      {f.url && <span className={className}> · {f.url}</span>}
+      {parts.length > 0 && <span className={className}> · {parts.join(" · ")}</span>}
+      {f.url && <div className={className}>{f.url}</div>}
     </>
   );
 }
@@ -64,7 +66,7 @@ export function OutgoingRefusal({ reasons }: { reasons: Out["refused"] }) {
   if (!reasons.length) return null;
   return (
     <p className="crymerge__warn">
-      <Icon name="warn" />
+      <Sign tone="warning" />
       <span>{reasons.map((r) => t(`team.publish.out.refused.${r}`)).join(" ")}</span>
     </p>
   );
@@ -123,12 +125,9 @@ export function Outgoing({
               </div>
             )}
             {o.mentions_total > 0 && (
-              <p className="crymerge__warn">
-                <Icon name="warn" />
-                <span>
-                  {t("team.publish.out.mentions", { names: o.mentions.map((m) => m.label).join(", ") })}
-                  {more > 0 && ` ${t("team.publish.out.mentions_more", { count: more })}`}
-                </span>
+              <p className="teamdlg__note">
+                {t("team.publish.out.mentions", { names: o.mentions.map((m) => m.label).join(", ") })}
+                {more > 0 && ` ${t("team.publish.out.mentions_more", { count: more })}`}
               </p>
             )}
           </li>

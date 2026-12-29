@@ -39,12 +39,17 @@
   gap: 8px;
   align-items: center;
 }
-.far__list {
-  display: grid;
-  gap: 4px;
-  list-style: none;
-  padding: 0;
-  margin: 0;
+.far__list a {
+  display: block;
+  padding-block: var(--s-xs);
+  font-size: var(--t-label);
+  overflow-wrap: anywhere;
+}
+.far__topic {
+  margin-top: var(--s-sm);
+}
+.far__topic > .button {
+  padding-inline-start: 0;
 }
 .far__group {
   display: grid;

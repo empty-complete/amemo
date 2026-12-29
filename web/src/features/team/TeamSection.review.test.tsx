@@ -106,7 +106,7 @@ test("a token for an agent has its own icon in the list", async () => {
   const agents = await screen.findByRole("group", { name: W.agents });
   const row = (await within(agents).findByText("Codex")).closest("li") as HTMLElement;
   expect(within(own).queryByText("Codex")).toBeNull();
-  expect(within(own).getByText(W.here)).toBeVisible();
+  expect(within(own).getByText(`· ${W.here}`)).toBeVisible();
   expect(row.querySelector("[data-icon]")?.getAttribute("data-icon")).toBe("agent");
   const laptop = within(own).getByText("ноутбук").closest("li") as HTMLElement;
   expect(laptop.querySelector("[data-icon]")?.getAttribute("data-icon")).toBe("device");

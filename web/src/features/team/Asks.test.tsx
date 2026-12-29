@@ -1,5 +1,4 @@
-// Заявки (net-14): «Попросить» sends name and message, then «Заявка отправлена»; a server without `ask` — «Сервер
-// старее.»; the own requests with their buttons; «Ждёт вас» and «Новый номер» of an administrator.
+// Заявки (net-14). Sending a name and message, servers without `ask`, personal and admin actions.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
@@ -32,7 +31,7 @@ const asked = (id: string, state: string) => ({
   checked_at: null,
 });
 
-test("«Попросить» sends the name and the message; then «Заявка отправлена»", async () => {
+test("«Попросить доступ» sends the name and the message; then «Заявка отправлена»", async () => {
   const sent: unknown[] = [];
   server.use(
     http.post("/api/v1/asks", async ({ request }) => {
@@ -46,7 +45,7 @@ test("«Попросить» sends the name and the message; then «Заявка
   await userEvent.clear(name);
   await userEvent.type(name, "Вера");
   await userEvent.type(screen.getByLabelText(A.note), "Я из лаборатории");
-  await userEvent.click(screen.getByRole("button", { name: A.do }));
+  await userEvent.click(screen.getByRole("button", { name: "Попросить доступ" }));
   expect(await screen.findByText(A.sent)).toBeInTheDocument();
   expect(sent).toEqual([{ link: LINK, name: "Вера", note: "Я из лаборатории" }]);
 });
@@ -303,8 +302,8 @@ test("a refused join of a known person: the two numbers stand once, in the windo
   await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
   await userEvent.click(screen.getByRole("button", { name: S.readmit }));
   dialog = await screen.findByRole("alertdialog");
-  // nobody signed it and no number is accepted: the one the server knows the person by
-  expect(within(dialog).getByText("0193b7c2-0000-7000-8000-00000000a0a0")).toBeInTheDocument();
+  expect(dialog).not.toHaveTextContent("0193b7c2-0000-7000-8000-00000000a0a0");
+  expect(dialog.querySelector(".settings__row")).toBeNull();
   await userEvent.click(within(dialog).getByRole("button", { name: S.readmit }));
   await waitFor(() =>
     expect(answered).toEqual([
@@ -451,7 +450,7 @@ test("«Новый номер»: the name whole and the number under it; «От�
   expect(within(other).getByText("Прежний ключ украден")).toBeInTheDocument();
   expect(within(other).getByRole("button", { name: ru.team.ids.accept })).toHaveClass("button--outline");
   await userEvent.click(within(other).getByRole("button", { name: ru.team.ids.decline }));
-  const dialog = await screen.findByRole("alertdialog");
+  const dialog = await screen.findByRole("alertdialog", { name: "Отклонить: Борис?" });
   expect(decided).toEqual([]);
   await userEvent.click(within(dialog).getByRole("button", { name: ru.team.ids.decline }));
   await waitFor(() => expect(decided).toEqual([["u2", { id: "b", accept: false }]]));

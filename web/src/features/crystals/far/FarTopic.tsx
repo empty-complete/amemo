@@ -65,8 +65,8 @@ export function FarTopic({
     }
   };
   return (
-    <div className="far__group">
-      <ul className="far__list">
+    <div className="far__group far__topic">
+      <ul className="setlist far__list">
         {items.map((item) => (
           <li key={item.wire}>
             <Link to="/far/$crystal/$wire" params={{ crystal, wire: item.wire }}>
@@ -93,9 +93,9 @@ export function FarRecent({ crystal }: { crystal: string }) {
   const items = recent.data?.items ?? [];
   if (!items.length) return null;
   return (
-    <div className="far__group">
+    <div className="setblock far__group">
       <h2>{t("far.recent")}</h2>
-      <ul className="far__list">
+      <ul className="setlist far__list">
         {items.map((item) => (
           <li key={item.wire}>
             <Link to="/far/$crystal/$wire" params={{ crystal, wire: item.wire }}>

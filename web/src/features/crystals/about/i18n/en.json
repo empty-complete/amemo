@@ -5,7 +5,7 @@
     "topics": "Topics",
     "records": "Records: {{count}}",
     "neighbours": "Neighbours",
-    "row": "{{name}} · {{topics}} · about {{count}} records",
+    "row": "about {{count}} records",
     "look": "Look",
     "seen_by_all": "Neighbours · seen by all",
     "open": "Open",

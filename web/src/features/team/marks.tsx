@@ -57,20 +57,24 @@ const codeWords = (t: T, code: string) =>
 export function refusal(t: T, rec: SyncRecord): { words: string; raw: string } {
   const words = new Set<string>();
   const raw = new Set<string>();
+  let schema = "";
   for (const { code, message } of rec.issues ?? [{ code: "", message: rec.reason ?? "" }]) {
     // the rule of a form is a sentence of its author, in the language of the reader
     const rule = ["template", "ucum"].includes(code) && !!message && readable(message);
     const own = rule ? message : code && codeWords(t, code);
-    if (own) words.add(/[.!?]$/.test(own) ? own : `${own}.`);
+    if (own) {
+      const sentence = /[.!?]$/.test(own) ? own : `${own}.`;
+      if (code === "schema") schema = sentence;
+      else words.add(sentence);
+    }
     if (message && !rule && (!own || TAIL.has(code))) raw.add(message);
   }
-  return { words: [...words].join(" "), raw: [...raw].join("\n") };
+  return { words: [...words].join(" ") || schema, raw: [...raw].join("\n") };
 }
 
 /** The tooltip sentence of a record state. */
 export function recordTip(t: T, rec: SyncRecord): string {
-  if (rec.state === "rejected")
-    return [t("team.record.rejected_plain"), refusal(t, rec).words].filter(Boolean).join(" ");
+  if (rec.state === "rejected") return refusal(t, rec).words || t("team.record.rejected_plain");
   if (rec.state === "lost") return t("team.record.server_missing");
   if (rec.state === "file_left") return t("team.record.file_left_tip", { files: rec.reason ?? "" });
   return t(`team.record.${rec.state}_tip`);

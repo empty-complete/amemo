@@ -214,17 +214,18 @@ test("все отобранные — в папку одним запросом,
   const refs = await selected.evaluateAll((rows) => rows.map((row) => row.getAttribute("data-row")));
   expect(refs).toHaveLength(n);
   await deed(bar, "Скачать");
-  const dialog = page.getByRole("dialog", { name: "Выгрузить подборкой" });
-  await expect(dialog.getByText(new RegExp(`^В подборке ${n} запис`))).toBeVisible();
+  const dialog = page.getByRole("dialog", { name: "Выгрузить в файл" });
+  await expect(dialog.getByText(`Выбрано: ${n}`)).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(bar).toContainText(`Выбрано ${n}`);
   await expect(selected).toHaveCount(n);
   await deed(bar, "Скачать");
-  await expect(dialog.getByRole("checkbox", { name: "Приложить файлы" })).not.toBeChecked();
-  await dialog.getByText("Приложить файлы").click();
+  const files = dialog.getByRole("switch", { name: "Вместе с документами" });
+  await expect(files).not.toBeChecked();
+  await files.click();
   const request = page.waitForRequest((r) => r.url().endsWith("/bundles/export"));
-  await dialog.getByRole("button", { name: "Собрать подборку" }).click();
+  await dialog.getByRole("button", { name: `Выгрузить ${n}` }).click();
   expect((await request).postDataJSON()).toMatchObject({
     format: "bundle",
     selection: { refs },

@@ -23,11 +23,12 @@
   min-height: var(--set-h);
 }
 .transfer__foot > .button:last-child,
-.transfer__drop .uifile > .button {
+.transfer__drop > .uifile {
   width: min(var(--set-btn), 100%);
 }
-.transfer__drop > .uifile {
-  justify-self: end;
+.transfer__drop .uifile > .button {
+  width: 100%;
+  min-height: var(--set-h);
 }
 .transfer__foot > span:first-child {
   margin-right: auto;
@@ -36,6 +37,7 @@
 .transfer__drop {
   display: grid;
   justify-items: center;
+  margin-top: var(--s-lg);
   gap: var(--s-md);
   border: 1px dashed var(--separator);
   border-radius: var(--r-panel);
@@ -47,7 +49,7 @@
 @container settings (max-width: 29.99rem) {
   .transfer__drop {
     border: 0;
-    padding-inline: 0;
+    padding: 0;
   }
   .transfer__drop > span:first-child {
     display: none;

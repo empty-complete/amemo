@@ -374,7 +374,7 @@ The server is installed from a ready Docker image. One person with several compu
   under **⋯** makes your own record.
 - **Network of crystals.** Crystals live on several servers; a record two servers hold is one row while the texts are
   equal. The icon at the crystal switcher opens **About**: topics and neighbours. An administrator can make a link to
-  the crystal: with it a person from outside presses **Ask**, and the request waits for an administrator.
+  the crystal: with it a person from outside presses **Ask for access**, and the request waits for an administrator.
 - **In brief.** Turning off **Copy on this computer** keeps the connection without a copy here: a topic, a record and
   **Search other people's crystals** ask the server only when pressed. When the server moves, the owner signs a
   **New address**, and amemo finds it.

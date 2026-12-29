@@ -48,10 +48,10 @@ test("администратор: выключить вид с записями 
   expect(teamWorkMock.state.puts[1]?.allowed).not.toContain("decision");
 });
 
-test("the always allowed kinds have an explanation under the mark", async () => {
-  await renderWithApp(<KindsRow crystal={crystal("admin")} editable />, "/");
-  const words = "Люди, места и документы разрешены всегда.";
-  const mark = screen.getByRole("button", { name: "Подсказка", description: words });
+test.each(["admin", null] as const)("the hint names the allowed kinds for %s", async (role) => {
+  await renderWithApp(<KindsRow crystal={crystal(role)} editable />, "/");
+  const words = /^Всегда принимает: Документ, .*Проект, .*Человек$/;
+  const mark = await screen.findByRole("button", { name: "Подсказка", description: words });
   expect(screen.getByText(words)).toHaveAttribute("role", "tooltip");
   expect(mark).toHaveAttribute("aria-expanded", "false");
   await userEvent.click(mark);

@@ -26,8 +26,7 @@ export function KindsRow({ crystal, editable }: { crystal: Crystal; editable: bo
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
   const [asking, setAsking] = useState<string | null>(null);
-  // the server always allows a person, a place, a document (the family object), whatever the list says: such a kind
-  // has no switch, and the list sent holds none that was not in it
+  // A list saved by an older client can omit these kinds. The server still accepts them.
   const codes = useMemo(
     () => (vocab.data ?? []).filter((v) => v.family !== "object").map((v) => v.code),
     [vocab.data],
@@ -80,6 +79,10 @@ export function KindsRow({ crystal, editable }: { crystal: Crystal; editable: bo
     else void save(code, on);
   };
 
+  const always = rows
+    .filter((r) => r.always)
+    .map((r) => r.label)
+    .join(", ");
   const options = rows.filter((r) => !r.always).map((r) => ({ id: r.code, text: r.label }));
   const excluded = options.filter((o) => !allowed.has(o.id));
   const title = t("storage.kinds");
@@ -89,7 +92,7 @@ export function KindsRow({ crystal, editable }: { crystal: Crystal; editable: bo
     <>
       <Row
         label={title}
-        info={crystal.remote ? t("team.always_allowed") : undefined}
+        info={always && t("team.always_allowed", { kinds: always })}
         value={editable ? undefined : excluded.map((o) => o.text).join(", ")}
         fault={fault}
       >

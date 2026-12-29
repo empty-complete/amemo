@@ -101,6 +101,7 @@ test("new records of a bundle go to the chosen crystal; the switcher's crystal i
   const select = await waitFor(() => selectTrigger("В кристалл"));
   await waitFor(() => expect(select).toHaveTextContent("Работа"));
   await screen.findByRole("button", { name: "Добавить 5" });
+  expect(screen.getByRole("button", { name: "Отмена" })).toHaveClass("button--outline");
   await choose(user, "В кристалл", "Дом");
   await user.click(await screen.findByRole("button", { name: "Добавить 5" }));
   await screen.findByRole("link", { name: "Открыть" });

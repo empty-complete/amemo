@@ -39,14 +39,23 @@
   min-width: 0;
   white-space: nowrap;
 }
-.migr__path > span {
+.migr__path > span:first-child {
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.migr__path > span:first-child {
-  flex-shrink: 1000;
+.migr__path > span:last-child {
+  flex: none;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@container window (max-width: 27.99rem) {
+  .migr .settings__hint:has(.migr__path) {
+    --keep: 0rem;
+    --lift: 0rem;
+  }
 }
 .migr__sub {
   margin: 0;
@@ -83,14 +92,10 @@
   gap: var(--s-xs);
   padding: var(--s-2xs) 0;
 }
-.migr__warn > svg,
 .migr__empty > svg,
 .migr__done > svg {
   flex-shrink: 0;
   margin-top: 2px;
-}
-.migr__warn > svg {
-  color: var(--warning);
 }
 .migr__warn > div {
   display: grid;
@@ -140,20 +145,15 @@
 .migr__rejected .migr__meta::first-letter {
   text-transform: uppercase;
 }
-/* The target and the button stay together while the preview scrolls. */
-.migr__foot {
-  position: sticky;
-  z-index: 1;
-  bottom: calc(-1 * var(--pad));
+.migr__form {
+  display: contents;
+}
+.migr__target {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--s-sm);
-  padding: var(--s-sm) 0 var(--s-md);
+  padding-top: var(--s-sm);
   border-top: 1px solid var(--separator);
-  background: var(--overlay);
-}
-.migr__foot > .button {
-  justify-self: end;
 }
 .migr__changes {
   display: grid;
@@ -209,17 +209,6 @@
   border-radius: 3px;
   background: var(--press);
   transition: width var(--dur-micro) var(--ease);
-}
-@media (max-width: 40rem) {
-  .migr__foot > .button {
-    min-height: 2.75rem;
-  }
-}
-/* a low window (a phone on its side): the foot would take the place of the text */
-@media (max-height: 26rem) {
-  .migr__foot {
-    position: static;
-  }
 }
 .migr__overwrite {
   display: flex;

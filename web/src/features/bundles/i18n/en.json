@@ -3,6 +3,7 @@
     "any_status": "All but rejected"
   },
   "transfer": {
+    "picked": "Chosen: {{n}}",
     "agents": "Agents",
     "what": "What to export",
     "all": "All records",
@@ -28,7 +29,7 @@
     "date": "Since…",
     "purpose": "For",
     "read": "Reading",
-    "files": "Include documents",
+    "files": "With documents",
     "working": "Preparing…",
     "excluded": "Left out: {{list}}",
     "include": "Take them too",

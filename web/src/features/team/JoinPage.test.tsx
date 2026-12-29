@@ -111,9 +111,10 @@ test("страница сама спрашивает предпросмотр: �
   expect(await navigator.clipboard.readText()).toBe(link);
   // a pair in the foot: one with a border, one filled; «⋯» stands at the title and takes no place beside them
   const here = screen.getByRole("button", { name: ru.join.here });
-  expect(here).toHaveClass("button--outline");
+  expect(here).toHaveClass("button--primary");
   expect(within(here.parentElement as HTMLElement).getAllByRole("button")).toEqual([here]);
-  expect(open).toHaveClass("pillbtn");
+  expect(open).toHaveClass("button--outline");
+  expect(open.nextElementSibling).toBe(here);
   expect(seen).toHaveLength(1);
   expect(seen[0]).toMatchObject({ code: CODE });
   expect(seen[0]).not.toHaveProperty("uid");

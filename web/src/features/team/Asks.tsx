@@ -1,8 +1,6 @@
-// Заявки на доступ (net-14; spec «Доступ», «Заявки»). AskForm — «Имя», «Сообщение», «Попросить» under the page of a
-// pasted crystal link in «Подключить кристалл». MyAsks — the own requests in Settings, Crystals: «Ждёт ответа» ·
-// «Отозвать», «Вас приняли» · «Подключить», «Отказ» and «Заявка закрыта» · «Убрать». TeamAsks — «Ждёт вас» of an
-// administrator in «Команда»: who asks to be let in, the message as plain text (addresses in it are not links), the
-// role, «Отклонить» · «Впустить»; by which link — behind the sign.
+// Заявки на доступ (net-14, spec «Доступ», «Заявки»). AskForm goes under the pasted crystal link.
+// MyAsks lists this person's requests. TeamAsks shows an administrator who asked to join, the plain
+// message (addresses are not links), the role and the actions. The sign names the link.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -38,9 +36,8 @@ function hostOf(link: string): string {
   }
 }
 
-/** «Попросить» under the page of a crystal link; the server without `ask` — «Сервер старее.». `features` null: not
- * known here (a neighbour), the own service asks the page and refuses with server_old. `via` — the crystal whose page
- * named the neighbour. */
+/** A server without `ask` gets «Сервер старее.». When `features` is null, the local service checks
+ * the neighbour's page and may refuse with server_old. `via` names the introducing crystal. */
 export function AskForm({
   link,
   features,
@@ -256,9 +253,8 @@ export function MyAsks() {
   );
 }
 
-/** The block «Попросить» of a neighbour (spec «Доступ», «Соседи»): not asked — «Попросить»; waiting — «Ждёт ответа»;
- * accepted — «Подключить»; connected — «Открыть» (the page shows it). The request goes straight to the neighbour's
- * server, only by the click under its address. */
+/** A neighbour's request (spec «Доступ», «Соседи») goes straight to its server only after the click
+ * under its address. The page shows «Открыть» for a connected neighbour. */
 export function NeighbourAsk({ crystal, link, via }: { crystal: string; link: string; via: string }) {
   const { t } = useTranslation();
   const list = useMyAsks();
@@ -305,7 +301,7 @@ export function NeighbourAsk({ crystal, link, via }: { crystal: string; link: st
     );
   if (!open)
     return (
-      <Button size="sm" variant="secondary" onPress={() => setOpen(true)}>
+      <Button size="sm" variant="outline" onPress={() => setOpen(true)}>
         {t("team.ask.do")}
       </Button>
     );
@@ -385,13 +381,15 @@ export function TeamAsks({ place }: { place: TeamPlace }) {
       ? `${t("team.asks.waits")} · ${t("team.asks.author", { count: ask.records ?? 0 })}`
       : t("team.asks.waits");
   // the number that signed the request over the one accepted here; the same number stands once
-  const numbers = (ask: TeamAsk) => {
-    const both = [
-      { word: "team.asks.number_asks", id: ask.person_id },
-      { word: "team.asks.number_was", id: ask.accepted_id === ask.person_id ? null : ask.accepted_id },
-    ].filter((n) => n.id);
-    return both.length ? both : [{ word: "team.asks.number", id: ask.uid ?? "" }];
-  };
+  const numbers = sure
+    ? [
+        { word: "team.asks.number_asks", id: shownId(sure.person_id) },
+        {
+          word: "team.asks.number_was",
+          id: sure.accepted_id !== sure.person_id && shownId(sure.accepted_id),
+        },
+      ].filter((n) => n.id)
+    : [];
   // the role chosen in the row; a held invitation keeps its own one, which the server names (ask.role)
   const chosen = (ask: TeamAsk) => roles[ask.id] ?? "reader";
   // an author proven by the signature is accepted at once; a claimed one and a removed one — in the window
@@ -487,11 +485,13 @@ export function TeamAsks({ place }: { place: TeamPlace }) {
               }
             }}
           >
-            <Group dense>
-              {numbers(sure).map(({ word, id }) => (
-                <Row key={word} label={t(word)} value={shownId(id) || id} />
-              ))}
-            </Group>
+            {numbers.length > 0 && (
+              <Group dense>
+                {numbers.map(({ word, id }) => (
+                  <Row key={word} label={t(word)} value={id} />
+                ))}
+              </Group>
+            )}
           </Confirm>
         )}
       </Leaving>

@@ -1958,7 +1958,8 @@ def base(conn: psycopg.Connection, *, crystal=None, owner: str | None = None) ->
     человек базы (owner), без кристаллов, в которые он не дал Каталисту писать.
     crystal — счётчики и пункты очереди одного кристалла, и имя — его имя (страница «О кристалле»); без него —
     все кристаллы под именем базы. Документ входит в кристалл, когда на него ссылается или прикрепляет его запись
-    кристалла; связь — когда оба её конца в кристалле."""
+    кристалла; связь — когда оба её конца в кристалле.
+    counts.atoms считает строки библиотеки без карточек документов."""
     from . import visibility
 
     crystal = _crystal(conn, crystal)
@@ -1975,7 +1976,7 @@ def base(conn: psycopg.Connection, *, crystal=None, owner: str | None = None) ->
                             "ORDER BY name, loaded_at DESC, version DESC").fetchall()
         counts = cur.execute(
             f"SELECT (SELECT count(*) FROM atom a WHERE {visibility.sql('a')} AND {records.in_use_sql('a')} "
-            f"AND {mine.format('a')}) AS atoms, "
+            f"AND {records.library_row_sql('a')} AND {mine.format('a')}) AS atoms, "
             f"(SELECT count(*) FROM object o WHERE {visibility.object_sql('o.id')} AND {cited}) AS objects, "
             f"(SELECT count(*) FROM link l WHERE retired_at IS NULL AND {link_review.shown_sql()} "
             f"AND {visibility.edge_sql('l.src_atom', 'l.dst_atom')} "

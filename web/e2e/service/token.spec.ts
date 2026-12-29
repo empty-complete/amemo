@@ -90,13 +90,12 @@ test("the read-only vault summary matches the base response and loads the backup
   await page.getByRole("button", { name: "Войти" }).click();
   const { counts } = await (await loaded).json();
   const region = page.locator(".setwin");
-  await expect(region.locator(".vault-composition").getByRole("definition")).toHaveText(
-    ["atoms", "objects", "links"].map((key) => counts[key].toLocaleString("ru")),
-  );
+  const records = region.locator(".settings__row").filter({ hasText: "Записей" });
+  await expect(records.locator(".setvalue")).toHaveText(counts.atoms.toLocaleString("ru"));
   expect(apiRequests).not.toContain("GET /api/v1/backups");
   await region.getByRole("button", { name: "Бэкапы" }).click();
-  await expect(region.getByRole("definition").filter({ hasText: "meteo" })).toBeVisible();
-  await expect(region.getByRole("table", { name: "Бэкапы" })).toBeVisible();
+  await expect(region.locator(".setvalue").filter({ hasText: "meteo" })).toBeVisible();
+  await expect(region.getByRole("group", { name: "Бэкапы" })).toBeVisible();
   expect(apiRequests).not.toContain("GET /api/v1/graph");
   expect(apiRequests.every((r) => r.startsWith("GET "))).toBe(true);
 });

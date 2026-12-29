@@ -350,7 +350,7 @@ and Codex, which it starts. They name amemo, except those to a model, and carry 
 | **Account** → **Add a key…** in Settings → Catalyst, then work by this key, in the background too | `api.anthropic.com` or `api.openai.com` | the key; with work, the question or the task and the records for it |
 | **Check** of an own model, then questions to it and voice edits | the address you gave | a sample question; then the question and the records for it, or the draft you change |
 | **Search other people's crystals**, a topic or a record of a crystal kept in brief | the server of that crystal | the query, or what you open; your public key and the closing of a lost computer, while they wait |
-| **Ask** on the page of a crystal link | the server of that link | your name, the message, a hash of the code |
+| **Ask for access** on the page of a crystal link | the server of that link | your name, the message, a hash of the code |
 | **Show** in the place of a picture that an agent, another person or an import wrote by its address, or that came with a pasted text, or nobody here knows who | the site of the picture | the whole address, as the row shows it |
 
 A site gives a picture once: the copy stays here for everybody on this computer; **Retry** asks again. Only `https`,

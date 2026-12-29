@@ -667,7 +667,7 @@ key: the window shows the id of the new owner, and the key signs the change (see
 ### Requests for access
 
 A person from outside asks only through a crystal link: they paste it into «Подключить кристалл» (Connect a crystal),
-see the crystal's page and press «Попросить» (Ask) with a name and an optional message. Their amemo makes the
+see the crystal's page and press «Попросить доступ» (Ask for access) with a name and an optional message. Their amemo makes the
 invitation code itself and sends only its hash (`POST /api/v1/asks` without a sign-in). An administrator sees
 it in «Новое» (New) and under «Ждёт вас» (Waits for you) in «Команда» (`GET /api/v1/team/asks`) with the name and the
 message (the label of the link is behind the sign beside the name), and answers «Впустить» with a role (reader by default) or «Отклонить»
@@ -732,7 +732,7 @@ by themselves, and one crystal link brings everybody back:
 
 1. The owner sets up the server, imports the bundle and makes one crystal link («Ссылки» on «О кристалле»,
    `POST /api/v1/about/links`), then sends it to all members.
-2. A member pastes the link into the window that «Перейти» or «Подключить кристалл» opens and presses «Попросить».
+2. A member pastes the link into the window that «Перейти» or «Подключить кристалл» opens and presses «Попросить доступ».
 3. An administrator answers under «Ждёт вас». A person whose records the bundle holds stands there as «Называет себя автором
    128 записей», because the bundle alone proves nothing about them: compare the numbers in the window and press «Это
    автор». Anybody else gets «Принять». The amemo of an author without a personal key, and a server without its public

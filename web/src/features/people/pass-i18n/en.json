@@ -5,7 +5,7 @@
     "site": "Site",
     "link": "Contact",
     "signed": "Signed",
-    "id": "Id",
+    "id": "Number",
     "seal": "Post-quantum signature",
     "holds": "Signature is valid",
     "back": "Back side",

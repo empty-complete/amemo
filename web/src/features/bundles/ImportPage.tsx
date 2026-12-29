@@ -309,7 +309,7 @@ function Preview({ file, choose, reset }: { file: File; choose: (file?: File) =>
       ))}
       {!done && (
         <div className="transfer__foot">
-          <Button size="sm" variant="ghost" onPress={reset} isDisabled={put.isPending}>
+          <Button size="sm" variant="outline" onPress={reset} isDisabled={put.isPending}>
             {t(known ? "transfer.done" : "transfer.cancel")}
           </Button>
           {error && !(check.error instanceof ApiError && check.error.status === 422) ? (

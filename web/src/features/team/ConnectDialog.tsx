@@ -192,7 +192,7 @@ export function ConnectDialog({
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<{ text: string; code?: string; info?: boolean } | null>(null);
   const [unfinished, setUnfinished] = useState<string | null>(null);
-  // the page behind a pasted link to a crystal (net-8); net-14 puts «Попросить» under it
+  // the page behind a pasted link to a crystal (net-8); net-14 puts «Попросить доступ» under it
   const [page, setPage] = useState<components["schemas"]["AboutPublic"] | null>(null);
   // the rows of «Подключить» by the link of a second computer (net-10)
   const [paired, setPaired] = useState<Awaited<ReturnType<typeof remoteApi.pair>> | null>(null);

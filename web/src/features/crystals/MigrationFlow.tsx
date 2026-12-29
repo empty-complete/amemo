@@ -20,6 +20,7 @@ import { Cure } from "../../ui/Cure";
 import { Field, type Wrong } from "../../ui/Field";
 import { Fold, Unfold } from "../../ui/Fold";
 import { formatSize } from "../../ui/format";
+import { Sign } from "../../ui/InfoTip";
 import { Icon } from "../../ui/icons";
 import { useFolderPicker } from "../../ui/pickFolder";
 import { Radios } from "../../ui/Radios";
@@ -161,6 +162,12 @@ export function MigrationFlow({
     } else loss.close();
   };
   const other = empty && !picked?.zip;
+  const emptyMessage = empty && (
+    <div className="migr__warn" role="alert">
+      <Sign tone="warning" />
+      {t(picked?.zip ? "migrate.empty_zip" : "migrate.empty")}
+    </div>
+  );
   return (
     <Window title={t("migrate.entry")} busy={busy || picker.open} onOpenChange={close}>
       <div hidden={loss.asking}>
@@ -183,7 +190,10 @@ export function MigrationFlow({
             />
           ) : (
             <>
-              <Row label={t("migrate.app_label")}>
+              <Row
+                label={t("migrate.app_label")}
+                info={i18n.exists(`migrate.skipped_${app}`) && t(`migrate.skipped_${app}`)}
+              >
                 <Select
                   label={t("migrate.app_label")}
                   value={app}
@@ -218,6 +228,7 @@ export function MigrationFlow({
                   </Button>
                 </Row>
               )}
+              {other && emptyMessage}
               {picker.failed && <p className="migr__error">{t("migrate.folder_failed")}</p>}
               <Row label={t(zip)} hint={picked?.zip && <PathText text={picked.label} />}>
                 <Button
@@ -242,15 +253,7 @@ export function MigrationFlow({
                   }}
                 />
               </Row>
-              {i18n.exists(`migrate.skipped_${app}`) && (
-                <p className="migr__muted migr__meta">{t(`migrate.skipped_${app}`)}</p>
-              )}
-              {empty && (
-                <div className="migr__warn" role="alert">
-                  <Icon name="warn" />
-                  {t(picked?.zip ? "migrate.empty_zip" : "migrate.empty")}
-                </div>
-              )}
+              {picked?.zip && emptyMessage}
               {picked && preview?.counts.notes ? (
                 <Preview
                   picked={picked}
@@ -360,7 +363,7 @@ function Warning({ text, example, all }: { text: string; example?: string; all: 
   const [open, setOpen] = useState(false);
   return (
     <div className="migr__warn">
-      <Icon name="warn" />
+      <Sign tone="warning" />
       <div>
         <p>{text}</p>
         {example && <p className="migr__muted migr__meta">{example}</p>}
@@ -513,15 +516,11 @@ function SourceFacts({ preview }: { preview: MigrationPreview }) {
   );
 }
 
-function Summary({ notes, links, left }: { notes: number; links: number; left: number }) {
-  const { t, i18n } = useTranslation();
+function Summary({ totals, left }: { totals: string; left: number }) {
+  const { t } = useTranslation();
   return (
     <>
-      <p>
-        {i18n.language.startsWith("ru")
-          ? t("migrate.summary", { notes, links })
-          : sum([t("migrate.notes_n", { count: notes }), t("migrate.links_n", { count: links })])}
-      </p>
+      {totals && <p>{totals}</p>}
       {left > 0 && <p>{t("migrate.left", { count: left })}</p>}
     </>
   );
@@ -555,6 +554,10 @@ function NewStep({
   const c = preview.counts;
   const n = (x: number | undefined) => (x ?? 0).toLocaleString(i18n.language);
   const atoms = c.atoms ?? 0;
+  const totals =
+    c.links && i18n.language.startsWith("ru")
+      ? t("migrate.summary", { notes: atoms, links: c.links })
+      : sum([t("migrate.notes_n", { count: atoms }), !!c.links && t("migrate.links_n", { count: c.links })]);
   /** Notes with amemo_id that change records of other crystals (counted by the crystal of the record). */
   const elsewhere = c.elsewhere ?? 0;
   /** Notes whose records were made or edited in amemo: they stay as they are. */
@@ -571,8 +574,7 @@ function NewStep({
   return (
     <>
       <Summary
-        notes={atoms}
-        links={c.links ?? 0}
+        totals={totals}
         left={
           (c.rejected ?? 0) +
           (c.same_elsewhere ?? 0) +
@@ -614,13 +616,13 @@ function NewStep({
         <CloudNotes items={(preview.cloud_list ?? []) as Skip[]} />
       </Fold>
       <form
-        className="migr__foot"
+        className="migr__form"
         onSubmit={(e) => {
           e.preventDefault();
           start();
         }}
       >
-        {where}
+        <div className="migr__target">{where}</div>
         <Field label={t("migrate.name")} wrong={wrong}>
           {(input) => (
             <input
@@ -635,9 +637,11 @@ function NewStep({
             />
           )}
         </Field>
-        <Button type="submit" size="sm" isDisabled={!atoms && !elsewhere}>
-          {atoms || elsewhere ? t("migrate.start") : t("migrate.into_nothing")}
-        </Button>
+        <WindowFoot>
+          <Button type="submit" size="sm" isDisabled={!atoms && !elsewhere}>
+            {atoms || elsewhere ? t("migrate.start") : t("migrate.into_nothing")}
+          </Button>
+        </WindowFoot>
       </form>
     </>
   );
@@ -699,6 +703,7 @@ function IntoStep({
   const totals = sum([
     added > 0 && t("migrate.new_n", { n: n(added) }),
     revised > 0 && t("migrate.changed_n", { n: n(revised) }),
+    !!into?.links && t("migrate.links_n", { count: into.links }),
   ]);
   return (
     <>
@@ -714,13 +719,11 @@ function IntoStep({
         into && (
           <section className="migr__changes" aria-label={t("migrate.into_title")}>
             <Summary
-              notes={added + revised}
-              links={into.links}
+              totals={totals}
               left={
                 refused.length + into.cloud + into.away + into.same_elsewhere + (overwrite ? 0 : into.edited)
               }
             />
-            {totals && <p>{totals}</p>}
             {changesElsewhere.length > 0 && (
               <>
                 <Line name={t("migrate.into_elsewhere")} value={n(changesElsewhere.length)} />
@@ -820,7 +823,7 @@ function IntoStep({
           </section>
         )
       )}
-      <div className="migr__foot">
+      <div className="migr__target">
         {where}
         <div className="uifield">
           <span aria-hidden="true">{t("migrate.into_crystal")}</span>
@@ -841,6 +844,8 @@ function IntoStep({
             ))}
           </Select>
         </div>
+      </div>
+      <WindowFoot>
         <Button
           size="sm"
           isDisabled={!into || against.isFetching || (!work && !into.links)}
@@ -848,7 +853,7 @@ function IntoStep({
         >
           {label}
         </Button>
-      </div>
+      </WindowFoot>
     </>
   );
 }
@@ -948,7 +953,7 @@ function RunStep({
     return (
       <div className="migr__body" role={failed ? "alert" : undefined}>
         <div className="migr__done">
-          <Icon name="warn" />
+          <Sign tone="warning" />
           <strong>{t(failed ? "migrate.failed_in" : "migrate.stopped", { crystal })}</strong>
         </div>
         {m.progress.brought != null && <p>{t("migrate.brought", { count: m.progress.brought })}</p>}
@@ -1080,7 +1085,7 @@ function RunStep({
           <Warning key={w} text={serviceText(t, w)} all={[]} />
         ))}
       </Fold>
-      <div className="migr__foot">
+      <WindowFoot>
         <Button
           size="sm"
           onPress={() => {
@@ -1092,7 +1097,7 @@ function RunStep({
         >
           {t("migrate.open")}
         </Button>
-      </div>
+      </WindowFoot>
     </div>
   );
 }

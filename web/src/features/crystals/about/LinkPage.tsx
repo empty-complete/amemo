@@ -1,8 +1,8 @@
 // The page a stranger opens by the link of an administrator (net-8): https://<address>/about#<code> →
 // /ui/about. No sign-in: the code from the fragment goes to POST /about/look, the answer is the name, «О чём»,
 // the topics and the number of records, or «Ссылка не действует» (a wrong, a closed and no code look the same).
-// «Открыть в amemo» stands lower right, as on the page of an invitation: the own amemo opens «Подключить
-// кристалл» with this link. «Попросить здесь» (net-14; spec «Доступ», «Человек в браузере»): the page makes the
+// «Открыть в amemo» opens the local service, as on the page of an invitation: the own amemo opens «Подключить
+// кристалл» with this link. «Попросить доступ» (net-14; spec «Доступ», «Человек в браузере»): the page makes the
 // code itself and keeps it in localStorage, only its hash goes to this server; the same link in the same browser
 // shows the answer and «Войти».
 import { Button, buttonVariants } from "@heroui/react";
@@ -205,11 +205,11 @@ function AskHere({ link, openApp }: { link: string; openApp: (quiet?: boolean) =
     );
   if (!open)
     return (
-      <div className="signin__foot">
-        <Button size="sm" variant="outline" isDisabled={!key} onPress={() => setOpen(true)}>
+      <div className="signin__foot" data-choice>
+        {openApp(true)}
+        <Button size="sm" isDisabled={!key} onPress={() => setOpen(true)}>
           {t("team.ask.here")}
         </Button>
-        {openApp()}
       </div>
     );
   const send = async () => {

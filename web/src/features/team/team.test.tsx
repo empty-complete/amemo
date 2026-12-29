@@ -471,7 +471,7 @@ test("removing the copy: first «Отправить»; what the server did not t
   // the server took none of them
   await user.click(within(first).getByRole("button", { name: ru.team.off_send }));
   const dialog = await screen.findByRole("dialog", { name: OFF });
-  expect(within(dialog).getByText("На сервере останется всё.")).toBeInTheDocument();
+  expect(within(dialog).queryByText(ru.team.off_text)).toBeNull();
   expect(within(dialog).getByRole("alert")).toHaveTextContent(
     "2 записи не отправлены и перейдут в «Основной».",
   );
@@ -491,8 +491,9 @@ test("without a connection the red line says where the records not sent stay", a
   await user.click(within(await teamRow()).getByRole("button", { name: "Отключить" }));
   const dialog = await screen.findByRole("dialog", { name: OUT });
   expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-    "Нет связи: 2 записи не отправлены и останутся здесь.",
+    "Нет связи: 2 записи не отправлены и останутся на этом компьютере.",
   );
+  expect(within(dialog).getByText("Вернуться можно по новой ссылке.")).toBeVisible();
   expect(within(dialog).getByRole("button", { name: "Отключить" })).toBeEnabled();
 });
 
@@ -508,6 +509,7 @@ test("the copy stays while sent records wait for the answer", async () => {
   team.plan = null;
   await user.click(within(dialog).getByRole("button", { name: "Обменяться сейчас" }));
   expect(await within(dialog).findByRole("button", { name: ru.team.off_do })).toBeEnabled();
+  expect(within(dialog).getByText(ru.team.off_text)).toBeVisible();
 });
 
 test("disconnect keeps the copy and says so", async () => {
@@ -598,13 +600,14 @@ test("what «Отправить» sent is not counted again by the question of d
 // a code we know is told in our words alone; the text of the server stands behind «Подробнее» where we have none, or
 // where it names the field
 test.each([
-  ["kind_not_allowed", "Сервер не принял запись. Вид не разрешён в этом кристалле. Выберите другой.", false],
-  ["schema", "Сервер не принял запись. Не по правилам вида.", true],
+  ["kind_not_allowed", "Вид не разрешён в этом кристалле. Выберите другой.", false],
+  ["schema", "Не по правилам вида.", true],
   ["brand_new", "Сервер не принял запись.", true],
 ])("a refusal by the code %s: the sentence and the text of the server", async (code, sentence, more) => {
   connectTeam();
   db.placement[A3] = TEAM;
   const issues = [{ code, message: "the kind field is unknown" }];
+  if (code === "kind_not_allowed") issues.unshift({ code: "schema", message: "" });
   const reason = "the kind field is unknown";
   team.records = [{ ref: A3, label: "x", state: "rejected", reason, issues, item: null }];
   await renderWithApp(<RecordPage recordRef={A3} />, `/atom/${A3}`);
@@ -753,9 +756,10 @@ test("publish: the whole chain is named before the only press that sends it", as
     expect(within(list).getByText(title, { selector: ".teamout__name" })).toBeVisible();
   expect(within(dialog).queryByRole("radio")).toBeNull();
   expect(within(dialog).queryByRole("checkbox")).toBeNull();
+  expect(dialog.querySelector('.modal__lead .roundsign[data-tone="warning"]')).toBeInTheDocument();
   expect(within(dialog).getByText("Увидят все в «Метеостанция». Отозвать нельзя")).toBeVisible();
   expect(db.placement["atm:p3"]).not.toBe(TEAM);
-  await user.click(within(dialog).getByRole("button", { name: "Опубликовать" }));
+  await user.click(within(dialog).getByRole("button", { name: "Опубликовать 3" }));
   await waitFor(() => expect(db.placement["atm:p3"]).toBe(TEAM));
 });
 
@@ -972,11 +976,15 @@ test("publish: the confirmation lists exactly what leaves, then the digest of it
   expect(within(out).queryByRole("button")).toBeNull();
   expect(within(out).queryByText(/Ветер 7/)).toBeNull();
   expect(within(out).getByText("Новые для кристалла теги: #мачта")).toBeInTheDocument();
-  expect(within(out).getByText(/паспорт\.pdf/)).toHaveTextContent("https://example.org/passport");
+  const pdf = within(out).getByText("паспорт.pdf");
+  expect(pdf).not.toHaveTextContent(" · PDF");
+  expect(within(pdf).getByText("https://example.org/passport", { selector: "div" })).toBeVisible();
   expect(within(out).getByText(/Площадка/)).toHaveTextContent("после бури");
   // the confidence of a link is under the digest too
   expect(within(out).getByText(/Площадка/)).toHaveTextContent(`${main.review.part.confidence}: 0.8`);
-  expect(within(out).getByText(/Мой черновик/)).toHaveTextContent("И ещё 2.");
+  const kept = within(out).getByText(/Мой черновик/);
+  expect(kept).toHaveTextContent("И ещё 2.");
+  expect(kept).toHaveClass("teamdlg__note");
   await user.click(within(dialog).getByRole("button", { name: "Опубликовать" }));
   await waitFor(() => expect(db.placement[A3]).toBe(TEAM));
 });
@@ -1018,7 +1026,7 @@ test("a person record among the linked ones: its name and why, no choice that ca
   expect(within(dialog).getByText("Иван", { selector: ".teamout__name" })).toBeInTheDocument();
   expect(within(dialog).queryByRole("radio")).toBeNull();
   expect(within(dialog).getByText(ru.team.publish.out.refused.person_record)).toBeVisible();
-  expect(within(dialog).getByRole("button", { name: "Опубликовать" })).toBeDisabled();
+  expect(within(dialog).getByRole("button", { name: "Опубликовать 2" })).toBeDisabled();
 });
 
 // --- the team section ---
@@ -1036,7 +1044,7 @@ test("an administrator: members with role, devices, an invitation shown once, th
   const members = await screen.findByRole("region", { name: "Участники" });
   expect(await within(members).findByText("Анна")).toBeInTheDocument();
   expect(within(members).getByText("Борис")).toBeInTheDocument();
-  expect(within(members).getByText("вы")).toBeInTheDocument();
+  expect(within(members).getByText("· вы")).toBeInTheDocument();
   expect(within(members).queryByText("ноутбук")).toBeNull();
   expect(within(members).queryByRole("heading", { name: "Участники" })).toBeNull();
   const devices = await screen.findByRole("region", { name: "Устройства" });
@@ -1053,7 +1061,7 @@ test("an administrator: members with role, devices, an invitation shown once, th
   expect(within(invite).getByText(ru.team.section.lost_link)).toBeInTheDocument();
   await user.click(within(invite).getAllByRole("button", { name: "Закрыть" }).at(-1) as HTMLElement);
   const log = await screen.findByRole("region", { name: "Журнал" });
-  expect(await within(log).findByText(/создано приглашение/)).toBeInTheDocument();
+  expect(await within(log).findByText(/^Создано приглашение/)).toBeInTheDocument();
 });
 
 test("removing a member asks once and says what happens", async () => {
@@ -1089,7 +1097,7 @@ test("a member who is not an administrator sees their own devices and can add on
   const mine = await screen.findByRole("region", { name: "Мои устройства" });
   expect(await within(mine).findByText("ноутбук")).toBeInTheDocument();
   expect(within(mine).queryByText("рабочий")).not.toBeInTheDocument();
-  await user.click(within(mine).getByRole("button", { name: "Добавить устройство" }));
+  await user.click(within(mine).getByRole("button", { name: "Добавить" }));
   const link = await screen.findByRole("dialog", { name: "Добавить устройство" });
   const note = within(link).getByRole("button", { description: ru.team.section.add_device_note });
   expect(note).toHaveAttribute("aria-expanded", "false");
@@ -1167,7 +1175,7 @@ test("a member's portrait, name and mark stay together in the same list item", a
   const who = name.closest(".setitem") as HTMLElement;
   expect(who).not.toBeNull();
   await waitFor(() => expect(who.querySelector("canvas.pface")).not.toBeNull());
-  expect(within(who).getByText("вы")).toBeInTheDocument();
+  expect(within(who).getByText("· вы")).toBeInTheDocument();
 });
 
 test("«Перейти» by key: one press, no code, the service takes the checked address; refused — the code window", async () => {

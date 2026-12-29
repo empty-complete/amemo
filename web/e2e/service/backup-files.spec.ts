@@ -1,7 +1,4 @@
-// lit-10b: the backup from the screen. On the page of the crystal, under «Служебные сведения», the box «С файлами»
-// (off by default) and «Сделать бэкап» make a snapshot; the notice «Бэкап без файлов» shows once while a file has no
-// copy, «С файлами» in it ticks the same box and «Понятно» closes it. A file added in place has no copy: the notice
-// is there, its «С файлами» ticks the box, and the snapshot carries the file.
+// lit-10b: only a tick on «С файлами» adds the bytes of a file kept in place to the snapshot.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -16,8 +13,7 @@ const pdf = (text: string) =>
   );
 
 test("«С файлами» and «Сделать бэкап» on the page of the crystal", async ({ page }) => {
-  // not under the temporary folder: amemo keeps a copy of the bytes of a file that lies there, and the notice is
-  // about a file without a copy
+  // amemo keeps a copy of the bytes of a file under the temporary folder
   const file = join(filesFolder("backup"), "facade-load.pdf");
   writeFileSync(file, pdf(`Facade wind load, calculation sheet ${Date.now().toString(36)}`));
   await page.goto("./documents");
@@ -25,10 +21,10 @@ test("«С файлами» and «Сделать бэкап» on the page of the
 
   await page.goto("./base");
   await page.getByRole("button", { name: "Бэкапы", exact: true }).click();
-  const notice = page.getByRole("status").filter({ hasText: /^Бэкап без файлов/ });
-  await expect(notice).toBeVisible();
-  await notice.getByRole("button", { name: "С файлами" }).click();
-  await expect(notice).toBeHidden();
+  await expect(page.getByText(/^Файлов вне бэкапа:/)).toBeVisible();
+  const files = page.getByRole("checkbox", { name: "С файлами" });
+  await expect(files).not.toBeChecked();
+  await page.getByText("С файлами", { exact: true }).click();
   await expect(page.getByRole("checkbox", { name: "С файлами" })).toBeChecked();
   await expect(page.getByText("В бэкапе есть текст документов.")).toBeVisible();
   const made = page.waitForResponse((r) => r.url().endsWith("/backups/snapshot") && r.ok());
@@ -36,16 +32,8 @@ test("«С файлами» and «Сделать бэкап» on the page of the
   const answer = await (await made).json();
   expect(answer.carried).toBeGreaterThanOrEqual(1);
   expect(answer.outside_files).toBe(0);
-  // closed once, the notice stays away; the box is still there, off again
+  // the next snapshot requires its own consent
   await page.goto("./base");
   await page.getByRole("button", { name: "Бэкапы", exact: true }).click();
   await expect(page.getByRole("checkbox", { name: "С файлами" })).not.toBeChecked();
-  await expect(page.getByRole("status").filter({ hasText: /^Бэкап без файлов/ })).toHaveCount(0);
-  // on another computer (nothing remembered) «Понятно» closes it
-  await page.evaluate(() => localStorage.removeItem("amemo.remember.backup-notice"));
-  await page.goto("./base");
-  await page.getByRole("button", { name: "Бэкапы", exact: true }).click();
-  const again = page.getByRole("status").filter({ hasText: /^Бэкап без файлов/ });
-  await again.getByRole("button", { name: "Понятно" }).click();
-  await expect(again).toHaveCount(0);
 });

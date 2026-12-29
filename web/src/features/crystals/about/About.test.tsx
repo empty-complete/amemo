@@ -62,7 +62,9 @@ test("a line break in the text goes to the service as a space: it takes one line
     }),
   );
   await renderWithApp(<About crystal={ID} />);
-  await userEvent.click(await screen.findByRole("button", { name: A.edit }));
+  const edit = await screen.findByRole("button", { name: A.edit });
+  expect(edit.closest(".settings__row")).toHaveTextContent(A.what);
+  await userEvent.click(edit);
   const field = screen.getByLabelText(A.what);
   await userEvent.clear(field);
   await userEvent.type(field, "Ножи{Enter}Рецепты");
@@ -82,6 +84,7 @@ test("an administrator creates a link: it is shown once with «Скопиров�
   );
   await renderWithApp(<About crystal={ID} />);
   const links = await screen.findByRole("button", { name: A.links });
+  expect(links).toHaveClass("settings__row--page");
   expect(screen.queryByLabelText(A.whom)).toBeNull();
   expect(screen.queryByLabelText(A.crystal_link)).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: A.add }));
@@ -109,7 +112,7 @@ test("«Новый адрес» stands only for the owner whose id this amemo re
     noLinks,
   );
   const { unmount } = await renderWithApp(<About crystal={ID} />);
-  expect(await screen.findByRole("button", { name: A.new_address })).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: A.new_address })).toHaveClass("settings__row--page");
   unmount();
   // named the owner without a signature: the members' amemo knows the first one, a statement of this one would not
   // count there
@@ -164,7 +167,8 @@ test("the former owner signs later: the id stands there, a locked key asks for t
   );
   await renderWithApp(<About crystal={ID} />);
   expect(await screen.findByRole("heading", { name: A.handover })).toBeInTheDocument();
-  expect(screen.getByText(new RegExp(shownId(to)))).toBeInTheDocument();
+  expect(screen.getByText(shownId(to)).closest(".settings__row")).toHaveTextContent("Номер");
+  expect(screen.getByLabelText("Пароль").closest(".settings__row")).toHaveTextContent("Пароль");
   expect(screen.getByRole("button", { name: A.sign })).toBeDisabled();
   await userEvent.type(screen.getByLabelText("Пароль"), "липа-Кедр-47");
   await userEvent.click(screen.getByRole("button", { name: A.sign }));
@@ -231,7 +235,7 @@ test("«Закрыть» takes the link off the screen: the answer 204 has no bo
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-test("a neighbour: «Попросить» shows the server before the click; a connected one — «Открыть»", async () => {
+test("a neighbour shows the server before asking and lets existing members open it", async () => {
   const T = team.team.ask;
   const sent: unknown[] = [];
   const far = "0190a4b2-7c3d-7e5f-8a9b-00000000aa01";
@@ -264,8 +268,11 @@ test("a neighbour: «Попросить» shows the server before the click; a c
   connectTeam({ state: "in_sync" });
   await renderWithApp(<About crystal={ID} />);
   expect(await screen.findByRole("link", { name: A.open })).toBeInTheDocument();
-  expect(screen.getAllByRole("button", { name: A.look })).toHaveLength(1);
-  await userEvent.click(await screen.findByRole("button", { name: T.do }));
+  expect(screen.getByText("Дача").closest(".setitem")).toHaveTextContent("ножи · около 40 записей");
+  expect(screen.getByRole("button", { name: A.look })).toHaveClass("button--outline");
+  const ask = await screen.findByRole("button", { name: T.do });
+  expect(ask).toHaveClass("button--outline");
+  await userEvent.click(ask);
   expect(sent).toEqual([]); // the first click only opens the form
   expect(screen.getByText("Кому: dacha.example")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: T.do }));
@@ -334,6 +341,7 @@ test("a topic opens below all the chips", async () => {
   await userEvent.click(await screen.findByRole("button", { name: "ножи · 38" }));
   const record = await screen.findByRole("link", { name: "Точилка" });
   expect(record.closest(".about__topics")).toBeNull();
+  expect(record.closest("ul")).toHaveClass("setlist");
   expect(screen.getByRole("button", { name: "Показать ещё" })).toBeVisible();
 });
 
