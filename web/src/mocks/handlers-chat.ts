@@ -20,7 +20,11 @@ type Check = components["schemas"]["OwnModelCheck"];
 export interface CatalystScene {
   model?: Own;
   result?: Check["result"];
+  /** What the address of the own model has, and the bytes of each. */
   models?: string[];
+  sizes?: Check["sizes"];
+  /** What the last question to the own model has ended with: «own_silent». */
+  fault?: string;
   pass?: { profile: string; state: "organizing" | "reviewing" | "background_error"; reason?: string };
   says?: Parameters<typeof catalystNotices>[0];
   helpers?: Parameters<typeof catalystTeam>[0];
@@ -195,7 +199,7 @@ export function chatHandlers(sample?: Talk, scene: CatalystScene = {}) {
     }
     const asking = rows[0]?.connected ? inWork() : null;
     let activity = state.activity;
-    if (own) activity = { state: "idle", reason: null };
+    if (own) activity = { state: scene.fault ? "error" : "idle", reason: scene.fault ?? null };
     const background = state.agents[0];
     const pass = scene.pass;
     if (
@@ -503,10 +507,16 @@ export function chatHandlers(sample?: Talk, scene: CatalystScene = {}) {
       const result = scene.result ?? "answers";
       const at = new Date().toISOString();
       checked = null;
-      if (result === "answers" || result === "no_search") {
-        checked = { input: { ...input, key: resolveKey(input) }, result, at };
+      if (result !== "answers" && result !== "no_search") {
+        const models = result === "no_model" ? (scene.models ?? []) : [];
+        const said: Check = { result, models, sizes: {}, name: input.name, seconds: null, checked_at: at };
+        return HttpResponse.json(said);
       }
-      return HttpResponse.json({ result, models: scene.models ?? [input.name], checked_at: at });
+      // as the service: without a name the first model of the address is tried
+      const name = input.name || (scene.models?.[0] ?? "qwen3:14b");
+      checked = { input: { ...input, name, key: resolveKey(input) }, result, at };
+      const { models = [name], sizes = {} } = scene;
+      return HttpResponse.json({ result, models, sizes, name, seconds: 0.8, checked_at: at } satisfies Check);
     }),
     http.put("/api/v1/chat/own-model", async ({ request }) => {
       const input = (await request.json()) as Input;
@@ -617,6 +627,7 @@ export function chatHandlers(sample?: Talk, scene: CatalystScene = {}) {
         profile: string | null;
         effort?: string | null;
         process_new?: boolean;
+        background?: boolean;
       };
       if (body.profile?.startsWith("own:")) {
         if (body.slot !== "linker" || body.effort != null || body.process_new !== undefined) {
@@ -626,7 +637,11 @@ export function chatHandlers(sample?: Talk, scene: CatalystScene = {}) {
         saved = { ...saved, active: true };
         return HttpResponse.json(agents());
       }
-      if (body.slot === "linker" && saved) saved = { ...saved, active: false };
+      if (body.slot === "linker" && saved?.active && !body.background) {
+        saved = { ...saved, active: false };
+        // the agent of the environment has only stood behind the own model
+        if (body.profile === null) return HttpResponse.json(agents());
+      }
       const [client, model] = (body.profile ?? "").split(":");
       const agent = state.agents.find((a) => a.slot === body.slot);
       // as the service: the first agent turns the work in the background on, unless the person turned it off

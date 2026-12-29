@@ -13948,6 +13948,7 @@ export interface components {
         OwnModelInput: {
             /** @description Base URL including the path. HTTP is allowed only on localhost, 127.0.0.1 and ::1. */
             address: string;
+            /** @description Empty only for a check of an address on this computer: the first model of its list is tried. */
             name: string;
             /** @description Omit to reuse the saved key at the identical address only. An empty string clears it. */
             key?: string;
@@ -13971,6 +13972,14 @@ export interface components {
             result: "answers" | "no_search" | "silent" | "key_refused" | "no_model";
             /** @description Names offered by this address for this check only. */
             models: string[];
+            /** @description Bytes on the disk by name, where Ollama or LM Studio on this computer tell them. */
+            sizes: {
+                [key: string]: number;
+            };
+            /** @description The model that was tried, empty when there was none. */
+            name: string;
+            /** @description How long the model took to answer, null without an answer. */
+            seconds: number | null;
             /** Format: date-time */
             checked_at: string;
         };
@@ -25376,6 +25385,8 @@ export interface operations {
                     effort?: string | null;
                     /** @description Turn background work on or off. Omit for own:name, which leaves it unchanged. The first background agent enables it unless the person turned it off. */
                     process_new?: boolean;
+                    /** @description true — only the agent of the background work changes: a chosen own model stays in the panel. Linker slot, with a client:model */
+                    background?: boolean;
                 };
             };
         };

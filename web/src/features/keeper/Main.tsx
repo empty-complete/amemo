@@ -35,6 +35,8 @@ import { AwayWords, useAway } from "./away";
 import { useDeed } from "./deed";
 import { KeyWindow } from "./KeyWindow";
 import { useMemory } from "./kept";
+import { OwnWindow } from "./OwnWindow";
+import { isOwn, shortOf, useOwn } from "./own";
 import { weekText } from "./spent";
 import { lengthOf, useSpending, useSpent, useTeam } from "./state";
 import { helpersOf, works } from "./team";
@@ -51,6 +53,7 @@ const SETUP: Record<string, string> = {
 
 /** Entries of the lists that are no choice. */
 const OTHER = "other";
+const NEW = "new";
 const ADD = "add";
 const DROP = "drop";
 
@@ -128,9 +131,11 @@ export function Main({ go, anchor }: Pick<PageProps, "go" | "anchor">) {
   const { slots } = useUsage();
   const save = useAgent("linker");
   const { choose, remove } = useAccounts();
+  const own = useOwn();
+  const { data: status } = useMaintenance();
   const { faultOf, run } = useDeed();
   const [picked, setPicked] = useState<string>();
-  const [asks, setAsks] = useState<"key" | "drop">();
+  const [asks, setAsks] = useState<"key" | "drop" | "own">();
   /** The account was put right after the refusal: what is left is to ask once more. */
   const [mended, setMended] = useState(false);
   const modelRow = useRef<HTMLDivElement>(null);
@@ -147,13 +152,23 @@ export function Main({ go, anchor }: Pick<PageProps, "go" | "anchor">) {
   const active = provider?.accounts.find((a) => a.active);
   const key = active?.kind === "api_key" ? active : undefined;
   const mine = !!provider && provider === his;
+  /** Who works in the background: while an own model answers that is still a provider. */
+  const worker = status?.executors.linker;
+  const behind = providerOf(providers, worker?.client ?? "");
+  /** The environment of the service keeps the provider; an own model stands beside it. */
+  const managed = agent?.source === "env" || worker?.source === "env";
+  /** A provider begins with its first model, but the one that has worked in the background comes back as it is. */
+  const start = (to: Provider) =>
+    isOwn(keeper) && worker && to.id === behind?.id
+      ? { provider: to, model: worker.model, effort: worker.effort, kept: managed }
+      : { provider: to };
 
   /** An account came into use: he answers by it, also when another provider answered before. */
   const taken = (now: Provider | undefined) => {
     setMended(true);
     if (signedOut(save.error)) save.reset();
     if (!now || mine || !usable(now)) return;
-    save.mutate({ provider: now });
+    save.mutate(start(now));
     if (!keeper) return;
     // The same mutation scope puts Undo after the switch, even when it is still being checked.
     return async () => {
@@ -181,12 +196,28 @@ export function Main({ go, anchor }: Pick<PageProps, "go" | "anchor">) {
   }
   const waits = !query.data || !providers;
 
-  const choice = (id: string) => {
+  /** The window goes on from the model that is saved, so that none is replaced unseen. */
+  const change = () =>
+    void run("who", async () => {
+      if (!own.query.data) await own.query.refetch({ throwOnError: true });
+      setAsks("own");
+    });
+  const settle = () => {
     save.reset();
     elsewhere.leave();
-    setPicked(id === OTHER ? undefined : id);
+    setPicked(undefined);
+  };
+  const choice = (id: string) => {
+    if (id === NEW) return change();
+    settle();
+    if (id === OTHER) {
+      const { saved } = own;
+      if (saved && !foreign) void run("who", () => own.take(saved.name));
+      return;
+    }
+    setPicked(id);
     const next = providers?.find((p) => p.id === id);
-    if (next && next !== his && usable(next)) save.mutate({ provider: next });
+    if (next && next !== his && usable(next)) save.mutate(start(next));
   };
   const model = (id: string) => {
     if (!provider) return;
@@ -208,7 +239,7 @@ export function Main({ go, anchor }: Pick<PageProps, "go" | "anchor">) {
   };
   const signIn = async () => {
     if (!provider) return;
-    if (!mine && usable(provider) && !signedOut(save.error)) return save.mutate({ provider });
+    if (!mine && usable(provider) && !signedOut(save.error)) return save.mutate(start(provider));
     save.reset();
     await run("line", elsewhere.signIn);
   };
@@ -227,8 +258,33 @@ export function Main({ go, anchor }: Pick<PageProps, "go" | "anchor">) {
   const wrong = activity?.state === "error" || activity?.state === "background_error";
   const full = !key && slots.find((s) => s.provider === provider?.id)?.windows.find(isFull);
 
+  const silent = (cause: string): Said => ({
+    is: "fault",
+    words: t("keeper.no_answer"),
+    tone: "bad",
+    why: [cause, t("keeper.kept")].filter(Boolean).join("\n"),
+    act: { word: t("keeper.retry"), run: () => void again() },
+  });
+  const idle = (): Said | null =>
+    spending.data?.enabled === false
+      ? {
+          is: "idle",
+          words: t("keeper.idle"),
+          tone: "warn",
+          why: faultOf("line"),
+          act: {
+            word: t("keeper.turn_on"),
+            run: () => void run("line", () => spend.mutateAsync({ enabled: true })),
+            pending: spend.isPending,
+          },
+        }
+      : null;
+
   const line = ((): Said | null => {
-    if (waits || !provider) return null;
+    if (waits) return null;
+    // a model of the person's own: it has no account, no limit and no program
+    if (!provider)
+      return activity?.state === "error" ? silent(t(`error.code.${reason}`, { defaultValue: "" })) : idle();
     const cancel = (back?: () => void) => ({
       word: t("keeper.stop"),
       plain: true,
@@ -308,44 +364,35 @@ export function Main({ go, anchor }: Pick<PageProps, "go" | "anchor">) {
       };
     if (mine && activity?.state === "error") {
       const late = reason === "timeout" || reason === "agent_timeout";
-      const cause = late
-        ? t("keeper.late", { name: programOf(provider) })
-        : t(`maintenance.reason.${reason}`, { defaultValue: "" });
-      return {
-        is: "fault",
-        words: t("keeper.no_answer"),
-        tone: "bad",
-        why: [cause, t("keeper.kept")].filter(Boolean).join("\n"),
-        act: { word: t("keeper.retry"), run: () => void again() },
-      };
+      return silent(
+        late
+          ? t("keeper.late", { name: programOf(provider) })
+          : t(`maintenance.reason.${reason}`, { defaultValue: "" }),
+      );
     }
-    if (spending.data?.enabled === false)
-      return {
-        is: "idle",
-        words: t("keeper.idle"),
-        tone: "warn",
-        why: faultOf("line"),
-        act: {
-          word: t("keeper.turn_on"),
-          run: () => void run("line", () => spend.mutateAsync({ enabled: true })),
-          pending: spend.isPending,
-        },
-      };
-    return null;
+    return idle();
   })();
 
   // nobody answers yet: there is no model to choose, but a key needs no sign-in
   const out = line?.is === "signin" || line?.is === "signing";
   const bareline = out || line?.is === "missing" || line?.is === "installing";
-  const locked = agent?.source === "env";
   const trying = save.isPending || save.error ? save.variables?.model : undefined;
   const chosen = trying ?? (mine ? keeper?.model : undefined);
   const known = models.some((m) => m.id === chosen);
+  // the model of his own that answers, or the saved one that may answer again
+  const other = foreign ? keeper?.model : own.saved?.name;
+  const paid = provider ?? behind;
+  const byKey = paid?.accounts.some((a) => a.active && a.kind === "api_key");
   return (
     <>
       {line && <Line said={line} />}
       <Group>
-        <Row label={t("keeper.who")} info={locked && t("keeper.locked")}>
+        <Row
+          ref={anchor === "own" ? intoView : undefined}
+          label={t("keeper.who")}
+          info={managed && t("keeper.locked")}
+          fault={faultOf("who")}
+        >
           {!providers || waits ? (
             <Gray of="line" />
           ) : (
@@ -353,16 +400,25 @@ export function Main({ go, anchor }: Pick<PageProps, "go" | "anchor">) {
               label={t("keeper.who")}
               line
               value={provider?.id ?? OTHER}
-              disabled={locked}
+              disabled={managed && !own.open}
               onChange={choice}
             >
               {providers.map((p) => (
-                <option key={p.id} value={p.id} data-note={p.installed ? undefined : t("keeper.missing")}>
+                <option
+                  key={p.id}
+                  value={p.id}
+                  disabled={managed && p !== (his ?? behind)}
+                  data-note={p.installed ? undefined : t("keeper.missing")}
+                >
                   {p.name}
                 </option>
               ))}
-              {/* a model of the person's own stands last, under its name */}
-              {foreign && <option value={OTHER}>{keeper?.model}</option>}
+              {other && (
+                <option value={OTHER} data-note={t("keeper.own.note")}>
+                  {other}
+                </option>
+              )}
+              {own.open && <option value={NEW}>{t("keeper.own.new")}</option>}
             </Select>
           )}
         </Row>
@@ -375,7 +431,7 @@ export function Main({ go, anchor }: Pick<PageProps, "go" | "anchor">) {
             {waits || !chosen ? (
               <Gray of="line" />
             ) : (
-              <Select label={t("keeper.model")} line value={chosen} disabled={locked} onChange={model}>
+              <Select label={t("keeper.model")} line value={chosen} disabled={managed} onChange={model}>
                 {!known && <option value={chosen}>{chosen}</option>}
                 {models.map((m) => (
                   <option key={m.id} value={m.id}>
@@ -419,8 +475,23 @@ export function Main({ go, anchor }: Pick<PageProps, "go" | "anchor">) {
             )}
           </Row>
         )}
+        {foreign && !provider && own.open && (
+          <Row
+            label={t("keeper.own.address")}
+            value={own.saved && shortOf(own.saved.address)}
+            fault={own.query.error && bare(errorText(own.query.error, t("region.offline")))}
+          >
+            {own.query.isPending ? (
+              <Gray />
+            ) : (
+              <Button size="sm" variant="outline" onPress={change}>
+                {t("keeper.own.change")}
+              </Button>
+            )}
+          </Row>
+        )}
       </Group>
-      <Ways go={go} provider={key ? undefined : provider?.id} />
+      <Ways go={go} provider={byKey ? undefined : paid?.id} />
       <Leaving>
         {asks === "key" && provider && (
           <KeyWindow
@@ -440,6 +511,15 @@ export function Main({ go, anchor }: Pick<PageProps, "go" | "anchor">) {
               setMended(true);
               remark(t("keeper.key.dropped"));
             }}
+          />
+        )}
+        {asks === "own" && (
+          <OwnWindow
+            saved={own.saved}
+            was={keeper}
+            worker={behind?.name}
+            onClose={() => setAsks(undefined)}
+            onSaved={settle}
           />
         )}
       </Leaving>

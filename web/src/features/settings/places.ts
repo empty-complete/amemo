@@ -138,6 +138,7 @@ const ANCHORS: Record<string, Spot> = {
   [MCP_ADDRESS]: { section: "apps", anchor: "address" },
   "documents/scans": { section: "documents", anchor: "scans" },
   "keeper/accounts": { section: "keeper", anchor: "accounts" },
+  "keeper/own": { section: "keeper", anchor: "own" },
   updates: { section: "general", anchor: "version" },
   autobackup: { section: "general", anchor: "autobackup" },
   semantic: { section: "general", anchor: "search" },
@@ -415,6 +416,15 @@ export const SETTINGS: readonly Setting[] = [
     words:
       "провайдер модель усилие аккаунт войти вход ключ api отвечает " +
       "provider model effort account sign in key answered by",
+  },
+  {
+    id: "keeper-own",
+    at: "keeper/own",
+    label: "settings.keeper.own",
+    words:
+      "своя локальная модель на этом компьютере own local model ollama lm studio openrouter " +
+      "base url baseurl адрес address токен token ключ api key",
+    needs: ["own"],
   },
   {
     id: "keeper-answers",

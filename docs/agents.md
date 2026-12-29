@@ -398,11 +398,16 @@ OpenCode. The model is picked from the provider's list. In the chat the model ha
 only the amemo tools. If OpenCode goes on without them, amemo starts it once more and then names the reason. `amemo
 install opencode` connects an interactive OpenCode globally or with `--project DIR`.
 
-**Own model** answers panel questions and suggests voice edits. Background work and reviews keep their previous agent.
+**Own model** answers panel questions and suggests voice edits. It is the last entry of **Answered by** in Settings →
+Catalyst: **Own model…**. Background work and reviews keep their previous agent; while an own model answers, the row
+**Who works** in **Background work** names that agent and changes it.
 If the service sets the background agent through `AMEMO_MAINTAIN_LINKER`, you can return to it in the panel
 without deleting the saved model or its key.
-Enter an OpenAI-compatible address with its path, the model name and a key if needed. Use HTTPS except on
-`localhost`, `127.0.0.1` or `::1`. **Check** requests the model list and sends a sample question without your data.
+Choose Ollama, LM Studio, OpenRouter or another OpenAI-compatible address with its path, then the model name and a key
+if needed. Use HTTPS except on `localhost`, `127.0.0.1` or `::1`. **Check** requests the model list and sends a sample
+question without your data; nothing goes to the address before you press it or ask a question. For a model on this
+computer the name may stay empty: the check tries the first model there and shows the others in the list. An Ollama
+model whose name ends in `cloud` runs at Ollama, not on this computer: everything goes there.
 When you ask a question, that address receives it, recent messages, text from attached files, the records it is about
 (the one open beside the panel and those named in it) and any relevant Catalyst notes and record excerpts. A model that
 fails the search check answers without looking up records: it still receives the records the question is about.

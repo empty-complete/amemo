@@ -6,7 +6,7 @@ import { api } from "../../api/client";
 import type { components } from "../../api/schema";
 import { catalystUsage } from "../../mocks/catalystUsage";
 import { server } from "../../mocks/node";
-import { catalyst, catalystPage, rowOf, working } from "../../test/catalyst";
+import { catalyst, catalystPage, ownModel, rowOf, working } from "../../test/catalyst";
 import { choose, selectTrigger } from "../../test/select";
 import { usagePolling } from "../statusbar/limits";
 
@@ -34,6 +34,13 @@ test("a bar for each window with his part of it, and what the week went to", asy
     "Сравнениепригодилось 63 из 6724 %63 из 67",
     "Документы2 %",
   ]);
+});
+
+test("beside an own model the limit is of the one who works in the background", async () => {
+  catalyst({ model: ownModel() });
+  await catalystPage("usage");
+  expect(await screen.findByRole("heading", { name: "Лимит Claude" })).toBeInTheDocument();
+  expect(await screen.findByRole("meter", { name: "Неделя" })).toHaveAttribute("value", "33");
 });
 
 test("nothing was read and nothing was done: both are said, no number is guessed", async () => {

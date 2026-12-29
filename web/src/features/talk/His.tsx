@@ -66,12 +66,20 @@ export function His({
   });
   const [shown, setShown] = useState(false);
   const pages = pagesOf(turn?.files);
+  // quiet words under the answer: what of a file was not read, and that his model could not look into the records
+  const aside = [
+    pages?.name,
+    pages && t("talk.pages", { read: pages.read, total: pages.total }),
+    turn?.without_search && t("talk.without_search"),
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const said = turn && (
     <time className="tbub__time">
       {turn.cut ? t("talk.stopped") : timeOf(turn.answered_at ?? turn.created_at, i18n.language)}
     </time>
   );
-  const foot = cut !== null || rest.length > 0 || !!pages;
+  const foot = cut !== null || rest.length > 0 || !!aside;
   return (
     <Bubble row={row} wide={wide(words)} busy={grows} menu={menu && !grows}>
       <div
@@ -85,7 +93,7 @@ export function His({
         <Body text={words} target={wikiTarget} />
       </div>
       {children}
-      {foot && pages && rest.length > 0 && cut === null && <Pages {...pages} />}
+      {aside && rest.length > 0 && cut === null && <p className="tbub__pages">{aside}</p>}
       {foot ? (
         <div className="tbub__foot">
           {cut !== null ? (
@@ -104,7 +112,7 @@ export function His({
               <Icon name="down" size={12} />
             </button>
           ) : (
-            pages && <Pages {...pages} />
+            aside && <p className="tbub__pages">{aside}</p>
           )}
           {said}
         </div>
@@ -118,12 +126,6 @@ export function His({
       )}
     </Bubble>
   );
-}
-
-function Pages({ read, total, name }: NonNullable<ReturnType<typeof pagesOf>>) {
-  const { t } = useTranslation();
-  const count = t("talk.pages", { read, total });
-  return <p className="tbub__pages">{[name, count].filter(Boolean).join(" · ")}</p>;
 }
 
 /** It may no longer be shown. */

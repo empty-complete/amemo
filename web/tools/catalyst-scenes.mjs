@@ -73,6 +73,25 @@ const agent = (slot, client, model) => ({
 });
 const idle = { state: "idle", reason: null };
 
+/** A model of the person's own on this computer, what a check finds there, and the refusals of a check. */
+const ownAgent = (name) => ({ ...agent("linker", "own", name), effort: null, pictures: false });
+const OWN = () => ({
+  address: "http://localhost:11434/v1",
+  name: "qwen3:14b",
+  hint: null,
+  result: "answers",
+  checked_at: at(-HOUR),
+  active: true,
+});
+const FOUND = {
+  result: "answers",
+  models: ["qwen3:14b", "gemma3:12b", "llama3.2:3b"],
+  sizes: { "qwen3:14b": 9_276_198_565, "gemma3:12b": 8_149_190_253, "llama3.2:3b": 2_019_393_189 },
+  seconds: 0.8,
+};
+const refusal = (result) => ({ result, models: [], sizes: {}, seconds: null });
+const CHECK = "/chat/own-model/check";
+
 /** One run of the background work: when it ended, how long it took, what came out of it. */
 const pass = (n, ended, minutes, groups, more) => ({
   id: made(10 + n),
@@ -210,6 +229,11 @@ export default ({ base, t, open, openPlace, openMenu, shot, box, json, fakeRight
       providers: [CLAUDE, OPENAI, OPENCODE],
       agents: [agent("linker", "claude-code", "claude-opus-5-5"), agent("reviewer")],
       activity: idle,
+      /** the saved model of the person's own, and what the next check of one says */
+      model: null,
+      check: FOUND,
+      /** the talk of the panel; none — it is empty */
+      talk: null,
       work: work(),
       passes: PASSES(),
       progress: { total: 120, seen: 43 },
@@ -293,6 +317,19 @@ export default ({ base, t, open, openPlace, openMenu, shot, box, json, fakeRight
       }
       return agents(route);
     });
+    await on("/chat/own-model", (route, method, request) => {
+      if (method === "PUT") {
+        const { key, ...body } = request.postDataJSON();
+        const hint = key ? `…${key.slice(-4)}` : null;
+        now.model = { ...OWN(), ...body, hint, result: now.check.result };
+        now.agents = [ownAgent(body.name), now.agents[1]];
+      }
+      return json(route, { model: now.model });
+    });
+    await on(CHECK, (route, _method, request) => {
+      const name = request.postDataJSON().name || (now.check.models[0] ?? "");
+      return json(route, { ...now.check, name, checked_at: at(0) });
+    });
     await on("/chat/providers", providers);
     await under(/\/chat\/providers\/[^/]+\/models$/, (route, path) => {
       const { id, client } = now.providers.find((p) => p.id === path.at(-2));
@@ -304,10 +341,10 @@ export default ({ base, t, open, openPlace, openMenu, shot, box, json, fakeRight
       json(route, { opened: !now.command, command: now.command ?? "" }),
     );
     await on("/chat/usage", (route) => json(route, { providers: now.limits }));
-    await on("/chat/threads/linker", (route) => json(route, { threads: [] }));
+    await on("/chat/threads/linker", (route) => json(route, { threads: now.talk ? [now.talk.thread] : [] }));
     await on("/chat/starters", (route) => json(route, { starters: ["news", "recent", "stats"] }));
     await on("/chat/conversations/linker", (route) =>
-      json(route, { thread: null, turns: [], unanswered: [] }),
+      json(route, now.talk ?? { thread: null, turns: [], unanswered: [] }),
     );
     await on("/maintenance", (route, method, request) => {
       if (method === "PUT") Object.assign(now.work, request.postDataJSON());
@@ -440,6 +477,13 @@ export default ({ base, t, open, openPlace, openMenu, shot, box, json, fakeRight
   };
   const ask = (page, title) => page.getByRole("alertdialog", { name: title, exact: true });
   const dialog = (page, title) => page.getByRole("dialog", { name: title, exact: true });
+  /** The window «Своя модель», opened from the list of who answers. */
+  const ownWindow = async (page) => {
+    await pick(page, t("keeper.who"), t("keeper.own.new"));
+    const typed = dialog(page, t("keeper.own.title"));
+    await typed.waitFor();
+    return typed;
+  };
   /** The panel with the talk, opened by its button. */
   const panel = async (page) => {
     await open(page, "/ui/records");
@@ -580,6 +624,113 @@ export default ({ base, t, open, openPlace, openMenu, shot, box, json, fakeRight
       const drop = ask(page, t("keeper.key.drop_ask", { name: KEY.label }));
       await drop.waitFor();
       await shot(page, "catalyst-key-drop", { dialog: await box(drop) });
+    },
+    // a model of the person's own answers: its address, who works in the background, what the panel and the status bar
+    // say, and an address that is silent
+    async "catalyst-main-own"(page) {
+      const who = t("keeper.background.who");
+      const now = await service(page, { model: OWN(), agents: [ownAgent("qwen3:14b"), agent("reviewer")] });
+      await to(page);
+      await usual(page, "catalyst-main-own");
+      await menu(page, t("keeper.who"), "catalyst-main-own-menu");
+      await to(page, "background");
+      await usual(page, "catalyst-background-own");
+      await menu(page, who, "catalyst-background-own-menu");
+      now.activity = { state: "error", reason: "own_silent", thread: made(3) };
+      await to(page);
+      await hint(page, await line(page, "fault"), "catalyst-main-own-silent");
+      now.activity = idle;
+      await open(page, "/ui/records");
+      await page.locator(".sbar__catalyst").click();
+      const small = page.locator(".small");
+      await small.getByText("qwen3:14b", { exact: true }).waitFor();
+      await shot(page, "catalyst-status-own", { window: await box(small) });
+      const thread = { id: made(4), title: "Иней на датчике", created_at: at(-9), updated_at: at(-8) };
+      const said = {
+        id: made(5),
+        thread: thread.id,
+        task: "ask",
+        theme: null,
+        question: "Почему утром влажность 100 %?",
+        answer: "Чаще всего так показывает датчик в инее. Протрите его и сравните ещё раз.",
+        created_at: at(-9),
+        answered_at: at(-8),
+        sources: [],
+        followups: [],
+        without_search: true,
+      };
+      now.talk = { thread, turns: [said], unanswered: [] };
+      const talk = await panel(page);
+      await talk.getByText(t("talk.without_search"), { exact: true }).waitFor();
+      await shot(page, "catalyst-panel-own");
+    },
+    // the window «Своя модель» with a model of this computer: opened, checked, saved, opened again
+    async "catalyst-own-model"(page) {
+      const now = await service(page);
+      const check = t("keeper.own.check");
+      await to(page);
+      let typed = await ownWindow(page);
+      await usual(page, "catalyst-own-model");
+      now.holds = [CHECK];
+      await press(typed, check);
+      await shot(page, "catalyst-own-model-checking", { dialog: await box(typed) });
+      now.release();
+      await typed.locator(".catalyst__ok").waitFor();
+      await usual(page, "catalyst-own-model-ok");
+      await typed.getByRole("button", { name: new RegExp(`${t("keeper.own.name")}$`) }).click();
+      const names = page.locator(".uisel__menu").last();
+      await names.waitFor();
+      await shot(page, "catalyst-own-model-names", { menu: await box(names) });
+      now.check = { ...FOUND, result: "no_search" };
+      await page.getByRole("option", { name: /^llama3\.2:3b/ }).click();
+      await press(typed, check);
+      await hint(page, typed.locator(".catalyst__ok"), "catalyst-own-model-no-search");
+      await press(typed, t("keeper.save"));
+      await page.getByText(t("keeper.own.now", { model: "llama3.2:3b" }), { exact: true }).first().waitFor();
+      await row(page, t("keeper.own.address")).waitFor();
+      await shot(page, "catalyst-own-model-saved");
+      await press(win(page), t("keeper.own.change"));
+      typed = dialog(page, t("keeper.own.title"));
+      await typed.waitFor();
+      await shot(page, "catalyst-own-model-edit", { dialog: await box(typed) });
+      now.check = refusal("silent");
+      await press(typed, check);
+      await typed.getByRole("alert").waitFor();
+      await usual(page, "catalyst-own-model-silent");
+    },
+    // the same window with a model somewhere else: where the question goes, and what an address, a key and a name can
+    // be refused for
+    async "catalyst-own-outside"(page) {
+      const now = await service(page);
+      await to(page);
+      const typed = await ownWindow(page);
+      const where = async (entry) => {
+        await typed.getByRole("button", { name: new RegExp(`${t("keeper.own.where")}$`) }).click();
+        await page.getByRole("option", { name: entry, exact: true }).click();
+      };
+      const fill = (label, words) => typed.getByLabel(t(label), { exact: true }).fill(words);
+      const refused = async (code, name) => {
+        const words = t(`keeper.own.fault.${code}`);
+        await press(typed, t("keeper.own.check"));
+        await typed.getByRole("alert").filter({ hasText: words }).waitFor();
+        await shot(page, name, { dialog: await box(typed) });
+      };
+      await where("OpenRouter");
+      await usual(page, "catalyst-own-model-outside");
+      await fill("keeper.key.value", "sk-example-0000");
+      await fill("keeper.own.name", "qwen/qwen3-32b");
+      now.check = refusal("key_refused");
+      await refused("key_refused", "catalyst-own-model-key");
+      await fill("keeper.own.name", "qwen/qwen9");
+      now.check = refusal("no_model");
+      await refused("no_model", "catalyst-own-model-no-model");
+      await where(t("keeper.own.other"));
+      await usual(page, "catalyst-own-model-other");
+      await fill("keeper.own.address", "http://model.example/v1");
+      await fill("keeper.own.name", "qwen3");
+      now.fails = { [CHECK]: failure(400, "not_https") };
+      await refused("not_https", "catalyst-own-model-open");
+      await hint(page, typed, "catalyst-own-model-outside-hint");
     },
     // «Ответы»: the usual page, its lists and marks, a switch that was not taken
     async "catalyst-answers"(page) {

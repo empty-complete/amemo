@@ -290,9 +290,10 @@ MCP tools, manual settings, the plugin and the hooks are in [docs/agents.md](htt
 Catalyst is the assistant inside amemo. Select **Catalyst** in the left column and ask: it answers from your records,
 and the linked words of an answer open them. A question can be about the record that is open beside it, or name records:
 `[[` by the title, `@` a person. On the map select nodes and choose **Ask Catalyst**. Catalyst works through your Claude
-Code, Codex, OpenCode or an API key. In Settings → Catalyst you can choose **Own model** for panel answers and
-voice edits. That address receives your question with the records it is about and matching records or, for a voice edit,
-your transcribed request and full draft. The rest is asked for in words too:
+Code, Codex, OpenCode or an API key. In Settings → Catalyst the last entry of **Answered by**, **Own model…**, lets a
+model of your own answer in the panel and edit by voice: Ollama, LM Studio, OpenRouter or another address. That address
+receives your question with the records it is about and matching records or, for a voice edit, your transcribed request
+and full draft; with a model on this computer they stay on it. The rest is asked for in words too:
 
 | Say | What happens |
 |---|---|

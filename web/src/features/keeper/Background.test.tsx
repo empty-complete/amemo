@@ -5,8 +5,8 @@ import { HttpResponse, http } from "msw";
 import { api, data } from "../../api/client";
 import type { components } from "../../api/schema";
 import { server } from "../../mocks/node";
-import { catalyst, catalystPage, rowOf, working } from "../../test/catalyst";
-import { choose } from "../../test/select";
+import { catalyst, catalystPage, ownModel, rowOf, working } from "../../test/catalyst";
+import { choose, selectTrigger } from "../../test/select";
 import { type MaintenanceStatus, pollEvery, reasonBase } from "../maintenance/api";
 import synthetic from "../maintenance/synthetic.json";
 
@@ -42,6 +42,33 @@ test("each switch and «Когда» send their own field; switched off, all of 
     expect(await toggle(name)).toBeDisabled();
   await user.click(await press("Журнал"));
   expect(go).toHaveBeenCalledWith("background/log");
+});
+
+test("beside an own model it is chosen who works, and the own one goes on answering", async () => {
+  const user = userEvent.setup();
+  catalyst();
+  const first = await catalystPage("background");
+  await press("Запустить");
+  expect(screen.queryByText("Кто работает")).toBeNull();
+  first.unmount();
+
+  const executors = structuredClone(synthetic.idle.executors) as MaintenanceStatus["executors"];
+  working({ executors });
+  const sent = catalyst({ model: ownModel() });
+  server.use(
+    http.put("/api/v1/chat/agents", () => {
+      executors.linker.client = "codex";
+    }),
+  );
+  await catalystPage("background");
+  const row = rowOf(await screen.findByText("Кто работает"));
+  expect(row).toHaveTextContent("Своя модель отвечает только на вопросы.");
+  await waitFor(() => expect(selectTrigger("Кто работает")).toHaveTextContent("Claude"));
+  await choose(user, "Кто работает", "OpenAI");
+  const body = { slot: "linker", profile: "codex:gpt-6.2-sol", effort: null, background: true };
+  await waitFor(() => expect(sent).toEqual([["PUT /chat/agents", body]]));
+  expect(selectTrigger("Кто работает")).toHaveTextContent("OpenAI");
+  expect((await api.GET("/chat/agents")).data?.agents[0]?.client).toBe("own");
 });
 
 test("the last run says when and what it brought, [Запустить] starts another one", async () => {

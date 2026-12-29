@@ -57,6 +57,16 @@ export function useModelsOf(providers: Provider[]) {
 /** The model a provider starts with: the one it calls its default, else the first of its list. */
 const firstOf = (models: Model[]) => (models.find((m) => m.aliases.includes("default")) ?? models[0])?.id;
 
+type Choice = {
+  provider: Provider;
+  model?: string;
+  effort?: string | null;
+  /** The environment of the service keeps this agent: it takes no name, only the way back from an own model. */
+  kept?: boolean;
+  /** Who works in the background, while an own model goes on answering. */
+  background?: boolean;
+};
+
 /** Who answers (linker) or checks (reviewer). The service tries the model before it keeps it; without a model the
  * provider starts with its own first one. */
 export function useAgent(slot: "linker" | "reviewer") {
@@ -64,18 +74,24 @@ export function useAgent(slot: "linker" | "reviewer") {
   const { key } = useConnections();
   return useMutation({
     scope: { id: "chat-agents" },
-    mutationFn: async (to: Agent | { provider: Provider; model?: string; effort?: string | null }) => {
-      let profile: string;
-      if ("provider" in to) {
-        const model = to.model ?? firstOf((await qc.fetchQuery(modelsQuery(to.provider))).models);
-        if (!model) throw new LocalError(i18n.t("maintenance.reason.models_unavailable"));
-        profile = `${to.provider.client}:${model}`;
-      } else profile = profileOf(to);
-      return data(await api.PUT("/chat/agents", { body: { slot, profile, effort: to.effort ?? null } }));
+    mutationFn: async (to: Choice | Agent) => {
+      if (!("provider" in to)) {
+        // back to who answered before; an agent the environment of the service keeps takes no name
+        const profile = to.source === "env" ? null : profileOf(to);
+        return data(await api.PUT("/chat/agents", { body: { slot, profile, effort: to.effort ?? null } }));
+      }
+      if (to.kept) return data(await api.PUT("/chat/agents", { body: { slot, profile: null } }));
+      const model = to.model ?? firstOf((await qc.fetchQuery(modelsQuery(to.provider))).models);
+      if (!model) throw new LocalError(i18n.t("maintenance.reason.models_unavailable"));
+      const profile = `${to.provider.client}:${model}`;
+      const body = { slot, profile, effort: to.effort ?? null, ...(to.background && { background: true }) };
+      return data(await api.PUT("/chat/agents", { body }));
     },
-    onSuccess: (now) => {
+    onSuccess: (now, to) => {
       qc.setQueryData(key, now);
-      void qc.invalidateQueries({ queryKey: MAINTENANCE_KEY });
+      const read = qc.invalidateQueries({ queryKey: MAINTENANCE_KEY });
+      // the list of the background work has nowhere else to know its new value from
+      if ("background" in to && to.background) return read;
     },
   });
 }

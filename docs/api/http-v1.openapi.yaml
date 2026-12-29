@@ -5229,6 +5229,7 @@ paths:
                 profile: { type: [string, "null"], description: "client:model from the provider's list, own:name for the saved panel model in the linker slot only, or null to disconnect. With an environment linker, its profile or null returns the panel to that linker and keeps the saved model. Other changes return 409 agent_managed." }
                 effort: { type: [string, "null"], description: "One level from the model's efforts, or null (omitted) for the client's default" }
                 process_new: { type: boolean, description: "Turn background work on or off. Omit for own:name, which leaves it unchanged. The first background agent enables it unless the person turned it off." }
+                background: { type: boolean, description: "true — only the agent of the background work changes: a chosen own model stays in the panel. Linker slot, with a client:model" }
       responses:
         "200": { description: Connections, content: { application/json: { schema: { $ref: "#/components/schemas/ChatAgents" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -13560,7 +13561,7 @@ components:
       required: [address, name]
       properties:
         address: { type: string, maxLength: 2048, description: "Base URL including the path. HTTP is allowed only on localhost, 127.0.0.1 and ::1." }
-        name: { type: string, minLength: 1, maxLength: 156 }
+        name: { type: string, maxLength: 156, description: "Empty only for a check of an address on this computer: the first model of its list is tried." }
         key: { type: string, writeOnly: true, maxLength: 400, description: "Omit to reuse the saved key at the identical address only. An empty string clears it." }
     OwnModel:
       type: object
@@ -13582,10 +13583,13 @@ components:
     OwnModelCheck:
       type: object
       additionalProperties: false
-      required: [result, models, checked_at]
+      required: [result, models, sizes, name, seconds, checked_at]
       properties:
         result: { type: string, enum: [answers, no_search, silent, key_refused, no_model] }
         models: { type: array, items: { type: string }, description: "Names offered by this address for this check only." }
+        sizes: { type: object, additionalProperties: { type: integer }, description: "Bytes on the disk by name, where Ollama or LM Studio on this computer tell them." }
+        name: { type: string, description: "The model that was tried, empty when there was none." }
+        seconds: { type: [number, "null"], description: "How long the model took to answer, null without an answer." }
         checked_at: { type: string, format: date-time }
     ChatAgents:
       type: object

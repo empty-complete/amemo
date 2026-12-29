@@ -446,11 +446,14 @@ def managed_profile(slot, env):
     return env.get(runner.ENV[slot], "").strip() if slot in SLOTS else ""
 
 
-def configure(conn, slot, spec, env, effort=None):
+def configure(conn, slot, spec, env, effort=None, background=False):
     """Сохранить выбор слота: client:точная-модель и уровень усилия (None — по умолчанию клиента). Уровень
-    проверяется по списку модели, если список провайдера уже прочитан."""
+    проверяется по списку модели, если список провайдера уже прочитан. background — меняется только тот, кто
+    работает в фоне: своя модель панели остаётся выбранной."""
     if slot not in SLOTS:
         raise ChatError(400, "bad_request", "unknown agent slot")
+    if background and (slot != "linker" or not isinstance(spec, str) or spec.startswith("own:")):
+        raise ChatError(400, "bad_request", "background work needs a provider's model in the linker slot")
     if isinstance(spec, str) and spec.startswith("own:"):
         if slot != "linker" or effort is not None:
             raise ChatError(400, "bad_request", "the saved model is only for panel answers, without an effort level")
@@ -459,7 +462,7 @@ def configure(conn, slot, spec, env, effort=None):
         return
     managed = managed_profile(slot, env)
     if managed:
-        if slot == "linker" and spec in (None, managed):
+        if slot == "linker" and spec in (None, managed) and not background:
             if conn.execute("UPDATE own_model SET active=false WHERE active RETURNING 1").fetchone():
                 return
         raise ChatError(409, "agent_managed", "the service environment configures this agent")
@@ -479,7 +482,7 @@ def configure(conn, slot, spec, env, effort=None):
         if effort is not None and levels is not None and effort not in levels:
             raise ChatError(400, "effort_unsupported", "this model does not accept this effort level")
     with conn.transaction():
-        if slot == "linker":
+        if slot == "linker" and not background:
             conn.execute("UPDATE own_model SET active=false WHERE active")
         conn.execute("UPDATE maintenance_state SET explicit_agents = true WHERE id = 1")
         runs.set_executor(conn, slot, spec, effort)

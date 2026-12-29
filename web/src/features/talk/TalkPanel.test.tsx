@@ -285,6 +285,16 @@ test("a question for a full talk goes on in a new one by itself", async () => {
   expect(await fieldOf(panel)).toHaveFocus();
 });
 
+test("an answer of an own model that cannot search says so", async () => {
+  const files = [{ id: crypto.randomUUID(), kind: "text", name: "замеры.txt", read: 12, total: 80 } as const];
+  const [, ...turns] = sampleTalk().turns.slice(0, 3);
+  const blind = { sources: [], without_search: true };
+  const said = turns.map((turn, i) => ({ ...turn, ...blind, files: i ? files : [] }));
+  const { panel } = await start(usual({ turns: said }));
+  expect(await panel.findByText("Без поиска в записях")).toBeVisible();
+  expect(panel.getByText("замеры.txt · 12 из 80 страниц · Без поиска в записях")).toBeVisible();
+});
+
 test("a file that cannot go stays in the field with its reason, the others leave with the question", async () => {
   const good = new File(["ветер 4 м/с"], "замеры.txt", { type: "text/plain" });
   const bad = new File(["0"], "прибор.bin");

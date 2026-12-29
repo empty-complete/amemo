@@ -19,6 +19,9 @@ test("the scene chooses a checked panel model and keeps the background client", 
   expect(saved).toMatchObject({ hint: "…1234", active: true, result: "no_search" });
   expect(saved).not.toHaveProperty("key");
   expect(await agent()).toMatchObject({ client: "own", model: body.name, pictures: false });
+  const background = { slot: "linker", profile: "codex:gpt-5.4", background: true } as const;
+  await api.PUT("/chat/agents", { body: background });
+  expect(await agent()).toMatchObject({ client: "own", model: body.name });
   const activity = async () => (await api.GET("/chat/agents")).data?.activity;
   const profile = "codex:gpt-5.4";
   scene.pass = { profile, state: "background_error", reason: "auth_required" };

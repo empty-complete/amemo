@@ -210,6 +210,24 @@ test("the search finds a setting by its old name and says where it is now", asyn
   expect(field).toHaveValue("");
 });
 
+test("an own model is found by the names of its programs, and its row opens", async () => {
+  const user = userEvent.setup();
+  asLocalPerson();
+  await renderWithApp(<SettingsView />);
+  await menu().findByRole("button", { name: "Каталист" });
+  const field = menu().getByRole("searchbox", { name: "Найти настройку" });
+  const found = () => within(screen.getByRole("region", { name: "Поиск" }));
+  for (const words of ["ollama", "lm studio", "openrouter", "baseurl", "токен", "base url"]) {
+    await user.clear(field);
+    await user.type(field, words);
+    const hit = found().getByRole("button", { name: "Своя модель" });
+    expect(hit, words).toHaveAccessibleDescription("Каталист");
+  }
+  await user.click(found().getByRole("button", { name: "Своя модель" }));
+  const page = within(await screen.findByRole("region", { name: "Каталист" }));
+  expect(await page.findByText("Отвечает")).toBeInTheDocument();
+});
+
 test("Esc and Alt+← lead from a page to its row, the next Esc closes the window", async () => {
   const user = userEvent.setup();
   await renderWithApp(<SettingsWindow />);

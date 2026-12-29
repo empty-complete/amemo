@@ -29,6 +29,7 @@
     "records_other": "{{count}} records",
     "read_on": "Read on",
     "pages": "{{read}} of {{total}} pages",
+    "without_search": "Without searching records",
     "hidden": "The answer is hidden: a record in it is closed",
     "lost_picture": "The picture was not kept",
     "think": "Thinking…",
