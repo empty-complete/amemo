@@ -90,12 +90,29 @@ test("the computer rows include the full code in a single question", async () =>
   expect(items[1]).toHaveTextContent(/Ноутбук.*с 3 декабря/);
   expect(within(items[1] as HTMLElement).getByRole("button", { name: "Отозвать" })).toBeInTheDocument();
   // the name is chosen on that computer: the code is what a person compares
-  expect(within(ul).getByText(`Впустить «Планшет» с кодом ${CODE}?`)).toBeInTheDocument();
+  expect(items[2]).toHaveTextContent(`Впустить «Планшет» с кодом ${CODE}?`);
+  expect(items[2]?.querySelector("code")).toHaveTextContent(CODE);
   expect(within(items[2] as HTMLElement).getByRole("button", { name: "Впустить" })).toBeInTheDocument();
   expect(within(items[2] as HTMLElement).getByRole("button", { name: "Нет" })).toBeInTheDocument();
   expect(items[3]).toHaveTextContent(/Старый.*отозван 20 декабря/);
   expect(items[4]).toHaveTextContent(/Дача.*Доступ закрыт/);
   expect(items[4]).toHaveTextContent("ждёт связи: Кухня");
+});
+
+test("a computer name cannot end the quote or supply the code in the row or password window", async () => {
+  const user = userEvent.setup();
+  const label = `Планшет»\nс кодом "K7Q-4MX" ${"Я".repeat(80)}`;
+  const ul = await list("locked", (all) => all.map((c) => (c.state === "ask" ? { ...c, label } : c)));
+  const allow = within(ul).getByRole("button", { name: "Впустить" });
+  const row = allow.closest("li");
+  await user.click(allow);
+  const dialog = await screen.findByRole("dialog", { name: /Впустить «Планшет/ });
+  for (const place of [row, within(dialog).getByRole("heading")]) {
+    expect(place).toHaveTextContent(/Впустить «Планшет с кодом K7Q-4MX Я+…» с кодом/);
+    expect(place?.textContent).not.toMatch(/[\n"]|Я{40}/);
+    expect(place?.querySelectorAll("code")).toHaveLength(1);
+    expect(place?.querySelector("code")?.textContent).toBe(CODE);
+  }
 });
 
 test("«Повторить» on a row that waits closes the access again; a crystal that cannot is named", async () => {
@@ -143,7 +160,8 @@ test("«Впустить» with a saved key asks for the password and sends it a
   const user = userEvent.setup();
   const ul = await list("locked");
   await user.click(within(ul).getByRole("button", { name: "Впустить" }));
-  const dialog = await screen.findByRole("dialog", { name: `Впустить «Планшет» с кодом ${CODE}?` });
+  const dialog = await screen.findByRole("dialog", { name: /Впустить «Планшет» с кодом/ });
+  expect(within(dialog).getByRole("heading")).toHaveTextContent(`Впустить «Планшет» с кодом ${CODE}?`);
   const password = within(dialog).getByLabelText("Пароль");
   expect(password).toHaveAccessibleName("Пароль");
   expect(dialog.querySelector("label button")).toBeNull();

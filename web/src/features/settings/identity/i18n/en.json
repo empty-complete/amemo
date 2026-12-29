@@ -87,7 +87,7 @@
     "waiting": "Number waiting: {{crystal}}",
     "computers": "Computers",
     "revoke": "Revoke",
-    "is_yours": "Let in {{name}} with the code {{code}}?",
+    "is_yours": "Let in {{name}} with the code",
     "waits_for": "{{name}} · this one · waiting for: {{other}}",
     "closed": "Access closed",
     "revoked_at": "revoked {{date}}",

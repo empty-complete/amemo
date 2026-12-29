@@ -14,7 +14,7 @@ export function KeyDialog({
   children,
   actions,
 }: {
-  title: string;
+  title: ReactNode;
   guard?: string;
   /** while a request runs the window does not close by Esc or a press outside */
   busy?: boolean;
