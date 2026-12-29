@@ -3,7 +3,7 @@
 import { type ReactNode, type RefObject, useCallback, useEffect, useId, useRef } from "react";
 import { Button } from "react-aria-components";
 import { useTranslation } from "react-i18next";
-import type { VersionPlace } from "../../api/queries/versions";
+import type { VersionChange, VersionPlace } from "../../api/queries/versions";
 import { shortcuts } from "../../app/shortcuts";
 import { Tip } from "../../ui/IconButton";
 import { type LangString, langOf, pickText, slotOf } from "../../ui/lang";
@@ -20,7 +20,7 @@ import { Failed } from "../record/Failed";
 import { Frame } from "../record/Frame";
 import { wikiTarget } from "../record/ref";
 import { kindLabel } from "../records/RecordLinks";
-import { Words } from "../review/DiffFields";
+import { DiffFields, Words } from "../review/DiffFields";
 import { fromServiceChanges } from "../review/diff";
 import { say } from "../write/submitQueue";
 import { longTitle } from "../write/title";
@@ -223,8 +223,10 @@ function Rows({
   mine,
   other,
   home,
+  titleSlot,
 }: {
   join: Join;
+  titleSlot?: string | null;
   mine: string;
   other: string;
   home?: string | null;
@@ -254,6 +256,26 @@ function Rows({
   const rest = p.places.filter((x) => !drawn.has(x.id));
   const above = (x: VersionPlace) => ABOVE.includes(x.field);
   const two = ownDescription(p.result.payload);
+  // A change already shown in the title, a question or the text needs no second reading.
+  const fields = new Set<string>();
+  const legacy: VersionChange[] = [];
+  for (const change of p.result.changes) {
+    const { field, slot } = change;
+    if (field === "tags" || (field === "label" && titleSlot && slot === titleSlot)) continue;
+    if (field === "body" || field === "description") {
+      // Before 0.1.0a20 only this comparison carries the words that came in without a question.
+      if (!p.texts) {
+        legacy.push(change);
+        continue;
+      }
+      if (texts.some((x) => x.field === field && x.slot === slot)) continue;
+    }
+    if (p.places.some((x) => x.field === field && x.slot === slot)) continue;
+    const name = field.startsWith("bib")
+      ? t("edit.source_card")
+      : t(`review.field.${field}`, { defaultValue: t("versions.others_line") });
+    fields.add(field === "label" && slot ? `${name} · ${slot.toUpperCase()}` : name);
+  }
   return (
     <>
       {rest.filter(above).map((x) => choice(x, captionOf(x)))}
@@ -287,6 +309,8 @@ function Rows({
         </div>
       ))}
       {rest.filter((x) => !above(x)).map((x) => choice(x, captionOf(x)))}
+      {legacy.length > 0 && <DiffFields changes={fromServiceChanges(legacy)} plainBody />}
+      {fields.size > 0 && <p className="muted">{[...fields].join(" · ")}</p>}
     </>
   );
 }
@@ -457,7 +481,7 @@ export function Joining({
         )}
         {join.loading && <RegionState state="loading" />}
         {join.failed && <Failed text={join.failed} retry={join.retry} />}
-        <Rows join={join} mine={mine} other={aim.names.other} home={home} />
+        <Rows join={join} mine={mine} other={aim.names.other} home={home} titleSlot={slot} />
       </div>
     </Frame>
   );

@@ -742,6 +742,32 @@ test("an accepted suggestion that somebody has written over since is not called 
   expect(screen.queryByText(M.session.undone)).toBeNull();
 });
 
+test("without questions an older server still shows the words being taken", async () => {
+  Object.assign(versionsMock, { state: "apart_same", places: 0, laid: false });
+  await renderWithApp(merge());
+  await waitFor(() => expect(document.querySelector(".join .diff ins")).toHaveTextContent("8"));
+  expect(document.querySelector(".join .diff del")).toHaveTextContent("6");
+  expect(screen.queryByRole("radiogroup")).toBeNull();
+  expect(screen.queryByText(/закалка/)).toBeNull();
+  expect(dimmed(await saveButton())).toBe(false);
+});
+
+test("what comes without a question is named under the choices, without tags or a second text", async () => {
+  versionsMock.state = "apart_same";
+  const preview = mergePreview();
+  const empty = { slot: null, from: null, to: null, added: [], removed: [] };
+  preview.result.changes = [
+    ...preview.result.changes,
+    { ...empty, field: "kind", kind: "value", from: "fact", to: "note" },
+    { ...empty, field: "sources", kind: "sources", added: [{ label: "Паспорт" }] },
+  ];
+  server.use(http.post("/api/v1/records/:ref/versions/merge/preview", () => HttpResponse.json(preview)));
+  await renderWithApp(merge());
+  expect(await screen.findByText("Вид · Источники")).toBeVisible();
+  expect(document.querySelector(".join .diff")).toBeNull();
+  expect(screen.queryByText(/закалка/)).toBeNull();
+});
+
 test("an older server still names the two parts of a deviation and the other language", async () => {
   Object.assign(versionsMock, { state: "apart_same", places: 3, laid: false });
   const preview = mergePreview();
