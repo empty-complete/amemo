@@ -279,7 +279,7 @@ test("a folder being read takes precedence over an earlier all clear", async () 
   expect(screen.queryByText(/Всё в порядке/)).toBeNull();
 });
 
-test("losing the connection leaves the first page readable and retries the missing page", async () => {
+test.each(["Повторить", "Показать ещё 40"])("retry a failed next page with «%s»", async (word) => {
   mock([]);
   let next = 0;
   server.use(
@@ -300,13 +300,17 @@ test("losing the connection leaves the first page readable and retries the missi
   expect(first).toBeVisible();
   expect(container.querySelectorAll(".docs-row")).toHaveLength(1);
   const retry = docs.getByRole("button", { name: "Повторить" });
+  const more = docs.getByRole("button", { name: "Показать ещё 40" });
+  expect(more).toBeVisible();
   expect(first.compareDocumentPosition(fault)).toBe(Node.DOCUMENT_POSITION_PRECEDING);
   expect(first.compareDocumentPosition(retry)).toBe(Node.DOCUMENT_POSITION_PRECEDING);
-  await userEvent.click(retry);
+  expect(first.compareDocumentPosition(more)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  await userEvent.click(docs.getByRole("button", { name: word }));
   expect(await docs.findByRole("link", { name: "Погода" })).toBeVisible();
   expect(docs.getByRole("link", { name: ROW.label })).toBeVisible();
   expect(container.querySelectorAll(".docs-row")).toHaveLength(2);
   expect(docs.queryByText("Нет связи с amemo")).toBeNull();
+  expect(docs.queryByRole("button", { name: "Показать ещё 40" })).toBeNull();
   expect(next).toBe(2);
 });
 

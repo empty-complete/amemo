@@ -1,6 +1,5 @@
-// lit-18. The page of a document without a file: «Файла нет · Выбрать», two proposals as lines of the same height with
-// «Принять все», and its bibliography in rows. The replies of the service are stood in for: the sample has no document
-// with proposals.
+// lit-18. «Файл · Выбрать», two proposals with their own actions and «Принять все» above the saved fields.
+// The sample has no document with proposals, so the scene supplies the replies.
 import { fakeRecord } from "./card.mjs";
 
 const CARD = "0193b7c2-0000-7000-8000-0000000f1801";

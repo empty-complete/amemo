@@ -62,15 +62,27 @@ test("a document is read, written in place and takes proposals; its DOI opens on
     encoding: "utf8",
   });
   await page.reload();
-  const proposals = page.locator("dl.facts > .facts__row[data-proposal]");
+  const proposals = page.locator("dl.facts > [data-proposal]");
   await expect(proposals).toHaveCount(4);
-  await proposals.filter({ hasText: "Стройиздат" }).getByRole("button", { name: "Нет" }).click();
+  await expect(proposals.nth(1)).toHaveCSS("border-top-width", "1px");
+  await proposals.filter({ hasText: "Стройиздат" }).getByRole("button", { name: /^Нет: / }).click();
   await expect(proposals).toHaveCount(3);
-  const year = page.locator(".facts__row:not([data-proposal])").filter({
+  const year = page.locator("dl.facts > .facts__row").filter({
     has: page.getByText("Год", { exact: true }),
   });
   await expect(year).toHaveCount(0);
-  await proposals.filter({ hasText: "2019" }).getByRole("button", { name: "Принять", exact: true }).click();
+  const offered = proposals.filter({ hasText: "2019" });
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const accept = offered.getByRole("button", { name: "Принять: Год" });
+  await expect(accept).toHaveCSS("width", "44px");
+  const fields = await offered.locator("dl").boundingBox();
+  const actions = await offered.locator(".card-proposal__actions").boundingBox();
+  if (!fields || !actions) throw new Error("Missing proposal controls");
+  expect(actions.y).toBeGreaterThanOrEqual(fields.y + fields.height);
+  expect(actions.x + actions.width).toBeCloseTo(fields.x + fields.width);
+  await accept.click();
+  if (size) await page.setViewportSize(size);
   await expect(year).toContainText("2019");
   await page.getByRole("button", { name: "Принять все" }).click();
   await expect(page.getByRole("heading", { name: "Wind loads on building facades", level: 1 })).toBeVisible();

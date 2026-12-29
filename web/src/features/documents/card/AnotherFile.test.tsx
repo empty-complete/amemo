@@ -133,6 +133,31 @@ test("a document made from a DOI receives a file by «Выбрать» in the fi
   await waitFor(() => expect(field).not.toBeInTheDocument());
 });
 
+test("after a wrong file one can choose the right file without attaching the wrong one", async () => {
+  const sent = way();
+  const places: unknown[] = [];
+  server.use(
+    http.post(`/api/v1/objects/${OLD}/versions/1/place`, async ({ request }) => {
+      places.push(await request.json());
+      return places.length === 1 ? refused("other_file") : HttpResponse.json({ state: "in_place" });
+    }),
+  );
+  await renderWithApp(<FileBlock o={object(OLD, "not_found")} owner />);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: ru.docs.file.choose }));
+  await user.type(screen.getByLabelText(ru.docs.path), "/wrong.pdf{Enter}");
+  await screen.findByText(ru.docs.file.other);
+  await user.click(screen.getByRole("button", { name: ru.docs.file.choose }));
+  const path = screen.getByLabelText(ru.docs.path);
+  expect(path).toHaveValue("/wrong.pdf");
+  await user.clear(path);
+  await user.type(path, "/right.pdf{Enter}");
+  await waitFor(() => expect(path).not.toBeInTheDocument());
+  expect(screen.queryByText(ru.docs.file.other)).toBeNull();
+  expect(places).toEqual([{ paths: ["/wrong.pdf"] }, { paths: ["/right.pdf"] }]);
+  expect(sent).toEqual([]);
+});
+
 test("«Это другой файл.»: «Ещё файл» adds that very file to the card and counts its quotes", async () => {
   const sent = way(added, { found: 5, total: 6 });
   await renderWithApp(<FileBlock o={object(OLD, "not_found")} owner />);
@@ -142,10 +167,13 @@ test("«Это другой файл.»: «Ещё файл» adds that very file
   await user.click(screen.getByRole("button", { name: ru.docs.file.do.locate }));
   const line = (await screen.findByText(ru.docs.file.other)).parentElement as HTMLElement;
   expect(screen.queryByText(ru.docs.file.missing)).toBeNull();
-  expect(screen.queryByRole("button", { name: ru.docs.file.choose })).toBeNull();
+  expect(within(line).getByRole("button", { name: ru.docs.file.choose })).toBeVisible();
   expect(screen.queryByRole("button", { name: ru.docs.file.do.find })).toBeNull();
   await user.click(within(line).getByRole("button", { name: ANOTHER }));
-  expect(await within(line).findByText("Цитаты: 5 из 6")).toBeInTheDocument();
+  expect(await screen.findByText("Цитаты: 5 из 6")).toBeInTheDocument();
+  expect(screen.getByText(ru.docs.file.missing)).toBeVisible();
+  expect(screen.getByRole("button", { name: ru.docs.file.choose })).toBeVisible();
+  expect(screen.getByRole("button", { name: ru.docs.file.do.find })).toBeVisible();
   expect(screen.queryByText("Добавлено: 1")).toBeNull();
   expect(screen.queryByText(ru.docs.file.other)).toBeNull();
   expect(screen.queryByRole("button", { name: ANOTHER })).toBeNull();
@@ -167,8 +195,9 @@ test("in the app the ticket of «Указать» serves «Ещё файл»; an
   expect(await within(line).findByText("Выбор устарел. Выберите снова.")).toBeInTheDocument();
   expect(invoke).toHaveBeenCalledTimes(1);
   await user.click(within(line).getByRole("button", { name: ANOTHER }));
-  expect(await within(line).findByText("Добавлено: 1")).toBeInTheDocument();
-  expect(within(line).queryByText(/Цитаты/)).toBeNull();
+  expect(await screen.findByText("Добавлено: 1")).toBeInTheDocument();
+  expect(screen.queryByText(/Цитаты/)).toBeNull();
+  expect(screen.getByRole("button", { name: ru.docs.file.do.find })).toBeVisible();
   expect(invoke).toHaveBeenLastCalledWith("pick_documents", { kind: "file" });
   expect(sent).toEqual([{ ticket: FIRST }, { ticket: SECOND }, { object: FILE, version: 1 }]);
 });

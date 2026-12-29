@@ -50,8 +50,9 @@ test("a moved file: «Указать» refuses another file, «Найти» bind
   await expect(block.getByText("Добавлено: 1")).toBeVisible();
   await expect(block.getByText("Это другой файл.")).toHaveCount(0);
 
-  // Reopen the original file to search for its own bytes.
-  await page.reload();
+  // The other file is attached, but the original is still missing.
+  await expect(block.getByText("Файл не найден", { exact: true })).toBeVisible();
+  await expect(block.getByRole("button", { name: "Указать файл" })).toBeVisible();
   await block.getByRole("button", { name: "Найти" }).click();
   await block.getByLabel("Путь").fill(join(root, "far"));
   await block.getByRole("button", { name: "Найти" }).click();

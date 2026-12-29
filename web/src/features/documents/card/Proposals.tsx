@@ -23,7 +23,7 @@ function said(name: string, value: unknown, lang: string): string {
   return DATES.has(name) ? dateText(value) : plainText(value);
 }
 
-function Line({
+function ProposalBlock({
   item,
   code,
   busy,
@@ -39,8 +39,6 @@ function Line({
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const origin = t(`docs.proposal.origin.${item.origin}`, { defaultValue: item.origin });
-  const accept = t("docs.proposal.do.accept");
-  const no = t("docs.proposal.do.no");
   const rows = item.fields.map((f) => ({
     key: f.name,
     name: t(`docs.field.${fieldKey(f.name, code)}`, { defaultValue: f.name }),
@@ -49,23 +47,30 @@ function Line({
   }));
   if (item.tags?.length)
     rows.push({ key: "tags", name: t("docs.proposal.tags"), was: "", value: item.tags.join(", ") });
-  return rows.map(({ key, name, was, value }, i) => (
-    <div key={key} className="facts__row card-proposal" data-proposal={item.id}>
-      <dt>{name}</dt>
+  const fields = rows.map((row) => row.name).join(", ");
+  const accept = t("docs.proposal.do.accept", { fields });
+  const no = t("docs.proposal.do.no", { fields });
+  return (
+    <div className="card-proposal" data-proposal={item.id}>
+      <dt className="sr-only">{t("docs.proposal.title")}</dt>
       <dd>
-        <span>
-          {was && <del>{was}</del>} {value}{" "}
-          {i === rows.length - 1 && <span className="muted">{origin}</span>}
+        <dl>
+          {rows.map(({ key, name, was, value }) => (
+            <FactRow key={key} name={name}>
+              <span>
+                {was && <del>{was}</del>} {value}
+              </span>
+            </FactRow>
+          ))}
+        </dl>
+        <span className="card-proposal__actions">
+          <span className="muted">{origin}</span>
+          <IconButton icon="check" label={accept} isDisabled={busy} onPress={onAccept} />
+          <IconButton icon="cross" label={no} isDisabled={busy} onPress={onDecline} />
         </span>
-        {i === rows.length - 1 && (
-          <span className="card-proposal__actions">
-            <IconButton icon="check" label={accept} isDisabled={busy} onPress={onAccept} />
-            <IconButton icon="cross" label={no} isDisabled={busy} onPress={onDecline} />
-          </span>
-        )}
       </dd>
     </div>
-  ));
+  );
 }
 
 export function Proposals({ card, code, file }: { card: string; code: string; file?: ReactNode }) {
@@ -99,10 +104,10 @@ export function Proposals({ card, code, file }: { card: string; code: string; fi
   const busy = accept.isPending || decline.isPending;
   return (
     <>
-      <dl className="facts" aria-label={items.length ? t("docs.proposal.title") : undefined}>
+      <dl className="facts">
         {file}
         {items.map((p) => (
-          <Line
+          <ProposalBlock
             key={p.id}
             item={p}
             code={code}

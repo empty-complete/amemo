@@ -8,7 +8,7 @@ import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
 import { Check } from "../../ui/Check";
 import { inDesktop, OldApp, pickFiles } from "../../ui/pickFiles";
-import { AnotherFile } from "./card/AnotherFile";
+import { AnotherFile, type Attachment, AttachmentResult } from "./card/AnotherFile";
 import { QuotesFound } from "./QuotesFound";
 import "./i18n/load";
 import "./documents.css";
@@ -36,6 +36,7 @@ export function FindFiles({
   const [asking, setAsking] = useState<"locate" | "find" | null>(null);
   const [path, setPath] = useState("");
   const [oldApp, setOldApp] = useState(false);
+  const [attached, setAttached] = useState<Attachment>();
   const done = () => {
     setAsking(null);
     void client.invalidateQueries({ queryKey: ["object", id] });
@@ -72,9 +73,11 @@ export function FindFiles({
       setPicked([]);
     },
   });
+  const other = locate.error instanceof ApiError && locate.error.code === "other_file";
   const run = async (what: "locate" | "find") => {
     begin();
-    if (what === "find") locate.reset();
+    setAttached(undefined);
+    if (what === "find" || other) locate.reset();
     if (!app) return setAsking(asking === what ? null : what);
     try {
       const ticket = await pickFiles(what === "locate" ? "file" : "folder");
@@ -90,12 +93,19 @@ export function FindFiles({
     if (busy || !asking || !path.trim()) return;
     (asking === "locate" ? locate : find).mutate({ paths: [path.trim()] });
   };
-  const other = locate.error instanceof ApiError && locate.error.code === "other_file";
   if (other && card)
     return (
       <div className="file-block__find">
         <div className="file-block__do">
-          <AnotherFile card={card} known={locate.variables} />
+          <AnotherFile
+            card={card}
+            known={locate.variables}
+            onChoose={() => void run("locate")}
+            onAdded={(result) => {
+              locate.reset();
+              setAttached(result);
+            }}
+          />
         </div>
       </div>
     );
@@ -124,6 +134,7 @@ export function FindFiles({
   );
   return (
     <div className="file-block__find">
+      {attached && <AttachmentResult result={attached} />}
       {gone && (
         <div className="file-missing">
           {other ? <span role="alert">{t("docs.file.other")}</span> : <span>{t("docs.file.missing")}</span>}
