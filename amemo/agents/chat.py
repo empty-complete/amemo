@@ -1121,7 +1121,7 @@ NEWS_NONE = {"ru": "Нового нет.", "en": "Nothing new."}
 # questions about the key file of the Pass Card are not here: they are no matter of a talk
 NEWS_WAITING = {
     "signin": "programs that ask to be let in", "login": "your own program needs a sign-in",
-    "paid": "work of yours that can go on only with a paid key", "ask": "people who ask for access",
+    "paid": "work of yours that waits for the owner's answer", "ask": "people who ask for access",
     "accepted": "cloud crystals the owner was let into", "new_id": "members with a new id",
     "folder": "project folders that ask for a crystal", "file": "programs that ask for a file",
     "refuted": "records whose document says something else", "two_values": "records that contradict each other",

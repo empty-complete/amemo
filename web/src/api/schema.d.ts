@@ -8635,10 +8635,10 @@ export interface components {
                 completed_checks: number;
             };
             /**
-             * @description What a revision in waiting_budget waits for (null for a real budget)
+             * @description What a revision in waiting_budget waits for; budget – the key's sum for the day
              * @enum {string|null}
              */
-            waiting?: "subscription" | "retry" | null;
+            waiting?: "subscription" | "retry" | "budget" | null;
             /** @description Why the connections without payment per use cannot run (the proposal's switch) */
             cause?: string | null;
             /** @enum {string|null} */
@@ -8679,10 +8679,10 @@ export interface components {
                 change: "resolved" | "persistent" | "new" | "changed" | "unverified";
             }[];
             /**
-             * @description What a revision in waiting_budget waits for (null for a real budget)
+             * @description What a revision in waiting_budget waits for; budget – the key's sum for the day
              * @enum {string|null}
              */
-            waiting?: "subscription" | "retry" | null;
+            waiting?: "subscription" | "retry" | "budget" | null;
             /** @description Why the connections without payment per use cannot run (the proposal's switch) */
             cause?: string | null;
             /** @enum {string|null} */
@@ -9410,13 +9410,13 @@ export interface components {
             id: string;
             step: string;
             /**
-             * @description Why the connections without payment per use cannot run now; independent_review — independent review leaves only a paid key for the check (there is nothing to wait for); key_changed — the keys or prices differ from those an earlier answer named, or no sign-in is left to wait for: the job asks again before it spends, and «wait» is refused for this question (invalid_transition). amount_spent means the approved sum cannot cover the next turn. key_budget means that waiting cannot free enough budget
+             * @description Why the connections without payment per use cannot run now; independent_review — independent review leaves only a paid key for the check (there is nothing to wait for); key_changed — the keys or prices differ from those an earlier answer named, or no sign-in is left to wait for: the job asks again before it spends, and «wait» is refused for this question (invalid_transition), as for runs_limit with manual (no runs a day at all). amount_spent means the approved sum cannot cover the next turn. key_budget means that the keys have no sum left; without waiting budget no time can free enough
              * @enum {string}
              */
             switch: "provider_refused" | "provider_limit" | "provider_timeout" | "provider_failed" | "runs_limit" | "independent_review" | "key_changed" | "amount_spent" | "key_budget";
             /** @description The paid connections the remaining steps may use, in the owner's order (empty while a temporary failure is retried) */
             clients: ("claude-api" | "codex-api")[];
-            /** @description Automatic retries stopped. Resume asks the service to try again */
+            /** @description Automatic retries stopped. Resume asks the service to try again, wait begins a new round of them */
             manual?: boolean;
             /** @description The service saw a new sign-in after the refusal and scheduled an immediate retry */
             signed_in?: boolean;
@@ -9427,10 +9427,10 @@ export interface components {
             /** @description The upper bound for all remaining steps in US cents, if known */
             total_cost?: number | null;
             /**
-             * @description subscription — automatic at a limit or chosen by the owner; retry — a temporary failure is tried again by itself
+             * @description subscription — automatic at a limit or chosen by the owner; retry — a temporary failure is tried again by itself; budget — a key's sum for the day is spent: when it opens the agreed key goes on, another one is asked about (switch key_budget, no clients)
              * @enum {string}
              */
-            waiting?: "subscription" | "retry";
+            waiting?: "subscription" | "retry" | "budget";
             /** @description When the next try comes (Unix seconds); with late, when the client said its limit resets */
             retry?: number;
             /** @description Earlier services could stop retrying at the deadline */
@@ -9468,7 +9468,7 @@ export interface components {
              * @enum {string|null}
              */
             switch?: "paid" | "wait" | "ask" | null;
-            /** @description Why the service, not the person, holds the job (its input or connections changed) */
+            /** @description Why the service, not the person, holds the job (its input or connections changed), or unconfirmed_dispatch – a check of a crystal lost the answer of a paid step: it is never sent again */
             held?: string | null;
             /** @description A paid key was offered in this job */
             offered?: boolean;
@@ -11886,10 +11886,14 @@ export interface components {
                 version: number;
                 /** Format: uuid */
                 proposal: string;
-                /** @description Why the connections without payment per use cannot run */
+                /** @description Why it waits: CatalystProposal.switch, CatalystJob.held of a job the service holds, or lost – the answer of a paid step did not come, it can only be stopped */
                 reason: string;
+                /** @description When it goes on by itself (Unix seconds); null – only an answer moves it */
+                retry: number | null;
                 /** @description The first words of the request */
                 text: string | null;
+                /** @description The kind of the job (CatalystJob.intent): its name stands where there is no text */
+                intent?: string;
                 clients: string[];
                 cost: number | null;
                 total_cost?: number | null;

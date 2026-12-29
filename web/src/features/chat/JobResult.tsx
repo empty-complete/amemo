@@ -251,7 +251,10 @@ function FindingCard({
               label={t("dialogue.source")}
               value={String(source)}
               disabled={busy}
-              onChange={(v) => change.mutate(Number(v))}
+              onChange={(v) => {
+                save.reset();
+                change.mutate(Number(v));
+              }}
             >
               {sources.map((i) => (
                 <option key={i} value={String(i)}>
@@ -261,7 +264,14 @@ function FindingCard({
             </Select>
           )}
           <Body text={edit.after} was={edit.before} target={wikiTarget} />
-          <Choice yes={t("dialogue.confirm")} busy={busy} onYes={() => save.mutate()} />
+          <Choice
+            yes={t("dialogue.confirm")}
+            busy={busy}
+            onYes={() => {
+              change.reset();
+              save.mutate();
+            }}
+          />
         </Card>
       )}
       <Acts>

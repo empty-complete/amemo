@@ -9,9 +9,8 @@ import { dayText, usd } from "../../ui/format";
 import { PROVIDERS_KEY } from "../keeper/api";
 import { settingsWindow } from "../settings/store";
 import { Acts } from "./Card";
-import "./file-i18n/FileTexts";
 import "./ResourceDecision.css";
-import { asks, type DialogueJob, waitKind, when } from "./jobState";
+import { asks, budgetText, type DialogueJob, heldText, waitKind, when } from "./jobState";
 
 type Action = "confirm" | "wait" | "resume" | "cancel";
 
@@ -36,8 +35,13 @@ function focusOn(target: Element | null | undefined) {
 }
 
 const PROGRAMS: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex" };
+// another try of these can end otherwise; for the others only a key or a number helps
+const TRIED = ["provider_limit", "provider_refused", "provider_failed", "provider_timeout"];
+// asked before any try: only another number or another connection helps
+const COUNTED = ["runs_limit", "key_budget"];
 
-/** Stop first, then one way forward. A report without a paid option can retry its subscription at once. */
+/** Stop first, then the ways forward, the paid one last: ResourceDecision.test.tsx has a table of every state.
+ *  A report without a paid option can retry its subscription at once. */
 export function ResourceDecision({
   job,
   refresh,
@@ -125,7 +129,7 @@ export function ResourceDecision({
     [],
   );
   const p = job.proposal;
-  const signIn = p?.switch === "provider_refused" && p.waiting !== "retry" && !p.late;
+  const signIn = p?.switch === "provider_refused" && p.waiting !== "retry";
   // A login opens outside amemo. Read its result on return, even if the settings are already closed.
   useQuery({
     queryKey: PROVIDERS_KEY,
@@ -137,16 +141,6 @@ export function ResourceDecision({
   if (!asks(job)) return null;
   const waiting = p?.waiting && job.state === "waiting_budget" ? p.waiting : null;
   const held = p ? null : (job.held ?? null);
-  const records = [
-    "selection_changed",
-    "graph_changed",
-    "finding_unavailable",
-    "input_changed",
-    "replan_limit",
-  ];
-  const canResume =
-    (p?.manual && !signIn) ||
-    (held && held !== "connection_required" && (job.state === "paused" || job.state === "waiting_budget"));
   const interrupted = p ? [] : job.steps.filter((step) => step.reason === "unconfirmed_dispatch");
   const refused = job.steps.filter((step) => step.reason && step.reason === p?.switch).at(-1);
   const refusedClient = refused?.connection.client ?? p?.signin_clients?.[0];
@@ -157,13 +151,15 @@ export function ResourceDecision({
   const said = () => {
     if (!p) return null;
     if (connected) return t("dialogue.resource.waiting_soon");
-    if (waiting && p.late)
+    if (waiting && p.late && !signIn)
       return p.retry
         ? t("dialogue.resource.switch_late", { date: dayText(p.retry * 1000, i18n.language) })
         : t("dialogue.resource.switch_late_unknown");
-    if (!waiting || signIn) return t(`dialogue.resource.switch_${p.switch}`, { program });
     const clock = Math.max(now, Date.now());
-    if (!p.retry || p.retry * 1000 <= clock) return t("dialogue.resource.waiting_soon");
+    const ahead = !!waiting && !!p.retry && p.retry * 1000 > clock;
+    if (!waiting && p.switch === "key_budget") return budgetText(t, job.intent);
+    if (!waiting || (signIn && !ahead)) return t(`dialogue.resource.switch_${p.switch}`, { program });
+    if (!p.retry || !ahead) return t("dialogue.resource.waiting_soon");
     // a passing failure is tried again by itself, whatever stood in the way
     return t(`dialogue.resource.${waiting === "retry" ? "waiting_client" : waitKind(p.switch)}`, {
       when: when(t, i18n.language, p.retry, clock),
@@ -181,28 +177,28 @@ export function ResourceDecision({
   };
   const busy = decide.isPending || undefined;
   const outlined = { size: "sm", type: "button", variant: "outline", "aria-disabled": busy } as const;
-  const paid = !signIn && !p?.manual && !!p?.clients.length && (!waiting || job.switch !== "paid");
-  const retry = waiting && resume && !signIn && !paid && !p?.late;
+  // the key is offered wherever the question names it, unless it was agreed already or the sign-in is back
+  const paid = !connected && !!p?.clients.length && (!waiting || job.switch !== "paid");
+  // the service itself tries a job it holds, each minute: a press adds only a new count of its plans
+  const canResume = !p
+    ? held
+      ? held === "replan_limit" && (job.state === "paused" || job.state === "waiting_budget")
+      : resume && job.state === "waiting_budget"
+    : waiting
+      ? signIn || (resume && !paid && !p.late)
+      : connected || (p.manual ? !COUNTED.includes(p.switch) : !signIn && TRIED.includes(p.switch));
   const renewed = waiting && (p?.switch === "amount_spent" || p?.switch === "key_changed");
   return (
     <fieldset ref={box} className="resource-decision" aria-label={title ?? t("dialogue.resource.question")}>
       {title && <p className="resource-decision__job">{title}</p>}
       {p ? (
         <p>{said()}</p>
-      ) : held === "file_input_limit" ? (
-        <p>{t("chat.file.file_input_limit")}</p>
       ) : held ? (
-        <p>
-          {t(
-            noModel
-              ? "dialogue.resource.blocked"
-              : records.includes(held)
-                ? "dialogue.resource.records"
-                : "dialogue.resource.switch_key_changed",
-          )}
-        </p>
+        <p>{heldText(t, held)}</p>
       ) : job.state === "queued" ? (
         <p>{t("dialogue.no_session")}</p>
+      ) : job.state === "waiting_budget" ? (
+        <p>{t("dialogue.states.waiting_budget")}</p>
       ) : interrupted.length ? (
         interrupted.map((step) => (
           <p key={step.attempt_id}>
@@ -225,11 +221,17 @@ export function ResourceDecision({
             {...outlined}
             onPress={() => {
               if (decide.isPending) return;
-              if (signIn && !waiting && !p?.manual) decide.mutate({ action: "wait", version: job.version });
+              // the question becomes a wait with a time, also when its tries were over
+              if (signIn && !waiting) decide.mutate({ action: "wait", version: job.version });
               settingsWindow.open("keeper");
             }}
           >
             {t("dialogue.resource.sign_in")}
+          </Button>
+        )}
+        {canResume && (
+          <Button {...outlined} onPress={() => send("resume")}>
+            {t("dialogue.resource.resume")}
           </Button>
         )}
         {p && paid && (
@@ -239,11 +241,6 @@ export function ResourceDecision({
               : p.cost != null
                 ? t("dialogue.resource.pay_step", { cost: usd(p.cost, i18n.language) })
                 : t("dialogue.resource.pay_unknown")}
-          </Button>
-        )}
-        {(canResume || retry || connected) && (
-          <Button {...outlined} onPress={() => send("resume")}>
-            {t("dialogue.resource.resume")}
           </Button>
         )}
       </Acts>

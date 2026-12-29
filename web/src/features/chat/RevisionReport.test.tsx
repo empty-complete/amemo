@@ -274,7 +274,41 @@ test("проверка ждёт: одна фраза, одно действие 
   given = { clients: [], switch: "provider_refused" };
   await renderWithApp(<RevisionReport id={ID} owner="owner-waits-signin" />);
   expect(await screen.findByRole("button", { name: "Войти" })).toBeVisible();
-  expect(names()).toEqual(["Остановить", "Войти"]);
+  expect(names()).toEqual(["Остановить", "Войти", "Продолжить"]);
+});
+
+// what a check says while it stands, and its buttons
+const HOUR = Math.floor(Date.now() / 1000) + 3600;
+const DAY = { id: ID, step: "analyst", switch: "key_budget", clients: [], cost: null, waiting: "budget" };
+test.each<[string, string, object, string | RegExp, boolean]>([
+  ["сумма ключа на сутки", "waiting_budget", { proposal: { ...DAY, retry: HOUR } }, /: сумма ключа/, true],
+  ["она же без вопроса, от 0.1.0a19", "waiting_budget", {}, "Ожидает бюджета", true],
+  // its steps are not shown, so the job itself says it
+  ["ответ потерян", "waiting_user", { held: "unconfirmed_dispatch" }, /Оплата могла пройти/, false],
+  // the service holds it and tries again by itself
+  ["другие настройки", "paused", { held: "method_changed" }, /^Настройки изменились/, false],
+])("проверка стоит, и видно почему: %s", async (name, state, more, words, goes) => {
+  const value = report(true);
+  const sent: unknown[] = [];
+  server.use(
+    http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: true })),
+    http.get(`*/api/v1/catalyst/reports/${ID}`, () =>
+      HttpResponse.json({ ...value, state, job: { ...value.job, state, ...more } }),
+    ),
+    http.post("*/api/v1/catalyst/jobs/:id/actions", async ({ request }) => {
+      sent.push(((await request.json()) as { action: string }).action);
+      return HttpResponse.json({ id: value.job.id, state: "queued", version: 4 });
+    }),
+  );
+  await renderWithApp(<RevisionReport id={ID} owner={`owner-${name}`} />);
+  expect(await screen.findByText(words)).toBeVisible();
+  const ask = screen.getByRole("group", { name: "Как продолжить задачу" });
+  const names = within(ask).getAllByRole("button");
+  expect(names.map((b) => b.textContent)).toEqual(goes ? ["Остановить", "Продолжить"] : ["Остановить"]);
+  if (!goes) return;
+  // the free sign-in is tried again before the key spends more
+  await userEvent.click(screen.getByRole("button", { name: "Продолжить" }));
+  await waitFor(() => expect(sent).toEqual(["resume"]));
 });
 
 test("отчёт сравнивается с прошлым под «Подробнее»; удаление спрашивает", async () => {

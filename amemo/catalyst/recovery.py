@@ -109,15 +109,15 @@ async def watch_external(app):
         await anyio.sleep(2)
 
 
-def resume(state, session_live, still_valid, uncertain_effect):
+def resume(state, still_valid, uncertain_effect):
     if state != "interrupted":
         return state
-    if not session_live or not still_valid:
+    if not still_valid:
         return "paused"
     return "waiting_user" if uncertain_effect else "queued"
 
 
-def expired(conn, registry, owner, live_check):
+def expired(conn, registry, owner):
     with conn.transaction():
         rows = conn.execute(
             """SELECT j.id FROM catalyst_job j WHERE j.owner=%s AND j.state='running' AND EXISTS
@@ -126,12 +126,12 @@ def expired(conn, registry, owner, live_check):
         for (job,) in rows:
             try:
                 with conn.transaction():
-                    _recover(conn, registry, owner, job, live_check)
+                    _recover(conn, registry, owner, job)
             except Exception:
                 log.exception("Recovering Catalyst job %s failed", job)
 
 
-def _recover(conn, registry, owner, job, live_check):
+def _recover(conn, registry, owner, job):
     cut = conn.execute("UPDATE catalyst_step SET status='interrupted' WHERE job=%s AND status='running' "
                        "RETURNING attempt_id, uncertain AND response IS NULL", (job,)).fetchall()
     # a cut-off sign-in turn is free and known: settled, so the step is repeated instead of waiting
@@ -144,9 +144,9 @@ def _recover(conn, registry, owner, job, live_check):
         valid, code = True, None
     except jobs.Refused as exc:
         valid, code = False, exc.code
-    state = resume("interrupted", live_check(), valid, any(v for (v,) in uncertain))
-    if state == "paused" and code:
-        jobs.hold(conn, row, code)      # paused by the service: it tries again by itself
+    state = resume("interrupted", valid, any(v for (v,) in uncertain))
+    if state == "paused":
+        jobs.hold(conn, registry, row, code)      # paused by the service: it tries again by itself
     else:
         jobs.change(conn, job, state)
 
@@ -164,7 +164,7 @@ def tick(connect, registry, owner, live_check):
     if not live_check():
         return False
     with connect() as conn:
-        expired(conn, registry, owner, live_check)
+        expired(conn, registry, owner)
         queue = conn.execute(
             "SELECT id FROM catalyst_job WHERE owner=%s AND (state IN ('queued','running') OR retry_at<=now() "
             "OR (state='waiting_user' AND proposal->>'switch'=ANY(%s) "

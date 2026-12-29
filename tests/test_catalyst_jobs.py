@@ -65,7 +65,7 @@ def test_unknown_dispatch_is_visible_and_can_be_stopped_without_resending(serve,
     ticket = jobs.claim(pg, registry, owner, job, lambda: True)
     pg.execute("UPDATE catalyst_step SET dispatched=true,uncertain=true,lease_until=now() WHERE attempt_id=%s",
                (ticket["attempt"],))
-    recovery.expired(pg, registry, owner, lambda: True)
+    recovery.expired(pg, registry, owner)
 
     pending, = client.get(URL).json()["jobs"]
     assert pending["id"] == job and pending["proposal"] is None

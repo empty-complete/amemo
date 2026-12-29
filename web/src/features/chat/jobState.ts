@@ -5,9 +5,8 @@ export type DialogueJob = components["schemas"]["CatalystJob"];
 export type RevisionOffer = components["schemas"]["RevisionOffer"];
 type T = (key: string, o?: Record<string, unknown>) => string;
 
-/** The state of a Catalyst job in words. A job in waiting_budget that waits for something other than money says
- *  what: the subscription, a retry of its own, or amemo's own runs of the day. «Ожидает бюджета» stays for a real
- *  budget only. */
+/** The state of a Catalyst job in words. A job in waiting_budget says what it waits for: the subscription, a
+ *  retry of its own, or amemo's own runs of the day. «Ожидает бюджета» stays for the sum of a key only. */
 export function stateText(
   t: T,
   state: string,
@@ -31,12 +30,41 @@ export function asks(job: DialogueJob) {
   if (!job.proposal && job.held && !TERMINAL.includes(job.state)) return true;
   // a queued job without the desktop app's session waits for the app: it says so, and it can be stopped
   if (job.state === "queued" && job.session === false) return true;
-  return job.state === "waiting_budget" && !!job.proposal?.waiting;
+  // every wait can be stopped, also one for the sum of a key and one an older service left without a word
+  return job.state === "waiting_budget";
 }
 
-/** What a wait is for, by its cause: amemo's runs, a sign-in, a client that does not answer, or the subscription's
- *  limit. */
+const HELD: Record<string, string> = {
+  connection_required: "blocked",
+  settings_changed: "switch_key_changed",
+  plan_changed: "switch_key_changed",
+  selection_changed: "records",
+  graph_changed: "records",
+  finding_unavailable: "records",
+  input_changed: "records",
+  replan_limit: "records",
+  // a check does not show its steps: the answer of a paid one is lost
+  unconfirmed_dispatch: "lost",
+};
+
+/** Why the service holds a job, in one sentence. */
+export function heldText(t: T, code: string) {
+  const word = HELD[code];
+  if (word) return t(`dialogue.resource.${word}`);
+  const text = t(`dialogue.codes.${code}`, { defaultValue: t("dialogue.resource.switch_key_changed") });
+  // one sentence stands without its dot, as the other words of the card
+  return text.replace(/^([^.]+)\.$/, "$1");
+}
+
+/** No key has a sum left: the words name where it is set. A search in the web has a ceiling of its own, agreed at
+ *  its start. */
+export const budgetText = (t: T, intent?: string) =>
+  t(intent === "research" ? "dialogue.resource.switch_key_budget" : "dialogue.codes.key_budget");
+
+/** What a wait is for, by its cause: amemo's runs, a sign-in, a client that does not answer, the sum of a key
+ *  for the day, or the subscription's limit. */
 export function waitKind(cause?: string | null) {
+  if (cause === "key_budget") return "waiting_budget";
   if (cause === "runs_limit") return "waiting_runs";
   if (cause === "provider_refused") return "waiting_signin";
   if (cause === "provider_failed" || cause === "provider_timeout") return "waiting_client";
