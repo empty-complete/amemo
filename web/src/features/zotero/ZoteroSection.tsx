@@ -168,7 +168,11 @@ export function ZoteroSection({ children }: { children?: ReactNode }) {
   return (
     <>
       <Group>
-        <Row label={t("zotero.manager")} fault={wrong && errorText(wrong, t("region.offline"))}>
+        <Row
+          label={t("zotero.manager")}
+          info={t("zotero.readonly")}
+          fault={wrong && errorText(wrong, t("region.offline"))}
+        >
           <Select
             label={t("zotero.manager")}
             value={(turning ?? v.enabled) ? "zotero" : ""}

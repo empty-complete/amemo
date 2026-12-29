@@ -314,7 +314,7 @@ async function settingsPage(page, state, { t, openPlace }) {
     await win.getByRole("searchbox", { name: t("settings.find") }).fill("копии");
   if (state === "settings-library-manager")
     await row("zotero.manager").locator(".uisel button").first().click();
-  if (state === "settings-library-hint") await tip("zotero.what");
+  if (state === "settings-library-hint") await tip("zotero.manager");
   if (state === "settings-library-access") await tip("zotero.status");
   if (state === "settings-menu" || state === "settings-library-menu")
     await win.locator(".chipfield__input").first().click();

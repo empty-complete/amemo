@@ -56,7 +56,6 @@ export function Collections({
       <Group>
         <Row
           label={t("zotero.what")}
-          info={t("zotero.readonly")}
           value={whole ? t("zotero.whole") : undefined}
           fault={list.error && errorText(list.error, t("region.offline"))}
         >

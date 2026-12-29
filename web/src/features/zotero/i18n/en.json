@@ -49,7 +49,7 @@
     "status": "State",
     "stay": "The cards from Zotero stay",
     "what": "What to read",
-    "readonly": "**amemo itself writes nothing to Zotero.**",
+    "readonly": "amemo itself writes nothing to Zotero.",
     "playlist": "A collection is a selection\nin your Zotero, like a playlist.",
     "part": "Choose a part",
     "select_all": "Select all",
