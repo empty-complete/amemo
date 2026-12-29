@@ -192,6 +192,17 @@
   }
 }
 
+/* A wait with work under way: the wheel of a row and the exchange sign. */
+.setwheel,
+.teamdlg__spin {
+  animation: wheel 800ms linear infinite;
+}
+@keyframes wheel {
+  to {
+    rotate: 1turn;
+  }
+}
+
 /* ---- the grey place of what is still asked (ui/motion/Wait.tsx): a quick answer has no flash ---- */
 .waits {
   animation: shows 1ms 150ms backwards;

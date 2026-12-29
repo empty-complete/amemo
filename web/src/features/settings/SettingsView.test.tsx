@@ -8,6 +8,7 @@ import { db } from "../../mocks/db";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
 import { connectTeam, TEAM } from "../../mocks/team";
+import { watchPlays } from "../../test/played";
 import { renderWithApp } from "../../test/render";
 import { selectTrigger } from "../../test/select";
 import { crystalSignals } from "../../ui/crystal/signals";
@@ -147,6 +148,7 @@ test("«Атомы»: the tags and the kinds behind «›» with their numbers, 
 
 test("a row with «›» opens its page, «‹» leads back to the same row", async () => {
   const user = userEvent.setup();
+  const played = watchPlays();
   await renderWithApp(<SettingsView initial="atoms" />);
   await user.click(await screen.findByRole("button", { name: /^Теги/ }));
   expect(screen.getByRole("region", { name: "Теги" })).toBeInTheDocument();
@@ -157,6 +159,11 @@ test("a row with «›» opens its page, «‹» leads back to the same row", as
   await user.click(back);
   expect(screen.getByRole("region", { name: "Атомы" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /^Теги/ })).toHaveFocus();
+  const pages = played.filter(({ el }) => el.matches(".setview__page, .setview__nav"));
+  expect(pages.map(({ el, from }) => [el.className, from.translate])).toEqual([
+    ["setview__page", "8px 0"],
+    ["setview__page", "-8px 0"],
+  ]);
 });
 
 test("the search finds a setting by its old name and says where it is now", async () => {

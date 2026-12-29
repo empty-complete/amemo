@@ -21,6 +21,7 @@ import { CatalystCrystal } from "../../ui/crystal/CatalystCrystal";
 import { useCrystalDot } from "../../ui/crystal/signals";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
+import { comeFrom, riseIn } from "../../ui/motion/slide";
 import { RegionState } from "../../ui/RegionState";
 import { KindName } from "../kinds/KindName";
 import { useLost } from "./lost";
@@ -118,6 +119,10 @@ export function SettingsView({
   useLayoutEffect(() => {
     const kept = at.way === "back" && !finding ? left.current.get(address) : 0;
     if (body.current && (finding || !spot.anchor)) body.current.scrollTop = kept ?? 0;
+    const next = body.current?.querySelector<HTMLElement>(".setview__page");
+    if (!next || finding || !at.way) return;
+    if (at.way === "beside" && !phone) riseIn(next);
+    else comeFrom(next, at.way === "back" ? -8 : 8, 300);
   }, [drawn, finding]);
   // A result without a dedicated anchor may be in a lazy page, or arrive with the service's answer.
   useLayoutEffect(() => {
@@ -221,7 +226,6 @@ export function SettingsView({
     <div
       className="setview"
       data-menu={turn.menu || undefined}
-      data-back={turn.back || undefined}
       data-find={finding || undefined}
       onKeyDown={onKey}
     >
@@ -265,7 +269,7 @@ export function SettingsView({
           )}
         </div>
         <div className="setview__menu" ref={menu}>
-          <SelectionPill className="setview__mark" selected={finding ? null : spot.section} />
+          <SelectionPill className="setview__mark chosen-mark" selected={finding ? null : spot.section} />
           <ul>
             {PLACES.filter((x) => allows(met, x.needs)).map((x) => (
               <li key={x.id}>
@@ -310,12 +314,7 @@ export function SettingsView({
             parentElement?.toggleAttribute("data-scrolled", scrollTop > 2);
           }}
         >
-          <div
-            key={finding ? "search" : drawn}
-            className="setview__page"
-            data-way={finding ? undefined : at.way}
-            data-lost={lost || undefined}
-          >
+          <div key={finding ? "search" : drawn} className="setview__page" data-lost={lost || undefined}>
             {!finding && (
               <div ref={setHead} className="setpage__head" data-named={inBar ? undefined : ""} inert={lost}>
                 {!inBar && heading}

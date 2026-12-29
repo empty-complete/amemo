@@ -544,7 +544,6 @@
   height: var(--set-h);
   border-radius: var(--radius);
   background: var(--select);
-  animation: set-gray 120ms 300ms both;
 }
 .setgray[data-of="line"] {
   width: 100%;
@@ -568,11 +567,6 @@
   width: 14rem;
   max-width: 80%;
 }
-@keyframes set-gray {
-  from {
-    opacity: 0;
-  }
-}
 .setwait {
   display: inline-flex;
   align-items: center;
@@ -588,12 +582,6 @@
   border: 2px solid color-mix(in oklab, currentColor 30%, transparent);
   border-top-color: currentColor;
   border-radius: 50%;
-  animation: set-wheel 800ms linear infinite;
-}
-@keyframes set-wheel {
-  to {
-    rotate: 1turn;
-  }
 }
 
 /* ---------- narrow, by the container and not by the screen ---------- */
