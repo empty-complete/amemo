@@ -125,7 +125,9 @@ export function Batch({
             <Word label={t(remove ? "news.remove" : "news.back")} busy={wheel === "take"} onClick={perform} />
           </>
         ) : (
-          !single && <Word label={t(remove ? "news.removeAll" : "news.backAll")} onClick={() => start(true)} />
+          !single && (
+            <Word label={t(remove ? "news.removeAll" : "news.backAll")} onClick={() => start(true)} />
+          )
         )}
       </div>
     ),
