@@ -291,7 +291,7 @@ export function EnterKey({
             key={tab}
             data-pill-key={tab}
             size="sm"
-            variant={mode === tab ? "primary" : "ghost"}
+            variant="ghost"
             aria-pressed={mode === tab}
             isDisabled={joining.busy}
             onPress={() => {
@@ -357,24 +357,22 @@ export function EnterKey({
         </>
       )}
       {mode === "words" && (
-        <label>
-          {t("identity.words")}
-          <textarea
-            className="fld"
-            rows={3}
-            spellCheck={false}
-            autoComplete="off"
-            // biome-ignore lint/a11y/noAutofocus: the field opens on the person's press
-            autoFocus
-            value={words}
-            onChange={(e) => {
-              setWords(e.target.value);
-              setFound(null);
-              setFailure("");
-            }}
-            onBlur={() => void ask()}
-          />
-        </label>
+        <textarea
+          className="fld"
+          aria-label={t("identity.words")}
+          rows={3}
+          spellCheck={false}
+          autoComplete="off"
+          // biome-ignore lint/a11y/noAutofocus: the field opens on the person's press
+          autoFocus
+          value={words}
+          onChange={(e) => {
+            setWords(e.target.value);
+            setFound(null);
+            setFailure("");
+          }}
+          onBlur={() => void ask()}
+        />
       )}
       {line && <p role="status">{line}</p>}
       {losing && <p>{t("identity.unsaved")}</p>}

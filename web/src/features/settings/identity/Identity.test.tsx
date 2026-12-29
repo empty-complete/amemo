@@ -269,6 +269,8 @@ test("«Ввести ключ» by words: the own-key line, no «Провери�
   await user.click(within(dialog).getByRole("button", { name: "12 слов" }));
   expect(dialog.querySelector(".chosen-mark")).toBe(mark);
   expect(dialog.querySelector('[aria-pressed="true"]')).toHaveAttribute("data-pill-key", "words");
+  expect(within(dialog).getAllByText("12 слов")).toHaveLength(1);
+  expect(within(dialog).getByRole("button", { name: "12 слов" })).not.toHaveClass("button--primary");
   const field = within(dialog).getByRole("textbox", { name: "12 слов" });
   await user.type(field, "abandon кот");
   await user.tab();

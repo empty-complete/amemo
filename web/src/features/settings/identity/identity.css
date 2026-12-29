@@ -56,14 +56,12 @@
   display: flex;
   gap: 8px;
 }
-.keydlg__tabs .chosen-mark {
-  background: var(--accent);
-}
 .keydlg__tabs .button {
   position: relative;
 }
 .keydlg__tabs [aria-pressed="true"] {
   background: transparent;
+  font-weight: 600;
 }
 .keydlg__pick {
   align-self: flex-start;
