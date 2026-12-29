@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import type { VersionPlace } from "../../api/queries/versions";
 import { shortcuts } from "../../app/shortcuts";
 import { Tip } from "../../ui/IconButton";
-import { type LangString, pickText, slotOf } from "../../ui/lang";
+import { type LangString, langOf, pickText, slotOf } from "../../ui/lang";
 import { moveMode } from "../../ui/motion/effects";
 import { Radios } from "../../ui/Radios";
 import { RegionState } from "../../ui/RegionState";
@@ -200,10 +200,15 @@ function Taken({
 }
 
 /** The name of a place that does not stand in the text: «Свойства · Цена», «Заголовок · EN». */
-function useCaption() {
-  const { t } = useTranslation();
+function useCaption(payload?: Record<string, unknown>) {
+  const { t, i18n } = useTranslation();
   return (x: VersionPlace) => {
-    if (x.field === "body" || x.field === "description") return undefined;
+    if (x.field === "body" || x.field === "description") {
+      const shown = slotOf(payload?.[x.field] as LangString, i18n.language) ?? langOf(i18n.language);
+      const part = x.field === "body" ? "failed" : "decided";
+      const name = ownDescription(payload) && t(`teamwork.deviation.${part}`);
+      return [name, x.lang !== shown && x.lang?.toUpperCase()].filter(Boolean).join(" · ") || undefined;
+    }
     const field =
       x.field === "bib"
         ? t(`docs.field.${fieldKey(x.slot ?? "", "")}`, { defaultValue: x.slot ?? "" })
@@ -226,8 +231,8 @@ function Rows({
 }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
-  const captionOf = useCaption();
   const p = join.preview;
+  const captionOf = useCaption(p?.result.payload);
   if (!p) return null;
   const { choices, pick, drop } = join;
   const choice = (x: VersionPlace, caption?: string, head?: string) => (

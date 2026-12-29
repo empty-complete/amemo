@@ -742,6 +742,22 @@ test("an accepted suggestion that somebody has written over since is not called 
   expect(screen.queryByText(M.session.undone)).toBeNull();
 });
 
+test("an older server still names the two parts of a deviation and the other language", async () => {
+  Object.assign(versionsMock, { state: "apart_same", places: 3, laid: false });
+  const preview = mergePreview();
+  preview.result.payload = { kind: "deviation", body: { ru: "Скол", en: "Chip" } };
+  preview.places = preview.places.map((place, i) => {
+    if (i === 1) return { ...place, field: "description" };
+    if (i === 2) return { ...place, slot: "en", lang: "en" };
+    return place;
+  });
+  server.use(http.post("/api/v1/records/:ref/versions/merge/preview", () => HttpResponse.json(preview)));
+  await renderWithApp(merge());
+  const { failed, decided } = M.teamwork.deviation;
+  for (const name of [failed, decided, `${failed} · EN`])
+    expect(await screen.findByRole("radiogroup", { name })).toBeVisible();
+});
+
 test("a server of 0.1.0a19: the places stand by their names, a text of one's own only where it is taken", async () => {
   versionsMock.state = "apart_same";
   versionsMock.places = 2;
