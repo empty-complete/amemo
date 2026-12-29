@@ -189,12 +189,14 @@ export function Care({
           return (
             <div className="docs-task" key={code}>
               <span>
-                {confirm.copies
-                  ? t(confirm.texts ? "docs.care.clean" : "docs.care.copies", { count: confirm.copies })
-                  : t("docs.care.texts")}
-                {!!confirm.protected && (
-                  <InfoTip>{t("docs.care.protected", { count: confirm.protected })}</InfoTip>
-                )}
+                <span className="docs-task__label docs-task__label--clean">
+                  {confirm.copies
+                    ? t(confirm.texts ? "docs.care.clean" : "docs.care.copies", { count: confirm.copies })
+                    : t("docs.care.texts")}
+                  {!!confirm.protected && (
+                    <InfoTip>{t("docs.care.protected", { count: confirm.protected })}</InfoTip>
+                  )}
+                </span>
                 <small>{t("docs.care.stay_files")}</small>
               </span>
               <Button size="sm" variant="outline" ref={focusCancel} onPress={() => setConfirm(undefined)}>

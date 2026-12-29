@@ -209,7 +209,7 @@
     flex-basis: max-content;
     max-width: 100%;
   }
-  .docs-task__label {
+  .docs-task__label:not(.docs-task__label--clean) {
     white-space: nowrap;
   }
   .docs-task:has(.docs-offer) {
@@ -532,6 +532,7 @@
 /* «Папка»: the job with a count (lit-7) */
 .job-bar {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--s-xs);
 }
 .job-bar__row {

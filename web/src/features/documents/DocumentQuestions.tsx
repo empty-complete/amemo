@@ -173,7 +173,7 @@ function Pair({
   const left = values(first.data);
   const right = values(second.data);
   const progress = total > 1 ? t("docs.care.progress", { done: index, total }) : "";
-  const note = [progress, both && t("docs.pair.both")].filter(Boolean).join(" · ");
+  const note = [both && t("docs.pair.both"), progress].filter(Boolean).join(" · ");
   const choose = t("docs.pair.keep");
   return (
     <>

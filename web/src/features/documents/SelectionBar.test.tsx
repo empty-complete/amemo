@@ -191,7 +191,7 @@ test("planning a fill names both destinations and cancellation sends nothing", a
   const user = userEvent.setup();
   await renderWithApp(<CardAction cards={cards} action="fill" close={close} done={() => {}} />);
   expect(await screen.findByText(/doi\.org/)).toBeInTheDocument();
-  expect(screen.getByText(/последняя страницы/)).toBeInTheDocument();
+  expect(screen.getByText("Первые две страницы и последняя из 1 файла уйдут модели.")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Отмена" }));
   expect(close).toHaveBeenCalledOnce();
   expect(requests).toEqual([{ cards }, { cards }]);
