@@ -97,6 +97,9 @@ test("several .enex files are uploaded one by one and previewed as one Evernote 
   ]);
   expect(await screen.findByLabelText("Имя нового кристалла")).toHaveValue("Evernote");
   expect(sent).toEqual([{ source: "evernote", upload_id: ["up-1", "up-2"] }]);
+  await user.keyboard("{Escape}");
+  expect(await screen.findByText("Выбор пропадёт.")).toBeVisible();
+  await user.keyboard("{Escape}");
   expect(screen.getByText("Работа.enex, Личное.enex").parentElement).toHaveAttribute("data-tip", "");
   expect(screen.getByText("Зашифрованный текст")).toBeInTheDocument();
   expect(screen.getByText("Напоминания")).toBeInTheDocument();
@@ -122,6 +125,10 @@ test("preview with the service's numbers, the name of the new crystal, the run a
   expect(await screen.findByText("Заметки 208, связей 640")).toBeVisible();
   const dialog = screen.getByRole("dialog", { name: "Перенести заметки" });
   await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement));
+  await user.keyboard("{Escape}");
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent("Выбор пропадёт.");
+  await user.click(within(dialog).getByRole("button", { name: "Назад" }));
+  expect(within(dialog).getByText("Заметки 208, связей 640")).toBeVisible();
   // the last folder of a long path is never the part that is cut
   const folder = screen.getByText("Vault", { selector: ".migr__path > :last-child" });
   expect(folder.parentElement).toHaveTextContent("/home/sample/Vault");

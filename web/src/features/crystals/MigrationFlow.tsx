@@ -27,7 +27,7 @@ import { RegionState } from "../../ui/RegionState";
 import { Select } from "../../ui/Select";
 import { useCopy } from "../../ui/useCopy";
 import { Window, WindowFoot } from "../../ui/Window";
-import { DiscardText } from "../settings/DiscardText";
+import { Guard, useLoss } from "../connections/Guard";
 import { PageRow, Row } from "../settings/Row";
 import { settingsWindow } from "../settings/store";
 import { type Crystal, rememberCrystal, sortCrystals, useCrystal } from "./choice";
@@ -94,8 +94,8 @@ export function MigrationFlow({
   const [run, setRun] = useState(() => (initial ? null : savedRun()));
   const [rejected, setRejected] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [discard, ask] = useState(false);
   const [failure, fail] = useState<{ text: string; retry?: () => void }>();
+  const loss = useLoss(!!picked || !!failure?.retry || name !== undefined || into !== null, onExit);
   const [empty, setEmpty] = useState(!!initial && !initial.preview.counts.notes);
   const zip = app === "obsidian" ? "migrate.zip" : `migrate.zip_${app}`;
   const start = async (source: Picked, target: Target) => {
@@ -153,19 +153,17 @@ export function MigrationFlow({
   };
   const query = useQueryClient();
   const close = () => {
-    if (discard) ask(false);
-    else if (rejected) setRejected(false);
+    if (rejected) setRejected(false);
     else if (run) {
       const state = query.getQueryData(migrationQuery(run.id).queryKey)?.state;
       if (state === "done") leave();
       else onExit(); // closing a running or interrupted move keeps it available
-    } else if (name !== undefined || into !== null) ask(true);
-    else onExit();
+    } else loss.close();
   };
   const other = empty && !picked?.zip;
   return (
     <Window title={t("migrate.entry")} busy={busy || picker.open} onOpenChange={close}>
-      <div hidden={discard}>
+      <div hidden={loss.asking}>
         <fieldset className="migr" disabled={busy || picker.open}>
           {failure && (
             <div className="migr__empty" role="alert">
@@ -278,7 +276,15 @@ export function MigrationFlow({
           )}
         </fieldset>
       </div>
-      {discard && <DiscardText back={() => ask(false)} close={onExit} />}
+      {loss.asking && (
+        <WindowFoot>
+          <Guard
+            text={t(name !== undefined ? "apps.own.lose" : "apps.own.lose_choice")}
+            back={loss.back}
+            onClose={onExit}
+          />
+        </WindowFoot>
+      )}
     </Window>
   );
 }
