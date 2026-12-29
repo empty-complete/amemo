@@ -106,7 +106,7 @@ test("the limit is near: the work waits, and [Запустить] asks before th
   await catalystPage("background");
   const day = until.toLocaleDateString("ru", { day: "numeric", month: "long" }).replace(/\s/g, " ");
   expect(await screen.findByText(`Ждёт до ${day}`)).toBeInTheDocument();
-  await screen.findByText("неделя 33 %");
+  await screen.findByText("осталось 67 %");
   await user.click(await press("Запустить"));
   const ask = within(await screen.findByRole("alertdialog", { name: "Потратить остаток лимита?" }));
   expect(ask.getByText(`До ${day} осталось 67 %. Ответам может не хватить.`)).toBeInTheDocument();

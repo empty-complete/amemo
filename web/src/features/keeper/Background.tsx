@@ -361,17 +361,16 @@ function Now({
       const week = slots.find((p) => p.provider === worker?.id)?.windows.find((w) => w.kind === "week");
       const info = t(share ? "keeper.background.share_info" : "keeper.background.wait_info");
       // how much is left was not read: then only what is known is said
-      const left = week
-        ? t("keeper.background.spend_text", { day, n: Math.max(0, 100 - week.percent) })
-        : info.replace("\n", " ");
-      const used = week && t("keeper.background.wait_week", { n: week.percent });
+      const n = week && Math.max(0, 100 - week.percent);
+      const left = week ? t("keeper.background.spend_text", { day, n }) : info.replace("\n", " ");
+      const remaining = week && t("keeper.background.wait_week", { n });
       return {
         now: true,
         info,
         value: (
           <Two
             first={t("keeper.background.wait", { day })}
-            second={share ? t("keeper.background.wait_share") : used}
+            second={share ? t("keeper.background.wait_share") : remaining}
           />
         ),
         act: runButton(() => setAsks(share ? t("keeper.background.spend_share") : left)),
