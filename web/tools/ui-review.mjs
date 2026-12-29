@@ -5139,7 +5139,10 @@ const scenes = {
     await line.click();
     await page.locator(".news-day").first().waitFor();
     for (const group of ["linked", "merged", "typos", "tidied"]) {
-      await page.locator(".news-indent .news-line", { hasText: t(`news.${group}`) }).first().click();
+      await page
+        .locator(".news-indent .news-line", { hasText: t(`news.${group}`) })
+        .first()
+        .click();
       await page.waitForTimeout(100);
     }
     await page.locator(".news-thing").nth(4).waitFor();
