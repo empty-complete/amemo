@@ -73,6 +73,15 @@ test("refusing access in the dialog sends the decision and answers the row", asy
   await expect(page.locator(".need > .need-actions")).toHaveText("Отказано");
 });
 
+test("a refusal pressed in the access window reaches the row under it", async ({ page }) => {
+  await page.goto("./news?needs=signin");
+  await page.getByRole("button", { name: /^Выбрать доступ,/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Доступ для Claude" });
+  await dialog.getByRole("button", { name: "Отклонить" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator(".need").getByText("Отказано")).toBeVisible();
+});
+
 test("one answer stays on Back and leaves on a new visit", async ({ page }) => {
   await page.goto("./news?needs=edit");
   const row = page.locator(".need");
