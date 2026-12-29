@@ -311,6 +311,25 @@ def _order(path: str) -> tuple:
     return tuple((segment.casefold().replace("ё", "е"), segment) for segment in path.split("/"))
 
 
+def count_conditions(conn: psycopg.Connection, *, crystal: uuid.UUID | None, scope: str, owner: str | None,
+                     params: dict) -> tuple[str, str, str]:
+    """SQL для видимых строк atom a: отбор, учёт в общем числе и учёт в папке. Общий итог нужен и в api.base."""
+    from . import authorship
+    from .versions import view as versions_view
+
+    chosen = [records.in_use_sql("a"), records.library_row_sql("a")]
+    authorship.scope_condition(conn, "atom", "a.id", scope, owner, chosen, params)
+    if crystal is not None:
+        return " AND ".join(chosen), "TRUE", "TRUE"
+    # Облачная версия уступает своей, если та попала в тот же отбор, а для числа у папки — и в ту же папку.
+    own = [records.library_row_sql("vpo")]
+    authorship.scope_condition(conn, "atom", "vpo.id", scope, owner, own, params)
+    whole = versions_view.folded_sql("a", " AND ".join(own))
+    once = f"CASE WHEN {versions_view.has_versions_sql('a')} THEN {whole} ELSE TRUE END"
+    counted = versions_view.folded_sql("a", " AND ".join([*own, "vpo.folder IS NOT DISTINCT FROM a.folder"]))
+    return " AND ".join(chosen), once, counted
+
+
 def tree(conn: psycopg.Connection, *, crystal: uuid.UUID | None = None, author: str | None = None,
          owner: str | None = None) -> dict:
     """Дерево папок: реестр вместе с путями записей. count — по вложенности (запись в a/b учтена и в a); убранные,
@@ -331,18 +350,7 @@ def tree(conn: psycopg.Connection, *, crystal: uuid.UUID | None = None, author: 
     if crystal is not None:
         where.append("a.crystal = %(crystal)s")
         params["crystal"] = crystal
-    chosen: list[str] = [records.in_use_sql("a"), records.library_row_sql("a")]
-    authorship.scope_condition(conn, "atom", "a.id", scope, owner, chosen, params)
-    counted: list[str] = []
-    whole: list[str] = []                   # the total: every record once, wherever its versions lie
-    if crystal is None:
-        # all crystals: a cloud row steps back when its own version is counted under the same filter — the author
-        # and, for a folder, the same folder (versions.view.steps_back_sql); else it is the record's only row
-        own: list[str] = [records.library_row_sql("vpo")]
-        authorship.scope_condition(conn, "atom", "vpo.id", scope, owner, own, params)
-        own_all = " AND ".join(own) or "TRUE"
-        counted.append(versions_view.folded_sql("a", " AND ".join([*own, "vpo.folder IS NOT DISTINCT FROM a.folder"])))
-        whole.append(versions_view.folded_sql("a", own_all))
+    chosen, once, counted = count_conditions(conn, crystal=crystal, scope=scope, owner=owner, params=params)
     keeper = authorship.memory_sql("a.id", owner=owner, active=True, params=params)
     visible = visibility.sql("a")
     paths = "SELECT path, 0::bigint, false, false FROM folder UNION ALL " if visibility.current() is None else ""
@@ -352,14 +360,12 @@ def tree(conn: psycopg.Connection, *, crystal: uuid.UUID | None = None, author: 
     # у каждой записи один раз (chosen, OFFSET 0), хотя счётчиков два
     # В «Все кристаллы» запись без пары и без семьи всегда своя единственная строка (once); показанная во всей базе
     # показана и в своей папке: правило папки спрашивает только у остальных
-    once = (f"CASE WHEN {versions_view.has_versions_sql('a')} THEN {' AND '.join(whole)} ELSE TRUE END"
-            if crystal is None else "TRUE")
     rows = conn.execute(
         f"{paths.replace('false, false', 'false, false, 0::bigint')}"
-        f"SELECT a.folder, count(*) FILTER (WHERE a.chosen AND (a.once OR ({' AND '.join(counted) or 'TRUE'}))), "
+        f"SELECT a.folder, count(*) FILTER (WHERE a.chosen AND (a.once OR ({counted}))), "
         f"bool_or({on}), true, count(*) FILTER (WHERE a.chosen AND a.once) "
         f"FROM (SELECT a.id, a.folder, a.crystal, a.chosen, CASE WHEN a.chosen THEN {once} END AS once "
-        f"FROM (SELECT a.id, a.folder, a.crystal, CASE WHEN {on} THEN {' AND '.join(chosen)} END AS chosen "
+        f"FROM (SELECT a.id, a.folder, a.crystal, CASE WHEN {on} THEN {chosen} END AS chosen "
         f"FROM atom a WHERE {visible} OFFSET 0) a OFFSET 0) a GROUP BY a.folder",
         params,
     ).fetchall()
@@ -370,7 +376,7 @@ def tree(conn: psycopg.Connection, *, crystal: uuid.UUID | None = None, author: 
         spread: dict = {}
         for shown_id, path in conn.execute(
                 f"SELECT {versions_view.shown_as_sql('a')}, a.folder FROM atom a WHERE {visible} "
-                f"AND {' AND '.join([*chosen, *counted])} AND a.folder IS NOT NULL "
+                f"AND {chosen} AND {counted} AND a.folder IS NOT NULL "
                 "AND (EXISTS (SELECT 1 FROM version_pair p WHERE p.cloud = a.id AND p.different IS NULL) "
                 "OR EXISTS (SELECT 1 FROM version_pair p WHERE p.mine = a.id AND p.different IS NULL "
                 "AND p.cloud IS NOT NULL))", params):

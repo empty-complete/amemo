@@ -738,8 +738,8 @@ def _carry(conn: psycopg.Connection, finder: ObjectStore, outside: list[dict], t
 
 
 def outside_files(conn: psycopg.Connection, store: ObjectStore) -> int:
-    """How many files a snapshot without «С файлами» leaves outside: versions without their copy, by digest; only
-    the store and the tables are read, no file (the notice «Бэкап без файлов: 4 812.»)."""
+    """«Файлов вне бэкапа» counts distinct digests without a stored copy when «С файлами» is off.
+    Only the store and tables are read, never the source files."""
     have = store if (store.root / "0=ocfl_1.1").is_file() else None
     _, outside, _ = _split_versions(conn, have, _file_versions(conn))
     return len({v["digest"] for v in outside})

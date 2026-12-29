@@ -1,5 +1,5 @@
 // A team connection whose crystal is not set up here yet: the invitation was accepted, setting the crystal up failed.
-// It is shown as a row of «Ждёт вас» with «Завершить», the reason is behind its sign: never a silent half state.
+// The row under «Не закончено» offers «Завершить» and explains what went wrong behind its sign.
 import { Button } from "@heroui/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";

@@ -182,6 +182,7 @@ export function JoinPage() {
       />
     );
   if (!seen) return <LinkWait />;
+  const appOnly = failure === "not_yours";
 
   return (
     <main className="signin">
@@ -250,16 +251,18 @@ export function JoinPage() {
             <>
               {message && <span role="status">{message}</span>}
               <a
-                className={buttonVariants({ size: "sm", variant: "outline" })}
+                className={buttonVariants({ size: "sm", variant: appOnly ? "primary" : "outline" })}
                 href={`${OWN_SERVICE}/ui/#open=${encodeURIComponent(link)}`}
                 target="_blank"
                 rel="noreferrer"
               >
                 {t("join.open_app")}
               </a>
-              <Button type="button" size="sm" onPress={() => setHere(true)}>
-                {t("join.here")}
-              </Button>
+              {!appOnly && (
+                <Button type="button" size="sm" onPress={() => setHere(true)}>
+                  {t("join.here")}
+                </Button>
+              )}
             </>
           )}
         </div>

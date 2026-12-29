@@ -1959,7 +1959,8 @@ def base(conn: psycopg.Connection, *, crystal=None, owner: str | None = None) ->
     crystal — счётчики и пункты очереди одного кристалла, и имя — его имя (страница «О кристалле»); без него —
     все кристаллы под именем базы. Документ входит в кристалл, когда на него ссылается или прикрепляет его запись
     кристалла; связь — когда оба её конца в кристалле.
-    counts.atoms считает строки библиотеки без карточек документов."""
+    counts.atoms — итог библиотеки без карточек документов и личных заметок Каталиста.
+    Во всей базе версии одной записи считаются один раз."""
     from . import visibility
 
     crystal = _crystal(conn, crystal)
@@ -1971,16 +1972,18 @@ def base(conn: psycopg.Connection, *, crystal=None, owner: str | None = None) ->
              "OR EXISTS (SELECT 1 FROM atom_current r JOIN atom x ON x.id = r.atom_id WHERE x.crystal = %(c)s::uuid "
              "AND r.payload->'attachments' @> jsonb_build_array(jsonb_build_object('object', 'obj:' || o.id::text))))")
     writes = None if owner is None else [str(c) for c in rights.of(conn, owner).writable]
+    params = {"c": crystal}
+    chosen, once, _ = folders.count_conditions(conn, crystal=crystal, scope="library", owner=owner, params=params)
     with conn.cursor(row_factory=dict_row) as cur:
         packs = cur.execute("SELECT DISTINCT ON (name) name, version, digest FROM pack "
                             "ORDER BY name, loaded_at DESC, version DESC").fetchall()
         counts = cur.execute(
-            f"SELECT (SELECT count(*) FROM atom a WHERE {visibility.sql('a')} AND {records.in_use_sql('a')} "
-            f"AND {records.library_row_sql('a')} AND {mine.format('a')}) AS atoms, "
+            f"SELECT (SELECT count(*) FROM atom a WHERE {visibility.sql('a')} AND {mine.format('a')} "
+            f"AND {chosen} AND {once}) AS atoms, "
             f"(SELECT count(*) FROM object o WHERE {visibility.object_sql('o.id')} AND {cited}) AS objects, "
             f"(SELECT count(*) FROM link l WHERE retired_at IS NULL AND {link_review.shown_sql()} "
             f"AND {visibility.edge_sql('l.src_atom', 'l.dst_atom')} "
-            f"AND {of.format('l.src_atom')} AND {of.format('l.dst_atom')}) AS links", {"c": crystal}).fetchone()
+            f"AND {of.format('l.src_atom')} AND {of.format('l.dst_atom')}) AS links", params).fetchone()
         queue = cur.execute(
             "SELECT count(*) FILTER (WHERE lane = 'person') AS review_open, "
             "count(*) FILTER (WHERE lane = 'catalyst' AND reason <> %(double)s AND free "
