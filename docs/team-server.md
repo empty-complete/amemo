@@ -854,7 +854,7 @@ when you use «Отправить версию» (Send version). Page text and f
 The sender or an administrator takes a file back with `DELETE /api/v1/sync/objects/{digest}` (others get
 `403 not_yours`; the person's own amemo asks it with `DELETE /api/v1/crystals/{id}/files/{digest}`): the records stay,
 and the members learn it from the journal. When two members hold one work, their cards become a pair and are compared
-by fields: the summary of the crystal counts «Документы: N изменено», «Документы: N новее» and «Нужно посмотреть: N».
+by fields: the summary of the crystal counts «Изменены у вас: N», «Новее в кристалле: N» and «Нужно посмотреть: N».
 
 Members need amemo 0.1.0 alpha 19 for records with cards; an older member's exchange stops with a sign from the server
 (the first card in the crystal sets it), and their data stays whole. An older server is named in the window as «Обновите

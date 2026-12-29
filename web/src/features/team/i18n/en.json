@@ -286,8 +286,8 @@
     "docs_cloud": {
       "need": "Members need amemo 0.1.0a19.",
       "update": "Update the server.",
-      "changed": "Documents: {{count}} changed",
-      "newer": "Documents: {{count}} newer",
+      "changed": "Changed by you: {{count}}",
+      "newer": "Newer in the crystal: {{count}}",
       "look": "To look at: {{count}}",
       "sent": "Sent: {{count}}.",
       "taken": "Updated: {{count}}.",
