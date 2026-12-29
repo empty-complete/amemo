@@ -78,9 +78,34 @@
   text-overflow: ellipsis;
   overflow: hidden;
 }
-.voice__modes .morebtn {
+.voice__modes {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: var(--s-3xs);
+  padding: var(--s-3xs);
+  border-radius: calc(var(--radius) + var(--s-3xs));
+  background: var(--select);
+}
+.voice__modes .chosen-mark {
+  background: var(--surface);
+}
+.voice__modes > button {
+  position: relative;
   min-height: 1.5rem;
-  color: var(--muted);
+  padding-inline: var(--s-xs);
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  cursor: pointer;
+}
+.voice__modes > button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
 }
 .voice__modes [aria-pressed="true"] {
   color: var(--foreground);
@@ -105,8 +130,12 @@
   height: 2.5rem;
   width: 2.5rem;
 }
-.rec[data-room="phone"] .voice__modes .morebtn {
+.rec[data-room="phone"] .voice:has(.voice__modes) {
+  padding: var(--s-2xs) var(--s-xs);
+}
+.rec[data-room="phone"] .voice__modes > button {
   min-height: 2rem;
+  padding-inline: var(--s-2xs);
 }
 .rec[data-room="phone"] .voice:has(.pillbtn) {
   flex-wrap: wrap;

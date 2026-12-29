@@ -242,8 +242,21 @@ test("Tab changes dictation into an order over the draft, both warnings are spok
   );
   say();
   await screen.findByText("Диктуйте");
+  const modes = document.querySelector(".voice__modes");
+  const mark = modes?.querySelector(".chosen-mark");
+  expect(mark).toBeInTheDocument();
+  expect(modes).not.toHaveTextContent("·");
+  expect(screen.getByRole("button", { name: "Вставить", pressed: true })).toHaveAttribute(
+    "data-pill-key",
+    "insert",
+  );
   expect(press("Tab")).toBe(false);
   await screen.findByText("Что изменить?");
+  expect(modes?.querySelector(".chosen-mark")).toBe(mark);
+  expect(screen.getByRole("button", { name: "Изменить", pressed: true })).toHaveAttribute(
+    "data-pill-key",
+    "change",
+  );
   press("Enter");
   await screen.findByText("убрано «не» · добавлено «не»");
   expect(asked).toHaveBeenCalledWith(expect.objectContaining({ text: typed }));
