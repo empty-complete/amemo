@@ -333,7 +333,7 @@ export const handlersE = [
         entities: 0,
         objects: Object.keys(db.objects).length,
         links:
-          baseFx.counts.links +
+          (db.show ? 0 : baseFx.counts.links) +
           db.graph.edges.filter((e) => e.rel !== "about" && e.rel !== "derived_from").length,
       },
       packs: [

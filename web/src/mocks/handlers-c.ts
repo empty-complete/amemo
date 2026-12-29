@@ -1,6 +1,6 @@
 import { delay, HttpResponse, http } from "msw";
 import { byCrystal } from "./crystals";
-import { db } from "./db";
+import { db, graphEdges } from "./db";
 import graphA3 from "./fixtures/graph-a3.json";
 import baseFx from "./fixtures/graph-base.json";
 import big from "./fixtures/graph-big.json";
@@ -29,7 +29,7 @@ const baseNow = () => ({
     const row = db.records.find((r) => r.ref === node.ref);
     return row ? { ...node, label: row.label, kind_or_class: row.kind_or_class, status: row.status } : node;
   }),
-  edges: [...baseFx.edges, ...db.graph.edges],
+  edges: graphEdges(),
   total: baseFx.total + db.graph.nodes.length,
 });
 
@@ -110,7 +110,7 @@ export const handlersC = [
       );
       return HttpResponse.json(limitOverview(g, limit, [...atoms, ...ents]));
     }
-    const g0 = around[ref];
+    const g0 = !db.show && around[ref];
     if (g0) {
       // записанное в этой сессии рядом с окрестностью — тоже на карте
       const inside = new Set(g0.nodes.map((n) => n.ref));

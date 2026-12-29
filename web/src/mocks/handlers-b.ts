@@ -3,7 +3,7 @@ import type { components } from "../api/schema";
 import { programOf } from "../ui/format";
 import { type LangString, pickText } from "../ui/lang";
 import { byCrystal, crystalOf, unknownCrystal } from "./crystals";
-import { db, newId, restoreEdit, retireSample } from "./db";
+import { db, edgeId, newId, restoreEdit, retireSample } from "./db";
 import { problem as refusal } from "./documents";
 import changes from "./fixtures/changes.json";
 import history from "./fixtures/history-a3.json";
@@ -311,9 +311,21 @@ export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
   }),
   // no better title waits for its owner
   http.get("/api/v1/enrichment/proposals", () => HttpResponse.json({ items: [] })),
-  http.get("/api/v1/records/:ref/links", ({ params }) =>
-    HttpResponse.json(params.ref === history.ref ? links : []),
-  ),
+  http.get("/api/v1/records/:ref/links", ({ params }) => {
+    if (!db.show) return HttpResponse.json(params.ref === history.ref ? links : []);
+    const rows = db.graph.edges.flatMap((edge) => {
+      const { src, dst, rel, confidence, note } = edge;
+      if (rel === "about" || (src !== params.ref && dst !== params.ref)) return [];
+      const direction = src === params.ref ? "out" : "in";
+      const ref = direction === "out" ? dst : src;
+      const row = db.records.find((r) => r.ref === ref);
+      if (!row) return [];
+      const { label, kind_or_class: kind, status, tags, value, merged } = row;
+      const other = { ref, label, kind, status, tags, value, merged };
+      return [{ id: edgeId(edge), direction, rel, other, confidence, note }];
+    });
+    return HttpResponse.json(rows);
+  }),
   http.get("/api/v1/similar", async () => {
     await delay(150);
     return HttpResponse.json(similar);

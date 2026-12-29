@@ -252,6 +252,31 @@ test("undo restores every tagged record and the mast note shows its pending edit
   expect(restored.payload).toMatchObject({ tags: [] });
 });
 
+test("the map and both record pages share links written, withdrawn and restored", async () => {
+  prepareShow("sample");
+  const link = { src: VERSIONED, dst: CLOUD_REF, rel: "refines" };
+  const add = () => call("submit", { proposals: [], links: [link] });
+  await add();
+  const graph = await call<S["GraphResult"]>("graph?limit=all");
+  const read = (ref: string) => call<S["LinkView"][]>(`records/${ref}/links`);
+  const edges = graph.edges.filter((e) => e.rel !== "about");
+  const refs = [...new Set(edges.flatMap(({ src, dst }) => [src, dst]))];
+  const pages = new Map(await Promise.all(refs.map(async (ref) => [ref, await read(ref)] as const)));
+  for (const { src, dst, rel } of edges) {
+    const out = pages.get(src)?.find((l) => l.other.ref === dst && l.rel === rel && l.direction === "out");
+    const back = pages.get(dst)?.find((l) => l.other.ref === src && l.rel === rel && l.direction === "in");
+    expect(out?.id).toBeTruthy();
+    expect(back?.id).toBe(out?.id);
+  }
+  const id = pages.get(link.src)?.find((l) => l.other.ref === link.dst)?.id;
+  const { veto_id } = await call<{ veto_id: string }>(`links/${id}/withdraw`, { reason: "Ошибка" });
+  expect((await read(link.dst)).some((l) => l.id === id)).toBe(false);
+  expect(await call(`link-vetoes?atom=${link.src}`)).toMatchObject({ total: 1 });
+  await add();
+  await call(`link-vetoes/${veto_id}/restore`, {});
+  expect((await read(link.dst)).some((l) => l.id === id)).toBe(true);
+});
+
 test("the paper, the reader and the file agree on the document", async () => {
   prepareShow("sample");
   const { items } = await call<S["DocumentRows"]>("documents");

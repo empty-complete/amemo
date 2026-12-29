@@ -8,6 +8,7 @@ import { careMock } from "./care";
 import { resetConnections, SAMPLES } from "./connections";
 import { db, MAIN_CRYSTAL, openSample, rememberEdit, sampleWriter } from "./db";
 import { bibliography, documentRows, type Row } from "./documents";
+import graph from "./fixtures/graph-base.json";
 import roles from "./fixtures/graph-roles-map.json";
 import type { CatalystScene } from "./handlers-chat";
 import { deviceDrafts, writeSample } from "./handlers-d";
@@ -442,7 +443,7 @@ function records({ refs, pair }: ReturnType<typeof news>) {
     writeSample(ref, { kind, label: { ru: label }, about, body: ru, summary_plain: ru });
     dateRecord(ref, ago(24 * 7 + db.records.length));
   }
-  db.graph.edges.push(...roles.edges.filter((e) => e.rel !== "about"));
+  db.graph.edges.push(...structuredClone([...graph.edges, ...roles.edges.filter((e) => e.rel !== "about")]));
   const mine = db.views[VERSIONED];
   if (mine) {
     const label = mine.payload.label.ru;

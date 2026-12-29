@@ -4,7 +4,7 @@ import type { components } from "../api/schema";
 import cardFx from "./fixtures/card-e3.json";
 import type changesFx from "./fixtures/changes.json";
 import foldersFx from "./fixtures/folders.json";
-import type graphFx from "./fixtures/graph-base.json";
+import graphFx from "./fixtures/graph-base.json";
 import objectsFx from "./fixtures/objects-b.json";
 import recordsFx from "./fixtures/records.json";
 import viewsFx from "./fixtures/records-b.json";
@@ -35,12 +35,13 @@ type Obj = (typeof objectsFx)[keyof typeof objectsFx];
 type Template = (typeof templatesFx)[number];
 type Event = (typeof changesFx.events)[number] & Record<string, unknown> & Credit;
 type GNode = (typeof graphFx.nodes)[number];
-type GEdge = (typeof graphFx.edges)[number];
+type GEdge = (typeof graphFx.edges)[number] & { note?: components["schemas"]["LinkView"]["note"] };
 type SampleState = {
   mode: "sample" | "first";
   wizard: boolean;
   card?: Own;
   gone?: string[];
+  vetoes?: components["schemas"]["LinkVetoView"][];
   edits: Record<string, Record<string, { row: Summary; view: View }>>;
 };
 export interface Task {
@@ -145,6 +146,9 @@ const stored = (key = KEY) => {
 /** В браузере состояние моков живёт в sessionStorage вкладки: переход по адресу его не теряет. */
 export const db = { ...fresh(), ...(stored() ?? {}), reset() {}, save() {} };
 db.reset = () => Object.assign(db, fresh());
+
+export const graphEdges = () => (db.show ? db.graph.edges : [...graphFx.edges, ...db.graph.edges]);
+export const edgeId = ({ src, rel, dst }: GEdge) => `${src}~${rel}~${dst}`;
 
 /** The record, its current text and the change feed name the same writer. */
 export function sampleWriter(agent = db.person.agent, by: components["schemas"]["PersonRef"] = db.person) {

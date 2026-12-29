@@ -3,10 +3,9 @@ import type { components } from "../api/schema";
 import { isKeeper, programOf } from "../ui/format";
 import { accessHandlers, cloudMock, type Decision } from "./access";
 import { byCrystal, crystalIdOf, crystalOf, unknownCrystal } from "./crystals";
-import { db, folderTree, MAIN_CRYSTAL } from "./db";
+import { db, folderTree, graphEdges, MAIN_CRYSTAL } from "./db";
 import { problem as refusal } from "./documents";
 import base from "./fixtures/base.json";
-import graph from "./fixtures/graph-base.json";
 import search from "./fixtures/search.json";
 import searchSemanticOff from "./fixtures/search-semantic-off.json";
 import session from "./fixtures/session.json";
@@ -37,7 +36,7 @@ const problem = (status: number, title: string, detail?: string) =>
 export function ofProjects(projects: readonly string[]): (r: { ref: string }) => boolean {
   if (!projects.length) return () => true;
   const tree = new Set(projects);
-  const links = [...graph.edges, ...db.graph.edges].filter((l) => l.rel === "part_of");
+  const links = graphEdges().filter((l) => l.rel === "part_of");
   let size = 0;
   while (size !== tree.size) {
     size = tree.size;

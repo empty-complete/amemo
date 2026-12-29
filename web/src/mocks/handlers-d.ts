@@ -32,7 +32,7 @@ type Payload = {
   scope?: { folder?: string };
 };
 type Proposal = { target: "atom" | "entity"; payload: Payload; record_id?: string | null };
-type LinkP = { src: string; dst: string; rel: string };
+type LinkP = { src: string; dst: string; rel: string; note?: Schemas["LinkView"]["note"] };
 type Issue = { code: string; severity: "violation"; message: string; path: string; ref: string };
 
 /** The text a new record begins with, as the service keeps it: no empty lines before it, no white space after it. */
@@ -321,7 +321,8 @@ function write(proposals: Proposal[], links: LinkP[], crystal?: string, sampleRe
   for (const l of links) {
     const src = temp.get(l.src) ?? l.src;
     const dst = temp.get(l.dst) ?? l.dst;
-    db.graph.edges.push({ src, dst, rel: l.rel, confidence: null } as never);
+    if (db.show && db.graph.edges.some((e) => e.src === src && e.dst === dst && e.rel === l.rel)) continue;
+    db.graph.edges.push({ src, dst, rel: l.rel, confidence: null, ...(db.show ? { note: l.note } : {}) });
   }
   return records;
 }

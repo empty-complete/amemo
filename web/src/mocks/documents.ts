@@ -4,8 +4,7 @@
 // с offset — прежний список файлов боковой панели (до lit-17b). Забота о документах — care.ts, эти же строки.
 import { HttpResponse, http } from "msw";
 import type { components } from "../api/schema";
-import { db } from "./db";
-import graph from "./fixtures/graph-base.json";
+import { db, graphEdges } from "./db";
 
 type S = components["schemas"];
 export type Row = S["DocumentRow"];
@@ -448,7 +447,7 @@ export const handlersDocuments = [
   http.get("*/api/v1/documents/:id/graph", ({ params }) => {
     const items = citedBy(String(params.id));
     const refs = new Set(items.map((r) => `atm:${r.id}`));
-    const edges = [...graph.edges, ...db.graph.edges]
+    const edges = graphEdges()
       .filter(({ src, dst }) => refs.has(src) && refs.has(dst))
       .map(({ src, dst, rel }) => ({ src: src.slice(4), dst: dst.slice(4), rel }));
     return HttpResponse.json({ items, edges });
