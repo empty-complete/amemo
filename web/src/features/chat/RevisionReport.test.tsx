@@ -272,7 +272,9 @@ test("проверка ждёт: одна фраза, одно действие 
   };
   const first = await renderWithApp(<RevisionReport id={ID} owner="owner-waits" />);
   expect(await screen.findByText("Сейчас продолжится")).toBeInTheDocument();
-  expect(names()).toEqual(["Остановить", expect.stringMatching(/^Продолжить за деньги, до/)]);
+  expect(names()).toEqual(["Остановить", "Продолжить"]);
+  const paid = screen.getByRole("button", { name: "Продолжить" });
+  expect(paid).toHaveAccessibleDescription(/до 0,28\s\$ за шаг/);
   expect(screen.queryByText(/Прочитано/)).toBeNull();
   expect(screen.queryByRole("button", { name: "Подробнее" })).toBeNull();
   first.unmount();

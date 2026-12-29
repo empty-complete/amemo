@@ -1,6 +1,6 @@
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
@@ -58,6 +58,7 @@ export function ResourceDecision({
   showModel?: boolean;
 }) {
   const { t, i18n } = useTranslation();
+  const price = useId();
   const [keys] = useState(() => new Map<string, string>());
   const client = useQueryClient();
   const decide = useMutation({
@@ -217,6 +218,15 @@ export function ResourceDecision({
         <p>{t("dialogue.resource.blocked")}</p>
       )}
       {renewed && p && <p>{t(`dialogue.resource.switch_${p.switch}`)}</p>}
+      {p && paid && (
+        <p id={price}>
+          {p.total_cost != null
+            ? t("dialogue.resource.pay", { cost: usd(p.total_cost, i18n.language) })
+            : p.cost != null
+              ? t("dialogue.resource.pay_step", { cost: usd(p.cost, i18n.language) })
+              : t("dialogue.resource.pay_unknown")}
+        </p>
+      )}
       <Acts>
         <Button {...outlined} onPress={() => send("cancel")}>
           {t("dialogue.resource.cancel")}
@@ -239,13 +249,9 @@ export function ResourceDecision({
             {t("dialogue.resource.resume")}
           </Button>
         )}
-        {p && paid && (
-          <Button {...outlined} onPress={() => send("confirm")}>
-            {p.total_cost != null
-              ? t("dialogue.resource.pay", { cost: usd(p.total_cost, i18n.language) })
-              : p.cost != null
-                ? t("dialogue.resource.pay_step", { cost: usd(p.cost, i18n.language) })
-                : t("dialogue.resource.pay_unknown")}
+        {paid && (
+          <Button {...outlined} aria-describedby={price} onPress={() => send("confirm")}>
+            {t(canResume ? "dialogue.resource.paid" : "dialogue.resource.resume")}
           </Button>
         )}
       </Acts>

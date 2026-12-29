@@ -20,10 +20,16 @@
   padding-top: var(--s-xs);
 }
 .resource-decision > .cat-acts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: stretch;
 }
+/* Three choices keep equal widths too, without making the paid one wider than the others. */
+.resource-decision > .cat-acts:has(> :last-child:nth-child(odd)) {
+  grid-template-columns: minmax(0, 1fr);
+}
 .resource-decision > .cat-acts > .button {
-  flex: 1 1 10rem;
+  width: 100%;
   min-width: 0;
   overflow-wrap: anywhere;
 }

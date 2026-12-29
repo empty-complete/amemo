@@ -218,7 +218,7 @@ def news(client, pg):
 
 
 # Every way a job of Catalyst can wait or ask (catalyst.jobs makes no other). The buttons: S «Остановить»,
-# L «Войти», R «Продолжить», P «Продолжить за деньги», W «Подождать»; key – the question names a ready key.
+# L «Войти», R retry the subscription, P approve the paid offer, W «Подождать». A key means a ready key.
 #
 # what it waits for          reason                    key  the card    «Новое»      what wakes it
 # WAITING, the time is known (state waiting_budget; the card says until when)

@@ -302,7 +302,7 @@
     "switch_amount_spent": "The agreed sum won’t cover the next step",
     "switch_key_changed": "Connections changed",
     "records": "Records changed",
-    "resume": "Go on",
+    "resume": "Continue",
     "question": "How to continue the job",
     "switch_independent_review": "Answer not checked: a second model is needed",
     "switch_late": "{{limit}}, resets {{when}} after the job deadline",
@@ -317,9 +317,10 @@
     "waiting_budget": "Continues {{when}}: the key’s sum for the day is spent",
     "waiting_soon": "Continues now",
     "programs": "Claude Code or Codex",
-    "pay": "Go on for money, up to {{cost}}",
-    "pay_step": "Go on for money, up to {{cost}} per step",
-    "pay_unknown": "Go on for money, price unknown",
+    "paid": "Pay",
+    "pay": "Continue for up to {{cost}}?",
+    "pay_step": "Continue for up to {{cost}} per step?",
+    "pay_unknown": "Continue at an unknown price?",
     "sign_in": "Sign in"
   },
   "refused": {

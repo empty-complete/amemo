@@ -42,37 +42,47 @@ const question: NonNullable<Proposal> = {
   cost: 28,
 };
 
-test("лимит подписки: равные кнопки, платная последняя, оплата не отправляется по умолчанию", async () => {
-  await renderWithApp(
-    <ResourceDecision job={job({ ...question, clients: ["codex-api"] })} refresh={() => {}} />,
+const PAY = { description: /^Продолжить за деньги/ };
+
+test.each([
+  ["Продолжить", "resume"],
+  ["За деньги", "confirm"],
+])("при лимите платная кнопка отдельно, только она разрешает оплату: %s", async (name, action) => {
+  const sent: string[] = [];
+  server.use(
+    http.post("*/api/v1/catalyst/jobs/:id/actions", async ({ request }) => {
+      sent.push(((await request.json()) as { action: string }).action);
+      return HttpResponse.json({ id: job(null).id, state: "queued", version: 5 });
+    }),
   );
+  await renderWithApp(<ResourceDecision job={job(question)} refresh={() => {}} />);
   expect(await screen.findByText("Лимит модели кончился")).toBeInTheDocument();
-  // цена стоит в самой кнопке: нажатие, которое тратит деньги, называет сумму
-  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([
-    "Остановить",
-    "Продолжить",
-    expect.stringMatching(/^Продолжить за деньги, до 0,28\s\$ за шаг$/),
-  ]);
-  for (const button of screen.getAllByRole("button")) {
+  const buttons = screen.getAllByRole("button");
+  expect(buttons.map((b) => b.textContent)).toEqual(["Остановить", "Продолжить", "За деньги"]);
+  for (const button of buttons) {
     expect(button).toHaveAttribute("type", "button");
     expect(button).toHaveClass("button--outline");
   }
   expect(document.body.textContent).not.toMatch(/0193b7c2|signin|gpt-|dialectician/);
+  const price = screen.getByText(/^Продолжить за деньги, до 0,28\s\$ за шаг\?$/);
+  const pay = screen.getByRole("button", PAY);
+  expect(price.compareDocumentPosition(pay) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(sent).toEqual([]);
+  await userEvent.click(screen.getByRole("button", { name }));
+  await waitFor(() => expect(sent).toEqual([action]));
 });
 
-test("цена всей оставшейся работы стоит в кнопке вместо цены шага", async () => {
-  await renderWithApp(<ResourceDecision job={job({ ...question, total_cost: 56 })} refresh={() => {}} />);
-  expect(await screen.findByRole("button", { name: /^Продолжить за деньги, до 0,56\s\$$/ })).toBeVisible();
+test.each([
+  [{ total_cost: 56 }, /^Продолжить за деньги, до 0,56\s\$\?$/],
+  [{ cost: null }, "Продолжить за деньги, если цена неизвестна?"],
+] as const)("цена в вопросе, под ним «Остановить» и «Продолжить»: %j", async (more, text) => {
+  const proposal = { ...question, switch: "independent_review" as const, ...more };
+  await renderWithApp(<ResourceDecision job={job(proposal)} refresh={() => {}} />);
+  expect(await screen.findByText(text)).toBeVisible();
+  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Остановить", "Продолжить"]);
+  expect(screen.getByRole("button", PAY)).toHaveTextContent("Продолжить");
 });
 
-test("цена шага неизвестна: так и сказано в кнопке", async () => {
-  await renderWithApp(<ResourceDecision job={job({ ...question, cost: null })} refresh={() => {}} />);
-  expect(
-    await screen.findByRole("button", { name: "Продолжить за деньги, цена неизвестна" }),
-  ).toBeInTheDocument();
-});
-
-const PAY = /^Продолжить за деньги/;
 const refusedStep = (client: string, reason: string) => ({
   step: "dialectician",
   role: "dialectician",
@@ -124,8 +134,8 @@ test("молчащая программа названа по имени из ш
 });
 
 // Everything the service can make a job wait for or ask, and what the card shows: the words, then the buttons
-// in their order. S «Остановить», L «Войти», R «Продолжить», P «Продолжить за деньги». The whole table, with
-// what stands in «Новое» and what wakes each, is WAYS in tests/test_catalyst_connections.py.
+// in their order. S «Остановить», L «Войти», R «Продолжить», P a paid confirmation. See also WAYS in
+// tests/test_catalyst_connections.py for what stands in «Новое» and what wakes each.
 const KEY = ["codex-api"] as const;
 const NO = [] as const;
 const FREE = "Claude Code или Codex";
@@ -185,7 +195,8 @@ test.each([
     />,
   );
   expect(await screen.findByText(words, { exact: !!reason || waits })).toBeVisible();
-  const letters = screen.getAllByRole("button").map((b) => LETTER[b.textContent ?? ""] ?? "P");
+  const pay = screen.queryByRole("button", PAY);
+  const letters = screen.getAllByRole("button").map((b) => (b === pay ? "P" : LETTER[b.textContent ?? ""]));
   expect(letters.join("")).toBe(buttons);
 });
 
@@ -196,7 +207,7 @@ test("пока ждём подписку, отдельно видна причи
   );
   expect(await screen.findByText("Лимит модели кончился, ответ в 14:30")).toBeVisible();
   expect(screen.getByText("Утверждённой суммы не хватит")).toBeVisible();
-  expect(screen.getByRole("button", { name: PAY })).toBeVisible();
+  expect(screen.getByRole("button", PAY)).toBeVisible();
 });
 
 test.each([
@@ -260,7 +271,7 @@ test("лимит сбросится позже срока задачи: так �
   );
   const text = "Лимит модели кончился, обновится 25 декабря в 09:00 после срока задачи";
   expect(await screen.findByText(text)).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: PAY })).toBeInTheDocument();
+  expect(screen.getByRole("button", PAY)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Остановить" })).toBeInTheDocument();
 });
 
@@ -274,7 +285,7 @@ test("ключ уже выбран для задачи: ожидание не п
     />,
   );
   expect(await screen.findByRole("button", { name: "Остановить" })).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: PAY })).toBeNull();
+  expect(screen.queryByRole("button", PAY)).toBeNull();
 });
 
 test("в списке настроек каждый блок говорит, какая это задача", async () => {
@@ -317,7 +328,7 @@ test("вход в программу подтверждает задача, да
   expect(await screen.findByText("Сейчас продолжится")).toBeVisible();
   await userEvent.click(await screen.findByRole("button", { name: "Продолжить" }));
   expect(screen.queryByText("Войти")).toBeNull();
-  expect(screen.queryByRole("button", { name: PAY })).toBeNull();
+  expect(screen.queryByRole("button", PAY)).toBeNull();
   await waitFor(() => expect(sent).toEqual(["resume"]));
 });
 
@@ -420,7 +431,7 @@ test("ответ с клавиатуры убрал задачу из списк
     ),
   );
   await renderWithApp(<SettingsList />);
-  (await screen.findByRole("button", { name: PAY })).focus();
+  (await screen.findByRole("button", PAY)).focus();
   await userEvent.keyboard("{Enter}");
   await waitFor(() => expect(document.activeElement).toBe(document.getElementById("jobs-heading")));
 });
@@ -428,7 +439,7 @@ test("ответ с клавиатуры убрал задачу из списк
 test("неудачный ответ забыт: позже сменившаяся задача не забирает фокус из поля, где человек пишет", async () => {
   server.use(http.post("*/api/v1/catalyst/jobs/:id/actions", () => new HttpResponse(null, { status: 503 })));
   await renderWithApp(<ChatTurn />);
-  (await screen.findByRole("button", { name: PAY })).focus();
+  (await screen.findByRole("button", PAY)).focus();
   await userEvent.keyboard("{Enter}");
   expect(await screen.findByRole("alert")).toBeInTheDocument();
   const field = screen.getByRole("textbox", { name: "Сообщение" });
