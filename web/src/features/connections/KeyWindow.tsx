@@ -227,7 +227,7 @@ export function KeyWindow({
               {t("apps.do.cancel")}
             </Button>
             <Button isPending={make.isPending} isDisabled={!ready} onPress={go}>
-              {t(start ? "apps.do.next" : "apps.key.make")}
+              <span>{t(start ? "apps.do.next" : "apps.key.make")}</span>
               {make.isPending && <span className="setwheel" aria-hidden="true" />}
             </Button>
           </>
@@ -320,6 +320,7 @@ function Made({ made, onClose }: { made: NewKey; onClose: () => void }) {
   const { places } = useApps();
   const { grant, key, address, texts } = made;
   const [form, setForm] = useState<Form>("mcp_servers");
+  const paste = t(form === "command" ? "apps.key.terminal" : "apps.key.paste");
   const [copied, setCopied] = useState(false);
   const id = `key:${grant.id}`;
   const came = places.some((p) => p.id === id && p.state === "connected");
@@ -355,17 +356,12 @@ function Made({ made, onClose }: { made: NewKey; onClose: () => void }) {
           </Row>
         )}
         <Row label={t("apps.key.key")} info={t("apps.key.once")} tone="warning">
-          <Copy value={key} what={t("apps.key.the_key")} onCopied={took} />
+          <Copy block value={key} what={t("apps.key.the_key")} onCopied={took} />
         </Row>
         {texts && (
           <>
-            <Row
-              long
-              label={t("apps.key.paste")}
-              info={form === "command" && t("apps.key.history")}
-              tone="warning"
-            >
-              <Select label={t("apps.key.paste")} value={form} onChange={(next) => setForm(next as Form)}>
+            <Row long label={paste} info={form === "command" && t("apps.key.history")} tone="warning">
+              <Select label={paste} value={form} onChange={(next) => setForm(next as Form)}>
                 {Object.entries(FORMS).map(([id, word]) => (
                   <option key={id} value={id}>
                     {t(word)}

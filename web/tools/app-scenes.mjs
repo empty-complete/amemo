@@ -751,7 +751,7 @@ export default ({ base, t, open, openPlace, shot, box, json, problemJson, phone,
       await menu(page, MCP, t("apps.mcp.own"));
       await field.waitFor();
       await pic(page, "apps-address");
-      await field.fill(`${OWN_HOST}/mcp`);
+      await field.fill(`${OWN_HOST}/other`);
       await pressIn(page, "apps.do.save");
       await inWin(page, t("apps.own.bad"));
       await pic(page, "apps-address-bad");
@@ -763,10 +763,11 @@ export default ({ base, t, open, openPlace, shot, box, json, problemJson, phone,
       s.start = {};
       const changed = { state: "failed", action: "renew", reason: "address_changed" };
       s.places = but(s.places, { "claude-web": changed });
-      await field.fill(OWN_HOST);
+      await field.fill(`${OWN_HOST}/mcp`);
       await pressIn(page, "apps.do.save");
       await toast(page, t("apps.state.moved"));
       await says(page, "claude-web", t("apps.state.moved"));
+      await button(page, `${t("apps.do.connect")}, Заметки`).waitFor();
       await atWidths(page, phone, (w) => shot(page, `apps-moved${w}`));
       await menu(page, MCP, t("apps.mcp.own"));
       await field.waitFor();
@@ -830,6 +831,7 @@ export default ({ base, t, open, openPlace, shot, box, json, problemJson, phone,
       await pic(page, "apps-other-crystals");
       s.wait = wait;
       await pressIn(page, "apps.key.make");
+      await win(page).locator(".modal__foot .button > span + .setwheel").waitFor();
       await pic(page, "apps-other-making");
       go();
       await inWin(page, t("apps.step.wait"));
@@ -840,6 +842,7 @@ export default ({ base, t, open, openPlace, shot, box, json, problemJson, phone,
       await noHint(page);
       for (const form of ["vscode", "command"]) {
         await choose(page, t("apps.key.paste"), t(`apps.key.${form}`));
+        if (form === "command") await listOf(page, t("apps.key.terminal")).waitFor();
         await pic(page, `apps-other-${form}`);
       }
       // nothing was copied: the foot asks

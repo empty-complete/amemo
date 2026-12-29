@@ -53,11 +53,15 @@ test("a key is seen once: closing before a copy asks, and green comes with the f
   expect(within(made).getByText("Ключ пропадёт.")).toBeInTheDocument();
   await user.click(within(made).getByRole("button", { name: "Назад" }));
 
-  await user.click(within(made).getByRole("button", { name: "Скопировать ключ" }));
+  const copy = within(made).getByRole("button", { name: "Скопировать ключ" });
+  expect(copy.closest(".apps__copy")).toHaveClass("apps__copy--block");
+  await user.click(copy);
   await waitFor(async () => expect(await navigator.clipboard.readText()).toMatch(/^amk_/));
   await choose(user, "Вставьте в настройки приложения", "VS Code", made);
   await user.click(within(made).getByRole("button", { name: "Скопировать настройку" }));
   await waitFor(async () => expect(await navigator.clipboard.readText()).toContain('"servers"'));
+  await choose(user, "Вставьте в настройки приложения", "Команда", made);
+  expect(selectTrigger("Вставьте в терминал", made)).toHaveTextContent("Команда");
 
   expect(within(made).getByText("Ждём, когда приложение подключится…")).toBeInTheDocument();
   await says(`key:${grant.id}`, "Ждём, когда подключится");

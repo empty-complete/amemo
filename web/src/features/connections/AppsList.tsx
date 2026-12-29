@@ -17,6 +17,7 @@ import { intoView } from "../settings/turn";
 import { remark } from "../write/submitQueue";
 import { Asks, AskWindow } from "./Ask";
 import { AppsContext, useApps } from "./apps";
+import { copy } from "./clipboard";
 import { type Family, familyWork, type Place, placesOf } from "./connections";
 import { useDeeds } from "./deeds";
 import { KeyWindow } from "./KeyWindow";
@@ -90,7 +91,7 @@ function Page({ toAddress }: { toAddress?: boolean }) {
       <Heard />
       {short ? (
         <Group short label={t("apps.lead")}>
-          <MovingRows order={order} className="setlist" data-tail="">
+          <MovingRows order={order} className="setlist">
             {heads
               .flatMap((f) => f.places)
               .map((p) => (
@@ -105,7 +106,7 @@ function Page({ toAddress }: { toAddress?: boolean }) {
             <FamilyRows key={f.id} family={f} />
           ))}
           <Group short title={t("apps.others")}>
-            <MovingRows order={order} className="setlist" data-tail="">
+            <MovingRows order={order} className="setlist">
               {rest}
             </MovingRows>
           </Group>
@@ -121,7 +122,7 @@ const GrayFamilies = () => (
   <>
     {Object.entries(HEADS).map(([id, name]) => (
       <Group key={id} short>
-        <ul className="setlist" data-tail="">
+        <ul className="setlist">
           <Item mark={<AppMark program={id} name={name} />} name={name} state={<Gray of="text" />} />
         </ul>
       </Group>
@@ -146,7 +147,7 @@ function LookAgain() {
   };
   return (
     <Button variant="outline" isPending={looks} onPress={() => void look()}>
-      {t("apps.look_again")}
+      <span>{t("apps.look_again")}</span>
       {looks && <span className="setwheel" aria-hidden="true" />}
     </Button>
   );
@@ -189,7 +190,7 @@ function FamilyRows({ family: { id, places } }: { family: Family }) {
     return (
       <div className="apps__fam" data-fam={id} data-closed="">
         <Group short label={name}>
-          <ul className="setlist" data-tail="">
+          <ul className="setlist">
             <PlaceRow place={alone} />
           </ul>
         </Group>
@@ -205,7 +206,7 @@ function FamilyRows({ family: { id, places } }: { family: Family }) {
   return (
     <div className="apps__fam" data-fam={id} data-closed={open ? undefined : ""}>
       <Group short label={name}>
-        <ul className="setlist apps__head" data-tail="">
+        <ul className="setlist apps__head">
           <Item
             mark={<AppMark program={id} name={name} />}
             name={name}
@@ -226,7 +227,7 @@ function FamilyRows({ family: { id, places } }: { family: Family }) {
           />
         </ul>
         <Unfold open={open} id={under}>
-          <MovingRows order={shortOrder(places, (p) => p.id)} className="setlist apps__places" data-tail="">
+          <MovingRows order={shortOrder(places, (p) => p.id)} className="setlist apps__places">
             {places.map((p) => (
               <PlaceRow key={p.id} place={p} inside />
             ))}
@@ -263,24 +264,30 @@ function Address({ shown }: { shown?: boolean }) {
   const { cloud, guest, show, deeds } = useApps();
   if (!cloud?.enabled) return null;
   const name = t("apps.mcp.name");
-  const url = cloud.state === "on" && cloud.connector_url;
+  const down = cloud.state === "error";
+  const url = (cloud.state === "on" || down) && cloud.connector_url;
   const closed = whyClosed(cloud);
   const asks = cloud.state === "needs_sign_in" || cloud.state === "needs_approval";
   const time = url && guest !== null && formatTime(new Date(guest).toISOString(), i18n.language);
   return (
     <div className="apps__mcp" ref={shown ? intoView : undefined}>
       <Group short label={name}>
-        <ul className="setlist" data-tail="">
+        <ul className="setlist">
           <Item
             mark={<Icon name="link" />}
             name={name}
             note={time && t("apps.mcp.until", { time })}
             state={url || <Works>{t("apps.state.getting")}</Works>}
-            fault={cloud.state === "error" && t("apps.mcp.down")}
+            fault={down && t("apps.mcp.down")}
+            after={url}
             why={t(closed.key, { port: closed.port })}
             action={
               url ? (
-                <IconButton icon="copy" label={t("apps.mcp.copy")} onPress={() => void deeds.share(url)} />
+                <IconButton
+                  icon="copy"
+                  label={t("apps.mcp.copy")}
+                  onPress={() => void (down ? copy(url, t("apps.said.address")) : deeds.share(url))}
+                />
               ) : (
                 asks && <Do word={t("apps.do.show")} of={name} onPress={() => deeds.site(null)} />
               )

@@ -54,7 +54,7 @@ export function SaveKey({
         return data(await api.POST("/identity/saved", { body: { window: win, password: again } }));
       });
       if (next === undefined) return; // the save window was cancelled: nothing changed
-      onSaved(next, t("identity.file_saved", { file: fileName(shown) }));
+      onSaved(next, t("identity.file_saved"));
     } catch (e) {
       if (isStale(e))
         onSaved(null, ""); // the Profile was out of date: read it again, say nothing

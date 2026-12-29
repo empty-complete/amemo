@@ -13,6 +13,15 @@
   margin-top: var(--s-2xs);
 }
 
+.setvalue:has(> .setwait > code) {
+  white-space: normal;
+}
+.setwait:has(> code) {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
 /* ---------- values of two parts and values that are a sentence ---------- */
 .catalyst__two > span + span::before {
   content: " · ";

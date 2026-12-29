@@ -41,6 +41,19 @@ afterEach(() => {
   });
 });
 
+test("the list keeps grey rows until the rights arrive", async () => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  server.use(http.get("*/api/v1/rights", () => held));
+  await renderWithApp(<RightsList who="catalyst" />);
+  expect(document.querySelector(".setitem__text--gray")).toBeInTheDocument();
+  release();
+  await screen.findByRole("button", { name: /Свои$/ });
+  expect(document.querySelector(".setitem__text--gray")).toBeNull();
+});
+
 test("one crystal: one row and nothing apart", async () => {
   await list();
   expect(selectTrigger("Свои")).toHaveTextContent("Читать и писать");
@@ -57,7 +70,12 @@ test("a crystal is set apart, keeps its right when its group changes, and goes b
   expect(selectTrigger("Облачные")).toHaveTextContent("Читать");
 
   // the picked crystal stands with its menu open; closed without a choice it goes again
-  await choose(user, "Отдельный кристалл", "Дневник");
+  const another = selectTrigger("Отдельный кристалл");
+  expect(another).toHaveTextContent("Выбрать");
+  await user.click(another);
+  const diary = await screen.findByRole("option", { name: "Дневник" });
+  expect(screen.queryByRole("option", { name: "Выбрать" })).toBeNull();
+  await user.click(diary);
   expect(await screen.findByRole("option", { name: "Нет" })).toBeInTheDocument();
   await user.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("button", { name: /Дневник$/ })).toBeNull());

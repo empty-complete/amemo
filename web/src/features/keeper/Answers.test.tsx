@@ -10,7 +10,7 @@ test("each row is kept at once and the others stay as they were", async () => {
   const sent = catalyst();
   await catalystPage("answers");
   await waitFor(() => expect(selectTrigger("Длина ответа")).toHaveTextContent("Коротко"));
-  await waitFor(() => expect(selectTrigger("Усилие")).toHaveTextContent("Обычное"));
+  await waitFor(() => expect(selectTrigger("Усилие")).toHaveTextContent("Как решит модель"));
   await choose(user, "Длина ответа", "Подробно");
   await waitFor(() => expect(selectTrigger("Длина ответа")).toHaveTextContent("Подробно"));
   await choose(user, "Язык ответов", "English");

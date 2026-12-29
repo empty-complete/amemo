@@ -47,6 +47,12 @@ test("the ten in their order and then the own ones; who does not work says so", 
     "Переводчик",
   ]);
   expect(within(list).getAllByText("выключен")).toHaveLength(1);
+  const items = within(list).getAllByRole("listitem");
+  expect(items[0]?.querySelector(".setgo")).toBeInTheDocument();
+  expect(items[1]?.querySelector(".setgo")).toBeNull();
+  expect(items[2]?.querySelector(".setgo")).toBeNull();
+  await user.click(within(list).getByRole("button", { name: "Рецензент" }));
+  expect(go).toHaveBeenCalledWith("team/reviewer");
   expect(within(list).getByText("Ищет связи между записями")).toBeInTheDocument();
   await user.click(within(list).getByRole("button", { name: "Переводчик" }));
   expect(go).toHaveBeenCalledWith("team/translator");

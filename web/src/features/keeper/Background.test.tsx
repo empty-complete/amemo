@@ -27,6 +27,7 @@ test("each switch and «Когда» send their own field; switched off, all of 
     await user.click(row);
     await waitFor(() => expect(row).toHaveAttribute("aria-checked", String(on)));
   }
+  expect(rowOf(selectTrigger("Когда"))).toHaveTextContent("Работа идёт в тихую минуту, пока amemo открыт.");
   await choose(user, "Когда", "Раз в неделю");
   await user.click(await toggle("Работать в фоне"));
   await waitFor(() => expect(sent).toHaveLength(6));
@@ -167,6 +168,7 @@ test("the journal: a row for each run, and a run that changed something leads to
   catalyst();
   const { router } = await catalystPage("background/log");
   const list = await screen.findByRole("list", { name: "Журнал" });
+  expect(list.closest("[data-short]")).toBeInTheDocument();
   const rows = within(list).getAllByRole("listitem");
   expect(rows).toHaveLength(5);
   expect(rows[0]).toHaveTextContent(/^4 новые связи.*Вчера, 09:15 · 3 мин · 84 тыс. токенов/);

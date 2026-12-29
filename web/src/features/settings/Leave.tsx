@@ -50,7 +50,7 @@ export function Leave({ onServer }: { onServer: boolean }) {
         {t("signin.leave")}
       </Button>
       <Window
-        title={t("signin.leave")}
+        title={`${t("signin.leave")}?`}
         isOpen={asking}
         busy={busy}
         onOpenChange={(o) => !o && setAsking(false)}

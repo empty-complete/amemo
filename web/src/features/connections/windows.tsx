@@ -113,7 +113,7 @@ export function ReplaceWindow({ place: p, onClose }: { place: Place; onClose: ()
           {t("apps.twice.keep")}
         </Button>
         <Button autoFocus isPending={replace.isPending} onPress={() => replace.mutate()}>
-          {t("apps.twice.replace")}
+          <span>{t("apps.twice.replace")}</span>
           {replace.isPending && <span className="setwheel" aria-hidden="true" />}
         </Button>
       </WindowFoot>
@@ -191,7 +191,7 @@ export function OffWindow({ place: p, onClose }: { place: Place; onClose: () => 
           {t("apps.do.cancel")}
         </Button>
         <Button variant="danger" isPending={off.isPending} onPress={() => off.mutate()}>
-          {t("apps.do.off")}
+          <span>{t("apps.do.off")}</span>
           {off.isPending && <span className="setwheel" aria-hidden="true" />}
         </Button>
       </WindowFoot>
@@ -204,7 +204,8 @@ export function wholeAddress(typed: string): string | null {
   const text = typed.trim();
   try {
     const url = new URL(text.includes("://") ? text : `https://${text}`);
-    const bare = url.pathname === "/" && !url.search && !url.hash && !url.username && !url.password;
+    const path = url.pathname === "/" || url.pathname === "/mcp";
+    const bare = path && !url.search && !url.hash && !url.username && !url.password;
     return url.protocol === "https:" && bare && url.hostname.includes(".") ? url.origin : null;
   } catch {
     return null;
@@ -315,7 +316,7 @@ export function AddressWindow({ back, onClose }: { back?: Shown; onClose: () => 
               {t("apps.do.cancel")}
             </Button>
             <Button isPending={save.isPending} isDisabled={!changed} onPress={press}>
-              {t("apps.do.save")}
+              <span>{t("apps.do.save")}</span>
               {save.isPending && <span className="setwheel" aria-hidden="true" />}
             </Button>
           </>

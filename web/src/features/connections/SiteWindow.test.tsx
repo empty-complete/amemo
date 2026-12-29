@@ -163,6 +163,19 @@ test.each([
   expect(await within(steps).findByRole("alert")).toHaveTextContent(said);
   expect(now(steps)).toContain(why);
   expect(steps).not.toHaveTextContent(detail);
-  expect(within(steps).getByRole("button", { name: "Повторить" })).toBeInTheDocument();
-  expect(!!within(steps).queryByRole("button", { name: "Открыть Tailscale" })).toBe(!why);
+  const again = within(steps).getByRole("button", { name: "Повторить" });
+  const policy = within(steps).queryByRole("button", { name: "Открыть Tailscale" });
+  if (why) {
+    expect(policy).toBeNull();
+    return;
+  }
+  expect(now(steps)).toContain("Разрешите публичный адрес");
+  expect(again).toHaveClass("button--outline");
+  expect(policy).toHaveClass("button--primary");
+  expect(steps.querySelector(".apps__link")).toBeNull();
+  if (policy) await user.click(policy);
+  expect(opened).toHaveBeenLastCalledWith("https://login.tailscale.com/admin/acls", ...NEW_TAB);
+  cloudMock.starts({ state: "on", detail: null });
+  await user.click(again);
+  await waitFor(() => expect(now(steps)).toContain("Добавьте amemo в Claude"));
 });

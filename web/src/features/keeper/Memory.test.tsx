@@ -54,6 +54,7 @@ test("what he remembers can be corrected and forgotten, a lesson of his only for
   const user = userEvent.setup();
   const sent = catalyst({ remembers: { notes: ["Любит краткость"], lessons: ["Не искать в архиве"] } });
   await catalystPage("memory/notes");
+  expect(rowOf(await screen.findByText("Любит краткость"))).toHaveClass("setitem");
   await deed(user, "Любит краткость", "Исправить");
   const dialog = within(await screen.findByRole("dialog", { name: "Исправить память" }));
   await user.type(dialog.getByLabelText("Текст"), " и числа");
@@ -65,9 +66,10 @@ test("what he remembers can be corrected and forgotten, a lesson of his only for
 
   await deed(user, "Любит краткость и числа", "Забыть");
   const ask = within(await screen.findByRole("alertdialog", { name: "Забыть это?" }));
-  expect(ask.getByText("Каталист больше этого не запомнит.")).toBeInTheDocument();
+  expect(ask.queryByRole("paragraph")).toBeNull();
   await user.click(ask.getByRole("button", { name: "Забыть" }));
   await waitFor(() => expect(screen.queryByText("Любит краткость и числа")).toBeNull());
+  expect(await screen.findByText("Забыто")).toBeInTheDocument();
   expect(sent.map(([, body]) => body)).toEqual([
     { action: "correct", revision: 1, text: "Любит краткость и числа" },
     { action: "forget", revision: 2 },
@@ -78,7 +80,7 @@ test("what he remembers can be corrected and forgotten, a lesson of his only for
   await user.click(screen.getByRole("menuitem", { name: "Забыть" }));
   // a lesson is gone for good and may be learnt again: nothing else is promised
   const lesson = within(await screen.findByRole("alertdialog", { name: "Забыть это?" }));
-  expect(lesson.getByText("Вернуть его не получится.")).toBeInTheDocument();
+  expect(lesson.queryByRole("paragraph")).toBeNull();
   await user.click(lesson.getByRole("button", { name: "Забыть" }));
   expect(await screen.findByText("Каталист ещё ничего не запомнил")).toBeInTheDocument();
 });

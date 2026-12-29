@@ -19,7 +19,7 @@ import { comeIntoView, Failed, Toggle } from "./parts";
 import { siteOf, siteText } from "./sites";
 import { useSites, useTeam } from "./state";
 import { Lines, Typed } from "./Typed";
-import { helperLine, helperName, helpersOf, newHelper, OWN_TASK, works } from "./team";
+import { helperLine, helperName, helpersOf, modelled, newHelper, OWN_TASK, switched, works } from "./team";
 import { bare } from "./words";
 
 export function Helpers({ go }: Pick<PageProps, "go">) {
@@ -88,6 +88,7 @@ export function Helpers({ go }: Pick<PageProps, "go">) {
                 name={helperName(t, r)}
                 note={works(r, status?.catalyst_verifies ?? true) ? undefined : t("keeper.team.off")}
                 state={helperLine(t, r)}
+                menu={switched(r) || modelled(r.id) ? undefined : false}
                 to={`keeper/team/${r.id}`}
                 onOpen={() => go(`team/${r.id}`)}
               />

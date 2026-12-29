@@ -88,9 +88,7 @@ function Ask({ request: r, first }: { request: CloudSignIn; first: boolean }) {
   return (
     <div className="apps__ask" data-ask={r.id}>
       <Group label={t("apps.ask.asks", { name })}>
-        <ul className="setlist" data-tail="">
-          {row}
-        </ul>
+        <ul className="setlist">{row}</ul>
         {code && <Row label="">{button(t("apps.do.cancel"), () => void deeds.refuse(r))}</Row>}
       </Group>
     </div>
@@ -222,7 +220,7 @@ export function Give({
               isDisabled={nothing || tooOld(r)}
               onPress={() => draft && allow.mutate(draft)}
             >
-              {t("apps.ask.allow")}
+              <span>{t("apps.ask.allow")}</span>
               {allow.isPending && <span className="setwheel" aria-hidden="true" />}
             </Button>
           </>

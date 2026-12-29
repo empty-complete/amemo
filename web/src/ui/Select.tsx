@@ -84,6 +84,7 @@ export function readOptions(children: ReactNode): Group[] {
 export function Select({
   label,
   value,
+  placeholder,
   onChange,
   children,
   look = "field",
@@ -101,6 +102,8 @@ export function Select({
   /** The accessible name (there is no visible label inside the control). */
   label: string;
   value: string;
+  /** A prompt for an empty selection, without an entry in the list. */
+  placeholder?: string;
   onChange: (value: string) => void;
   /** <option> and <optgroup> elements, as for a native select. data-note — a quiet word at the right end of the
    * entry, only in the list; data-tone="bad" — the entry takes something away. */
@@ -165,7 +168,8 @@ export function Select({
       id={id}
       className={["uisel", line && "uisel--line", className].filter(Boolean).join(" ")}
       style={style}
-      selectedKey={toKey(value)}
+      placeholder={placeholder}
+      selectedKey={placeholder && !value ? null : toKey(value)}
       disabledKeys={disabledKeys}
       isDisabled={disabled}
       defaultOpen={defaultOpen}

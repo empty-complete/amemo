@@ -2,6 +2,8 @@
 // it is known that it is done. For the first page of «Каталист» and for «Работа в фоне».
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { IconButton } from "../../ui/IconButton";
+import { useCopy } from "../../ui/useCopy";
 import { type Provider, usable, useAccounts, useWatch } from "./api";
 
 /** asked — the program called itself signed in before that: that it is done is only known when the person comes back. */
@@ -51,11 +53,19 @@ export function useAway(provider: Provider | undefined, done: (provider: Provide
 /** What is left to do there. */
 export function AwayWords({ away }: { away: Away }) {
   const { t } = useTranslation();
+  const copy = useCopy(t("signin.copy_failed"));
   if (away.what === "install") return t("keeper.installing");
-  if (!away.command) return t("keeper.signing");
+  const { command } = away;
+  if (!command) return t("keeper.signing");
   return (
     <>
-      {t("keeper.login_command")} <code>{away.command}</code>
+      <span>{copy.message || t("keeper.login_command")}</span>
+      <code>{command}</code>
+      <IconButton
+        icon="copy"
+        label={t("signin.copy")}
+        onPress={() => void copy.copy(command, t("signin.copied"))}
+      />
     </>
   );
 }

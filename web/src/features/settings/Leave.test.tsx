@@ -38,7 +38,8 @@ test("«Выйти» на сервере спрашивает, закрывае�
   sessionStorage.setItem("amemo.tabs", "{}"); // путь по страницам в этой вкладке браузера
   render(<Leave onServer />);
   await userEvent.click(screen.getByRole("button", { name: ru.signin.leave }));
-  expect(await screen.findByText(ru.signin.leave_note)).toBeInTheDocument();
+  expect(await screen.findByRole("dialog", { name: "Выйти?" })).toBeVisible();
+  expect(screen.getByText(ru.signin.leave_note)).toBeInTheDocument();
   expect(auth.token()).toBe("amt_browser");
   expect(sessionStorage.getItem("amemo.tabs")).not.toBeNull();
   const buttons = screen.getAllByRole("button", { name: ru.signin.leave });

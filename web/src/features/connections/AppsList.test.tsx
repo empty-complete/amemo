@@ -214,6 +214,20 @@ test("«Адрес MCP» stands whole with its copy; closed, the places that nee
   await says("claude-web", "Подключено");
 });
 
+test("a silent address can still be copied without opening a sign-in window", async () => {
+  const user = userEvent.setup();
+  cloudMock.open();
+  cloudMock.set({ state: "error", detail: "the address does not answer as this amemo" });
+  const sent = sentFromHere();
+  await appsPage();
+  const address = await screen.findByText("https://amemo.tail0.ts.net/mcp");
+  expect(address.closest("li")).toHaveTextContent("Не отвечает");
+  await press(user, "Скопировать адрес MCP");
+  expect(await screen.findByText("Адрес скопирован")).toBeInTheDocument();
+  expect(await navigator.clipboard.readText()).toBe("https://amemo.tail0.ts.net/mcp");
+  expect(sent).toEqual([]);
+});
+
 test("another site is let in after the copy of the address, and the row says until when", async () => {
   const user = userEvent.setup();
   cloudMock.open();
@@ -263,12 +277,15 @@ test("«Свой адрес»: who came by the earlier one says so, and the chan
   expect(within(own).getByRole("alert")).toHaveTextContent("Нужен адрес https без пути.");
   expect(sent).toEqual([]);
   await user.clear(field);
-  await user.type(field, "amemo.example.org");
+  await user.type(field, "https://amemo.example.org/mcp");
   await user.click(save);
   expect(await screen.findByText("https://amemo.example.org/mcp")).toBeInTheDocument();
   expect(sent).toEqual([["cloud-access/address", { address: "https://amemo.example.org" }]]);
   await says(`key:${zed.id}`, "Адрес сменился");
   await gone("dialog");
+  await press(user, "Подключить, Zed");
+  expect(await navigator.clipboard.readText()).toBe("https://amemo.example.org/mcp");
+  expect(sent).toHaveLength(1);
   await press(user, "Вернуть");
   await says(`key:${zed.id}`, "Подключено");
   expect(screen.getByText("https://amemo.tail0.ts.net/mcp")).toBeInTheDocument();

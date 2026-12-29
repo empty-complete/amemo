@@ -108,6 +108,8 @@ test("a key whose app has the earlier address says so until it has come by the n
   const moved = view(key, { moved: new Set(["key:a"]) });
   expect(moved).toMatchObject({ state: "Адрес сменился", info: "Вставьте новый адрес MCP\nв Zed." });
   expect(moved.ok).toBeUndefined();
+  expect(moved.button).toMatchObject({ word: "Подключить", deed: "address" });
+  expect(view({ ...key, reason: "address_changed" }).button).toEqual(moved.button);
 });
 
 test("the day of the last call: today and yesterday by a word", () => {
@@ -120,7 +122,10 @@ test.each([
   ["amemo.example.org", "https://amemo.example.org"],
   [" https://Amemo.example.org:8443/ ", "https://amemo.example.org:8443"],
   ["http://amemo.example.org", null],
-  ["https://amemo.example.org/mcp", null],
+  ["https://amemo.example.org/mcp", "https://amemo.example.org"],
+  ["amemo.example.org:8443/mcp", "https://amemo.example.org:8443"],
+  ["https://amemo.example.org/other/mcp", null],
+  ["https://amemo.example.org/mcp?token=yes", null],
   ["https://anna@amemo.example.org", null],
   ["amemo", null],
   ["", null],

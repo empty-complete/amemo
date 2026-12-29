@@ -331,7 +331,7 @@ export default ({
         .locator(".setwin .settings__ctl")
         .getByRole("button", { name: t("signin.leave") })
         .click();
-      const dialog = page.getByRole("dialog", { name: t("signin.leave"), exact: true });
+      const dialog = page.getByRole("dialog", { name: `${t("signin.leave")}?`, exact: true });
       await dialog.waitFor();
       await shot(page, "server-leave");
       await dialog.getByRole("button", { name: t("signin.leave"), exact: true }).click();
@@ -642,9 +642,10 @@ export default ({
       await dialog.locator('input[type="password"]').fill(PASSWORD);
       await shot(page, "keys-revoke");
       await dialog.getByRole("button", { name: t("identity.revoke"), exact: true }).click();
-      await dialog.getByText(t("identity.simple_password")).waitFor();
+      const result = page.getByRole("dialog", { name: t("identity.revoked", { name: "Ноутбук" }) });
+      await result.getByText(t("identity.no_link", { crystal: names[1] })).waitFor();
       await shot(page, "keys-revoke-done");
-      await dialog.getByRole("button", { name: t("identity.new_key"), exact: true }).click();
+      await result.getByRole("button", { name: t("identity.new_key"), exact: true }).click();
       const renew = page.getByRole("dialog", { name: t("identity.new_key"), exact: true });
       await renew.getByText(t("identity.stolen")).waitFor();
       await shot(page, "keys-new-key");

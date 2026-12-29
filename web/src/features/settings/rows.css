@@ -490,6 +490,11 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A whole sentence must be readable before it can be corrected or forgotten. */
+.catalyst__sentences .setitem__name > span:first-child {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
 .setitem__note {
   flex: 0 3 auto;
   min-width: 0;
