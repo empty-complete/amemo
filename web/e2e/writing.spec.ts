@@ -305,6 +305,7 @@ test("запись по шаблону пакета с источником-та
 
 test("в выборе источника прокрутка PDF не уносит выделение и его страницу", async ({ page }) => {
   await page.goto(`./new?about=${encodeURIComponent(E3)}&kind=fact`);
+  await page.getByRole("button", { name: "Все поля" }).click();
   await page.getByRole("button", { name: "Добавить источник" }).click();
   const dlg = page.getByRole("dialog", { name: "Источник" });
   await dlg.getByRole("button", { name: /Руководство_МС-1.pdf/ }).click();

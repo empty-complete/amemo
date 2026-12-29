@@ -132,14 +132,17 @@ test("a dialog keeps its two buttons together on desktop and phone", async ({ pa
   await expect(cancel).toHaveCSS("border-top-width", "1px");
   for (const width of [1100, 390]) {
     await page.setViewportSize({ width, height: 800 });
-    const room = await foot.evaluate((el) => {
-      const css = getComputedStyle(el);
-      return el.clientWidth - Number.parseFloat(css.paddingLeft) - Number.parseFloat(css.paddingRight);
-    });
-    const expected = width > 704 ? 168 : (room - 8) / 2;
     await expect(foot).toHaveCSS("column-gap", "8px");
-    await expect(cancel).toHaveCSS("width", `${expected}px`);
-    await expect(foot.getByRole("button", { name: "Добавить" })).toHaveCSS("width", `${expected}px`);
+    // the window takes its new width over a few frames
+    await expect(async () => {
+      const room = await foot.evaluate((el) => {
+        const css = getComputedStyle(el);
+        return el.clientWidth - Number.parseFloat(css.paddingLeft) - Number.parseFloat(css.paddingRight);
+      });
+      const expected = width > 704 ? 168 : (room - 8) / 2;
+      for (const button of [cancel, foot.getByRole("button", { name: "Добавить" })])
+        expect((await button.boundingBox())?.width).toBeCloseTo(expected, 0);
+    }).toPass();
   }
 });
 
