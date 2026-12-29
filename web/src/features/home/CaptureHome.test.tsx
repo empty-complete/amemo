@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
-import { db } from "../../mocks/db";
+import { db, newId } from "../../mocks/db";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
 import { connectTeam, TEAM, TEAM_NAME } from "../../mocks/team";
@@ -42,13 +42,26 @@ test("the empty arrow stays in place and the search shortcut leaves the draft al
   expect(field).toHaveValue("");
 });
 
+const reverted = (id: string, retired: string[]) =>
+  HttpResponse.json({
+    changeset_id: newId("task"),
+    reverted: id,
+    retired,
+    restored: [],
+    declined: [],
+    skipped: [],
+    links: 0,
+  });
+
 test.each(["", "Вторая мысль"])("undo restores the saved thought without replacing %j", async (next) => {
-  const ref = "atm:0193b7c2-5e1a-7d40-9f2e-000000000081";
+  const id = newId("task");
+  const ref = newId("atm");
+  const records = [{ ref, created: true }];
   server.use(
     http.post("/api/v1/submit", () =>
-      HttpResponse.json({ changeset_id: "one", records: [{ ref, created: true }] }),
+      HttpResponse.json({ changeset_id: id, complete: true, records, queued: [], report: {} }),
     ),
-    http.post("/api/v1/changesets/one/revert", () => HttpResponse.json({ retired: [ref], declined: [] })),
+    http.post(`/api/v1/changesets/${id}/revert`, () => reverted(id, [ref])),
   );
   await renderWithApp(<CaptureHome />);
   const field = await screen.findByRole("textbox");
@@ -68,9 +81,9 @@ test("Undo keeps the record when the browser cannot store its draft", async () =
   const saved = vi.fn();
   const revert = vi.fn();
   server.use(
-    http.post("/api/v1/changesets/:id/revert", () => {
+    http.post("/api/v1/changesets/:id/revert", ({ params }) => {
       revert();
-      return HttpResponse.json({ retired: [], declined: [] });
+      return reverted(String(params.id), []);
     }),
   );
   await renderWithApp(composer(scope, saved));
