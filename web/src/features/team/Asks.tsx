@@ -1,4 +1,4 @@
-// Заявки на доступ (net-14; spec «Доступ», «Заявки»). AskForm — «Имя», «Сообщение», «Попросить» under the page of a
+// Заявки на доступ (net-14; spec «Доступ», «Заявки»). AskForm — «Имя», «Сообщение», «Попросить доступ» under the page of a
 // pasted crystal link in «Подключить кристалл». MyAsks — the own requests in Settings, Crystals: «Ждёт ответа» ·
 // «Отозвать», «Вас приняли» · «Подключить», «Отказ» and «Заявка закрыта» · «Убрать». TeamAsks — «Ждёт вас» of an
 // administrator in «Команда»: who asks to be let in, the message as plain text (addresses in it are not links), the
@@ -38,7 +38,7 @@ function hostOf(link: string): string {
   }
 }
 
-/** «Попросить» under the page of a crystal link; the server without `ask` — «Сервер старее.». `features` null: not
+/** «Попросить доступ» under the page of a crystal link; the server without `ask` — «Сервер старее.». `features` null: not
  * known here (a neighbour), the own service asks the page and refuses with server_old. `via` — the crystal whose page
  * named the neighbour. */
 export function AskForm({
@@ -256,7 +256,7 @@ export function MyAsks() {
   );
 }
 
-/** The block «Попросить» of a neighbour (spec «Доступ», «Соседи»): not asked — «Попросить»; waiting — «Ждёт ответа»;
+/** The block «Попросить доступ» of a neighbour (spec «Доступ», «Соседи»): not asked — «Попросить доступ»; waiting — «Ждёт ответа»;
  * accepted — «Подключить»; connected — «Открыть» (the page shows it). The request goes straight to the neighbour's
  * server, only by the click under its address. */
 export function NeighbourAsk({ crystal, link, via }: { crystal: string; link: string; via: string }) {

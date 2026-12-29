@@ -326,7 +326,7 @@
       },
       "name": "Name",
       "note": "Message",
-      "do": "Ask",
+      "do": "Ask for access",
       "sent": "Request sent",
       "off": "Requests are not accepted",
       "old": "The server is older.",

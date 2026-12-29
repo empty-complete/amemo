@@ -1,4 +1,4 @@
-// Заявки (net-14): «Попросить» sends name and message, then «Заявка отправлена»; a server without `ask` — «Сервер
+// Заявки (net-14): «Попросить доступ» sends name and message, then «Заявка отправлена»; a server without `ask` — «Сервер
 // старее.»; the own requests with their buttons; «Ждёт вас» and «Новый номер» of an administrator.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -32,7 +32,7 @@ const asked = (id: string, state: string) => ({
   checked_at: null,
 });
 
-test("«Попросить» sends the name and the message; then «Заявка отправлена»", async () => {
+test("«Попросить доступ» sends the name and the message; then «Заявка отправлена»", async () => {
   const sent: unknown[] = [];
   server.use(
     http.post("/api/v1/asks", async ({ request }) => {
@@ -46,7 +46,7 @@ test("«Попросить» sends the name and the message; then «Заявка
   await userEvent.clear(name);
   await userEvent.type(name, "Вера");
   await userEvent.type(screen.getByLabelText(A.note), "Я из лаборатории");
-  await userEvent.click(screen.getByRole("button", { name: A.do }));
+  await userEvent.click(screen.getByRole("button", { name: "Попросить доступ" }));
   expect(await screen.findByText(A.sent)).toBeInTheDocument();
   expect(sent).toEqual([{ link: LINK, name: "Вера", note: "Я из лаборатории" }]);
 });

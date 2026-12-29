@@ -247,7 +247,7 @@ function Neighbours({
   const crystals = useQuery({ ...q.crystals(), retry: false });
   const list = page.neighbours ?? [];
   if (list.length === 0 && !admin) return null;
-  // a neighbour connected here already: «Открыть» instead of «Попросить» (a revoked or detached one may ask again)
+  // a neighbour connected here already: «Открыть» instead of «Попросить доступ» (a revoked or detached one may ask again)
   const connected = (id: string) =>
     (crystals.data?.crystals ?? []).some(
       (c) => c.id === id && c.remote && !STOPPED.includes(c.remote.state ?? ""),
