@@ -5218,6 +5218,7 @@ paths:
                 profile: { type: [string, "null"], description: "client:model from the provider's list, own:name for the saved panel model in the linker slot only, or null to disconnect. With an environment linker, its profile or null returns the panel to that linker and keeps the saved model. Other changes return 409 agent_managed." }
                 effort: { type: [string, "null"], description: "One level from the model's efforts, or null (omitted) for the client's default" }
                 process_new: { type: boolean, description: "Turn background work on or off. Omit for own:name, which leaves it unchanged. The first background agent enables it unless the person turned it off." }
+                background: { type: boolean, description: "true — only the agent of the background work changes: a chosen own model stays in the panel. Linker slot, with a client:model" }
       responses:
         "200": { description: Connections, content: { application/json: { schema: { $ref: "#/components/schemas/ChatAgents" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -13559,7 +13560,7 @@ components:
     OwnModelCheck:
       type: object
       additionalProperties: false
-      required: [result, models, checked_at]
+      required: [result, models, sizes, name, seconds, checked_at]
       properties:
         result: { type: string, enum: [answers, no_search, silent, key_refused, no_model] }
         models: { type: array, items: { type: string }, description: "Names offered by this address for this check only." }

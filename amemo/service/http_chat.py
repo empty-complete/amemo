@@ -91,10 +91,12 @@ async def agents(request: Request) -> JSONResponse:
     if request.method == "GET":
         return await _operate(request, lambda c: chat.connections(c, env, login=login, activity=activity))
     body = await _body(request)
-    if not {"slot", "profile"} <= body.keys() or body.keys() - {"slot", "profile", "effort", "process_new"}:
+    flags = {"process_new", "background"}
+    if not {"slot", "profile"} <= body.keys() or body.keys() - {"slot", "profile", "effort"} - flags:
         raise problems.Problem(400, "bad_request", "specify a slot and its profile")
-    if "process_new" in body and not isinstance(body["process_new"], bool):
-        raise problems.Problem(400, "bad_request", "process_new must be boolean")
+    for flag in sorted(flags & body.keys()):
+        if not isinstance(body[flag], bool):
+            raise problems.Problem(400, "bad_request", f"{flag} must be boolean")
     if isinstance(body["profile"], str) and body["profile"].startswith("own:"):
         session.person_only(request, "choosing a model for the panel")
         if "process_new" in body:
@@ -107,7 +109,7 @@ async def agents(request: Request) -> JSONResponse:
             with spending.journal(conn, asked=True):        # never start a client for a locked choice
                 profile = chat.resolve(profile, accounts.effective(conn, env), effort)
         with conn.transaction():
-            chat.configure(conn, body["slot"], profile, env, effort)
+            chat.configure(conn, body["slot"], profile, env, effort, body.get("background", False))
             if "process_new" in body and runs.state(conn)["enabled"] != body["process_new"]:
                 config = request.app.state.settings.config
                 activation.set_enabled(conn, env, body["process_new"], amemo=amemo_command(env)[0],

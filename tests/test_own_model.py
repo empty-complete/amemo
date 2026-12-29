@@ -398,6 +398,26 @@ def test_own_answers_do_not_change_the_saved_background_or_reviewer(site, pg, mo
     assert chat.connections(pg, {})["agents"][0]["client"] == "codex"
 
 
+def test_the_background_agent_changes_beside_an_own_model_found_without_a_name(site, pg, monkeypatch):
+    db.prepare(pg)
+    monkeypatch.setattr(executors, "available", lambda *_, **kw: None)
+    s, checks = site(), own_model.Checks()
+    assert checks.test(pg, {"address": s.url, "name": ""})["name"] == NAME
+    with pytest.raises(chat.ChatError) as err:
+        checks.save(pg, {"address": s.url, "name": ""})
+    assert err.value.code == "own_not_checked"
+    checks.save(pg, {"address": s.url, "name": NAME})
+    chat.configure(pg, "linker", "codex:gpt-5.4", {}, "low", background=True)
+    worker = runner.configured(pg, {})["linker"]
+    assert (worker.client, worker.model, worker.effort) == ("codex", "gpt-5.4", "low")
+    assert chat.connections(pg, {})["agents"][0]["client"] == "own"
+    for slot, spec in (("reviewer", "codex:gpt-5.4"), ("linker", "own:" + NAME), ("linker", None)):
+        with pytest.raises(chat.ChatError) as err:
+            chat.configure(pg, slot, spec, {}, background=True)
+        assert err.value.code == "bad_request"
+    assert runner.configured(pg, {})["linker"] == worker and own_model.selected(pg).name == NAME
+
+
 def test_return_to_the_environment_client_keeps_the_saved_panel_model(site, serve, pg, monkeypatch):
     managed = "codex:gpt-5.4"
     monkeypatch.setenv(runner.ENV["linker"], managed)
@@ -415,6 +435,12 @@ def test_return_to_the_environment_client_keeps_the_saved_panel_model(site, serv
         assert response.status_code == status
         return response.json()
 
+    beside = {"slot": "linker", "profile": managed, "background": True}
+    contract.check_request(beside, "/chat/agents", "put")
+    for flag, status, code in ((True, 409, "agent_managed"), ("yes", 400, "bad_request")):
+        refused = client.put(V1 + "/chat/agents", json={**beside, "background": flag})
+        assert (refused.status_code, refused.json()["code"]) == (status, code)
+    assert client.get(V1 + OWN).json()["model"] == saved
     for profile in (managed, None):
         assert select("claude-code:opus", 409)["code"] == "agent_managed"
         assert client.get(V1 + OWN).json()["model"] == saved

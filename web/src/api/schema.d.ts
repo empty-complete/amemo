@@ -25363,6 +25363,8 @@ export interface operations {
                     effort?: string | null;
                     /** @description Turn background work on or off. Omit for own:name, which leaves it unchanged. The first background agent enables it unless the person turned it off. */
                     process_new?: boolean;
+                    /** @description true — only the agent of the background work changes: a chosen own model stays in the panel. Linker slot, with a client:model */
+                    background?: boolean;
                 };
             };
         };
