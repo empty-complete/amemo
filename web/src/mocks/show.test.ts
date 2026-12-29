@@ -55,6 +55,7 @@ test("a tab remembers the walkthrough, with the local owner and no duplicate peo
   expect(await call("identity")).toMatchObject({ card_step: "passed" });
   expect(await call("people/me")).toMatchObject({ card: { verified: true, name: "Мария Лунина" } });
   expect(peopleMock.own.card?.sig).toBeTruthy();
+  expect(peopleMock.own.card?.about).toBe("Метеоролог станции");
   const members = await call<{ members: { name: string }[] }>(`crystals/${TEAM}/team/members`);
   const names = [db.person.name, ...peopleMock.rows.map((r) => r.name)];
   expect(names).toEqual(["Мария Лунина", "Анна Белова", "Тимур Ким"]);
@@ -360,8 +361,10 @@ test("a reply grows, can be stopped, then the next reply cites a real record", a
   vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
   const talk = talkScene();
   const path = "chat/conversations/linker";
-  const send = async (id: string) => {
-    const body = { message: "Что известно?", client_key: id, thread: talk.thread.id };
+  const { providers } = await call<{ providers: S["AgentProvider"][] }>("chat/providers");
+  expect(providers[0]?.account.label).toBe("lunina@example.org");
+  const send = async (id: string, message = "Что известно?") => {
+    const body = { message, client_key: id, thread: talk.thread.id };
     const pending = call<S["ChatTurn"]>(path, body);
     await vi.waitFor(async () => {
       expect(await call("chat/agents")).toMatchObject({ asking: { id, stage: "answering" } });
@@ -383,6 +386,17 @@ test("a reply grows, can be stopped, then the next reply cites a real record", a
   expect(reply.answer).toContain("[1]");
   expect(reply.answer).not.toContain(start.text);
   expect(db.views[reply.sources[0]?.ref ?? ""]).toBeDefined();
+  for (const [question, words] of [
+    ["На какой высоте ставим мачту?", "двух метров"],
+    ["Кто и когда пришлёт расчёт?", "Тимур"],
+    ["А влажность?", "Иней"],
+  ] as const) {
+    const request = await send(crypto.randomUUID(), question);
+    await vi.advanceTimersByTimeAsync(4200);
+    const answer = await request.pending;
+    expect(answer.answer).toContain(words);
+    expect(db.views[answer.sources[0]?.ref ?? ""]).toBeDefined();
+  }
 });
 
 test("the owner's words go to the inbox once, a folded note waits for a click", async () => {

@@ -59,7 +59,7 @@ function people() {
   keyMock.name = db.person.name;
   peopleMock.servers = 1;
   const { own } = peopleMock;
-  if (own.card && !db.show?.card) own.card.about = "Проверяю датчики и веду журнал наблюдений.";
+  if (own.card && !db.show?.card) own.card.about = "Метеоролог станции";
   own.crystals = [{ remote: TEAM, crystal: TEAM_NAME, want: false, result: null }];
   const others = [
     { ...ANNA, agent: "person:belova", portrait: SAMPLE_IDS.entered, about: "Метеоролог" },
@@ -565,8 +565,24 @@ const memory = [
 const scene: CatalystScene = {
   remembers: { notes: memory },
   replies: [
-    { text: "Иней завышает показания В-2 на десять пунктов.", ref: meteo("16"), followup: "Как проверить?" },
-    { text: "Высоту датчиков меряем от плиты мачты.", ref: meteo("15"), followup: "Почему два метра?" },
+    {
+      match: /влажн|ине[йяе]|мороз|обмерз|humidity|frost/i,
+      text: "Иней завышает показания В-2 на десять пунктов.",
+      ref: meteo("16"),
+      followup: "Как проверить?",
+    },
+    {
+      match: /высот|мачт|height|mast/i,
+      text: "Датчики на мачте ставим не ниже двух метров от земли.",
+      ref: meteo("15"),
+      followup: "Почему два метра?",
+    },
+    {
+      match: /кто|когда|who|when/i,
+      text: "Тимур пришлёт расчёт опоры к пятнице.",
+      ref: `atm:${id(213)}`,
+      followup: "Что измерить?",
+    },
     { text: "На Чайную гору поднимаются за шесть минут.", ref: road, followup: "Сколько опор?" },
   ],
   write(offer) {

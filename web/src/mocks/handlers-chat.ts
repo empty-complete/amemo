@@ -29,7 +29,7 @@ export interface CatalystScene {
   says?: Parameters<typeof catalystNotices>[0];
   helpers?: Parameters<typeof catalystTeam>[0];
   remembers?: Remembered;
-  replies?: { text: string; ref: string; followup: string }[];
+  replies?: { match?: RegExp; text: string; ref: string; followup: string }[];
   write?: (offer: NonNullable<Turn["offer"]>) => void;
   /** The providers whose program is signed out. */
   signedOut?: string[];
@@ -51,7 +51,7 @@ export function chatHandlers(sample?: Talk, scene: CatalystScene = {}) {
       name: "Claude",
       client: "claude-code",
       installed: true,
-      account: { state: "signed_in", label: "owner@example.com" },
+      account: { state: "signed_in", label: scene.replies ? "lunina@example.org" : "owner@example.com" },
       accounts: [system()],
       api_keys: true,
       login: "claude /login",
@@ -758,7 +758,10 @@ export function chatHandlers(sample?: Talk, scene: CatalystScene = {}) {
       target.meta = { ...target.meta, updated_at: now };
       const offer = offerOf(message, body.folder);
       const replies = scene.replies;
-      const reply = !offer && replies?.length ? replies[nextReply++ % replies.length] : undefined;
+      const reply =
+        !offer && replies?.length
+          ? (replies.find((r) => r.match?.test(message)) ?? replies[nextReply++ % replies.length])
+          : undefined;
       // the answer names every record the question was about
       const sources = offer ? [] : reply ? [sourceOf(reply.ref)] : seen.map(sourceOf);
       const links = sources.map(({ ref, label }) => ` [[${ref}|${label}]]`).join("");
