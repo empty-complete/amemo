@@ -203,7 +203,7 @@ export function Backup({ shown }: { shown: boolean }) {
                 ))}
               </Select>
             </Row>
-            <Row label={t("autoBackup.keep")} fault={fault("keep")}>
+            <Row label={t("autoBackup.count")} fault={fault("keep")}>
               <Select
                 label={t("autoBackup.count")}
                 value={String(s.keep)}

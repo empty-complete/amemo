@@ -9,7 +9,6 @@
     "day": "Every day",
     "week": "Once a week",
     "month": "Once a month",
-    "keep": "Keep",
     "count": "Backups to keep",
     "last": "Last backup",
     "run": "Back up now",
