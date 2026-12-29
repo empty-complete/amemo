@@ -52,6 +52,7 @@
     "readonly": "**amemo itself writes nothing to Zotero.**",
     "playlist": "A collection is a selection\nin your Zotero, like a playlist.",
     "part": "Choose a part",
+    "select_all": "Select all",
     "choose": "Choose",
     "shared": "A library shared with others.\nTheir documents become\ncards too.",
     "different": "The choice changed",

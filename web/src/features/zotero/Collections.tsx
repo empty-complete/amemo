@@ -66,7 +66,7 @@ export function Collections({
             isDisabled={busy}
             onPress={() => onPick({ whole: !whole, picked: [] })}
           >
-            {whole ? t("zotero.part") : t("zotero.whole")}
+            {whole ? t("zotero.part") : t("zotero.select_all")}
           </Button>
         </Row>
         {!whole && (
