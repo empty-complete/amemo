@@ -451,7 +451,7 @@ test("«Новый номер»: the name whole and the number under it; «От�
   expect(within(other).getByText("Прежний ключ украден")).toBeInTheDocument();
   expect(within(other).getByRole("button", { name: ru.team.ids.accept })).toHaveClass("button--outline");
   await userEvent.click(within(other).getByRole("button", { name: ru.team.ids.decline }));
-  const dialog = await screen.findByRole("alertdialog");
+  const dialog = await screen.findByRole("alertdialog", { name: "Отклонить: Борис?" });
   expect(decided).toEqual([]);
   await userEvent.click(within(dialog).getByRole("button", { name: ru.team.ids.decline }));
   await waitFor(() => expect(decided).toEqual([["u2", { id: "b", accept: false }]]));

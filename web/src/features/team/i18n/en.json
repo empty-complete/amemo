@@ -305,6 +305,7 @@
       "accept": "Accept",
       "decline": "Refuse",
       "stolen": "The old key was stolen",
+      "decline_title": "Refuse {{name}}?",
       "decline_line": "Access of “{{name}}” will be closed."
     },
     "pair": {

@@ -80,7 +80,9 @@ export function NewIds({ api, place }: { api: TeamApi; place: TeamPlace }) {
       <Leaving>
         {section && declining && (
           <Confirm
-            title={t("team.ids.decline")}
+            title={t("team.ids.decline_title", {
+              name: declining.name || declining.computer || declining.shown,
+            })}
             text={t("team.ids.decline_line", { name: declining.computer ?? declining.name ?? "" })}
             action={t("team.ids.decline")}
             onClose={() => setDeclining(null)}
