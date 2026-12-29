@@ -71,7 +71,8 @@
       "ask": "VS Code will ask you.",
       "wsl": "{{name}} inside {{where}}.\nConnected apart from Windows.",
       "claude-web": "**amemo opens an internet address.**\nKeep the computer on,\nthe phone follows by itself.",
-      "chatgpt": "Paste the address on the\nplugins page. It may be closed\nfor a personal account.",
+      "chatgpt": "**amemo will open an address on the internet.**\nThe computer must be on.",
+      "plugins": "Plugins may be closed for a personal ChatGPT account.",
       "twice_before": "The amemo plugin is already\nin your Claude account.\nIt will be connected twice.",
       "twice": "Claude is connected twice.\nDisconnect here or remove\nthe plugin: Customize → Plugins.",
       "several": "Several amemo plugins\nare here. Remove the extra\nones: /plugin.",
@@ -88,7 +89,7 @@
       "gemini": "Open a new session.\nAllow the first call yourself.",
       "other": "Open a new session.",
       "claude-web": "Press Add,\nthen Connect.",
-      "chatgpt": "Paste the address on the\nplugins page, sign-in is OAuth.",
+      "chatgpt": "On the plugins page paste the address and choose OAuth",
       "key": "Paste the key into {{name}}.\nIf you lost it, remove it\nand make a new one.",
       "moved": "Paste the new MCP address\ninto {{name}}."
     },
@@ -174,7 +175,7 @@
       "unproved": "The name is not checked",
       "refuse": "Refuse",
       "allow": "Allow",
-      "code": "Type the code on the {{name}} page",
+      "code": "Type the code on the page “Sign in to amemo”",
       "secret": "Never give it to anyone",
       "code_is": "Code: {{code}}"
     },
@@ -198,8 +199,8 @@
       "add_claude_wait": "Press Add, then Connect. Waiting until {{time}}",
       "add_claude_do": "Add to Claude",
       "add_gpt": "Paste the address into ChatGPT",
-      "add_gpt_sub": "We copy the address. Paste it on the plugins page, sign-in is OAuth",
-      "add_gpt_wait": "Address copied. Paste it on the plugins page, sign-in is OAuth. Waiting until {{time}}",
+      "add_gpt_sub": "On the plugins page paste the address and choose OAuth",
+      "add_gpt_wait": "Paste the address and choose OAuth. Waiting until {{time}}",
       "add_gpt_do": "Open ChatGPT",
       "ask": "Allow the access"
     },

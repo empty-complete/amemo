@@ -83,6 +83,8 @@ export function dayWord(at: string, lang: string, now = Date.now()): string {
 function before(t: TFunction, p: Place): Pick<View, "info" | "tone"> {
   if (p.note === "account_copy") return { info: t("apps.hint.twice_before"), tone: "warning" };
   if (p.kind === "wsl") return { info: t("apps.hint.wsl", { name: p.name, where: p.where }) };
+  if (p.kind === "site" && p.id === "chatgpt")
+    return { info: `${t("apps.hint.chatgpt")}\n${t("apps.hint.plugins")}` };
   if (p.kind === "site") return { info: t(`apps.hint.${p.id}`) };
   if (p.program === "claude-desktop") return {};
   if (p.program === "codex") return { info: t("apps.hint.codex") };
