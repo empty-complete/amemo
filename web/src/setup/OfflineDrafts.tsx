@@ -93,6 +93,7 @@ export function OfflineDrafts({ bridge, lang }: { bridge: Bridge; lang: Lang }) 
       </span>
     );
   const saved = saving.state === "saved";
+  const status = saving.state === "saving" ? t("start.drafts.saving") : saved ? t("start.drafts.saved") : "";
 
   return (
     <section className="st__card st__drafts" aria-labelledby={titleId}>
@@ -118,15 +119,11 @@ export function OfflineDrafts({ bridge, lang }: { bridge: Bridge; lang: Lang }) 
         </p>
       )}
       <div className="st__actions">
-        <Button
-          variant="outline"
-          aria-live="polite"
-          isDisabled={!text.trim() || writing || saved}
-          onPress={() => void save()}
-        >
-          {saving.state === "saving"
-            ? t("start.drafts.saving")
-            : t(saved ? "start.drafts.saved" : "start.drafts.save")}
+        <span className="sr-only" role="status">
+          {status}
+        </span>
+        <Button variant="outline" isDisabled={!text.trim() || writing || saved} onPress={() => void save()}>
+          {status || t("start.drafts.save")}
         </Button>
         <Button variant="outline" isDisabled={writing} onPress={() => open(null)}>
           {t("start.drafts.new")}

@@ -29,13 +29,17 @@ test("while amemo is paused two thoughts are saved on the device and read back a
   const first = "First line\n\n  indented paragraph, #tag @who https://example.org  ";
   fireEvent.change(field, { target: { value: first } });
   const button = within(panel).getByRole("button", { name: "Save" });
+  const status = within(panel).getByRole("status");
+  expect(status).toBeEmptyDOMElement();
   expect(button).toHaveClass("button--outline");
   await userEvent.click(button);
+  expect(status).toHaveTextContent("Saving…");
   expect(button).toHaveAccessibleName("Saving…");
   expect(button).toBeDisabled();
   expect(within(panel).getByRole("button", { name: "New draft" })).toBeDisabled();
   release();
   expect(await within(panel).findByRole("button", { name: "Saved" })).toBeDisabled();
+  expect(status).toHaveTextContent("Saved");
   expect(within(panel).queryByRole("list")).toBeNull();
   const id1 = save.mock.calls[0]?.[0].id;
   expect(id1).toMatch(/^[0-9a-f]{32}$/);
@@ -92,6 +96,7 @@ test("a completed save acknowledges only the exact text sent to the device", asy
   expect(await within(panel).findByRole("button", { name: "Saved" })).toBeDisabled();
   expect(save.mock.calls[1]?.[0]).toMatchObject({ text: "Still writing", id: save.mock.calls[0]?.[0].id });
   fireEvent.change(field, { target: { value: "Still writing!" } });
+  expect(within(panel).getByRole("status")).toBeEmptyDOMElement();
   expect(button).toHaveAccessibleName("Save");
   expect(button).toBeEnabled();
 });
