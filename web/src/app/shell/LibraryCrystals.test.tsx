@@ -84,6 +84,8 @@ test("with three crystals the crystals are the top level and hold their own fold
   await link(/^Работа 1$/);
   // a team crystal says how its exchange goes
   expect(await link(/^Команда Нет связи с сервером/)).toBeVisible();
+  const names = nav().querySelectorAll(".crystal-branch > .folder-row [data-name]");
+  expect(Array.from(names, (el) => el.textContent)).toEqual(["Основной", "Команда", "Работа"]);
   // folders sit inside their crystal
   expect(within(nav()).queryByRole("link", { name: /^Проекты \d+$/ })).toBeNull();
   await user.click(within(nav()).getByRole("button", { name: "Раскрыть «Работа»" }));

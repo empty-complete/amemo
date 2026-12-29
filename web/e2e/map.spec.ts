@@ -84,6 +84,7 @@ test.describe("English memory map", () => {
     await page.goto("./?view=map");
     const canvas = page.locator(".memory-map__canvas").first();
     await expect(canvas).toBeVisible();
+    if (!isMobile) await expect(page.locator(".memory-map__tools")).toHaveCSS("right", "8px");
     const before = await canvas.boundingBox();
     const pill = page.getByRole("button", { name: "Filters", exact: true });
     const button = await pill.boundingBox();

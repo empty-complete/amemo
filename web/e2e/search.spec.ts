@@ -33,12 +33,16 @@ test("окно поиска одного размера, что бы ни наш
   await expect(searchButton(page)).toBeFocused();
 });
 
-test("фильтр вида попадает в URL, меню остаётся открытым и возвращает ← и Esc", async ({ page }) => {
+test("фильтр вида попадает в URL, меню остаётся открытым и возвращает ← и Esc", async ({
+  page,
+  isMobile,
+}) => {
   await page.goto("./search?q=погрешность");
   const filters = page.getByRole("main").getByRole("button", { name: "Фильтры", exact: true });
   await page.locator("#search-title").focus();
   await page.keyboard.press("Tab");
   await expect(filters).toBeFocused();
+  expect(await filters.innerText()).toBe(isMobile ? "" : "Фильтры");
   await expect(filters).toHaveCSS("outline-style", "none");
   await expect(filters).not.toHaveCSS("box-shadow", "none");
   await filters.press("Enter");
@@ -214,7 +218,7 @@ test("все отобранные — в папку одним запросом,
   const refs = await selected.evaluateAll((rows) => rows.map((row) => row.getAttribute("data-row")));
   expect(refs).toHaveLength(n);
   await deed(bar, "Скачать");
-  const dialog = page.getByRole("dialog", { name: "Выгрузить в файл" });
+  const dialog = page.getByRole("dialog", { name: "Скачать" });
   await expect(dialog.getByText(`Выбрано: ${n}`)).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();

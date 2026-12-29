@@ -947,7 +947,7 @@
     "copy": "Copy"
   },
   "bundles": {
-    "dialog": "Export to a file",
+    "dialog": "Download",
     "anthology_hint": "Your records and those compared with a source, for people without amemo.",
     "anthology_title": "Report title",
     "project": "Project",

@@ -20,7 +20,7 @@ import { useAuthNeeded } from "../../api/auth";
 import { folderApi } from "../../api/folders";
 import { q, type TreeAuthor } from "../../api/queries";
 import type { components } from "../../api/schema";
-import { type Crystal, rememberCrystal, useCrystal } from "../../features/crystals/choice";
+import { type Crystal, rememberCrystal, sortCrystals, useCrystal } from "../../features/crystals/choice";
 import { DraftsEntry } from "../../features/drafts/DraftsEntry";
 import { useTypedTitles } from "../../features/drafts/typedTitles";
 import { recordPath } from "../../features/record/ref";
@@ -623,7 +623,7 @@ const findFolder = (folders: Folder[], path: string): Folder | undefined => {
 
 /** Библиотека в левой колонке: «Все записи», черновики, кристаллы и папки деревом с новейшими записями внутри. */
 export function Library() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const number = useNumber();
   // the whole registry for moving folders; the tree below shows it by crystal and author
   const tree = useQuery(q.folders());
@@ -890,7 +890,7 @@ export function Library() {
           <GreyRows count={4} depth={0} />
         ) : several ? (
           <ul className="crystals-tree">
-            {crystals.map((c) => (
+            {sortCrystals(crystals, i18n.language).map((c) => (
               <CrystalBranch key={c.id} c={c} current={c.id === chosen} author={author} deeds={deeds} />
             ))}
           </ul>
