@@ -6,6 +6,7 @@ import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { resetQueue } from "../write/submitQueue";
 import { UndoToasts } from "../write/UndoToast";
+import { SETTINGS } from "../zotero/view";
 import { CardAction } from "./CardAction";
 import { DocumentRow, rowState } from "./DocumentRow";
 import { SelectionBar } from "./SelectionBar";
@@ -61,7 +62,8 @@ test("only an enabled manager offers to send selected cards to Zotero", async ()
   };
   server.use(http.get("*/api/v1/zotero", () => HttpResponse.json(settings)));
   const user = userEvent.setup();
-  await renderWithApp(<SelectionBar rows={[row(1)]} done={() => {}} clear={() => {}} />);
+  const { client } = await renderWithApp(<SelectionBar rows={[row(1)]} done={() => {}} clear={() => {}} />);
+  await waitFor(() => expect(client.getQueryData(SETTINGS)).toEqual(settings));
   await user.click(screen.getByRole("button", { name: "Ещё" }));
   await waitFor(() => expect(screen.getByRole("menuitem", { name: "Отправить в Zotero…" })).toBeEnabled());
   expect(screen.queryByRole("menuitem", { name: "Верно" })).toBeNull();

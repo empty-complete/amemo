@@ -35,7 +35,15 @@ const task: Partial<Record<Code, CareJob["kind"]>> = {
   extra: "care_extra",
 };
 
-export function Care({ care, show }: { care: CareState; show: (code: DocumentFilter) => void }) {
+export function Care({
+  care,
+  show,
+  working,
+}: {
+  care: CareState;
+  show: (code: DocumentFilter) => void;
+  working: boolean;
+}) {
   const { t, i18n } = useTranslation();
   const client = useQueryClient();
   const [expanded, setExpanded] = useState(false);
@@ -67,6 +75,7 @@ export function Care({ care, show }: { care: CareState; show: (code: DocumentFil
   const todo = lines.filter((line) => !other.some((j) => j.kind === task[line.code]));
   const hidden = todo.length + other.length > 2 ? Math.max(0, todo.length - (other.length ? 0 : 1)) : 0;
   const shown = expanded ? todo : todo.slice(0, todo.length - hidden);
+  const quiet = !working && !care.busy && !care.pending && !jobs.length && !result.due && !lines.length;
   const language = view.data?.ocr;
   const needsLanguage =
     language && (language.mode === "none" || !language.languages.some((l) => language.installed.includes(l)));
@@ -142,12 +151,12 @@ export function Care({ care, show }: { care: CareState; show: (code: DocumentFil
         <Waiting>{t("docs.care.checking")}</Waiting>
       ) : result.partial ? (
         <div className="docs-task">
-          <span>
+          <span className="docs-task__label">
             {t("docs.care.partial")} <InfoTip>{t("docs.care.partial_info")}</InfoTip>
           </span>
           {button(t("docs.jobs.do.continue"), () => start(look))}
         </div>
-      ) : !lines.length && !jobs.length && result.checked_at ? (
+      ) : quiet && result.checked_at ? (
         <span className="docs-ok muted">
           <Icon name="check" />
           {t("docs.care.clear")} ·{" "}
@@ -205,8 +214,11 @@ export function Care({ care, show }: { care: CareState; show: (code: DocumentFil
             <div className="docs-task" key={offer.id}>
               <span>
                 <span className="docs-offer">
-                  <b data-tip="">{offer.label}</b> {t("docs.care.same")}
-                  <InfoTip>{t("docs.care.info.same")}</InfoTip>
+                  <b data-tip="">{offer.label}</b>
+                  <span>
+                    {t("docs.care.same")}
+                    <InfoTip>{t("docs.care.info.same")}</InfoTip>
+                  </span>
                 </span>
                 <small>{offer.name}</small>
               </span>
@@ -218,12 +230,14 @@ export function Care({ care, show }: { care: CareState; show: (code: DocumentFil
         return (
           <div className="docs-task" key={code}>
             <span>
-              {t(`docs.care.${code}`, { count, size: formatSize(line.bytes, i18n.language) })}
-              {code !== "changed" && (
-                <InfoTip tone={code === "zotero_trash" ? "warning" : undefined}>
-                  {t(`docs.care.info.${info}`)}
-                </InfoTip>
-              )}
+              <span className="docs-task__label">
+                {t(`docs.care.${code}`, { count, size: formatSize(line.bytes, i18n.language) })}
+                {code !== "changed" && (
+                  <InfoTip tone={code === "zotero_trash" ? "warning" : undefined}>
+                    {t(`docs.care.info.${info}`)}
+                  </InfoTip>
+                )}
+              </span>
               {code === "not_found" && looked && count === 1 && <small>{last.data}</small>}
             </span>
             {action(line)}

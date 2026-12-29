@@ -34,8 +34,7 @@ const ROW = {
   digest: null as string | null,
 };
 
-function mock(asked: unknown[]) {
-  let rows: (typeof ROW)[] = [];
+function mock(asked: unknown[], rows: (typeof ROW)[] = []) {
   server.use(
     http.get("/api/v1/documents", () => HttpResponse.json({ items: rows, cursor: null, no_card: 0 })),
     http.get("/api/v1/documents/jobs", () => HttpResponse.json({ items: [] })),
@@ -246,8 +245,51 @@ test("the lookup wheel stays in Find and a reference becomes a title with public
   expect(screen.getByRole("button", { name: "Отмена" })).toHaveClass("button--outline");
 });
 
-test("care folds after the first of three, excludes requests and focuses the safe choice", async () => {
+test("the empty page has no care row, even after a check", async () => {
   mock([]);
+  const result = { ...care([]), checked_at: "2026-12-26T10:00:00Z" };
+  server.use(http.get("/api/v1/documents/care", () => HttpResponse.json(result)));
+  const { container } = await renderWithApp(<DocumentsPage />);
+  await screen.findByText("Файлы останутся на своём месте");
+  expect(container.querySelector(".docs-care")).toBeNull();
+});
+
+test("a folder being read takes precedence over an earlier all clear", async () => {
+  mock([], [ROW]);
+  const result = { ...care([]), checked_at: "2026-12-26T10:00:00Z" };
+  const job = { id: ID, kind: "folder", state: "running", total: 3, done: 1, failed: 0 };
+  server.use(
+    http.get("/api/v1/documents/care", () => HttpResponse.json(result)),
+    http.get("/api/v1/documents/jobs", () => HttpResponse.json({ items: [job] })),
+  );
+  await renderWithApp(<DocumentsPage />);
+  await screen.findByText(ROW.label);
+  expect(await screen.findByRole("button", { name: "Остановить" })).toBeVisible();
+  expect(screen.queryByText(/Всё в порядке/)).toBeNull();
+});
+
+test("losing the connection leaves the first page readable and retries the missing page", async () => {
+  mock([]);
+  let next = 0;
+  server.use(
+    http.get("/api/v1/documents", ({ request }) => {
+      if (!new URL(request.url).searchParams.has("cursor"))
+        return HttpResponse.json({ items: [ROW], cursor: "next", no_card: 0 });
+      if (!next++) return HttpResponse.error();
+      return HttpResponse.json({ items: [{ ...ROW, id: ID, label: "Погода" }], cursor: null, no_card: 0 });
+    }),
+  );
+  await renderWithApp(<DocumentsPage />);
+  await userEvent.click(await screen.findByRole("button", { name: "Показать ещё 40" }));
+  expect(await screen.findByText("Нет связи с amemo")).toBeVisible();
+  expect(screen.getByText(ROW.label)).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Повторить" }));
+  expect(await screen.findByText("Погода")).toBeVisible();
+  expect(screen.getByText(ROW.label)).toBeVisible();
+});
+
+test("care folds after the first of three, excludes requests and focuses the safe choice", async () => {
+  mock([], [ROW]);
   server.use(
     http.get("/api/v1/documents/care", () =>
       HttpResponse.json(
@@ -272,7 +314,7 @@ test("care folds after the first of three, excludes requests and focuses the saf
 });
 
 test("a copy saved from Zotero trash is not offered for deletion", async () => {
-  mock([]);
+  mock([], [ROW]);
   const job = {
     id: ID,
     kind: "care_keep",

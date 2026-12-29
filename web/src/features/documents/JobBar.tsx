@@ -5,7 +5,7 @@
 // «Убрать». It is not continued from here, where nothing names what would leave the computer: its window does that.
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
@@ -17,7 +17,9 @@ import { jobUndo } from "./jobUndo";
 import { Lookup } from "./Lookup";
 import "./i18n/load";
 
-export function JobBar({ folder }: { folder?: string }) {
+type Props = { folder?: string; children?: (working: boolean) => ReactNode };
+
+export function JobBar({ folder, children }: Props) {
   const { t, i18n } = useTranslation();
   const client = useQueryClient();
   const [opened, setOpened] = useState<string | null>(null);
@@ -133,6 +135,7 @@ export function JobBar({ folder }: { folder?: string }) {
   return (
     <>
       {rows}
+      {children?.(!jobs.isSuccess || running > 0 || act.isPending)}
       <Leaving>{opened && <Lookup cards={[]} job={opened} onClose={() => setOpened(null)} />}</Leaving>
     </>
   );

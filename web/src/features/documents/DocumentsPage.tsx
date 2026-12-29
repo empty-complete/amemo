@@ -191,8 +191,14 @@ export function DocumentsPage() {
           />
         )}
       </header>
-      {owner && <JobBar folder={folder} />}
-      {owner && !docs.error && !docs.isLoading && <Care care={care} show={setPicked} />}
+      {owner && (
+        <JobBar folder={folder}>
+          {(working) => {
+            if (empty || docs.error || docs.isLoading) return null;
+            return <Care care={care} show={setPicked} working={working || dropped.isPending} />;
+          }}
+        </JobBar>
+      )}
       {refs.window}
       <Suspense fallback={null}>
         <Leaving>
@@ -252,8 +258,24 @@ export function DocumentsPage() {
           onSearch={setSearch}
         />
       )}
-      {docs.error && <ReadFault error={docs.error} retry={() => void docs.refetch()} />}
-      {docs.isLoading && <RegionState state="loading" />}
+      {docs.error && (
+        <ReadFault
+          error={docs.error}
+          retry={() => void (docs.isFetchNextPageError ? docs.fetchNextPage() : docs.refetch())}
+        />
+      )}
+      {docs.isLoading && (
+        <RegionState
+          state="loading"
+          skeleton={
+            <div className="docs-list">
+              {[1, 2, 3, 4, 5].map((id) => (
+                <div key={id} className="skeleton-row" />
+              ))}
+            </div>
+          }
+        />
+      )}
       <Leaving>
         {empty && (
           <Empty>
@@ -288,7 +310,7 @@ export function DocumentsPage() {
           ))}
         </MovingRows>
       )}
-      {docs.hasNextPage && (
+      {docs.hasNextPage && !docs.isFetchNextPageError && (
         <Button
           size="sm"
           variant="ghost"

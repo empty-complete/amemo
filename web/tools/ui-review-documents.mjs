@@ -154,8 +154,9 @@ async function fixtures(page, state, json) {
     changed: i === 3,
   }));
   await route("documents", (r) => {
-    if (state.startsWith("list") && issue) return problem(r);
     const query = new URL(r.request().url()).searchParams;
+    const disconnected = state === "list-offline";
+    if (state.startsWith("list") && issue && (!disconnected || query.has("cursor"))) return problem(r);
     const filter = query.get("filter");
     const removed = rows.slice(0, 3).map((row, i) => ({
       ...row,
@@ -169,7 +170,7 @@ async function fixtures(page, state, json) {
           : filter === "not_found"
             ? rows.slice(2, 3)
             : rows;
-    return json(r, { items, cursor: null, no_card: 0 });
+    return json(r, { items, cursor: disconnected ? "next" : null, no_card: 0 });
   });
   const held = ["Обзор.pdf", "Расчёт.pdf", "Схема.pdf", "Наблюдения.pdf"].map((name, i) => ({
     name,
@@ -334,6 +335,11 @@ async function documentsPage(page, state, { t, open, openMenu, phone }) {
   const add = () => press(head, "docs.do.add");
   const more = () => press(head, "record.more");
   const kind = state.split("-")[0];
+  if (state === "list-offline") {
+    await press(page, "docs.page.more");
+    await page.getByText(t("docs.page.disconnected")).waitFor();
+    await rows.first().scrollIntoViewIfNeeded();
+  }
   if (state === "list-what") await head.locator(".infotip__btn").click();
   if (state === "list-whole") {
     await rows.nth(1).locator(".docs-row__label").hover();
@@ -352,7 +358,7 @@ async function documentsPage(page, state, { t, open, openMenu, phone }) {
   }
   if (state === "list-toast") await press(care, "docs.do.create");
   if (state === "list-nothing") {
-    await page.locator(".docs-search input").fill("нелинейность");
+    await page.getByRole("searchbox", { name: t("docs.page.search") }).fill("нелинейность");
     await page.waitForTimeout(350);
   }
   if (state === "list-drop") {

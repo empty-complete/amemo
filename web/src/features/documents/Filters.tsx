@@ -1,6 +1,5 @@
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { Icon } from "../../ui/icons";
 import { Select } from "../../ui/Select";
 import type { DocumentFilter } from "./useDocuments";
 
@@ -60,16 +59,14 @@ export function Filters({
           </div>
         </>
       )}
-      <label className="docs-search">
-        <Icon name="search" size={14} />
-        <input
-          type="search"
-          value={words}
-          aria-label={t("docs.page.search")}
-          placeholder={t("docs.page.search")}
-          onChange={(e) => onWords(e.target.value)}
-        />
-      </label>
+      <input
+        className="fld docs-search"
+        type="search"
+        value={words}
+        aria-label={t("docs.page.search")}
+        placeholder={t("docs.page.search")}
+        onChange={(e) => onWords(e.target.value)}
+      />
     </div>
   );
 }
