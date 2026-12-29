@@ -3321,6 +3321,7 @@ const scenes = {
       .locator(".undo")
       .getByText(/^Сохранено в «/)
       .waitFor();
+    await page.locator("main h1").first().waitFor();
     await shot(page, "115-access-own");
   },
   // 115. the other two reasons under the same words: one may only read there now, and the record is there no more

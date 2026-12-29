@@ -251,7 +251,13 @@ async function fixtures(page, state, json) {
     unread: [14, 96, 210].map((line) => ({ line })),
     unread_count: has("unread") ? 3 : 0,
   });
-  await route("documents/retractions/check", (r) => (has("look") ? pause(r) : has("failed")));
+  await route("documents/retractions/check", (r) => {
+    if (has("look")) return pause(r);
+    if (has("failed")) return error(r, "lookup_offline");
+    const retracted = has("found") ? [id(0), id(1)] : [];
+    const list = { source: "retraction_watch", fetched: now, written: retracted.length, proposals: 0 };
+    return json(r, { checked: 50, retracted, ...list });
+  });
   for (let i = 0; i < 2; i++) {
     await answer("documents/" + id(i), {
       ...rows[i],
@@ -415,7 +421,11 @@ async function documentsPage(page, state, { t, open, openMenu, phone }) {
     await more();
     await choose("docs.page." + { references: "list", export: "export", retracted: "retract" }[kind]);
     if (state.endsWith("-menu")) await box.locator(".uisel button").first().click();
-    if (kind === "retracted" && state !== "retracted") await press(box, "docs.retract.do.check");
+    if (kind === "retracted" && state !== "retracted") {
+      await press(box, "docs.retract.do.check");
+      const wait = box.getByText(t("docs.retract.wait"), { exact: true });
+      await wait.waitFor({ state: state === "retracted-look" ? "visible" : "detached" });
+    }
   }
   if (kind === "import" || kind === "files") {
     await add();
