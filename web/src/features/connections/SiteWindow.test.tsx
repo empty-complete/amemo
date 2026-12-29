@@ -2,7 +2,9 @@
 // code.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
+import { http } from "msw";
 import { cloudMock } from "../../mocks/access";
+import { server } from "../../mocks/node";
 import { appsPage, button, menu, press, resetApps, row, says, sentFromHere } from "../../test/apps";
 import { choose } from "../../test/select";
 import { CHATGPT_PAGE, CHECKING, claudeLink } from "../cloud/api";
@@ -148,6 +150,30 @@ test("ChatGPT takes no link: the address is copied before its page opens", async
   await user.click(within(steps).getByRole("button", { name: "Открыть ChatGPT" }));
   await waitFor(() => expect(opened).toHaveBeenCalledWith(CHATGPT_PAGE, ...NEW_TAB));
   expect(await navigator.clipboard.readText()).toBe(AMEMO);
+});
+
+test("an earlier refusal stays hidden while a new sign-in starts", async () => {
+  const user = userEvent.setup();
+  const detail = "this tailnet does not allow public addresses: ask its admin";
+  cloudMock.set({ enabled: false, state: "off", detail });
+  cloudMock.starts({ state: "needs_sign_in", action_url: SIGN });
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  server.use(http.post("/api/v1/cloud-access/start", () => held));
+  await appsPage();
+  await press(user, "Подключить, Claude Cloud");
+  const steps = await dialog();
+  try {
+    await user.click(within(steps).getByRole("button", { name: "Войти" }));
+    expect(now(steps)).toContain("Войдите в Tailscale");
+    expect(within(steps).queryByRole("alert")).toBeNull();
+    expect(within(steps).queryByRole("button", { name: "Открыть Tailscale" })).toBeNull();
+  } finally {
+    release();
+  }
+  await waitFor(() => expect(opened).toHaveBeenLastCalledWith(SIGN, ...NEW_TAB));
 });
 
 test.each([
