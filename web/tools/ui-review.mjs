@@ -5951,7 +5951,7 @@ const scenes = {
         if (name === "loud")
           await page
             .locator(".fx-scene__text")
-            .filter({ hasNotText: t("speech.speak") })
+            .filter({ hasNotText: t("speech.now") })
             .waitFor();
         const scene = page.locator(".fx-scene");
         const grown = await box(scene);

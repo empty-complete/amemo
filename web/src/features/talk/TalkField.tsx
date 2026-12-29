@@ -235,7 +235,7 @@ export function TalkField({
         ref={field}
         rows={1}
         aria-label={name}
-        placeholder={speech.recording ? t("speech.speak") : name}
+        placeholder={speech.recording ? t("speech.now") : name}
         value={text}
         readOnly={speech.phase === "transcribing"}
         enterKeyHint={hint}

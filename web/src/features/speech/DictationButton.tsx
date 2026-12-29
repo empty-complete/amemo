@@ -369,7 +369,7 @@ export function useDictation({
               <>
                 {draft}
                 {interim && draft && !/\s$/u.test(draft) && " "}
-                <span>{interim || (!draft && recording && t("speech.speak"))}</span>
+                <span>{interim || (!draft && recording && t("speech.now"))}</span>
               </>
             }
             anchor={mic.current}
