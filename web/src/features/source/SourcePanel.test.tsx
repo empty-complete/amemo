@@ -77,7 +77,7 @@ test("one mark slides beneath both source numbers in either direction", async ()
   expect(mark).toHaveStyle({ transform: "translate(30px, 0px)" });
 });
 
-test("an absent file has one action and keeps its quote, even with a witness", async () => {
+test("an absent file offers both ways to find it and keeps its quote, even with a witness", async () => {
   server.use(http.get("/api/v1/objects/:id", () => HttpResponse.json(fileView("not_found"))));
   await renderWithApp(
     <SourcePanel
@@ -88,7 +88,9 @@ test("an absent file has one action and keeps its quote, even with a witness", a
       onActive={() => {}}
     />,
   );
-  expect(await screen.findByRole("button", { name: "Указать файл" })).toBeVisible();
+  const choose = await screen.findByRole("button", { name: "Указать файл" });
+  expect(choose).toBeVisible();
+  expect(screen.getByRole("button", { name: "Найти" }).parentElement).toBe(choose.parentElement);
   expect(screen.getAllByText("Файл не найден")).toHaveLength(1);
   expect(screen.queryByText("Не сверено")).toBeNull();
   expect(screen.queryByText(/Анна/)).toBeNull();
