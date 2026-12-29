@@ -1,6 +1,6 @@
 import {
   atom, Badge, Box, Button, Callout, Code, CodeView, EmptyState, env, Input, KeyValue,
-  List, ListItem, plugin, read, Row, Select, set, Spinner, Stack, Tab, Tabs, Text
+  List, ListItem, plugin, read, Select, set, Spinner, Stack, Tab, Tabs, Text
 } from 'orca'
 import type { LocalizedText, MemoryStatus, RecordView, SearchItem } from './protocol'
 import { preparePrompt, workflows } from './workflows'
