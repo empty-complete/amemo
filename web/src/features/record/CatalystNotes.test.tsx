@@ -79,10 +79,11 @@ async function open(noted: Parameters<typeof notesMock.put>[1]) {
 const press = async (user: ReturnType<typeof userEvent.setup>, name: string, role = "button") =>
   user.click(await screen.findByRole(role, { name }));
 /** «Вернуть» brings this back and leaves those records as they are now. */
-const revert = (noted: Parameters<typeof notesMock.put>[1], kept: string[] = []) =>
+const revert = (noted: Parameters<typeof notesMock.put>[1], kept: string[] = [], wait?: Promise<void>) =>
   server.use(
-    http.post("/api/v1/changesets/:id/revert", ({ params }) => {
+    http.post("/api/v1/changesets/:id/revert", async ({ params }) => {
       notesMock.sent.push([`/changesets/${params.id}/revert`, {}]);
+      await wait;
       notesMock.put(N1, noted);
       return HttpResponse.json({
         changeset_id: id(60),
@@ -102,14 +103,14 @@ test.each([
     "Каталист: связал с «Канатная дорога» и ещё 1, теги #расчёт, #опоры, человек: Анна Белова (не уверен) и ещё 5",
     "Каталист: связал с «Канатная дорога», «Опоры», теги #расчёт, #опоры, человек: Анна Белова (не уверен), " +
       "вид «решение», папка «Расчёты», кристалл «Работа», название, дата 12 ноября",
-    " · Вернуть · Перепроверить",
+    " Вернуть Перепроверить",
   ],
   [
     "en",
     "Catalyst: linked to “Канатная дорога” and 1 more, tags #расчёт, #опоры, person: Анна Белова (not sure) and 5 more",
     "Catalyst: linked to “Канатная дорога”, “Опоры”, tags #расчёт, #опоры, person: Анна Белова (not sure), " +
       "kind “решение”, folder “Расчёты”, crystal “Работа”, title, dated November 12",
-    " · Undo · Check again",
+    " Undo Check again",
   ],
 ])("the line says all he did in one order, three pieces first: %s", async (lang, short, whole, end) => {
   const acts: S["NoteAct"][] = [
@@ -131,14 +132,25 @@ test.each([
   );
   const line = document.querySelector(".catline");
   expect(line?.textContent).toBe(short + end);
+  expect(line?.querySelectorAll(".catline__acts .smallbtn")).toHaveLength(2);
+  expect(line?.querySelectorAll(".morebtn > svg.turns")).toHaveLength(2);
   await userEvent.click(screen.getByRole("button", { name: /5/ }));
   expect(line?.textContent).toBe(whole + end);
+  expect(line).toHaveFocus();
 });
 
 test("«Вернуть» takes all of it back, and what was changed since is named", async () => {
   const user = await open({ catalyst: did(ANNA) });
-  revert({ catalyst: undefined }, [OTHER]);
-  await press(user, "Вернуть");
+  let release = () => {};
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  revert({ catalyst: undefined }, [OTHER], wait);
+  const undo = await screen.findByRole("button", { name: "Вернуть" });
+  await user.click(undo);
+  expect(undo).toHaveAttribute("aria-busy", "true");
+  await user.click(undo);
+  release();
   const kept = views[OTHER].payload.label.ru;
   expect(await screen.findByText(`Как было. Изменено позже: «${kept}»`)).toBeInTheDocument();
   await waitFor(() => expect(document.querySelector(".catline")).toBeNull());
@@ -155,7 +167,8 @@ test("one press answers for all records, can be taken back for a moment, then th
   await press(user, "Новый человек");
   const back = await screen.findByRole("button", { name: "Вернуть" });
   await waitFor(() => expect(back).toHaveFocus());
-  expect(back.closest("p")).toHaveTextContent("Тимур — новый человек, в 4 записях · Вернуть");
+  expect(back).toHaveClass("smallbtn");
+  expect(back).toHaveAccessibleDescription("Тимур — новый человек, в 4 записях");
   revert({ marks: [WHO, WHICH] });
   await user.click(back);
   expect(await screen.findByText("Как было")).toBeInTheDocument();

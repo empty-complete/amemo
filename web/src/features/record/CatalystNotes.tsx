@@ -33,6 +33,7 @@ export default function CatalystNotes({ view }: { view: S["RecordView"] }) {
   const qc = useQueryClient();
   // one deed at a time: a second press does nothing, and no button loses the focus by it
   const busy = useRef(false);
+  const [undoing, setUndoing] = useState<string>();
   const [done, setDone] = useState<{ text: string; changeset: string } | null>(null);
   // the question just answered: the record is read again a moment later
   const [answered, setAnswered] = useState("");
@@ -57,9 +58,10 @@ export default function CatalystNotes({ view }: { view: S["RecordView"] }) {
     return () => clearTimeout(timer);
   }, [done]);
 
-  const run = async (deed: () => Promise<unknown>) => {
+  const run = async (deed: () => Promise<unknown>, changeset?: string) => {
     if (busy.current) return;
     busy.current = true;
+    setUndoing(changeset);
     try {
       await landOwnSaves(record);
       await deed();
@@ -69,6 +71,7 @@ export default function CatalystNotes({ view }: { view: S["RecordView"] }) {
       if (e instanceof ApiError) void qc.invalidateQueries({ queryKey: q.record(record).queryKey });
     } finally {
       busy.current = false;
+      setUndoing(undefined);
     }
   };
   const said = (r: S["NoteAnswered"], text: string) => {
@@ -120,7 +123,7 @@ export default function CatalystNotes({ view }: { view: S["RecordView"] }) {
       setAnswered("");
       await qc.invalidateQueries();
       remark(names.length ? t("notes.undone_but", { names: names.join(", ") }) : t("notes.undone"));
-    });
+    }, changeset);
   const again = () =>
     run(async () => {
       data(
@@ -145,6 +148,7 @@ export default function CatalystNotes({ view }: { view: S["RecordView"] }) {
       {line?.changeset && (
         <CatalystLine
           acts={line.acts}
+          undoing={undoing === line.changeset}
           onUndo={() => line.changeset && takeBack(line.changeset)}
           onAgain={look?.state === "open" ? undefined : again}
           onOther={setWrong}
@@ -167,17 +171,19 @@ export default function CatalystNotes({ view }: { view: S["RecordView"] }) {
       <Unfold open={!!done}>
         {done && (
           <p className="catask__done">
-            <span id={id}>{done.text}</span>
-            {" · "}
-            <button
-              ref={back}
-              type="button"
-              className="linkbtn"
-              aria-describedby={id}
-              onClick={() => takeBack(done.changeset)}
-            >
-              {t("notes.undo")}
-            </button>
+            <span id={id}>{done.text}</span>{" "}
+            <span className="catline__acts">
+              <button
+                ref={back}
+                type="button"
+                className="smallbtn"
+                aria-describedby={id}
+                aria-busy={undoing === done.changeset || undefined}
+                onClick={() => takeBack(done.changeset)}
+              >
+                {t("notes.undo")}
+              </button>
+            </span>
           </p>
         )}
       </Unfold>
