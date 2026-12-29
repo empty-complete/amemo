@@ -6,7 +6,8 @@ SET policy = policy - ARRAY['runs', 'parallel', 'tokens', 'calls', 'chat_reserve
 WHERE policy ?| ARRAY['runs', 'parallel', 'tokens', 'calls', 'chat_reserve'];
 
 -- Jobs still honour an earlier assignment. Drop only obsolete keys and choices that repeat the default.
--- Within each client use the order of tariffs.candidates at this update.
+-- Within each client use the order of tariffs.candidates at this update; the reviewer reads it from the end, so that
+-- the second look is of another model (orchestrator.definition).
 WITH models(provider, client, model, effort, pos) AS (
     VALUES ('claude', 'claude-api', 'claude-sonnet-5-5', 'low', 1),
            ('claude', 'claude-api', 'claude-opus-5-5', 'low', 2),
@@ -52,8 +53,9 @@ WITH models(provider, client, model, effort, pos) AS (
     WHERE role IN ('catalyst', 'linker', 'reviewer', 'verifier') AND (
         -- A sign-in follows its client across model changes. The environment can choose it too.
         (pin->>'client' NOT IN ('claude-code', 'codex') AND NOT EXISTS (SELECT FROM paid WHERE choice = pin))
-        OR (pin = (SELECT choice FROM choices ORDER BY array_position(priority, client), pos LIMIT 1)
-            -- With an independent check even the first model can be ruled out by the preceding step.
+        OR (pin = (SELECT choice FROM choices
+                   ORDER BY array_position(priority, client), CASE role WHEN 'reviewer' THEN -pos ELSE pos END LIMIT 1)
+            -- With an independent check even his default can be ruled out by the preceding step.
             AND NOT (role = 'reviewer' AND (SELECT independent_review FROM maintenance_state))
             -- Even an inactive key can come back before this sign-in in the owner's order.
             AND NOT (pin->>'client' IN ('claude-code', 'codex') AND

@@ -116,9 +116,8 @@ def test_http_review_replays_without_new_payment_and_preserves_credit(dialogue_r
     assert not calls and client.post(URL, json=body).json() == result
     for _ in range(2):
         assert recovery.tick(state.pool.connection, state.catalyst_registry, state.catalyst_owner, lambda: True)
-    # an ordinary review starts with the first model of the key, as every other role; only an independent one skips it
-    first = next(iter(tariffs.RATES))
-    assert calls == [("dialectician", first), ("reviewer", first)]
+    # the second look is of another model of the same key
+    assert calls == [("dialectician", next(iter(tariffs.RATES))), ("reviewer", list(tariffs.RATES)[1])]
     assert pg.execute("SELECT count(*) FROM atom_revision").fetchone()[0] == count
     assert client.get(URL + "/badge").json()["count"] == 1
     thread = URL + "/threads/" + result["thread"]

@@ -78,8 +78,8 @@ def test_without_any_connection_the_refusal_says_what_to_connect(compare, monkey
     assert denied.status_code == 409 and denied.json()["code"] == "connection_required"
 
 
-@pytest.mark.parametrize(("independent", "reviewer"), [(False, "claude-sonnet-5-5"), (True, "claude-opus-5-5")])
-def test_claude_api_key_alone_runs_a_question_with_context(compare, pg, monkeypatch, independent, reviewer):
+@pytest.mark.parametrize("independent", [False, True])
+def test_claude_api_key_alone_runs_a_question_with_context(compare, pg, monkeypatch, independent):
     client, body, calls = compare
     monkeypatch.setattr(executors, "available", lambda client, env=None: "executor_missing")
     accounts.add(pg, "claude", "Work key", "fake-claude-key")
@@ -89,12 +89,12 @@ def test_claude_api_key_alone_runs_a_question_with_context(compare, pg, monkeypa
     job = client.post(URL, json=body)
     assert job.status_code == 200, job.text
     run(client)
-    assert [(c, m) for c, m, _ in calls] == [("claude-api", "claude-sonnet-5-5"), ("claude-api", reviewer)]
+    assert [(c, m) for c, m, _ in calls] == [("claude-api", "claude-sonnet-5-5"), ("claude-api", "claude-opus-5-5")]
     assert all(keys == {"ANTHROPIC_API_KEY": "fake-claude-key"} for _, _, keys in calls)
     assert pg.execute("SELECT state FROM catalyst_job").fetchone()[0] in ("completed", "partial")
 
 
-def test_the_update_keeps_a_reviewer_on_the_first_model_of_the_key(serve, pg, migrations_before, monkeypatch):
+def test_the_update_keeps_the_cheaper_model_given_to_the_reviewer(serve, pg, migrations_before, monkeypatch):
     monkeypatch.setattr(executors, "available", lambda client, env=None: "executor_missing")
     with migrations_before("0106_catalyst_numbers.sql"):
         db.prepare(pg)
@@ -106,7 +106,8 @@ def test_the_update_keeps_a_reviewer_on_the_first_model_of_the_key(serve, pg, mi
         pg.execute("INSERT INTO catalyst_settings (owner, policy) VALUES (%s, %s::jsonb)",
                    (owner, json.dumps({"cost": 1000, "roles": roles})))
     client, body, calls = comparison(serve(), pg)
-    assert resources.settings(pg, owner)["roles"] == {"linker": opus}
+    # his own model differs from the one he would take by himself and stays, so his steps cost what they did before
+    assert resources.settings(pg, owner)["roles"] == {"reviewer": sonnet, "linker": opus}
     client.post(URL, json=body).raise_for_status()
     # A comparison queued by a19 has this fingerprint. A different one leaves it paused with plan_changed.
     plan, snap = pg.execute("SELECT plan, snapshot FROM catalyst_job").fetchone()
@@ -578,7 +579,8 @@ def test_with_a_role_assigned_to_the_key_waiting_still_finishes_the_job(compare,
 
 
 def test_after_continue_on_the_key_a_cheaper_model_is_taken_without_another_question(compare, pg, monkeypatch):
-    """The key has 30 cents for the day. Both steps use its first model within that sum without a second question."""
+    """The key has 30 cents for the day: the reviewer's first model costs more than is left, so the next ready one
+    by the owner's order runs; no per-step question comes back."""
     client, body, calls = compare
     signin(monkeypatch)
     keyed(client, pg, cost=30)
