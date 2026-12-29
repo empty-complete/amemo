@@ -31,6 +31,7 @@ import { HAND, livingHands } from "./hands";
 import { endText, type Fate, landText, nextTry, tryAgain } from "./land";
 import { type Draft, emptyDraft, fromPayload, type Template } from "./proposal";
 import { type Session, type SessionState, touch } from "./session";
+import { sourceOf } from "./source";
 import { flushAll, resetQueue, undo, usePending, wayOf } from "./submitQueue";
 
 const KEY = draftKey("edit", N1);
@@ -407,6 +408,19 @@ const lines = () => {
   return result.current;
 };
 const labels = (seen: Service) => seen.sent.map((x) => (x.payload.label as { ru: string }).ru);
+
+test("a change in the source left in another window checks the field before taking its record", async () => {
+  const seen = typedService();
+  ask();
+  const left = loadDraft(KEY) as Draft;
+  const source = sourceOf(left, "ru").replace("kind: note", "kind: artifact");
+  saveDraft(KEY, { ...left, session: { ...touch(undefined, of, "held"), source } });
+  layDown(MAST, made);
+  expect(await endText(known(), KEY, "press", {}, true)).toBe("written");
+  expect(lines().map((x) => x.toast)).toContain(`Нет поля для связи с «${NAME}»`);
+  expect(seen.sent[0]?.payload.kind).toBe("artifact");
+  expect(laidDown(MAST)?.ref).toBe(VALUE);
+});
 
 test.each([
   ["over a record", KEY],

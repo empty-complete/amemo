@@ -1447,6 +1447,35 @@ test("another saved without my title: it stays on the page until I choose", asyn
   shared.leave();
 });
 
+test("a kind in the source without the waiting field names the link it cannot take", async () => {
+  const key = ownDraftKey("b1");
+  const asked = [{ key, label: "Опора", at: "values.about" }];
+  saveDraft(key, { ...emptyDraft(), label: "Опора" });
+  await renderWithApp(
+    <RecordEditor
+      draftKey="source-kind"
+      session={onPage().session}
+      onQueued={vi.fn()}
+      onCancel={vi.fn()}
+      initial={{ ...emptyDraft(), label: "Мачта", asked }}
+    />,
+  );
+  await screen.findByRole("textbox", { name: "Текст записи" });
+  toggleSource();
+  const source = await screen.findByLabelText("Исходник записи");
+  await waitFor(() => expect(source).toHaveTextContent("kind: note"));
+  const view = EditorView.findFromDOM(source);
+  if (!view) throw new Error("Missing editor");
+  const from = view.state.doc.toString().indexOf("note");
+  act(() => view.dispatch({ changes: { from, to: from + 4, insert: "artifact" }, userEvent: "input.type" }));
+  toggleSource();
+  await waitFor(() => expect(loadDraft("source-kind")?.kind).toBe("artifact"));
+  expect(loadDraft("source-kind")?.asked).toBeUndefined();
+  const { result } = renderHook(usePending);
+  expect(result.current.map((x) => x.toast)).toContain("Нет поля для связи с «Опора»");
+  expect(loadDraft(key)?.label).toBe("Опора");
+});
+
 test("a property the source does not show stays after it", async () => {
   const extra = [
     { property: "source", label: "Source", value: "Справочник" },

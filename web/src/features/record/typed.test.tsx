@@ -972,6 +972,20 @@ test("a text is joined with the field that waits: with the link, or a line says 
   expect(seen.sent).toMatchObject([{ base_revision: 2, payload: { label: { ru: TYPED }, about } }]);
 });
 
+test("a joining names a missing field and undo gives it back with its waiting record", async () => {
+  typedService({}, [views[N1].payload, { ...THEIRS, kind: "artifact" }]);
+  noDispute(undefined, "artifact");
+  const asked = asking();
+  layDown(MAST, { ref: VALUE, label: NAME, by: "" });
+  const { user } = await openPage();
+  await press(user, JOIN, await line("Есть правка"));
+  await saveJoined(user);
+  expect(await screen.findByText(`Нет поля для связи с «${NAME}»`)).toBeInTheDocument();
+  await press(user, "Отменить");
+  expect(loadDraft(KEY)?.asked).toEqual(asked);
+  expect(laidDown(MAST)?.ref).toBe(VALUE);
+});
+
 test("an own record takes the field that waits: with the link, or a line says there is none", async () => {
   const seen = noAccess();
   server.use(http.post("/api/v1/records/away", () => HttpResponse.json({ done: [], skipped: [] })));

@@ -18,7 +18,7 @@ import { i18n } from "../../app/i18n";
 import { writeGate } from "../team/state";
 import { deviationPacket, nameOf } from "../team-work/deviation";
 import { readRecord } from "./afterOwnSaves";
-import { cameTo, layDown, noLink, notMade, takeAway, withAsked, withRef } from "./asked";
+import { cameTo, layDown, noLink, notMade, sourceFields, takeAway, withAsked, withRef } from "./asked";
 import {
   authorOf,
   draftMark,
@@ -293,11 +293,16 @@ async function takeAsked(qc: QueryClient, key: string, there: () => boolean): Pr
   if (all.some(({ came }) => came.is === "silent")) return { lines: [], silent: true };
   const made = all.flatMap(({ a, came }) => (came.is === "made" ? [{ ...a, ref: came.ref }] : []));
   const waits: Asked[] = all.flatMap(({ a, came }) => (came.is === "typed" ? [a] : []));
-  const put = (text: Draft) =>
-    withAsked(
-      made.reduce((to, x) => withRef(to, x.at, x.ref), text),
-      waits,
-    );
+  // Undoing a joining gives back its original kind and fields, including those absent from the joined text.
+  const put = (text: Draft) => {
+    let next = text;
+    const left = (text.asked ?? []).filter((a) => {
+      const answer = all.find((x) => x.a.key === a.key)?.came;
+      if (answer?.is === "made") next = withRef(next, a.at, answer.ref);
+      return !answer || answer.is === "typed";
+    });
+    return withAsked(next, left);
+  };
   // with a link more it is another text, and goes under another key: one key never has two contents
   const session = made.length ? { ...s, n: (s.n ?? 0) + 1 } : s;
   saveDraft(key, { ...put(now), session });
@@ -756,7 +761,7 @@ export async function endText(
   const of = { by: me ? authorOf(me) : "", crystal: null, base: null };
   const was = left.session ?? touch(undefined, of);
   if (foreign(qc, was)) return "gone";
-  const text = asRead(left);
+  let text = asRead(left);
   // a new record has a page by its key, and is where it was begun
   const fresh = key.startsWith(NEW);
   const ref = fresh ? key : refOf(key);
@@ -765,6 +770,18 @@ export async function endText(
     saveDraft(key, { ...left, session: { ...was, state: "refused", why, hand: HAND } });
     if (!pages.has(ref)) failed(notSaved(left.label, why), leadTo(ref));
     return "kept";
+  }
+  if (text.kind !== left.kind && left.asked?.length) {
+    const mark = draftMark(key);
+    const forms =
+      known.forms ??
+      (await qc.ensureQueryData({ ...q.templates("atom", was.crystal), retry: false }).catch(() => null));
+    if (draftMark(key) !== mark || foreign(qc, was)) return "gone";
+    if (!forms) {
+      failed(notSaved(left.label, i18n.t("region.offline")), leadTo(ref));
+      return "kept";
+    }
+    text = sourceFields(left, text, forms, remark);
   }
   if (fresh && !hasText(text)) {
     dropDraft(key);

@@ -98,14 +98,14 @@ export function typedService(
 /** What another wrote as the second revision is joined with the typed text, and no place is disputed, but for the one
  * given: it waits for a text of one's own. As the service does it, what stands in <private>…</private> is taken out
  * without a word. */
-export function noDispute(but?: components["schemas"]["VersionPlace"]) {
+export function noDispute(but?: components["schemas"]["VersionPlace"], kind?: string) {
   server.use(
     http.post("/api/v1/records/:ref/versions/draft/preview", async ({ request }) => {
       const asked = JSON.stringify(await request.json()).replace(/<private>.*?<\/private>/g, "");
       const { payload, choices } = JSON.parse(asked) as Asked;
       const own = choices?.[0]?.text;
       const places = but && !own ? [but] : [];
-      const joined = own ? { ...payload, body: { ru: own } } : payload;
+      const joined = { ...payload, ...(own && { body: { ru: own } }), ...(kind && { kind }) };
       return HttpResponse.json({
         base: null,
         digest: "sha256:draft",

@@ -77,7 +77,7 @@ export default function LeftText({
   const ownText: OwnTextNow = async () => {
     const left = loadDraft(at);
     if (!left) return null;
-    const goes = await wholeOf(qc, left);
+    const goes = await wholeOf(qc, left, forms.data);
     whole.current = goes;
     const form = forms.data?.find((x) => x.code === goes.kind);
     const { payload } = toProposal(goes, form, { recordId: NEW_REF }).proposal;

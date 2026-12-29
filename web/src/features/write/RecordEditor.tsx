@@ -29,7 +29,16 @@ import { useRemoteOf, writeGate } from "../team/state";
 import { useAllowedKinds, useKindsOf } from "../team-work/allowed";
 import { type TextStyle, textAttributes } from "../text/textStyle";
 import { cardBegan, goesAlone, overShared } from "./afterShared";
-import { beginText, cameOf, noLink, takeAway, withAsked, withMade } from "./asked";
+import {
+  beginText,
+  cameOf,
+  missingFields,
+  noLink,
+  sourceFields,
+  takeAway,
+  withAsked,
+  withMade,
+} from "./asked";
 import type { BodyEditorApi, Hit, Suggest, VoiceField } from "./BodyEditor";
 import {
   draftMark,
@@ -567,7 +576,7 @@ export function RecordEditor(p: RecordEditorProps) {
   take.current = () => {
     const s = typing.current;
     const shut = s?.sent || s?.state === "apart" || (s?.state === "shared" && !sharedText);
-    if (taking.current || ended.current || !latest.current.asked || shut) return;
+    if (taking.current || ended.current || !latest.current.asked || shut || source) return;
     const may = (at: string) => {
       const f = fieldsOf(tpl).find((x) => at === `values.${x.key}`);
       return !f || !storedKeys(f).some(fieldWaits);
@@ -683,6 +692,8 @@ export function RecordEditor(p: RecordEditorProps) {
     letters.current = true;
     keep(latest.current, { source: text });
   };
+  const readSource = (draft: Draft, text: string) =>
+    sourceFields(draft, withSource(draft, text, p.base), templates.data, remark);
   const fromSource = (): Draft | null => {
     const { text, made } = inSource.current;
     // only looked at: the text stays as it was, to the letter
@@ -691,7 +702,7 @@ export function RecordEditor(p: RecordEditorProps) {
       return latest.current;
     }
     try {
-      const next = withSource(d, text, p.base);
+      const next = readSource(d, text);
       inSource.current = { text, made: text };
       change(next);
       setSource(false);
@@ -986,7 +997,7 @@ export function RecordEditor(p: RecordEditorProps) {
     const { text: typedSource, made } = inSource.current;
     if (source && typedSource !== made) {
       try {
-        text = withSource(text, typedSource, p.base);
+        text = readSource(text, typedSource);
       } catch {
         keep(text, { state: "refused", why: t("session.why.unread"), source: typedSource });
         return close(!fresh);
@@ -1131,7 +1142,10 @@ export function RecordEditor(p: RecordEditorProps) {
       onConfigure={p.onConfigure}
       kinds={p.recordId ? undefined : offered}
       onChange={(nt: Template) => {
-        if (!p.recordId && p.onKind?.(nt.code, d)) return;
+        if (!p.recordId && p.onKind?.(nt.code, d)) {
+          missingFields(d, { ...d, asked: undefined }, remark);
+          return;
+        }
         // what was typed in the other language before the shared text opened takes its part of «Решили» too
         const beside = sharedText?.beside;
         const texts = {
@@ -1154,6 +1168,7 @@ export function RecordEditor(p: RecordEditorProps) {
         if (beside && live && said)
           beside.text =
             withDecision({ ...texts, [live]: d.body }, said, live)[beside.slot as Lang] ?? beside.text;
+        missingFields(d, next, remark);
         if (p.recordId) return change(next);
         change(started(next, nt));
         if (source && !inSourceTyped()) makeSource();

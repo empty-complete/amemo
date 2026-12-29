@@ -18,7 +18,7 @@ import {
   saveDraft,
   saveText,
 } from "./drafts";
-import { type Asked, type Draft, emptyDraft } from "./proposal";
+import { type Asked, type Draft, emptyDraft, fieldsForKind, type Template } from "./proposal";
 import "./i18n/load";
 
 /** How long a text that ends waits for a record that ended in another window. */
@@ -153,6 +153,25 @@ const inside = (name: string) => {
   return signs.length > 40 ? `${signs.slice(0, 39).join("").trimEnd()}…` : signs.join("");
 };
 export const noLink = ({ label }: Asked) => i18n.t("asked.no_link", { name: inside(label) });
+export function missingFields(before: Draft, after: Draft, tell: (line: string) => void) {
+  for (const a of before.asked ?? []) {
+    if (!after.asked?.some((x) => x.key === a.key)) tell(i18n.t("asked.no_field", { name: inside(a.label) }));
+  }
+}
+/** A change in the source takes the same fields as a change in the form. */
+export function sourceFields(
+  before: Draft,
+  read: Draft,
+  forms: Template[] | undefined,
+  tell: (s: string) => void,
+) {
+  if (read.kind === before.kind || !before.asked?.length) return read;
+  const form = forms?.find((x) => x.code === read.kind);
+  if (!form) return read;
+  const next = fieldsForKind(read, forms?.find((x) => x.code === before.kind), form);
+  missingFields(before, next, tell);
+  return next;
+}
 export const notMade = ({ label }: Asked, why?: string) =>
   why
     ? i18n.t("asked.refused", { name: inside(label), why })

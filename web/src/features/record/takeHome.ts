@@ -1,11 +1,11 @@
 // «Сохранить у себя»: a text typed over a record that takes none of this person any more becomes a record of their own
 // (useOwnVersion.tsx). Here is what goes into it, and what is left at the place of the text.
 import type { QueryClient } from "@tanstack/react-query";
-import { cameOf, cameTo, noLink, takeAway, withAsked, withRef } from "../write/asked";
+import { cameOf, cameTo, noLink, sourceFields, takeAway, withAsked, withRef } from "../write/asked";
 import { draftMark, dropDraft, loadDraft, newDraftId, saveDraft } from "../write/drafts";
 import { hurry } from "../write/land";
 import { storedTags, tagsOf } from "../write/pack";
-import { type Asked, type Draft, typedBeside } from "../write/proposal";
+import { type Asked, type Draft, type Template, typedBeside } from "../write/proposal";
 import { asideOf, asRead, type Session, setAside } from "../write/session";
 import { remark } from "../write/submitQueue";
 import { poolSpelling } from "../write/tagPool";
@@ -28,8 +28,14 @@ async function withCome(qc: QueryClient, text: Draft): Promise<Draft> {
 }
 
 /** The whole typed text. The #tags written in it go into the field, as a save puts them there. */
-export async function wholeOf(qc: QueryClient, typed: Draft, base?: Record<string, unknown>): Promise<Draft> {
-  const text = await withCome(qc, asRead(typed) ?? typed);
+export async function wholeOf(
+  qc: QueryClient,
+  typed: Draft,
+  forms: Template[] | undefined,
+  base?: Record<string, unknown>,
+): Promise<Draft> {
+  const read = sourceFields(typed, asRead(typed) ?? typed, forms, remark);
+  const text = await withCome(qc, read);
   const found = tagsOf(text, storedTags(base));
   const tags = found.length ? await poolSpelling(qc, found).catch(() => found) : null;
   return tags ? { ...text, values: { ...text.values, tags } } : text;

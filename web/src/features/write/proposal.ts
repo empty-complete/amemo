@@ -333,18 +333,25 @@ export function fieldsForKind(d: Draft, from: Template | undefined, to: Template
     } else if (held.has(f.path)) values[f.key] = held.get(f.path);
     held.delete(f.path);
   }
-  const asked = d.asked?.flatMap((a) => {
-    if (a.at.startsWith("links.")) return [a];
-    const key = a.at.slice("values.".length);
-    const field = fields.find((f) => f.path === (paths.get(key)?.path ?? key));
-    return field ? [{ ...a, at: `values.${field.key}` }] : [];
-  });
   return {
     ...d,
     values,
     heldValues: held.size ? Object.fromEntries(held) : undefined,
-    asked: asked?.length ? asked : undefined,
+    asked: askedForKind(d, from, to),
   };
+}
+
+/** A waiting field follows its path, even if the new kind names it differently. */
+export function askedForKind(d: Draft, from: Template | undefined, to: Template | undefined) {
+  const fields = fieldsOf(to);
+  const asked = d.asked?.flatMap((a) => {
+    if (a.at.startsWith("links.")) return [a];
+    const key = a.at.slice("values.".length);
+    const path = from?.form.find((f) => f.key === key)?.path ?? key;
+    const field = fields.find((f) => f.path === path && (f.type === "object" || f.type === "record"));
+    return field ? [{ ...a, at: `values.${field.key}` }] : [];
+  });
+  return asked?.length ? asked : undefined;
 }
 
 const propIn = (path: string) => path.match(/\[property=([^\]]+)\]/)?.[1] ?? null;
