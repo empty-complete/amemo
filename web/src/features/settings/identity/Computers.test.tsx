@@ -92,11 +92,12 @@ test("the computer rows include the full code in a single question", async () =>
   // the name is chosen on that computer: the code is what a person compares
   expect(items[2]).toHaveTextContent(`Впустить «Планшет» с кодом ${CODE}?`);
   expect(items[2]?.querySelector("code")).toHaveTextContent(CODE);
-  expect(within(items[2] as HTMLElement).getByRole("button", { name: "Впустить" })).toBeInTheDocument();
-  expect(within(items[2] as HTMLElement).getByRole("button", { name: "Нет" })).toBeInTheDocument();
+  const pair = items[2]?.querySelectorAll(".settings__ctl > button");
+  expect(pair?.[0]).toHaveAccessibleName("Нет");
+  expect(pair?.[1]).toHaveAccessibleName("Впустить");
   expect(items[3]).toHaveTextContent(/Старый.*отозван 20 декабря/);
-  expect(items[4]).toHaveTextContent(/Дача.*Доступ закрыт/);
-  expect(items[4]).toHaveTextContent("ждёт связи: Кухня");
+  expect(items[4]).toHaveTextContent(/Дача.*Доступ закрыт, ждёт связи: Кухня/);
+  expect(items[4]?.querySelector(".setitem__more")).toBeNull();
 });
 
 test("a computer name cannot end the quote or supply the code in the row or password window", async () => {
@@ -138,7 +139,7 @@ test("«Повторить» on a row that waits closes the access again; a crys
   await user.click(within(row).getByRole("button", { name: "Повторить" }));
   await vi.waitFor(() => expect(row).not.toHaveTextContent("ждёт связи"));
   expect(within(ul).queryByRole("button", { name: "Повторить" })).not.toBeInTheDocument();
-  expect(await screen.findByText("Склад: закройте там")).toBeInTheDocument();
+  expect(await screen.findByText("Склад: закройте на его сервере")).toBeInTheDocument();
   // the password is not asked: nothing but the window goes
   expect(sent).toEqual([{ key: KEY("e"), body: { window: expect.any(String) } }]);
 });
@@ -189,8 +190,9 @@ test("a plain browser meets 403 door: «Код» is asked once and the request i
   );
   const ul = await list();
   await user.click(within(ul).getByRole("button", { name: "Впустить" }));
-  const dialog = await screen.findByRole("dialog", { name: "Код" });
-  expect(within(dialog).getByText("Код", { selector: "label" })).toBeVisible();
+  const dialog = await screen.findByRole("dialog", { name: "Код из терминала" });
+  expect(within(dialog).getByText("Выполните в терминале")).toBeVisible();
+  expect(within(dialog).queryByText("Код")).toBeNull();
   await user.click(within(dialog).getByRole("button", { name: "Скопировать" }));
   expect(await navigator.clipboard.readText()).toBe("amemo identity");
   await user.type(within(dialog).getByRole("textbox", { name: "Код" }), "the-code");

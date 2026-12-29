@@ -1,5 +1,5 @@
 // The places of the settings: the rows of the menu, the pages behind the rows with «›» and every setting the search
-// finds. The menu, the search and the phone list are drawn from these tables; pages/*.tsx draw the places.
+// finds. Search ranks the names in these tables ahead of aliases. The files in pages/ draw the places.
 // The raw string of settingsWindow.open() and of ?settings= stays in the store: resolve() only says which place it
 // means, so every link of an older version keeps working.
 import type { components } from "../../api/schema";
@@ -311,7 +311,6 @@ export const SETTINGS: readonly Setting[] = [
   {
     id: "base",
     at: "storage/service",
-    label: "settings.storage_about",
     words: "о кристалле база версии диагностика копии about this crystal technical details database backup",
   },
   {
@@ -550,6 +549,12 @@ export const answers = (query: string, text: string): boolean =>
   normal(query)
     .split(/\s+/)
     .every((word) => normal(text).includes(word));
+
+/** A prefix of the displayed name comes first, then its other matches, then paths and hidden words. */
+export function searchRank(query: string, name: string) {
+  if (normal(name).startsWith(normal(query.trim()))) return 0;
+  return answers(query, name) ? 1 : 2;
+}
 
 /** A setting is found only where its place is open to the person. */
 export const found = (met: ReadonlySet<Need>, setting: Setting): boolean =>

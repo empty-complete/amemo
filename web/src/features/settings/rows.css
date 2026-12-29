@@ -77,8 +77,8 @@
   --ctl: auto;
   --keep: 0rem;
   --lift: -0.25rem;
-  /* its place beside a name and a value under each other */
-  --at: 1 / 2 / 3 / 3;
+  /* beside the value, under the name */
+  --at: 2 / 2;
   position: relative;
   box-sizing: border-box;
   display: flex;
@@ -122,9 +122,11 @@
   overflow-wrap: anywhere;
 }
 /* The ring stands 4 px inside its button. */
-.settings__row > .settings__label:has(> .infotip:last-child),
-.setitem__name:has(> .infotip) {
+.settings__row > .settings__label:has(> .infotip:last-child) {
   gap: var(--s-3xs);
+}
+.setitem__name > .infotip {
+  margin-inline-start: calc(var(--s-3xs) - var(--s-2xs));
 }
 .setgroup__head > .infotip {
   margin-inline-start: calc(var(--s-3xs) - var(--s-md));
@@ -496,14 +498,15 @@
   white-space: normal;
 }
 .setitem__note {
-  flex: 0 3 auto;
-  min-width: 0;
-  overflow: hidden;
+  flex: none;
+  max-width: 50%;
   color: var(--ink-2);
   font-size: var(--t-label);
   font-weight: 400;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+}
+.setitem__note:empty {
+  display: none;
 }
 .setitem__sub {
   display: block;
@@ -565,7 +568,7 @@
 }
 /* the last dot ends where the line of the row ends, the place to press hangs out */
 :is(.settings__ctl, .setitem__menu, .setgroup__act, .setpage__acts)
-  > .button--icon-only[aria-haspopup]:last-child {
+  > :is(.button--icon-only, .iconbtn)[aria-haspopup]:last-child {
   translate: 0.625rem 0;
 }
 @media (max-width: 40rem) {
@@ -701,12 +704,21 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
   }
+  /* The Pass Card count has its own three-column row. */
+  .settings__row[data-value]:has(> .settings__ctl:not(:empty)):not(.teamsec__cards *) > .settings__label {
+    grid-column: 1 / -1;
+  }
   .settings__row[data-value]:has(> .settings__ctl:not(:empty)) > .setvalue {
     grid-area: 2 / 1;
     margin-inline-start: 0;
   }
   .settings__row[data-value] > .settings__ctl {
     grid-area: var(--at);
+  }
+  /* The weekly limit has a separate line for its sentence on wider panels (catalyst.css). */
+  .settings__row[data-value]:has(> .setvalue > .catalyst__whole):has(> .settings__ctl:not(:empty))
+    > :is(.setvalue, .settings__ctl) {
+    grid-area: 2 / auto;
   }
   .settings__row[data-value] > :is(.settings__hint, .setfault) {
     grid-column: 1 / -1;
@@ -736,8 +748,21 @@
   .setitem__phone:not([data-short] *) {
     display: inline;
   }
-  [data-short] :is(.setitem__name > :is(span:first-child, .setreach), .setitem__sub) {
+  .setitem__name:has(> .setitem__note:not(:empty)) {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  .setitem__note {
+    max-width: 100%;
+  }
+  .setitem__name > :is(span:first-child, .setreach),
+  [data-short] .setitem__sub {
+    overflow-wrap: anywhere;
     white-space: normal;
+  }
+  /* Phone roles share the narrow cell of the Apps buttons. */
+  .teamsec .setgroup__rows[data-short] .setitem__act > .uisel {
+    width: 8.5rem;
   }
   [data-short] .setitem__mark:has(> svg:only-child) {
     display: none;

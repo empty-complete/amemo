@@ -161,7 +161,7 @@
       "down": "Не отвечает",
       "own": "Свой адрес",
       "tailscale": "Адрес Tailscale",
-      "close": "Закрыть",
+      "close": "Отключить адрес",
       "copy": "Скопировать адрес MCP",
       "until": "ждём вход до {{time}}"
     },
@@ -242,7 +242,7 @@
       "terminal": "Вставьте в терминал",
       "file": "Файл mcpServers",
       "vscode": "VS Code",
-      "command": "Команда",
+      "command": "Claude Code",
       "history": "Ключ останется\nв истории терминала.",
       "the_address": "адрес",
       "the_key": "ключ",

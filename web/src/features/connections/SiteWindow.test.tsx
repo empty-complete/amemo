@@ -118,7 +118,7 @@ test("the address is closed: nobody is waited for", async () => {
   cloudMock.open();
   await appsPage();
   await goTo(user, "Claude", "Добавить в Claude");
-  await menu(user, "Адрес MCP", "Закрыть");
+  await menu(user, "Адрес MCP", "Отключить адрес");
   await says("claude-web", "Claude не подключился");
 });
 

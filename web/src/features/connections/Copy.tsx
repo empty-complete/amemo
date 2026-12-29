@@ -1,4 +1,4 @@
-// A value to take away: whole behind its end, with the sign that copies it always in sight.
+// The value can scroll while the sign that copies it stays in sight.
 import { useTranslation } from "react-i18next";
 import { IconButton } from "../../ui/IconButton";
 import { copy } from "./clipboard";
@@ -19,14 +19,14 @@ export function Copy({
   onCopied?: () => void;
 }) {
   const { t } = useTranslation();
-  // long lines of a file keep their shape and go sideways; a command wraps
-  const lines = block && value.includes("\n");
+  // An address and the lines of a file go sideways. A command wraps.
+  const scroll = !block || value.includes("\n");
   return (
     <div className={block ? "fld apps__copy apps__copy--block" : "fld apps__copy"}>
-      {lines ? (
+      {scroll ? (
         // biome-ignore lint/a11y/noNoninteractiveTabindex: what goes sideways must be reached by the keys too
-        // biome-ignore lint/a11y/useSemanticElements: it is the text of a file, the name is only for its stop of Tab
-        <code data-lines="" tabIndex={0} aria-label={what} role="region">
+        // biome-ignore lint/a11y/useSemanticElements: keep code and name its Tab stop
+        <code data-lines={block ? "" : undefined} tabIndex={0} aria-label={what} role="region">
           {value}
         </code>
       ) : (

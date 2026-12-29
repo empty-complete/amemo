@@ -56,14 +56,12 @@
   display: flex;
   gap: 8px;
 }
-.keydlg__tabs .chosen-mark {
-  background: var(--accent);
-}
 .keydlg__tabs .button {
   position: relative;
 }
 .keydlg__tabs [aria-pressed="true"] {
   background: transparent;
+  font-weight: 600;
 }
 .keydlg__pick {
   align-self: flex-start;
@@ -86,13 +84,12 @@
   white-space: normal;
 }
 .keycomp__ask {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--s-xs);
+  width: var(--set-ctl);
 }
 .keydlg__list {
   margin: 0;
-  padding-left: 1.1rem;
+  padding: 0;
+  list-style: none;
 }
 .keydlg__join {
   display: grid;

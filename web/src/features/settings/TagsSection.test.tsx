@@ -153,6 +153,7 @@ test("rename window: Esc cancels and keeps Settings open, the same name sends no
   await choose(user, "метрология");
   expect(screen.getByRole("dialog", { name: "Переименовать #метрология" })).toBeInTheDocument();
   const field = screen.getByRole("textbox", { name: "Новое имя тега #метрология" });
+  expect(field.closest(".settings__row")).toHaveTextContent("Имя");
   expect(field).toHaveFocus();
   expect(field).toHaveValue("метрология");
   await user.keyboard("{Escape}");
@@ -197,6 +198,7 @@ test("an invalid new name shows an error under the field, an existing tag passes
   await user.type(field, "два слова");
   expect(screen.getByRole("alert")).toHaveTextContent("Только буквы, цифры, _ и -");
   expect(field).toHaveAttribute("aria-invalid", "true");
+  expect(field).toHaveAccessibleDescription("Только буквы, цифры, _ и -");
   expect(screen.getByRole("button", { name: "Сохранить" })).toBeDisabled();
   await user.clear(field);
   await user.type(field, "проект/кампус");
@@ -223,7 +225,7 @@ test("Enter renames: the line of what changed, the search cleared, the focus on 
   expect(await screen.findByRole("status")).toHaveTextContent("#metrology теперь #метрология");
 });
 
-test("retiring links is reported and prevents Undo even when every record changed", async () => {
+test("retiring links prevents Undo without turning a successful rename into an error", async () => {
   asLocalPerson();
   tagged(["метрология"]);
   server.use(
@@ -236,8 +238,8 @@ test("retiring links is reported and prevents Undo even when every record change
   await choose(user, "метрология");
   await user.clear(screen.getByRole("textbox"));
   await user.type(screen.getByRole("textbox"), "metrology{Enter}");
-  expect(await screen.findByRole("alert")).toHaveTextContent("Снято связей Каталиста с этим тегом: 2.");
-  expect(screen.getByRole("status")).toHaveTextContent("#метрология теперь #metrology");
+  expect(await screen.findByRole("status")).toHaveTextContent("#метрология теперь #metrology");
+  expect(screen.queryByRole("alert")).toBeNull();
   expect(screen.queryByRole("button", { name: "Вернуть" })).toBeNull();
 });
 
@@ -264,7 +266,7 @@ test("partial changes link to the records that kept the tag and cannot be undone
   await choose(user, "метрология");
   await user.type(screen.getByRole("textbox"), "x{Enter}");
   const status = await screen.findByRole("alert");
-  expect(status).toHaveTextContent("Снято связей Каталиста с этим тегом: 2.");
+  expect(status.children).toHaveLength(2);
   const pending = within(status).getByRole("link", {
     name: "Ждут вашего решения в «Новом», тег остался: 3",
   });
@@ -318,6 +320,7 @@ test("a name another tag has asks to merge into the tag the service names", asyn
   expect(dialog).toHaveTextContent("1 запись получит #Научка.");
   expect(dialog).not.toHaveTextContent("останется");
   expect(dialog).toHaveTextContent("Разделить обратно будет нельзя.");
+  expect(dialog.querySelector('#tagmerge-warn .roundsign[data-tone="warning"]')).toBeInTheDocument();
   await waitFor(() => expect(within(dialog).getByRole("button", { name: "Отмена" })).toHaveFocus());
   const leave = holdLeaving();
   await user.keyboard("{Escape}");

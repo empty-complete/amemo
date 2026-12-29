@@ -703,7 +703,7 @@ export default ({
       await row.getByRole("button", { name: t("identity.make"), exact: true }).click();
       const card = page.getByRole("dialog", { name: "Pass Card", exact: true });
       await card.getByRole("button", { name: t("people.card.sign"), exact: true }).click();
-      const dialog = page.getByRole("dialog", { name: t("identity.code"), exact: true });
+      const dialog = page.getByRole("dialog", { name: t("identity.code_title"), exact: true });
       await dialog.getByLabel(t("identity.code"), { exact: true }).fill("4821-7703");
       await shot(page, "keys-door-code");
     },

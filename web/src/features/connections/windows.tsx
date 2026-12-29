@@ -18,7 +18,7 @@ import { Guard, useLoss } from "./Guard";
 import { Live } from "./KeyWindow";
 import { addressReady } from "./opening";
 import type { Shown } from "./state";
-import { appOfSite, fullName, nameOf } from "./view";
+import { fullName, nameOf } from "./view";
 import { visit } from "./visit";
 
 /** «Нужен один шаг»: the text to paste, and whether the program has come. command — it takes the entry away. */
@@ -143,11 +143,12 @@ export function CrystalsWindow({ who, name, onClose }: { who: string; name: stri
   );
 }
 
-/** «Отключить Claude?»: a site comes back only by a new sign-in, a key never. */
+/** A site comes back only by a new sign-in, a key never. */
 export function OffWindow({ place: p, onClose }: { place: Place; onClose: () => void }) {
   const { t } = useTranslation();
   const words = useId();
   const { grants, put, refresh } = useApps();
+  const name = nameOf(t, p);
   const outside = p.kind !== "key" || p.outside;
   const others = grants?.some((g) => (g.kind === "sign_in" || g.outside) && !p.grants.includes(g.id));
   // nobody else comes through the address: it has nothing to be open for
@@ -162,12 +163,11 @@ export function OffWindow({ place: p, onClose }: { place: Place; onClose: () => 
       if (last) put(await stopCloud());
     },
     onSuccess: () => {
-      remark(t("apps.said.off", { name: nameOf(t, p) }));
+      remark(t("apps.said.off", { name }));
       onClose();
     },
     onSettled: () => void refresh(),
   });
-  const name = p.kind === "site" ? appOfSite(p.id) : nameOf(t, p);
   const text = p.kind === "key" ? "key" : p.id === "claude-web" ? "claude-web" : "site";
   return (
     <Window

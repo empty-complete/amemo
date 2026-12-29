@@ -30,6 +30,7 @@ const noSideScroll = (page: Page) =>
 test("rename a tag, then merge it into one that exists", async ({ page }) => {
   await seed(page);
   const tags = await openPlace(page, "atoms/tags");
+  await expect(tags.getByRole("button", { name: "Ещё, #метео" })).toHaveCSS("translate", /^10px/);
   await rename(page, "метео");
   const field = page.getByRole("textbox", { name: "Новое имя тега #метео" });
   await field.fill("погода");

@@ -201,7 +201,7 @@ test("in a plain browser «Подписать» asks for the code of this comput
   );
   await renderWithApp(<About crystal={ID} />);
   await userEvent.click(await screen.findByRole("button", { name: A.sign }));
-  const dialog = await screen.findByRole("dialog", { name: "Код" });
+  const dialog = await screen.findByRole("dialog", { name: "Код из терминала" });
   await userEvent.type(within(dialog).getByRole("textbox", { name: "Код" }), "the-code");
   await userEvent.click(within(dialog).getByRole("button", { name: "Дальше" }));
   await waitFor(() => expect(signed).toBe(true));

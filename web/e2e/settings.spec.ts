@@ -72,9 +72,14 @@ const offGrid = (sheet: Locator, finished: boolean) =>
       if (!strict) continue;
       const least = row.closest("[data-dense]") ? 40 : 56;
       if (box(row).height < least - 0.5) say(row, `${box(row).height} high`);
-      // on a phone a list of short names keeps its buttons beside them: with a wide font a name takes two lines
+      // On a phone a name may wrap, but no part of it may be clipped.
+      if (phone) {
+        for (const x of all(row, ".setitem__name > :first-child, .setitem__note"))
+          if (x.scrollWidth > x.clientWidth) say(x, "name or note cut short");
+      }
       const most = (x: Element) => (phone && x.closest("[data-short]") && !x.matches(".button") ? 2 : 1);
-      for (const x of all(row, ".settings__label:not([data-lines]), .setitem__name > :first-child, .button"))
+      const names = phone ? "" : ", .setitem__name > :first-child";
+      for (const x of all(row, `.settings__label:not([data-lines]), .button${names}`))
         if (lines(x) > most(x)) say(x, `${lines(x)} lines`);
       // the last cell of a list touches the edge; a control does, and so does every line it takes on a phone
       const cells = all(row, ".setitem__act, .setitem__menu").map(box);
@@ -126,7 +131,7 @@ const sizes = (isMobile: boolean) =>
         { width: 1024, height: 768 },
       ];
 
-test("every place keeps the grid: one right edge, two widths of a control, a name on one line", async ({
+test("every place keeps the grid: one right edge, two widths of a control, readable names", async ({
   page,
   isMobile,
 }) => {
@@ -149,6 +154,48 @@ test("every place keeps the grid: one right edge, two widths of a control, a nam
   for (const [width, ends] of edges) expect([...ends], `the right edges at ${width}`).toHaveLength(1);
 });
 
+test("the weekly limit on a phone puts the name above the value and the list", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await seed(page);
+  const sheet = await openPlace(page, "keeper/usage");
+  await loaded(sheet);
+  const layout = await sheet.locator(".setview__body").evaluate((body) => {
+    const row = body.appendChild(document.createElement("div"));
+    row.className = "settings__row";
+    row.dataset.value = "";
+    row.innerHTML = `
+      <span class="settings__label">Каталисту в неделю</span>
+      <span class="setvalue"><span class="catalyst__whole">Доля пока неизвестна</span></span>
+      <span class="settings__ctl"><button type="button" class="button">До 10 %</button></span>`;
+    const [name, value, list] = [...row.children].map((x) => x.getBoundingClientRect());
+    if (!name || !value || !list) return null;
+    return {
+      full: name.width === row.getBoundingClientRect().width,
+      below: list.top >= name.bottom && value.top >= name.bottom,
+      beside: value.right <= list.left && value.top < list.bottom && list.top < value.bottom,
+    };
+  });
+  expect(layout).toEqual({ full: true, below: true, beside: true });
+});
+
+test("both outline buttons keep their border in a window footer", async ({ page }) => {
+  await seed(page);
+  const sheet = await openPlace(page, "general");
+  const borders = await sheet.evaluate((el) => {
+    const foot = document.createElement("div");
+    foot.className = "modal__foot";
+    el.append(foot);
+    for (const word of ["Back", "Close"]) {
+      const button = foot.appendChild(document.createElement("button"));
+      button.className = "button button--outline";
+      button.textContent = word;
+    }
+    return [...foot.children].map((button) => getComputedStyle(button).borderTopColor);
+  });
+  expect(borders[0]).not.toBe("rgba(0, 0, 0, 0)");
+  expect(borders[1]).toBe(borders[0]);
+});
+
 test("search results line up controls and arrows at the right edge", async ({ page }) => {
   await seed(page);
   await page.goto("./?settings=menu");
@@ -156,6 +203,8 @@ test("search results line up controls and arrows at the right edge", async ({ pa
   const list = page.locator(".setview[data-find] .setlist");
   await expect(list.locator(".setitem__menu > svg").first()).toBeVisible();
   await expect(list.locator(".setitem__act > :not(template)").first()).toBeVisible();
+  await expect(list.locator(".setitem__act > .uisel").first()).toHaveCSS("width", "168px");
+  await expect(list.locator(".setitem__act:has(.settings__switch)").first()).toHaveCSS("width", "40px");
   await still(page);
   const ends = await list.evaluate((el) =>
     [...el.querySelectorAll(".setitem__act:not(:empty), .setitem__menu:not(:empty)")].map((x) =>
@@ -195,6 +244,20 @@ test("a key has its letter mark before the Apps page loads", async ({ page }) =>
     return { lineHeight, fontSize };
   });
   expect(style.lineHeight).toBe(style.fontSize);
+  const apps = await openPlace(page, "apps");
+  await expect(apps.locator('.apps [data-place^="key:"] .setitem__note').first()).toBeVisible();
+});
+
+test("a framed address scrolls without an ellipsis", async ({ page }) => {
+  await seed(page);
+  const apps = await openPlace(page, "apps");
+  await apps.getByRole("button", { name: "Добавить другое приложение" }).click();
+  const form = page.getByRole("dialog", { name: "Другое приложение" });
+  await form.getByRole("textbox", { name: "Название" }).fill("Planner");
+  await form.getByRole("button", { name: "Создать ключ" }).click();
+  const address = page.getByRole("dialog", { name: "Planner" }).getByRole("region", { name: "адрес" });
+  await expect(address).toHaveCSS("overflow-x", "auto");
+  await expect(address).toHaveCSS("text-overflow", "clip");
 });
 
 test("speech and library progress bars have the theme and height of the search bar", async ({ page }) => {
@@ -230,7 +293,11 @@ test("a column stays where it is when a row, a button or the last «…» goes",
       ul.innerHTML = ["one", "two"]
         .map(
           (name) => `<li class="setitem">
-            <span class="setitem__text"><span class="setitem__name"><span>${name}</span></span></span>
+            <span class="setitem__text">
+              <span class="setitem__name">
+                <span>${name}</span><span class="setitem__note">you</span><span class="infotip"></span>
+              </span>
+            </span>
             <span class="setitem__act"><button type="button" class="button">Open</button></span>
             <span class="setitem__menu">
               <button type="button" class="button button--icon-only" aria-haspopup="menu"></button>
@@ -242,6 +309,12 @@ test("a column stays where it is when a row, a button or the last «…» goes",
       return ul;
     });
     await expect(sheet.locator(".setview__page")).toHaveAttribute("data-tail", "");
+    const gap = await list.evaluate((ul) => {
+      const note = ul.querySelector(".setitem__note");
+      const name = note?.previousElementSibling;
+      return note && name && note.getBoundingClientRect().left - name.getBoundingClientRect().right;
+    });
+    expect(gap).toBeCloseTo(4);
     /** The right ends of the controls of the page and of the buttons of the list. */
     const ends = () =>
       sheet.evaluate((el) =>

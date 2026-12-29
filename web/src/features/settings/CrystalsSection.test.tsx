@@ -189,7 +189,7 @@ test("projects: only pending folders ask for trust on the list", async () => {
   await renderWithApp(<SettingsView initial="storage" />);
   const list = await screen.findByRole("list", { name: "Проекты" });
   expect(list.parentElement).toHaveClass("setgroup__rows");
-  expect(list.closest('[role="group"]')).toHaveAccessibleName("Ждёт вас");
+  expect(list.closest('[role="group"]')).toHaveAccessibleName("Не закончено");
   const pending = within(list).getByRole("listitem");
   expect(pending).toHaveTextContent("/home/ann/robot"); // путь целиком
   expect(pending).toHaveTextContent("Её агенты хотят писать в «Манипулятор»");

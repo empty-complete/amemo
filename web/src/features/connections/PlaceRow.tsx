@@ -84,7 +84,7 @@ function Where({ place: p }: { place: Place }) {
   const { t } = useTranslation();
   if (isProgramPlace(p)) return p.where && <span className="apps__os">{p.where}</span>;
   if (p.kind === "site") return null;
-  return <span className="apps__os apps__os--at">{t(p.outside ? "apps.at.net" : "apps.at.here")}</span>;
+  return <span className="apps__os">{t(p.outside ? "apps.at.net" : "apps.at.here")}</span>;
 }
 
 /** «Подключено · только читает · вчера»: a right is named only where it is not the usual one. */

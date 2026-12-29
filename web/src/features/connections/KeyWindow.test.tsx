@@ -46,7 +46,9 @@ test("a key is seen once: closing before a copy asks, and green comes with the f
   await user.click(within(typed).getByRole("button", { name: "Создать ключ" }));
   const made = await dialog("Zed");
   expect(sent[0]).toEqual(["cloud-access/keys", { name: "Zed", outside: false, ...RIGHTS }]);
-  expect(within(made).getByText("http://127.0.0.1:8767/mcp")).toBeInTheDocument();
+  const address = within(made).getByRole("region", { name: "адрес" });
+  expect(address).toHaveTextContent("http://127.0.0.1:8767/mcp");
+  expect(address.tabIndex).toBe(0);
   const [grant] = db.access.grants;
   if (!grant) throw new Error("No key was made");
   await user.click(within(made).getByRole("button", { name: "Готово" }));
@@ -60,8 +62,9 @@ test("a key is seen once: closing before a copy asks, and green comes with the f
   await choose(user, "Вставьте в настройки приложения", "VS Code", made);
   await user.click(within(made).getByRole("button", { name: "Скопировать настройку" }));
   await waitFor(async () => expect(await navigator.clipboard.readText()).toContain('"servers"'));
-  await choose(user, "Вставьте в настройки приложения", "Команда", made);
-  expect(selectTrigger("Вставьте в терминал", made)).toHaveTextContent("Команда");
+  await choose(user, "Вставьте в настройки приложения", "Claude Code", made);
+  expect(selectTrigger("Вставьте в терминал", made)).toHaveTextContent("Claude Code");
+  expect(within(made).getByText(/^claude mcp add /)).toBeVisible();
 
   expect(within(made).getByText("Ждём, когда приложение подключится…")).toBeInTheDocument();
   await says(`key:${grant.id}`, "Ждём, когда подключится");

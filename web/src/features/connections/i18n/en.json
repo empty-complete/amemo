@@ -161,7 +161,7 @@
       "down": "No answer",
       "own": "Own address",
       "tailscale": "Tailscale address",
-      "close": "Close",
+      "close": "Turn off the address",
       "copy": "Copy the MCP address",
       "until": "waiting for a sign-in until {{time}}"
     },
@@ -242,7 +242,7 @@
       "terminal": "Paste into the terminal",
       "file": "mcpServers file",
       "vscode": "VS Code",
-      "command": "Command",
+      "command": "Claude Code",
       "history": "The key stays in the\nhistory of the terminal.",
       "the_address": "address",
       "the_key": "key",

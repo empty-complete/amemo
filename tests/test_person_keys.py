@@ -290,7 +290,7 @@ def test_revoke_closes_access_on_a_computer_without_its_own_key(monkeypatch):
 
 def test_retry_sends_the_signed_cancel_again_and_a_disconnected_crystal_does_not_wait(monkeypatch):
     """keys-access-1: «Повторить» — тот же вызов без секрета. Кристалл без связи ждёт дальше, подписанный раньше
-    cancel уходит снова; отключённый здесь не ждёт: повторить нечем, «закройте там»."""
+    cancel уходит снова; отключённый здесь не ждёт: повторить нечем, «закройте на его сервере»."""
     from types import SimpleNamespace
 
     from amemo import keyfile
@@ -385,7 +385,7 @@ def test_a_silent_server_holds_a_press_for_a_short_time(monkeypatch):
 
 def test_revoke_does_not_say_closed_while_a_token_without_a_key_is_left():
     """keys-1: сервер 0.1.0a18 ключей токенов не отдаёт (или токен после нового подключения ключа ещё не получил) —
-    «Отозвать» отвечает «закройте там», а не «закрыто»; свой токен (current) не закрывается."""
+    «Отозвать» отвечает «закройте на его сервере», а не «закрыто»; свой токен (current) не закрывается."""
     from types import SimpleNamespace
 
     class Transport:

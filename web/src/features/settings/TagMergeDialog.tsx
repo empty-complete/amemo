@@ -2,7 +2,7 @@
 import { Button } from "@heroui/react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Icon } from "../../ui/icons";
+import { Sign } from "../../ui/InfoTip";
 import { Select } from "../../ui/Select";
 import { SelectFind } from "../../ui/SelectFind";
 import { Window, WindowFoot } from "../../ui/Window";
@@ -75,7 +75,7 @@ export function TagMergeDialog({
         </Select>
       )}
       <p id="tagmerge-warn" className="crymerge__warn">
-        <Icon name="warn" />
+        <Sign tone="warning" />
         <span>{t("tags.merge_warn")}</span>
       </p>
       {failure && (

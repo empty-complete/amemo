@@ -109,11 +109,12 @@
   flex: var(--foot-button, 0 0 auto);
   min-width: var(--foot-least, 10.5rem);
   max-width: 100%;
-  /* the first of the two has a border: without one here its pair would be two pixels narrower */
-  border: 1px solid transparent;
+  /* Both reserve a border so their heights match, even when only one is outlined. */
+  border: 1px solid var(--foot-border, transparent);
 }
+.modal__foot > .button--outline,
 .modal__foot:not(:has(> .iconbtn)) > button:first-of-type:nth-last-of-type(2) {
-  border: 1px solid var(--border);
+  --foot-border: var(--border);
 }
 /* what is said beside them, such as what closing would lose, stands at the left; on a phone over them */
 .modal__foot > p {

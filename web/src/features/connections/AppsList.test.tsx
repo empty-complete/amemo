@@ -7,6 +7,7 @@ import { resetConnections, SAMPLES } from "../../mocks/connections";
 import { db } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { rightsMock } from "../../mocks/rights";
+import { connectTeam } from "../../mocks/team";
 import {
   accessKey,
   appsPage,
@@ -100,7 +101,7 @@ test("«Отключить» of a program is done at once and can be taken back;
   expect(sent.map(([to]) => to)).toEqual(["connections/disconnect", "connections/connect"]);
 
   await menu(user, "Claude Cloud", "Отключить");
-  const ask = await screen.findByRole("alertdialog", { name: "Отключить Claude?" });
+  const ask = await screen.findByRole("alertdialog", { name: "Отключить Claude Cloud?" });
   // nobody else comes through the address: it goes with the last one
   expect(ask).toHaveTextContent(
     "На сайте и в телефоне он сразу перестанет видеть записи. Адрес MCP тоже закроется.",
@@ -187,6 +188,13 @@ test("a right is named only where it is not the usual one, and «Кристал�
   await waitFor(() => expect(row("claude-code")).not.toHaveTextContent("только читает"));
 });
 
+test("the app row says what a partial right counts", async () => {
+  connectTeam();
+  rightsMock.state.chosen.set("claude-code cloud", "deny");
+  await appsPage();
+  await says("claude-code", /Подключено · 1 из 2 кристаллов · /);
+});
+
 test("two accesses of one site are told apart by the day they were given", async () => {
   const user = userEvent.setup();
   cloudMock.open();
@@ -207,7 +215,7 @@ test("«Адрес MCP» stands whole with its copy; closed, the places that nee
   await press(user, "Скопировать адрес MCP");
   expect(await screen.findByText("Адрес скопирован")).toBeInTheDocument();
   expect(await navigator.clipboard.readText()).toBe("https://amemo.tail0.ts.net/mcp");
-  await menu(user, "Адрес MCP", "Закрыть");
+  await menu(user, "Адрес MCP", "Отключить адрес");
   await says("claude-web", "Адрес закрыт");
   expect(screen.queryByText("https://amemo.tail0.ts.net/mcp")).toBeNull();
   await press(user, "Открыть, Claude Cloud");

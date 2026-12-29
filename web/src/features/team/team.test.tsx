@@ -1146,7 +1146,7 @@ test("an unfinished connection waits for the person: one row with its reason and
   const words = await screen.findByText(main.team.unfinished);
   const row = words.closest("li") as HTMLElement;
   expect(within(row).getByText("Метеостанция")).toBeInTheDocument();
-  expect(row.closest('[role="group"]')).toHaveAccessibleName("Ждёт вас");
+  expect(row.closest('[role="group"]')).toHaveAccessibleName("Не закончено");
   // the reason of the program stands behind the sign, not in the row
   const why = within(row).getByRole("tooltip", { hidden: true });
   expect(why).toHaveTextContent("https://team.example.org the connection is not finished: busy");

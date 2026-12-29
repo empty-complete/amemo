@@ -16,7 +16,7 @@ import { Guard, useLoss } from "../connections/Guard";
 import { rememberCrystal } from "../crystals/choice";
 import { knownSpelling } from "../write/tagPool";
 import { announce } from "./Message";
-import { Fault, Item, None, SearchField } from "./Row";
+import { Fault, Item, None, Row, SearchField } from "./Row";
 import { settingsWindow } from "./store";
 import { TagMergeDialog } from "./TagMergeDialog";
 import { followRename, renamed } from "./tagState";
@@ -101,7 +101,7 @@ export function TagsSection() {
     setFailure("");
     setQuery("");
     const losses = done.skipped.length > 0 || done.links_retired > 0;
-    setPartial(losses ? done : null);
+    setPartial(done.skipped.length ? done : null);
     // An imported name with spaces or a slash cannot be written back as a new tag.
     const writable = done.from.length <= MAX_NAME && NAME.test(done.from);
     const reversible = !undo && writable && done.changed > 0 && !done.merged && !losses;
@@ -220,9 +220,6 @@ export function TagsSection() {
           )}
           {partial && (
             <div className="tags-set__outcome" role="alert">
-              {partial.links_retired > 0 && (
-                <Fault>{t("tags.links", { count: partial.links_retired })}</Fault>
-              )}
               {partial.skipped.map((s) => (
                 <Fault key={`${s.why}-${s.crystal_id ?? ""}`}>
                   <Link
@@ -303,30 +300,32 @@ export function TagsSection() {
               }}
             >
               <div className="setdraft" inert={loss.asking}>
-                <input
-                  ref={field}
-                  className="fld"
-                  aria-label={t("tags.new_name", { tag: edit.tag })}
-                  aria-invalid={error ? true : undefined}
-                  aria-describedby={error ? "tag-name-error" : undefined}
-                  maxLength={MAX_NAME}
-                  readOnly={busy}
-                  aria-busy={busy || undefined}
-                  onFocus={(e) => e.currentTarget.select()}
-                  onKeyDown={(e) => {
-                    if (busy && e.key === "Escape") e.stopPropagation();
-                  }}
-                  value={edit.name}
-                  onChange={(e) => {
-                    setFailure("");
-                    setEdit({ ...edit, name: e.target.value });
-                  }}
-                />
-                {error && !merge && (
-                  <div id="tag-name-error">
-                    <Fault role="alert">{error}</Fault>
-                  </div>
-                )}
+                <Row label={t("storage.name")}>
+                  <input
+                    ref={field}
+                    className="fld"
+                    aria-label={t("tags.new_name", { tag: edit.tag })}
+                    aria-invalid={error ? true : undefined}
+                    aria-describedby={error && !merge ? "tag-name-error" : undefined}
+                    maxLength={MAX_NAME}
+                    readOnly={busy}
+                    aria-busy={busy || undefined}
+                    onFocus={(e) => e.currentTarget.select()}
+                    onKeyDown={(e) => {
+                      if (busy && e.key === "Escape") e.stopPropagation();
+                    }}
+                    value={edit.name}
+                    onChange={(e) => {
+                      setFailure("");
+                      setEdit({ ...edit, name: e.target.value });
+                    }}
+                  />
+                  {error && !merge && (
+                    <span id="tag-name-error" className="fielderr" role="alert">
+                      {error}
+                    </span>
+                  )}
+                </Row>
               </div>
               <WindowFoot>
                 {loss.asking ? (

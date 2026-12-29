@@ -138,6 +138,7 @@
     "cloud": "Cloud",
     "reader": "read only",
     "waiting": "Waits for you",
+    "unfinished": "Not finished",
     "send": "Send",
     "empty": "No records yet",
     "records": "Records",

@@ -47,6 +47,7 @@ import {
   resolve,
   type Setting,
   type Spot,
+  searchRank,
 } from "./places";
 import { Gray, Item, None, SearchField } from "./Row";
 import { MENU } from "./store";
@@ -379,29 +380,32 @@ function Found({
     );
   };
   const hits = SEARCH.filter((x) => found(met, x) && !x.hidden?.())
-    .map((x) => ({ ...x, names: names(x) }))
-    .filter((x) => {
+    .flatMap((x) => {
+      const path = names(x);
       const foreign = loaded === other ? names(x, other).join(" ") : "";
-      return answers(query, `${x.names.join(" ")} ${foreign} ${x.words ?? ""}`);
-    });
+      if (!answers(query, `${path.join(" ")} ${foreign} ${x.words ?? ""}`)) return [];
+      const name = path.pop() ?? "";
+      const way = path.filter((part) => part !== name).join(" › ");
+      return [{ ...x, name, way, rank: searchRank(query, name) }];
+    })
+    .sort((a, b) => a.rank - b.rank);
   const updates = useQuery({ ...q.updates(), enabled: hits.some((x) => x.id === "automatic") }).data;
   const rows = hits.filter(
     (x) => x.id !== "automatic" || (updates && !updates.auto_locked && updates.install !== "docker"),
   );
   if (!rows.length) return <None>{t("settings.none")}</None>;
   return (
-    <ul className="setlist" aria-label={t("settings.found")}>
+    <ul className="setlist" data-short="" aria-label={t("settings.found")}>
       {rows.map((x) => {
         const Control = x.control ?? CONTROLS[x.id];
         const Result = x.result;
-        const way = x.names.slice(0, -1).join(" › ");
         const open = () => onOpen(resolve(x.at), x.label && t(x.label));
-        if (Result) return <Result key={x.id} way={way} open={open} />;
+        if (Result) return <Result key={x.id} way={x.way} open={open} />;
         return (
           <Item
             key={x.id}
-            name={x.names.at(-1)}
-            state={way}
+            name={x.name}
+            state={x.way}
             action={Control && <Control />}
             onOpen={Control ? undefined : open}
           />

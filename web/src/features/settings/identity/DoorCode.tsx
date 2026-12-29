@@ -36,7 +36,7 @@ export function DoorCode() {
     <Leaving>
       {answer && (
         <KeyDialog
-          title={t("identity.code")}
+          title={t("identity.code_title")}
           onClose={() => done(null)}
           actions={
             <>
@@ -49,23 +49,22 @@ export function DoorCode() {
             </>
           }
         >
-          <label>
-            {t("identity.code")}
-            <input
-              className="fld"
-              autoComplete="off"
-              spellCheck={false}
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && code.trim()) done(code);
-              }}
-            />
-          </label>
+          <span>{t("identity.terminal")}</span>
           <span className="settings__id">
             <code>{COMMAND}</code>
             <IconButton icon="copy" label={t("identity.copy")} onPress={() => void copy.copy(COMMAND, "")} />
           </span>
+          <input
+            className="fld"
+            aria-label={t("identity.code")}
+            autoComplete="off"
+            spellCheck={false}
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && code.trim()) done(code);
+            }}
+          />
           <span role="status" className="muted">
             {copy.message}
           </span>
