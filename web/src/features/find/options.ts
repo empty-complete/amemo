@@ -12,7 +12,7 @@ import { useKindVocab } from "../crystals/kindVocab";
 import { type KindGroup, kindGroupOf, kindGroups } from "../records/kindGroups";
 import { AUTHORS, PERIODS } from "../records/useFilterOptions";
 import { type Chip, type FilterOf, same } from "./chips";
-import { type Met, usePeople } from "./people";
+import { type Met, NOBODY, usePeople } from "./people";
 import "./i18n/load";
 
 export interface Option {
@@ -75,7 +75,8 @@ export function useOptions(wanted: boolean, chips: readonly Chip[]): Named {
   const crystals = useQuery(q.crystals()).data?.crystals;
   const vocab = useKindVocab().data;
   const tags = useQuery({ ...q.tagsAll(), enabled: wanted }).data;
-  const people = usePeople(wanted || chips.some((c) => c.of === "author" && c.value.includes(":")));
+  const wantsNames = wanted || chips.some((c) => c.of === "author" && c.value.includes(":"));
+  const people = usePeople(wantsNames) ?? NOBODY;
   const ids = useMemo(
     () => [
       ...people.flatMap((p) => p.writers.map(programOf)),

@@ -297,6 +297,7 @@ test("окно настроек: Ctrl+, разделы и поиск; карту
   await win.getByRole("button", { name: "Общие", exact: true }).click();
   await win.getByRole("switch", { name: "Карта на главной", exact: true }).uncheck();
   await win.getByRole("button", { name: "Закрыть" }).click();
+  await expect(page.locator(".record-list > .recfilters:first-child")).toHaveCSS("padding-top", "8px");
   await expect(page.getByRole("heading", { level: 1, name: "Все записи" })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Разделы" })).toBeVisible();
   await page.reload();

@@ -96,7 +96,18 @@ def test_the_environment_wins_and_says_so(serve, kb, home, tmp_path):
     for change in ({"docs": None}, {"ocr": "auto"}, {"ocr_languages": ["rus"]}):
         refused = client.put(PATH, json=change)
         assert refused.status_code == 409 and refused.json()["code"] == "env_override"
+        assert refused.json()["variables"] == ["AMEMO_DOCS" if "docs" in change else "AMEMO_OCR"]
     assert saved(home) == {}
+
+
+def test_settings_refusal_names_the_file_and_line_without_the_directory(serve, kb, home):
+    client = person(serve)
+    path = home / ".config" / "amemo" / "amemo.toml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("# settings\nnot a key = 1\n", encoding="utf-8")
+    denied = client.put(PATH, json={"semantic": False})
+    assert denied.status_code == 409 and denied.json()["code"] == "settings"
+    assert denied.json()["settings_file"] == "amemo.toml" and denied.json()["settings_line"] == 2
 
 
 def test_only_the_person_of_the_app_changes_them(serve, kb, home):
@@ -128,6 +139,7 @@ def test_a_missing_language_is_downloaded_before_it_is_written(kb, home, tmp_pat
     with pytest.raises(doc_settings.DocSettingsError) as failed:
         doc_settings.apply(changed, {"ocr_languages": ["eng"]}, download=broken)
     assert failed.value.code == "download_failed" and saved(home) == {"ocr_languages": ["eng", "rus"]}
+    assert failed.value.extra["ocr_language"] == "eng"
 
 
 def test_mcp_and_migrations_use_the_new_folder_at_once(serve, kb, home, tmp_path):

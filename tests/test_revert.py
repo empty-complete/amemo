@@ -114,6 +114,20 @@ def test_revert_leaves_a_record_changed_after_the_batch(kb):
     assert status(kb, ref) != "deprecated"
 
 
+def test_revert_keeps_the_links_of_a_record_changed_later(kb):
+    first = commit(kb, [Item("atom", part()), Item("atom", fact())], agent=PERSON)
+    node = first.refs["@part"]
+    made = commit(kb, [Item("atom", fact("@b", "Кронштейн К-1 на анкере", node))],
+                  [{"rel": "see_also", "src": "@b", "dst": first.refs["@a"]}], agent=PERSON)
+    ref = made.refs["@b"]
+    commit(kb, [Item("atom", edit("Кронштейн К-1 на двух анкерах", node), ref.split(":", 1)[1])], agent=PERSON)
+    before = whole(kb, ref)
+    assert len(before[0][2]) == 1
+    done = records.revert(kb, made.changeset_id, agent=PERSON)
+    assert done["skipped"] == [{"ref": ref, "why": "changed_later"}]
+    assert done["links"] == 0 and whole(kb, ref) == before
+
+
 def test_revert_declines_a_revision_waiting_for_review(kb):
     first = commit(kb, [Item("atom", part()), Item("atom", fact())], agent=PERSON)
     ref = first.refs["@a"]

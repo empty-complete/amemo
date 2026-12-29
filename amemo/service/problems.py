@@ -30,6 +30,7 @@ from starlette.responses import JSONResponse
 
 from .. import api, binding, bundle, cloud_scope, db, embed, graph_roles, link_review, mine, names, objects, records, \
     review, rights, sync, sync_docs, tasks, team, updates, vocab
+from .. import private
 from .. import remote as remote_mod
 from ..canon import CanonError
 from ..check import CheckError
@@ -45,7 +46,7 @@ MEDIA_TYPE = "application/problem+json"
 log = logging.getLogger("amemo.service")
 
 # заголовок — короткая фраза по-английски, как и подробность: их читают агенты и журналы. Экран показывает свой
-# заголовок на языке интерфейса по code и статусу (веб — словарь error.*), а этот — только когда своего нет
+# заголовок на языке интерфейса по code и статусу (веб — словарь error.*)
 TITLES = {
     400: "Bad request", 401: "Sign-in required", 403: "Forbidden", 404: "Not found", 405: "Method not allowed",
     408: "The request body did not arrive", 409: "Conflict", 413: "Too much data", 415: "Unsupported media type",
@@ -239,7 +240,7 @@ def to_problem(exc: BaseException) -> Problem:
     if isinstance(exc, team.TeamError):        # и remote.RemoteError — его наследник; extra — identity_taken reason
         return Problem(exc.status, exc.code, message, **exc.extra)
     if isinstance(exc, updates.UpdateError):
-        return Problem(400 if exc.code == "bad_request" else 409, exc.code, message)
+        return Problem(400 if exc.code == "bad_request" else 409, exc.code, message, **exc.extra)
     if isinstance(exc, bundle.BundleError):
         problem = Problem(422, exc.code or "bundle_invalid", message)
         problem.extra = dict(exc.details)        # ключи деталей — любые, в том числе detail и headers
@@ -304,8 +305,22 @@ def cleaned(conn, scope, problem: Problem) -> Problem:
     return out
 
 
+def _log_detail(code: str, detail: str) -> str:
+    # Первое замечание проверки может цитировать запись, а неоднозначный запрос — искомый текст.
+    if code == "check_rejected":
+        count = re.search(r"\berrors: \d+", detail)
+        return count.group() if count else "batch rejected"
+    if code == "ambiguous":
+        return "multiple matches"
+    return " ".join(detail.splitlines())
+
+
 async def handle(request: Request, exc: Exception) -> JSONResponse:
     problem = to_problem(exc)
+    if 400 <= problem.status < 500 and problem.detail:
+        # Без тела запроса, адреса и расширений ответа (в них бывают тексты записей).
+        detail = _log_detail(problem.code, private.strip(problem.detail))
+        log.info("%s %s: %s", problem.status, problem.code, REFUSED if private.secret_like(detail) else detail)
     if problem.code == "db_unavailable":
         log.warning("%s %s: the database is unavailable: %s", request.method, request.url.path, exc)
     elif problem.code == "timeout":

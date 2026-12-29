@@ -37,7 +37,7 @@ const SIMILAR = { ms: 400, letters: 3, under: 3, rows: 3 };
 export interface View {
   text: string;
   sec: Section;
-  people: readonly Met[];
+  people: readonly Met[] | undefined;
   chips: readonly Chip[];
   /** The authors only stand there since the window opened: that is no question yet. */
   still: boolean;

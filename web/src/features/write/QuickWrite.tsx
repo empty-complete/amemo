@@ -68,7 +68,7 @@ import {
 } from "./quickDrafts";
 import { beyondPage, pickedFor, resolveToken, sameLabel } from "./resolve";
 import { type Option, useDebounced, useSuggest } from "./Suggest";
-import { notFiled, remark } from "./submitQueue";
+import { noAnswer, notFiled, remark } from "./submitQueue";
 import { useTagPool } from "./tagPool";
 import { parseTokens, removeTokens, type Token, TRIGGERS, typingAt } from "./tokens";
 import { useAutoGrow } from "./useAutoGrow";
@@ -676,8 +676,7 @@ export function QuickWrite({
             if (!out.retired.includes(made) && !out.declined.includes(made))
               throw new LocalError(t("error.code.changed_since"));
           } catch (error) {
-            const refused = error instanceof ApiError && error.status >= 400 && error.status < 500;
-            if ((error instanceof LocalError || refused) && ours()) dropQuickDraft(back.id);
+            if ((error instanceof LocalError || !noAnswer(error)) && ours()) dropQuickDraft(back.id);
             throw error;
           } finally {
             held();

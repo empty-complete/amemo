@@ -58,7 +58,7 @@
   "input_limit": "Context size exceeds the limit",
   "codes": {
     "bad_request": "amemo did not understand the request.",
-    "ontology_invalid": "The schema does not fit.",
+    "ontology_invalid": "Check the schema and preview it again.",
     "private_mark": "The text has a private part.",
     "too_long": "Too long.",
     "adapter_unavailable": "This connection cannot do it. Choose another: Settings → Catalyst.",

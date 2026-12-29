@@ -311,7 +311,7 @@ export default ({ t, open, openMenu, shot, box, idle, find, json, phone }) => {
       );
       if (phone) await openMenu(page);
       await page.locator("#sidebar .library__all").click();
-      await page.locator("main").getByText(t("region.offline")).first().waitFor();
+      await page.locator("main").getByText(t("region.read")).first().waitFor();
       await idle(page);
       await shot(page, "frame-offline");
     },

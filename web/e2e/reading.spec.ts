@@ -90,7 +90,14 @@ test("изменения: дни и фильтр по автору", async ({ pa
   await expect(page.getByText("(агент)")).toHaveCount(0);
   const author = page.locator(".change-chips .uifilter__chip");
   await expect(author).toHaveCSS("height", "28px");
-  await author.getByRole("button").click();
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(page.locator("html")).toHaveAttribute("data-w", "slim");
+  await expect(author).toHaveCSS("height", "28px");
+  const point = await author.getByRole("button").evaluate((el) => {
+    const { left, top } = el.getBoundingClientRect();
+    return { x: left - 6, y: top - 10 };
+  });
+  await page.mouse.click(point.x, point.y);
   await expect(author).toHaveCount(0);
 });
 

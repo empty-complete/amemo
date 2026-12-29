@@ -24,6 +24,18 @@ test.describe("the program", () => {
     });
   });
 
+  test("a narrow desktop window still opens records and folders beside the current tab", async ({ page }) => {
+    await page.setViewportSize({ width: 660, height: 800 });
+    await page.goto("./records");
+    const beside = page.getByRole("menuitem", { name: "Открыть в новой вкладке" });
+    await page.locator(".record-list .rowgrid__open").first().press("Shift+F10");
+    await expect(beside).toBeVisible();
+    await page.keyboard.press("Escape");
+    await openColumn(page);
+    await place(page, "Архив").click({ button: "right" });
+    await expect(beside).toBeVisible();
+  });
+
   test("the arrows and Alt+← stay in amemo, a new start opens the last page with its way back", async ({
     page,
     context,

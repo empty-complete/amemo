@@ -594,7 +594,7 @@ export const handlersD = [
       .replace(/^\/|\/$/g, "");
     if (!clean || clean.split("/").some((s) => !s.trim() || s.length > 80))
       return problem(422, "Имя папки — от 1 до 80 знаков, без пустых частей пути");
-    if (db.folders.includes(clean)) return problem(409, "Такая папка уже есть");
+    if (db.folders.includes(clean)) return problem(409, "Такая папка уже есть", undefined, "folder_exists");
     db.folders.push(clean);
     db.save();
     return HttpResponse.json(
@@ -605,8 +605,8 @@ export const handlersD = [
   http.patch("/api/v1/folders/*", async ({ request, params }) => {
     const from = decodeURIComponent(String(params[0]));
     const { path: to } = (await request.json()) as { path: string };
-    if (!db.folders.includes(from)) return problem(404, "Папки нет");
-    if (db.folders.includes(to)) return problem(409, "Такая папка уже есть");
+    if (!db.folders.includes(from)) return problem(404, "Папки нет", undefined, "folder_not_found");
+    if (db.folders.includes(to)) return problem(409, "Такая папка уже есть", undefined, "folder_exists");
     const move = (p: string) => (p === from ? to : p.startsWith(`${from}/`) ? to + p.slice(from.length) : p);
     const folders = db.folders.filter((p) => move(p) !== p).length;
     db.folders = db.folders.map(move);
@@ -634,7 +634,7 @@ export const handlersD = [
     const { refs, folder } = (await request.json()) as { refs: string[]; folder: string | null };
     const found = [...new Set(refs)].map((ref) => db.records.find((x) => x.ref === ref));
     const missing = refs.find((_, i) => !found[i]);
-    if (found.some((r) => !r)) return problem(404, `Записи ${missing ?? ""} нет`);
+    if (found.some((r) => !r)) return problem(404, `Записи ${missing ?? ""} нет`, undefined, "not_found");
     writeLog.push("move");
     const moved = (found as (typeof db.records)[number][]).map((r) => {
       const from = r.folder ?? null;
@@ -650,7 +650,7 @@ export const handlersD = [
   http.patch("/api/v1/records/:ref/folder", async ({ params, request }) => {
     const { folder } = (await request.json()) as { folder: string | null };
     const r = db.records.find((x) => x.ref === params.ref);
-    if (!r) return problem(404, `Записи ${params.ref} нет`);
+    if (!r) return problem(404, `Записи ${params.ref} нет`, undefined, "not_found");
     writeLog.push("folder");
     r.folder = folder;
     const v = db.views[String(params.ref)];
@@ -692,7 +692,7 @@ export const handlersD = [
     const { n } = (await request.json()) as { n: number };
     const ref = String(params.ref);
     const v = db.views[ref];
-    if (!v) return problem(404, `Записи ${ref} нет`);
+    if (!v) return problem(404, `Записи ${ref} нет`, undefined, "not_found");
     writeLog.push(`tidy ${n}`);
     const payload = tidied(v.payload as Record<string, unknown>);
     if (!payload) return HttpResponse.json({ ref, revision: v.revision, changed: false });

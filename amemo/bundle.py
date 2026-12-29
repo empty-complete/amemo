@@ -1285,7 +1285,7 @@ def _check_packs(conn, manifest: dict, root: Path, folder: Path) -> list[tuple]:
     have = {(n, v): d for n, v, d in conn.execute("SELECT name, version, digest FROM pack")}
     latest = dict(conn.execute("SELECT DISTINCT ON (name) name, version FROM pack "
                                "ORDER BY name, loaded_at DESC, version DESC").fetchall())
-    missing, names = [], []
+    missing, names, pack_names = [], [], []
     kinds: list[tuple] = []
     for p in manifest["packs"]:
         if not isinstance(p, dict):
@@ -1307,11 +1307,14 @@ def _check_packs(conn, manifest: dict, root: Path, folder: Path) -> list[tuple]:
                 continue
             if digest in {d for (n, _), d in have.items() if n == mine.NAME}:
                 continue
+            pack_names.append(name)
             missing.append(f"{name} {version} (own kinds of the source crystal: export the bundle with packs — "
                            f"with_packs)")
             continue
         why = ("loaded with another digest" if got is not None else
                f"version {latest[name]} is loaded" if name in latest else "not loaded")
+        if isinstance(name, str):
+            pack_names.append(name)
         missing.append(f"{name} {version} ({why})")
         names.append(name)
     if not missing:
@@ -1319,7 +1322,7 @@ def _check_packs(conn, manifest: dict, root: Path, folder: Path) -> list[tuple]:
     bundled = [n for n in names if isinstance(n, str) and (root / "packs" / n / "pack.yaml").is_file()]
     if not names:                                        # недостаёт только своих видов: AMEMO_PACKS не поможет
         raise BundleError("packs of the bundle are not loaded: " + "; ".join(missing), code="bundle_pack_missing",
-                          missing=missing)
+                          missing=missing, pack_names=pack_names)
     if bundled and folder.suffix == ".zip":
         hint = "; the packs are in the bundle (packs/): unpack it, add their folders to AMEMO_PACKS and run prepare"
     elif bundled:
@@ -1328,7 +1331,7 @@ def _check_packs(conn, manifest: dict, root: Path, folder: Path) -> list[tuple]:
     else:
         hint = "; add the pack folders to AMEMO_PACKS and run prepare"
     raise BundleError("packs of the bundle are not loaded: " + "; ".join(missing) + hint, code="bundle_pack_missing",
-                      missing=missing)
+                      missing=missing, pack_names=pack_names)
 
 
 def _check_hash(payload, content_hash, where: str) -> None:

@@ -93,6 +93,8 @@ BOOLEAN = {"true": True, "1": True, "yes": True, "on": True, "false": False, "0"
 class SettingsError(ValueError):
     """Неверная настройка; сообщение называет источник (аргумент, переменную окружения или файл)."""
 
+    line: int | None = None
+
 
 @dataclass(frozen=True)
 class Settings:
@@ -358,7 +360,11 @@ def write_config(path: Path, values: dict) -> None:
     try:
         before = tomllib.loads(text)
     except tomllib.TOMLDecodeError as e:
-        raise SettingsError(f"{target}: not readable as TOML ({e}) — fix the file by hand") from None
+        error = SettingsError(f"{target}: not readable as TOML ({e}) — fix the file by hand")
+        # До Python 3.14 номер строки есть только в сообщении tomllib.
+        match = re.search(r"\(at line (\d+), column \d+\)$", str(e))
+        error.line = getattr(e, "lineno", None) or (int(match[1]) if match else None)
+        raise error from None
     key = re.compile(r"\s*(" + "|".join(re.escape(k) for k in values) + r")\s*=")
     lines, skip = [], False
     for line in text.splitlines():

@@ -146,6 +146,37 @@ test.each(["ru", "en"] as const)("service detail stays in the error, off the pag
   expect(readError(clock)).toBe(i18n.t("error.code.clock"));
 });
 
+test.each(["ru", "en"] as const)("refusals show only the names needed (%s)", async (lang) => {
+  await changeLocale(lang);
+  const ru = lang === "ru";
+  const detail = "raw service diagnosis";
+  const words = async (code: string, extra: object) => {
+    const err = await problem({ status: 409, code, detail, ...extra }, 409);
+    expect(err.detail).toBe(detail);
+    const text = problemText(err);
+    expect(text).not.toContain(detail);
+    return text;
+  };
+  expect(await words("env_override", { variables: ["AMEMO_DOCS", "not a variable"] })).toBe(
+    ru ? "Измените AMEMO_DOCS в окружении службы." : "Change AMEMO_DOCS in the service environment.",
+  );
+  expect(await words("settings", { settings_file: "/private/path/amemo.toml", settings_line: 3 })).toBe(
+    ru ? "Исправьте строку 3 в файле amemo.toml." : "Fix line 3 in amemo.toml.",
+  );
+  expect(await words("bundle_pack_missing", { pack_names: ["mine", "weather"] })).toBe(
+    ru
+      ? "Выгрузите подборку вместе с пакетами mine, weather."
+      : "Export the bundle with the packs mine, weather.",
+  );
+  const old = await words("bundle_pack_missing", { missing: ["weather 1.0.0 (not loaded)"] });
+  expect(old).toMatch(/weather.*AMEMO_PACKS/);
+  expect(old).not.toContain("not loaded");
+  expect(await words("download_failed", { ocr_language: "eng" })).toContain("eng");
+  expect(await words("update_unsupported", { update_method: "source" })).toContain("pip install -e .");
+  expect(await words("backup_required", { backup_issue: "no_rights" })).toBe(i18n.t("error.help.no_rights"));
+  expect(await words("backup_required", { backup_issue: detail })).toBe(i18n.t("error.code.backup_required"));
+});
+
 test("отказ проверки называет нарушение, а не предупреждение перед ним", async () => {
   const issues = [
     { code: "place_unresolved", severity: "warning", message: "no quote, no place", ref: "@n0" },

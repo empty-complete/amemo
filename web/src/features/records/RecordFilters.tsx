@@ -117,7 +117,7 @@ export function TagFilter({
       ))}
       <span className="suggest__wrap">
         <input
-          className={chips ? "fld fld--inline" : "fld"}
+          className={`fld ${chips ? "fld--inline" : ""}`}
           role="combobox"
           aria-expanded={sug.open}
           aria-label={t("filters.tag")}

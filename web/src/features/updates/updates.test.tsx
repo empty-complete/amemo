@@ -168,11 +168,16 @@ test("a later release after a refused check offers Update explicitly", async () 
 
 test("an install refused before download gives the backup requirement behind the fault", async () => {
   const detail = "Version 0.1.0a2 has new migrations, but the database cannot be backed up: no space";
-  server.use(http.post("/api/v1/updates/install", () => problem409("backup_required", detail)));
+  server.use(
+    http.post("/api/v1/updates/install", () =>
+      problem(409, "backup_required", { detail, backup_issue: "no_space" }),
+    ),
+  );
   await renderWithApp(<UpdatesSection />);
   await userEvent.click(await screen.findByRole("button", { name: "Обновить" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Не обновилось");
-  expect(screen.getByRole("tooltip")).toHaveTextContent(`Нужен бэкап: ${detail}`);
+  expect(screen.getByRole("tooltip")).toHaveTextContent("Освободите место для бэкапа.");
+  expect(screen.getByRole("tooltip")).not.toHaveTextContent(detail);
   expect(screen.getByRole("button", { name: "Повторить" })).toBeEnabled();
 });
 
@@ -391,6 +396,26 @@ test("служба перезапустилась на новой версии �
   expect(screen.getByRole("button", { name: "Перезагрузить" })).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Закрыть" }));
   expect(screen.queryByText("amemo обновлён")).toBeNull();
+
+  server.use(
+    http.get("/api/v1/session", () => HttpResponse.json({ ...session, local: true })),
+    http.post("/api/v1/submit", () => problem(403, "session_old")),
+  );
+  const url = `${location.origin}/api/v1`;
+  const write = () => ownFetch(`${url}/submit`, { method: "POST", body: "{}" });
+  await act(write);
+  expect(await screen.findByText("Окно устарело.")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Закрыть" })).toBeNull();
+  const recover = async () => {
+    await ownFetch(`${url}/session`);
+    await ownFetch(`${url}/updates`);
+  };
+  await act(recover);
+  expect(screen.queryByText("Окно устарело.")).toBeNull();
+  expect(screen.queryByText("amemo обновлён")).toBeNull();
+  await act(write);
+  expect(await screen.findByRole("button", { name: "Обновить" })).toBeEnabled();
+  await act(recover);
 });
 
 test("опрос: часто, пока идёт установка; раз в 10 минут в покое", () => {

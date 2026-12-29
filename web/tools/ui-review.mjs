@@ -2833,7 +2833,7 @@ const scenes = {
       await page.getByRole("menuitem", { name: t("recordList.move") }).click();
     }
     await page.locator(".modal").waitFor();
-    await page.locator(".uiradio").filter({ hasText: "Манипулятор" }).click();
+    await page.locator(".modal .mv__row").filter({ hasText: "Манипулятор" }).click();
     await page.waitForTimeout(300);
     await shot(page, "35-move-dialog-many", { dialog: await box(page.locator(".modal")) });
     await page.keyboard.press("Escape");
