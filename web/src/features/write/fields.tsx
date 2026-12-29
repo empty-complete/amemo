@@ -210,7 +210,7 @@ export function RefField({
         className="refs__box"
       >
         <CloseOnPick picked={value.length + waits.length} />
-        <RefInput placeholder={t("edit.add_record")} />
+        <RefInput placeholder={value.length || waits.length ? undefined : t("edit.add_record")} />
         <Popover className="palette" placement="bottom start">
           <ListBox className="palette__list">
             {(h: (typeof choices)[number]) => (

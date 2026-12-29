@@ -101,7 +101,9 @@ test("на телефоне видна стрелка кристалла, «Ве
 
 test("на телефоне ввод помещается рядом с метками, ✕ связи с краю и со значением, и без него", () => {
   const css = src("write/write.css");
-  expect(css).toContain(".refs :is(.suggest__wrap, .refs__box, .fld--inline) {\n  min-width: 2rem;");
+  const inputs = ":is(.suggest__wrap, .refs__box, .fld--inline)";
+  expect(css).toContain(`.refs ${inputs} {\n  min-width: 2rem;`);
+  expect(css).toContain(`.refs > ${inputs}:focus-within {\n  min-width: min(8rem, 100%);`);
   expect(css).toContain(".refs > .refs__box {\n  flex: 1 1 2rem;");
   const rows = '.rec[data-room="phone"] .links[data-writing] .facts__row--links';
   expect(css).toContain(`${rows} {\n  grid-template-columns: minmax(0, 1fr);`);

@@ -450,6 +450,9 @@ body:has(.talk) .undo-stack__talk {
 .rec[data-room="phone"] .facts--edit .refs :is(.suggest__wrap, .refs__box, .fld--inline) {
   min-width: 2rem;
 }
+.rec[data-room="phone"] .facts--edit .refs > :is(.suggest__wrap, .refs__box, .fld--inline):focus-within {
+  min-width: min(8rem, 100%);
+}
 .rec[data-room="phone"] .facts--edit .refs > .refs__box {
   flex: 1 1 2rem;
 }
