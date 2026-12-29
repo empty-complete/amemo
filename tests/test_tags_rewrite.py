@@ -24,6 +24,14 @@ def test_hashtag_in_the_text_follows_but_not_in_code_links_and_addresses():
     assert got["label"]["ru"] == "научка первая" and got["summary_plain"]["ru"] == "научка первая"
 
 
+def test_tag_rename_updates_a_title_made_before_colons_were_kept():
+    old = {"ru": "Созвон в 8 00 про смм"}
+    p = quick("Созвон в 8:00 про #смм", tags=["смм"], label=old, summary_plain=old)
+    got = tags.rewrite(p, "смм", "рекламу")
+    assert got["body"] == {"ru": "Созвон в 8:00 про #рекламу"}
+    assert got["label"] == got["summary_plain"] == {"ru": "Созвон в 8:00 про рекламу"}
+
+
 def test_title_written_by_hand_stays():
     p = {**quick("#yfxer первая\n\nтекст", tags=["yfxer"]), "label": {"ru": "Про yfxer"}}
     got = tags.rewrite(p, "yfxer", "научка")

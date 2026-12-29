@@ -147,8 +147,7 @@ def rewrite(payload: dict, source: str, target: str) -> dict:
     new_body = out.get("body")
     if isinstance(old_body, dict) and isinstance(new_body, dict):
         for lang, text in old_body.items():
-            if isinstance(text, str) and isinstance(old_label.get(lang), str) \
-                    and old_label[lang] == titles.title_of(text) and new_body.get(lang) != text:
+            if isinstance(text, str) and new_body.get(lang) != text and titles.made_from(old_label.get(lang), text):
                 new_label[lang] = titles.title_of(new_body[lang])
     if new_label != old_label:
         out["label"] = new_label

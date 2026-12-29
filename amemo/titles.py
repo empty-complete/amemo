@@ -64,14 +64,27 @@ def _fit(title: str) -> str:
     return _trim_tail(room[:space] if space > TITLE_MAX / 2 else room) + "…"
 
 
-def title_of(text: str, fallback: str = "") -> str:
-    """The title of a captured thought; the body always keeps the full text."""
+def _title(text: str, fallback: str, *, legacy: bool) -> str:
     lines = text.replace("\r\n", "\n").replace("\r", "\n").strip().split("\n")
     first = lines[0]
     explicit = bool(re.match(r"#{1,6}\s+\S", first)) or (len(lines) > 1 and not lines[1].strip())
     plain = _clean(first)
+    if legacy:
+        # Only colons between digits survived cleanup. They used to be word breaks when fitting the title.
+        plain = plain.replace(":", " ")
     title = _fit(_trim_tail(plain if explicit else _first_sentence(plain)))
     if title:
         return title
     found = _URL.search(text)
     return _fit(_trim_tail(_clean(fallback))) or (_domain(found[1]) if found else "")
+
+
+def title_of(text: str, fallback: str = "") -> str:
+    """The title of a captured thought; the body always keeps the full text."""
+    return _title(text, fallback, legacy=False)
+
+
+def made_from(label: object, text: str) -> bool:
+    """Recognise automatic titles written here or by a member still using the old colon rule."""
+    return isinstance(label, str) and (
+        label == title_of(text) or (":" in text and label == _title(text, "", legacy=True)))
