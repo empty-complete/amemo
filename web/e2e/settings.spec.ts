@@ -164,6 +164,38 @@ test("search results line up controls and arrows at the right edge", async ({ pa
   expect([...new Set(ends)]).toEqual([0]);
 });
 
+test("a key has its letter mark before the Apps page loads", async ({ page }) => {
+  const main = "0193b000-0000-7000-8000-000000000001";
+  await page.addInitScript((id) => {
+    const key = {
+      id: "01900000-0000-7000-8000-0000000000e1",
+      kind: "key",
+      client_name: "Zed",
+      redirect_host: null,
+      known: false,
+      name_unverified: false,
+      agent: "model:cloud-key-1",
+      write: true,
+      crystals: [id],
+      key_tail: "a1b2",
+      outside: false,
+      outdated: false,
+      created_at: "2026-11-03T10:00:00Z",
+      last_used_at: null,
+    };
+    const db = { session: { local: true }, access: { grants: [key], restored: [] } };
+    sessionStorage.setItem("amemo.mock.db", JSON.stringify(db));
+  }, main);
+  const sheet = await openPlace(page, `storage/c-${main}/agents`);
+  const mark = sheet.locator(".rights-agents .apps__letter").filter({ hasText: "Z" });
+  await expect(mark).toHaveCSS("font-weight", "600");
+  const style = await mark.evaluate((el) => {
+    const { lineHeight, fontSize } = getComputedStyle(el);
+    return { lineHeight, fontSize };
+  });
+  expect(style.lineHeight).toBe(style.fontSize);
+});
+
 test("speech and library progress bars have the theme and height of the search bar", async ({ page }) => {
   await seed(page);
   const sheet = await openPlace(page, "general");

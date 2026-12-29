@@ -384,6 +384,12 @@
   background: var(--surface-tertiary);
   color: var(--foreground);
 }
+.apps__letter {
+  color: var(--ink-2);
+  font-size: var(--t-label);
+  font-weight: 600;
+  line-height: 1;
+}
 .provmark[data-size="20"] {
   width: 20px;
   height: 20px;

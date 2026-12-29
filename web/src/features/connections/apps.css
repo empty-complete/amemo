@@ -61,12 +61,6 @@
   width: 0.75rem;
   height: 0.75rem;
 }
-.apps__letter {
-  color: var(--ink-2);
-  font-size: var(--t-label);
-  font-weight: 600;
-  line-height: 1;
-}
 /* Keep the button's name and width while the wheel takes the place of its words. */
 :is(.apps, .appwin, .setview__page:has(.apps) .setpage__acts) .button:has(> .setwheel) > span:first-child {
   opacity: 0;
