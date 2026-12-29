@@ -19,9 +19,9 @@
     "waiting": "Waiting for {{name}}",
     "waiting_any": "Waiting for an answer",
     "alone": "Only you are writing now",
+    "full": "No room left, you write apart",
     "not_in": "Not inserted",
     "why": {
-      "full": "As many people as can write here already do.",
       "other_tab": "You are already writing this record in another tab.",
       "private": "Private text does not go into a shared one.",
       "too_long": "The text is too long to write together.",
