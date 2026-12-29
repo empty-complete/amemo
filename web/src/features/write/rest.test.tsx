@@ -12,6 +12,7 @@ import {
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import { onTestFinished } from "vitest";
 import { openHistory } from "../../app/tabs/history";
 import { useShownTab, watchPages } from "../../app/tabs/memory";
 import { tabs } from "../../app/tabs/store";
@@ -131,6 +132,11 @@ test.each([
 });
 
 test("the editor comes back to the same letter and scroll after a look in another tab", async () => {
+  // Both mounts need the desktop scroll box. The test runner leaves the page styles out.
+  const style = document.createElement("style");
+  style.textContent = ".rec__page { overflow-y: auto }";
+  document.head.append(style);
+  onTestFinished(() => style.remove());
   typedService();
   const { mine } = await typing();
   const body = async () =>
@@ -145,6 +151,7 @@ test("the editor comes back to the same letter and scroll after a look in anothe
   await show(mine);
   const back = await body();
   expect(back?.state.selection.main.head).toBe(7);
+  expect(back?.dom.closest(".rec__page")).not.toBe(page);
   await waitFor(() => expect(back?.dom.closest(".rec__page")?.scrollTop).toBe(123));
 });
 
