@@ -36,10 +36,13 @@ test("«Агенты» of a crystal: every agent stands there, and the right of 
   await user.click(await screen.findByRole("button", { name: "Агенты" }));
   const dialog = await screen.findByRole("region", { name: "Агенты" });
   await waitFor(() => expect(selectTrigger("Каталист", dialog)).toHaveTextContent("Читать и писать"));
-  expect(within(dialog).getByText("Сайт · с 27.12.2026")).toBeInTheDocument();
   expect(within(dialog).queryByRole("searchbox")).toBeNull();
   expect(dialog.querySelector('[data-provider="openai"]')).toBeInTheDocument();
-  expect(within(dialog).getAllByRole("listitem").at(-1)).toHaveTextContent("Остальные");
+  const site = within(dialog).getByText("Сайт · с 27 декабря").closest("li");
+  expect(site?.querySelector('[data-provider="claude"]')).toBeInTheDocument();
+  const last = within(dialog).getAllByRole("listitem").at(-1);
+  expect(last).toHaveTextContent("Остальные");
+  expect(last?.querySelector(".setitem__sub")).toBeNull();
 
   await choose(user, "Codex", "Нет", dialog);
   await waitFor(() =>
@@ -63,6 +66,7 @@ test("a new app key appears by opacity alone under reduced motion", async () => 
   db.access.grants = [accessKey(1, "Zed")];
   await act(() => client.invalidateQueries());
   const row = (await screen.findByText("Zed")).closest("li");
+  expect(row?.querySelector(".apps__letter")).toHaveTextContent("Z");
   const entry = played.find(({ el }) => el === row);
   expect(entry?.from.opacity).toBe(0);
   expect(entry?.from.translate).toBeUndefined();

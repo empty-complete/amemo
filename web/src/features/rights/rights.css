@@ -18,3 +18,10 @@
   width: 100%;
   margin-top: var(--s-xs);
 }
+/* The server notice already takes a row. */
+.rights-agents > .setgroup {
+  margin-top: 0;
+}
+.rights-agents > .setfind {
+  margin-block: var(--s-xs);
+}
