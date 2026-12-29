@@ -40,6 +40,7 @@
   "revision_compare": "Сравнить с проверкой",
   "revision_changed": "Изменилась",
   "revision_same": "Прежние находки без изменений",
+  "revision_none_before": "Раньше находок не было",
   "revision_unverified": "Не подтверждена",
   "revision_resolved": "Разрешение подтверждено",
   "pending_decisions": "Ждут решения",

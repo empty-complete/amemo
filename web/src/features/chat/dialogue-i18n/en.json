@@ -40,6 +40,7 @@
   "revision_compare": "Compare with",
   "revision_changed": "Changed",
   "revision_same": "Earlier findings are unchanged",
+  "revision_none_before": "The earlier check found nothing",
   "revision_unverified": "Unverified",
   "revision_resolved": "Resolution verified",
   "pending_decisions": "Waiting for you",
