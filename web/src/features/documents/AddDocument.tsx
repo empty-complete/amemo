@@ -16,6 +16,7 @@ import { failed, remark } from "../write/submitQueue";
 import { addAll, newDocuments } from "./addBytes";
 import { type Bib, names, nameText, plainText, yearOf } from "./card/bib";
 import { DocumentMenu } from "./DocumentMenu";
+import { folderOf } from "./folderOf";
 import { IMPORT_TYPES } from "./importTypes";
 import { reportAdded } from "./jobUndo";
 import { askRowsAgain } from "./useDocuments";
@@ -25,12 +26,6 @@ type Body =
   | { ticket: string }
   | { paths: string[] }
   | { identifier: string; details?: Record<string, unknown> };
-
-/** The folder of a path, with its separator, as the person typed it (C:\Docs\a.pdf → C:\Docs\). */
-export const folderOf = (path: string) => {
-  const cut = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
-  return cut >= 0 ? path.slice(0, cut + 1) : "";
-};
 
 type Props = {
   onImport: (file: File) => void;

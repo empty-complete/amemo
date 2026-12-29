@@ -49,11 +49,12 @@ test("PDF: найти файл, выделить цитату на страни�
   const user = userEvent.setup();
   const pick = vi.fn();
   await renderWithApp(<SourcePicker open onClose={() => {}} onPick={pick} />);
-  await user.type(
-    screen.getByRole("searchbox", { name: "Найти файл по имени, названию или автору" }),
-    "Руковод",
-  );
-  await user.click(await screen.findByRole("button", { name: /Руководство_МС-1.pdf/ }));
+  const search = screen.getByRole("searchbox", { name: "Найти файл по имени, названию или автору" });
+  expect(search).toHaveAttribute("placeholder", "Найти файл");
+  await user.type(search, "Руковод");
+  const file = await screen.findByRole("button", { name: /Руководство_МС-1.pdf/ });
+  expect(within(file).getByText("~/Документы/Метео/")).toBeVisible();
+  await user.click(file);
   await screen.findByRole("button", { name: "выделить на странице 1" });
   expect(screen.queryByText("страница 1")).toBeNull();
   expect(screen.getByRole("textbox", { name: "Цитата" })).toBeVisible();

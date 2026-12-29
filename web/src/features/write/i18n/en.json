@@ -1,4 +1,7 @@
 {
+  "sourcePicker": {
+    "find": "Find a file"
+  },
   "session": {
     "not_saved": "Not saved",
     "mine_why": "The record changed while you were writing.\nYour text is not lost."
