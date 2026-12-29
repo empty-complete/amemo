@@ -416,6 +416,8 @@ it("can cancel a link check before the site answers", async () => {
     await user.type(link, "sample/voice{Enter}");
     await waitFor(() => expect(checking).toHaveBeenCalledOnce());
     expect(link).toHaveAttribute("readonly");
+    expect(modal.getByRole("status")).toHaveTextContent("Checking how it hears");
+    expect(modal.queryByRole("button", { name: "Check" })).toBeNull();
     await user.click(modal.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   } finally {
@@ -437,7 +439,8 @@ it("refuses a link in the field and asks before stopping a download on Escape", 
   await user.click(await modal.findByRole("button", { name: "Download" }));
   await modal.findByRole("progressbar");
   await user.keyboard("{Escape}");
-  expect(await modal.findByText("Stop the download?")).toBeVisible();
+  expect(await modal.findByRole("alert")).toHaveTextContent("Stop the download?");
+  expect(modal.getByRole("button", { name: "Back" })).toHaveFocus();
   await user.click(modal.getByRole("button", { name: "Stop" }));
   expect(await modal.findByRole("button", { name: "Download" })).toBeVisible();
   expect(modal.queryByRole("progressbar")).toBeNull();
