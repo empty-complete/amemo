@@ -404,7 +404,7 @@ def inspect(conn, registry, owner, job):
             if proposal:
                 proposal = {**proposal, "step": proposal["step"].rsplit("/", 1)[-1]}
             return {**receipt(row), **about(row), "state": item["state"], "report": report, "steps": [],
-                    "proposal": proposal}
+                    "held": reports.lost(row["state"], proposal) or row["held"], "proposal": proposal}
         row = replan(conn, registry, row, resources.settings(conn, owner))
         try:
             verify(conn, registry, row)

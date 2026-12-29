@@ -43,6 +43,8 @@ const HELD: Record<string, string> = {
   finding_unavailable: "records",
   input_changed: "records",
   replan_limit: "records",
+  // a check does not show its steps: the answer of a paid one is lost
+  unconfirmed_dispatch: "lost",
 };
 
 /** Why the service holds a job, in one sentence. */

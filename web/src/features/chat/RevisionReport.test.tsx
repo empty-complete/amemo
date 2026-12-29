@@ -283,6 +283,8 @@ const DAY = { id: ID, step: "analyst", switch: "key_budget", clients: [], cost: 
 test.each<[string, string, object, string | RegExp, boolean]>([
   ["сумма ключа на сутки", "waiting_budget", { proposal: { ...DAY, retry: HOUR } }, /: сумма ключа/, true],
   ["она же без вопроса, от 0.1.0a19", "waiting_budget", {}, "Ожидает бюджета", true],
+  // its steps are not shown, so the job itself says it
+  ["ответ потерян", "waiting_user", { held: "unconfirmed_dispatch" }, /Оплата могла пройти/, false],
   // the service holds it and tries again by itself
   ["другие настройки", "paused", { held: "method_changed" }, /^Настройки изменились/, false],
 ])("проверка стоит, и видно почему: %s", async (name, state, more, words, goes) => {

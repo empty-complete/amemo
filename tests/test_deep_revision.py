@@ -297,6 +297,11 @@ def test_a_check_the_service_holds_says_why_and_goes_on_when_the_settings_are_ba
     audit.client.put(settings, json={"mode": mode}).raise_for_status()
     pg.execute("UPDATE catalyst_job SET retry_at=now()")
     assert not audit.tick()     # the first try only puts it back in the queue
+    # the paid answer of a page is lost: its step stays inside, the job says it, and nothing sends the page again
+    pg.execute("UPDATE catalyst_job SET state='waiting_user'")
+    lost = [audit.client.get(url).json() for url in (report, API + "/jobs/" + job["id"])]
+    assert [j["held"] for j in (lost[0]["job"], lost[1])] == ["unconfirmed_dispatch"] * 2
+    pg.execute("UPDATE catalyst_job SET state='queued'")
     assert audit.finish(offer)["state"] == "completed"
 
 

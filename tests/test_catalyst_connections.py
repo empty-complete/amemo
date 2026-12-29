@@ -250,7 +250,7 @@ def news(client, pg):
 #   no runs a day at all     runs_limit                yes  S P         S P          that number, connections
 #   the same                                           no   S           S            the same
 #   no key can be paid       key_budget                no   S           S            a greater sum, connections
-#   the paid answer is lost  no question               –    S           S            –
+#   the paid answer is lost  no question               –    S           S            – (a check: held by that name)
 #   0.1.0a19: a limit as a question                         as six tries over        the next tick (a new wait)
 # A check of a crystal (its report) has R beside S in every wait that names no ready key: the sign-in is tried now.
 # HELD by the service (paused; its records, connections or settings changed), also a check of a crystal. It is tried

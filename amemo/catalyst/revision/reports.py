@@ -158,8 +158,15 @@ def projection(conn, owner, report, *, detail=True):
             "findings": values,
             "scope_key": key,
             "job": {"id": str(job), "state": state, "version": version, "proposal": proposal, "steps": [],
-                    "switch": switch, "offered": offered, "ended": ended, "held": held, "session": _live()},
+                    "switch": switch, "offered": offered, "ended": ended, "held": lost(state, proposal) or held,
+                    "session": _live()},
         }
+
+
+def lost(state, proposal):
+    """The steps of a check stay inside, so the job itself says that the answer of a paid one did not come: nothing
+    else asks the person without a question."""
+    return "unconfirmed_dispatch" if state == "waiting_user" and not proposal else None
 
 
 def _live():
