@@ -396,12 +396,15 @@ def test_waiting_for_the_subscription_survives_four_refusals_and_then_finishes(c
     assert pg.execute("SELECT state FROM catalyst_job").fetchone()[0] in ("completed", "partial")
 
 
-def test_six_automatic_retries_then_an_open_question_until_resume(compare, pg, monkeypatch):
+@pytest.mark.parametrize("reason, answer", [("provider_limit", "resume"), ("provider_refused", "wait")])
+def test_six_automatic_retries_then_an_open_question_until_the_answer(compare, pg, monkeypatch, reason, answer):
     client, body, calls = compare
     signin(monkeypatch)
-    limit = limited(client, calls)
+    keyed(client, pg)
+    limit = limited(client, calls, reason)
     client.post(URL, json=body).raise_for_status()
     run(client)
+    answer_offer(client, pg, "wait")
     for _ in range(6):
         assert the_job(client, pg)[1]["state"] == "waiting_budget"
         due(pg)
@@ -412,7 +415,12 @@ def test_six_automatic_retries_then_an_open_question_until_resume(compare, pg, m
     assert row["state"] == "waiting_user" and row["proposal"]["manual"] and len(calls) == 7
     assert pg.execute("SELECT retry_at FROM catalyst_job").fetchone() == (None,)
     limit["limited"] = False
-    answer_offer(client, pg, "resume")
+    answer_offer(client, pg, answer)
+    if answer == "wait":
+        run(client)
+        assert len(calls) == 7
+        assert pg.execute("SELECT retry_at>now()+interval '14 minutes' FROM catalyst_job").fetchone() == (True,)
+        due(pg)
     run(client, rounds=3)
     assert the_job(client, pg)[1]["state"] in ("completed", "partial")
     assert len(calls) == 9
@@ -428,6 +436,12 @@ def test_no_daily_runs_is_a_question_without_an_automatic_try(compare, pg, monke
     assert row["state"] == "waiting_user" and row["proposal"]["manual"]
     assert row["proposal"]["switch"] == "runs_limit" and not calls
     assert pg.execute("SELECT retry_at FROM catalyst_job").fetchone() == (None,)
+    # a key connected meanwhile is a way on: the question names it by itself
+    keyed(client, pg)
+    the_job(client, pg)
+    run(client)
+    _, row = the_job(client, pg)
+    assert row["state"] == "waiting_user" and row["proposal"]["clients"] == ["codex-api"] and not calls
     client.put("/api/v1/catalyst/settings", json={"runs": 2}).raise_for_status()
     run(client)
     assert the_job(client, pg)[1]["state"] in ("completed", "partial") and len(calls) == 2

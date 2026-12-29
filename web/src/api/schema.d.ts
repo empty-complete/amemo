@@ -9410,13 +9410,13 @@ export interface components {
             id: string;
             step: string;
             /**
-             * @description Why the connections without payment per use cannot run now; independent_review — independent review leaves only a paid key for the check (there is nothing to wait for); key_changed — the keys or prices differ from those an earlier answer named, or no sign-in is left to wait for: the job asks again before it spends, and «wait» is refused for this question (invalid_transition). amount_spent means the approved sum cannot cover the next turn. key_budget means that waiting cannot free enough budget
+             * @description Why the connections without payment per use cannot run now; independent_review — independent review leaves only a paid key for the check (there is nothing to wait for); key_changed — the keys or prices differ from those an earlier answer named, or no sign-in is left to wait for: the job asks again before it spends, and «wait» is refused for this question (invalid_transition), as for runs_limit with manual (no runs a day at all). amount_spent means the approved sum cannot cover the next turn. key_budget means that the keys have no sum left; without waiting budget no time can free enough
              * @enum {string}
              */
             switch: "provider_refused" | "provider_limit" | "provider_timeout" | "provider_failed" | "runs_limit" | "independent_review" | "key_changed" | "amount_spent" | "key_budget";
             /** @description The paid connections the remaining steps may use, in the owner's order (empty while a temporary failure is retried) */
             clients: ("claude-api" | "codex-api")[];
-            /** @description Automatic retries stopped. Resume asks the service to try again */
+            /** @description Automatic retries stopped. Resume asks the service to try again, wait begins a new round of them */
             manual?: boolean;
             /** @description The service saw a new sign-in after the refusal and scheduled an immediate retry */
             signed_in?: boolean;
