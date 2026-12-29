@@ -57,6 +57,7 @@
       "person_block": "Records about people are not published. Remove the reference.",
       "seen": "Everyone in “{{crystal}}” will see it. It cannot be taken back",
       "do": "Publish",
+      "count": "Publish {{count}}",
       "done_one": "{{count}} record published. It goes with the next exchange.",
       "done_few": "{{count}} records published. They go with the next exchange.",
       "done_many": "{{count}} records published. They go with the next exchange.",

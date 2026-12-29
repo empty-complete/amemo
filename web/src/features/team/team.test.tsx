@@ -755,7 +755,7 @@ test("publish: the whole chain is named before the only press that sends it", as
   expect(within(dialog).queryByRole("checkbox")).toBeNull();
   expect(within(dialog).getByText("Увидят все в «Метеостанция». Отозвать нельзя")).toBeVisible();
   expect(db.placement["atm:p3"]).not.toBe(TEAM);
-  await user.click(within(dialog).getByRole("button", { name: "Опубликовать" }));
+  await user.click(within(dialog).getByRole("button", { name: "Опубликовать 3" }));
   await waitFor(() => expect(db.placement["atm:p3"]).toBe(TEAM));
 });
 
@@ -1018,7 +1018,7 @@ test("a person record among the linked ones: its name and why, no choice that ca
   expect(within(dialog).getByText("Иван", { selector: ".teamout__name" })).toBeInTheDocument();
   expect(within(dialog).queryByRole("radio")).toBeNull();
   expect(within(dialog).getByText(ru.team.publish.out.refused.person_record)).toBeVisible();
-  expect(within(dialog).getByRole("button", { name: "Опубликовать" })).toBeDisabled();
+  expect(within(dialog).getByRole("button", { name: "Опубликовать 2" })).toBeDisabled();
 });
 
 // --- the team section ---

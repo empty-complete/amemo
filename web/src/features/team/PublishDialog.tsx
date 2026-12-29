@@ -214,7 +214,7 @@ export function PublishDialog({
         )}
         {hasOutgoing && (
           <Button size="sm" isPending={busy} isDisabled={!ready} onPress={() => void publish()}>
-            {t("team.publish.do")}
+            {outgoing.length > 1 ? t("team.publish.count", { count: outgoing.length }) : t("team.publish.do")}
           </Button>
         )}
       </WindowFoot>
