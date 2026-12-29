@@ -126,6 +126,8 @@
       "now": "Now",
       "never": "Not yet",
       "run": "Run",
+      "missing": "The program is not installed",
+      "choose": "Choose",
       "pause": "Pause",
       "paused": "Paused",
       "asked": "Starting",

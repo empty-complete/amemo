@@ -175,10 +175,21 @@ test("«Работа в фоне»: включение, проход и выкл
   if (!(await work.isChecked())) await work.click();
   await expect(work).toBeChecked();
   // в изолированном окружении нет ни Claude Code, ни Codex: об этом сказано у самой работы
-  await expect(place.getByText("Программа не установлена. Выберите другую")).toBeVisible();
+  await expect(place.getByText("Программа не установлена", { exact: true })).toBeVisible();
+  await expect(place.getByRole("button", { name: "Запустить", exact: true })).toHaveCount(0);
   await fits(page, ".setview__rows");
   await shot(page, "settings-before");
+  await place.getByRole("button", { name: "Выбрать", exact: true }).click();
+  await expect(place.getByRole("button", { name: /Отвечает/ })).toBeVisible();
 
+  // Для проверки запуска показываем установленную программу. Сам запрос проходит через службу.
+  await page.route(/\/api\/v1\/maintenance(\/run)?$/, async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    Object.assign(json.executors.linker, { available: true, reason: null });
+    await route.fulfill({ response, json });
+  });
+  await openPlace(page, "keeper/background");
   await place.getByRole("button", { name: "Запустить", exact: true }).click();
   await expect(place.getByText("Начинает работу")).toBeVisible();
   // проход ушёл в заглушку службы через обычный вход владельца — агент не запускался

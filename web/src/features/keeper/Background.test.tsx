@@ -147,22 +147,27 @@ test("an own model needs no sign-in when the background worker has not been chos
   expect(screen.queryByRole("button", { name: "Войти" })).toBeNull();
 });
 
-test("a missing program calls for installation or another choice, without a sign-in", async () => {
+test("a missing program sends the person back to choose one without starting a run", async () => {
+  const user = userEvent.setup();
   const executors = structuredClone(synthetic.idle.executors) as MaintenanceStatus["executors"];
   Object.assign(executors.linker, { available: false, reason: "executor_missing" });
   working({ executors });
-  catalyst();
+  const sent = catalyst();
   const { providers } = data(await api.GET("/chat/providers"));
   const missing = providers.map((p) =>
     p.id === "claude" ? { ...p, installed: false, account: { state: "missing", label: null } } : p,
   );
   server.use(http.get("/api/v1/chat/providers", () => HttpResponse.json({ providers: missing })));
-  await catalystPage("background");
+  const { back } = await catalystPage("background");
   // This switch appears only once the list of programs is in.
   await toggle("Вторая модель проверяет");
-  const why = await screen.findByText("Программа не установлена. Выберите другую");
+  const why = await screen.findByText("Программа не установлена");
   expect(rowOf(why)).toHaveTextContent("Последний раз");
   expect(screen.queryByRole("button", { name: "Войти" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Запустить" })).toBeNull();
+  await user.click(await press("Выбрать"));
+  expect(back).toHaveBeenCalledOnce();
+  expect(sent).toEqual([]);
 });
 
 test("signed out: the row says so, and after [Войти] and the way back the run is as before", async () => {
