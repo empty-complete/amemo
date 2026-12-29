@@ -180,7 +180,7 @@ test.each(["provider", "own"])("a missing worker is told without a run: %s", asy
     expect(within(rowOf(why)).queryByRole("button")).toBeNull();
     expect(sent).toEqual([["PUT /catalyst/settings", { enabled: true }]]);
   } else {
-    await user.click(await press("Выбрать"));
+    await user.click(await press("Выбрать программу"));
     expect(back).toHaveBeenCalledOnce();
     expect(sent).toEqual([]);
   }
