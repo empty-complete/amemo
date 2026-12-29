@@ -12,6 +12,7 @@ import { Unfold } from "../../ui/Fold";
 import { IconButton } from "../../ui/IconButton";
 import { Leaving } from "../../ui/Leaving";
 import { pickText } from "../../ui/lang";
+import { useKeeper } from "../keeper/power";
 import { landOwnSaves } from "../write/afterOwnSaves";
 import { failed, remark, UNDO_MS } from "../write/submitQueue";
 import { CatalystLine, type Rec } from "./CatalystLine";
@@ -27,6 +28,14 @@ type S = components["schemas"];
 
 /** The names of what an undo left as it is now: more than these make no line. */
 const NAMED = 3;
+
+function PendingCheck() {
+  const { t } = useTranslation();
+  const { power } = useKeeper(false);
+  if (power.state === "none") return t("notes.disconnected");
+  if (power.state === "off") return t("keeper.idle");
+  return t("notes.waits");
+}
 
 export default function CatalystNotes({ view }: { view: S["RecordView"] }) {
   const { t, i18n } = useTranslation();
@@ -162,7 +171,7 @@ export default function CatalystNotes({ view }: { view: S["RecordView"] }) {
       ))}
       {look && (
         <p className="catline">
-          {t(look.state === "open" ? "notes.waits" : "notes.same")}
+          {look.state === "open" ? <PendingCheck /> : t("notes.same")}
           {look.state === "open" && (
             <IconButton icon="cross" label={t("notes.not_needed")} onPress={() => notNeeded(look.id)} />
           )}
