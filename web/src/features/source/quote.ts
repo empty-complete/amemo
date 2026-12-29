@@ -37,7 +37,12 @@ function joined(spans: string[], breaks?: Set<number>) {
       if (c === "-" || DASHES.test(c)) {
         DASHES.lastIndex = 0;
         // перенос: «погреш-» в конце спана и продолжение в следующем
-        if (gap && i === raw.length - 1 && span < spans.length - 1 && /[\p{L}\p{M}]/u.test(raw[i - 1] ?? "")) {
+        if (
+          gap &&
+          i === raw.length - 1 &&
+          span < spans.length - 1 &&
+          /[\p{L}\p{M}]/u.test(raw[i - 1] ?? "")
+        ) {
           hyphenated = true;
           continue;
         }
