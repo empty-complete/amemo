@@ -380,7 +380,7 @@ test("отчёт сравнивается с прошлым под «Подро�
   expect(await screen.findByText("Прежние находки без изменений")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: /Сравнить с проверкой$/ }));
   await user.click(await screen.findByRole("option", { name: /18 дек/ }));
-  expect(await screen.findByText("Раньше находок не было")).toBeInTheDocument();
+  expect(await screen.findByText("Прежних находок нет")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Удалить отчёт" }));
   expect(deleted).toBe(false);
   await user.click(screen.getByRole("button", { name: "Удалить этот отчёт" }));
