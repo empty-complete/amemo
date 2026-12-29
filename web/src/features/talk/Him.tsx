@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Focusable } from "react-aria-components";
 import { useTranslation } from "react-i18next";
-import { cure } from "../../api/errors";
+import { cure, errorText } from "../../api/errors";
 import { CatalystCrystal } from "../../ui/crystal/CatalystCrystal";
 import { useCrystalDot } from "../../ui/crystal/signals";
 import type { CrystalState } from "../../ui/crystal/state";
@@ -11,8 +11,10 @@ import { Swap } from "../../ui/motion/Swap";
 import { clientName } from "../chat/api";
 import { chatError } from "../chat/chatError";
 import { modelLimit } from "../chat/jobState";
+import type { Power } from "../keeper/power";
 import { reasonBase } from "../maintenance/api";
 import { settingsWindow } from "../settings/store";
+import { remark } from "../write/submitQueue";
 import { doing, type State, wantsAccount } from "./states";
 import { Reload } from "./Trouble";
 import { useTools } from "./tools";
@@ -74,8 +76,19 @@ function SignIn({ client, main }: { client?: string; main?: boolean }) {
 }
 
 /** He is not there: why, and the one way to have him. reason: he is signed in, and something else is wrong. */
-export function Off({ reason, client }: { reason?: string | null; client?: string }) {
+export function Off({ power, reason, client }: { power: Power; reason?: string | null; client?: string }) {
   const { t } = useTranslation();
+  if (power.state === "off") {
+    const start = () => power.turnOn().catch((e) => remark(errorText(e, t("region.offline")), true));
+    return (
+      <div className="talk__off">
+        <p>{t("keeper.idle")}</p>
+        <button type="button" className="tbtn" data-main disabled={power.pending} onClick={start}>
+          {t("keeper.turn_on")}
+        </button>
+      </div>
+    );
+  }
   const other = reason && !wantsAccount(reasonBase(reason));
   return (
     <div className="talk__off">
@@ -205,7 +218,7 @@ export function Him({
       </div>
       {wait && <WordButton>{t(wait.model ? "talk.model" : "talk.account")}</WordButton>}
       {bad && help === "reload" && <Reload />}
-      {bad && account && <SignIn client={client} />}
+      {bad && account && !look.off && <SignIn client={client} />}
       {bad && reason === "model_unavailable" && <WordButton>{t("talk.model")}</WordButton>}
     </div>
   );

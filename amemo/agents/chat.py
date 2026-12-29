@@ -372,16 +372,19 @@ def _agents(conn, env, state):
     return agents
 
 
-def _panel_agents(conn, env, state):
+def _panel_agents(conn, env, state, *, jobs_owner=None):
     """The panel roles and the original linker, whose pass may be running alongside the conversation."""
     agents = _agents(conn, env, state)
     background = agents[0]
-    selected = conn.execute("SELECT name FROM own_model WHERE active").fetchone()
+    # Read the switch with the model: a closed panel and the bar need no separate settings request.
+    selected, enabled = conn.execute(
+        "SELECT (SELECT name FROM own_model WHERE active), "
+        "(SELECT policy->'enabled' FROM catalyst_settings WHERE owner=%s)", (jobs_owner,)).fetchone()
     if selected:
-        panel = dict(slot="linker", client="own", model=selected[0], effort=None, source="settings",
-                     connected=True, available=True, reason=None, pictures=providers.pictures("own", selected[0]))
+        panel = dict(slot="linker", client="own", model=selected, effort=None, source="settings",
+                     connected=True, available=True, reason=None, pictures=providers.pictures("own", selected))
         agents = [panel, *agents[1:]]
-    return agents, background
+    return agents, background, enabled is not False
 
 
 def _activity(conn, keeper, background, state, interactive):
@@ -411,10 +414,10 @@ def _activity(conn, keeper, background, state, interactive):
     return interactive or {"state": "idle", "reason": None}
 
 
-def connections(conn, env, *, login=None, activity=None):
+def connections(conn, env, *, login=None, activity=None, jobs_owner=None):
     env = accounts.effective(conn, env)
     state = runs.state(conn)
-    agents, background = _panel_agents(conn, env, state)
+    agents, background, enabled = _panel_agents(conn, env, state, jobs_owner=jobs_owner)
     keeper = agents[0]
     profile = keeper["client"] + ":" + keeper["model"]
     interactive = activity.get((login, "linker", profile)) if activity else None
@@ -422,7 +425,7 @@ def connections(conn, env, *, login=None, activity=None):
     return {
         "activity": _activity(conn, keeper, background, state, interactive),
         "asking": _question(asking, "working", stage=asking.stage) if asking else None,
-        "enabled": state["enabled"], "paused": state["paused"],
+        "enabled": state["enabled"], "paused": state["paused"], "catalyst_enabled": enabled,
         "independent_review": state["independent_review"],
         "agents": agents,
     }
@@ -489,7 +492,7 @@ def configure(conn, slot, spec, env, effort=None, background=False):
 
 
 def _profile(conn, slot, expected, env):
-    agents, _ = _panel_agents(conn, env, runs.state(conn))
+    agents, _, _ = _panel_agents(conn, env, runs.state(conn))
     current = next((a for a in agents if a["slot"] == slot and a["connected"]), None)
     if current is None:
         raise ChatError(409, "agent_not_connected", "connect an agent in Settings")

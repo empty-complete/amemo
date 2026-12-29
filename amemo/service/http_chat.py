@@ -89,8 +89,12 @@ async def agents(request: Request) -> JSONResponse:
     _owner(request)
     env = os.environ
     login, activity = _login(request), _activity(request)
+
+    def connections(conn):
+        return chat.connections(conn, env, login=login, activity=activity, jobs_owner=request.app.state.catalyst_owner)
+
     if request.method == "GET":
-        return await _operate(request, lambda c: chat.connections(c, env, login=login, activity=activity))
+        return await _operate(request, connections)
     body = await _body(request)
     flags = {"process_new", "background"}
     if not {"slot", "profile"} <= body.keys() or body.keys() - {"slot", "profile", "effort"} - flags:
@@ -116,7 +120,7 @@ async def agents(request: Request) -> JSONResponse:
                 activation.set_enabled(conn, env, body["process_new"], amemo=amemo_command(env)[0],
                                        windows=os.name == "nt", config=str(config) if config else None,
                                        runner=getattr(request.app.state, "schedule_runner", None))
-        return chat.connections(conn, env, login=login, activity=activity)
+        return connections(conn)
     return await _operate(request, change)
 
 

@@ -4,10 +4,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { lazy, type ReactNode, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
-import { keeperOf, profileOf, useConnections, useStarters, useThreads } from "../chat/api";
+import { profileOf, useStarters, useThreads } from "../chat/api";
 import { draft, draftKey } from "../chat/context";
 import { openedJob, ownerKey, takeRequest, useRequest, useResult } from "../chat/results";
 import { useNotices } from "../keeper/api";
+import { useKeeper } from "../keeper/power";
 import { heldOf, useMaintenance } from "../maintenance/api";
 import { useSettingsWindow } from "../settings/store";
 import { NOBODY } from "./api";
@@ -31,11 +32,11 @@ const GONE = 400;
 export default function TalkPanel({ onClose, pressed }: { onClose: () => void; pressed: boolean }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
-  const { query, scope: parts, owner, session } = useConnections();
+  const { connections, keeper: agent, power } = useKeeper(false);
+  const { query, scope: parts, owner, session } = connections;
   const [base, identity] = parts;
   const scope = useMemo(() => [base, identity], [base, identity]);
   const person = ownerKey(session.data?.base, session.data?.agent);
-  const agent = keeperOf(query.data);
   const list = useThreads(SLOT, scope, owner);
   const gone = useGone();
   const threads = useMemo(
@@ -82,7 +83,7 @@ export default function TalkPanel({ onClose, pressed }: { onClose: () => void; p
   const { data: work } = useMaintenance();
   if (!says && (notices?.open || heldOf(work)?.reason === "week_full")) setSays(true);
 
-  const ready = !session.isPending && owner && !query.isPending && !!talk;
+  const ready = !session.isPending && owner && power.state !== "reading" && !!talk;
   // opened by a press the talk takes the cursor, and so does a new one a question from a full talk goes on in
   const takes = useRef(pressed);
   const room = talk?.room;
@@ -105,7 +106,7 @@ export default function TalkPanel({ onClose, pressed }: { onClose: () => void; p
   }, [request, ready, person, qc, scope]);
   // the settings lead back here: to the button that opened them, or to the field that has come in its place
   const settings = useSettingsWindow() !== null;
-  const off = !agent?.available;
+  const off = !agent?.available || power.state !== "on";
   const were = useRef(settings);
   useEffect(() => {
     const closed = were.current && !settings;
@@ -166,6 +167,7 @@ export default function TalkPanel({ onClose, pressed }: { onClose: () => void; p
         person={person}
         scope={scope}
         agent={agent}
+        power={power}
         profile={agent ? profileOf(agent) : NOBODY}
         connections={query.data}
         thread={thread}

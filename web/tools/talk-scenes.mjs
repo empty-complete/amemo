@@ -100,6 +100,7 @@ export default ({ t, open, openMenu, shot, box, find, json, phone }) => {
         agents: [agent("linker", !now.off), agent("reviewer", false)],
       }),
     );
+    if (now.off) await on("/api/v1/chat/providers", (route) => json(route, { providers: [] }));
     await on("/api/v1/chat/starters", (route) =>
       json(route, { starters: now.bare ? ["kinds"] : ["news", "recent", "stats"] }),
     );

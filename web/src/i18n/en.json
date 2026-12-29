@@ -1660,6 +1660,8 @@
     "title": "History of the link to “{{other}}”"
   },
   "keeper": {
+    "idle": "Catalyst is off",
+    "turn_on": "Turn on",
     "login_command": "Run in a terminal:",
     "title": "Catalyst",
     "model": "Model",

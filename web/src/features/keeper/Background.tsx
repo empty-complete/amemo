@@ -8,7 +8,7 @@ import { q } from "../../api/queries";
 import { dayText } from "../../ui/format";
 import { Leaving } from "../../ui/Leaving";
 import { Select } from "../../ui/Select";
-import { keeperOf, useConnections } from "../chat/api";
+import { useConnections } from "../chat/api";
 import {
   heldOf,
   MAINTENANCE_KEY,
@@ -25,11 +25,12 @@ import { Gray, Group, PageRow, Row, Waiting } from "../settings/Row";
 import { useUsage } from "../statusbar/limits";
 import { wantsAccount } from "../talk/states";
 import { Confirm } from "../team/Confirm";
-import { type Provider, programOf, providerOf, usable, useAgent, useModelsOf, useProviders } from "./api";
+import { type Provider, programOf, providerOf, usable, useAgent, useModelsOf } from "./api";
 import { AwayWords, useAway } from "./away";
 import { useDeed } from "./deed";
 import { isOwn } from "./own";
 import { comeIntoView, Failed, OneOf, Toggle } from "./parts";
+import { type Power, useKeeper } from "./power";
 import { type Pass, usePasses } from "./state";
 import { momentText, outcome, reasonText, untilDay } from "./words";
 import "./catalyst.css";
@@ -61,12 +62,11 @@ function standsSince(passes: Pass[] = []) {
 
 export function Background({ go, back }: Pick<PageProps, "go" | "back">) {
   const { t } = useTranslation();
-  const { query: connections, owner } = useConnections();
-  const { data: listed } = useProviders(owner);
+  const { keeper, listed: accounts, save: mover, power } = useKeeper(true);
+  const listed = accounts.data;
   const status = useMaintenance(usePassRequested() !== null);
   const actions = useMaintenanceActions();
   const checker = useAgent("reviewer");
-  const mover = useAgent("linker");
   const { faultOf, run } = useDeed();
   const [came, setCame] = useState(false);
   if (!status.data && status.error) return <Failed error={status.error} again={status.refetch} />;
@@ -83,7 +83,7 @@ export function Background({ go, back }: Pick<PageProps, "go" | "back">) {
   const waits = s?.independent_review && !off && OF_CHECKER.includes(reason);
   const stuck = waits ? reasonText(t, reason) : undefined;
   // an own model only answers: then who works in the background is chosen here
-  const apart = isOwn(keeperOf(connections.data));
+  const apart = isOwn(keeper);
   const kept = s?.executors.linker.source === "env";
   const next = mover.isPending && "provider" in mover.variables ? mover.variables.provider : worker;
   const works = next?.id ?? "";
@@ -134,7 +134,7 @@ export function Background({ go, back }: Pick<PageProps, "go" | "back">) {
           fault={faultOf("when")}
           set={(when) => set("when", { when: when as MaintenanceStatus["when"] })}
         />
-        <Now status={s} worker={worker} back={back} />
+        <Now status={s} worker={worker} power={power} back={back} />
         <PageRow
           label={t("settings.keeper.log")}
           to="keeper/background/log"
@@ -251,10 +251,12 @@ function Checker({
 function Now({
   status: s,
   worker,
+  power,
   back,
 }: {
   status?: MaintenanceStatus;
   worker?: Provider;
+  power: Power;
   back: () => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -288,10 +290,13 @@ function Now({
 
   const { linker } = s?.executors ?? {};
   const { state, reason } = connections.data?.activity ?? {};
+  // An own model can answer alone. The row above already offers the choice of a background worker.
+  const unassigned = power.state === "on" && linker?.reason === "agent_not_connected";
   const refusals = [linker?.reason, state === "background_error" ? reason : null];
   const out =
     !mended &&
-    (refusals.some((code) => wantsAccount(reasonBase(code ?? ""))) ||
+    (power.state === "none" ||
+      refusals.some((code) => wantsAccount(reasonBase(code ?? ""))) ||
       (!!worker?.installed && !usable(worker)));
   const held = heldOf(s);
 
@@ -321,7 +326,14 @@ function Now({
         ),
         act: button(t("keeper.stop"), leave),
       };
-    if (out) {
+    if (power.state === "reading") return {};
+    if (power.state === "off")
+      return {
+        now: true,
+        value: t("keeper.idle"),
+        act: button(t("keeper.turn_on"), () => run("now", power.turnOn), power.pending),
+      };
+    if (!unassigned && out) {
       const since = standsSince(passes.data);
       const why = [
         worker && t("keeper.background.out", { name: programOf(worker) }),
@@ -335,13 +347,13 @@ function Now({
         act: button(t("keeper.sign_in"), () => (worker ? run("now", signIn) : back()), opening),
       };
     }
-    if (s.paused || asked)
+    if (!unassigned && (s.paused || asked))
       return {
         now: true,
         value: t(asked ? "keeper.background.asked" : "keeper.background.paused"),
         act: runButton(),
       };
-    if (held) {
+    if (!unassigned && held) {
       const share = held.reason === "week_share";
       const day = untilDay(t, lang, held.until);
       const week = slots.find((p) => p.provider === worker?.id)?.windows.find((w) => w.kind === "week");
@@ -367,14 +379,15 @@ function Now({
     const pass = passes.data?.[0];
     // an older service, or nothing kept so long: the state itself knows the time
     const at = pass?.finished_at ?? s.last_run?.finished_at;
+    const failure = !unassigned && !linker?.available && linker?.reason;
     return {
-      fault: linker && !linker.available && linker.reason ? reasonText(t, linker.reason) : undefined,
+      fault: failure ? reasonText(t, failure) : undefined,
       value: at ? (
         <Two first={momentText(t, lang, at)} second={pass && outcome(t, pass)} />
       ) : (
         t("keeper.background.never")
       ),
-      act: runButton(),
+      act: !unassigned && runButton(),
     };
   };
   const said = now();

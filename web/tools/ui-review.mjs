@@ -3903,6 +3903,7 @@ const scenes = {
     const at = (minutes) => new Date(Date.now() + minutes * 60_000).toISOString();
     let mode = "usual";
     const passing = () => mode === "pass" || mode === "full";
+    const disconnected = () => mode === "off" || mode === "signed-out";
     const available = () => mode === 9 || mode === "several";
     const cloud = () => mode === 5 || mode === "three" || mode === "several";
     const agents = (state) => ({
@@ -3913,7 +3914,7 @@ const scenes = {
       agents: [
         {
           slot: "linker",
-          connected: mode !== "off",
+          connected: !disconnected(),
           client: "claude-code",
           model: "claude-opus-5-5",
           source: "keeper",
@@ -3992,8 +3993,22 @@ const scenes = {
       );
     await amend("session", (s) => ({ ...s, local: true }));
     await answer("chat/agents", () => {
-      const state = { failure: "background_error", think: "working", off: "disconnected" }[mode];
+      if (disconnected()) return agents("disconnected");
+      const state = { failure: "background_error", think: "working" }[mode];
       return agents(state ?? (passing() ? "organizing" : "idle"));
+    });
+    await answer("chat/providers", () => {
+      const claude = {
+        id: "claude",
+        name: "Claude",
+        client: "claude-code",
+        installed: true,
+        account: { state: "signed_in", label: null },
+        accounts: [{ id: "system", kind: "system", label: null, hint: null, active: true }],
+        api_keys: true,
+        login: "claude /login",
+      };
+      return { providers: mode === "off" ? [claude] : [] };
     });
     await answer("chat/usage", () => {
       if (mode === "empty") return { providers: [] };
@@ -4068,7 +4083,7 @@ const scenes = {
       mode = next;
       await open(page, path, 0);
       await figure.waitFor();
-      if (!phone && next !== "empty" && next !== "off") await page.locator(".sbar__usage").waitFor();
+      if (!phone && next !== "empty" && !disconnected()) await page.locator(".sbar__usage").waitFor();
     };
     const close = async () => {
       await page.keyboard.press("Escape");

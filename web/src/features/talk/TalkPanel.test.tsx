@@ -4,6 +4,7 @@ import { HttpResponse, http } from "msw";
 import { useState } from "react";
 import * as auth from "../../api/auth";
 import { api } from "../../api/client";
+import { i18n } from "../../app/i18n";
 import { MAIN_CRYSTAL } from "../../mocks/db";
 import { problem } from "../../mocks/documents";
 import session from "../../mocks/fixtures/session.json";
@@ -612,8 +613,41 @@ test("a talk is renamed in its place, and a deleted one comes back whole", async
   expect(await panel.findByText("Почему мачта два метра?")).toBeInTheDocument();
 });
 
+test("signed in without an agent, the talk can turn on the available program", async () => {
+  const { panel, user } = await start(undefined, ...chatHandlers(undefined, { signedOut: ["claude"] }));
+  expect(await panel.findByText("Каталист выключен")).toBeInTheDocument();
+  expect(panel.queryByRole("textbox")).toBeNull();
+  await user.click(panel.getByRole("button", { name: "Включить" }));
+  await fieldOf(panel);
+  expect((await api.GET("/chat/agents")).data?.agents[0]?.client).toBe("codex");
+});
+
+test("the switch in a connected talk works without reading accounts or replacing the agent", async () => {
+  const read = vi.fn();
+  const { panel, client, user } = await start(
+    usual(),
+    http.get("/api/v1/chat/providers", () => {
+      read();
+    }),
+    http.get("/api/v1/catalyst/settings", () => {
+      read();
+    }),
+  );
+  await fieldOf(panel);
+  await api.PUT("/catalyst/settings", { body: { enabled: false } });
+  await client.invalidateQueries({ queryKey: ["chat-agents"] });
+  expect(await panel.findByText("Каталист выключен")).toHaveTextContent(i18n.t("error.code.catalyst_off"));
+  await user.click(panel.getByRole("button", { name: "Включить" }));
+  await fieldOf(panel);
+  expect(read).not.toHaveBeenCalled();
+  const state = (await api.GET("/chat/agents")).data;
+  expect(state?.catalyst_enabled).toBe(true);
+  expect(state?.agents[0]?.model).toBe("claude-opus-5-5");
+});
+
 test("without an account there is one word and one button to the settings", async () => {
-  const { panel, user } = await start();
+  const out = { signedOut: ["claude", "openai"] };
+  const { panel, user } = await start(undefined, ...chatHandlers(undefined, out));
   expect(await panel.findByText("Не подключён")).toBeInTheDocument();
   expect(panel.queryByRole("textbox")).toBeNull();
   await user.click(panel.getByRole("button", { name: "Войти" }));

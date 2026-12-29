@@ -28,15 +28,18 @@ test("Catalyst answers with a link to his source, writes a thought down, groups 
   const saved = await (await added).json();
   const ref = saved.records[0].ref;
   const bar = page.locator(".keeper-status");
-  await expect(bar).toContainText("Не подключён");
-  await expect(bar.getByRole("button", { name: /^Каталист: Не подключён/ })).toBeVisible();
+  await expect(bar.getByRole("button", { name: "Каталист выключен" })).toBeVisible();
+  await expect(bar.locator(".sbar__state")).toHaveCount(0);
   await page
     .getByRole("navigation", { name: "Разделы" })
     .getByRole("button", { name: "Каталист", exact: true })
     .click();
   const panel = page.getByRole("region", { name: "Каталист", exact: true });
-  await expect(panel).toContainText("Не подключён");
-  await panel.getByRole("button", { name: "Войти" }).click();
+  await expect(panel).toContainText("Каталист выключен");
+  await panel.getByRole("button", { name: "Включить" }).click();
+  await expect(panel.getByRole("textbox", { name: "Ваш вопрос" })).toBeVisible();
+  await bar.getByRole("button", { name: /^Каталист/ }).click();
+  await page.getByRole("dialog", { name: "Каталист" }).getByRole("button", { name: /^Модель/ }).click();
   const settings = page.getByRole("dialog");
   await settings.getByRole("button", { name: /Отвечает/ }).click();
   await page.getByRole("option", { name: "OpenAI" }).click();

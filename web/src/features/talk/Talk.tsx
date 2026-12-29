@@ -18,6 +18,7 @@ import { FrameMenu, type MenuPlace, type MenuRows } from "../../app/shell/FrameM
 import type { Agent, Connections } from "../chat/api";
 import { draftKey, recordsOf, selectedOf, spendSelected } from "../chat/context";
 import { useTarget } from "../crystals/choice";
+import type { Power } from "../keeper/power";
 import { remark } from "../write/submitQueue";
 import { Asks } from "./Asks";
 import { endJob, GOING, jobsKey, useGrowth, useHistory, useJobs, useNext } from "./api";
@@ -62,6 +63,7 @@ export function Talk({
   person,
   scope,
   agent,
+  power,
   profile,
   connections,
   thread,
@@ -77,6 +79,7 @@ export function Talk({
   scope: readonly unknown[];
   /** Nobody is connected — undefined. */
   agent?: Agent;
+  power: Power;
   profile: string;
   connections?: Connections;
   thread: string | null;
@@ -97,7 +100,7 @@ export function Talk({
   const foot = useRef<HTMLDivElement>(null);
   const show = useRef<((el: HTMLElement) => void) | null>(null);
   const [menu, setMenu] = useState<{ row: Row; mine: boolean; place: MenuPlace } | null>(null);
-  const off = !agent?.available;
+  const off = !agent?.available || power.state !== "on";
   const key = draftKey(person, thread);
   const to: To = { owner: person, scope, profile, pictures: !!agent?.pictures };
 
@@ -338,7 +341,7 @@ export function Talk({
               look={look}
               tell={
                 off ? (
-                  <Off reason={agent?.reason} client={client} />
+                  <Off power={power} reason={agent?.reason} client={client} />
                 ) : (
                   <>
                     <p className="talk__hello">
@@ -371,7 +374,7 @@ export function Talk({
       )}
       <div ref={foot} className="talk__foot">
         {off ? (
-          rows.length > 0 && <Off reason={agent?.reason} client={client} />
+          rows.length > 0 && <Off power={power} reason={agent?.reason} client={client} />
         ) : (
           <TalkField
             ref={field}

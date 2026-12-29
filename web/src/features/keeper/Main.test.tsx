@@ -340,14 +340,17 @@ test("signed in but without an agent, turning on chooses the first model", async
   ]);
 });
 
-test("switched off once, he is switched on here", async () => {
+test("turning on an own model needs no account and keeps that model", async () => {
   const user = userEvent.setup();
-  catalyst();
+  const sent = catalyst({ model: ownModel(), signedOut: ["claude", "openai"] });
   await api.PUT("/catalyst/settings", { body: { enabled: false } });
+  sent.length = 0;
   await catalystPage();
   expect(await screen.findByText("Каталист выключен")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Включить" }));
   await waitFor(() => expect(line()).toBeNull());
+  expect(sent).toEqual([["PUT /catalyst/settings", { enabled: true }]]);
+  expect(selectTrigger("Отвечает")).toHaveTextContent("local:8b");
 });
 
 /** Who goes on in the background while an own model answers. */

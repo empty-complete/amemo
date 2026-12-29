@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import { api } from "../../api/client";
 import { i18n } from "../../app/i18n";
 import { problem } from "../../mocks/documents";
 import session from "../../mocks/fixtures/session.json";
@@ -290,7 +291,23 @@ test("a refused pass cannot take the place of a finished pass", async () => {
   await win.findByText(/pass finished/);
 });
 
-test("the figure opens a window first, even when the agent is not connected", async () => {
+test("signed in without an agent, the still figure says nothing and its window turns him on", async () => {
+  const user = userEvent.setup();
+  const { bar: footer } = await bar();
+  const button = await within(footer).findByRole("button", { name: "Catalyst is off" });
+  expect(button.querySelector(".sbar__shown")?.textContent).toBe("");
+  expect(button.querySelector("[data-catalyst]")).toHaveAttribute("data-state", "sleeping");
+  expect(footer.querySelector(".sbar__usage")).toBeNull();
+  await user.click(button);
+  const win = within(await screen.findByRole("dialog"));
+  expect(win.getByText("Catalyst is off")).toBeVisible();
+  await user.click(win.getByRole("button", { name: "Turn on" }));
+  await win.findByRole("button", { name: /Model.*Opus 5\.5/ });
+  expect((await api.GET("/chat/agents")).data?.agents[0]?.connected).toBe(true);
+});
+
+test("the figure opens a window first when there is no usable account", async () => {
+  server.use(...chatHandlers(undefined, { signedOut: ["claude", "openai"] }));
   const user = userEvent.setup();
   const { bar: footer } = await bar();
   const button = await within(footer).findByRole("button", { name: "Catalyst: Not connected" });

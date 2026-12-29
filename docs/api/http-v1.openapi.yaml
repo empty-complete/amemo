@@ -13610,6 +13610,7 @@ components:
             thread: { type: string, format: uuid, description: "The chat of the failed question, only for error" }
         asking: { oneOf: [{ $ref: "#/components/schemas/ChatQuestion" }, { type: "null" }], description: "The question in work, in whichever window it was asked; null when nothing is asked" }
         enabled: { type: boolean }
+        catalyst_enabled: { type: boolean, description: "Whether Catalyst accepts new jobs, independent of background work" }
         paused: { type: boolean }
         independent_review: { type: boolean }
         agents:

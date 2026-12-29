@@ -115,6 +115,38 @@ test("the limit is near: the work waits, and [Запустить] asks before th
   await waitFor(() => expect(sent).toEqual([["POST /maintenance/run", null]]));
 });
 
+test("signed in without an agent, the background row turns him on without starting a pass", async () => {
+  const user = userEvent.setup();
+  const executors = structuredClone(synthetic.idle.executors) as MaintenanceStatus["executors"];
+  Object.assign(executors.linker, { client: "", available: false, reason: "agent_not_connected" });
+  working({ executors });
+  const sent = catalyst();
+  await api.PUT("/chat/agents", { body: { slot: "linker", profile: null } });
+  await api.PUT("/catalyst/settings", { body: { enabled: false } });
+  sent.length = 0;
+  await catalystPage("background");
+  const now = rowOf(await screen.findByText("Каталист выключен"));
+  expect(now).toHaveTextContent("Сейчас");
+  await user.click(within(now).getByRole("button", { name: "Включить" }));
+  await waitFor(() => expect(screen.queryByText("Каталист выключен")).toBeNull());
+  expect(sent).toEqual([
+    ["PUT /chat/agents", { slot: "linker", profile: "claude-code:claude-opus-5-5", effort: null }],
+    ["PUT /catalyst/settings", { enabled: true }],
+  ]);
+});
+
+test("an own model needs no sign-in when the background worker has not been chosen", async () => {
+  const executors = structuredClone(synthetic.idle.executors) as MaintenanceStatus["executors"];
+  Object.assign(executors.linker, { client: "", available: false, reason: "agent_not_connected" });
+  working({ executors });
+  catalyst({ model: ownModel() });
+  await catalystPage("background");
+  await waitFor(() => expect(selectTrigger("Кто работает")).toHaveTextContent("Никто"));
+  await screen.findByText("Последний раз");
+  expect(screen.queryByText("Не подключён")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Войти" })).toBeNull();
+});
+
 test("signed out: the row says so, and after [Войти] and the way back the run is as before", async () => {
   const user = userEvent.setup();
   const executors = structuredClone(synthetic.idle.executors) as MaintenanceStatus["executors"];

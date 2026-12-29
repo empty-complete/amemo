@@ -119,10 +119,15 @@ export async function barScenes({ page, show, close, shot, find, phone }) {
       await press("window-rail", figure);
       await fold(false);
     }
-    await load("off");
+    await load("signed-out");
     await figure.locator(".sbar__state").waitFor();
     if (await limits.count()) throw new Error("limits beside a signed-out figure");
+    await capture("signed-out");
+    await load("off");
+    await figure.locator('[data-problem="off"]').waitFor();
+    if (await figure.locator(".sbar__state").count()) throw new Error("word beside a switched-off figure");
     await capture("off");
+    await press("window-off", figure);
     await load("full");
     await capture("full");
     if (width === 1440) await press("limits-three", limits);

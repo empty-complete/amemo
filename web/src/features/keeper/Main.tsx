@@ -9,7 +9,7 @@ import { InfoTip, Sign } from "../../ui/InfoTip";
 import { Leaving } from "../../ui/Leaving";
 import { RegionState } from "../../ui/RegionState";
 import { Select } from "../../ui/Select";
-import { keeperOf, profileOf, useConnections } from "../chat/api";
+import { profileOf } from "../chat/api";
 import { askPanel, ownerKey, retryQuestion } from "../chat/results";
 import { reasonBase, useMaintenance } from "../maintenance/api";
 import { CATALYST, useRights } from "../rights/rights";
@@ -21,24 +21,16 @@ import { type UsageWindow, useUsage } from "../statusbar/limits";
 import { wantsAccount } from "../talk/states";
 import { Confirm } from "../team/Confirm";
 import { remark } from "../write/submitQueue";
-import {
-  type Provider,
-  programOf,
-  providerOf,
-  usable,
-  useAccounts,
-  useAgent,
-  useModels,
-  useProviders,
-} from "./api";
+import { type Provider, programOf, providerOf, usable, useAccounts, useModels } from "./api";
 import { AwayWords, useAway } from "./away";
 import { useDeed } from "./deed";
 import { KeyWindow } from "./KeyWindow";
 import { useMemory } from "./kept";
 import { OwnWindow } from "./OwnWindow";
 import { isOwn, shortOf, useOwn } from "./own";
+import { useKeeper } from "./power";
 import { weekText } from "./spent";
-import { lengthOf, useSpending, useSpent, useTeam } from "./state";
+import { lengthOf, useSpent, useTeam } from "./state";
 import { helpersOf, works } from "./team";
 import { bare, reasonText, resetText } from "./words";
 import "../rights/i18n/load";
@@ -124,17 +116,15 @@ function Line({ said: { is, words, tone, why, busy, act } }: { said: Said }) {
 
 export function Main({ go, anchor }: Pick<PageProps, "go" | "anchor">) {
   const { t, i18n } = useTranslation();
-  const { query, owner, session } = useConnections();
-  const listed = useProviders(owner);
+  const [picked, setPicked] = useState<string>();
+  const { connections, keeper, listed, his, provider, save, power } = useKeeper(true, picked);
+  const { query, owner, session } = connections;
   const providers = listed.data?.providers;
-  const { query: spending, save: spend } = useSpending();
   const { slots } = useUsage();
-  const save = useAgent("linker");
   const { choose, remove } = useAccounts();
   const own = useOwn();
   const { data: status } = useMaintenance();
   const { faultOf, run } = useDeed();
-  const [picked, setPicked] = useState<string>();
   const [asks, setAsks] = useState<"key" | "drop" | "own">();
   /** The account was put right after the refusal: what is left is to ask once more. */
   const [mended, setMended] = useState(false);
@@ -142,12 +132,7 @@ export function Main({ go, anchor }: Pick<PageProps, "go" | "anchor">) {
   const [above, setAbove] = useState(false);
 
   const agent = query.data?.agents.find((a) => a.slot === "linker");
-  const keeper = keeperOf(query.data);
-  const his = keeper && providerOf(providers, keeper.client);
   const foreign = !!keeper && !!providers && !his;
-  const provider =
-    providers?.find((p) => p.id === picked) ??
-    (foreign ? undefined : (his ?? providers?.find((p) => p.id === "claude") ?? providers?.[0]));
   const offered = useModels(provider);
   const models = offered.data?.models ?? [];
   const active = provider?.accounts.find((a) => a.active);
@@ -266,7 +251,7 @@ export function Main({ go, anchor }: Pick<PageProps, "go" | "anchor">) {
     act: { word: t("keeper.retry"), run: () => void again() },
   });
   const idle = (): Said | null =>
-    !keeper || spending.data?.enabled === false
+    power.state === "off"
       ? {
           is: "idle",
           words: t("keeper.idle"),
@@ -274,12 +259,8 @@ export function Main({ go, anchor }: Pick<PageProps, "go" | "anchor">) {
           why: faultOf("line"),
           act: {
             word: t("keeper.turn_on"),
-            run: () =>
-              void run("line", async () => {
-                if (!keeper && provider) await save.mutateAsync(start(provider));
-                if (spending.data?.enabled === false) await spend.mutateAsync({ enabled: true });
-              }),
-            pending: spend.isPending,
+            run: () => void run("line", power.turnOn),
+            pending: power.pending,
           },
         }
       : null;
@@ -326,7 +307,7 @@ export function Main({ go, anchor }: Pick<PageProps, "go" | "anchor">) {
     if (save.isPending || choose.isPending)
       return { is: "checking", words: t("keeper.checking"), busy: true };
     const refused = wrong && mine && !mended && wantsAccount(reason);
-    if (!usable(provider) || signedOut(save.error) || (refused && !key)) {
+    if (power.state === "none" || signedOut(save.error) || (refused && !key)) {
       const note = provider.account.note;
       return {
         is: "signin",
