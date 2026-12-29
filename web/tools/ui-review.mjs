@@ -212,7 +212,7 @@ async function idle(page, limit = 4000) {
     for (const [r, began] of requests) {
       if (now - began < limit) continue;
       const key = `${r.method()} ${new URL(r.url()).pathname}`;
-      // a stream: it stays open, and the fake one of «Вместе» waits for the entry of the page itself
+      // a stream: it stays open, and the fake one of «Писать вместе» waits for the entry of the page itself
       if (key === "GET /api/v1/live") continue;
       slow.set(key, (slow.get(key) ?? 0) + 1);
     }

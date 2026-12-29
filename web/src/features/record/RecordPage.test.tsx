@@ -1271,7 +1271,7 @@ test.each(MORE)("a draft that says more than the record goes on over its revisio
   expect(loadDraft(DRAFT)).toMatchObject({ ...more, revision: 1 });
 });
 
-/** N1 is a record of a cloud crystal whose server offers «Вместе», and Борис edits it; copy: a text left here.
+/** N1 is a record of a cloud crystal whose server offers «Писать вместе», and Борис edits it; copy: a text left here.
  * Returns the messages of this page to the server. */
 function cloudNote(copy: Record<string, unknown> | null) {
   connectTeam();

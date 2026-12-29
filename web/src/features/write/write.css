@@ -1036,7 +1036,7 @@ body:has(.talk) .undo-stack__talk {
   flex: none;
   color: var(--muted);
 }
-/* a field another person is in («Вместе»): their dot and name stand under it */
+/* a field another person is in («Писать вместе»): their dot and name stand under it */
 .heldby {
   display: inline-flex;
   align-items: center;

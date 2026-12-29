@@ -1,6 +1,6 @@
 // The one line of a record while somebody writes in it (FINAL 21): of all that may be said of the text, of the network
 // and of those who write there too, what stands under the title now. The newest wins; that one may write here no more
-// stays until it is dealt with. «Готово» is the one button then: only a question and «Вместе» have a press.
+// stays until it is dealt with. «Готово» is the one button then: only a question and «Писать вместе» have a press.
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import type { Ended } from "../live/collab";

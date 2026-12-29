@@ -1,4 +1,4 @@
-// What no save of a shared text («Вместе») takes: a value of the thing is a record of its own, and a bibliography typed
+// What no save of a shared text takes: a value of the thing is a record of its own, and a bibliography typed
 // before the text opened has lines that never leave this computer. Both go after the text, as an edit of this person.
 import type { QueryClient } from "@tanstack/react-query";
 import { same } from "../live/fields";

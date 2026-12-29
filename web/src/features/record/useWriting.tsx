@@ -107,7 +107,7 @@ export function useWriting(
   const [editing, changeEditing] = useState(() => !!came.current || rested(place));
   const templates = useQuery({ ...q.templates("atom", saved.crystal?.id), enabled: person });
   // the revision the text in the editor began from, with its payload (read-6 live-moved-0, 2): set when the editor
-  // opens; «Вместе», its kept draft and a save alone count from it, never from a newer revision read meanwhile
+  // opens; «Писать вместе», its kept draft and a save alone count from it, never from a newer revision read meanwhile
   // slot — the language of the text in the editor, the same until it closes, whatever the screen speaks meanwhile
   // text — it began with one left in the room of a shared text (Session.room)
   // old — the record was another by then: it is no beginning of a shared text
@@ -341,8 +341,8 @@ export function useWriting(
     // is begun beside it
     else if (!ending.current?.("press") && !saveWaits.current?.()) closeEditor();
   };
-  // «Вместе»: in the open editor of a person, on a server that offers it; the first text goes out on «Вместе». In
-  // reading: a shared text left on this computer, and «Вместе» as the pencil and the question in one press
+  // «Писать вместе»: in the open editor of a person, on a server that offers it; the first text goes out on it. In
+  // reading: a shared text left on this computer, and «Писать вместе» as the pencil and the question in one press
   const bodySlot = from?.slot ?? slotIn(saved.payload);
   const together = useTogether({
     crystal: liveCrystal,
