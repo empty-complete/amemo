@@ -12,6 +12,8 @@
     "other_ids": "Crystals name different numbers",
     "enter": "Enter",
     "open": "Not saved",
+    "saved_at": "Saved {{when}}",
+    "saved": "Saved",
     "save": "Save",
     "save_key": "Save key",
     "save_again": "Save again",

@@ -65,7 +65,7 @@ everywhere."). Только тогда `PATCH /api/v1/identity` уходит с 
 |---|---|---|
 | `none` | «Нет Pass Card» · «Сделать» · ⋯ «Ввести ключ» | "No Pass Card" · "Make" · ⋯ "Enter key" |
 | `open` | «Не сохранён» · «Сохранить»; за янтарным знаком — «Ключ только на этом компьютере. Потеряете его, потеряете и имя.» | "Not saved" · "Save"; "The key is only on this computer. Lose it and you lose your name." |
-| `locked` | «24 декабря» | "24 December" |
+| `locked` | «Сохранён 24 декабря», без даты «Сохранён» | "Saved 24 December", without a date "Saved" |
 | `absent`: компьютер добавлен ссылкой | «На другом компьютере» · «Ввести» | "On another computer" · "Enter" |
 | файла ключа нет или он от другой базы | «Ключа здесь нет» · «Ввести»; за янтарным знаком — «Введите его из файла или 12 словами.» | "No key here" · "Enter"; "Enter it from the file or with the 12 words." |
 | ключи здесь не работают | «Здесь не работает»; за значком «i» — «Этот компьютер не умеет такую подпись.» | "Does not work here"; "This computer cannot make such a signature." |

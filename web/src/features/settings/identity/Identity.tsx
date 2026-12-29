@@ -129,12 +129,12 @@ export function Identity({ onMake, children }: { onMake: () => void; children: R
   const shown = me.data.shown ?? "";
   const was = me.data.was ?? [];
   const savedAt = me.data.key?.saved ? new Date(me.data.key.saved) : null;
-  // a date that is not a date (a key file made by another tool) shows nothing rather than failing the Profile
+  // A key file made by another tool may have a date the browser cannot read.
   const saved = savedAt && !Number.isNaN(savedAt.getTime()) ? dayText(savedAt, i18n.language) : "";
   const words: Record<KeyState, string> = {
     none: "",
     open: t("identity.open"),
-    locked: saved,
+    locked: saved ? t("identity.saved_at", { when: saved }) : t("identity.saved"),
     absent: t("identity.absent"),
     missing: t("identity.missing"),
     no_work: t("identity.no_work"),

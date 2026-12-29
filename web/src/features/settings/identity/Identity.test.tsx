@@ -177,7 +177,7 @@ test("a key save checks both passwords and shows one «Сохранено» afte
   expect(within(region).queryByText(/^Сохранено/)).toBeNull();
   expect(written).toEqual([file]);
   expect(db.key.state).toBe("locked");
-  expect(within(region).getByText(/^24 декабря/)).toBeInTheDocument();
+  expect(within(region).getByText(/^Сохранён 24 декабря/)).toBeInTheDocument();
 });
 
 test("a cancelled save window changes nothing: the key stays «Не сохранён»", async () => {
@@ -630,10 +630,10 @@ test("GET /identity fails: the error line with «Повторить» brings the
   expect(await keyRow(region)).toBeInTheDocument();
 });
 
-test("a saved date that is not a date shows nothing instead of failing the Profile", async () => {
+test("the key is still marked saved when its date cannot be read", async () => {
   // a leap second is a date-time to the contract and an Invalid Date to the browser
   Object.assign(db.key, { state: "locked", id: SAMPLE_IDS.made, saved: "2026-12-31T23:59:60Z" });
   const region = await profile();
   const row = await keyRow(region);
-  expect(row.querySelector(".setvalue")).toBeNull();
+  expect(row.querySelector(".setvalue")).toHaveTextContent(/^Сохранён$/);
 });
