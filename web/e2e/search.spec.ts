@@ -71,6 +71,25 @@ test("клавиша / открывает поиск", async ({ page, isMobile }
   await expect(searchField(page)).toBeFocused();
 });
 
+test("unfiltered results and changes keep the space above their rows", async ({ page }) => {
+  // At 50 hits the search no longer gives a count.
+  await page.addInitScript(() => {
+    const before = window.fetch;
+    window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const answer = await before(input, init);
+      const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+      if (url.pathname !== "/api/v1/search" || !answer.ok) return answer;
+      return Response.json({ ...(await answer.json()), candidate_count: 50 });
+    };
+  });
+  await page.goto("./search?q=погрешность");
+  await expect(page.locator(".sres .rowgrid")).toBeVisible();
+  await expect(page.locator(".sres__sub:empty")).toBeVisible();
+  await page.goto("./changes");
+  await expect(page.locator(".change-count")).toBeVisible();
+  await expect(page.locator(".change-chips:empty")).toHaveCSS("display", "flex");
+});
+
 test("an empty list and a read failure start at the same place below the title", async ({ page }) => {
   for (const route of ["drafts", "search?q=нет+такого", "search?q=ошибка"]) {
     await page.goto(`./${route}`);
