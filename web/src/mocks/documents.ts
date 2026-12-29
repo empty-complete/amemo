@@ -4,6 +4,8 @@
 // с offset — прежний список файлов боковой панели (до lit-17b). Забота о документах — care.ts, эти же строки.
 import { HttpResponse, http } from "msw";
 import type { components } from "../api/schema";
+import { db } from "./db";
+import graph from "./fixtures/graph-base.json";
 
 type S = components["schemas"];
 export type Row = S["DocumentRow"];
@@ -113,11 +115,15 @@ resetProposals();
 export function resetDocuments() {
   rows = START.map((r) => ({ ...r }));
   removed = [];
+  documentRows.zotero = null;
+  documentRows.style = "ieee";
   resetProposals();
 }
 
 /** The rows as the care of documents counts and changes them. */
 export const documentRows = {
+  zotero: null as S["ZoteroSettings"] | null,
+  style: "ieee",
   get listed() {
     return rows;
   },
@@ -173,6 +179,15 @@ function list(url: URL): S["DocumentRows"] {
   };
 }
 
+export function bibliography(r: Row) {
+  return {
+    type: r.type ?? "document",
+    ...(r.status ? { title: r.label } : {}),
+    ...(db.show && r.author ? { author: [{ literal: r.author }] } : {}),
+    ...(db.show && r.year ? { issued: { "date-parts": [[Number(r.year)]] } } : {}),
+  };
+}
+
 function card(r: Row): S["DocumentCard"] {
   return {
     id: r.id,
@@ -181,7 +196,7 @@ function card(r: Row): S["DocumentCard"] {
     label: r.label,
     type: r.type,
     status: r.status === "checked" ? "checked" : "draft",
-    bib: { type: r.type ?? "document", ...(r.status ? { title: r.label } : {}) },
+    bib: bibliography(r),
     bib_en: null,
     bib_by: r.status ? { title: "file" } : {},
     records: r.records,
@@ -285,13 +300,97 @@ const TYPES: S["DocumentTypes"] = {
   ],
 };
 
+function styles(): S["ReferenceStyles"] {
+  const styles: S["ReferenceStyle"][] = [
+    {
+      id: "ieee",
+      name: "IEEE",
+      name_en: "IEEE",
+      origin: "shipped",
+      purpose: null,
+      example: "[1] 2020.",
+      sorts: false,
+      own_locale: false,
+    },
+  ];
+  if (db.show)
+    styles.push({
+      id: "gost-2018",
+      name: "ГОСТ Р 7.0.100–2018",
+      name_en: "GOST R 7.0.100–2018",
+      origin: "shipped",
+      purpose: "list",
+      sorts: true,
+      own_locale: true,
+      example: "Белова А. Наблюдения на метеоплощадке. — 2022.",
+    });
+  return { last: documentRows.style, styles };
+}
+
+function citedBy(id: string) {
+  const file = rows.find((r) => r.card === id)?.object ?? id;
+  return db.records
+    .filter((r) => db.views[r.ref]?.sources.some((s) => s.object === file))
+    .map(({ ref, label }) => ({ id: ref.slice(4), label }));
+}
+
+async function setZotero({ request }: { request: Request }) {
+  const state = documentRows.zotero;
+  if (!state) return;
+  const { groups: _groups, ...fields } = (await request.json()) as Partial<S["ZoteroSettings"]>;
+  return HttpResponse.json(Object.assign(state, fields));
+}
+
+function selected(refs?: string[]) {
+  if (!refs) return rows;
+  const wanted = new Set(refs.map((ref) => ref.replace(/^atm:/, "")));
+  return rows.filter((r) => wanted.has(r.id) || citedBy(r.id).some((item) => wanted.has(item.id)));
+}
+
+function references(input: Partial<S["ReferenceList"]> & { refs?: string[] }): S["ReferenceList"] {
+  const { style = documentRows.style, order = "cited", language = "ru" } = input;
+  const cited = [...selected(input.refs)];
+  if (order === "alpha") cited.sort((a, b) => (a.author ?? "").localeCompare(b.author ?? ""));
+  const lines = cited.map((r, i): S["ReferenceLine"] => {
+    const prefix = style === "ieee" ? `[${i + 1}] ` : "";
+    const text = `${prefix}${r.author}. ${r.label}. ${r.year}.`;
+    const html = text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+    const marks: S["ReferenceLine"]["marks"] = r.status === "draft" ? ["draft"] : [];
+    return { id: `atm:${r.card}`, text, html, latex: text, marks };
+  });
+  return {
+    style,
+    order,
+    language,
+    sorts: style !== "ieee",
+    cyrillic: true,
+    lines,
+    missing: [],
+    text: lines.map((l) => l.text).join("\n"),
+    html: lines.map((l) => `<p>${l.html}</p>`).join(""),
+    latex: lines.map((l) => l.latex).join("\n"),
+  };
+}
+
 export const handlersDocuments = [
-  http.get("*/api/v1/references/styles", () =>
+  http.get("*/api/v1/references/styles", () => HttpResponse.json(styles())),
+  http.post("*/api/v1/references/styles/:id/use", ({ params }) => {
+    documentRows.style = String(params.id);
+    return HttpResponse.json(styles());
+  }),
+  http.post("*/api/v1/references/list", async ({ request }) => {
+    const body = (await request.json()) as Parameters<typeof references>[0];
+    return HttpResponse.json(references(body));
+  }),
+  http.get("*/api/v1/references/styles/find", () =>
     HttpResponse.json({
-      last: "ieee",
-      styles: [
-        { id: "ieee", name: "IEEE", name_en: "IEEE", origin: "shipped", purpose: null, example: "[1] 2020." },
-      ],
+      items: styles().styles.map(({ id, name }) => ({
+        id,
+        title: name,
+        updated: null,
+        parent: null,
+        here: true,
+      })),
     }),
   ),
   http.get("*/api/v1/documents", ({ request }) => {
@@ -302,17 +401,58 @@ export const handlersDocuments = [
   http.get("*/api/v1/documents/types", () => HttpResponse.json(TYPES)),
   // the switch «Zotero» is off in the sample: «Отправить в Zotero» does not show (lit-34a joins)
   http.get("*/api/v1/zotero", () =>
-    HttpResponse.json({
-      enabled: false,
-      picked: [],
-      whole: false,
-      notes: false,
-      read_at: null,
-      groups: [],
-      job: null,
-      zotero: null,
-    }),
+    HttpResponse.json(
+      documentRows.zotero ?? {
+        enabled: false,
+        picked: [],
+        whole: false,
+        notes: false,
+        read_at: null,
+        groups: [],
+        job: null,
+        zotero: null,
+      },
+    ),
   ),
+  http.get("*/api/v1/zotero/collections", () =>
+    HttpResponse.json({ groups: [], collections: [{ key: "STATION1", name: "Метеостанция", parent: null }] }),
+  ),
+  http.put("*/api/v1/zotero", setZotero),
+  http.post("*/api/v1/zotero/pick", setZotero),
+  http.post("*/api/v1/zotero/read", () => {
+    if (!documentRows.zotero) return;
+    documentRows.zotero.read_at = new Date().toISOString();
+    return HttpResponse.json(documentRows.zotero, { status: 202 });
+  }),
+  http.post("*/api/v1/zotero/send/preview", async ({ request }) => {
+    const body = (await request.json()) as S["ZoteroSendChoice"];
+    const cards = selected(body.records);
+    const attached = cards.filter((r) => r.state === "in_place");
+    const bytes = attached.reduce((n, r) => n + (r.size ?? 0), 0);
+    const files = attached.length;
+    const there = cards.filter((r) => r.zotero).length;
+    const create = cards.length - there;
+    return HttpResponse.json({ create, there, files, bytes, linkable: files, group: false });
+  }),
+  http.post("*/api/v1/zotero/send", async ({ request }) => {
+    const body = (await request.json()) as S["ZoteroSendChoice"];
+    const cards = selected(body.records);
+    const there = cards.filter((r) => r.zotero).length;
+    for (const r of cards) r.zotero ??= { library: "user", item: r.id.slice(-8), trash: false };
+    const created = cards.length - there;
+    return HttpResponse.json({ created, there, not_sent: 0, not_linked: 0, remember: false });
+  }),
+  http.get("*/api/v1/documents/:id/atoms", ({ params }) =>
+    HttpResponse.json({ items: citedBy(String(params.id)), next: null }),
+  ),
+  http.get("*/api/v1/documents/:id/graph", ({ params }) => {
+    const items = citedBy(String(params.id));
+    const refs = new Set(items.map((r) => `atm:${r.id}`));
+    const edges = [...graph.edges, ...db.graph.edges]
+      .filter(({ src, dst }) => refs.has(src) && refs.has(dst))
+      .map(({ src, dst, rel }) => ({ src: src.slice(4), dst: dst.slice(4), rel }));
+    return HttpResponse.json({ items, edges });
+  }),
   // jobs with a count (lit-7): none running in the sample
   http.get("*/api/v1/documents/jobs", () => HttpResponse.json({ items: [] })),
   // the sample files carry no highlights (lit-36)
@@ -378,6 +518,22 @@ export const handlersDocuments = [
     // only a card id: other paths of /documents (jobs and later ones) go to their own mocks
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-/.test(String(params.id))) return undefined;
     const r = rows.find((x) => x.id === params.id || x.card === params.id);
+    const file = db.show && db.objects[String(params.id)];
+    if (file) {
+      const version = file.versions.at(-1);
+      return HttpResponse.json({
+        id: file.id,
+        kind: file.kind,
+        name: file.original_name,
+        url: file.url,
+        version: version?.n ?? 1,
+        size: version?.size ?? null,
+        count: file.cited_by.length,
+        manage: true,
+        archived: false,
+        state: version?.state,
+      });
+    }
     if (!r?.card) return problem(404, "not_found");
     return HttpResponse.json(card(r));
   }),

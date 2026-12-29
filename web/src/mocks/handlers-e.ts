@@ -46,7 +46,7 @@ const batches: Record<string, string[]> = {};
 const REC_ID = "0193a000-0000-7000-8000-0000000000cc"; // образец: у совета один id
 
 /** Проверка (часть E): очередь, пункт, решение (409 — уже решено), статистика, «База» и бэкапы. */
-const documentSettings = {
+export const documentSettings = {
   docs: { path: null as string | null, exists: false, locked: false },
   search: {
     semantic: "used" as "used" | "unavailable",
@@ -235,9 +235,20 @@ export const handlersE = [
   }),
   // явные пары дубликатов (спецификация дубликатов): в образце очереди их нет
   http.get("/api/v1/duplicates/clear", () => HttpResponse.json({ items: [] })),
+  http.get("/api/v1/merges/preview", ({ request }) => {
+    const q = new URL(request.url).searchParams;
+    const survivor = q.get("survivor") ?? "";
+    const retired = q.get("retired") ?? "";
+    const view = db.views[survivor];
+    if (!view) return problem(404, "not_found");
+    const { revision, payload: body } = view;
+    return HttpResponse.json({ survivor, retired, revision, body, same: [], differs: ["body"] });
+  }),
   http.get("/api/v1/duplicates/candidates", () => HttpResponse.json({ items: [] })),
   // «Документы» и «Поиск по смыслу» (G25): папка не задана, поиск включён, распознавание само по найденным языкам
-  http.get("/api/v1/settings/documents", () => HttpResponse.json(documentSettings)),
+  http.get("/api/v1/settings/documents", () =>
+    HttpResponse.json(db.show ? { ...documentSettings, config: "D:\\amemo\\amemo.toml" } : documentSettings),
+  ),
   http.put("/api/v1/settings/documents", async ({ request }) => {
     const body = (await request.json()) as {
       docs?: string | null;
@@ -316,6 +327,7 @@ export const handlersE = [
   http.get("/api/v1/base", () =>
     HttpResponse.json({
       ...baseFx,
+      ...(db.show ? { amem_version: "0.1.0a20" } : {}),
       counts: {
         atoms: db.records.length,
         entities: 0,
@@ -334,7 +346,15 @@ export const handlersE = [
       to_compare: open().filter((i) => i.reason === "semantic").length,
     }),
   ),
-  http.get("/api/v1/backups", () => HttpResponse.json(backups)),
+  http.get("/api/v1/backups", () => {
+    if (!db.show) return HttpResponse.json(backups);
+    return HttpResponse.json(
+      backups.map(({ size }, i) => {
+        const created_at = new Date(Date.now() - (5 + i * 24) * 3_600_000).toISOString();
+        return { name: `amemo-${created_at.slice(0, 16).replace(":", "-")}.dump`, created_at, size };
+      }),
+    );
+  }),
   // files of the documents folder that no copy of the base holds (the page «Копии»)
   http.get("/api/v1/backups/outside", () => HttpResponse.json({ outside_files: 0 })),
 ];
