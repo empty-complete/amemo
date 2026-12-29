@@ -13,6 +13,7 @@ import similar from "./fixtures/similar-a3.json";
 import textManual from "./fixtures/text-manual.json";
 import { filterSummaries, mockAuthor, ofAuthors, ofProjects, writtenSince } from "./handlers";
 import { ANSWERED, notesMock } from "./notes";
+import { undoMerged } from "./sampleMerges";
 import {
   CLOUD_REF,
   cloudCrystal,
@@ -400,6 +401,14 @@ export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
         links: 0,
       };
       if (reverted === ANSWERED) result.restored = notesMock.undo();
+      if (db.show.merges?.[reverted]) {
+        const undo = undoMerged(reverted);
+        if (!undo) return refusal(409, "merge_not_undoable", { why: "edited_later" });
+        result.restored = [undo.retired, undo.survivor];
+        result.links = undo.links;
+        result.changeset_id = undo.changeset_id;
+        return HttpResponse.json({ ...result, undoable: false });
+      }
       for (const event of events) {
         const { ref } = event;
         if (event.revision === 1 && retireSample(ref)) {

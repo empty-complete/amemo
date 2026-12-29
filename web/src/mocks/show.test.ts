@@ -203,6 +203,31 @@ test("news names records that open, including one pair, and an answer can be und
   expect(needsMock.gone.has(key)).toBe(false);
 });
 
+test("the Orlov pair can be distinguished or merged, including links, then restored", async () => {
+  prepareShow("sample");
+  const pair = needsMock.rows.find((row) => row.refs[0]?.title === "Иван Орлов");
+  const survivor = pair?.refs[0]?.ref ?? "";
+  const retired = pair?.refs[1]?.ref ?? "";
+  const mark = await call<{ id: string }>("duplicates/distinct", { a: survivor, b: retired });
+  expect(await call(`records/${retired}`)).toMatchObject({ distinct: [{ other: { ref: survivor } }] });
+  await call(`duplicates/distinct/${mark.id}/withdraw`, {});
+  expect(db.views[survivor]?.distinct).toEqual([]);
+  const link = { src: retired, dst: VERSIONED, rel: "refines" };
+  await call("submit", { proposals: [], links: [link] });
+  const preview = await call<S["MergeProposal"]>(`merges/preview?survivor=${survivor}&retired=${retired}`);
+  const result = await call<S["MergeResult"]>("merges", { survivor, retired });
+  expect(db.views[survivor]?.payload).toEqual(preview.body);
+  expect(needsMock.gone.has(pair?.key ?? "")).toBe(true);
+  expect(await call(`records/${retired}`)).toMatchObject({ merge: { into: { ref: survivor } } });
+  expect(await call(`records/${survivor}/links`)).toMatchObject([{ other: { ref: VERSIONED } }]);
+  await call(`merges/${result.id}/undo`, {});
+  expect(await call(`records/${retired}/links`)).toMatchObject([{ other: { ref: VERSIONED } }]);
+  const again = await call<S["MergeResult"]>("merges", { survivor, retired });
+  await call(`changesets/${again.changeset_id}/revert`, {});
+  expect(db.views[retired]?.merge?.into).toBeFalsy();
+  expect(needsMock.gone.has(pair?.key ?? "")).toBe(false);
+});
+
 test("the library, map and list count the same records, with Catalyst in its own crystal", async () => {
   prepareShow("sample");
   const { crystals } = await call<{ crystals: S["Crystal"][] }>("crystals");

@@ -7,6 +7,7 @@ import objectsFx from "./fixtures/objects-b.json";
 import session from "./fixtures/session.json";
 import { problem } from "./handlers-b";
 import { facets, filterItems } from "./reviewGroups";
+import { handlersMerges, joinedText } from "./sampleMerges";
 
 const open = () => db.reviewItems.filter((i) => i.state === "queued" || i.state === "claimed");
 const ago = (iso: string) => {
@@ -235,13 +236,15 @@ export const handlersE = [
   }),
   // явные пары дубликатов (спецификация дубликатов): в образце очереди их нет
   http.get("/api/v1/duplicates/clear", () => HttpResponse.json({ items: [] })),
+  ...handlersMerges,
   http.get("/api/v1/merges/preview", ({ request }) => {
     const q = new URL(request.url).searchParams;
     const survivor = q.get("survivor") ?? "";
     const retired = q.get("retired") ?? "";
     const view = db.views[survivor];
     if (!view) return problem(404, "not_found");
-    const { revision, payload: body } = view;
+    const { revision, payload } = view;
+    const body = db.show ? joinedText(survivor, retired) : payload;
     return HttpResponse.json({ survivor, retired, revision, body, same: [], differs: ["body"] });
   }),
   http.get("/api/v1/duplicates/candidates", () => HttpResponse.json({ items: [] })),

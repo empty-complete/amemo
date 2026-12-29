@@ -31,7 +31,9 @@ type Summary = Row<(typeof recordsFx.items)[number]> & {
   credit?: components["schemas"]["RevisionCredit"];
 };
 type Credit = Pick<components["schemas"]["RecordView"], "credit" | "person">;
-type View = (typeof viewsFx)[keyof typeof viewsFx] & Credit;
+type View = (typeof viewsFx)[keyof typeof viewsFx] &
+  Credit &
+  Pick<components["schemas"]["RecordView"], "merge" | "distinct">;
 type Card = typeof cardFx;
 type Obj = (typeof objectsFx)[keyof typeof objectsFx];
 type Template = (typeof templatesFx)[number];
@@ -50,6 +52,7 @@ type SampleState = {
     chosen: [string, components["schemas"]["CatalystPolicyMode"]][];
   };
   vetoes?: components["schemas"]["LinkVetoView"][];
+  merges?: Record<string, { survivor: string; retired: string; previous: GEdge[]; added: string[] }>;
   edits: Record<string, Record<string, { row: Summary; view: View }>>;
 };
 export interface Task {
