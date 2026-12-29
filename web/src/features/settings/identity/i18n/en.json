@@ -100,6 +100,8 @@
     "revoked": "{{name}} revoked",
     "close_there": "{{crystal}}: close it there",
     "code": "Code",
+    "code_title": "Code from the terminal",
+    "terminal": "Run in the terminal",
     "key_was_open": "The key was open",
     "stolen": "The old key was stolen",
     "tomorrow": "Tomorrow",
