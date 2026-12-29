@@ -122,7 +122,7 @@ other records.
     </td>
     <td width="50%" valign="top">
       <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a20/docs/assets/readme/en/review-dark.png"><img alt="The New page: three questions, each with its answers" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a20/docs/assets/readme/en/review-light.png"></picture>
-      <h3>New: only what needs you</h3> Let a person in, choose between two values, accept an edit to your text. Agents check each other and do not ask you to confirm their records. What Catalyst merged or linked is listed below the questions, with <b>Undo</b>.
+      <h3>New: only what needs you</h3> Let a person in, choose between two values, accept an edit to your text. Agents check each other and do not ask you to confirm their records. What Catalyst did is listed below the questions: <b>Undo</b> takes a merge back, <b>Remove</b> takes a link away.
     </td>
   </tr>
   <tr>
