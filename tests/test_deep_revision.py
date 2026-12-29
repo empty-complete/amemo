@@ -305,6 +305,8 @@ def test_a_check_the_service_holds_says_why_and_asks_before_it_spends_again(audi
     assert tried("economy")["held"] == "method_changed"     # changed once more before the press
     job = tried(usual)
     assert job["held"] == "ready" and tried(usual)["version"] == job["version"]
+    pg.execute("UPDATE catalyst_job SET deadline=now()")
+    assert tried(usual)["version"] == job["version"]        # an open question has no deadline
     audit.client.post(API + "/jobs/" + job["id"] + "/actions", json=dict(
         action="resume", action_key="go", expected_version=job["version"])).raise_for_status()
     # the paid answer of a page is lost: its step stays inside, the job says it, and nothing sends the page again

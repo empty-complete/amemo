@@ -921,6 +921,8 @@ def claim(conn, registry, owner, job, live):
         held = row["state"] == "paused" and row["held"]
         if row["state"] not in ACTIVE and not held:
             return None
+        if held == "ready" and row["deadline"] <= datetime.now(timezone.utc):
+            _extend(conn, row)      # only the person's answer is missing: a question has no deadline
         if row["deadline"] <= datetime.now(timezone.utc):
             conn.execute("UPDATE catalyst_step SET status='interrupted' WHERE job=%s AND status='running'", (job,))
             conn.execute("UPDATE catalyst_job SET ended='job_deadline' WHERE id=%s", (job,))
