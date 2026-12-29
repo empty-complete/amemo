@@ -26,7 +26,7 @@ import type { Draft } from "../write/proposal";
 import { copyText } from "./copyText";
 import { type DerivedDialog, DerivedWindows, useUndoSplit } from "./Derived";
 import { Failed } from "./Failed";
-import { type Line, mentionRows, type Row, sorted } from "./grouping";
+import { type Line, mentionRows, type Row, sorted, unsaid } from "./grouping";
 import { LineFold } from "./LineFold";
 import { NearRows, useNear } from "./Near";
 import { PickRecord } from "./PickRecord";
@@ -427,6 +427,7 @@ export function Groups({
   values,
   canTie,
   typed,
+  told,
   writing,
 }: {
   view: View;
@@ -437,6 +438,8 @@ export function Groups({
   canTie: boolean;
   /** In reading: the text over the record that is not in it yet, with its links. */
   typed?: Draft | null;
+  /** In reading: the record that replaced this one, when the grey line says it. */
+  told?: string;
   /** Its editor is open: the links are written with the text. */
   writing?: Writing;
 }) {
@@ -447,13 +450,15 @@ export function Groups({
   const here: Here = { view, links, canTie, edit };
   const menu = useLineMenu(here, setDialog);
   const { state, shape } = links;
+  const lines = unsaid(shape.lines, told);
+  const more = unsaid(shape.rest, told);
   if (state === "failed") return <Failed retry={links.retry} />;
   if (state === "wait") return null;
   return (
     <div className="links" data-writing={edit ? "" : undefined}>
       {shape.few && shape.total > 0 && (
         <dl className="facts">
-          {shape.lines.map((line) => (
+          {lines.map((line) => (
             <FewRows key={line.key} here={here} line={line} menu={menu} />
           ))}
         </dl>
@@ -462,10 +467,10 @@ export function Groups({
         <NearLine view={view} canTie={canTie} onTie={() => setTied(true)} />
       )}
       {!shape.few &&
-        shape.lines.map((line) => <ClosedLine key={line.key} here={here} line={line} menu={menu} />)}
-      {!shape.few && shape.rest.length > 0 && (
-        <RestLine edit={edit} lines={shape.rest}>
-          {shape.rest.map((line) => (
+        lines.map((line) => <ClosedLine key={line.key} here={here} line={line} menu={menu} />)}
+      {!shape.few && more.length > 0 && (
+        <RestLine edit={edit} lines={more}>
+          {more.map((line) => (
             <ClosedLine key={line.key} here={here} line={line} menu={menu} />
           ))}
         </RestLine>

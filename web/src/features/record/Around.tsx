@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
+import { drawTitle } from "../../ui/textMarks";
 import { above, MIDDLE, type Neighbour, pairsOf, type Spot, spotsOf } from "./neighbours";
 import { recordPath } from "./ref";
 import "./i18n/load";
@@ -49,7 +50,7 @@ export function Around({ neighbours }: { neighbours: readonly Neighbour[] }) {
               <Link {...recordPath(ref)}>
                 <span className="around__point" />
                 <span className="around__name" data-tip="">
-                  {label}
+                  {drawTitle(label).replaceAll("№ ", "№\u00a0")}
                 </span>
               </Link>
             </li>

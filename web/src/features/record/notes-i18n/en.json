@@ -7,7 +7,7 @@
     "tag": "tag",
     "tags": "tags",
     "person": "person: {{name}}",
-    "unsure": "not sure",
+    "unsure": "(not sure)",
     "kind": "kind “{{name}}”",
     "folder": "folder “{{name}}”",
     "crystal": "crystal “{{name}}”",

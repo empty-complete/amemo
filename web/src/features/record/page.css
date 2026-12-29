@@ -186,6 +186,10 @@ html[data-keyboard] .shell > .keeper-status {
 :is(.rec__meta, .facts, .details, .near, .srcpage__doc, .beside__head > h2) a:hover {
   text-decoration-color: currentColor;
 }
+/* a tag says itself what it is by its «#»: the line comes under the pointer */
+.facts .facts__tag:not(:hover) {
+  text-decoration-line: none;
+}
 :is(.golink, .morebtn, .smallbtn) {
   display: inline-flex;
   align-items: center;

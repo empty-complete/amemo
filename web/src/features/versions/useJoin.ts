@@ -72,6 +72,12 @@ const begun = (x: VersionPlace) => (x.mine?.trim() ? x.mine : (x.other ?? "")).t
 /** The empty lines after a paragraph belong to it: a text of one's own keeps them, or two paragraphs become one. */
 const gapOf = (x: VersionPlace) => /\n\s*$/.exec(x.mine || x.other || "")?.[0] ?? "";
 
+/** The title a short text repeats on both sides: one question answers for the two. */
+const titleOf = (x: VersionPlace, places: readonly VersionPlace[]) =>
+  x.field === "summary_plain"
+    ? places.find((y) => y.field === "label" && y.slot === x.slot && y.mine === x.mine && y.other === x.other)
+    : undefined;
+
 export function useJoin(aim: JoinAim, onDone: OnJoined) {
   const { t } = useTranslation();
   const qc = useQueryClient();
@@ -88,10 +94,15 @@ export function useJoin(aim: JoinAim, onDone: OnJoined) {
   const p = session.isPending ? undefined : preview.data;
   const places = useMemo(() => p?.places ?? [], [p]);
   const taken = useMemo(() => p?.taken ?? [], [p]);
-  const choices = useMemo(
-    () => keptChoices({ ...kept?.saved, ...kept?.choices }, [...places, ...taken]),
-    [kept, places, taken],
-  );
+  const choices = useMemo(() => {
+    const found = keptChoices({ ...kept?.saved, ...kept?.choices }, [...places, ...taken]);
+    for (const x of places) {
+      const title = titleOf(x, places);
+      const made = title && found[title.id];
+      if (made) found[x.id] = made;
+    }
+    return found;
+  }, [kept, places, taken]);
   // of a joining that was saved and taken back only what fits these texts goes on
   const all: Choices = kept?.saved ? { ...kept.choices, ...choices } : (kept?.choices ?? {});
   const change = (next: Choices) => {
@@ -102,7 +113,8 @@ export function useJoin(aim: JoinAim, onDone: OnJoined) {
     keepChoices(key, p.heads, next, { title, way });
   };
 
-  const open = places.filter((x) => !isMade(choices[x.id]));
+  const shown = places.filter((x) => !titleOf(x, places));
+  const open = shown.filter((x) => !isMade(choices[x.id]));
   const list = [...places, ...taken].flatMap((x): VersionChoice[] => {
     const c = choices[x.id];
     if (!c || !isMade(c)) return [];
@@ -187,7 +199,7 @@ export function useJoin(aim: JoinAim, onDone: OnJoined) {
   }, [pressed, ready]);
 
   return {
-    preview: p,
+    preview: p && { ...p, places: shown },
     loading: preview.isPending || session.isPending,
     /** The two texts could not be laid together. */
     failed: preview.isError && !p ? versionError(preview.error, t) : "",

@@ -1,4 +1,4 @@
-// useTogether: from «Вместе» to the saved text. Nothing typed goes out before the room opened; then it goes in once
+// useTogether: from the question to the saved text. Nothing typed goes out before the room opened; then it goes in once
 // as this person's typing, and the ordinary draft keeps the body it was opened with. A closed or lost text is kept
 // on this computer and offered again.
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
@@ -151,7 +151,7 @@ function submits(answer: (proposal: Body) => Response = saved) {
   return bodies;
 }
 
-it("«Вместе» sends no text: the typed one goes in once the room is open, as own typing (read-13 live-3)", async () => {
+it("a question sends no text: it goes in as own typing once the room is open (read-13 live-3)", async () => {
   const payload = { body: { ru: "строка" } };
   const keepBody = vi.fn();
   const { result, sent, agree, open } = mount({
@@ -219,7 +219,7 @@ it("a refused save answers «not saved» and never throws", async () => {
   expect(result.current.shared).not.toBeNull();
 });
 
-it("a text begun on an older revision neither asks nor takes «Вместе» until the merge (read-3 together-send-1)", async () => {
+it("a text of an older revision asks and answers only after the merge (read-3 together-send-1)", async () => {
   hello([BORIS]);
   const { result, rerender, input, sent, emit } = mount({ fresh: false });
   expect(result.current.ask).toBeNull();
@@ -467,7 +467,7 @@ it.each(["note", "deviation"])("a decision moved into the other language is save
 it.each([
   [{ ru: "Закрыли", en: "Closed" }, "Течь"],
   [{ en: "Closed" }, "Течь\n\nЗакрыли"],
-])("a decision moved before «Вместе» is once in a live text in another slot", async (description, text) => {
+])("a decision moved before a shared text is once in it, in another slot", async (description, text) => {
   const body = { ru: "Течь", en: "Leak" };
   const payload = { kind: "deviation", body, description: { ru: "Закрыли", en: "Closed" } };
   const moved = { ru: "Течь\n\nЗакрыли", en: "Leak\n\nClosed" };
@@ -651,7 +651,7 @@ it("text typed after a refused «Продолжить» goes in with the copy, e
   expect(result.current.shared?.text.toString()).toBe("строка общая и ещё");
 });
 
-it("an old refusal of «Вместе» goes once a shared text opens (read-10 live-asks-keys-1)", async () => {
+it("an old refusal of «Писать вместе» goes once a shared text opens (read-10 live-asks-keys-1)", async () => {
   hello([BORIS]);
   const { result, agree, open } = mount({}, (body) => (body.type === "ask" ? no(409, "nobody") : undefined));
   act(() => result.current.ask?.());
@@ -773,7 +773,7 @@ it("two tabs of one browser: neither writes over the letters of the other (read-
   expect(textOf(there().state)).toBe("И ещё. Из другой. текст отсюда");
 });
 
-it("«Вместе» is there only while another person edits; the last one stopped: it says so (spec-27 live-9)", async () => {
+it("«Писать вместе» only while another edits; the last one stops: it says so (spec-27 live-9)", async () => {
   hello();
   const { result, sent } = mount();
   expect(result.current.ask).toBeNull();
@@ -792,7 +792,7 @@ it("«Вместе» is there only while another person edits; the last one stop
 /** Only the timers are false: what the messages answer comes as ever. */
 const clock = () => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
 
-it("20 seconds without an answer: «Вместе» is back, and a late yes still opens the room (spec-27 live-3)", async () => {
+it("no answer for 20 s: «Писать вместе» is back, a late yes opens the room (spec-27 live-3)", async () => {
   hello([BORIS]);
   const { result, sent, emit, open } = mount();
   clock();
@@ -824,7 +824,7 @@ it("a late yes opens nothing in an editor that was closed and opened again (spec
   expect(result.current).toMatchObject({ shared: null, agreed: null });
 });
 
-it("after «нет» there is no «Вместе» for ten minutes, also in an editor opened anew (spec-27 live-3)", async () => {
+it("after «нет» no «Писать вместе» for ten minutes, also in a new editor (spec-27 live-3)", async () => {
   hello([BORIS]);
   const { result, rerender, input, emit } = mount({ service: false });
   act(() => result.current.ask?.());
@@ -1041,7 +1041,7 @@ it("a text just saved is not offered when its editor closes (spec-27 live-1)", a
   expect(result.current.unsaved).toBeNull();
 });
 
-it("«Вместе» in reading opens the editor and asks in one press (spec-27 live-9)", async () => {
+it("«Писать вместе» in reading opens the editor and asks in one press (spec-27 live-9)", async () => {
   hello([BORIS]);
   const onOpen = vi.fn();
   const { result, rerender, input, sent } = mount({ ...reading, onOpen, draft: () => PAYLOAD });
@@ -1054,7 +1054,7 @@ it("«Вместе» in reading opens the editor and asks in one press (spec-27 
   expect(result.current).toMatchObject({ waiting: true, asked: "Борис", join: null });
 });
 
-it("«Вместе» in reading: Борис stopped before the editor opened; a reader has no button (spec-27 live-9)", async () => {
+it("reading: Борис stopped before the editor opened; a reader has no button (spec-27 live-9)", async () => {
   hello([BORIS]);
   const { result, rerender, input, sent } = mount({ ...reading, onOpen: vi.fn(), draft: () => PAYLOAD });
   act(() => result.current.join?.());

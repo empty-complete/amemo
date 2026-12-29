@@ -7,7 +7,7 @@
     "tag": "тег",
     "tags": "теги",
     "person": "человек: {{name}}",
-    "unsure": "не уверен",
+    "unsure": "(не уверен)",
     "kind": "вид «{{name}}»",
     "folder": "папка «{{name}}»",
     "crystal": "кристалл «{{name}}»",

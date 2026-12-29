@@ -3,19 +3,51 @@
 // no message goes there or is heard from there. What it may do its service says (amemo/service/http_run.py).
 import { Button } from "@heroui/react";
 import { useMutation } from "@tanstack/react-query";
-import { type RefObject, useEffect, useMemo, useRef } from "react";
+import { type RefObject, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import { isDark } from "../../app/theme";
 import { Unfold } from "../../ui/Fold";
+import { Icon } from "../../ui/icons";
 import { failed } from "../write/submitQueue";
 import type { RunPlace } from "./run";
+import "../record/i18n/load";
 
 /** `places`: the rows of a drawn text (run.ts). */
 export function HtmlRun({ places }: { places: readonly RunPlace[] }) {
-  return <>{places.map(({ node, html }, i) => createPortal(<Row html={html} />, node, String(i)))}</>;
+  return (
+    <>
+      {places.map(({ node, html, code }, i) =>
+        createPortal(code ? <Code box={code} /> : <Row html={html} />, node, String(i)),
+      )}
+    </>
+  );
+}
+
+/** Under the code of a page that does not open here: the first lines are seen, a press shows them all. */
+function Code({ box }: { box: HTMLElement }) {
+  const { t } = useTranslation();
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  useLayoutEffect(() => {
+    box.id = id;
+    box.dataset.closed = String(!open);
+  }, [box, id, open]);
+  return (
+    <button
+      type="button"
+      className="morebtn"
+      data-drawn=""
+      aria-expanded={open}
+      aria-controls={id}
+      onClick={() => setOpen(!open)}
+    >
+      {t(open ? "page.less" : "text.show_code")}
+      <Icon name="down" size={14} className="turns" />
+    </button>
+  );
 }
 
 function Row({ html }: { html: string }) {

@@ -427,6 +427,31 @@ summary.callout__head::after {
 .run__row .button {
   flex: none;
 }
+/* where the page does not open its code is closed: four lines, and under them, in the same box, the button */
+.prose pre[data-closed] {
+  overflow-y: hidden;
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-radius: 8px 8px 0 0;
+}
+.prose pre[data-closed="true"] {
+  height: calc(4 * var(--t-small-line) + 12px);
+}
+:root:not([data-move="fade"], [data-move="still"]) .prose pre[data-closed] {
+  interpolate-size: allow-keywords;
+  transition: height 300ms var(--sp-size);
+}
+.run__more {
+  min-height: 44px;
+  margin-bottom: var(--text-part);
+  padding: 4px 16px;
+  border-radius: 0 0 8px 8px;
+  background: var(--surface-secondary);
+  font-size: var(--t-label);
+}
+.run__more > .morebtn {
+  min-height: 36px;
+}
 .run__frame {
   display: block;
   width: 100%;

@@ -4,11 +4,33 @@
    оболочки (src/styles/amorph.css), цвета текста — общие переменные темы. */
 
 /* --- форма отклонения --- */
+/* the grid of a new record (.facts--edit in write/write.css): the word at the left, its field beside it */
 .tw-form {
+  --name: calc(var(--word) + 0.375rem);
   display: grid;
-  gap: var(--s-md);
+  gap: var(--s-xs);
   margin-top: var(--s-lg);
   min-width: 0;
+}
+.tw-form .uifield {
+  grid-template-columns: var(--name) minmax(0, 1fr);
+  gap: var(--s-2xs) 0;
+}
+.tw-form .uifield > * {
+  grid-column: 2;
+}
+.tw-form .uifield > .uifield__name {
+  grid-column: 1;
+  align-self: start;
+  min-height: var(--field-height, 30px);
+  color: var(--muted);
+}
+/* on a phone a text of several lines takes the whole width under its word */
+.rec[data-room="phone"] .tw-form .uifield:has(> textarea) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.rec[data-room="phone"] .tw-form .uifield:has(> textarea) > * {
+  grid-column: 1;
 }
 .tw-form__field {
   display: grid;
@@ -27,9 +49,17 @@
   align-items: center;
   gap: var(--am-space-8);
 }
+.tw-form .tw-form__picked {
+  min-height: var(--field-height, 30px);
+}
+/* under the words of its field */
 .tw-form__switch {
   justify-self: start;
+  margin-inline-start: calc(var(--name) + var(--s-xs) + 1px);
   padding-inline-start: 0;
+}
+.rec[data-room="phone"] .tw-form__field:has(> .uifield > textarea) > .tw-form__switch {
+  margin-inline-start: 0;
 }
 /* the rows of ui/Radios without the circle: a press on one is the choice */
 .tw-form__options {

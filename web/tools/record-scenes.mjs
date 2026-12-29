@@ -438,7 +438,8 @@ export default ({ base, t, open, shot, box, find, json, phone, versionRows, vers
     },
 
     // 184. a value with its condition, a quote that does not match and its place beside; then the same in writing,
-    // where the source is a field; then a document that says otherwise, with its words under the mark
+    // where the source is a field and every line stands where it was; then a document that says otherwise, with its
+    // words under the mark
     async "184-record-value"(page) {
       const ref = atom(5);
       const quote = "У станции скорость кабины не должна превышать 0,5 м/с на последних пятнадцати метрах.";
@@ -481,6 +482,13 @@ export default ({ base, t, open, shot, box, find, json, phone, versionRows, vers
       await show(page, ref);
       const bad = page.locator(".rec__bad").first();
       await bad.waitFor();
+      /** How far from the value its condition, the quote and the source stand. */
+      const stand = async () => {
+        const parts = [".rec__value", ".rec__condition", ".rec__quote", ".rec__from > .golink, .srcfld__go"];
+        const [value, says, words, from] = await Promise.all(parts.map((x) => box(page.locator(x).first())));
+        return [says.x - value.x, words.y - value.y, from.y + from.height / 2 - value.y];
+      };
+      const read = await stand();
       await shot(page, "184-record-value", { bad: await box(bad) });
       await bad.click();
       await page.locator(".beside .srcpage mark.q").first().waitFor();
@@ -489,7 +497,10 @@ export default ({ base, t, open, shot, box, find, json, phone, versionRows, vers
       await page.keyboard.press("Escape");
       await page.locator(".beside").waitFor({ state: "detached" });
       await write(page);
+      const typed = await stand();
       await shot(page, "184-record-value-edit", { done: await done(page) });
+      if (read.some((at, i) => Math.abs(at - typed[i]) > 2))
+        throw new Error(`the lines of a value move in writing: ${read} → ${typed}`);
       doubt = { verdict: "ok", refuted: near };
       await show(page, ref);
       const says = page.locator(".rec__says");
@@ -532,7 +543,8 @@ export default ({ base, t, open, shot, box, find, json, phone, versionRows, vers
     },
 
     // 187. a page with scripts in a text: its row, and the frame a press opens under it. The service gives the page as
-    // it does to everybody; only the browser is said to be one that keeps it from the network. A phone has the code
+    // it does to everybody; only the browser is said to be one that keeps it from the network. A phone has the
+    // code, closed
     async "187-record-html"(page) {
       const ref = atom(19);
       await page.addInitScript((mobile) => {
@@ -541,7 +553,7 @@ export default ({ base, t, open, shot, box, find, json, phone, versionRows, vers
       }, phone);
       await serve(page, ref, { payload: { kind: "fact", label: ru("Прогиб каната"), body: ru(SAG) } });
       await show(page, ref);
-      await page.locator(phone ? ".prose pre" : ".run__row").waitFor();
+      await page.locator(phone ? ".run__more button" : ".run__row").waitFor();
       await shot(page, "187-record-html");
       if (phone) return;
       await press(page, t("text.run"));
@@ -738,8 +750,8 @@ export default ({ base, t, open, shot, box, find, json, phone, versionRows, vers
       await far(phone ? "197-line-closed-keyboard" : "197-line-closed-far", t("session.closed"));
     },
 
-    // 198. one asks to write together: «Вместе» at the name, «Ждём ответа», the one who has gone, a yes to a room that
-    // is full, a no
+    // 198. one asks to write together: «Писать вместе» at the name, «Ждём ответа», the one who has gone, a yes to a
+    // room that is full, a no
     async "198-line-ask"(page) {
       const ref = atom(17);
       const payload = {

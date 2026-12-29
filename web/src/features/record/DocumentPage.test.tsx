@@ -336,7 +336,7 @@ test("what is typed over a bibliography stays while the document gets a new revi
   expect(publisher).toHaveValue("Наука и техника");
 });
 
-/** The bibliography beside a shared text («Вместе»). */
+/** The bibliography beside a shared text («Писать вместе»). */
 function Beside({ typed }: { typed: string }) {
   const bib = { type: "report", publisher: "Наука" };
   const view = { ...views[A3], ref: B, payload: { kind: "document", bib } };

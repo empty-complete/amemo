@@ -2,7 +2,9 @@
 .modal-overlay:has(> .move-window) {
   grid-template-columns: minmax(0, 1fr);
 }
+/* --full: the height of a window with a search and a full list */
 .move-window {
+  --full: 36.25rem;
   overflow: hidden;
 }
 .move-window .modal__in {
@@ -10,6 +12,14 @@
 }
 .move-window :is(.modal__bar, .modal__foot) {
   flex: none;
+}
+/* With a search the rows give the list its height, up to 25rem. The top of the window stands where that of a full one
+   would, so a folder that opens or a letter typed moves only the lower edge. On a phone it is a sheet. */
+@media (min-width: 40.01rem) {
+  .modal-overlay > .move-window:has(.mv[data-many]) {
+    align-self: start;
+    margin-top: max(var(--s-lg), calc((100dvh - var(--full)) / 2));
+  }
 }
 .mv__title,
 .mv__name {
@@ -73,8 +83,10 @@
     transparent
   );
 }
+/* While letters filter the rows, the list keeps the height it had (--held, MoveDialog.tsx) if the screen has it. */
 .mv[data-many] .mv__tree {
-  height: 25rem;
+  min-height: min(var(--held, 0px), calc(var(--visual-viewport-height, 100dvh) - 15rem));
+  max-height: 25rem;
 }
 .mv__tree[data-before] {
   --before: 1rem;
@@ -160,7 +172,6 @@
 .mv__why {
   display: flex;
   align-items: center;
-  gap: var(--s-xs);
   min-width: 0;
   max-width: min(14rem, 45vw);
   font-size: var(--t-meta);
@@ -170,6 +181,11 @@
 .mv__why > span {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* only a tick stands apart: the name in «…» and the words after it are one line */
+.mv__why > span + svg {
+  flex: none;
+  margin-left: var(--s-xs);
 }
 .mv__none {
   padding: 0.375rem var(--s-sm) 0.375rem 2.375rem;
@@ -188,6 +204,9 @@
   background: var(--select);
 }
 @media (pointer: coarse), (max-width: 44rem) {
+  .move-window {
+    --full: 46.25rem;
+  }
   .mv__find {
     --field-height: 2.75rem;
   }
@@ -211,7 +230,7 @@
     scrollbar-gutter: auto;
   }
   .mv[data-many] .mv__tree {
-    height: 33rem;
+    max-height: 33rem;
   }
   .mv__twist {
     top: 0;

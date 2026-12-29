@@ -287,7 +287,9 @@ export function draftText(raw: string): { name: string; text: string } {
       .join(" — "),
   );
   const fields = [...values, ...extra, ...sources].filter(Boolean).join("\n");
-  const words = [str(d.summary), str(wasText), str(d.body), str(d.decided ?? decided)];
+  // a short text that only repeated the title is no words of its own (Draft.echo)
+  const gist = d.summary === d.echo ? "" : str(d.summary);
+  const words = [gist, str(wasText), str(d.body), str(d.decided ?? decided)];
   const text = [name && `# ${name}`, ...words, fields].filter(Boolean).join("\n\n");
   return { name, text };
 }

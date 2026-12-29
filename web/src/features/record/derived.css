@@ -1,37 +1,34 @@
 /* The windows of «Состоит из»: cutting a record into parts, a group (Derived.tsx) */
-.derived__h3 {
-  margin: var(--s-sm) 0 var(--s-2xs);
-  font-size: var(--t-label);
-  font-weight: 600;
-}
 .derived__parts,
-.derived__segs,
 .derived__edit {
   display: grid;
-  gap: var(--s-xs);
-  margin: 0 0 var(--s-xs);
-  padding-left: var(--s-md);
+  margin: 0;
+  padding: 0;
   overflow-wrap: anywhere;
+}
+.derived__parts {
+  gap: var(--s-xs);
+}
+.derived__edit {
+  gap: var(--s-sm);
+}
+/* × stands on the line of «Часть 1», at the right edge of its field */
+.derived__part {
+  position: relative;
+}
+.derived__part > .iconbtn {
+  position: absolute;
+  top: 0.65rem;
+  right: -8px;
+  translate: 0 -50%;
+}
+/* what is done to the whole group stands apart from the way out, at the left edge of the window */
+.modal__foot > .derived__whole {
+  margin-inline: calc(-1 * var(--s-sm)) auto;
 }
 .derived__map {
   color: var(--muted);
   font-size: var(--t-label);
-}
-.derived__cut {
-  display: block;
-  margin: var(--s-3xs) 0;
-  border: 1px dashed var(--separator);
-  border-radius: var(--r-panel);
-  padding: 0 var(--s-xs);
-  background: none;
-  color: var(--muted);
-  font: inherit;
-  font-size: var(--t-meta);
-  cursor: pointer;
-}
-.derived__cut[aria-pressed="true"] {
-  border-style: solid;
-  color: inherit;
 }
 .derived__field {
   display: grid;
@@ -40,9 +37,6 @@
 }
 .derived__field .fld {
   width: 100%;
-}
-.derived__field textarea.fld {
-  padding-block: var(--s-2xs);
 }
 .derived__skip {
   display: flex;

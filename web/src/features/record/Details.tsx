@@ -18,6 +18,7 @@ import { Leaving } from "../../ui/Leaving";
 import { pickText, useText } from "../../ui/lang";
 import { MovingRows } from "../../ui/motion/RowsMove";
 import { type MenuRow, StepMenu } from "../../ui/StepMenu";
+import { drawTitle } from "../../ui/textMarks";
 import { useKindVocab } from "../crystals/kindVocab";
 import { useGoneLinks } from "../linkreview/unlink";
 import { kindLabel, recordPath } from "../records/RecordLinks";
@@ -254,7 +255,7 @@ export default function Details({
               v.property.replaceAll("_", " ")
             }
           >
-            {formatValue(v, lang)}
+            {drawTitle(formatValue(v, lang))}
           </Row>
         ))}
         {joined.length > 0 && (

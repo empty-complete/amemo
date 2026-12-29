@@ -62,7 +62,7 @@ export function OutgoingFiles({ files }: { files: OutFile[] }) {
   );
 }
 
-export function OutgoingFields({ body }: { body: Record<string, unknown> }) {
+function OutgoingFields({ body }: { body: Record<string, unknown> }) {
   const { t, i18n } = useTranslation();
   const vocab = useQuery({ ...q.vocab("kind"), enabled: typeof body.kind === "string" });
   // coded values in the words the app has: the kind from the vocabulary, the basis from the record words

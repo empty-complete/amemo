@@ -185,6 +185,9 @@ function Picker({
   }, [anchor, anchorId, words]);
 
   const type = (value: string) => {
+    // While letters filter the rows, the list only grows (move.css): the window does not jump.
+    const list = grid.current;
+    if (list) list.style.setProperty("--held", value.trim() ? `${list.offsetHeight}px` : "0px");
     setWords(value);
     setFiltered(undefined);
     choose(undefined);

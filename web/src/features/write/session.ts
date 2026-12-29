@@ -43,7 +43,7 @@ export type SessionState =
   | "refused"
   /** Another changed the same place: the person joins the two. */
   | "apart"
-  /** Typed beside a shared text («Вместе»), which is kept and shown by itself. */
+  /** Typed beside a shared text («Писать вместе»), which is kept and shown by itself. */
   | "shared";
 
 export interface Session {
@@ -78,7 +78,7 @@ export interface Session {
   over?: number;
   /** written: the service took what stands in <private>…</private> out; the typed words go aside, not away. */
   hid?: true;
-  /** The text comes from the room of a shared one («Вместе»): it may have letters of others, and goes out without the
+  /** The text comes from the room of a shared one: it may have letters of others, and goes out without the
    * signature of its author. held: the pencil goes back into that room; others: somebody stayed there. */
   room?: { id: string; others?: boolean };
   /** The server said that it has no such record any more: the list of crystals does not know it. */

@@ -1,12 +1,13 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { watchPlays } from "../../test/played";
-import { Window } from "../../ui/Window";
+import { Window, WindowFoot } from "../../ui/Window";
 import { enqueue, failed, notice, resetQueue, say, UNDO_MS } from "./submitQueue";
 import { UndoToasts } from "./UndoToast";
 
 afterEach(() => {
   resetQueue();
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
@@ -94,4 +95,37 @@ test("over a window the line is read, reached by Tab and pressed, and the window
   await user.keyboard("{Enter}");
   expect(back).toHaveBeenCalledTimes(1);
   expect(close).not.toHaveBeenCalled();
+});
+
+test("over a sheet the line stands above it, over a window as high as the page above its buttons", async () => {
+  const sizes = { page: window.innerHeight, sheet: 300 };
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+    if (this.matches(".undo-stack")) return 44;
+    if (this.matches(".modal__foot")) return 64;
+    return this.matches(".modal") ? sizes.sheet : 0;
+  });
+  vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(() => sizes.page - sizes.sheet);
+  const page = (open: boolean) => (
+    <>
+      <UndoToasts />
+      {open && (
+        <Window title="Удалить?" onOpenChange={vi.fn()}>
+          <WindowFoot>
+            <button type="button">Удалить</button>
+          </WindowFoot>
+        </Window>
+      )}
+    </>
+  );
+  const { rerender } = render(page(false));
+  const lines = screen.getByRole("status");
+  act(() => say("cursor", "Отключено: Cursor", "Вернуть", vi.fn()));
+  expect(lines.style.bottom).toBe("");
+  rerender(page(true));
+  await waitFor(() => expect(lines.style.bottom).toBe("308px"));
+  rerender(page(false));
+  await waitFor(() => expect(lines.style.bottom).toBe(""));
+  sizes.sheet = sizes.page - 24;
+  rerender(page(true));
+  await waitFor(() => expect(lines.style.bottom).toBe("72px"));
 });

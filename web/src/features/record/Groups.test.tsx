@@ -3,6 +3,7 @@
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import views from "../../mocks/fixtures/records-b.json";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { flushAll, resetQueue } from "../write/submitQueue";
@@ -146,7 +147,8 @@ test("значения вещи — строками с записью кажд�
   expect(within(row).getByRole("link")).toHaveAttribute("href", expect.stringContaining("00000000001d"));
   expect(within(row).getByRole("link")).toHaveTextContent("0…100 %");
   const both = screen.getAllByText("Погрешность").map((x) => x.nextElementSibling?.textContent);
-  expect(both.join("; ")).toMatch(/^±2.%; до 12.%$/);
+  // a number and its sign stay in one line
+  expect(both).toEqual(["±2\u00a0%", "до 12\u00a0%"]);
   expect(screen.getByText("Шифр").nextElementSibling).toHaveTextContent("В-2");
   // what is not known, or is asked, says nothing here
   expect(screen.queryByText("Рабочая температура")).toBeNull();
@@ -269,6 +271,28 @@ test("связь убирают из «⋯» её строки, без вопр�
   await user.click(await screen.findByRole("button", { name: "Вернуть" }));
   await waitFor(() => expect(screen.queryByText("Связано с")).toBeNull());
   expect(calls).toEqual(["withdraw l-1", "submit", "restore v-1", "withdraw l-2"]);
+});
+
+test("чем заменена запись, говорит серая строка, а среди связей этого больше нет", async () => {
+  const link = (rel: string, ref: string, label: string) => ({
+    id: ref,
+    rel,
+    direction: "in",
+    other: { ref, label, kind: "note" },
+    note: null,
+    confidence: null,
+  });
+  const next = "Анкер заменили бетонным основанием";
+  server.use(
+    http.get("/api/v1/records/:ref", () => HttpResponse.json({ ...views[A3], status: "superseded" })),
+    http.get("/api/v1/records/:ref/links", () =>
+      HttpResponse.json([link("supersedes", QUESTION, next), link("answers", TERM, "Анкер держит")]),
+    ),
+  );
+  await page(A3);
+  expect(await screen.findByRole("link", { name: "Анкер держит" })).toBeInTheDocument();
+  expect(document.querySelector(".rec__meta")).toHaveTextContent(`Заменена на «${next}»`);
+  expect(screen.getAllByRole("link", { name: next })).toHaveLength(1);
 });
 
 test("связь, которая есть на сервере, здесь не убирают: ни строки, ни молчаливого отказа", async () => {

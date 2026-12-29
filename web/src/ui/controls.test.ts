@@ -60,6 +60,7 @@ const EMBEDDED: Record<string, RegExp> = {
   "../features/people/PassCard.tsx": /pcard__input/, // write straight on the card
   "../features/kinds/KindPage.tsx": /title--edit/, // the template title
   "../features/write/RecordEditor.tsx": /title--edit/, // the record title
+  "../features/team-work/DeviationForm.tsx": /title--edit/, // the same
   "../features/write/RecordForm.tsx": /page\.(value|condition)"/, // the large value in the text
   "../features/write/QuickWrite.tsx": /quick__text/, // the capture box
   "../features/talk/TalkField.tsx": /\.\.\.suggest\.fieldProps/, // the question box

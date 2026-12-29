@@ -21,6 +21,7 @@ import {
   type FormField,
   fieldsOf,
   isEmpty,
+  ownGist,
   type Quantity,
   VALUED,
 } from "./proposal";
@@ -44,10 +45,11 @@ const blank = (f: FormField, v: FieldValue) => {
   return !from && !to;
 };
 
-/** The short text stands over the body in reading: not when the text or the title says it already. */
+/** The short text stands over the body in reading: not when the text or the title says it already, nor when it only
+ * repeated the title of a kept draft that was renamed since. */
 const leads = (d: Draft) => {
   const said = (text: string) => ({ ru: text });
-  return !!leadOf({ label: said(d.label), summary_plain: said(d.summary), body: said(d.body) }, "ru");
+  return !!leadOf({ label: said(d.label), summary_plain: said(ownGist(d)), body: said(d.body) }, "ru");
 };
 
 const waitsFor = (p: FieldsOf, key: string) => p.shut || !!p.holder?.(key) || undefined;

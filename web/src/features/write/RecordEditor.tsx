@@ -179,7 +179,7 @@ export interface RecordEditorProps {
   onSource?: (source: components["schemas"]["SourceView"]) => void;
   /** Write into this crystal, not the chosen one: a record goes where the one it is begun at is (NewRecord). */
   writeTo?: string | null;
-  /** «Вместе» (live/Together.tsx): the question, the shared text and its saving; none — the plain editor. */
+  /** «Писать вместе» (live/Together.tsx): the question, the shared text and its saving; none — the plain editor. */
   together?: Together;
   /** The shared text is over for this person: the whole of it lies in the ordinary draft now. caret: it stood in the
    * text, at that letter of the title, or in neither. */

@@ -12,6 +12,7 @@ import { refreshAfterMerge, withdrawDistinct } from "../../api/queries/duplicate
 import type { components } from "../../api/schema";
 import { IconButton } from "../../ui/IconButton";
 import { MovingRows } from "../../ui/motion/RowsMove";
+import { drawTitle } from "../../ui/textMarks";
 import { recordPath } from "../records/RecordLinks";
 import { failed } from "../write/submitQueue";
 import { Failed } from "./Failed";
@@ -65,7 +66,7 @@ export function NearRows({
       {near.rows.map((r) => (
         <li key={r.ref}>
           <Link {...recordPath(r.ref)}>
-            <span className="near__title">{r.label ?? r.snippet}</span>
+            <span className="near__title">{drawTitle(r.label ?? r.snippet)}</span>
             <span className="near__why">{why(view, r)}</span>
           </Link>
           {canTie && (
@@ -115,7 +116,7 @@ export function Near({ view, canTie, onEmpty }: { view: View; canTie: boolean; o
             {marks.map((m) => (
               <li key={m.id}>
                 <Link {...recordPath(m.other.ref)}>
-                  <span className="near__title">{m.other.label ?? m.other.ref}</span>
+                  <span className="near__title">{drawTitle(m.other.label ?? m.other.ref)}</span>
                   <span className="near__why">{m.reason}</span>
                 </Link>
                 {canTie && (

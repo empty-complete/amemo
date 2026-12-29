@@ -1339,7 +1339,7 @@ test("a shared text is left without waiting for a record begun from its field, a
   shared.leave();
 });
 
-/** A document with a bibliography typed on its page before «Вместе»: the abstract never leaves this computer. */
+/** A document with a bibliography typed on its page before «Писать вместе»: the abstract never leaves this computer. */
 async function besideCard(over: Partial<Together> = {}, props: Partial<RecordEditorProps> = {}) {
   const bib = { type: "report", title: "Мачта" };
   const base = { kind: "document", label: { ru: "Мачта" }, basis: "author", body: { ru: "до общего" }, bib };
@@ -1351,7 +1351,7 @@ async function besideCard(over: Partial<Together> = {}, props: Partial<RecordEdi
   return { ...boris, base, bib, card, key };
 }
 
-test("a bibliography typed before «Вместе» goes after the shared text, as an edit of its own", async () => {
+test("a bibliography typed before a shared text goes after it, as an edit of its own", async () => {
   const { shared, together, room, sets, done, onQueued, base, bib, card, key } = await besideCard();
   const written = { ...base, body: { ru: "общий #отвес" }, tags: ["отвес"] };
   const seen = typedService({}, [base, written]);
@@ -1583,7 +1583,7 @@ test("a field that waits for its record goes on with the text of an ended room",
   shared.leave();
 });
 
-test("the bibliography typed before «Вместе» goes on with the text of an ended room", async () => {
+test("the bibliography typed before «Писать вместе» goes on with the text of an ended room", async () => {
   const onAlone = vi.fn();
   const { shared, card, key } = await besideCard({}, { onAlone });
   act(() => shared.end("read_only"));

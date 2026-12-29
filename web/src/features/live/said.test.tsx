@@ -78,7 +78,7 @@ const showing = (over: Partial<SharedText> = {}) => ({ shared: room(over), showi
 afterEach(() => vi.restoreAllMocks());
 
 describe("the words of a shared text", () => {
-  it("why «Вместе» is over: the words, and a sentence only where there is something to explain", async () => {
+  it("why a shared text ended: the words, and a sentence only where one is needed", async () => {
     const alone = "Дальше пишете только вы";
     const why = {
       full: "Здесь уже пишут столько людей, сколько можно.",

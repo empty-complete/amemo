@@ -43,6 +43,8 @@
 .voice > :is(.smallbtn, .pillbtn) {
   height: 2rem;
   padding-inline: var(--s-md);
+  min-width: 7rem;
+  justify-content: center;
 }
 .rec__col .voice-preview [data-at] {
   outline: none;

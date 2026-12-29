@@ -37,7 +37,7 @@ test("a copy read before its record keeps both texts and does not add the old de
   expect(changed).not.toHaveProperty("description");
 });
 
-test("what was typed beside «Вместе» stays with the text, over the revision it all began from", () => {
+test("what was typed beside a shared text stays with it, over the revision it all began from", () => {
   const key = draftKey("edit", "atm:0193b7c2-5e1a-7d40-9f2e-0000000000b1");
   const of = { by: "", crystal: "c", base: { id: "rev5", n: 5 } };
   const bib = { type: "report", title: "Мачта" };

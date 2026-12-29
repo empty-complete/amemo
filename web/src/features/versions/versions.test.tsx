@@ -121,6 +121,32 @@ test("merge: what one side alone wrote is taken, unless it is left out", async (
   });
 });
 
+test("merge: a title renamed on both sides asks once, and answers for the short text that repeats it", async () => {
+  const user = userEvent.setup();
+  versionsMock.state = "apart_same";
+  versionsMock.places = 2;
+  server.use(
+    http.post("/api/v1/records/:ref/versions/merge/preview", async ({ request }) => {
+      const preview = mergePreview((await request.json()) as Record<string, unknown>);
+      const both = { mine: "Стекло 6", other: "Стекло 8" };
+      const places = preview.places.map((x, i) => ({ ...x, ...both, field: i ? "label" : "summary_plain" }));
+      return HttpResponse.json({ ...preview, places, texts: {} });
+    }),
+  );
+  await renderWithApp(merge());
+  expect(await screen.findAllByRole("radiogroup")).toHaveLength(1);
+  expect(screen.getByRole("button", { name: /^Осталось 1/ })).toBeVisible();
+  await user.click(choice(0, /^Анна/));
+  await user.click(await saveButton());
+  await waitFor(() => expect(calls("merge")).toHaveLength(1));
+  expect(calls("merge")[0]?.body).toMatchObject({
+    choices: [
+      { id: "p1", take: "other" },
+      { id: "p2", take: "other" },
+    ],
+  });
+});
+
 test("merge: a text of one's own begins with mine, and what was chosen is there when one comes back", async () => {
   const user = userEvent.setup();
   versionsMock.state = "apart_same";
@@ -330,12 +356,20 @@ test("the summary lists only rows with records; «Обновить» carries the
   const user = userEvent.setup();
   await renderWithApp(<CrystalSummary crystal={LAB} />);
   await openRows();
-  const summary = await screen.findByRole("region", {
+  const summary = await screen.findByRole("group", {
     name: V.summary.title.replace("{{crystal}}", LAB.name),
   });
   expect(within(summary).getByText(V.summary.newer)).toBeInTheDocument();
   expect(within(summary).getByText(V.summary.sets_only)).toBeInTheDocument();
   expect(within(summary).queryByText(V.summary.kept)).toBeNull();
+  // rows of the settings: the number, then the deed at the right, a button and a link alike
+  const newer = within(summary).getByText(V.summary.newer).closest(".settings__row");
+  expect(newer?.querySelector(".setvalue")).toHaveTextContent("20");
+  for (const deed of [
+    within(summary).getByRole("button", { name: V.summary.update }),
+    ...within(summary).getAllByRole("link", { name: V.summary.show }),
+  ])
+    expect(deed.closest(".settings__ctl")?.firstElementChild).toBe(deed);
   expect(writes()).toEqual([]);
   await user.click(within(summary).getByRole("button", { name: V.summary.update }));
   await waitFor(() => expect(calls("crystal")).toHaveLength(1));
@@ -593,7 +627,7 @@ test("a refused save of mine stops the merge: nothing is written, the choices st
   expect(screen.getByRole("radio", { checked: true })).toBeInTheDocument();
 });
 
-test("sending with places both changed says «Сначала объедините.» and offers «Объединить»", async () => {
+test("sending with places both changed says «Сначала объедините.» with «Объединить»", async () => {
   const user = userEvent.setup();
   versionsMock.state = "apart_same";
   const onMerge = vi.fn();
@@ -609,7 +643,7 @@ test("sending with places both changed says «Сначала объединит�
   );
   const dialog = await screen.findByRole("dialog", { name: V.send.title });
   expect(await within(dialog).findByText(V.send.blocked.places_open)).toBeInTheDocument();
-  await user.click(within(dialog).getByRole("button", { name: V.act.merge }));
+  await user.click(within(dialog).getByRole("button", { name: V.send.merge }));
   expect(onMerge).toHaveBeenCalled();
   expect(calls("send")).toHaveLength(0);
 });
@@ -643,7 +677,7 @@ test("a merge opened from the versions carries no base", async () => {
   expect(calls("merge/preview").every((c) => !("base" in (c.body as object)))).toBe(true);
 });
 
-test("the send window prints the text that leaves", async () => {
+test("the send window prints what leaves, each thing once", async () => {
   versionsMock.state = "mine_newer";
   await renderWithApp(
     <SendVersion recordRef={VERSIONED} crystal={LAB} head={R.mine3} onClose={() => {}} onDone={vi.fn()} />,
@@ -651,11 +685,8 @@ test("the send window prints the text that leaves", async () => {
   const dialog = await screen.findByRole("dialog", { name: V.send.title });
   await within(dialog).findByText(V.send.files_title);
   expect(within(dialog).getByText(V.send.changes)).toBeVisible();
-  const record = within(dialog).getByRole("button", { name: M.recordCard.record });
-  expect(record).toHaveAttribute("aria-expanded", "false");
-  await userEvent.click(record);
-  expect(dialog.querySelector(".teamout__fields")).toBeVisible();
-  expect(dialog.querySelector(".teamout__fields")).toHaveTextContent("Толщина стекла 6 мм.");
+  expect(dialog.querySelector(".diff ins")).toHaveTextContent("8");
+  expect(dialog.querySelector(".diff del")).toHaveTextContent("6");
   expect(dialog.querySelector(".diff__slot")?.parentElement).toHaveClass("sr-only");
   expect(dialog.textContent?.match(/закалка/g)).toHaveLength(1);
   // a file leaves with its kind and date of retrieval: each is printed in plain words, no codes
@@ -671,6 +702,39 @@ test("the send window prints the text that leaves", async () => {
   ).toHaveTextContent("паспорт-стекла.pdf · PDF");
   expect(page).toHaveTextContent(new Date("2026-12-20T10:00:00Z").toLocaleDateString("ru"));
   expect(page).not.toHaveTextContent(/\bweb\b|2026-12-20T/);
+});
+
+test("a new title is said once in the send window: not by the short text, nor by the first paragraph", async () => {
+  const change = { slot: "ru", kind: "text", added: [], removed: [] };
+  const [was, now] = ["Стекло 6 мм", "Стекло 8 мм"];
+  server.use(
+    http.post("/api/v1/records/:ref/versions/send/preview", () =>
+      HttpResponse.json({
+        crystal: LAB,
+        digest: "sha256:3f1c",
+        body: {},
+        changes: [
+          { ...change, field: "body", from: `${was}.\n\nХранить лёжа.`, to: `${now}.\n\nХранить стоя.` },
+          { ...change, field: "label", from: was, to: now },
+          { ...change, field: "summary_plain", from: was, to: now },
+        ],
+        new_tags: [],
+        files: [],
+        mentions: [],
+        mentions_total: 0,
+        blocked: null,
+      }),
+    ),
+  );
+  await renderWithApp(
+    <SendVersion recordRef={VERSIONED} label={now} crystal={LAB} head={R.mine3} onClose={() => {}} />,
+  );
+  const dialog = await screen.findByRole("dialog", { name: V.send.title });
+  await within(dialog).findByText(V.send.changes);
+  expect(dialog.textContent?.match(/Стекло/g)).toHaveLength(1);
+  expect([...dialog.querySelectorAll(".diff ins")].at(-1)).toHaveTextContent("8");
+  expect(dialog).toHaveTextContent("Хранить");
+  expect(dialog).toHaveTextContent("стоя");
 });
 
 test("in a suggestion the sides are «Сейчас» and its author; Ctrl+Enter goes to the open place, then saves", async () => {
@@ -782,6 +846,9 @@ test("an older server still names the two parts of a deviation and the other lan
   const { failed, decided } = M.teamwork.deviation;
   for (const name of [failed, decided, `${failed} · EN`])
     expect(await screen.findByRole("radiogroup", { name })).toBeVisible();
+  // what it took of the text without a question is named in the line, not printed a second time under the choices
+  expect(document.querySelector(".join .diff")).toBeNull();
+  expect(screen.getByText(M.review.field.body)).toBeVisible();
 });
 
 test("a server of 0.1.0a19: the places stand by their names, a text of one's own only where it is taken", async () => {

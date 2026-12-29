@@ -1,7 +1,7 @@
-// «Вместе» (spec «Сейчас», «Общий редактор»): ask the one who edits the same record, answer a question, and a text left
-// on this computer, in the editor and on the record in reading. What is said of it is in said.ts.
+// «Писать вместе» (spec «Сейчас», «Общий редактор»): ask the one who edits the same record, answer a question, and a
+// text left on this computer, in the editor and on the record in reading. What is said of it is in said.ts.
 // The shared text itself is collab.ts, loaded only when a room opens.
-// Nothing of a person's text goes to the server before both said «Вместе».
+// Nothing of a person's text goes to the server before both said «Писать вместе».
 //
 // The ordinary editor stays until the room opened; then what was typed there goes into the shared text as this
 // person's own typing, and the shared editor takes its place in the same moment (show). From then on the text is kept
@@ -20,13 +20,13 @@ import type { LivePerson } from "./state";
 import { liveStream, type RoomAnswer, useLive } from "./stream";
 import "./i18n/load";
 
-/** «Вместе» is on screen (it came last, after the return after a break, the drafts and the end of access). */
+/** «Писать вместе» is on screen (it came last, after the return after a break, the drafts and the end of access). */
 export const SHOWN = true;
 const COMES_BACK = 6000; // ms: a save waits this long for a room that was lost
 const CATCHES_UP = 1000; // ms: a save tried again waits this long for the last changes of the others
 const WAITS = 20_000; // ms: «Ждём ответа» stands this long; a yes that comes later still opens the room
 const ASKED = 5 * 60_000; // ms: a question waits this long for its answer (the server drops it then)
-const APART = 10 * 60_000; // ms: after «нет» there is no «Вместе» for so long (the server refuses it too)
+const APART = 10 * 60_000; // ms: after «нет» no «Писать вместе» for so long (the server refuses it too)
 const STILL_APART = 60_000; // ms: the server still refuses after a no this page did not hear
 
 /** One who asks to write together: conn is the editor the answer goes to. */
@@ -54,7 +54,7 @@ export interface TogetherInput {
   /** The editor is open; without it, as enabled. Open and not enabled: the right to write is gone meanwhile. */
   open?: boolean;
   /** The text in the editor began from base. false (another saved meanwhile, the merge not taken yet): counted from
-   * base it would take every line of the newer revision as deleted, so «Вместе» waits for the merge. */
+   * base it would take every line of the newer revision as deleted, so «Писать вместе» waits for the merge. */
   fresh?: boolean;
   /** The typed text is in the shared one now: the ordinary draft in the browser keeps this body instead. */
   keepBody?: (body: string) => void;
@@ -62,7 +62,7 @@ export interface TogetherInput {
   service?: boolean;
   /** The record is open in reading: its payload as it is now. A text left on this computer is offered there too. */
   reading?: Record<string, unknown>;
-  /** Opens the editor of the record, for goOn and «Вместе» in reading. None: this person may not write. */
+  /** Opens the editor of the record, for goOn and «Писать вместе» in reading. None: this person may not write. */
   onOpen?: () => void;
 }
 
@@ -86,12 +86,12 @@ export interface Together {
   asked: string | null;
   /** The yes came, the shared text is opening or waits for the merge. */
   agreed: string | null;
-  /** Why «Вместе» did not open (failure). */
+  /** Why «Писать вместе» did not open (failure). */
   failed: string | null;
   apart: string | null;
-  /** «Вместе» in the open editor: only while another person edits the record. */
+  /** «Писать вместе» in the open editor: only while another person edits the record. */
   ask: (() => void) | null;
-  /** «Вместе» in reading: the editor opens, and the one who edits is asked. */
+  /** «Писать вместе» in reading: the editor opens, and the one who edits is asked. */
   join: (() => void) | null;
   answer: (yes: boolean) => void;
   save: (
@@ -116,7 +116,7 @@ export interface Together {
 
 const id = (record: string) => record.replace(/^(atm|ent):/, "");
 
-/** Why «Вместе» did not open: the reasons of the line (said.ts). */
+/** Why «Писать вместе» did not open: the reasons of the line (said.ts). */
 export function failure(a: { status: number; code?: string } | null): string {
   if (!a || a.status === 0 || a.code === "no_stream") return "offline";
   if (a.code === "open_elsewhere") return "other_tab";
@@ -393,14 +393,14 @@ export function useTogether(i: TogetherInput): Together {
     return () => clearTimeout(timer);
   }, [fresh, enterRoom, settle]);
 
-  // «Ждём ответа» ends by itself: «Вместе» can be pressed again, and a late yes still opens the room
+  // «Ждём ответа» ends by itself: «Писать вместе» can be pressed again, and a late yes still opens the room
   useEffect(() => {
     if (!waiting) return;
     const timer = setTimeout(() => setWaiting(false), WAITS);
     return () => clearTimeout(timer);
   }, [waiting]);
 
-  // «Нет сети» of a question that did not go out: «Вместе» can be pressed again
+  // «Нет сети» of a question that did not go out: «Писать вместе» can be pressed again
   useEffect(() => {
     if (failed !== "offline") return;
     const timer = setTimeout(() => setFailed(null), WAITS);
@@ -562,7 +562,7 @@ export function useTogether(i: TogetherInput): Together {
   const asks = useRef(ask);
   asks.current = ask;
 
-  // «Вместе» pressed in reading: the editor is open now, and the one who edits is asked
+  // «Писать вместе» pressed in reading: the editor is open now, and the one who edits is asked
   useEffect(() => {
     if (!can || !fresh || wants.current !== "ask") return;
     wants.current = null;
@@ -764,7 +764,8 @@ export function useTogether(i: TogetherInput): Together {
     typed,
     settle,
     tick,
-    // a question this text cannot take («Вместе» after the merge) is not shown: another one in the editor answers
+    // a question this text cannot take («Писать вместе» after the merge) is not shown: another one in the editor
+    // answers
     question:
       questions.length && i.enabled && (fresh || showing) ? [...new Set(questions.map((x) => x.name))] : null,
     waiting,

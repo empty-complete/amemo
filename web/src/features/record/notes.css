@@ -15,14 +15,25 @@
   color: var(--muted);
   overflow-wrap: anywhere;
 }
-.catline a {
-  color: inherit;
-  text-underline-offset: 2px;
-}
 .catline .linkbtn,
 .catask__done .linkbtn {
   color: var(--ink-2);
   text-align: start;
+}
+/* a name has the thin line of every link on the page (page.css), a deed has none */
+.catline .linkbtn:not([aria-haspopup], :hover),
+.catask__done .linkbtn:not(:hover) {
+  text-decoration: none;
+}
+.catline :is(a, .linkbtn[aria-haspopup]) {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in oklab, var(--muted) 62%, transparent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.22em;
+}
+.catline :is(a, .linkbtn[aria-haspopup]):hover {
+  text-decoration-color: currentColor;
 }
 .catline .iconbtn {
   width: 28px;

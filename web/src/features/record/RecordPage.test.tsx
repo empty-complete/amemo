@@ -1271,7 +1271,7 @@ test.each(MORE)("a draft that says more than the record goes on over its revisio
   expect(loadDraft(DRAFT)).toMatchObject({ ...more, revision: 1 });
 });
 
-/** N1 is a record of a cloud crystal whose server offers «Вместе», and Борис edits it; copy: a text left here.
+/** N1 is a record of a cloud crystal whose server offers «Писать вместе», and Борис edits it; copy: a text left here.
  * Returns the messages of this page to the server. */
 function cloudNote(copy: Record<string, unknown> | null) {
   connectTeam();
@@ -1554,12 +1554,12 @@ test("the question of another stands in the line of the record, with its answers
   await waitFor(() => expect(posted).toContainEqual(yes));
 });
 
-test("«Вместе» at «Борис правит» opens the editor and asks (spec-27 live-9)", async () => {
+test("«Писать вместе» at «Борис правит» opens the editor and asks (spec-27 live-9)", async () => {
   const user = userEvent.setup();
   const posted = cloudNote(null);
   await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
   expect(await screen.findByText("Борис правит")).toBeInTheDocument();
-  await user.click(await screen.findByRole("button", { name: "Вместе" }));
+  await user.click(await screen.findByRole("button", { name: "Писать вместе" }));
   expect(await screen.findByRole("textbox", { name: "Название" })).toBeInTheDocument();
   expect(await screen.findByText("Ждём ответа: Борис")).toBeInTheDocument();
   const question = expect.objectContaining({ crystal: TEAM, type: "ask", record: N1.slice(4) });

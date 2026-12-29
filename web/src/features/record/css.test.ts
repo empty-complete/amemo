@@ -79,9 +79,17 @@ test("короткое сообщение без кнопки и названи�
 test("у ответа на голосовую правку две одинаковые кнопки, у правки нет рамки", () => {
   const css = src("record/voice/voice.css");
   expect(css).toContain(
-    ".voice > :is(.smallbtn, .pillbtn) {\n  height: 2rem;\n  padding-inline: var(--s-md);",
+    ".voice > :is(.smallbtn, .pillbtn) {\n  height: 2rem;\n  padding-inline: var(--s-md);\n  min-width: 7rem;",
   );
   expect(css).toContain(".voice-preview [data-at] {\n  outline: none;");
+});
+
+test("правка значения не сдвигает условие и источник, у меток нет черты ссылки", () => {
+  const css = src("write/write.css");
+  expect(css).toMatch(/\.rec__value > input \{[^}]*min-width: 1ch;[^}]*field-sizing: content;/);
+  expect(css).toContain(".rec .rec__source > .facts--source {\n  margin-top: 0;");
+  expect(src("record/page.css")).toContain(".facts .facts__tag:not(:hover) {\n  text-decoration-line: none;");
+  expect(src("record/Facts.tsx")).toContain('className="facts__tag"');
 });
 
 test("на телефоне видна стрелка кристалла, «Вернуть» высотой 44, без подсказки клавиш", () => {
@@ -89,6 +97,19 @@ test("на телефоне видна стрелка кристалла, «Ве
   expect(css).toContain('.rec[data-room="phone"] .tie {\n  width: 2.75rem;\n  height: 2.75rem;');
   expect(css).not.toContain(".crystal-target .crysel__chev");
   expect(src("record/Tools.tsx")).toContain('isDisabled={window.matchMedia?.("(pointer: coarse)").matches}');
+});
+
+test("на телефоне в правке имя связанной записи во всю ширину, значение и ✕ под ним", () => {
+  const css = src("write/write.css");
+  const rows = '.rec[data-room="phone"] .links[data-writing] .facts__row--links';
+  expect(css).toContain(`${rows} {\n  grid-template-columns: minmax(0, 1fr);`);
+  expect(css).toContain(`${rows} > dd:has(> .facts__value) > a {\n  grid-column: 1 / -1;`);
+});
+
+test("вопросы «Сейчас или моё» отстоят друг от друга, как части формы", () => {
+  const css = src("record/choice.css");
+  expect(css).toContain(".join__choice + .join__choice {\n  margin-top: 1.25rem;");
+  expect(src("versions/versions.css")).toContain(".join__body > * + * {\n  margin-top: 1.25rem;");
 });
 
 test("широкий текст растёт вправо, действия со связями остаются между краями полей", () => {
@@ -104,4 +125,12 @@ test("широкий текст растёт вправо, действия со
 test("причина недействительной подписи на выбранной версии читается как дата", () => {
   const css = src("versions/versions.css");
   expect(css).toMatch(/\.vs__row\[aria-current\] > :is\([^)]*\.vs__why\) \{\s*color: var\(--ink-2\)/);
+});
+
+test("решения стоят рядом одинаковыми по ширине, история телефона – лист от края до края", () => {
+  const css = src("versions/versions.css");
+  for (const row of [".vdeeds", ".join__acts"])
+    expect(css).toMatch(new RegExp(`\n\\${row} \\{[^}]*grid-auto-columns: 1fr;`));
+  expect(css).toContain(".vcard__rows > .unfold {\n  border-radius: 0 0 var(--r-panel) var(--r-panel);");
+  expect(css).toContain(".vcard .vs__item > .vs__row {\n  border-radius: 0;");
 });

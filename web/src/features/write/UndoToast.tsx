@@ -2,6 +2,7 @@ import { type ComponentProps, type ReactNode, useEffect, useLayoutEffect, useRef
 import { useTranslation } from "react-i18next";
 import { Icon } from "../../ui/icons";
 import { fadeBehind } from "../../ui/motion/slide";
+import { useClearOfWindow } from "./clearOfWindow";
 import { dismissFailure, type Pending, standWhile, undo, useFailures, usePending } from "./submitQueue";
 import "./write.css";
 
@@ -26,6 +27,7 @@ export function UndoToasts({ children }: { children?: ReactNode }) {
   const failures = useFailures();
   // время строк стоит, пока на них указатель или фокус; под указателем, который просто лежал здесь, оно идёт
   const stack = useRef<HTMLDivElement>(null);
+  useClearOfWindow(stack);
   useEffect(() => {
     const lines = stack.current;
     if (!lines) return;

@@ -212,7 +212,7 @@ async function idle(page, limit = 4000) {
     for (const [r, began] of requests) {
       if (now - began < limit) continue;
       const key = `${r.method()} ${new URL(r.url()).pathname}`;
-      // a stream: it stays open, and the fake one of «Вместе» waits for the entry of the page itself
+      // a stream: it stays open, and the fake one of «Писать вместе» waits for the entry of the page itself
       if (key === "GET /api/v1/live") continue;
       slow.set(key, (slow.get(key) ?? 0) + 1);
     }
@@ -3237,7 +3237,7 @@ const scenes = {
     await page.waitForTimeout(400);
     await shot(page, "52-versions-own-open");
   },
-  // 112. who edits (net-7): «Анна Смирнова правит · Вместе» on a cloud record, from the stream of the tab
+  // 112. who edits (net-7): «Анна Смирнова правит · Писать вместе» on a cloud record, from the stream of the tab
   async "112-live-edits"(page) {
     const ref = await find("Проверить крепление мачты");
     await fakeTeam(page, { states: [{ state: "in_sync", role: "member" }], teamRefs: [ref] });
@@ -3703,15 +3703,15 @@ const scenes = {
       },
     );
     const row = await openCloud(page);
-    await row.locator(".vsum").waitFor();
+    const lines = row.getByRole("group", { name: t("versions.summary.title", { crystal: V_LAB.name }) });
+    const more = lines.getByRole("button", { name: t("versions.summary.open") });
+    await more.waitFor();
     await shot(page, "65-versions-summary-line");
-    await row
-      .locator(".vsum")
-      .getByRole("button", { name: t("versions.summary.open") })
-      .click();
-    await row.locator(".vsum__rows").waitFor();
+    await more.click();
+    const newer = lines.locator(".settings__row", { hasText: t("versions.summary.newer") });
+    await newer.waitFor();
     await shot(page, "65-versions-summary");
-    await row.locator('[data-row="newer"]').getByRole("button").click();
+    await newer.getByRole("button").click();
     await row.locator(".vsum__run").waitFor();
     await shot(page, "65-versions-summary-running");
   },
@@ -5138,7 +5138,8 @@ const scenes = {
     await open(page, "/ui/");
     const made = await teamWorkRecords(page);
     await open(page, `/ui/atom/${encodeURIComponent(made.original)}`);
-    const next = page.locator(".facts__row--links").filter({ hasText: t("page.rel_in.supersedes") });
+    // the grey line names what took its place, the links do not say it again
+    const next = page.locator(".rec__meta .meta__need a");
     await next.waitFor();
     await shot(page, "67-superseded", { next: await box(next) });
   },

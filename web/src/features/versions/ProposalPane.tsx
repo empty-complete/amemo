@@ -5,6 +5,7 @@ import { Button } from "@heroui/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
+import { Button as AriaButton } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { LocalError } from "../../api/errors";
 import { refreshVersions, type VersionUndo, versionsApi } from "../../api/queries/versions";
@@ -109,9 +110,8 @@ export function ProposalPane({
           })
         }
       >
-        <Button
-          size="sm"
-          variant="ghost"
+        <AriaButton
+          className="pillbtn join__cancel"
           isPending={busy}
           onPress={() =>
             run(async () => {
@@ -124,7 +124,7 @@ export function ProposalPane({
           }
         >
           {t("versions.act.decline")}
-        </Button>
+        </AriaButton>
       </JoinRows>
       {failed}
     </div>
