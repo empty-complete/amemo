@@ -48,9 +48,6 @@
 .far__topic {
   margin-top: var(--s-sm);
 }
-.far__topic > .button {
-  padding-inline-start: 0;
-}
 .far__group {
   display: grid;
   gap: 6px;

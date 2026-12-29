@@ -43,6 +43,10 @@
   border-radius: var(--field-radius);
   background: var(--surface-secondary);
 }
+.about__topics > li > button[aria-expanded="true"] {
+  background: var(--select);
+  font-weight: 600;
+}
 .about__topics > li > span {
   display: inline-block;
   max-width: 100%;

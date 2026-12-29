@@ -76,7 +76,7 @@ export function FarTopic({
         ))}
       </ul>
       {next && (
-        <Button size="sm" variant="ghost" isPending={busy} onPress={() => void showMore()}>
+        <Button size="sm" variant="outline" isPending={busy} onPress={() => void showMore()}>
           {t("far.more")}
         </Button>
       )}
