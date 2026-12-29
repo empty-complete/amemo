@@ -328,9 +328,10 @@ function teamRoutes(prefix: string) {
 }
 
 export const handlersTeam = [
-  http.get("/api/v1/crystals/:id/ontology", () =>
-    HttpResponse.json({ generation: 1, digest: "sha256:sample", lock: {}, history: [] }),
-  ),
+  http.get("/api/v1/crystals/:id/ontology", () => {
+    const digest = db.show ? "a".repeat(64) : "sha256:sample";
+    return HttpResponse.json({ generation: 1, digest, lock: {}, history: [] });
+  }),
   http.get("/api/v1/crystals/:id/about", () => HttpResponse.json(about())),
   http.put("/api/v1/crystals/:id/about", async ({ request }) => {
     const body = (await request.json()) as { about?: string | null; topics?: string[] };

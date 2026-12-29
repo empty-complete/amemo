@@ -413,7 +413,9 @@ function records({ refs, pair }: ReturnType<typeof news>) {
     const event = db.events.at(-1);
     if (event) Object.assign(event, { at, revision: 3, agent: credit.writer });
   }
-  memory.forEach((text, i) => put(meteo(`d00${i}`), text, text, "note", MEMORY, [meteo("08")]));
+  for (const [i, text] of memory.entries()) {
+    put(meteo(`d00${i}`), text, text, "note", MEMORY, [meteo("08")]);
+  }
   for (const row of db.records) {
     if (db.placement[row.ref] !== MEMORY) continue;
     row.agent = "model:keeper";
@@ -568,9 +570,10 @@ export function prepareShow(mode: Mode) {
   if (!restored) records(questions);
   documents(restored);
   if (!restored) db.records.sort((a, b) => b.recorded_at.localeCompare(a.recorded_at));
-  deviceDrafts.set(id(1300), {
+  const draft = id(1300).replaceAll("-", "");
+  deviceDrafts.set(draft, {
     v: 1,
-    id: id(1300),
+    id: draft,
     text: "Уточнить у Тимура дату следующей поверки В-2.",
     slot: "ru",
     about: meteo("03"),
