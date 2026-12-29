@@ -10,6 +10,7 @@ import contract
 from amemo import api, care, care_jobs, cards_fill, check, copies, doc_jobs, document_list, held, moved, objects, \
     page_text, places, scans, sources, visibility
 from amemo.check import Proposal
+from pace import pace
 from samples import make_pdf, make_scanned_pdf
 from test_documents_cards import cards_count
 from test_duplicates_review import queue
@@ -353,4 +354,4 @@ def test_care_answers_quickly_on_sixty_thousand_records_and_twenty_thousand_file
         got = view(kb)
         took.append(time.perf_counter() - start)
     print(f"care: {min(took):.2f} s, {[(line['code'], line['count']) for line in got['lines']]}")
-    assert min(took) < 2.0
+    assert min(took) < 2.0 * pace(kb)

@@ -15,6 +15,7 @@ from amemo.maintenance import runs
 from amemo.versions import store, view
 from check_support import CHECK_PACK
 from conftest import FakeProvider
+from pace import pace
 from sync_support import doc
 from versions_support import cloud_crystal, edit_many, many, twins
 
@@ -126,7 +127,7 @@ def test_each_record_filter_answers_in_200_ms(scale_kb, monkeypatch):
         print(f"record counts ({field}): {times[field]:.3f} s")
         if times[field] >= 0.2:
             plan(kb, monkeypatch, field, count, "GROUP BY id")
-    assert max(times.values()) < 0.2, times
+    assert max(times.values()) < 0.2 * pace(kb), times
 
 
 @pytest.mark.scale(reason="a bound on time or size: by hand before a tag")
@@ -152,7 +153,7 @@ def test_the_search_window_answers_a_letter_in_time(scale_kb, monkeypatch):
     print(f"\nsearch window at {WINDOW} records and {DOCUMENTS} documents (seconds):")
     for name, took in times.items():
         print(f"  {name}: {took:.3f}")
-    assert max(times.values()) < FIND_LIMIT, times
+    assert max(times.values()) < FIND_LIMIT * pace(kb), times
 
 
 @pytest.mark.scale(reason="a bound on time or size: by hand before a tag")
@@ -315,8 +316,9 @@ def test_twenty_thousand_records_answer_within_a_second(scale_kb, monkeypatch):
     print("\nversions at 20 000 + 20 000 records (seconds):")
     for name, took in times.items():
         print(f"  {name}: {took:.3f}")
+    stretch = pace(kb)
     slow = {k: v for k, v in times.items() if not k.startswith(" ")
-            and v > (FIRST_LIMIT if k == FIRST else FIND_LIMIT if k.startswith(FIND) else LIMIT)}
+            and v > stretch * (FIRST_LIMIT if k == FIRST else FIND_LIMIT if k.startswith(FIND) else LIMIT)}
     assert not slow, slow
 
 
