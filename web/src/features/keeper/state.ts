@@ -1,14 +1,12 @@
-// What the pages of «Каталист» read and change besides his connections (api.ts) and his memory (profile.ts): how he
-// spends, his helpers, the sites he may read, what the work took and what it brought.
+// What the pages of «Каталист» read and change besides his connections (api.ts) and his memory (profile.ts): his
+// helpers, the sites he may read, what the work took and what it brought.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, data } from "../../api/client";
 import type { components } from "../../api/schema";
-import { type Connections, useConnections } from "../chat/api";
+import { useConnections } from "../chat/api";
 import "../chat/dialogue-i18n/CatalystTexts";
 
 type Schemas = components["schemas"];
-export type Spending = Schemas["CatalystSettings"];
-export type Connection = Schemas["CatalystConnection"];
 export type Team = Schemas["TeamState"];
 export type Helper = Schemas["CatalystTeamRole"];
 /** What of a helper is kept on this computer alone. */
@@ -16,41 +14,6 @@ export type LocalPatch = Schemas["TeamLocalChange"];
 export type Sites = Schemas["BrowserPolicy"];
 export type Spent = Schemas["CatalystUsage"];
 export type Pass = Schemas["MaintenancePass"];
-
-/** The choices the service keeps for answers, connections and money: GET and PUT /catalyst/settings. */
-export function useSpending(read = true) {
-  const qc = useQueryClient();
-  const { scope, owner, key: agents } = useConnections();
-  const key = ["catalyst-resources", ...scope];
-  const query = useQuery({
-    queryKey: key,
-    queryFn: async () => data(await api.GET("/catalyst/settings")),
-    enabled: read && owner,
-    retry: false,
-  });
-  const save = useMutation({
-    // one after another: each answer is the whole of the settings, an older one must not come last
-    scope: { id: "catalyst-settings" },
-    mutationFn: async (body: Schemas["CatalystSettingsUpdate"]) =>
-      data(await api.PUT("/catalyst/settings", { body })),
-    onSuccess: (now, sent) => {
-      qc.setQueryData(key, now);
-      if (sent.enabled !== undefined)
-        qc.setQueryData<Connections>(agents, (old) => old && { ...old, catalyst_enabled: now.enabled });
-      if (sent.followups === undefined) return;
-      void qc.invalidateQueries({ queryKey: ["owner-chat"] });
-      void qc.invalidateQueries({ queryKey: ["dialogue-history"] });
-    },
-  });
-  /** Gives a helper that came with amemo a connection of its own; none — it works as Catalyst does. */
-  const assign = (role: string, connection?: Connection) => {
-    const roles = { ...qc.getQueryData<Spending>(key)?.roles };
-    if (connection) roles[role] = connection;
-    else delete roles[role];
-    return save.mutateAsync({ roles });
-  };
-  return { query, save, assign };
-}
 
 type Draft<T> = T extends unknown ? Omit<T, "generation"> : never;
 /** One change of the helpers or of the style of the answers. */

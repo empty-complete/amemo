@@ -613,6 +613,27 @@ test("a talk is renamed in its place, and a deleted one comes back whole", async
   expect(await panel.findByText("Почему мачта два метра?")).toBeInTheDocument();
 });
 
+test("the open talk stays readable while the accounts are checked after disconnecting", async () => {
+  let release = () => {};
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const { panel, client } = await start(usual(), http.get("/api/v1/chat/providers", () => wait));
+  await fieldOf(panel);
+  const question = panel.getByText("Какая погрешность у Т-1?");
+  try {
+    await api.PUT("/chat/agents", { body: { slot: "linker", profile: null } });
+    await client.invalidateQueries({ queryKey: ["chat-agents"] });
+    await waitFor(() => expect(panel.queryByRole("textbox")).toBeNull());
+    expect(panel.getByRole("heading", { name: /Что у меня есть о датчиках/ })).toBeVisible();
+    expect(question).toBeVisible();
+    expect(document.querySelector(".talk__foot")).toBeEmptyDOMElement();
+  } finally {
+    release();
+  }
+  expect(await panel.findByRole("button", { name: "Включить" })).toBeVisible();
+});
+
 test("signed in without an agent, the talk can turn on the available program", async () => {
   const { panel, user } = await start(undefined, ...chatHandlers(undefined, { signedOut: ["claude"] }));
   expect(await panel.findByText("Каталист выключен")).toBeInTheDocument();
@@ -643,6 +664,18 @@ test("the switch in a connected talk works without reading accounts or replacing
   const state = (await api.GET("/chat/agents")).data;
   expect(state?.catalyst_enabled).toBe(true);
   expect(state?.agents[0]?.model).toBe("claude-opus-5-5");
+});
+
+test("an available agent restores the field despite an earlier signed-out account", async () => {
+  const out = { signedOut: ["claude", "openai"] };
+  const { panel, client } = await start(undefined, ...chatHandlers(undefined, out));
+  await panel.findByText("Не подключён");
+  // Only the agents are read again after signing in outside the panel.
+  const body = { slot: "linker" as const, profile: "claude-code:claude-opus-5-5" };
+  const { data } = await api.PUT("/chat/agents", { body });
+  expect(data?.agents[0]?.available).toBe(true);
+  await client.invalidateQueries({ queryKey: ["chat-agents"] });
+  expect(await fieldOf(panel)).toBeVisible();
 });
 
 test("without an account there is one word and one button to the settings", async () => {

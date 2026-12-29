@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { openColumn } from "./frame";
 
-// The panel of Catalyst while he is not connected: the head on top, the way to sign in at the bottom and one scrolling
-// list between them. A long talk must be reachable with the mouse wheel, and its last button with a plain click.
+// With Catalyst off, the head and Turn on frame one scrolling list.
+// A long talk must be reachable with the mouse wheel, and its last button with a plain click.
 test("a long answer without a chat model scrolls, its last button takes a click", async ({
   page,
   isMobile,
@@ -69,8 +69,8 @@ test("a long answer without a chat model scrolls, its last button takes a click"
   const panel = page.locator("#agent-chat-panel");
   const log = panel.locator(".talk__log");
   await expect(log.getByRole("paragraph").filter({ hasText: /^Вывод 6:/ })).toBeAttached();
-  // a talk is read without an account, and the way to have one stays in sight while the talk is long
-  await expect(panel.getByRole("button", { name: "Войти" })).toBeInViewport({ ratio: 1 });
+  // The account is ready. Turn on stays in sight even in a long talk.
+  await expect(panel.getByRole("button", { name: "Включить" })).toBeInViewport({ ratio: 1 });
   const atEnd = () => log.evaluate((el) => Math.ceil(el.scrollTop + el.clientHeight) >= el.scrollHeight - 1);
   const down = panel.locator(".talk__down");
   await expect.poll(atEnd).toBe(true);

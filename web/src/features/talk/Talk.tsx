@@ -279,7 +279,7 @@ export function Talk({
     },
   }));
   useEffect(() => {
-    if (!takes.current || (coarse() && !drawn.current)) return;
+    if (!takes.current || power.state === "reading" || (coarse() && !drawn.current)) return;
     takes.current = false;
     const bubbles = panel.current?.querySelectorAll<HTMLElement>("[data-bubble]");
     if (coarse() && !off) bubbles?.[bubbles.length - 1]?.focus({ preventScroll: true });

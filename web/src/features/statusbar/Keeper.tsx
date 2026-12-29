@@ -107,7 +107,7 @@ function keeperProblem(input: {
   if (input.offline) return "offline";
   if (input.failed) return "failed";
   if (input.power === "reading") return null;
-  if (input.power === "off") return "off";
+  if (input.power === "off" && !input.pass) return "off";
   if (input.state === "background_error" && input.pass) return null;
   if (input.auth) {
     if (input.signingIn) return "signin";
