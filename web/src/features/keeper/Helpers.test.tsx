@@ -142,7 +142,7 @@ test("a helper is switched off and given a model of its own", async () => {
   await user.click(await screen.findByRole("switch", { name: "Работает" }));
   await waitFor(() => expect(screen.getByRole("switch", { name: "Работает" })).not.toBeChecked());
   expect(selectTrigger("Модель")).toHaveTextContent("Как у Каталиста");
-  await choose(user, "Модель", "Sonnet 5.5");
+  await choose(user, "Модель", /^Sonnet\s5\.5$/);
   await waitFor(() => expect(selectTrigger("Модель")).toHaveTextContent("Sonnet 5.5"));
   expect(changes(sent)).toEqual([{ action: "local", data: { id: "analyst", patch: { archived: true } } }]);
   const model = { id: "claude", client: "claude-code", model: "claude-sonnet-5-5", effort: null };

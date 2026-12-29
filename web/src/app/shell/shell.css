@@ -339,7 +339,7 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 /* The message starts where the first row would stand. */
-.sheet-head + :is(.sres__sub, .change-chips):empty {
+.sheet-head + :is(.sres__sub, .change-chips):empty:has(+ .region-msg) {
   display: none;
 }
 .sheet-head + :is(.sres__sub, .change-chips):empty + .region-msg {
