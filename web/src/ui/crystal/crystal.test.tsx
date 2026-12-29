@@ -40,9 +40,14 @@ describe("рисунок", () => {
     expect(strokes(16)).toEqual({ edges: 12, inner: 8, eyes: 12 });
   });
 
-  test("в разговоре и настройках фигура в 40 px поднимается на 2 px", () => {
-    render(<CatalystCrystal state="idle" size={40} />);
-    expect(screen.getByRole("img").style.getPropertyValue("--cr-up")).toBe("2px");
+  test.each([
+    [16, "1px"],
+    [24, "2px"],
+    [40, "2px"],
+    [128, "3px"],
+  ])("паря, фигура в %i px поднимается на %s", (size, up) => {
+    render(<CatalystCrystal state="thinking" size={size} />);
+    expect(screen.getByRole("img").style.getPropertyValue("--cr-up")).toBe(up);
   });
 
   test("меньше 24 px — внешний контур и глаза, рёбра ждут поворота", () => {

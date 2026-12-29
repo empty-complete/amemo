@@ -77,6 +77,12 @@ test("around the talk nothing touches: his card is as wide as the field, the map
   expect(report).toContain("margin-top: var(--s-sm)");
 });
 
+test("Catalyst floats at rest and while he thinks, only when all motion is on", () => {
+  expect(rules.filter((r) => r.body.includes("cr-float")).map((r) => r.name)).toEqual([
+    '.cr[data-motion="all"]:is([data-state="idle"], [data-state="thinking"]) .cr__svg',
+  ]);
+});
+
 test("the app draws its own hints, including on links and buttons", () => {
   const native = /<(?:[a-z][\w-]*|Link|Button)\b(?:[^<>]|=>)*?\stitle\s*=|<title>/;
   const bad = files(".tsx").filter(({ text }) => native.test(text));

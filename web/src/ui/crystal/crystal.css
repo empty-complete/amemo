@@ -71,7 +71,7 @@
 }
 
 /* ---- движение: только «все» ---- */
-.cr[data-motion="all"][data-state="idle"] .cr__svg {
+.cr[data-motion="all"]:is([data-state="idle"], [data-state="thinking"]) .cr__svg {
   animation: cr-float 4s ease-in-out infinite alternate;
 }
 .cr[data-motion="all"][data-state="done"] .cr__svg {
