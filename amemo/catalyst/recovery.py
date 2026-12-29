@@ -143,6 +143,9 @@ def _recover(conn, registry, owner, job):
         jobs.verify(conn, registry, row)
         valid, code = True, None
     except jobs.Refused as exc:
+        if exc.code == "browser_policy_changed":
+            jobs.end(conn, job, exc.code)       # as at a claim: no try brings the agreed rules back
+            return
         valid, code = False, exc.code
     state = resume("interrupted", valid, any(v for (v,) in uncertain))
     if state == "paused":

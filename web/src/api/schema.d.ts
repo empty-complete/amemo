@@ -9427,12 +9427,14 @@ export interface components {
             /** @description The upper bound for all remaining steps in US cents, if known */
             total_cost?: number | null;
             /**
-             * @description subscription — automatic at a limit or chosen by the owner; retry — a temporary failure is tried again by itself; budget — a key's sum for the day is spent: when it opens the agreed key goes on, another one is asked about (switch key_budget, no clients)
+             * @description subscription — automatic at a limit or chosen by the owner; retry — a temporary failure is tried again by itself; budget — a key's sum for the day is spent: when it opens the agreed key goes on, another one is asked about, see will_ask (switch key_budget, no clients)
              * @enum {string}
              */
             waiting?: "subscription" | "retry" | "budget";
             /** @description When the next try comes (Unix seconds); with late, when the client said its limit resets */
             retry?: number;
+            /** @description With waiting budget — nobody agreed to this key, so at that time the job asks about it */
+            will_ask?: boolean;
             /** @description Earlier services could stop retrying at the deadline */
             late?: boolean;
         };
@@ -9468,7 +9470,7 @@ export interface components {
              * @enum {string|null}
              */
             switch?: "paid" | "wait" | "ask" | null;
-            /** @description Why the service, not the person, holds the job (its input or connections changed), or unconfirmed_dispatch – a check of a crystal lost the answer of a paid step: it is never sent again */
+            /** @description Why the service, not the person, holds the job (its input or connections changed), as its last try found; ready – nothing stands in the way of a check of a crystal any more, but a step of it can go to a key, so it goes on only after resume; or unconfirmed_dispatch – a check of a crystal lost the answer of a paid step: it is never sent again */
             held?: string | null;
             /** @description A paid key was offered in this job */
             offered?: boolean;

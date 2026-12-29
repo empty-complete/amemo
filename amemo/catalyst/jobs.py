@@ -409,6 +409,9 @@ def inspect(conn, registry, owner, job):
         try:
             verify(conn, registry, row)
         except Refused as exc:
+            if exc.code == "browser_policy_changed" and row["state"] == "waiting_user" and not row["proposal"]:
+                # not ended, because the answer of a paid step is lost: the job says so and can be stopped
+                return {**receipt(row), **about(row), "steps": _steps(conn, row), "proposal": None}
             # An open job whose crystals and epoch still hold stays visible. While a step runs it shows its state
             # and steps (it plans again by itself when the step ends); a job that stands still shows why, and Stop.
             if (row["state"] in TERMINAL or exc.code not in RENEWABLE or not in_scope(conn, registry, row)):
@@ -450,21 +453,39 @@ def _steps(conn, row):
 
 def end(conn, job, reason):
     """The job ends for good with its reason (the browser rules a research was consented under changed): what is
-    already answered is kept and shown (partial)."""
+    already answered is kept and shown (partial). With the answer of a paid step lost it does not end by itself: the
+    person hears first that the payment may have gone through."""
     conn.execute("UPDATE catalyst_step SET status='interrupted' WHERE job=%s AND status='running'", (job,))
-    conn.execute("UPDATE catalyst_job SET ended=%s WHERE id=%s", (reason, job))
+    lost = _lost(conn, job)
+    conn.execute("UPDATE catalyst_job SET held=NULL,ended=%s WHERE id=%s", (None if lost else reason, job))
+    if lost:
+        change(conn, job, "waiting_user")
+        return
     completed = conn.execute("SELECT 1 FROM catalyst_step WHERE job=%s AND status='completed' LIMIT 1", (job,))
     change(conn, job, "partial" if completed.fetchone() else "failed")
 
 
+def _why(conn, registry, row, code):
+    """The reason of a refusal as a held job keeps it."""
+    if row["replans"] >= MAX_REPLANS:
+        return "replan_limit"
+    if code == "scope_changed" and in_scope(conn, registry, row):
+        return "input_changed"      # its crystals are still open to it: only what it reads is other now
+    return code
+
+
 def hold(conn, registry, row, code):
     """The service, not the person, pauses the job: it keeps why and tries again in a minute."""
-    if row["replans"] >= MAX_REPLANS:
-        code = "replan_limit"
-    elif code == "scope_changed" and in_scope(conn, registry, row):
-        code = "input_changed"      # its crystals are still open to it: only what it reads is other now
+    code = _why(conn, registry, row, code)
     change(conn, row["id"], "paused")
     conn.execute("UPDATE catalyst_job SET held=%s,retry_at=now()+interval '1 minute' WHERE id=%s", (code, row["id"]))
+
+
+def _may_pay(conn, registry, row, snap, policy):
+    """Whether a step this check still has to run can go to a key."""
+    from .revision import runtime
+    return any(c.client in adapters.PROVIDERS for name in runtime.open_steps(conn, row)
+               for c in resources.ordered(orchestrator.definition(registry, row["plan"][name]["kind"], snap), policy))
 
 
 def change(conn, job, state, proposal=None):
@@ -619,7 +640,8 @@ def _wait(conn, row, proposal, *, runs_at=None, budget_at=None):
         # Checking the rolling budget does not lift a refusal of the subscription.
         change(conn, row["id"], "waiting_budget",
                {"id": str(uuid7()), "step": proposal["step"], "switch": "key_budget", "clients": [], "cost": None,
-                "waiting": "budget", "retry": int(budget_at.timestamp())})
+                "waiting": "budget", "retry": int(budget_at.timestamp()),
+                **({"will_ask": True} if proposal.get("will_ask") else {})})
         conn.execute("UPDATE catalyst_job SET retry_at=%s WHERE id=%s", (budget_at, row["id"]))
         _extend(conn, row, budget_at)
         return
@@ -788,10 +810,12 @@ def _pick(conn, row, name, definition, policy, prior=(), strict=False):
     if limit:
         return None, "waiting_budget", {"switch": reason, "waiting": "subscription", "ready": bool(offer),
                                         "runs_at": runs_at, "budget_at": budget_at}
-    if not budget_at and not reasons and not offer:
+    will_ask = not budget_at and not reasons and not offer
+    if will_ask:
         budget_at = opens_at
     if budget_at:
-        return None, "waiting_budget", {"waiting": "budget", "budget_at": budget_at}
+        return None, "waiting_budget", {"waiting": "budget", "budget_at": budget_at,
+                                        **({"will_ask": True} if will_ask else {})}
     login = {}
     if reason == "provider_refused":
         login["signin_clients"] = sorted({key[1] for key, (why, _) in refused.items() if why == reason})
@@ -850,6 +874,13 @@ def settle_signin(conn, attempt):
     return True
 
 
+def _lost(conn, job):
+    """Whether the answer of a paid step did not come: it is never sent again, so nothing after it is paid either."""
+    cut = conn.execute("SELECT attempt_id FROM catalyst_step WHERE job=%s AND status='interrupted' AND uncertain "
+                       "AND response IS NULL", (job,)).fetchall()
+    return any([not settle_signin(conn, attempt) for (attempt,) in cut])
+
+
 def _refuse_before(conn, job, name, n, role, session_id, options, reason):
     """A step refused before any turn is sent: a failed attempt with its reason and a zero charge."""
     attempt = uuid7()
@@ -890,6 +921,8 @@ def claim(conn, registry, owner, job, live):
         held = row["state"] == "paused" and row["held"]
         if row["state"] not in ACTIVE and not held:
             return None
+        if held == "ready" and row["deadline"] <= datetime.now(timezone.utc):
+            _extend(conn, row)      # only the person's answer is missing: a question has no deadline
         if row["deadline"] <= datetime.now(timezone.utc):
             conn.execute("UPDATE catalyst_step SET status='interrupted' WHERE job=%s AND status='running'", (job,))
             conn.execute("UPDATE catalyst_job SET ended='job_deadline' WHERE id=%s", (job,))
@@ -898,7 +931,8 @@ def claim(conn, registry, owner, job, live):
             return None
         if held:
             # paused by the service (its input or connections changed), not by the person: each minute it plans
-            # again and runs the checks of a claim; a refusal moves only the time of the next try
+            # again and runs the checks of a claim; the reason kept is that of the last try, and only another one
+            # is a new version of the job
             row = replan(conn, registry, row, policy)
             if row["state"] == "paused":
                 try:
@@ -906,11 +940,21 @@ def claim(conn, registry, owner, job, live):
                     team_runtime.check_roles(conn, owner, row["plan"], snap, job=row["id"])
                     if digest(build(registry, row["intent"], snap, policy)) != digest(row["plan"]):
                         raise Refused("plan_changed")
-                except Refused:
-                    conn.execute("UPDATE catalyst_job SET retry_at=now()+interval '1 minute' WHERE id=%s", (job,))
+                    # nothing stands in the way now, but a check that can spend on a key waits for the person's press
+                    lost = _lost(conn, job)
+                    why = "ready" if row["intent"] == "deep_revision" and not lost and _may_pay(
+                        conn, registry, row, snap, policy) else None
+                except Refused as exc:
+                    if exc.code == "browser_policy_changed":
+                        end(conn, job, exc.code)        # held so by an earlier service: the old rules never come back
+                        return None
+                    why = _why(conn, registry, row, exc.code)
+                if why:
+                    conn.execute("UPDATE catalyst_job SET held=%s,retry_at=now()+interval '1 minute',"
+                                 "version=version+(held<>%s)::int WHERE id=%s", (why, why, job))
                     return None
                 conn.execute("UPDATE catalyst_job SET held=NULL WHERE id=%s", (job,))
-                change(conn, job, "queued")
+                change(conn, job, "waiting_user" if lost else "queued")
             return None
         if row["state"] not in ACTIVE:
             return None

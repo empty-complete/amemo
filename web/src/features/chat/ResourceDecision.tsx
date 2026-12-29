@@ -39,6 +39,7 @@ const PROGRAMS: Record<string, string> = { "claude-code": "Claude Code", codex: 
 const TRIED = ["provider_limit", "provider_refused", "provider_failed", "provider_timeout"];
 // asked before any try: only another number or another connection helps
 const COUNTED = ["runs_limit", "key_budget"];
+const AGAIN = ["replan_limit", "ready"];
 
 /** Stop first, then the ways forward, the paid one last: ResourceDecision.test.tsx has a table of every state.
  *  A report without a paid option can retry its subscription at once. */
@@ -163,9 +164,9 @@ export function ResourceDecision({
     const ahead = !!waiting && !!p.retry && p.retry * 1000 > clock;
     if (!waiting && p.switch === "key_budget") return budgetText(t, job.intent);
     if (!waiting || (signIn && !ahead)) return t(`dialogue.resource.switch_${p.switch}`, { program });
-    if (!p.retry || !ahead) return t("dialogue.resource.waiting_soon");
-    // a passing failure is tried again by itself, whatever stood in the way
-    const kind = waiting === "retry" ? "waiting_client" : waitKind(p.switch);
+    if (!p.retry || !ahead) return t(`dialogue.resource.${p.will_ask ? "asking_soon" : "waiting_soon"}`);
+    // a passing failure is tried again by itself, whatever stood in the way; a key nobody agreed to is only offered
+    const kind = waiting === "retry" ? "waiting_client" : p.will_ask ? "waiting_ask" : waitKind(p.switch);
     return t(`dialogue.resource.${kind}`, {
       when: when(t, i18n.language, p.retry, clock, kind === "waiting_subscription"),
       program,
@@ -185,13 +186,14 @@ export function ResourceDecision({
   const outlined = { size: "sm", type: "button", variant: "outline", "aria-disabled": busy } as const;
   // the key is offered wherever the question names it, unless it was agreed already or the sign-in is back
   const paid = !connected && !!p?.clients.length && (!waiting || job.switch !== "paid");
-  // the service itself tries a job it holds, each minute: a press adds only a new count of its plans
+  // the service itself tries a job it holds, each minute: a press adds only a new count of its plans, or the
+  // person's yes to a check that can spend
   const canResume = !p
     ? held
-      ? held === "replan_limit" && (job.state === "paused" || job.state === "waiting_budget")
+      ? AGAIN.includes(held) && (job.state === "paused" || job.state === "waiting_budget")
       : resume && job.state === "waiting_budget"
     : waiting
-      ? signIn || (resume && !paid && !p.late)
+      ? signIn || (resume && !paid && !p.late && !p.will_ask)
       : connected || (p.manual ? !COUNTED.includes(p.switch) : !signIn && TRIED.includes(p.switch));
   const renewed = waiting && (p?.switch === "amount_spent" || p?.switch === "key_changed");
   return (

@@ -47,6 +47,15 @@ def configure(conn, owner, body):
             ).fetchone()
         ):
             raise Refused("settings_changed", 409)
+        # A research that stands still was agreed to under the old rules and no press can move it: it ends now. One
+        # that runs or is queued ends at its next claim.
+        for (job,) in conn.execute(
+            "SELECT j.id FROM catalyst_job j JOIN catalyst_research_offer o ON o.id::text=j.context->>'offer' "
+            "WHERE j.owner=%s AND j.intent='research' AND j.state IN ('waiting_user','waiting_budget','paused') "
+            "AND o.spec->>'browser_generation' IS NOT NULL ORDER BY j.id FOR UPDATE OF j",
+            (owner,),
+        ).fetchall():
+            jobs.end(conn, job, "browser_policy_changed")
         return policy(conn, owner)
 
 

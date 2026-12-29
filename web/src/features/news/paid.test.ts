@@ -106,6 +106,7 @@ test.each<[string, number | null, boolean, string, string[]]>([
   ["replan_limit", null, false, "Записи изменились. Продолжить?", ["Остановить", "Продолжить"]],
   ["connection_required", null, false, "Каталист не подключён", ["Остановить", "Войти"]],
   ["method_changed", null, false, "Настройки изменились. Посмотрите новую оценку.", ["Остановить"]],
+  ["ready", null, false, "Настройки снова прежние. Продолжить проверку?", ["Остановить", "Продолжить"]],
 ])("a job that waits has a way on in the news (%s, %s, %s)", (reason, retry, key, question, buttons) => {
   const { row } = paid(reason);
   row.who = { uid: null, name: null, agent: null, client: "Codex" };
@@ -121,7 +122,7 @@ test.each<[string, boolean, "left" | "right", string, string]>([
   ["provider_refused", false, "right", "wait", "Ждём вход"],
   ["provider_limit", false, "right", "resume", "Продолжается"],
   ["runs_limit", false, "left", "cancel", "Остановлено"],
-  // it is held already, and goes on by itself once a program is connected
+  // it is held already: the service looks each minute whether a program is connected
   ["connection_required", false, "right", "", "Ждём вход"],
 ])("the answer reaches the job (%s, %s, %s)", async (reason, key, side, action, said) => {
   const { act, row, visit, id } = paid(reason);

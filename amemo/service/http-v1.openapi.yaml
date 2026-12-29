@@ -9607,12 +9607,15 @@ components:
           description: >-
             subscription — automatic at a limit or chosen by the owner; retry — a temporary failure is tried again by
             itself; budget — a key's sum for the day is spent: when it opens the agreed key goes on, another one is
-            asked about (switch key_budget, no clients)
+            asked about, see will_ask (switch key_budget, no clients)
         retry:
           type: integer
           minimum: 0
           maximum: 1000000000000
           description: When the next try comes (Unix seconds); with late, when the client said its limit resets
+        will_ask:
+          type: boolean
+          description: With waiting budget — nobody agreed to this key, so at that time the job asks about it
         late:
           type: boolean
           description: Earlier services could stop retrying at the deadline
@@ -9659,8 +9662,10 @@ components:
         held:
           type: [string, "null"]
           description: >-
-            Why the service, not the person, holds the job (its input or connections changed), or unconfirmed_dispatch –
-            a check of a crystal lost the answer of a paid step: it is never sent again
+            Why the service, not the person, holds the job (its input or connections changed), as its last try found;
+            ready – nothing stands in the way of a check of a crystal any more, but a step of it can go to a key, so it
+            goes on only after resume; or unconfirmed_dispatch – a check of a crystal lost the answer of a paid step:
+            it is never sent again
         offered: { type: boolean, description: "A paid key was offered in this job" }
         session: { type: boolean, description: "A desktop session runs jobs now; without it a queued job waits until the amemo app is open" }
         ended:

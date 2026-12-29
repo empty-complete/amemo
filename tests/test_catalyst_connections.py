@@ -3,6 +3,7 @@
 Nothing here calls a provider: the transport and the client process are fakes.
 """
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -233,6 +234,7 @@ def news(client, pg):
 #   a client after «wait»    failed, timeout           yes  S P         –            its time
 #   the same after «wait», «paid»                      no   S           –            the same
 #   the day of a key         key_budget                –    S           –            its time, a greater sum
+#   the same, no yes to it   key_budget, will_ask      –    S           –            its time: then it asks
 #   0.1.0a19: the same with no question kept           –    S           –            its time (a minute)
 #   0.1.0a19: a limit later than the deadline (late)        as a limit               its time (the deadline)
 # ASKING, only an answer or the named change moves it (state waiting_user)
@@ -249,14 +251,17 @@ def news(client, pg):
 #   a new key or price       amount_spent, key_changed yes  S P         S P          changed connections
 #   the independent check    independent_review        yes  S P         S P          the same
 #   the same                                           no   S R         S R          –
-#   no runs a day at all     runs_limit                yes  S P         S P          that number, connections
+#   no runs a day at all     runs_limit                yes  S P         S P          that number, connections, the
+#                                                                                    helper's model, the order
 #   the same                                           no   S           S            the same
-#   no key can be paid       key_budget                no   S           S            a greater sum, connections
+#   no key can be paid       key_budget                no   S           S            a greater sum, the same
 #   the paid answer is lost  no question               –    S           S            – (a check: held by that name)
 #   0.1.0a19: a limit as a question                         as six tries over        the next tick (a new wait)
-# A check of a crystal (its report) has R beside S in every wait that names no ready key: the sign-in is tried now.
+# A check of a crystal (its report) has R beside S in every wait that names no ready key: the sign-in is tried now
+# (with will_ask only the key is left, so S alone).
 # HELD by the service (paused; its records, connections or settings changed), also a check of a crystal. It is tried
-# each minute, so the card and «Новое» have S alone: S L without a connection, S R when its records changed too often.
+# each minute and says the reason of the last try, so the card and «Новое» have S alone: S L without a connection,
+# S R when its records changed too often. A check of a crystal that can go to a key asks once all is back (ready): S R.
 # QUEUED while the app is closed: S; the app wakes it. A sign-in just seen: S R, tried at once, not in «Новое».
 # L and W on a question that asks are the answer «wait»: six new tries. «Новое» shows W only where it helps.
 WAYS = [
@@ -269,6 +274,7 @@ WAYS = [
     ("waiting_budget", "provider_refused",   True,  {"waiting": "subscription"}, "wait", False, "resume wait confirm"),
     ("waiting_budget", "provider_failed",    False, {"waiting": "subscription"}, "paid", False, "resume"),
     ("waiting_budget", "key_budget",         False, {"waiting": "budget"},       "paid", False, "resume"),
+    ("waiting_budget", "key_budget",         False, {"waiting": "budget", "will_ask": True}, "ask", False, "resume"),
     ("waiting_budget", None,                 False, {},                          "paid", False, "resume"),
     ("waiting_budget", "provider_limit",     True,  {"waiting": "subscription", "late": True}, None, True,
      "resume wait confirm"),
@@ -291,6 +297,7 @@ WAYS = [
     ("waiting_user",   "provider_limit",     True,  {},               None,   True, "resume wait confirm"),
     ("paused",         "replan_limit",       False, {},               None,   True, "resume"),
     ("paused",         "settings_changed",   False, {},               "paid", True, "resume"),
+    ("paused",         "ready",              False, {},               None,   True, "resume"),
     ("paused",         None,                 False, {},               None,   False, "resume"),     # by the person
 ]
 
@@ -338,17 +345,31 @@ def test_a_job_that_waits_always_has_a_way_on(compare, pg, monkeypatch):
                     assert kept == "waiting_budget" or waits == 1, case
 
 
-@pytest.mark.parametrize("opens", [1_800_000_000, None])
+@pytest.mark.parametrize("opens", [datetime.fromtimestamp(1_800_000_000, timezone.utc), None])
 def test_the_closed_day_of_a_key_nobody_agreed_to_is_waited_for(monkeypatch, opens):
-    """Its opening brings the question that names the key. A question comes at once only when no time can help."""
+    """Its opening brings the question that names the key, and the wait says so. A question comes at once only when
+    no time can help."""
     monkeypatch.setattr(jobs, "_free", lambda *_: {})
     monkeypatch.setattr(resources, "admission", lambda *_, **__: ("waiting_budget", opens))
     definition = SimpleNamespace(role="analyst", connections=[Connection("key", "codex-api", "gpt-5.4")])
     row = {"id": "job", "owner": "me", "intent": "compare", "switch": "ask", "offered": True, "limits": {},
-           "reset_at": None}
-    assert jobs._pick(None, row, "read", definition, {"order": [], "roles": {}}) == (
-        (None, "waiting_budget", {"waiting": "budget", "budget_at": opens}) if opens else
-        (None, "waiting_user", {"switch": "key_budget", "ready": False, "manual": True}))
+           "reset_at": None, "waits": 0}
+    picked = jobs._pick(None, row, "read", definition, {"order": [], "roles": {}})
+    if not opens:
+        assert picked == (None, "waiting_user", {"switch": "key_budget", "ready": False, "manual": True})
+        return
+    waits = {"waiting": "budget", "budget_at": opens}
+    assert picked == (None, "waiting_budget", {**waits, "will_ask": True})
+    agreed = {"order": [], "roles": {"analyst": {"id": "key", "client": "codex-api", "model": "gpt-5.4",
+                                                 "effort": None}}}
+    assert jobs._pick(None, row, "read", definition, agreed) == (None, "waiting_budget", waits)
+    kept = []
+    monkeypatch.setattr(jobs, "change", lambda conn, job, state, proposal: kept.append((state, proposal)))
+    monkeypatch.setattr(jobs, "_extend", lambda *_: None)
+    jobs._wait(SimpleNamespace(execute=lambda *_: None), row, {**picked[2], "step": "read"}, budget_at=opens)
+    ((state, asked),) = kept
+    assert (state, asked["switch"], asked["will_ask"], asked["retry"]) == (
+        "waiting_budget", "key_budget", True, 1_800_000_000)
 
 
 def test_price_of_the_unfinished_steps(monkeypatch):
@@ -452,6 +473,7 @@ def test_the_agreed_key_runs_when_its_day_opens_before_the_subscription(compare,
     (listed,) = client.get("/api/v1/catalyst/jobs").json()["jobs"]
     asked = listed["proposal"]
     assert (asked["switch"], asked["waiting"], asked["clients"]) == ("key_budget", "budget", [])
+    assert "will_ask" not in asked
     assert pg.execute("SELECT floor(extract(epoch FROM retry_at)) FROM catalyst_job").fetchone() == (asked["retry"],)
     assert not news(client, pg)
     pg.execute("UPDATE catalyst_usage SET recorded_at=recorded_at-interval '25 hours' "
@@ -589,6 +611,32 @@ def test_no_daily_runs_is_a_question_without_an_automatic_try(compare, pg, monke
     client.put("/api/v1/catalyst/settings", json={"runs": 2}).raise_for_status()
     run(client)
     assert the_job(client, pg)[1]["state"] in ("completed", "partial") and len(calls) == 2
+
+
+def test_another_model_for_the_helper_wakes_the_question_no_press_can_move(compare, pg, monkeypatch):
+    client, body, calls = compare
+    signin(monkeypatch)
+    keyed(client, pg, cost=0)
+    settings = "/api/v1/catalyst/settings"
+    now = client.get(settings).json()
+    key = next(c for c in now["choices"]["dialectician"] if c["client"] == "codex-api")
+    client.put(settings, json={"roles": {"dialectician": key}}).raise_for_status()
+    client.post(URL, json=body).raise_for_status()
+
+    def asked():
+        run(client)
+        _, row = the_job(client, pg)
+        assert (row["state"], row["proposal"]["switch"]) == ("waiting_user", "key_budget") and not calls
+        assert pg.execute("SELECT retry_at FROM catalyst_job").fetchone() == (None,)
+
+    asked()
+    client.put(settings, json={"order": now["order"][::-1]}).raise_for_status()
+    assert pg.execute("SELECT retry_at<=now() FROM catalyst_job").fetchone() == (True,)
+    asked()     # the helper still has the key alone, and the key has no sum
+    client.put(settings, json={"roles": {}}).raise_for_status()
+    run(client, rounds=3)
+    assert [c for c, _, _ in calls] == ["claude-code"] * 2
+    assert the_job(client, pg)[1]["state"] in ("completed", "partial")
 
 
 def test_the_wait_follows_the_reset_time_the_client_names(compare, pg, monkeypatch):

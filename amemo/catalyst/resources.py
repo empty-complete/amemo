@@ -142,8 +142,11 @@ def configure(conn, owner, registry, body):
             bump = ", revision=revision+1" if fenced(result) != fenced(before) else ""
             conn.execute("UPDATE catalyst_settings SET policy=%s" + bump + " WHERE owner=%s", (Jsonb(result), owner))
             conn.execute("UPDATE catalyst_job SET retry_at=now() WHERE owner=%s AND state='waiting_budget'", (owner,))
-            wake = ["runs_limit"] if result["runs"] > before["runs"] else []
-            if result["cost"] > before["cost"] or result["chat_reserve"] < before["chat_reserve"] or any(
+            # A question no press can move: a greater number helps it, and so does another connection of the step. The
+            # job only looks again; a paid turn still needs its consent.
+            moved = order != before["order"] or roles != before["roles"]
+            wake = ["runs_limit"] if moved or result["runs"] > before["runs"] else []
+            if moved or result["cost"] > before["cost"] or result["chat_reserve"] < before["chat_reserve"] or any(
                     before[k] and (not result[k] or result[k] > before[k]) for k in ("calls", "tokens")):
                 wake.append("key_budget")
             if wake:
