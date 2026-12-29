@@ -261,7 +261,7 @@ test("a tag on the record leads to the records with this tag", async ({ page }) 
 });
 
 test("the first line of list titles lines up with the panel head", async ({ page }) => {
-  for (const route of ["records", "search?q=ветер", "drafts", "?view=map", "changes"]) {
+  for (const route of ["records", "search?q=ветер", "drafts", "?view=map", "changes", "news"]) {
     await page.goto(`./${route}`);
     const title = page.locator("main .sheet-head h1").first();
     await expect(title).toBeVisible();

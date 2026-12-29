@@ -164,9 +164,11 @@ export function NewsPage({ item, did }: { item?: string; did?: boolean }) {
   const showDone = !!keeperOf(query.data) && (done?.any || visit.open.has("done") || kept);
   return (
     <section className="news-page" aria-labelledby="news-head">
-      <h1 id="news-head" tabIndex={-1} ref={title}>
-        {t("nav.news")}
-      </h1>
+      <div className="sheet-head">
+        <h1 id="news-head" tabIndex={-1} ref={title}>
+          {t("nav.news")}
+        </h1>
+      </div>
       <RightsNotice />
       {list.isPending ? (
         <Loading count={Math.min(3, count || 1)} />

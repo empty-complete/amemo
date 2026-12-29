@@ -345,7 +345,7 @@ kbd {
   font-size: 0;
   gap: 0;
 }
-.sheet-head #ch-title {
+.sheet-head.news-pair h1 {
   flex: 1;
 }
 /* Catalyst's panel stands on the sheet beside the page; its width is dragged and remembered (--keeper-w) */
