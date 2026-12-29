@@ -322,7 +322,7 @@ that works on request can have a model of its own.
 - **Files in a question.** Choose **+**, drop files on the panel or paste a picture: up to five files of 20 MB, a picture
   of 5 MB. Catalyst reads text, PDF text, DOCX, XLSX and PPTX on this computer and gives the agent whole pages, up to
   40,000 characters, only with the question and without `<private>…</private>`. Files stay on this computer until you
-  delete the conversation.
+  delete the conversation. A picture goes to the model whole and is not kept after a reload of the page.
 - **Connections and spending.** Settings → Catalyst → **Usage** → **Connections and spending** sets the order of the
   connections. Jobs spend no money by an API key until you choose a sum in **Jobs by key per day**; answers and
   background work by a key are paid apart from it. At a subscription limit a job waits, or you let it go on for money.
@@ -396,11 +396,12 @@ A cloud crystal was tried on a real server on the internet, but not yet between 
   tick **Send**. Records written directly in the cloud crystal go with the next exchange. Attached pictures go
   without a separate tick in that exchange and when you use **Send version**. Page text and file locations never leave.
 - To the members: the id of a record after the pencil; your draft after **Together**; your Pass Card after **Show**.
-- To the model you chose for Catalyst: your question and the chat, the record open beside the talk, the records and
-  files it reads for an answer, a larger job or background work; with a note where it looks for requests, the names of
-  similar records, people, folders and tags; after **Fill in cards…** → **Fill in** on chosen documents or **Fill with
-  Catalyst** → **Fill in** on one, the first two pages and the last page of the file. A connected agent gives its model
-  what it reads from amemo, and the records that match your prompt.
+- To the model you chose for Catalyst: your question and the chat, the files and pictures you attach, the record open
+  beside the talk, the records and files it reads for an answer, a larger job or background work; for a voice edit your
+  words and the text; with a note where it looks for requests, the names of similar records, people, folders and tags;
+  after **Fill in cards…** → **Fill in** on chosen documents or **Fill with Catalyst** → **Fill in** on one, the first
+  two pages and the last page of the file. A connected agent gives its model what it reads from amemo, and the records
+  that match your prompt.
 - To the internet: a DOI, arXiv number, ISBN or title after **Look up online** or **Fill in cards…** → **Fill in**; a
   **Search other people's crystals** query to the crystals you keep in brief; the words on the card of a search to
   Europe PMC after **Search**, and a request for the page whose address you give there; the address of a picture in a
