@@ -147,7 +147,10 @@ test("before typing, show this person's recent items or last changes, then actio
 test("arrows move the choice or switch sections in an empty field, Esc goes back", async () => {
   const { user, field } = await open();
   await user.type(field, "влаж");
-  expect(await row(/^Погрешность влажности/)).toHaveAttribute("aria-selected", "true");
+  const first = await row(/^Погрешность влажности/);
+  expect(first).toHaveAttribute("aria-selected", "true");
+  // The title ends in ±2 % already, so the narrow row gives the kind instead.
+  await waitFor(() => expect(first.querySelector(".frow__slim")).toHaveTextContent("Параметр"));
   await user.keyboard("{ArrowUp}");
   const last = await row(/^Датчик влажности/);
   expect(last).toHaveAttribute("aria-selected", "true");

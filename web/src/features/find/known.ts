@@ -8,7 +8,7 @@ import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { recordMark } from "../../app/tabs/names";
 import { familyFrom } from "../../ui/families";
-import { besideTitle, formatValue } from "../../ui/format";
+import { besideTitle, formatValue, valueBesideTitle } from "../../ui/format";
 import { langOf } from "../../ui/lang";
 import { sortCrystals } from "../crystals/choice";
 import { useKindVocab } from "../crystals/kindVocab";
@@ -127,7 +127,7 @@ export function useKnown({
       name,
       line: foundLine(name, r.place),
       side: joined([!one("kind") && kind, crystal]),
-      slim: besideTitle(name, formatValue(r.value, lang)) || kind,
+      slim: besideTitle(name, valueBesideTitle(name, formatValue(r.value, lang))) || kind,
       page: recordPath(r.ref),
     };
   };
