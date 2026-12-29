@@ -96,7 +96,7 @@
       "provider_refused": "{{name}} needs a sign-in",
       "provider_failed": "{{name}} is not answering",
       "provider_timeout": "{{name}} is not answering",
-      "runs_limit": "Enough for today",
+      "runs_limit": "24-hour run limit reached",
       "independent_review": "Only a key can do this check",
       "amount_spent": "The agreed sum won’t cover the next step",
       "key_changed": "The key or the prices have changed",

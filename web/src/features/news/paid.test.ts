@@ -97,9 +97,9 @@ test.each<[string, number | null, boolean, string, string[]]>([
   ["provider_failed", null, false, "Codex не отвечает. Продолжить?", ["Остановить", "Продолжить"]],
   ["provider_refused", null, true, "Нужен вход в Codex. Продолжить за деньги?", ["Войти", "Продолжить"]],
   ["provider_refused", null, false, "Нужен вход в Codex", ["Остановить", "Войти"]],
-  ["runs_limit", 1, true, "На сегодня хватит. Продолжить за деньги?", ["Подождать", "Продолжить"]],
-  ["runs_limit", null, true, "На сегодня хватит. Продолжить за деньги?", ["Остановить", "Продолжить"]],
-  ["runs_limit", null, false, "На сегодня хватит", ["Остановить"]],
+  ["runs_limit", 1, true, "Запуски за сутки кончились. Продолжить за деньги?", ["Подождать", "Продолжить"]],
+  ["runs_limit", null, true, "Запуски за сутки кончились. Продолжить за деньги?", ["Остановить", "Продолжить"]],
+  ["runs_limit", null, false, "Запуски за сутки кончились", ["Остановить"]],
   ["key_budget", null, false, BUDGET, ["Остановить"]],
   ["lost", null, false, "Ответ потерян, оплата могла пройти", ["Остановить"]],
   // held by the service, which tries it each minute

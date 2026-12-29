@@ -96,7 +96,7 @@
       "provider_refused": "Нужен вход в {{name}}",
       "provider_failed": "{{name}} не отвечает",
       "provider_timeout": "{{name}} не отвечает",
-      "runs_limit": "На сегодня хватит",
+      "runs_limit": "Запуски за сутки кончились",
       "independent_review": "Проверка возможна только по ключу",
       "amount_spent": "Утверждённой суммы не хватит",
       "key_changed": "Ключ или цены изменились",
