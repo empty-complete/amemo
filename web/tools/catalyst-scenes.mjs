@@ -1102,6 +1102,8 @@ export default ({ base, t, open, openPlace, openMenu, shot, box, json, fakeRight
       await walk(() => page.waitForTimeout(500));
       await page.route("**/api/v1/**", (route) => route.abort());
       await win(page).locator(".setlost").waitFor({ timeout: 30_000 });
+      // the rows have just gone pale: a picture of that very moment may lack the first group
+      await page.waitForTimeout(500);
       await usual(page, "catalyst-main-offline");
       await walk((id) => shot(page, `catalyst-${id}-offline`));
     },
