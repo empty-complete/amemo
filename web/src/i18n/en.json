@@ -825,6 +825,7 @@
     "merge_warn": "This cannot be split back.",
     "merge_do": "Merge",
     "done": "#{{from}} is #{{to}} now",
+    "links": "Catalyst links with this tag removed: {{count}}.",
     "none_changed": "#{{from}}: nothing changed",
     "gone": "#{{tag}} is gone",
     "skip": {

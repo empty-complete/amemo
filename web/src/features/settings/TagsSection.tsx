@@ -98,10 +98,11 @@ export function TagsSection() {
     setEdit(null);
     setFailure("");
     setQuery("");
-    setPartial(done.skipped.length ? done : null);
+    const losses = done.skipped.length > 0 || done.links_retired > 0;
+    setPartial(losses ? done : null);
     // An imported name with spaces or a slash cannot be written back as a new tag.
     const writable = done.from.length <= MAX_NAME && NAME.test(done.from);
-    const reversible = !undo && writable && done.changed > 0 && !done.merged && !done.skipped.length;
+    const reversible = !undo && writable && done.changed > 0 && !done.merged && !losses;
     announce({
       text: done.changed ? t("tags.done", done) : t("tags.none_changed", done),
       button: reversible ? t("storage.undo") : undefined,
@@ -211,6 +212,9 @@ export function TagsSection() {
           )}
           {partial && (
             <div className="tags-set__outcome" role="alert">
+              {partial.links_retired > 0 && (
+                <Fault>{t("tags.links", { count: partial.links_retired })}</Fault>
+              )}
               {partial.skipped.map((s) => (
                 <Fault key={`${s.why}-${s.crystal_id ?? ""}`}>
                   <Link

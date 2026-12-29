@@ -179,6 +179,24 @@ test("Enter renames: the line of what changed, the search cleared, the focus on 
   expect(await screen.findByRole("status")).toHaveTextContent("#metrology теперь #метрология");
 });
 
+test("retiring links is reported and prevents Undo even when every record changed", async () => {
+  asLocalPerson();
+  tagged(["метрология"]);
+  server.use(
+    http.post("*/api/v1/tags/rename", () =>
+      answer({ from: "метрология", to: "metrology", links_retired: 2 }),
+    ),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<Page />);
+  await choose(user, "метрология");
+  await user.clear(screen.getByRole("textbox"));
+  await user.type(screen.getByRole("textbox"), "metrology{Enter}");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Снято связей Каталиста с этим тегом: 2.");
+  expect(screen.getByRole("status")).toHaveTextContent("#метрология теперь #metrology");
+  expect(screen.queryByRole("button", { name: "Вернуть" })).toBeNull();
+});
+
 test("partial changes link to the records that kept the tag and cannot be undone", async () => {
   asLocalPerson();
   tagged(["метрология"]);
@@ -202,6 +220,7 @@ test("partial changes link to the records that kept the tag and cannot be undone
   await choose(user, "метрология");
   await user.type(screen.getByRole("textbox"), "x{Enter}");
   const status = await screen.findByRole("alert");
+  expect(status).toHaveTextContent("Снято связей Каталиста с этим тегом: 2.");
   const pending = within(status).getByRole("link", {
     name: "Ждут вашего решения в «Новом», тег остался: 3",
   });
