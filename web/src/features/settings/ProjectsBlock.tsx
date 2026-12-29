@@ -126,7 +126,7 @@ export function ProjectsBlock({ of, readOnly }: { of?: string; readOnly?: boolea
         <>
           {of && <PageHead>{add}</PageHead>}
           <MovingRows
-            className="setlist"
+            className={of ? "setlist" : "setlist setlist--requests"}
             aria-label={t("crystals.projects_title")}
             order={shortOrder(projects, (p) => `${p.root} ${p.crystal}`)}
           >

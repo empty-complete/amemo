@@ -517,6 +517,11 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.setlist--requests .setitem__sub {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .setitem__act {
   display: flex;
   flex: none;
