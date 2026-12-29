@@ -308,7 +308,7 @@ export function DocumentsPage() {
           ))}
         </MovingRows>
       )}
-      {docs.hasNextPage && !docs.isFetchNextPageError && (
+      {docs.hasNextPage && (
         <Button
           size="sm"
           variant="ghost"
