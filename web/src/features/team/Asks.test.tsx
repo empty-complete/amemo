@@ -59,7 +59,9 @@ test("a neighbour request can be closed from the row without sending it", async 
   expect(cancel.nextElementSibling).toBe(screen.getByRole("button", { name: A.do }));
   await userEvent.click(cancel);
   expect(screen.queryByLabelText(A.note)).toBeNull();
-  expect(screen.getByRole("button", { name: A.do })).toBeVisible();
+  const opener = screen.getByRole("button", { name: A.do });
+  expect(opener).toBeVisible();
+  await waitFor(() => expect(opener).toHaveFocus());
   expect(sent).not.toHaveBeenCalled();
 });
 

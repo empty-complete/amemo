@@ -3,7 +3,7 @@
 // message (addresses are not links), the role and the actions. The sign names the link.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
@@ -266,6 +266,7 @@ export function NeighbourAsk({ crystal, link, via }: { crystal: string; link: st
   const list = useMyAsks();
   const { act, busy, failure, question } = useAskActions();
   const [open, setOpen] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
   const mine = (list.data ?? []).find((a) => a.crystal === crystal);
   if (mine)
     return (
@@ -307,11 +308,15 @@ export function NeighbourAsk({ crystal, link, via }: { crystal: string; link: st
     );
   if (!open)
     return (
-      <Button size="sm" variant="outline" onPress={() => setOpen(true)}>
+      <Button ref={opener} size="sm" variant="outline" onPress={() => setOpen(true)}>
         {t("team.ask.do")}
       </Button>
     );
-  return <AskForm link={link} features={null} via={via} onCancel={() => setOpen(false)} />;
+  const cancel = () => {
+    setOpen(false);
+    requestAnimationFrame(() => opener.current?.focus());
+  };
+  return <AskForm link={link} features={null} via={via} onCancel={cancel} />;
 }
 
 const ROLES = ["reader", "member", "admin"] as const;
