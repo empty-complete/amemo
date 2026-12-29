@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import { i18n } from "../../app/i18n";
 import session from "../../mocks/fixtures/session.json";
 import { problem } from "../../mocks/handlers-b";
 import { server } from "../../mocks/node";
@@ -327,6 +328,7 @@ test("care folds after the first of three, excludes requests and focuses the saf
   await renderWithApp(<DocumentsPage />);
   expect(await screen.findByText("2 файла не найдены")).toBeInTheDocument();
   expect(screen.queryByText("3 повтора")).toBeNull();
+  expect(i18n.t("docs.care.more", { count: 5, lng: "en" })).toBe("5 more");
   await user.click(screen.getByRole("button", { name: /Ещё 2 дела/ }));
   expect(screen.getByText("3 повтора")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Убрать" }));
