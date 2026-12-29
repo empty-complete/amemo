@@ -11,10 +11,11 @@ import { agentName, formatTime, formatValue, isCatalyst, type ValueLike } from "
 import { Icon } from "../../ui/icons";
 import { MovingRows, RowsMove } from "../../ui/motion/RowsMove";
 import { Swap } from "../../ui/motion/Swap";
+import { RegionState } from "../../ui/RegionState";
 import { type MenuRow, StepMenu } from "../../ui/StepMenu";
 import { sentence } from "../kinds/shown";
 import { Batch, Skipped } from "../news/Batch";
-import { Back, Failed, Loading, More, Word } from "../news/parts";
+import { Back, Loading, More, Word } from "../news/parts";
 import { type Restored, useVisit, type Visit } from "../news/state";
 import { recordPath } from "../records/RecordLinks";
 import { type ChangeEvent, eventAuthor, isMerge, visibleEvent } from "./event";
@@ -51,7 +52,15 @@ export function pieces(events: ChangeEvent[], filtered: ChangeEvent[]): Piece[] 
       row.items.every((e) => e.whole_batch) &&
       events.filter((e) => e.changeset === id && e.type === "revision").length === row.items.length;
   }
-  return out;
+  // Show the latest change in the filtered period. A batch keeps all its records and its own undo.
+  const seen = new Set<string>();
+  return out.filter(({ top, items }) => {
+    const ref = top.ref ?? top.src;
+    if (!ref || items.length > 1) return true;
+    if (seen.has(ref)) return false;
+    seen.add(ref);
+    return true;
+  });
 }
 
 export function what(e: ChangeEvent, t: TFunction, lang: string) {
@@ -222,7 +231,7 @@ export function ChangesPage({ who, since, crystal, from }: Filters) {
     { id: "since", label: t("news.when"), step: options(times, since, (since) => set({ since })) },
   ];
   const chip = (title: string, value: string | undefined, clear: Partial<Filters>) =>
-    value && <FilterChip onRemove={() => set(clear)}>{`${title}: ${value}`}</FilterChip>;
+    value && <FilterChip onRemove={() => set(clear)}>{title ? `${title}: ${value}` : value}</FilterChip>;
   const count = new Set(filtered.map((e) => e.ref ?? e.src)).size;
   const retry = () => void list.refetch();
   return (
@@ -241,7 +250,7 @@ export function ChangesPage({ who, since, crystal, from }: Filters) {
       <div ref={chips} className="change-chips">
         <RowsMove list={chips} order={[who, crystal, since].join(" ")} />
         {chip(t("news.by"), authors.get(who), { who: "all" })}
-        {crystal && chip(t("news.place"), crystals.get(crystal), { crystal: undefined })}
+        {crystal && chip("", crystals.get(crystal), { crystal: undefined })}
         {since !== "7" && chip(t("news.when"), times.get(since), { since: "7" })}
       </div>
       {list.isError && list.data && (
@@ -253,16 +262,16 @@ export function ChangesPage({ who, since, crystal, from }: Filters) {
       {list.isPending ? (
         <Loading count={5} />
       ) : list.isError && !list.data ? (
-        <Failed retry={retry} />
+        <RegionState state="error" message={t("news.load")} retry={retry} />
       ) : !days.length ? (
-        <div className="news-empty">
-          {t("news.nothing")}
-          <Word
-            label={t("news.reset")}
-            className="news-btn"
-            onClick={() => set({ who: "all", since: "7", crystal: undefined })}
-          />
-        </div>
+        <RegionState
+          state="empty"
+          text={t("news.nothing")}
+          action={{
+            label: t("news.reset"),
+            onPress: () => set({ who: "all", since: "7", crystal: undefined }),
+          }}
+        />
       ) : (
         <>
           <div className="change-count">

@@ -178,7 +178,7 @@ export function Select({
         <SelectValue className={["uisel__value", selected?.className].filter(Boolean).join(" ")} />
         <Icon name="down" size={look === "pill" ? 14 : 16} className="uisel__chev" />
       </Button>
-      <Popover className="crymenu uisel__menu" placement={placement} offset={4}>
+      <Popover className="crymenu uisel__menu" placement={placement} offset={4} containerPadding={8}>
         {around ? around(list) : list}
       </Popover>
     </AriaSelect>

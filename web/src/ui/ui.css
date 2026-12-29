@@ -624,6 +624,7 @@
   cursor: default;
 }
 .uisel__pill[data-focus-visible] {
+  outline: none;
   box-shadow: inset 0 0 0 2px var(--focus);
 }
 .uisel__value {
@@ -650,8 +651,10 @@
 }
 .uisel__menu {
   width: auto;
-  min-width: max(var(--trigger-width), 160px);
-  max-width: min(360px, calc(100vw - 16px));
+  --menu-room: calc(100dvw - var(--s-md));
+  min-width: min(max(var(--trigger-width), 160px), var(--menu-room));
+  max-width: min(360px, var(--menu-room));
+  overflow-y: auto;
 }
 .uisel__find > .fld {
   width: 100%;

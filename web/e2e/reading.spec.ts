@@ -261,7 +261,7 @@ test("a tag on the record leads to the records with this tag", async ({ page }) 
 });
 
 test("the first line of list titles lines up with the panel head", async ({ page }) => {
-  for (const route of ["records", "search?q=ветер", "drafts", "?view=map", "changes"]) {
+  for (const route of ["records", "search?q=ветер", "drafts", "?view=map", "changes", "news"]) {
     await page.goto(`./${route}`);
     const title = page.locator("main .sheet-head h1").first();
     await expect(title).toBeVisible();
@@ -297,9 +297,14 @@ test("record rows have one Tab stop and a layout set by the width of the page", 
   });
   await picked.locator(".rowgrid__tick").hover();
   await expect(picked.locator(".rowgrid__open")).toHaveCSS("background-color", shade);
+  const width = await page.locator(".record-list").evaluate((el) => el.clientWidth);
+  if (width < 640) {
+    await expect(picked.locator(".rowgrid__open")).toHaveCSS("border-radius", "0px");
+  } else {
+    await expect(list.locator(".rowgrid__kind").first()).toHaveCSS("width", "144px");
+  }
   await page.keyboard.press("Escape");
   await expect(page.locator(".record-list__choose")).toBeFocused();
-  const width = await page.locator(".record-list").evaluate((el) => el.clientWidth);
   const head = page.locator(".record-list > .page-head");
   expect(await head.evaluate((el) => el.clientWidth)).toBe(width);
   const inset = width < 640 ? "16px" : "48px";

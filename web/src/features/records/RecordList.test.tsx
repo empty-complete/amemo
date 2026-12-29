@@ -51,6 +51,21 @@ test("a person keeps the kind beside the first named subject, even with a blank 
   expect(within(link).getByText("Экспедиция")).toBeVisible();
 });
 
+test("a record name is not repeated as a subject or value beside it", async () => {
+  const first = db.records[0];
+  if (!first) throw new Error("нет образцов");
+  Object.assign(first, {
+    label: "Лада",
+    kind_or_class: "person",
+    value: { value_text: "Лада" },
+    about: [{ ref: newId("atm"), label: "Лада" }],
+  });
+  await renderWithApp(<RecordList folder={null} title="Все записи" />);
+  const link = await screen.findByRole("link", { name: /Лада/ });
+  expect(await within(link).findByText("Человек")).toBeVisible();
+  expect(within(link).getAllByText("Лада")).toHaveLength(1);
+});
+
 test("a value replaces its kind and a quiet quote warning is found by reason", async () => {
   const first = db.records[0];
   if (!first) throw new Error("нет образцов");
@@ -738,7 +753,7 @@ test("a list of one author says whose records it holds; the chip's cross brings 
   expect(seen).toEqual([undefined, "mine"]);
 });
 
-test("выбор: флажок и Shift — диапазон; «Все N» и перенос списком одним запросом", async () => {
+test("выбор: флажок и Shift — диапазон; «Выбрать все N» и перенос списком одним запросом", async () => {
   const user = userEvent.setup();
   const total = active().length;
   await renderWithApp(<FilterHarness />);
@@ -749,7 +764,7 @@ test("выбор: флажок и Shift — диапазон; «Все N» и п
   await user.keyboard("{/Shift}");
   const bar = screen.getByRole("toolbar", { name: "Выбранные записи" });
   expect(within(bar).getByText("Выбрано 4")).toBeInTheDocument();
-  await user.click(within(bar).getByRole("button", { name: `Все ${total}` }));
+  await user.click(within(bar).getByRole("button", { name: `Выбрать все ${total}` }));
   expect(within(bar).getByText(`Выбрано ${total}`)).toBeInTheDocument();
   await user.click(await within(bar).findByRole("button", { name: "В папку" }));
   const dlg = await screen.findByRole("dialog", { name: new RegExp(`^Перенести ${total} `) });
@@ -946,7 +961,7 @@ test("Tag limits each packet to 50 records and 900 kB including non-ASCII text",
   await renderWithApp(<FilterHarness />);
   await screen.findByText("53 записи");
   await user.click(screen.getByRole("button", { name: "Выбрать записи" }));
-  await user.click(screen.getByRole("button", { name: "Все 53" }));
+  await user.click(screen.getByRole("button", { name: "Выбрать все 53" }));
   await user.click(screen.getByRole("button", { name: "Тег" }));
   await user.type(await tagField(), "папка{Enter}");
   const dialog = screen.getByRole("dialog");

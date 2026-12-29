@@ -79,8 +79,10 @@ export function Values({ item, from }: { item: string; from?: string }) {
     if (list.isError) return <Failed retry={() => void list.refetch()} />;
     return (
       <section className="news-page" ref={root}>
-        <Back from={from} />
-        <h1 tabIndex={-1}>{t("news.answered")}</h1>
+        <div className="news-pair sheet-head">
+          <Back from={from} />
+          <h1 tabIndex={-1}>{t("news.answered")}</h1>
+        </div>
       </section>
     );
   }
@@ -129,8 +131,8 @@ export function Values({ item, from }: { item: string; from?: string }) {
   };
   return (
     <section className="news-page" ref={root}>
-      <Back from={from} />
-      <div className="news-pair">
+      <div className="news-pair sheet-head">
+        <Back from={from} />
         <h1 tabIndex={-1}>{property.label || property.code}</h1>
         {guard.error && last === "both" && (
           <span role="alert" className="need-error">

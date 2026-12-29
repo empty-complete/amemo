@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { useState } from "react";
 import { type RecordFilter, recordQuery } from "../../api/queries";
-import { db, newId } from "../../mocks/db";
+import { db, MAIN_CRYSTAL, newId } from "../../mocks/db";
 import { problem } from "../../mocks/documents";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
@@ -49,6 +49,11 @@ test("the list sends each choice inside the library scope, from the local midnig
     since: new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString(),
     words: "ряд",
   });
+});
+
+test("a crystal chip opens by its name alone", async () => {
+  await renderWithApp(<RecordFilters value={{ crystal: MAIN_CRYSTAL }} onChange={vi.fn()} />);
+  expect(await screen.findByRole("button", { name: "Основной" })).toHaveClass("record-filter__edit");
 });
 
 test("choosing a subject keeps the separate about constraint from the address", async () => {

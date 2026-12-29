@@ -11,7 +11,6 @@
   line-height: 1.25rem;
   overflow-wrap: anywhere;
 }
-.news-page h1,
 .news-value > strong {
   margin: 0;
   font-size: 1.625rem;
@@ -28,7 +27,12 @@
   padding: 0;
   list-style: none;
 }
-.news-page > h1 + :is(ul, div, p),
+.news-page > .sheet-head:not(.news-pair) {
+  padding-bottom: var(--s-sm);
+}
+.news-page > .sheet-head .news-btn {
+  min-height: var(--sheet-line);
+}
 .news-lines,
 .news-values {
   margin-top: var(--s-lg);
@@ -350,7 +354,7 @@ html[data-w="slim"] .news-over:has(+ .rec) {
 .need[data-group] > .need-text:has([aria-expanded="true"]) {
   min-height: var(--folded, 0);
 }
-@container news (width >= 44rem) {
+@container news (width >= 40rem) {
   .need:not(.need-child) {
     grid-template-columns: 2rem minmax(0, 1fr) 21.5rem;
   }
@@ -415,6 +419,22 @@ html[data-w="slim"] .news-over:has(+ .rec) {
   line-height: 1.25rem;
   overflow-wrap: anywhere;
   white-space: normal;
+}
+
+/* Each right and its crystals share one row beside the choice. */
+.news-access .settings__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  row-gap: 0;
+  min-height: var(--set-h);
+  padding-block: 0;
+}
+.news-access .settings__ctl {
+  grid-area: 1 / 2 / 3 / 3;
+}
+.news-access .settings__hint {
+  margin: 0;
+  padding: 0;
 }
 
 /* Source beside the sheet. */
@@ -543,11 +563,18 @@ html[data-w="slim"] .news-over:has(+ .rec) {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 10.5rem;
   }
 }
-@container news (width < 44rem) {
+@container news (width < 40rem) {
   .need {
     grid-template-columns: 2rem minmax(0, 1fr);
-    row-gap: var(--s-xs);
+    row-gap: var(--s-sm);
     padding-block: var(--s-sm);
+  }
+  .news-lines,
+  .news-values {
+    margin-top: var(--s-sm);
+  }
+  .news-page .need-items {
+    margin-top: 0;
   }
   .need-title {
     -webkit-line-clamp: 3;
@@ -632,7 +659,10 @@ html[data-w="slim"] .news-over:has(+ .rec) {
     grid-template-columns: minmax(0, 1fr);
   }
   .news-value {
-    padding: var(--s-md) 0;
+    padding: var(--s-sm) 0;
+  }
+  .news-value:first-child {
+    padding-top: 0;
   }
   .news-value + .news-value {
     border-inline-start: 0;
@@ -640,6 +670,10 @@ html[data-w="slim"] .news-over:has(+ .rec) {
   }
   .news-page > .news-pair:has(h1) {
     flex-wrap: wrap;
+    row-gap: var(--s-sm);
+  }
+  .news-page > .news-pair:has(> .need-actions) h1 {
+    flex-basis: calc(100% - var(--sheet-line) - var(--s-md));
   }
 }
 @media (width < 44rem) {

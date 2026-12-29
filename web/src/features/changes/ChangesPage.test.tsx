@@ -44,6 +44,16 @@ test("only changes that put a record away or bring it back are visible", () => {
   expect(visibleEvent({ ...base, type: "review", review_state: "none" })).toBe(false);
 });
 
+test("one row per record keeps its latest matching event, including links", () => {
+  const events: ChangeEvent[] = [
+    { type: "revision", ref: "a", id: "1", at: "2026-03-16T13:00:00Z", agent: "person:anna" },
+    { type: "revision", ref: "b", id: "2", at: "2026-03-16T13:01:00Z", agent: "person:anna" },
+    { type: "link_created", src: "a", id: "3", at: "2026-03-16T13:02:00Z", agent: "model:extractor" },
+  ];
+  expect(pieces(events, events).map((row) => row.top.id)).toEqual(["3", "2"]);
+  expect(pieces(events, events.slice(0, 2)).map((row) => row.top.id)).toEqual(["2", "1"]);
+});
+
 test("a whole mixed batch asks once about the new records and the edits", async () => {
   const make = (id: string, revision = 1): ChangeEvent => ({
     at: "2026-03-16T13:00:00Z",

@@ -87,7 +87,7 @@ export function minutes(until: string) {
   return Math.max(0, Math.ceil((Date.parse(until) - Date.now()) / 60_000));
 }
 
-export function describeNeed(row: Need, t: TFunction, lang: string, inside = false) {
+export function describeNeed(row: Need, t: TFunction, lang: string, inside = false, atRecord = false) {
   const who = whoOf(row, lang);
   const crystal = row.crystal?.name ?? "";
   const { n, kind, items } = row;
@@ -134,6 +134,7 @@ export function describeNeed(row: Need, t: TFunction, lang: string, inside = fal
     case "ask": {
       const v = values(row, "ask");
       const id = shortId(v.person_id);
+      const number = id && t("news.number", { id });
       name = who;
       target = "team";
       if (group) {
@@ -143,13 +144,13 @@ export function describeNeed(row: Need, t: TFunction, lang: string, inside = fal
         pair("refuseAll", "letAll", "refused", "invitedAll");
       } else if (v.known) {
         question = t("news.known", { who, records: t("news.records", { count: v.records ?? 0 }) });
-        fact(crystalFact, id && `id ${id}`);
+        fact(crystalFact, number);
         button("compareId", "open");
         left = word("refused");
         right = word("invited");
       } else {
         question = t("news.ask", { who, name: crystal });
-        fact(inside ? "" : word("readOnly"), id && `id ${id}`);
+        fact(inside ? "" : word("readOnly"), number);
         pair("refuse", "let", "refused", "invited");
       }
       break;
@@ -165,11 +166,15 @@ export function describeNeed(row: Need, t: TFunction, lang: string, inside = fal
       fact(shortId(values(row, "new_id").id), word("askInPerson"));
       pair("refuse", "accept", "refused", "accepted");
       break;
-    case "mine":
-      question = t("news.mine", { name: values(row, "mine").computer ?? "" });
-      if (row.at) fact(t("news.signed", { when: when(row.at, t, lang) }));
-      pair("yesMine", "disconnect", "yours", "disconnected");
+    case "mine": {
+      const { computer, id } = values(row, "mine");
+      question = computer ? t("news.mine", { name: computer }) : word("unnamed");
+      const code = shownId(id);
+      if (code) facts.push({ text: code, as: "value" });
+      if (row.at) facts.push({ text: t("news.signed", { when: when(row.at, t, lang) }) });
+      pair("no", "let", "disconnected", "yours");
       break;
+    }
     case "made_on":
       question = t("news.madeOn", { name: values(row, "made_on").computer ?? "" });
       pair("notMe", "confirm", "refused", "confirmed");
@@ -319,7 +324,7 @@ export function describeNeed(row: Need, t: TFunction, lang: string, inside = fal
         fact(changeText(row, t, lang));
         pair("keepBoth", "merge", "keptBoth", "joined");
       } else {
-        question = t("news.edit", { who, name: cut(first) });
+        question = atRecord ? t("news.editHere", { who }) : t("news.edit", { who, name: cut(first) });
         fact(changeText(row, t, lang));
         pair("keepMine", "accept", "stays", "accepted");
       }
@@ -333,7 +338,11 @@ export function describeNeed(row: Need, t: TFunction, lang: string, inside = fal
       break;
     case "versions": {
       target = "record";
-      question = group ? t("news.groupVersions", { n }) : t("news.versions", { name: cut(first) });
+      question = group
+        ? t("news.groupVersions", { n })
+        : atRecord
+          ? word("versionsHere")
+          : t("news.versions", { name: cut(first) });
       if (group) fact(crystalFact);
       else {
         const v = values(row, "versions");
@@ -352,7 +361,7 @@ export function describeNeed(row: Need, t: TFunction, lang: string, inside = fal
         fact(t("news.imported", { when: when(row.at, t, lang) }));
         pair("keepAll", "takeFile", "stayAll", "takenFile");
       } else {
-        question = first;
+        question = atRecord ? values(row, "import").file || sentence(word("edited"), lang) : first;
         fact(changeText(row, t, lang));
         pair("keepMine", "take", "stays", "taken");
       }

@@ -30,6 +30,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.fmenu__row[data-row="beside"] .fmenu__name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .fmenu__row > small {
   flex: none;
   margin-left: -0.375rem;
@@ -58,11 +62,13 @@
 .fmenu__with:has(.fmenu__x) > .fmenu__row {
   padding-right: 2.375rem;
 }
-.fmenu__with:has(.fmenu__x) .fmenu__tick {
-  margin-right: -1.75rem;
-}
-.fmenu__with:has(.fmenu__x):is(:hover, :focus-within) .fmenu__tick {
-  visibility: hidden;
+@media (pointer: fine) {
+  :root:not([data-w="slim"]) .fmenu__with:has(.fmenu__x) .fmenu__tick {
+    margin-right: -1.75rem;
+  }
+  :root:not([data-w="slim"]) .fmenu__with:has(.fmenu__x):is(:hover, :focus-within) .fmenu__tick {
+    visibility: hidden;
+  }
 }
 .fmenu__x {
   position: absolute;
@@ -98,9 +104,12 @@
   .fmenu__with .fmenu__x {
     opacity: 1;
   }
-  .fmenu__with:has(.fmenu__x) .fmenu__tick {
-    visibility: hidden;
-  }
+}
+[data-w="slim"] .fmenu__with:has(.fmenu__x) > .fmenu__row {
+  padding-right: calc(var(--s-xl) + var(--s-xs));
+}
+[data-w="slim"] .fmenu__x {
+  opacity: 1;
 }
 [data-w="slim"] .fmenu__x > button {
   width: 2.5rem;

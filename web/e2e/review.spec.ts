@@ -32,7 +32,11 @@ test("at 1024 a group keeps its heading and answers in place while opening", asy
   const title = group.locator("button.need-title");
   const actions = group.locator(":scope > .need-actions");
   await expect(title).toBeVisible();
+  await expect(page.locator(".sheet-head #news-head")).toBeVisible();
   const before = [await title.boundingBox(), await actions.boundingBox()];
+  const [question, pair] = before;
+  if (!question || !pair) throw new Error("Missing question or answers");
+  expect(pair.x).toBeGreaterThanOrEqual(question.x + question.width);
   await title.hover();
   expect([await title.boundingBox(), await actions.boundingBox()]).toEqual(before);
   await title.click();
@@ -42,6 +46,18 @@ test("at 1024 a group keeps its heading and answers in place while opening", asy
   expect([await title.boundingBox(), await actions.boundingBox()]).toEqual(before);
   await expect(group.locator(".need-items")).toHaveCSS("margin-top", "12px");
   await expect(group.locator(".need-items")).toHaveCSS("border-top-width", "1px");
+});
+
+test("on a phone the gaps above and below the answers match", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("./news?needs=signin");
+  const row = page.locator(".need");
+  await expect(row).toBeVisible();
+  const text = await row.locator(".need-text").boundingBox();
+  const pair = await row.locator(".need-actions").boundingBox();
+  const box = await row.boundingBox();
+  if (!text || !pair || !box) throw new Error("Missing question or answers");
+  expect(pair.y - text.y - text.height).toBeCloseTo(box.y + box.height - pair.y - pair.height, 0);
 });
 
 test("one answer stays on Back and leaves on a new visit", async ({ page }) => {

@@ -36,7 +36,12 @@ test("окно поиска одного размера, что бы ни наш
 test("фильтр вида попадает в URL, меню остаётся открытым и возвращает ← и Esc", async ({ page }) => {
   await page.goto("./search?q=погрешность");
   const filters = page.getByRole("main").getByRole("button", { name: "Фильтры", exact: true });
-  await filters.click();
+  await page.locator("#search-title").focus();
+  await page.keyboard.press("Tab");
+  await expect(filters).toBeFocused();
+  await expect(filters).toHaveCSS("outline-style", "none");
+  await expect(filters).not.toHaveCSS("box-shadow", "none");
+  await filters.press("Enter");
   await page.getByRole("option", { name: "Вид", exact: true }).click();
   await page.getByRole("option", { name: "Урок", exact: true }).click();
   await expect(page).toHaveURL(/kind=lesson(&|$)/);
@@ -64,6 +69,19 @@ test("клавиша / открывает поиск", async ({ page, isMobile }
   await expect(page.getByRole("link", { name: /Диапазон температуры Т-1/ })).toBeVisible();
   await page.keyboard.press("/");
   await expect(searchField(page)).toBeFocused();
+});
+
+test("an empty list and a read failure start at the same place below the title", async ({ page }) => {
+  for (const route of ["drafts", "search?q=нет+такого", "search?q=ошибка"]) {
+    await page.goto(`./${route}`);
+    const words = page.locator("main .region-msg > p");
+    await expect(words).toBeVisible();
+    const title = await page.locator("main .sheet-head h1").boundingBox();
+    const message = await words.boundingBox();
+    if (!title || !message) throw new Error("Missing title or message");
+    expect(message.x).toBeCloseTo(title.x, 0);
+    expect(message.y - title.y - title.height).toBeCloseTo(12, 0);
+  }
 });
 
 test("ошибка службы: что сломалось и «Повторить»", async ({ page }) => {
@@ -160,7 +178,7 @@ test("все отобранные — в папку одним запросом,
     .first()
     .check();
   const bar = page.getByRole("toolbar", { name: "Выбранные записи" });
-  if (n > 1) await deed(bar, `Все ${n}`);
+  if (n > 1) await deed(bar, `Выбрать все ${n}`);
   const moves: string[] = [];
   page.on("request", (r) => {
     if (r.url().endsWith("/records/move")) moves.push(r.postData() ?? "");

@@ -210,7 +210,14 @@ test("переименование переносит записи; удалит
   expect(full).toBeInTheDocument();
   await user.keyboard("{Escape}");
   fireEvent.contextMenu(within(nav()).getByRole("link", { name: "Пустая" }));
-  await user.click(await screen.findByRole("menuitem", { name: "Удалить" }));
+  const remove = await screen.findByRole("menuitem", { name: "Удалить" });
+  expect(remove.nextElementSibling).toBeNull();
+  expect(remove.previousElementSibling).toHaveClass("fmenu__line");
+  await user.click(remove);
+  const question = await screen.findByRole("alertdialog", { name: "Удалить папку?" });
+  expect(question).toHaveTextContent("Пустая");
+  expect(db.folders).toContain("Пустая");
+  await user.click(within(question).getByRole("button", { name: "Удалить" }));
   await waitFor(() => expect(within(nav()).queryByRole("link", { name: "Пустая" })).toBeNull());
   expect(db.folders).toContain("Старое");
 });

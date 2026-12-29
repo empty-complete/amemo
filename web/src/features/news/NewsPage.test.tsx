@@ -4,6 +4,7 @@ import { HttpResponse, http } from "msw";
 import { i18n } from "../../app/i18n";
 import { autobackupMock } from "../../mocks/autobackup";
 import { chatHandlers } from "../../mocks/handlers-chat";
+import { keyMock } from "../../mocks/keys";
 import { samples } from "../../mocks/needSamples";
 import { NEED_KINDS, needsMock } from "../../mocks/needs";
 import { server } from "../../mocks/node";
@@ -30,6 +31,32 @@ test.each(NEED_KINDS)("%s has a question and only the intended links", (kind) =>
   expect(view.buttons.length).toBeGreaterThan(0);
   if (kind === "rule") expect(choice(row, "left")).toBe("right");
   if (kind === "tidy") expect(view.question).toBe("12 записей сплошным текстом");
+});
+
+test.each([
+  ["Нет", "revoke", "Компьютер отключён"],
+  ["Впустить", "mine", "Компьютер ваш"],
+])("a computer shows its comparison code before %s", async (label, action, result) => {
+  needsMock.show("mine");
+  const row = needsMock.rows[0] as Need;
+  const id = "A".repeat(43);
+  row.values = { id, computer: "Ноутбук" };
+  const user = userEvent.setup();
+  await renderWithApp(<NewsPage />);
+  const button = await screen.findByRole("button", { name: `${label}, Впустить «Ноутбук»?` });
+  expect(screen.getByText("2222-2222-2222-2222-2222")).toBeVisible();
+  expect(keyMock.sent).toEqual([]);
+  await user.click(button);
+  expect(await screen.findByText(result)).toBeVisible();
+  expect(keyMock.sent.map((s) => s.path)).toEqual([`${action}/${id}`]);
+});
+
+test("questions name the number to compare and the decision being replaced", () => {
+  const known = describeNeed(samples("known")[0] as Need, i18n.t, "ru");
+  expect(known.buttons[0]?.label).toBe("Сравнить номер");
+  expect(known.facts[1]?.text).toMatch(/^номер /);
+  const other = describeNeed(samples("deviation")[0] as Need, i18n.t, "ru");
+  expect(other.question).toBe("Тимур Ким предлагает другое вместо «Стальные опоры»");
 });
 
 test("a title change starts with a capital letter", () => {
@@ -226,6 +253,10 @@ test("granting access needs a second press and the code is only in the question"
   const dialog = await screen.findByRole("dialog", { name: "Доступ для Claude" });
   const allow = within(dialog).getByRole("button", { name: "Разрешить" });
   await waitFor(() => expect(allow).toBeEnabled());
+  expect(allow).toHaveClass("button--primary");
+  expect(within(dialog).getByRole("button", { name: "Отклонить" })).toHaveClass("button--ghost");
+  expect(dialog).toHaveTextContent("Свои");
+  expect(dialog).toHaveTextContent("Облачные");
   expect(screen.queryByText("K7M-2QX")).toBeNull();
   await user.click(allow);
   expect(await screen.findByText("K7M-2QX")).toBeVisible();

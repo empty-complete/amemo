@@ -1,3 +1,4 @@
+import { Button } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -72,23 +73,21 @@ export function Access({
         </p>
       )}
       <WindowFoot>
-        <button type="button" className="news-btn" disabled={!!busy} onClick={refuse}>
-          {t("news.refuse")}
-        </button>
-        <button
-          type="button"
-          className="news-btn"
-          disabled={
+        <Button variant="ghost" isDisabled={!!busy} onPress={refuse}>
+          {t("news.refuseAccess")}
+        </Button>
+        <Button
+          isDisabled={
             !!busy ||
             !request ||
             !draft ||
             !draft.crystals.some((c) => c.effective !== "deny") ||
             SORTS.every((sort) => draft[sort].mode === "deny")
           }
-          onClick={() => void run("allow", approve)}
+          onPress={() => void run("allow", approve)}
         >
           {t("news.allow")}
-        </button>
+        </Button>
       </WindowFoot>
     </Window>
   );

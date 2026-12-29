@@ -36,7 +36,6 @@ import { Icon, type IconName } from "../../ui/icons";
 import { Leaving } from "../../ui/Leaving";
 import { Swap } from "../../ui/motion/Swap";
 import { Wait } from "../../ui/motion/Wait";
-import { MOD_KEY } from "../../ui/platform";
 import { useFamily } from "../../ui/useFamily";
 import { shortcuts } from "../shortcuts";
 import { recordMark } from "../tabs/names";
@@ -649,6 +648,7 @@ export function Library() {
   const [menu, setMenu] = useState<{ place: MenuPlace; of: MenuOf } | null>(null);
   const [edit, setEdit] = useState<Edit | null>(null);
   const [sharing, setSharing] = useState<string[] | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
   const [moving, setMoving] = useState<Move | null>(null);
   const area = useRef<HTMLDivElement>(null);
   const folders = useFolderMove(tree.data?.folders);
@@ -712,7 +712,6 @@ export function Library() {
       {
         id: "beside",
         label: t("tabs.open_beside"),
-        keys: byFinger() ? undefined : t("tabs.click", { key: MOD_KEY }),
         run: () => menu && linkBeside(menu.place.el),
       },
       "-",
@@ -784,17 +783,6 @@ export function Library() {
             },
           ]
         : []),
-      ...(person
-        ? [
-            {
-              id: "delete",
-              label: t("folders.delete"),
-              meta: full ? t("tree.full") : undefined,
-              off: full,
-              run: () => void removeFolder(f.path),
-            },
-          ]
-        : []),
       // the lists of literature are made in a person's own amemo only
       ...(session.data?.role
         ? []
@@ -802,6 +790,18 @@ export function Library() {
             "-" as const,
             { id: "references", label: t("refs.do.list"), run: () => references.open({ folder: f.path }) },
           ]),
+      ...(person
+        ? [
+            "-" as const,
+            {
+              id: "delete",
+              label: t("folders.delete"),
+              meta: full ? t("tree.full") : undefined,
+              off: full,
+              run: () => setRemoving(f.path),
+            },
+          ]
+        : []),
     ];
   }
   const label = !of
@@ -922,14 +922,17 @@ export function Library() {
       />
       <Suspense fallback={null}>
         <Leaving>
-          {(sharing || moving) && (
+          {(sharing || moving || removing) && (
             <TreeDialogs
               sharing={sharing}
               moving={moving}
+              removing={removing}
+              onRemove={removeFolder}
               onFolder={folders.move}
               onClose={() => {
                 setSharing(null);
                 setMoving(null);
+                setRemoving(null);
               }}
             />
           )}

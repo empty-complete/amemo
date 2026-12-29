@@ -338,6 +338,19 @@ kbd {
   align-content: center;
   font-variant-numeric: tabular-nums;
 }
+/* The message starts where the first row would stand. */
+.sheet-head + :is(.sres__sub, .change-chips):empty {
+  display: none;
+}
+.sheet-head + :is(.sres__sub, .change-chips):empty + .region-msg {
+  margin-top: var(--s-sm);
+}
+:is(.record-list, .drafts, .sres, .changes) > .region-msg {
+  padding: 0;
+}
+:is(.record-list, .drafts, .sres, .changes) > .region-msg > p {
+  margin: 0;
+}
 .sheet-head .news-back {
   justify-content: center;
   min-height: var(--sheet-line);
@@ -345,7 +358,7 @@ kbd {
   font-size: 0;
   gap: 0;
 }
-.sheet-head #ch-title {
+.sheet-head.news-pair h1 {
   flex: 1;
 }
 /* Catalyst's panel stands on the sheet beside the page; its width is dragged and remembered (--keeper-w) */

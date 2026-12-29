@@ -124,9 +124,9 @@
   .home__actions > .crysel {
     min-width: 0;
   }
-  .home__keys {
-    display: none;
-  }
+}
+[data-w="slim"] .home__foot {
+  display: none;
 }
 [data-w="slim"] .home__card {
   top: auto;

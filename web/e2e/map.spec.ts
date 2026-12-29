@@ -169,7 +169,22 @@ async function placedNode(page: Page, id: string) {
 
 test("the selected point stays centred above the scrolling phone card", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 750 });
+  // With a second crystal the map names the shapes of the visible ones.
+  await page.addInitScript(() => {
+    const before = window.fetch;
+    window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const answer = await before(input, init);
+      const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+      if (url.pathname !== "/api/v1/crystals" || !answer.ok) return answer;
+      const body = await answer.json();
+      const id = "00000000-0000-4000-8000-0000000000c2";
+      body.crystals.push({ ...body.crystals[0], id, name: "Архив", main: false });
+      return Response.json(body);
+    };
+  });
   await page.goto("./?view=map");
+  await expect(page.locator(".home__foot")).toBeHidden();
+  await expect(page.locator(".crylegend")).toBeVisible();
   const point = await placedNode(page, A3);
   await page.mouse.click(point.x, point.y);
   const card = page.locator(".home__card");
@@ -182,8 +197,9 @@ test("the selected point stays centred above the scrolling phone card", async ({
         const node = (window as unknown as { __amemoMap: Handle }).__amemoMap.screen(id);
         const box = document.querySelector(".memory-map")?.getBoundingClientRect();
         const panel = document.querySelector(".home__card")?.getBoundingClientRect();
-        if (!node || !box || !panel || panel.height > box.height * 0.4 + 1) return false;
-        return Math.abs(node.y - (box.top + panel.top) / 2) < 2;
+        const legend = document.querySelector(".crylegend")?.getBoundingClientRect();
+        if (!node || !box || !panel || !legend || panel.height > box.height * 0.4 + 1) return false;
+        return legend.bottom < panel.top && Math.abs(node.y - (box.top + panel.top) / 2) < 2;
       }, A3),
     )
     .toBe(true);

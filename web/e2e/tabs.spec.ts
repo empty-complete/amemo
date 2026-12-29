@@ -35,7 +35,9 @@ test.describe("the program", () => {
     await page.keyboard.press("Escape");
     await openColumn(page);
     await place(page, "Архив").click({ button: "right" });
-    await expect(beside).toBeVisible();
+    await expect(beside).toHaveText("Открыть в новой вкладке");
+    const name = beside.locator(".fmenu__name");
+    expect(await name.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   });
 
   test("the arrows and Alt+← stay in amemo, a new start opens the last page with its way back", async ({
@@ -212,6 +214,10 @@ test.describe("the program", () => {
     // zoomed in to the width of a phone it is only a number
     await page.setViewportSize({ width: 640, height: 700 });
     await expect(bar.locator(".bar__one")).toHaveText("29");
+    await bar.locator(".bar__one").press("ArrowDown");
+    const current = page.getByRole("menuitemradio", { checked: true });
+    await expect(current).toBeFocused();
+    await expect(current.locator(".fmenu__tick")).toBeVisible();
   });
 
   for (const theme of ["light", "dark"] as const) {
