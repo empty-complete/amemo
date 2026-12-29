@@ -145,7 +145,14 @@ test("a document link keeps the line spacing of plain facts and its full tap tar
     el.textContent = "SP_50.13330.2012_Teplovaya_zaschita_zdaniy.pdf";
   });
   expect(await gap()).toBeCloseTo(0, 0);
-  expect(await cite.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  const short = cite.locator(".news-short");
+  expect(await short.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  expect(await cite.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  const actions = row.locator(".need-actions");
+  expect((await actions.boundingBox())?.y).toBeCloseTo(
+    await cite.evaluate((el) => el.getBoundingClientRect().bottom),
+    0,
+  );
   // the name gives way, never the value beside it
   const value = row.locator(".need-fact:has(.news-cite) > [data-name]");
   expect(await value.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
@@ -189,7 +196,10 @@ test("a long title gives way to the value and the document beside it", async ({ 
     return (value?.getBoundingClientRect().right ?? 0) - el.getBoundingClientRect().right;
   });
   expect(beyond).toBeLessThanOrEqual(1);
-  expect((await fact.locator(".news-cite").boundingBox())?.width).toBeGreaterThanOrEqual(44);
+  const cite = fact.locator(".news-cite");
+  expect((await cite.boundingBox())?.width).toBeGreaterThanOrEqual(44);
+  await expect(cite.locator(".news-page-number")).toHaveText(", стр. 12");
+  expect(await cite.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
   expect(await title.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
 });
 

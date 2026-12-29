@@ -31,6 +31,7 @@ test.each(NEED_KINDS)("%s has a question and only the intended links", (kind) =>
   expect(view.buttons.length).toBeGreaterThan(0);
   if (kind === "rule") expect(choice(row, "left")).toBe("right");
   if (kind === "tidy") expect(view.question).toBe("12 записей сплошным текстом");
+  if (kind === "refused") expect(view.facts[0]?.text).toBe("У вида «Смета» нет поля «Подрядчик»");
 });
 
 test.each([

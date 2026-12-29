@@ -218,7 +218,8 @@ html[data-w="slim"] .news-over:has(+ .rec) {
   font-weight: 400;
 }
 .need-fact > [data-name],
-.news-cite,
+.news-cite > [data-name],
+.news-short,
 .news-why > span[data-tip],
 .news-thing > a,
 .news-document header strong,
@@ -264,7 +265,17 @@ html[data-w="slim"] .news-over:has(+ .rec) {
 }
 .news-cite {
   position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
   color: var(--foreground);
+}
+.news-page-number,
+.news-cite > svg {
+  flex: none;
 }
 .news-cite::after {
   content: "";
@@ -625,6 +636,10 @@ html[data-w="slim"] .news-over:has(+ .rec) {
     margin-block-start: calc(-1 * var(--s-sm));
   }
   .need-fact:has(.news-cite):has(+ .need-fact):not(:has(+ .need-fact .news-cite)) {
+    margin-block-end: calc(-1 * var(--s-sm));
+  }
+  /* The last link already has 12px below its letters for the finger. */
+  .need-facts:has(> :last-child > .news-cite):not(.need-child *, :has(> :nth-last-child(2) > .news-cite)) {
     margin-block-end: calc(-1 * var(--s-sm));
   }
   .need-child,
