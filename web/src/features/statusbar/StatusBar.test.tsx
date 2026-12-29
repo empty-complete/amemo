@@ -673,6 +673,9 @@ test.each([89, 90])("the meter and his figure use the same threshold at %s", asy
   const providers = [provider(n), silent];
   expect(pollEvery(providers)).toBe(3_000);
   expect(pollEvery([provider(n)])).toBe(300_000);
+  // with the bar switched off «Расходы» waits for a program that is slow to answer, and asks no more
+  expect(pollEvery(providers, false)).toBe(3_000);
+  expect(pollEvery([provider(n)], false)).toBe(false);
   server.use(
     keeper("idle"),
     http.get("/api/v1/chat/usage", () => HttpResponse.json({ providers })),

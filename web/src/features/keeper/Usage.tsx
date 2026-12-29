@@ -1,7 +1,7 @@
 // «Расходы»: how much of the limit is gone and which part of it was Catalyst's, what his work went to, and how he is
 // to spend. What nobody has read is not guessed: it is said that it is not known.
 import { Button } from "@heroui/react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { modelTitle } from "../../ui/format";
 import { InfoTip } from "../../ui/InfoTip";
@@ -67,18 +67,9 @@ export function Usage({ go }: Pick<PageProps, "go">) {
 /** A bar for each window the provider really has: the whole of it is what every program used, its bright end is his. */
 function Limits({ provider, spent }: { provider: Provider | null | undefined; spent?: Spent }) {
   const { t, i18n } = useTranslation();
-  const { query, enabled } = useUsage();
+  // who came here wants to see it: «Показывать лимит внизу» is only about the bar
+  const { query } = useUsage(true);
   if (provider === null) return null;
-  if (!enabled)
-    return (
-      <Group title={t("keeper.usage.limit")}>
-        <Row label={t("keeper.usage.hidden")}>
-          <Button size="sm" variant="outline" onPress={() => usagePolling.set(true)}>
-            {t("keeper.usage.show")}
-          </Button>
-        </Row>
-      </Group>
-    );
   const live = query.data?.providers.find((p) => p.provider === provider?.id);
   const bars = barsOf(spent, live, provider?.id);
   const title = provider ? t("keeper.usage.limit_of", { name: provider.name }) : t("keeper.usage.limit");
@@ -308,9 +299,7 @@ function How({
   const status = useMaintenance();
   const { change } = useMaintenanceActions();
   const { faultOf, run } = useDeed();
-  const reads = useUsagePolling();
-  // switched off here the row stays under the finger until the page is left
-  const [read] = useState(reads);
+  const below = useUsagePolling();
   // while a change is on its way its new value stands
   const s = status.data && { ...status.data, ...(change.isPending ? change.variables : undefined) };
   const held = heldOf(s);
@@ -343,9 +332,7 @@ function How({
           }}
         />
       )}
-      {!byKey && (reads || read) && (
-        <Toggle label={t("settings.keeper.below")} on={reads} set={(on) => usagePolling.set(on)} />
-      )}
+      {!byKey && <Toggle label={t("settings.keeper.below")} on={below} set={(on) => usagePolling.set(on)} />}
       <Toggle
         label={t("keeper.usage.advise")}
         on={s?.offers}
