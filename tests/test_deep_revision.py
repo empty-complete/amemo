@@ -1172,7 +1172,7 @@ def test_the_checks_without_a_model_are_stored_before_the_first_model_call(audit
     audit.start(offer)
     early = audit.client.get(REPORTS + "/" + offer["report"]).json()
     assert [f["kind"] for f in early["findings"]] == ["duplicate"]
-    # «Проверено без модели» counts the pages that went through the checks, not the pages a model finished
+    # The structural count includes pages checked before the model finished.
     assert early["coverage"]["structural"] == 2
     for _ in range(4):
         audit.tick()

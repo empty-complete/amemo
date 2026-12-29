@@ -518,7 +518,7 @@ test("a check begins with its card, about the crystal the person has called; put
     const { scope } = (await request.json()) as { scope: { crystals: string[]; atoms: null } };
     looked.push(scope);
     await wait;
-    const cost = { atoms: 25, mode: "incremental", max_calls: 9, max_cost: 0 };
+    const cost = { atoms: 25, mode: "incremental", max_calls: 9, max_cost: 0, days: 6 };
     return HttpResponse.json({ ...cost, report: crypto.randomUUID(), scope, crystal_names: ["Основной"] });
   });
   const text = "Проверь кристалл «Основной»";
@@ -532,6 +532,7 @@ test("a check begins with its card, about the crystal the person has called; put
   ready();
   const ask = within(await panel.findByRole("region", { name: "Проверить кристалл «Основной»?" }));
   expect(ask.getByText("25 записей")).toBeInTheDocument();
+  expect(ask.getByText("Займёт около 6 дней")).toBeInTheDocument();
   expect(panel.queryByText("Проверить записи?")).toBeNull();
   expect(ask.queryByRole("checkbox")).toBeNull();
   expect(looked).toEqual([{ crystals: [MAIN_CRYSTAL], atoms: null }]);

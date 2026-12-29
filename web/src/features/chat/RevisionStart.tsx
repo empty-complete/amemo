@@ -59,14 +59,8 @@ export function RevisionStart({
   const { isPending: busy, error } = start;
   return (
     <Card title={title} label={title} busy={busy} onNo={onCancel}>
-      <p>
-        {[
-          t("records.count", { count: offer.atoms }),
-          offer.days && t("dialogue.revision_days", { count: offer.days }),
-        ]
-          .filter(Boolean)
-          .join(", ")}
-      </p>
+      <p>{t("records.count", { count: offer.atoms })}</p>
+      {!!offer.days && <p>{t("dialogue.revision_days", { count: offer.days })}</p>}
       {error && <p role="alert">{errorText(error, t("chat.offline"))}</p>}
       <Choice yes={t("dialogue.begin")} cost={offer.max_cost} busy={busy} onYes={() => start.mutate()} />
     </Card>

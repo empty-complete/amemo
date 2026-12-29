@@ -4821,7 +4821,7 @@ const scenes = {
   async "74-catalyst-revision"(page) {
     const report = await openReport(await catalystChat(page, { reports: REPORT_FULL }));
     await shot(page, "74-catalyst-revision", { report: await box(report) });
-    // «Подробнее»: способ, счётчики и сравнение с прошлой проверкой
+    // Сравнение с прошлой проверкой остаётся под «Подробнее».
     await report.getByRole("button", { name: t("dialogue.revision_details") }).click();
     await report.getByRole("button", { name: new RegExp(`${t("dialogue.revision_compare")}$`) }).click();
     await page.locator(`[role="option"]:has([data-value="${REPORT_BEFORE.id}"])`).click();
