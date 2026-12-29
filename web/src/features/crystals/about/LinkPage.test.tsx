@@ -79,7 +79,8 @@ test("«Попросить здесь»: the code stays in this browser, only it
   await userEvent.type(screen.getByLabelText(team.team.ask.name), "Вера");
   await userEvent.click(screen.getByRole("button", { name: team.team.ask.do }));
   expect(await screen.findByText("Ждёт ответа")).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: main.join.open_app })).not.toHaveClass("pillbtn");
+  // not the main button while the request waits, and still a button with a border, not a link
+  expect(screen.getByRole("link", { name: main.join.open_app })).toHaveClass("button--outline");
   expect(sent).toHaveLength(1);
   expect(sent[0]?.link).toBe("secret-code-2");
   expect(sent[0]?.code_hash).toMatch(/^sha256:[0-9a-f]{64}$/);

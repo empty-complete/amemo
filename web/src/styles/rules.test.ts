@@ -161,6 +161,13 @@ test("short fields keep their toolbar or dialog height and take the touch height
   expect(body('[data-w="slim"] .talk__who')).toContain("--field-height: 2.75rem");
 });
 
+test("two buttons under a page opened by a link are of one width on a phone", () => {
+  const pair = rules.find((r) => r.name === ".signin__foot:has(> :nth-child(2)) > :is(.button, .pillbtn)");
+  expect(pair?.body).toContain("flex: 1 1 0");
+  // a word is never cut: a longer pair stands one under the other
+  expect(pair?.body).toContain("min-width: max-content");
+});
+
 test("multiline fields keep the space reserved by their form", () => {
   const height = (name: string) => rules.find((r) => r.name === name)?.body;
   expect(height('.cat-ui textarea.fld:not([rows="1"])')).toContain("min-height: 4.5rem");

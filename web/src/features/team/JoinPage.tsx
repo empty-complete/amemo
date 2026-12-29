@@ -185,8 +185,17 @@ export function JoinPage() {
   return (
     <main className="signin">
       <form className="signin__box" onSubmit={submit}>
-        <h1 className="title">{t("join.crystal", { crystal: seen.crystal.name ?? "" })}</h1>
-        <p className="muted">{t("join.role", { role: t(`join.roles.${seen.role}`) })}</p>
+        <div className="signin__head">
+          <h1 className="title">{t("join.crystal", { crystal: seen.crystal.name ?? "" })}</h1>
+          {again && !here && (
+            <More
+              deeds={[
+                { id: "copy", label: t("join.copy_link"), run: () => void copy(link, t("signin.copied")) },
+              ]}
+            />
+          )}
+        </div>
+        <p className="muted">{t(`join.roles.${seen.role}`)}</p>
         {forMember && seen.member?.name && (
           <p className="muted">
             {t("settings.namePlaceholder")} · <bdi>{seen.member.name}</bdi>
@@ -225,7 +234,7 @@ export function JoinPage() {
         <div className="signin__foot">
           {!again ? (
             <>
-              <Button type="button" size="sm" variant="ghost" onPress={() => setAgain(true)}>
+              <Button type="button" size="sm" variant="outline" onPress={() => setAgain(true)}>
                 {t("join.again")}
               </Button>
               <a className="pillbtn" href="/ui/">
@@ -239,16 +248,7 @@ export function JoinPage() {
           ) : (
             <>
               {message && <span role="status">{message}</span>}
-              <More
-                deeds={[
-                  {
-                    id: "copy",
-                    label: t("join.copy_link"),
-                    run: () => void copy(link, t("signin.copied")),
-                  },
-                ]}
-              />
-              <Button type="button" size="sm" variant="ghost" onPress={() => setHere(true)}>
+              <Button type="button" size="sm" variant="outline" onPress={() => setHere(true)}>
                 {t("join.here")}
               </Button>
               <a

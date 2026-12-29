@@ -1755,12 +1755,11 @@
     "no_code": "Incomplete link",
     "no_code_text": "Copy all of it.",
     "done": "You are in “{{crystal}}”",
-    "role": "Role: {{role}}",
     "open": "Open",
     "roles": {
-      "reader": "reader",
-      "member": "member",
-      "admin": "administrator"
+      "reader": "You only read",
+      "member": "You read and write",
+      "admin": "You are an admin"
     },
     "crystal": "Crystal “{{crystal}}”",
     "open_app": "Open in amemo",
