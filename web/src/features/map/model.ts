@@ -138,6 +138,7 @@ export function visibleLabels(model: MapModel, selected: string | null, zoom = 1
 export interface LabelItem {
   id: string;
   keep?: boolean;
+  selected?: boolean;
   x: number;
   y: number;
   r: number;
@@ -157,7 +158,7 @@ const hits = (a: { x: number; y: number; w: number; h: number }, b: typeof a) =>
 
 /**
  * Жадная раскладка подписей в порядке важности (порядок входа): справа → слева → под → над → по диагоналям.
- * Крупным точкам оставляем имя даже поверх мелких. Имена не перекрывают друг друга.
+ * Под именем крупной точки допустима одна мелкая без подписи. Выбранная точка всегда с именем.
  */
 export function placeLabels(
   items: LabelItem[],
@@ -174,8 +175,11 @@ export function placeLabels(
       b.y + b.h <= bounds.y + bounds.h);
   const out = new Map<string, Placed | null>();
   const boxes: Placed[] = [];
+  const named = new Set(items.map((s) => s.id));
+  const small = nodeRadius(1);
   const discs = obstacles.map((s) => ({
     id: s.id,
+    minor: s.r <= small && !named.has(s.id),
     x: s.x - s.r - 1,
     y: s.y - s.r - 1,
     w: 2 * s.r + 2,
@@ -193,22 +197,37 @@ export function placeLabels(
       { side: "left", x: it.x - d - it.w, y: it.y + d, w: it.w, h: it.h },
       { side: "left", x: it.x - d - it.w, y: it.y - d - it.h, w: it.w, h: it.h },
     ];
-    let ok = tries.find(
-      (b) => inside(b) && !boxes.some((p) => hits(b, p)) && !discs.some((d) => d.id !== it.id && hits(b, d)),
-    );
-    if (!ok && it.keep) {
-      // Try over smaller points first. In a tight cluster stack the names above or below their points.
-      const clear = (b: Placed) => inside(b) && !boxes.some((p) => hits(b, p));
-      ok = tries.find((b) => clear(b) && !items.some((p) => p.keep && p.id !== it.id && covers(b, p)));
-      ok ??= tries.find(clear);
+    const keep = it.keep || it.selected;
+    const clear = (b: Placed) => inside(b) && !boxes.some((p) => hits(b, p));
+    let spare: Placed | undefined;
+    const fits = (b: Placed) => {
+      if (!clear(b)) return false;
+      let dot = false;
+      for (const p of discs) {
+        if (p.id === it.id || !hits(b, p)) continue;
+        if (!keep || spare || dot || !p.minor) return false;
+        dot = true;
+      }
+      if (dot) spare = b;
+      return !dot;
+    };
+    let ok = tries.find(fits) ?? spare;
+    if (!ok && keep) {
       const start = it.x - it.w / 2;
       const x = bounds ? Math.max(bounds.x, Math.min(start, bounds.x + bounds.w - it.w)) : start;
       for (let i = 0; !ok && i <= boxes.length * 2; i++) {
         const offset = it.r + gap + i * (it.h + separation);
         const below: Placed = { side: "below", x, y: it.y + offset, w: it.w, h: it.h };
         const above: Placed = { ...below, side: "above", y: it.y - offset - it.h };
-        if (clear(below)) ok = below;
-        else if (clear(above)) ok = above;
+        if (fits(below)) ok = below;
+        else if (fits(above)) ok = above;
+        else ok = spare;
+      }
+      // The selected record comes first, even on a canvas too narrow for a name beside it.
+      if (!ok && it.selected) {
+        const top = it.y + it.r + gap;
+        const y = bounds ? Math.min(top, bounds.y + bounds.h - it.h) : top;
+        ok = tries.find(clear) ?? { side: "below", x, y, w: it.w, h: it.h };
       }
     }
     out.set(it.id, ok ?? null);
@@ -223,10 +242,6 @@ export function placeLabels(
     }
   }
   return out;
-}
-
-function covers(b: Placed, p: LabelItem) {
-  return hits(b, { x: p.x - p.r, y: p.y - p.r, w: p.r * 2, h: p.r * 2 });
 }
 
 const DIR: Record<string, [number, number]> = {

@@ -221,7 +221,7 @@ test("карта памяти: атом открывает карточку, «�
   ).toBeVisible();
 });
 
-test("a background pan reuses the label layout until release", async ({ page, isMobile }) => {
+test("pan and zoom reuse the label layout until the camera stops", async ({ page, isMobile }) => {
   test.skip(isMobile, "pointer drag on the desktop");
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("./?view=map");
@@ -238,12 +238,20 @@ test("a background pan reuses the label layout until release", async ({ page, is
     if (!ctx) throw new Error("Missing map context");
     const measure = ctx.measureText.bind(ctx);
     const fill = ctx.fillText.bind(ctx);
+    el.addEventListener(
+      "wheel",
+      () => {
+        el.dataset.measured = "no";
+      },
+      { capture: true, once: true },
+    );
     ctx.measureText = (text) => {
       el.dataset.measured = "yes";
       return measure(text);
     };
     ctx.fillText = (...args) => {
       el.dataset.painted = "yes";
+      if (el.dataset.measured === "no") el.dataset.reused = "yes";
       fill(...args);
     };
   });
@@ -251,6 +259,9 @@ test("a background pan reuses the label layout until release", async ({ page, is
   await expect(canvas).toHaveAttribute("data-painted", "yes");
   expect(await canvas.getAttribute("data-measured")).toBeNull();
   await page.mouse.up();
+  await expect(canvas).toHaveAttribute("data-measured", "yes");
+  await page.mouse.wheel(0, -100);
+  await expect(canvas).toHaveAttribute("data-reused", "yes");
   await expect(canvas).toHaveAttribute("data-measured", "yes");
 });
 

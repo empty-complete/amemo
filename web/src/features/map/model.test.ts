@@ -181,6 +181,19 @@ test("a crowded cluster keeps its largest names inside the canvas without coveri
   }
 });
 
+test("a hub may cover one small unnamed dot, only a selection keeps its name in a crowd", () => {
+  const bounds = { x: 0, y: 0, w: 60, h: 16 };
+  const hub = { id: "hub", x: 6, y: 8, r: 5, w: 40, h: 12, keep: true };
+  const dot = { id: "dot", x: 24, y: 8, r: 2, w: 10, h: 12 };
+  const pair = [dot, { ...dot, id: "extra", x: 40 }];
+  expect(placeLabels([hub], 2, [dot], bounds).get("hub")?.side).toBe("right");
+  expect(placeLabels([hub], 2, pair, bounds).get("hub")).toBeNull();
+  expect(placeLabels([hub], 2, [{ ...dot, r: 5 }], bounds).get("hub")).toBeNull();
+  expect(placeLabels([hub, dot], 2, [dot], bounds).get("hub")).toBeNull();
+  const selected = { ...hub, keep: false, selected: true };
+  expect(placeLabels([selected], 2, pair, bounds).get("hub")?.side).toBe("right");
+});
+
 test("раскладка подписей: справа, слева, под, над — без наложений, иначе прячет", () => {
   const nodes = [
     { id: "a", x: 0, y: 0, r: 4, w: 60, h: 14 },
