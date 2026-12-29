@@ -471,7 +471,7 @@ test("removing the copy: first «Отправить»; what the server did not t
   // the server took none of them
   await user.click(within(first).getByRole("button", { name: ru.team.off_send }));
   const dialog = await screen.findByRole("dialog", { name: OFF });
-  expect(within(dialog).getByText("На сервере останется всё.")).toBeInTheDocument();
+  expect(within(dialog).queryByText(ru.team.off_text)).toBeNull();
   expect(within(dialog).getByRole("alert")).toHaveTextContent(
     "2 записи не отправлены и перейдут в «Основной».",
   );
@@ -491,8 +491,9 @@ test("without a connection the red line says where the records not sent stay", a
   await user.click(within(await teamRow()).getByRole("button", { name: "Отключить" }));
   const dialog = await screen.findByRole("dialog", { name: OUT });
   expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-    "Нет связи: 2 записи не отправлены и останутся здесь.",
+    "Нет связи: 2 записи не отправлены и останутся на этом компьютере.",
   );
+  expect(within(dialog).getByText("Вернуться можно по новой ссылке.")).toBeVisible();
   expect(within(dialog).getByRole("button", { name: "Отключить" })).toBeEnabled();
 });
 
@@ -508,6 +509,7 @@ test("the copy stays while sent records wait for the answer", async () => {
   team.plan = null;
   await user.click(within(dialog).getByRole("button", { name: "Обменяться сейчас" }));
   expect(await within(dialog).findByRole("button", { name: ru.team.off_do })).toBeEnabled();
+  expect(within(dialog).getByText(ru.team.off_text)).toBeVisible();
 });
 
 test("disconnect keeps the copy and says so", async () => {

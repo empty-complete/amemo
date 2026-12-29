@@ -109,7 +109,13 @@ export function LeaveDialog({
     : t(off ? "team.off_title" : "team.disconnect_title", { name: crystal.name });
   const text = first
     ? t("team.off_first_text", { count })
-    : t(waits ? "team.off_blocked" : off ? "team.off_text" : "team.disconnect_text");
+    : waits
+      ? t("team.off_blocked")
+      : unsent
+        ? off
+          ? ""
+          : t("team.disconnect_return")
+        : t(off ? "team.off_text" : "team.disconnect_text");
   const where = personal.find((c) => c.id === into)?.name ?? "";
   const stays = t(removes ? "team.off_moves" : "team.off_stays", { count: unsent, crystal: where });
   const red = offline ? t("team.off_offline", { what: stays }) : stays;
@@ -133,7 +139,7 @@ export function LeaveDialog({
         />
       ) : (
         <>
-          <p id={`${ids}-text`}>{text}</p>
+          {text && <p id={`${ids}-text`}>{text}</p>}
           {!first && own > 0 && (
             <Check checked={keep} onChange={setKeep} disabled={busy}>
               {t("team.disconnect_keep", { count: own })}
@@ -156,7 +162,7 @@ export function LeaveDialog({
             </Group>
           )}
           {(left || failure) && (
-            <p className="crymerge__error" role="alert">
+            <p id={text ? undefined : `${ids}-text`} className="crymerge__error" role="alert">
               {[left, failure].filter(Boolean).join(" ")}
             </p>
           )}
