@@ -50,7 +50,7 @@ tags:
   - { name: connections, description: "Programs on this computer and their connection to amemo (amemo/service/http_connections.py); personal service, owner only" }
   - { name: team, description: "Team server: invitations, members, devices, access log (amemo/service/http_team.py); only after amemo team init" }
   - { name: cloud, description: "Access for apps (amemo/service/http_cloud.py): the OAuth sign-in from the internet and access keys for the MCP service of the person's local amemo" }
-  - { name: sync, description: "Team crystal synchronisation (amemo/service/http_sync.py): the change log and push of a team server; on a member device, the sync and publish actions of a connected crystal" }
+  - { name: sync, description: "Cloud crystal synchronisation (amemo/service/http_sync.py): the change log and push of a team server; on a member device, the sync and publish actions of a connected crystal" }
   - { name: versions, description: "Versions of one record in several crystals (amemo/service/http_versions.py): the joined view, compare, merge, take, keep, own, send, undo and the summary of a crystal; actions only by a person on the member's own amemo" }
 
 paths:
@@ -2215,7 +2215,7 @@ paths:
     get:
       tags: [team]
       operationId: listCards
-      summary: "Pass Cards of the team server in the order of seq: the own cards of members, revocations and pointers together; who is a member is not said. Up to 100, next — where to read on. A person, not an AI. 404 on the own service"
+      summary: "Pass Cards of the team server in the order of seq: the own cards of members, revocations and pointers together; who is a member is not said. Up to 100, next — where to read on. A person, not an agent. 404 on the own service"
       parameters:
         - { name: after, in: query, schema: { type: integer, minimum: 0 } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100 } }
@@ -2237,7 +2237,7 @@ paths:
     put:
       tags: [team]
       operationId: putCards
-      summary: "Lay cards {cards, mine}: mine — own ids, the server trusts only those it knows for this uid. A word for each card: kept, same, older, later, removed, off, bad, wait, other. A reader with a card of another — 403; up to 50 cards, 1 MiB (413 too_large), 10 requests a minute (429 too_many). A person, not an AI. 404 on the own service"
+      summary: "Lay cards {cards, mine}: mine — own ids, the server trusts only those it knows for this uid. A word for each card: kept, same, older, later, removed, off, bad, wait, other. A reader with a card of another — 403; up to 50 cards, 1 MiB (413 too_large), 10 requests a minute (429 too_many). A person, not an agent. 404 on the own service"
       requestBody:
         required: true
         content:
@@ -2271,7 +2271,7 @@ paths:
     delete:
       tags: [team]
       operationId: removeOwnCards
-      summary: "Remove the cards of this person's ids by the token; a threshold stays (id and n for 365 days). A person, not an AI. 404 on the own service"
+      summary: "Remove the cards of this person's ids by the token; a threshold stays (id and n for 365 days). A person, not an agent. 404 on the own service"
       responses:
         "200":
           description: OK
@@ -3361,7 +3361,7 @@ paths:
     get:
       tags: [read]
       operationId: getCrystalKinds
-      summary: "The kinds a crystal accepts (allowed) and the kinds a model never writes into a team crystal (personal). Without a stored list a team crystal accepts decision, deviation, question and note, and person is personal; a personal crystal accepts every kind (restricted false). On a team server — an administrator; members get the list with synchronisation (GET /sync/state)"
+      summary: "The kinds a crystal accepts (allowed) and the kinds a model never writes into a cloud crystal (personal). Without a stored list a cloud crystal accepts decision, deviation, question and note, and person is personal; a personal crystal accepts every kind (restricted false). On a team server — an administrator; members get the list with synchronisation (GET /sync/state)"
       parameters:
         - { name: counts, in: query, required: false, schema: { type: boolean, default: false }, description: "Add counts: records of the crystal by kind (it counts the whole crystal)" }
       responses:
@@ -3397,7 +3397,7 @@ paths:
     get:
       tags: [read]
       operationId: getCrystalNews
-      summary: "What is new in a crystal after the read mark of the person: new decisions, deviations and open questions, records superseded by a deviation, divergences waiting for a decision, closed questions — made by other people and their models, never by the person or the person's models; all also lists notes and every other new record. Newest first. Reading never moves the mark. A connected team crystal — the answer of the server (the mark lives there, one for every device). Reader"
+      summary: "What is new in a crystal after the read mark of the person: new decisions, deviations and open questions, records superseded by a deviation, divergences waiting for a decision, closed questions — made by other people and their models, never by the person or the person's models; all also lists notes and every other new record. Newest first. Reading never moves the mark. A connected cloud crystal — the answer of the server (the mark lives there, one for every device). Reader"
       parameters:
         - { name: all, in: query, required: false, schema: { type: boolean, default: false } }
         - { name: topic, in: query, required: false, schema: { type: string, maxLength: 400 }, description: "Only events whose record matches the text (full-text search)" }
@@ -3415,7 +3415,7 @@ paths:
     post:
       tags: [write]
       operationId: markCrystalRead
-      summary: "Mark the news of a crystal as read up to up_to (the cursor of a news answer; without it — up to now). The mark only moves forward. Only a person: a model (X-Amemo-Agent) — 403. A connected team crystal — on the server"
+      summary: "Mark the news of a crystal as read up to up_to (the cursor of a news answer; without it — up to now). The mark only moves forward. Only a person: a model (X-Amemo-Agent) — 403. A connected cloud crystal — on the server"
       requestBody:
         required: false
         content:
@@ -4468,7 +4468,7 @@ paths:
     post:
       tags: [write]
       operationId: markDistinct
-      summary: "«These are different»: the pair is not proposed again by the check, the maintenance pass or the capture hint. Person only (a model — 403). A record of a connected team crystal — decided on the team server"
+      summary: "«These are different»: the pair is not proposed again by the check, the maintenance pass or the capture hint. Person only (a model — 403). A record of a connected cloud crystal — decided on the team server"
       requestBody:
         required: true
         content:
@@ -4626,7 +4626,7 @@ paths:
     post:
       tags: [write]
       operationId: undoMergeOfRecord
-      summary: "Undo the merge in which this record is the superseded one; later edits of the survivor stay. A record of a connected team crystal is undone on the team server. Person only; on a team server a member undoes only their own merges"
+      summary: "Undo the merge in which this record is the superseded one; later edits of the survivor stay. A record of a connected cloud crystal is undone on the team server. Person only; on a team server a member undoes only their own merges"
       parameters: [{ name: ref, in: path, required: true, schema: { type: string } }]
       responses:
         "200":
@@ -4810,7 +4810,7 @@ paths:
     post:
       tags: [write]
       operationId: mergeRecords
-      summary: "Merge two live records of one kind and one crystal in one changeset: the survivor gets a revision with the merged text, the other becomes superseded with a merged_into link (its key and id lead to the survivor), its links move to the survivor. Nothing is deleted. Person only (a model — 403). Codes: 409 merge_kind, merge_crystal, merge_retired, merge_in_team_copy; 400 merge_text, merge_self; 404 merge_missing. A record of a connected team crystal — merged on the team server"
+      summary: "Merge two live records of one kind and one crystal in one changeset: the survivor gets a revision with the merged text, the other becomes superseded with a merged_into link (its key and id lead to the survivor), its links move to the survivor. Nothing is deleted. Person only (a model — 403). Codes: 409 merge_kind, merge_crystal, merge_retired, merge_in_team_copy; 400 merge_text, merge_self; 404 merge_missing. A record of a connected cloud crystal — merged on the team server"
       requestBody:
         required: true
         content:
@@ -5010,7 +5010,7 @@ paths:
     post:
       tags: [write]
       operationId: renameTag
-      summary: "tags.rename: rename a tag in the current revision of every record of the personal crystals, or merge it into the tag that already has that name (only with merge true and the exact spelling of the target the service named); records of a connected team crystal and records with a revision waiting for a decision are skipped and counted. Only the person in the session of the local app — a model, a token and a request without the app cookie get 403 person_required; a team server — 403 off_in_team; no tag — 404 tag_not_found; the name exists — 409 tag_exists with target {tag, count, change, stay}; the existing tag cannot be written after # (a space) — 409 tag_unwritable with target {tag, count}: rename that tag first; a name that is not a tag — 422 tag_invalid"
+      summary: "tags.rename: rename a tag in the current revision of every record of the personal crystals, or merge it into the tag that already has that name (only with merge true and the exact spelling of the target the service named); records of a connected cloud crystal and records with a revision waiting for a decision are skipped and counted. Only the person in the session of the local app — a model, a token and a request without the app cookie get 403 person_required; a team server — 403 off_in_team; no tag — 404 tag_not_found; the name exists — 409 tag_exists with target {tag, count, change, stay}; the existing tag cannot be written after # (a space) — 409 tag_unwritable with target {tag, count}: rename that tag first; a name that is not a tag — 422 tag_invalid"
       requestBody:
         required: true
         content:
@@ -6355,7 +6355,7 @@ paths:
     get:
       tags: [team]
       operationId: listTeamMembers
-      summary: "Members of the team crystal with their roles and live token counts, removed ones too. An administrator sees everyone; a member who is not one sees themselves and the people they invited («Мои приглашённые»). The person (not a model)"
+      summary: "Members of the cloud crystal with their roles and live token counts, removed ones too. An administrator sees everyone; a member who is not one sees themselves and the people they invited («Мои приглашённые»). The person (not a model)"
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamMemberList" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -7050,7 +7050,7 @@ paths:
     post:
       tags: [sync]
       operationId: syncCrystal
-      summary: "A connected team crystal on the member's own amemo: now — exchange now; resend — send refused records again; resend_lost — send lost revisions again; enable — turn synchronisation on (the copy is downloaded); disable — turn it off and remove the local copy, only with confirm, after unsent records are moved to the personal crystal move_to (409 unsent_records, unsent_links, 400 confirm_required). Records that personal records refer to stay. enable and disable — only a person. Off on a team server"
+      summary: "A connected cloud crystal on the member's own amemo: now — exchange now; resend — send refused records again; resend_lost — send lost revisions again; enable — turn synchronisation on (the copy is downloaded); disable — turn it off and remove the local copy, only with confirm, after unsent records are moved to the personal crystal move_to (409 unsent_records, unsent_links, 400 confirm_required). Records that personal records refer to stay. enable and disable — only a person. Off on a team server"
       requestBody:
         required: true
         content:
@@ -7111,7 +7111,7 @@ paths:
     post:
       tags: [sync]
       operationId: publishToCrystal
-      summary: "Publish personal records into a connected team crystal: the same records (ids, revisions, author) move there and go to the server at the next exchange; records they refer to — with with_links, except records about a person (409 chain_required without it). The crystal lacks a kind of the records — 409 kind_missing. Only a person. Off on a team server"
+      summary: "Publish personal records into a connected cloud crystal: the same records (ids, revisions, author) move there and go to the server at the next exchange; records they refer to — with with_links, except records about a person (409 chain_required without it). The crystal lacks a kind of the records — 409 kind_missing. Only a person. Off on a team server"
       requestBody:
         required: true
         content:
@@ -7397,7 +7397,7 @@ paths:
     delete:
       tags: [sync]
       operationId: disconnectRemote
-      summary: "Disconnect a team crystal (amemo remote remove): the token of this device is revoked on the server when it answers; a local copy stays readable and guarded (detached), nothing is deleted; connecting the same crystal again resumes the exchange. Only a person. Off on a team server"
+      summary: "Disconnect a cloud crystal (amemo remote remove): the token of this device is revoked on the server when it answers; a local copy stays readable and guarded (detached), nothing is deleted; connecting the same crystal again resumes the exchange. Only a person. Off on a team server"
       responses:
         "200":
           description: OK
@@ -7852,14 +7852,14 @@ paths:
     get:
       tags: [sync]
       operationId: getSyncKeys
-      summary: "Team server (feature keys): the ids of the signed-in person in this crystal, the computers, the statements and the public keys; keys_mark as in GET /sync/state. The person (no model, no token for AI)"
+      summary: "Team server (feature keys): the ids of the signed-in person in this crystal, the computers, the statements and the public keys; keys_mark as in GET /sync/state. The person (no model, no token for an agent)"
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SyncKeys" } } } }
         default: { $ref: "#/components/responses/Problem" }
     put:
       tags: [sync]
       operationId: putSyncKeys
-      summary: "Team server (feature keys): present the id, computers, cancels and replaces of the signed-in person. Cancels first; person only for the uid of the token; the first statement of a token counts as its join (how by its invitation), later ones as put (waiting). Writes access_token.key. Nothing new — no change log row. More than 20 computers, or 5 new a day — 429 too_many. The person (no model, no token for AI)"
+      summary: "Team server (feature keys): present the id, computers, cancels and replaces of the signed-in person. Cancels first; person only for the uid of the token; the first statement of a token counts as its join (how by its invitation), later ones as put (waiting). Writes access_token.key. Nothing new — no change log row. More than 20 computers, or 5 new a day — 429 too_many. The person (no model, no token for an agent)"
       requestBody:
         required: true
         content:
@@ -7893,7 +7893,7 @@ paths:
     get:
       tags: [sync]
       operationId: getSyncChanges
-      summary: "Team server: the changes of the team crystal after a position, as amem.sync/1 documents. A batch never splits a transaction and carries everything its documents refer to. Reader"
+      summary: "Team server: the changes of the cloud crystal after a position, as amem.sync/1 documents. A batch never splits a transaction and carries everything its documents refer to. Reader"
       parameters:
         - { name: after, in: query, required: false, schema: { type: integer, minimum: 0, default: 0 } }
         - { name: mark, in: query, required: false, schema: { type: string, format: uuid }, description: "The mark of the position after; required when after > 0. Another mark — 409 cursor_unknown (the server was restored or rebuilt)" }
@@ -7909,7 +7909,7 @@ paths:
     get:
       tags: [sync]
       operationId: getSyncObject
-      summary: "Team server: the bytes of a file cited by a revision of the team crystal; the client checks the digest. A file sent without its bytes (files_optional, lit-29) answers 404 not_sent. Reader"
+      summary: "Team server: the bytes of a file cited by a revision of the cloud crystal; the client checks the digest. A file sent without its bytes (files_optional, lit-29) answers 404 not_sent. Reader"
       responses:
         "200": { description: OK, content: { application/octet-stream: { schema: { type: string, format: binary } } } }
         "404": { $ref: "#/components/responses/Problem" }
@@ -10502,7 +10502,7 @@ components:
               join: { type: string }
         statements: { type: array, items: { $ref: "#/components/schemas/SignedEnvelope" } }
         public: { type: object, additionalProperties: { type: string } }
-        live: { type: integer, description: "Other computers of the person that can still vouch for a new one: live tokens, not for AI, whose key is vouched or not presented yet. 0 — a new computer makes a new key itself (absent on an older server)" }
+        live: { type: integer, description: "Other computers of the person that can still vouch for a new one: live tokens, not for an agent, whose key is vouched or not presented yet. 0 — a new computer makes a new key itself (absent on an older server)" }
         keys_mark: { type: string }
     TeamIds:
       type: object
@@ -10546,7 +10546,7 @@ components:
         name: { type: [string, "null"], description: "The name of the signed-in person on this server (feature name): another computer of the same person takes a new name from here" }
         kinds:
           type: object
-          description: "The kinds the team crystal accepts and the personal kinds (an optional field of amem.sync/1: an older client ignores it)"
+          description: "The kinds the cloud crystal accepts and the personal kinds (an optional field of amem.sync/1: an older client ignores it)"
           required: [allowed, personal, changed_at]
           properties:
             allowed: { type: array, items: { type: string } }
@@ -10555,7 +10555,7 @@ components:
         features:
           type: array
           items: { type: string }
-          description: "What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch; agent_token — POST /team/tokens gives a token for AI; pass_on — GET and PUT /team/settings («Приглашают»); keys — GET and PUT /sync/keys, keys of the person document, key_sets and keys_mark; cards — bodies of document cards (bib, bib_en, bib_by) and checked in a push; signatures — signature of a pushed record and of a proposal in /submit, signatures of a revision document; people — GET and PUT /people/cards, DELETE /people/cards/me and the number people; reopen — answer reopen of POST /records/{ref}/versions/proposals/{id}; card_home — a card edit from a copy keeps the fields a card never sends, except those named in home_removed (POST /submit, a pushed record with base); catalyst — Catalyst of a member (model:keeper.anna) changes a word or the kind of a record of that member and reverts the batches of his own links"
+          description: "What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch; agent_token — POST /team/tokens gives a token for an agent; pass_on — GET and PUT /team/settings («Приглашают»); keys — GET and PUT /sync/keys, keys of the person document, key_sets and keys_mark; cards — bodies of document cards (bib, bib_en, bib_by) and checked in a push; signatures — signature of a pushed record and of a proposal in /submit, signatures of a revision document; people — GET and PUT /people/cards, DELETE /people/cards/me and the number people; reopen — answer reopen of POST /records/{ref}/versions/proposals/{id}; card_home — a card edit from a copy keeps the fields a card never sends, except those named in home_removed (POST /submit, a pushed record with base); catalyst — Catalyst of a member (model:keeper.anna) changes a word or the kind of a record of that member and reverts the batches of his own links"
         pass_on: { type: boolean, description: "«Приглашают: все» (feature pass_on)" }
         key_sets: { type: array, items: { type: string }, description: "Signature sets a client may sign with (feature keys)" }
         people: { type: integer, description: "The last number of the list of Pass Cards (feature people): a client reads the list only when it grew" }
@@ -11603,9 +11603,9 @@ components:
         atoms: { type: integer, description: "Records in use in the crystal: without those put away, refuted or joined with another" }
         atoms_all: { type: integer, description: "Records of every status: so many move with POST /crystals/{id}/merge" }
         created_at: { type: string, format: date-time }
-        unread: { type: [integer, "null"], description: "News of this crystal the person has not read (GET /crystals/{id}/news, default events). A connected team crystal — from the last exchange, without the network; null — unknown" }
+        unread: { type: [integer, "null"], description: "News of this crystal the person has not read (GET /crystals/{id}/news, default events). A connected cloud crystal — from the last exchange, without the network; null — unknown" }
         remote:
-          description: "A team crystal connected on this device (amemo remote): its exchange with the server; null — a personal crystal. Absent on a team server"
+          description: "A cloud crystal connected on this device (amemo remote): its exchange with the server; null — a personal crystal. Absent on a team server"
           oneOf:
             - type: "null"
             - $ref: "#/components/schemas/CrystalRemote"
@@ -11838,7 +11838,7 @@ components:
         stored: { type: boolean, description: "The list was chosen; false — the default" }
         allowed: { type: [array, "null"], items: { type: string } }
         personal: { type: array, items: { type: string } }
-        team: { type: boolean, description: "A team crystal: models never write personal kinds into it" }
+        team: { type: boolean, description: "A cloud crystal: models never write personal kinds into it" }
         changed_at: { type: [string, "null"], format: date-time }
         upgraded_at: { type: [string, "null"], format: date-time, description: "The list was set when this version was installed on a crystal that already had records: every kind used in it plus the default four. A queued record of a kind outside the list is rejected and stays with its author" }
         defaults: { type: object, required: [allowed, personal], properties: { allowed: { type: array, items: { type: string } }, personal: { type: array, items: { type: string } } } }
@@ -11884,7 +11884,7 @@ components:
         events: { type: array, items: { $ref: "#/components/schemas/NewsEvent" } }
         cursor: { type: string, description: "Pass it to POST /crystals/{id}/read to mark exactly this answer as read" }
         mark: { type: [string, "null"] }
-        offline: { type: boolean, description: "A connected team crystal without a connection: the events of the last exchange (at most five, the default events), not the server's answer" }
+        offline: { type: boolean, description: "A connected cloud crystal without a connection: the events of the last exchange (at most five, the default events), not the server's answer" }
         fetched_at: { type: [string, "null"], format: date-time, description: "With offline — when the events were received" }
 
     ReplacementStep:
@@ -12038,7 +12038,7 @@ components:
       type: object
       required: [id, ref, auto, at, undoable, agent]
       properties:
-        id: { type: [string, "null"], description: "Merge id: POST /merges/{id}/undo; null on a copy of a team crystal, where POST /records/{ref}/merge/undo undoes it on the server" }
+        id: { type: [string, "null"], description: "Merge id: POST /merges/{id}/undo; null on a copy of a cloud crystal, where POST /records/{ref}/merge/undo undoes it on the server" }
         ref: { type: string, description: "The other record of the merge" }
         label: { type: [string, "null"] }
         auto: { type: boolean, description: "Catalyst merged the two records by himself" }
@@ -13146,10 +13146,10 @@ components:
             required: [why, count]
             additionalProperties: false
             properties:
-              why: { type: string, enum: [pending, invalid, team], description: "pending — a revision waits for the person's decision; invalid — the record could not be written; team — a record of a connected team crystal" }
+              why: { type: string, enum: [pending, invalid, team], description: "pending — a revision waits for the person's decision; invalid — the record could not be written; team — a record of a connected cloud crystal" }
               count: { type: integer, minimum: 1 }
-              crystal: { type: string, description: "The name of the team crystal (why team)" }
-              crystal_id: { type: string, format: uuid, description: "The id of the team crystal (why team): the records the link opens are there" }
+              crystal: { type: string, description: "The name of the cloud crystal (why team)" }
+              crystal_id: { type: string, format: uuid, description: "The id of the cloud crystal (why team): the records the link opens are there" }
     VocabEntry:
       type: object
       required: [code, label]

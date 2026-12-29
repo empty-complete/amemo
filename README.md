@@ -1,11 +1,11 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/banner-dark.svg">
-    <img alt="amemo — another memory" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/banner-light.svg" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a20/docs/assets/readme/banner-dark.svg">
+    <img alt="amemo — another memory" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a20/docs/assets/readme/banner-light.svg" width="100%">
   </picture>
 </p>
 
-<h3 align="center">Shared memory for people and AI agents.</h3>
+<h3 align="center">Shared memory for people and agents.</h3>
 
 <p align="center">
   Write a thought down while you remember it. It stays next to what your agents have observed.
@@ -15,7 +15,7 @@
 <p align="center">
   <a href="https://github.com/empty-complete/amemo/actions/workflows/ci.yml"><img alt="Tests" src="https://img.shields.io/github/actions/workflow/status/empty-complete/amemo/ci.yml?branch=main&label=tests&style=flat-square"></a>
   <a href="https://github.com/empty-complete/amemo/actions/workflows/web.yml"><img alt="Web UI" src="https://img.shields.io/github/actions/workflow/status/empty-complete/amemo/web.yml?branch=main&label=web%20ui&style=flat-square"></a>
-  <a href="https://github.com/empty-complete/amemo/blob/v0.1.0a19/LICENSE.txt"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-2a78d6?style=flat-square"></a>
+  <a href="https://github.com/empty-complete/amemo/blob/v0.1.0a20/LICENSE.txt"><img alt="License: AGPL-3.0" src="https://img.shields.io/badge/license-AGPL--3.0-2a78d6?style=flat-square"></a>
   <img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-3776ab?style=flat-square&logo=python&logoColor=white">
   <img alt="PostgreSQL 18 with pgvector" src="https://img.shields.io/badge/PostgreSQL-18%20%C2%B7%20pgvector-4169e1?style=flat-square&logo=postgresql&logoColor=white">
   <img alt="Status: alpha" src="https://img.shields.io/badge/status-alpha-eb6834?style=flat-square">
@@ -30,13 +30,13 @@
   <a href="#cloud-crystals-and-working-as-a-team"><b>Team</b></a> ·
   <a href="#documentation"><b>Documentation</b></a> ·
   <a href="#roadmap"><b>Roadmap</b></a> ·
-  <a href="https://github.com/empty-complete/amemo/blob/v0.1.0a19/README.ru.md"><b>Русский</b></a>
+  <a href="https://github.com/empty-complete/amemo/blob/v0.1.0a20/README.ru.md"><b>Русский</b></a>
 </p>
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/map-dark.png">
-    <img alt="The Memory Map: the records of the sample crystal and the links between them" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/map-light.png" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a20/docs/assets/readme/en/map-dark.png">
+    <img alt="The Memory Map: the records of the sample crystal and the links between them" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a20/docs/assets/readme/en/map-light.png" width="100%">
   </picture>
 </p>
 
@@ -47,8 +47,8 @@
 > When amemo updates itself, it makes a backup before it changes the database. If you update by hand, make a backup
 > first: `amemo backup create`.
 
-**New in 0.1.0a19:** [documents and sources](#documents-and-sources), [people and the private
-key](#people-and-the-private-key), [writing together and a network of crystals](#cloud-crystals-and-working-as-a-team).
+**New in 0.1.0a20:** [a search window, tabs, editing by voice and auto backup](#features), [requests in notes, files in a
+question and a model of your own](#catalyst), [what each app may do](#agents).
 
 ## Download and install
 
@@ -56,7 +56,8 @@ key](#people-and-the-private-key), [writing together and a network of crystals](
 an installer for the current user, with no administrator rights and no terminal. The wizard downloads PostgreSQL,
 Python and the semantic search model (about 450 MB) and creates a crystal in the folder you choose. Then it connects
 the programs you tick among those it finds: Claude Code, the Claude app, Codex, VS Code, Cursor, OpenCode, Gemini CLI,
-Kimi Code, Orca IDE. The app updates itself; you can turn this off in its tray menu.
+Kimi Code, Orca IDE. On a new computer **Restore from a backup** brings the crystals back from the
+folder of the auto backup. The app updates itself; you can turn this off in its tray menu.
 
 The installer is not code-signed yet. If SmartScreen says "Windows protected your PC", choose **More info → Run
 anyway**. Every version is on the [releases page](https://github.com/empty-complete/amemo/releases).
@@ -69,7 +70,7 @@ Install amemo on this computer following https://raw.githubusercontent.com/empty
 
 The agent looks at what is already installed, sets up PostgreSQL with pgvector, amemo itself, and connects it to your
 agents. It asks before `sudo`, a reboot or a large download. The steps are in
-[`docs/install-agent.md`](https://github.com/empty-complete/amemo/blob/v0.1.0a19/docs/install-agent.md). On Windows the installer is easier: the agent path without Docker
+[`docs/install-agent.md`](https://github.com/empty-complete/amemo/blob/v0.1.0a20/docs/install-agent.md). On Windows the installer is easier: the agent path without Docker
 downloads another 2–3 GB of build tools.
 
 **Linux, macOS and servers.** You need Python 3.11+ and Docker for PostgreSQL 18 with pgvector:
@@ -84,12 +85,12 @@ amemo connect all                                  # connect Claude Code, Codex 
 amemo serve                                        # open http://127.0.0.1:8767/ui/
 ```
 
-Your own PostgreSQL without Docker, the documents folder, Docker compose and updates are in [docs/service.md](https://github.com/empty-complete/amemo/blob/v0.1.0a19/docs/service.md).
+Your own PostgreSQL without Docker, the documents folder, Docker compose and updates are in [docs/service.md](https://github.com/empty-complete/amemo/blob/v0.1.0a20/docs/service.md).
 
 ## Why amemo
 
-A thought can outlive the session where you wrote it down. In amemo it gets its own address. At that address lives an
-**atom**: a thought, a question or a fact from a document. You can go back to an earlier revision and follow links to
+A thought can outlive the session where you wrote it down. In amemo it gets its own address. At that address lives a
+**record**: a thought, a question or a fact from a document. You can go back to an earlier version and follow links to
 other records.
 
 <table>
@@ -98,7 +99,7 @@ other records.
       <b>A claim from a document has its quote</b><br>The quote is checked against the real text of the file: a PDF page, a Markdown section, a range of spreadsheet cells.
     </td>
     <td width="50%" valign="top">
-      <b>Nothing is overwritten</b><br>Every edit is a new revision with a reason, an author and a content hash. A mistake is not erased but replaced.
+      <b>Nothing is overwritten</b><br>Every edit is a new version with a reason, an author and a content hash. A mistake is not erased but replaced.
     </td>
   </tr>
   <tr>
@@ -116,21 +117,20 @@ other records.
 <table>
   <tr>
     <td width="50%" valign="top">
-      <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/record-dark.png"><img alt="The record TH-20 humidity accuracy: its value, its text and the quote highlighted on the PDF page" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/record-light.png"></picture>
+      <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a20/docs/assets/readme/en/record-dark.png"><img alt="The record TH-20 humidity accuracy: its value, its text and the quote highlighted on the PDF page" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a20/docs/assets/readme/en/record-light.png"></picture>
       <h3>A claim next to its source</h3> A record reads like a note: properties, a Markdown body and the quote highlighted on the real page of the file. Files stay in their folder: amemo remembers their place and fingerprint and does not copy them.
     </td>
     <td width="50%" valign="top">
-      <b>New</b><br>
-      Answer access requests, choose between two values and decide whether to accept an edit to your text.
+      <h3>New: only what needs you</h3> Let a person in, choose between two values, accept an edit to your text. Agents check each other and do not ask you to confirm their records. What Catalyst did is listed below the questions: <b>Undo</b> takes a merge back, <b>Remove</b> takes a link away.
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/card-dark.png"><img alt="The WS-100 automatic weather station record, with each value linked to the record it came from" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/card-light.png"></picture>
+      <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a20/docs/assets/readme/en/card-dark.png"><img alt="The WS-100 automatic weather station record, with each value linked to the record it came from" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a20/docs/assets/readme/en/card-light.png"></picture>
       <h3>Properties of a record</h3> The kind’s profile lists the parameters a record needs. Each value on the record’s page leads to the record it came from. If records disagree, both values appear. An agent sees what is missing (<code>amemo_card</code>). The list is built from the records on the fly, so it does not go stale.
     </td>
     <td width="50%" valign="top">
-      <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/agent-dark.png"><img alt="An agent session over MCP: amemo_search, amemo_get with the source quote, amemo_helpful" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/agent-light.png"></picture>
+      <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a20/docs/assets/readme/en/agent-dark.png"><img alt="An agent session over MCP: amemo_search, amemo_get with the source quote, amemo_helpful" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a20/docs/assets/readme/en/agent-light.png"></picture>
       <h3>Memory for agents</h3> Claude Code, Codex, OpenCode and other agents ask amemo first. They read short cards, fetch only the records they need and mark what helped. This costs fewer tokens than reading whole files.
     </td>
   </tr>
@@ -145,8 +145,12 @@ other records.
 - **Several crystals.** You can keep a separate crystal for a topic, a project or notes moved from another app.
   Create, rename or merge them in Settings → Crystals. In the record list and in search, choose **Filters → Crystal**.
   On the Capture screen and on the map, use the switcher to see one crystal or **All crystals**. New records go to
-  **Inbox** or to the crystal chosen at the capture field or in Settings → Crystals. A record begun on another record's page goes to the same
-  crystal. The default for agents is **From agents**.
+  **Inbox** or to the crystal chosen at the capture field or in Settings → Crystals. A record begun on another record's
+  page goes to the same crystal. The default for agents is **From agents**.
+- **Editing by voice.** On a record press <kbd>Ctrl</kbd>+<kbd>R</kbd>, say what to change and press <kbd>Enter</kbd>. The
+  changes are marked in the text, and nothing is saved until you press **Accept**.
+- **Kinds of records.** A kind is a Markdown text and the properties a new record begins with. Change one or make your
+  own in Settings → Atoms → **Record kinds**.
 - **Moving from Obsidian, Notion and Evernote.** Settings → Crystals → Add → **Move notes**: amemo shows what it
   will move and what it cannot, then moves notes, folders, tags, links and attachments into a new crystal. The PDFs
   of an Obsidian folder stay where they lie.
@@ -157,7 +161,10 @@ other records.
   opens the search window: records, documents, people, pages and actions in one list; <kbd>/</kbd> there opens
   the filters.
 - **History.** **New → Changes** shows what people and agents wrote. For a group of edits by an agent,
-  choose **Undo all**. For a group of new records, choose **Remove all**. Bundles of records are exported and imported in Settings → Crystals → **Export to file** or **Import from file**.
+  choose **Undo all**. For a group of new records, choose **Remove all**.
+- **Backups and files.** Settings → General → **Auto backup** copies the database and the files amemo keeps to a folder
+  of yours every day, week or month. Records go to a file and come from one in Settings → Crystals → **Export to file**
+  and **Import from file**.
 - **Tabs.** In the app, <kbd>Ctrl</kbd> and a click open a record, a folder or a section in a new tab. The tabs come
   back after a restart. In a browser its own tabs do this.
 
@@ -165,9 +172,9 @@ other records.
 
 Open **Documents** in the left column and choose **Add** → **Files…** or **Folder…**. In a browser, choose files
 in the system dialog or enter a path for a folder. The file stays in place. amemo keeps its card, location,
-fingerprint and quotes. **Keep copy** saves a copy. Settings → Documents counts and removes copies. A backup
-with files: Settings → Crystals → **Technical details** → **About this crystal** → **Technical details**, tick **With files** and press
-**Back up**.
+fingerprint and quotes. **Keep copy** saves a copy. **Auto backup** and `amemo backup create --snapshot` carry it, a
+plain `amemo backup create` holds the database only. When a copy is not needed any more, the page says how much space
+it takes and offers to remove it.
 
 - **A card for any document:** an article, a book, a standard, a report, a letter, a drawing. It is there even when
   only the file name is known. For a card without a file, choose **Add** → **By link or DOI…**, enter the link,
@@ -183,8 +190,8 @@ with files: Settings → Crystals → **Technical details** → **About this cry
   **More** → **Send to Zotero…**.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/documents-dark.png">
-  <img alt="Documents with file status and a selection. Reference list and Export are under More" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/documents-light.png" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a20/docs/assets/readme/en/documents-dark.png">
+  <img alt="Documents with file status and a selection. Reference list and Export are under More" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a20/docs/assets/readme/en/documents-light.png" width="100%">
 </picture>
 
 ## People and the private key
@@ -209,22 +216,22 @@ The recordings below show the real service on a sample crystal: weather stations
 
 **Start with one thought.** The field is on the first screen. Type a thought and press <kbd>Enter</kbd>.
 
-<img alt="Capture: a thought is typed on the Capture screen, Ctrl+Enter saves it, and a link to the note appears under the field" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/demo-write.gif" width="100%">
+<img alt="Capture: a thought is typed on the Capture screen, Ctrl+Enter saves it, and a link to the note appears under the field" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a20/docs/assets/readme/en/demo-write.gif" width="100%">
 
 **From a question to the source.** Search, open a record, and the quote is highlighted on the real PDF page, in the dark theme too.
 
-<img alt="A search for humidity accuracy, the record about the TH-20 sensor, the quote highlighted on the PDF page, then the dark theme" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/demo-source.gif" width="100%">
+<img alt="A search for humidity accuracy, the record about the TH-20 sensor, the quote highlighted on the PDF page, then the dark theme" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a20/docs/assets/readme/en/demo-source.gif" width="100%">
 
 **New from the keyboard.** Press <kbd>G</kbd>, <kbd>N</kbd>. Move through questions with
 <kbd>J</kbd> and <kbd>K</kbd>. Press <kbd>1</kbd> or <kbd>2</kbd> to choose the left or right answer.
 
 **Values.** Everything known about the station is on its page. Press a value to open the record it came from.
 
-<img alt="The WS-100 automatic weather station: its values, a press on one opens the record it came from" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/demo-card.gif" width="100%">
+<img alt="The WS-100 automatic weather station: its values, a press on one opens the record it came from" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a20/docs/assets/readme/en/demo-card.gif" width="100%">
 
 **The Memory Map.** Arrow keys follow the links, <kbd>Enter</kbd> opens the record, <kbd>Esc</kbd> clears the selection.
 
-<img alt="The Memory Map lays itself out, arrow keys follow the links, Enter opens a record" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/demo-map.gif" width="100%">
+<img alt="The Memory Map lays itself out, arrow keys follow the links, Enter opens a record" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a20/docs/assets/readme/en/demo-map.gif" width="100%">
 
 ## Agents
 
@@ -283,7 +290,7 @@ all your own crystals, for all cloud ones, and for any crystal apart. By default
 crystals and only reads cloud ones. **Agents** on the page of a crystal shows the same from the other side. A change
 works at once, without a new sign-in. A site or a key does not see a crystal you make later until you open it there.
 
-MCP tools, manual settings, the plugin and the hooks are in [docs/agents.md](https://github.com/empty-complete/amemo/blob/v0.1.0a19/docs/agents.md).
+MCP tools, manual settings, the plugin and the hooks are in [docs/agents.md](https://github.com/empty-complete/amemo/blob/v0.1.0a20/docs/agents.md).
 
 ## Catalyst
 
@@ -309,24 +316,14 @@ record by **Write it down** beside Catalyst or in the menu of its message. The l
 are in Settings → Catalyst → **Answers**. **Helpers** there shows who it gives work to, each with a task. One
 that works on request can have a model of its own.
 
-- **Files in a question.** Choose **+**, drop files on the panel or paste a picture. Attach up to five files, 20 MB
-  each, or 5 MB per picture. Catalyst reads UTF-8 text, PDF text, DOCX, XLSX and PPTX on this computer at once; a file
-  that cannot be used says so before you send. It removes `<private>…</private>` spans and gives the agent whole pages,
-  up to 40,000 characters, and only with the question. The original stays on this computer with the conversation.
-  Delete the conversation to remove its copies. The files are outside sync and backups.
-  Not every model reads pictures. Until you send them they stay in the page, which shrinks them; together they can take
-  up to 7 MB. The service discards a picture after the exchange. A follow-up in the same conversation sends it again
-  from the memory of the open page. After a reload **The picture was not kept** stands in its place.
-  A question goes on its way with the panel closed too. If it did not leave, **Try again** stands beside it.
-- **Connections and spending.** You set the order of the connections in Settings → Catalyst → **Usage** →
-  **Connections and spending**. Jobs spend no money by an API key until you choose a sum there in **Jobs by key
-  per day**. Answers and background work have separate costs when Catalyst uses a key. At a subscription limit,
-  jobs wait for the next free try. You can choose a paid key instead. Catalyst shows the most the remaining steps
-  can cost when their prices are known. A changed key or a higher total needs your approval again.
-  After six retries without a known reset time, choose **Go on** to try again.
-  Without a subscription, or when the key comes first in the order, jobs use it within your daily budget.
-  Crystal checks and web searches start only when you press the button. You see the spending limit and the words
-  that will leave your computer before you press it.
+- **Files in a question.** Choose **+**, drop files on the panel or paste a picture: up to five files of 20 MB, a picture
+  of 5 MB. Catalyst reads text, PDF text, DOCX, XLSX and PPTX on this computer and gives the agent whole pages, up to
+  40,000 characters, only with the question and without `<private>…</private>`. Files stay on this computer until you
+  delete the conversation. A picture goes to the model whole and is not kept after a reload of the page.
+- **Connections and spending.** Settings → Catalyst → **Usage** → **Connections and spending** sets the order of the
+  connections. Jobs spend no money by an API key until you choose a sum in **Jobs by key per day**; answers and
+  background work by a key are paid apart from it. At a subscription limit a job waits, or you let it go on for money.
+  Before a check of a crystal or a search on the web starts, you see the limit and the words that will leave.
 - **What it may do.** Settings → Catalyst → **Crystals** gives every crystal **Read and write**, **Read** or **No
   access**. By default Catalyst writes in your own crystals and only reads cloud ones. Only you can delete or
   publish. It remembers conclusions about you only if you turned on **Remember me** in **Memory**. By default what you
@@ -345,16 +342,16 @@ that works on request can have a model of its own.
 Larger jobs and background work run while the amemo app for Windows is open. On Linux and macOS larger jobs do not run
 yet, and `amemo maintain now` starts a background pass.
 The jobs of Catalyst's helpers have not been tried on real subscriptions and keys yet. More in
-[docs/agents.md](https://github.com/empty-complete/amemo/blob/v0.1.0a19/docs/agents.md#catalysts-background-work).
+[docs/agents.md](https://github.com/empty-complete/amemo/blob/v0.1.0a20/docs/agents.md#catalysts-background-work).
 
 ## Cloud crystals and working as a team
 
-A cloud crystal lives on [your own server](https://github.com/empty-complete/amemo/blob/v0.1.0a19/docs/team-server.md).
+A cloud crystal lives on [your own server](https://github.com/empty-complete/amemo/blob/v0.1.0a20/docs/team-server.md).
 The server is installed from a ready Docker image. One person with several computers can use it, or a team.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/crystals-dark.png">
-  <img alt="Settings → Crystals: the list of crystals, Connect a crystal, Move notes, and the projects" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/crystals-light.png" width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a20/docs/assets/readme/en/crystals-dark.png">
+  <img alt="Settings → Crystals: the list of crystals with their records, Add, and the crystals for new records" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a20/docs/assets/readme/en/crystals-light.png" width="100%">
 </picture>
 
 - **Invitation.** The server administrator issues an invitation. A member opens Settings → Crystals → Add → **Connect a
@@ -396,17 +393,17 @@ A cloud crystal was tried on a real server on the internet, but not yet between 
   tick **Send**. Records written directly in the cloud crystal go with the next exchange. Attached pictures go
   without a separate tick in that exchange and when you use **Send version**. Page text and file locations never leave.
 - To the members: the id of a record after the pencil; your draft after **Together**; your Pass Card after **Show**.
-- To the model you chose for Catalyst: your question and the chat, the record open beside the talk, the records and
-  files it reads for an answer, a larger job or background work; with a note where it looks for requests, the names of
-  similar records, people, folders and tags; after **Catalyst** → **Ask** on chosen documents or **Fill with Catalyst**
-  → **Ask** on one, the first two pages and the last page of the file. A connected agent gives its model what it reads
-  from amemo, and the records that match your prompt.
-- To the internet: a DOI, arXiv number, ISBN or title after **Look up**; the DOIs of your cards to Crossref, if the
-  list of retracted works does not come and you press **Check** again; a **Search other people's crystals** query to
-  the crystals you keep in brief; the words on the card of a search to Europe PMC after **Search**, and a
-  request for the page whose address you give there; the address of a picture in a text to its site, once: at once
-  if you typed it, after **Show** if it came with a pasted text or an agent or another person wrote it. By itself amemo
-  asks GitHub and PyPI for a new version; nothing of yours goes with it.
+- To the model you chose for Catalyst: your question and the chat, the files and pictures you attach, the record open
+  beside the talk, the records and files it reads for an answer, a larger job or background work; for a voice edit your
+  words and the text; with a note where it looks for requests, the names of similar records, people, folders and tags;
+  after **Fill in cards…** → **Fill in** on chosen documents or **Fill with Catalyst** → **Fill in** on one, the first
+  two pages and the last page of the file. A connected agent gives its model what it reads from amemo, and the records
+  that match your prompt.
+- To the internet: a DOI, arXiv number, ISBN or title after **Look up online** or **Fill in cards…** → **Fill in**; a
+  **Search other people's crystals** query to the crystals you keep in brief; the words on the card of a search to
+  Europe PMC after **Search**, and a request for the page whose address you give there; the address of a picture in a
+  text to its site, once: at once if you typed it, after **Show** if it came with a pasted text or an agent or another
+  person wrote it. By itself amemo asks GitHub and PyPI for a new version; nothing of yours goes with it.
 - To Zotero on this computer: cards and files after **Send to Zotero**; Zotero may upload the files to its server.
 - Your private key: only as a file or the words.
 
@@ -426,22 +423,22 @@ flowchart LR
   base -- search --> agents
 ```
 
-Record statuses, search recipes and the atom format are in the [library reference](https://github.com/empty-complete/amemo/blob/v0.1.0a19/docs/library.md).
+Record statuses, search recipes and the format of a record are in the [library reference](https://github.com/empty-complete/amemo/blob/v0.1.0a20/docs/library.md).
 
 ## Documentation
 
 | | |
 |---|---|
-| [Service](https://github.com/empty-complete/amemo/blob/v0.1.0a19/docs/service.md) | Starting it, your own PostgreSQL, updates, Docker compose, OCR, semantic search, access and tokens |
-| [Command line](https://github.com/empty-complete/amemo/blob/v0.1.0a19/docs/cli.md) | All commands by group, exit codes, settings and environment |
-| [Agents](https://github.com/empty-complete/amemo/blob/v0.1.0a19/docs/agents.md) | MCP tools, manual settings, the plugin and hooks, the explorer in a chat, Catalyst's background work |
-| [Library reference](https://github.com/empty-complete/amemo/blob/v0.1.0a19/docs/library.md) | The Python library: data model, search, checks, bundles, backups |
-| [Cloud crystal server](https://github.com/empty-complete/amemo/blob/v0.1.0a19/docs/team-server.md) | Setting up a server, invitations, roles, backups |
-| [Install with your agent](https://github.com/empty-complete/amemo/blob/v0.1.0a19/docs/install-agent.md) | Steps for Claude Code or Codex |
-| [HTTP API v1](https://github.com/empty-complete/amemo/blob/v0.1.0a19/docs/api/) | The OpenAPI contract between the service and the web UI (notes in Russian) |
-| [Web UI](https://github.com/empty-complete/amemo/blob/v0.1.0a19/web/README.md) | How to run and check it during development |
-| [Manifesto](https://github.com/empty-complete/amemo/blob/v0.1.0a19/docs/MANIFESTO.md) | Why amemo exists |
-| [Specs and plans](https://github.com/empty-complete/amemo/blob/v0.1.0a19/docs/superpowers/) | How decisions were made (mostly in Russian) |
+| [Service](https://github.com/empty-complete/amemo/blob/v0.1.0a20/docs/service.md) | Starting it, your own PostgreSQL, updates, Docker compose, OCR, semantic search, access and tokens |
+| [Command line](https://github.com/empty-complete/amemo/blob/v0.1.0a20/docs/cli.md) | All commands by group, exit codes, settings and environment |
+| [Agents](https://github.com/empty-complete/amemo/blob/v0.1.0a20/docs/agents.md) | MCP tools, manual settings, the plugin and hooks, the explorer in a chat, Catalyst's background work |
+| [Library reference](https://github.com/empty-complete/amemo/blob/v0.1.0a20/docs/library.md) | The Python library: data model, search, checks, bundles, backups |
+| [Cloud crystal server](https://github.com/empty-complete/amemo/blob/v0.1.0a20/docs/team-server.md) | Setting up a server, invitations, roles, backups |
+| [Install with your agent](https://github.com/empty-complete/amemo/blob/v0.1.0a20/docs/install-agent.md) | Steps for Claude Code or Codex |
+| [HTTP API v1](https://github.com/empty-complete/amemo/blob/v0.1.0a20/docs/api/) | The OpenAPI contract between the service and the web UI (notes in Russian) |
+| [Web UI](https://github.com/empty-complete/amemo/blob/v0.1.0a20/web/README.md) | How to run and check it during development |
+| [Manifesto](https://github.com/empty-complete/amemo/blob/v0.1.0a20/docs/MANIFESTO.md) | Why amemo exists |
+| [Specs and plans](https://github.com/empty-complete/amemo/blob/v0.1.0a20/docs/superpowers/) | How decisions were made (mostly in Russian) |
 
 ## Roadmap
 
@@ -451,7 +448,8 @@ Record statuses, search recipes and the atom format are in the [library referenc
 - [x] Moving notes from Obsidian, Notion and Evernote.
 - [x] Connecting Claude Code, Claude Desktop, Codex, Gemini CLI, Cursor, Kimi Code, OpenCode, Claude Cloud and ChatGPT
   Cloud.
-- [x] Catalyst: answers from your records, checking drafts, duplicates, deep revision, research, your own helpers.
+- [x] Catalyst: answers from your records, comparing them with their sources, duplicates, a check of a whole crystal,
+  research, requests in notes, your own helpers, a model of your own.
 - [x] Documents without copies, cards, reference lists, BibTeX, RIS, CSL-JSON, Zotero; own id, people, writing together.
 - [ ] Testing on real data: a cloud crystal on a server on the internet and two computers, the sites through
   Tailscale, moving from Notion and Evernote, Catalyst's jobs on real subscriptions and keys.
@@ -468,8 +466,8 @@ docker compose --profile test up -d --wait db-test   # test database: PostgreSQL
 The backup tests need the PostgreSQL 18 client; `AMEMO_TEST_DSNS` names other servers. A missing test database is a
 failure, not a skip. If other tools set `PYTHONPATH` (ROS, for example), run `env -u PYTHONPATH .venv/bin/pytest -q`.
 After editing `amemo/schema/amemo_v1.yaml` run `tools/gen_schema.py`. A change to a pack in `amemo/packs/` needs a new
-`version` in its `pack.yaml` ([`amemo/packs/README.md`](https://github.com/empty-complete/amemo/blob/v0.1.0a19/amemo/packs/README.md)). The web UI is in
-[`web/`](https://github.com/empty-complete/amemo/blob/v0.1.0a19/web/README.md): Node 24+, `npm ci`, `npm run dev:mock` (no service needed), the checks and a sample crystal on
+`version` in its `pack.yaml` ([`amemo/packs/README.md`](https://github.com/empty-complete/amemo/blob/v0.1.0a20/amemo/packs/README.md)). The web UI is in
+[`web/`](https://github.com/empty-complete/amemo/blob/v0.1.0a20/web/README.md): Node 24+, `npm ci`, `npm run dev:mock` (no service needed), the checks and a sample crystal on
 the real service.
 
 Commits follow [Conventional Commits](https://www.conventionalcommits.org/), in English, at most 100 characters.
@@ -494,7 +492,7 @@ also run `web`.
 
 ## License
 
-GNU Affero General Public License v3.0 only (AGPL-3.0-only), see [LICENSE.txt](https://github.com/empty-complete/amemo/blob/v0.1.0a19/LICENSE.txt) and [NOTICE.txt](https://github.com/empty-complete/amemo/blob/v0.1.0a19/NOTICE.txt).
+GNU Affero General Public License v3.0 only (AGPL-3.0-only), see [LICENSE.txt](https://github.com/empty-complete/amemo/blob/v0.1.0a20/LICENSE.txt) and [NOTICE.txt](https://github.com/empty-complete/amemo/blob/v0.1.0a20/NOTICE.txt).
 
 
 You may use, study, change and share amemo freely. If you distribute a modified version, or run one as a

@@ -16,7 +16,7 @@ information into a document or a report: first what memory already holds with a 
    share some of its words. A question about one record, such as a person, a project or a document — `about`
    with its reference (`atm:…` or the old `ent:…` for the same address). The search covers it and its parts.
    A code with a typo finds the nearest one — check it is the right code before relying on it.
-2. **Read.** `amemo_get` only for the records you need; `amemo_card` for the properties of a record by its kind's profile (values from atoms about it),
+2. **Read.** `amemo_get` only for the records you need; `amemo_card` for the properties of a record by its kind's profile (values from the records about it),
    `amemo_similar` and `amemo_timeline` for neighbours and history when the first pass is not enough.
 3. **Answer.** Cite the `atm:…` reference. For a claim from a document, include the document and the cited page,
    sheet or section. For a person's own thought, attribute the words to the author and link the original note.
@@ -50,8 +50,8 @@ it as such.
 **Helpful.** Mark the records the answer relied on with `amemo_helpful` (the `retrieval_id` and the `atm:`
 references from that result): memory learns ranking from these marks.
 
-**Show the route through the notes.** When the user asks to explore visually or see which atoms you opened,
-call `amemo_explore()`. The open panel follows your completed atom reads through `amemo_get` and
+**Show the route through the notes.** When the user asks to explore visually or see which records you opened,
+call `amemo_explore()`. The open panel follows your completed reads through `amemo_get` and
 `amemo_browse(ref=…)`. Search hits and suggested neighbors become visits when opened. If the result
 says `live: false`, the host has no conversation scope. Use `amemo_explore(read_ids=[…])` with the
 `read_id` from the reads for this question. In a text-only host, cite the ordered references and revisions.

@@ -15,9 +15,9 @@ GitHub theme with `<picture>`.
 | `map` | `/?view=map` (en) or `/?view=map&center=` (ru) | The whole crystal as the Memory Map |
 | `record` | `/atom/:ref` | A record with its value and body; the PDF page with the quote highlighted |
 | `review` | `/news` | Three questions on the New page |
-| `card` | `/atom/:ref` | The page of a record: completeness and properties (known, missing, conflict) |
-| `documents` | `/documents` | Documents with the state of their file, some of them chosen, the List and Export buttons |
-| `crystals` | `/settings`, section Crystals | The list of crystals, Connect a crystal, moving from another app, projects |
+| `card` | `/atom/:ref` | The page of a record with its values, each leading to the record it came from |
+| `documents` | `/documents` | Documents with the state of their file, two of them chosen |
+| `crystals` | Settings → Crystals | The list of crystals, Add, and the crystals for new records |
 | `crystal-page` | `/crystal/:id` | The page About of a cloud crystal: what it is about, topics, a neighbour (used in `docs/team-server.md`) |
 | `agent` | — | A real MCP session against `amemo mcp`: `amemo_search` → `amemo_get` → `amemo_helpful`, drawn as a terminal |
 
@@ -32,10 +32,10 @@ GitHub theme with `<picture>`.
 | `write` | A thought typed on the Capture screen, <kbd>Ctrl</kbd>+<kbd>Enter</kbd>, the title of the saved thought as a link, and Undo |
 | `source` | The search window, the record, the quote highlighted on the PDF page, then the dark theme |
 | `review` | <kbd>J</kbd> moves between questions in New, <kbd>2</kbd> answers and Undo takes the question’s place |
-| `card` | A required field marked Needed, a value typed in, completeness growing after the undo window |
+| `card` | The values of a station; a press on one opens the record it came from |
 | `map` | The memory map laying itself out, arrows to pick a record, <kbd>Enter</kbd> to open its record |
 
-The scenes change the base (a new record and a card value), so the workflow runs them after
+The scenes change the base (a new record), so the workflow runs them after
 the screenshots. They come out as the `readme-gifs-<lang>` artifact.
 
 ## Retaking the screenshots
@@ -53,3 +53,6 @@ gh run download <run-id> -n readme-gifs-ru -D docs/assets/readme/ru
 ```
 
 Only the samples are shot: no real bases, paths, or names of people and companies.
+
+The files here are still those of 0.1.0a19: retake them all before the tag of 0.1.0a20. Until then the READMEs leave
+out `review` and its scene, which show the old page Review.

@@ -80,12 +80,13 @@ The sections below cover the rest.
 ## How it works
 
 - **Records** — each record has one kind, such as a fact, decision, formula, project, document or person.
+  In the code, and in parts of this page, a record is an *atom*.
   The kind supplies a template with properties and optional starting text for a new record. A change to the
   template leaves existing records as they are.
 - **Files** — a source file stays where it lies. amemo keeps its digest and path. Copies made by earlier
   versions stay in the OCFL store. A source may also be a web page or a message.
 - **Links** — typed relations between records, with end-pair rules, symmetry and retirement instead of deletion.
-- **Revisions** — nothing is overwritten: every change is a new revision with
+- **Revisions** — nothing is overwritten: every change is a new revision (a *version* on the screens) with
   a canonical body and a content hash (JSON Canonicalization Scheme, `sha256-c1:`).
 - **Checks** — sources are resolved to file versions and digests, the quote
   matcher finds a quote in the actual file text, and every submitted record goes
