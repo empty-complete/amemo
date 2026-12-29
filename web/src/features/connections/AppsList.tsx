@@ -9,6 +9,7 @@ import { formatTime } from "../../ui/format";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { Leaving } from "../../ui/Leaving";
+import { MovingRows, shortOrder } from "../../ui/motion/RowsMove";
 import { RegionState } from "../../ui/RegionState";
 import { PageHead } from "../settings/PageHead";
 import { Gray, Group, Item } from "../settings/Row";
@@ -51,7 +52,7 @@ export function AppsList({ toAddress }: { toAddress?: boolean }) {
 
 function Page({ toAddress }: { toAddress?: boolean }) {
   const { t } = useTranslation();
-  const { list, families, places } = useApps();
+  const { list, families, places, cloud } = useApps();
   const none = !!list.data && !places.some(isFound);
   if (!list.data)
     return (
@@ -73,6 +74,7 @@ function Page({ toAddress }: { toAddress?: boolean }) {
   // nothing is found on this computer: one short list, no headings
   const short = heads.every((f) => f.places.length < 2);
   const others = families.filter((f) => !isHead(f.id)).flatMap((f) => f.places);
+  const order = shortOrder(short ? places : others, (p) => p.id, cloud === null ? 0 : 1);
   const rest = (
     <>
       {others.map((p) =>
@@ -88,14 +90,14 @@ function Page({ toAddress }: { toAddress?: boolean }) {
       <Heard />
       {short ? (
         <Group short label={t("apps.lead")}>
-          <ul className="setlist" data-tail="">
+          <MovingRows order={order} className="setlist" data-tail="">
             {heads
               .flatMap((f) => f.places)
               .map((p) => (
                 <PlaceRow key={p.id} place={p} />
               ))}
             {rest}
-          </ul>
+          </MovingRows>
         </Group>
       ) : (
         <>
@@ -103,9 +105,9 @@ function Page({ toAddress }: { toAddress?: boolean }) {
             <FamilyRows key={f.id} family={f} />
           ))}
           <Group short title={t("apps.others")}>
-            <ul className="setlist" data-tail="">
+            <MovingRows order={order} className="setlist" data-tail="">
               {rest}
-            </ul>
+            </MovingRows>
           </Group>
         </>
       )}
@@ -224,11 +226,11 @@ function FamilyRows({ family: { id, places } }: { family: Family }) {
           />
         </ul>
         <Unfold open={open} id={under}>
-          <ul className="setlist apps__places" data-tail="">
+          <MovingRows order={shortOrder(places, (p) => p.id)} className="setlist apps__places" data-tail="">
             {places.map((p) => (
               <PlaceRow key={p.id} place={p} inside />
             ))}
-          </ul>
+          </MovingRows>
         </Unfold>
       </Group>
     </div>

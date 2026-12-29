@@ -73,8 +73,8 @@ export class RowsMove extends Component<Props> {
 }
 
 /** A small list only: skip both measurements when either side of the change is long or follows typing. */
-export function shortOrder<T>(rows: readonly T[], key: (row: T) => string) {
-  return rows.length > MANY ? null : rows.map(key).join("\n");
+export function shortOrder<T>(rows: readonly T[], key: (row: T) => string, extra = 0) {
+  return rows.length + extra > MANY ? null : rows.map(key).join("\n");
 }
 
 export function MovingRows({ order, children, ...list }: ComponentProps<"ul"> & { order: string | null }) {

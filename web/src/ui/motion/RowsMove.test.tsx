@@ -44,6 +44,7 @@ test("a long list is never measured, even when it becomes short again", () => {
     );
   };
   const measure = vi.spyOn(Element.prototype, "getBoundingClientRect");
+  expect(shortOrder(Array<string>(10).fill("a"), (id) => id, 1)).toBeNull();
   const { rerender } = render(row(10));
   rerender(row(11));
   rerender(row(12));

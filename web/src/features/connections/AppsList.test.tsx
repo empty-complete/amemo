@@ -19,6 +19,7 @@ import {
   sentFromHere,
   signedIn,
 } from "../../test/apps";
+import { watchPlays } from "../../test/played";
 import { renderWithApp } from "../../test/render";
 import { choose } from "../../test/select";
 import SettingsWindow from "../settings/SettingsWindow";
@@ -228,6 +229,21 @@ test("another site is let in after the copy of the address, and the row says unt
   expect(await screen.findByRole("button", { name: "Посмотреть, notes.example.net" })).toBeInTheDocument();
   // the request says it now
   expect(screen.queryByText(/^ждём вход до/)).toBeNull();
+});
+
+test("a new key rises in the list of apps", async () => {
+  cloudMock.open();
+  const { reread } = await appsPage();
+  const measure = vi.spyOn(Element.prototype, "getBoundingClientRect");
+  measure.mockReturnValue(new DOMRect(0, 0, 80, 40));
+  const played = watchPlays();
+  const key = accessKey(1, "Zed");
+  db.access.grants = [key];
+  await reread();
+  await says(`key:${key.id}`, "Подключено");
+  const place = row(`key:${key.id}`);
+  expect(played.some(({ el, from }) => el.contains(place) && from.translate === "0 6px")).toBe(true);
+  measure.mockRestore();
 });
 
 test("«Свой адрес»: who came by the earlier one says so, and the change can be taken back", async () => {
