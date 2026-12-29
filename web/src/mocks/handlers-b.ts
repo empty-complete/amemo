@@ -3,7 +3,7 @@ import type { components } from "../api/schema";
 import { programOf } from "../ui/format";
 import { type LangString, pickText } from "../ui/lang";
 import { byCrystal, crystalOf, unknownCrystal } from "./crystals";
-import { db } from "./db";
+import { db, newId, retireSample } from "./db";
 import { problem as refusal } from "./documents";
 import changes from "./fixtures/changes.json";
 import history from "./fixtures/history-a3.json";
@@ -14,8 +14,8 @@ import textManual from "./fixtures/text-manual.json";
 import { filterSummaries, mockAuthor, ofAuthors, ofProjects, writtenSince } from "./handlers";
 import {
   CLOUD_REF,
+  cloudCrystal,
   inVersionsRow,
-  LAB,
   otherVersion,
   recordVersions,
   VERSIONED,
@@ -34,6 +34,12 @@ const MANUAL = "0193b7c2-5e1a-7d40-9f2e-0000000000a1";
 
 /** Keep each demo event's calendar day and wall-clock time relative to today in the viewer's time zone. */
 function freshEvents() {
+  if (db.show)
+    return db.events.map((e) => ({
+      ...e,
+      crystal: crystalOf(e.ref),
+      whole_batch: true,
+    })) as components["schemas"]["ChangeEvent"][];
   const dayMs = 86_400_000;
   const lastDay = Math.max(...changes.events.map((e) => Math.floor(Date.parse(e.at) / dayMs)));
   const today = new Date();
@@ -242,11 +248,12 @@ export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
     const versions = recordVersions(ref);
     // облачная запись образца — та же запись со своим текстом
     const cloud = ref === CLOUD_REF && !!versions;
-    const found = db.views[cloud ? VERSIONED : ref] ?? listed(ref);
+    const alias = cloud && !db.show;
+    const found = db.views[alias ? VERSIONED : ref] ?? listed(ref);
     if (!found) return problem(404, `Записи ${ref} нет`, undefined, "not_found");
     const asked = new URL(request.url).searchParams.get("revision");
-    const crystal = cloud ? LAB : crystalOf(ref);
-    const v = cloud
+    const crystal = cloud ? cloudCrystal() : crystalOf(ref);
+    const v = alias
       ? { ...found, ref, revision: 3, payload: versionPayload(ref, null, found.payload) }
       : found;
     // прежняя ревизия: её тело, остальное — записи (как у службы)
@@ -274,7 +281,7 @@ export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
   }),
   http.get("/api/v1/records/:ref/history", ({ params }) =>
     HttpResponse.json(
-      params.ref === history.ref
+      !db.show && params.ref === history.ref
         ? history
         : {
             ref: params.ref,
@@ -345,6 +352,7 @@ export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
     return HttpResponse.arrayBuffer(await pdf(), { headers: { "content-type": "application/pdf" } });
   }),
   http.get("/api/v1/objects/:id/versions/:n/text", ({ params, request }) => {
+    if (db.show && params.id !== MANUAL) return HttpResponse.json({ pages: [] });
     if (params.id !== MANUAL) return problem(404, "Текст версии не извлечён");
     const page = Number(new URL(request.url).searchParams.get("page") ?? 0);
     return HttpResponse.json(page ? { pages: [textManual.pages[page - 1] ?? ""] } : textManual);
@@ -352,10 +360,34 @@ export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
   http.get("/api/v1/objects/:id/versions/:n/sheet", ({ request }) => {
     const name = new URL(request.url).searchParams.get("name");
     if (name !== sheet.name) return HttpResponse.json({ name, range: "A1:A1", rows: [[null]] });
+    if (db.show) {
+      const rows = sheet.rows.map((row, i) => {
+        if (!i) return row;
+        const date = new Date(Date.now() - (sheet.rows.length - i) * 86_400_000);
+        return [date.toLocaleDateString("ru", { day: "2-digit", month: "2-digit" }), ...row.slice(1)];
+      });
+      return HttpResponse.json({ ...sheet, rows });
+    }
     return HttpResponse.json(sheet);
   }),
   http.post("/api/v1/changesets/:id/revert", async ({ params }) => {
     await delay(50);
+    if (db.show) {
+      const event = db.events.find((e) => e.changeset === params.id);
+      if (!event || !retireSample(event.ref)) return refusal(409, "changed_since");
+      event.reverted_by = newId("task");
+      db.save();
+      return HttpResponse.json({
+        changeset_id: event.reverted_by,
+        reverted: String(params.id),
+        retired: [event.ref],
+        restored: [],
+        declined: [],
+        skipped: [],
+        links: 0,
+        undoable: true,
+      });
+    }
     return HttpResponse.json({
       changeset_id: "0193b7c2-5e1a-7d40-9f2e-0000000000c5",
       reverted: String(params.id),
@@ -367,8 +399,13 @@ export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
       undoable: true,
     });
   }),
-  http.post("/api/v1/changesets/:id/revert/undo", async () => {
+  http.post("/api/v1/changesets/:id/revert/undo", async ({ params }) => {
     await delay(50);
+    if (db.show) {
+      const event = db.events.find((e) => e.reverted_by === params.id);
+      if (!event || !retireSample(event.ref, true)) return refusal(409, "changed_since");
+      return HttpResponse.json({ undone: 1, links: 0, skipped: [] });
+    }
     return HttpResponse.json({ undone: 2, links: 0, skipped: [] });
   }),
   http.get("/api/v1/changes", async ({ request }) => {
