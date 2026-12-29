@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Suspense, useState } from "react";
 import { q } from "../../api/queries";
 import { useFirstShown } from "../../app/first/shown";
+import { Leaving } from "../../ui/Leaving";
 import { ConnectDialog } from "./lazy";
 
 /** The link of #open=, taken once: the fragment leaves the address and the history. */
@@ -24,10 +25,13 @@ export function OfferedConnect() {
   const [offered, setOffered] = useState(first);
   const session = useQuery({ ...q.session(), enabled: !!offered });
   const card = useFirstShown();
-  if (!offered || !session.data?.local || card) return null;
   return (
     <Suspense fallback={null}>
-      <ConnectDialog offered={offered} onClose={() => setOffered(null)} />
+      <Leaving>
+        {offered && session.data?.local && !card && (
+          <ConnectDialog offered={offered} onClose={() => setOffered(null)} />
+        )}
+      </Leaving>
     </Suspense>
   );
 }

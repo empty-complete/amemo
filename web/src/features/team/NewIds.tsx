@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TeamApi, TeamIds, TeamPlace } from "../../api/queries/teamSection";
+import { Leaving } from "../../ui/Leaving";
 import { told } from "../news/state";
 import { Group, Item } from "../settings/Row";
 import { Confirm } from "./Confirm";
@@ -22,7 +23,6 @@ export function NewIds({ api, place }: { api: TeamApi; place: TeamPlace }) {
   const [busy, setBusy] = useState("");
   // an older server has no /team/ids: no block, not a refusal
   const rows = ids.data?.waiting ?? [];
-  if (rows.length === 0) return null;
   const decide = async (row: Row, accept: boolean) => {
     setBusy(row.id);
     try {
@@ -32,7 +32,7 @@ export function NewIds({ api, place }: { api: TeamApi; place: TeamPlace }) {
       setBusy("");
     }
   };
-  return (
+  const section = rows.length > 0 ? (
     <section className="teamsec__part" aria-label={t("team.ids.title")}>
       <Group title={t("team.ids.title")}>
         {rows.map((row) => {
@@ -63,15 +63,22 @@ export function NewIds({ api, place }: { api: TeamApi; place: TeamPlace }) {
           );
         })}
       </Group>
-      {declining && (
-        <Confirm
-          title={t("team.ids.decline")}
-          text={t("team.ids.decline_line", { name: declining.computer ?? declining.name ?? "" })}
-          action={t("team.ids.decline")}
-          onClose={() => setDeclining(null)}
-          run={() => decide(declining, false)}
-        />
-      )}
     </section>
+  ) : null;
+  return (
+    <>
+      {section}
+      <Leaving>
+        {section && declining && (
+          <Confirm
+            title={t("team.ids.decline")}
+            text={t("team.ids.decline_line", { name: declining.computer ?? declining.name ?? "" })}
+            action={t("team.ids.decline")}
+            onClose={() => setDeclining(null)}
+            run={() => decide(declining, false)}
+          />
+        )}
+      </Leaving>
+    </>
   );
 }

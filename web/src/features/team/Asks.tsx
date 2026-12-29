@@ -13,6 +13,7 @@ import { refreshTeam } from "../../api/queries/team";
 import type { TeamPlace } from "../../api/queries/teamSection";
 import type { components } from "../../api/schema";
 import { dayText } from "../../ui/format";
+import { Leaving } from "../../ui/Leaving";
 import { Select } from "../../ui/Select";
 import { told } from "../news/state";
 import { shownId } from "../settings/identity/api";
@@ -358,7 +359,6 @@ export function TeamAsks({ place }: { place: TeamPlace }) {
   const [failure, setFailure] = useState("");
   // «Это автор» and «Вернуть» open a window with the full id to check by voice; only its button answers
   const [sure, setSure] = useState<TeamAsk | null>(null);
-  if (!list.data?.length) return null;
   const day = (at: string) => dayText(at, i18n.language);
   // a signature proves the uid, never the name typed beside it: the row then has the name the server holds
   const held = (ask: TeamAsk) => (ask.proven && ask.known_name) || ask.name;
@@ -389,7 +389,7 @@ export function TeamAsks({ place }: { place: TeamPlace }) {
   };
   const asWord = (ask: TeamAsk) =>
     ask.known === "removed" ? t("team.asks.readmit") : t("team.asks.is_author");
-  return (
+  const section = list.data?.length ? (
     <section className="teamsec__part" aria-label={t("team.asks.title", { count: list.data.length })}>
       <Group title={t("storage.waiting")}>
         {list.data.map((ask) => (
@@ -457,24 +457,31 @@ export function TeamAsks({ place }: { place: TeamPlace }) {
         ))}
         {failure && <Fault role="alert">{failure}</Fault>}
       </Group>
-      {sure && (
-        <Confirm
-          title={asWord(sure)}
-          text={`${who(sure)} · ${roleName(t, sure.role ?? chosen(sure))}`}
-          action={asWord(sure)}
-          onClose={() => setSure(null)}
-          run={async () => {
-            try {
-              await a.answer(sure.id, true, chosen(sure), knownAs(sure));
-              told(qc, "ask", sure.id, true);
-            } finally {
-              void qc.invalidateQueries({ queryKey: ["team"] });
-            }
-          }}
-        >
-          <p className="teamdlg__note teamdlg__id">{t("team.asks.uid", { id: sure.uid ?? "" })}</p>
-        </Confirm>
-      )}
     </section>
+  ) : null;
+  return (
+    <>
+      {section}
+      <Leaving>
+        {section && sure && (
+          <Confirm
+            title={asWord(sure)}
+            text={`${who(sure)} · ${roleName(t, sure.role ?? chosen(sure))}`}
+            action={asWord(sure)}
+            onClose={() => setSure(null)}
+            run={async () => {
+              try {
+                await a.answer(sure.id, true, chosen(sure), knownAs(sure));
+                told(qc, "ask", sure.id, true);
+              } finally {
+                void qc.invalidateQueries({ queryKey: ["team"] });
+              }
+            }}
+          >
+            <p className="teamdlg__note teamdlg__id">{t("team.asks.uid", { id: sure.uid ?? "" })}</p>
+          </Confirm>
+        )}
+      </Leaving>
+    </>
   );
 }
