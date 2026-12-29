@@ -49,7 +49,7 @@ export function AskForm({
   features: string[] | undefined | null;
   via?: string;
   onSent?: () => void;
-  /** in a window: the form ends it with the pair of buttons every window has */
+  /** Close the request in its window or neighbour row. */
   onCancel?: () => void;
 }) {
   const { t } = useTranslation();
@@ -311,7 +311,7 @@ export function NeighbourAsk({ crystal, link, via }: { crystal: string; link: st
         {t("team.ask.do")}
       </Button>
     );
-  return <AskForm link={link} features={null} via={via} />;
+  return <AskForm link={link} features={null} via={via} onCancel={() => setOpen(false)} />;
 }
 
 const ROLES = ["reader", "member", "admin"] as const;

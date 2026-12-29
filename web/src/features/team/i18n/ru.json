@@ -311,7 +311,7 @@
       "decline_line": "Доступ компьютера «{{name}}» закроется."
     },
     "pair": {
-      "found": "{{name}} · кристаллов: {{count}}",
+      "found": "Вы: {{name}} · кристаллов: {{count}}",
       "no_link": "Нет связи: {{crystal}}",
       "waits": "Ждёт первого компьютера: {{crystal}}",
       "closed": "Доступ закрыт: {{crystal}}",

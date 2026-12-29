@@ -10,7 +10,7 @@ import { dayOf } from "../../test/day";
 import { renderWithApp } from "../../test/render";
 import { chooseValue } from "../../test/select";
 import { shownId } from "../settings/identity/api";
-import { AskForm, MyAsks, TeamAsks } from "./Asks";
+import { AskForm, MyAsks, NeighbourAsk, TeamAsks } from "./Asks";
 import { ConnectDialog } from "./ConnectDialog";
 import ru from "./i18n/ru.json";
 import { NewIds } from "./NewIds";
@@ -48,6 +48,19 @@ test("«Попросить доступ» sends the name and the message; then �
   await userEvent.click(screen.getByRole("button", { name: "Попросить доступ" }));
   expect(await screen.findByText(A.sent)).toBeInTheDocument();
   expect(sent).toEqual([{ link: LINK, name: "Вера", note: "Я из лаборатории" }]);
+});
+
+test("a neighbour request can be closed from the row without sending it", async () => {
+  const sent = vi.fn(() => HttpResponse.json({}));
+  server.use(http.post("/api/v1/asks", sent));
+  await renderWithApp(<NeighbourAsk crystal="other" link={LINK} via={TEAM} />);
+  await userEvent.click(screen.getByRole("button", { name: A.do }));
+  const cancel = screen.getByRole("button", { name: ru.team.cancel });
+  expect(cancel.nextElementSibling).toBe(screen.getByRole("button", { name: A.do }));
+  await userEvent.click(cancel);
+  expect(screen.queryByLabelText(A.note)).toBeNull();
+  expect(screen.getByRole("button", { name: A.do })).toBeVisible();
+  expect(sent).not.toHaveBeenCalled();
 });
 
 test("closing after a sent access request needs no discard confirmation", async () => {

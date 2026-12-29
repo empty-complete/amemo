@@ -311,7 +311,7 @@
       "decline_line": "Access of “{{name}}” will be closed."
     },
     "pair": {
-      "found": "{{name}} · crystals: {{count}}",
+      "found": "You: {{name}} · crystals: {{count}}",
       "no_link": "No connection: {{crystal}}",
       "waits": "Waits for the first computer: {{crystal}}",
       "closed": "Access closed: {{crystal}}",

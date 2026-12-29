@@ -117,6 +117,12 @@
   flex: 1 0 100%;
   min-width: 0;
 }
+.about__neighbours .modal__foot {
+  position: static;
+  margin: 0;
+  padding: 0;
+  background: none;
+}
 @container settings (max-width: 29.99rem) {
   .about__neighbours .about__actions > .button {
     flex-grow: 1;
