@@ -2413,7 +2413,7 @@ def remote_preview(conn: psycopg.Connection, *, agent: str, url, code, moved=Fal
     """«Подключить кристалл», шаг 1: что даст приглашение (remote.preview) — код не тратится. Только человек."""
     from . import remote
 
-    _person_crystals(agent, "connects a team crystal")
+    _person_crystals(agent, "connects a cloud crystal")
     url, code = _address_code(url, code)
     if not isinstance(moved, bool):
         raise BadRequest("moved: true or false")
@@ -2436,7 +2436,7 @@ def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=Non
     in full."""
     from . import crystals, far, identity, remote, sync
 
-    _person_crystals(agent, "connects a team crystal")
+    _person_crystals(agent, "connects a cloud crystal")
     if keep not in (None, "full", "brief"):
         raise BadRequest("keep: full or brief")
     url, code = _address_code(url, code)
@@ -2517,7 +2517,7 @@ def remote_key(conn: psycopg.Connection, crystal_id, *, agent: str, url: str | N
     «Сервер восстановлен»); у moved — нет: там остаётся код приглашения."""
     from . import about, key_join, remote
 
-    _person_crystals(agent, "connects a team crystal")
+    _person_crystals(agent, "connects a cloud crystal")
     if not isinstance(moved, bool):
         raise BadRequest("moved: true or false")
     crystal = _uuid_param(crystal_id, "crystal")
@@ -2537,7 +2537,7 @@ def remotes_key(conn: psycopg.Connection, url, crystal, *, agent: str) -> dict:
     наружу."""
     from . import key_join
 
-    _person_crystals(agent, "connects a team crystal")
+    _person_crystals(agent, "connects a cloud crystal")
     where = key_join.checked_address(conn, url, crystal)
     return _key_connect(conn, where, _uuid_param(crystal, "crystal"), agent=agent)
 
@@ -2589,7 +2589,7 @@ def remote_finish(conn: psycopg.Connection, name, *, agent: str) -> dict:
     """Завершить незавершённое подключение (кристалл здесь не заведён): тот же sync.attach, без кода приглашения."""
     from . import sync
 
-    _person_crystals(agent, "connects a team crystal")
+    _person_crystals(agent, "connects a cloud crystal")
     name = _str(name, "name")
     remote_ = sync.get(conn, name or "")
     if remote_.base is not None and conn.execute("SELECT 1 FROM crystal WHERE id = %s",
@@ -2617,7 +2617,7 @@ def remote_disconnect(conn: psycopg.Connection, crystal_id, *, agent: str) -> di
     from . import remote
 
     from . import far
-    _person_crystals(agent, "disconnects a team crystal")
+    _person_crystals(agent, "disconnects a cloud crystal")
     gone = _remote_of(conn, crystal_id)
     out = remote.remove(conn, gone.name)
     far.forget(conn, gone.crystal)                       # «Открытые страницы удалятся.»
@@ -2880,7 +2880,7 @@ def crystal_publish(conn: psycopg.Connection, crystal_id, *, agent: str, refs, w
     публикует сам, а показывает список и спрашивает. digest предпросмотра обязателен."""
     from . import sync
 
-    _person_crystals(agent, "publishes records into a team crystal")
+    _person_crystals(agent, "publishes records into a cloud crystal")
     _chosen(refs)
     if not isinstance(with_links, bool):
         raise BadRequest("with_links: true or false")
@@ -3253,7 +3253,7 @@ def card_editions(conn: psycopg.Connection, *, a, b, review_item=None, agent: st
     y = records.resolve(conn, _atm(_str(b, "b")))[1]
     _one_crystal(conn, f"atm:{x}", f"atm:{y}")
     if _team_copy_remote(conn, f"atm:{x}") is not None:
-        raise Conflict("a connected team crystal decides its pairs on the team server", code="team_remote")
+        raise Conflict("a connected cloud crystal decides its pairs on the team server", code="team_remote")
     older, newer = (r[0] for r in conn.execute(
         "SELECT id FROM atom WHERE id = ANY(%s::uuid[]) ORDER BY created_at, id", ([str(x), str(y)],)))
     if survivor is not None:
@@ -4345,7 +4345,7 @@ def _sync_route(conn: psycopg.Connection, crystal, proposals, links):
     if not team_homes:
         return None
     if len(homes) > 1:
-        raise BadRequest("a batch writes into one crystal: a team crystal cannot be written together with another")
+        raise BadRequest("a batch writes into one crystal: a cloud crystal cannot be written together with another")
     remote = remotes[team_homes[0]]
     # links alone go to the server only when it knows both ends of every link; a link from a record not sent yet
     # stays here and leaves with the next exchange
@@ -4363,8 +4363,8 @@ def _sync_route(conn: psycopg.Connection, crystal, proposals, links):
                 continue
             home = conn.execute("SELECT crystal FROM atom WHERE id = %s", (target,)).fetchone()[0]
             if home != remote.crystal:
-                raise BadRequest(f"links[{i}].{end}: a record of a team crystal cannot link to a record of another "
-                                 "crystal — publish that record into the team crystal first",
+                raise BadRequest(f"links[{i}].{end}: a record of a cloud crystal cannot link to a record of another "
+                                 "crystal — publish that record into the cloud crystal first",
                                  code="different_crystals")
             if known and not conn.execute("SELECT 1 FROM sync_known WHERE ref = %s", (target,)).fetchone():
                 known = False
@@ -4464,7 +4464,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
                 for j, source in enumerate((payload or {}).get("sources") or []):
                     if isinstance(source, dict) and source.get("path") and not source.get("object"):
                         raise BadRequest(f"proposals[{i}].payload.sources[{j}]: an edit of a record already on the team "
-                                         "server cites files of the team crystal (obj:), not a path on this device — "
+                                         "server cites files of the cloud crystal (obj:), not a path on this device — "
                                          "a new file goes with a new record", code="source_new_file")
                 # a card leaves in its wire form (cards.wire): a field typed now that the form would cut is refused,
                 # never dropped in silence (cards-page-2). Typed now — not in the text the edit began from

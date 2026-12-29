@@ -738,7 +738,7 @@ def build(runtime: Runtime) -> MCPServer:
             return read()
 
     for uri in (mcp_explorer.URI, mcp_explorer.PREVIOUS_URI):
-        server.resource(uri, name="atom-explorer", title="amemo · Atom explorer", mime_type=mcp_explorer.MIME,
+        server.resource(uri, name="atom-explorer", title="amemo · Records", mime_type=mcp_explorer.MIME,
                         meta={"ui": {"prefersBorder": True, "csp": {"connectDomains": [], "resourceDomains": []}}}
                         )(mcp_explorer.html)
 

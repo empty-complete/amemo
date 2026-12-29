@@ -1098,7 +1098,7 @@ def take_back(conn: psycopg.Connection, store, digest: str, *, person, role: str
             raise SyncError("the file of this record was not sent to the server", code="not_sent", status=404)
         known = conn.execute("SELECT 1 FROM object_version WHERE digest = %s", (digest,)).fetchone()
         if row is None and known is None:
-            raise SyncError("no file of the team crystal has this content", code="not_found", status=404)
+            raise SyncError("no file of the cloud crystal has this content", code="not_found", status=404)
         # the taking back is of a sending, not of a fingerprint (read-7 files-lists-1): a member takes back the
         # objects they brought; the same file another member sent stays for everybody
         senders = _senders(conn, digest)
@@ -1207,7 +1207,7 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
         raise SyncError("this cloud crystal holds document cards that this amemo cannot read: update amemo",
                         code="client_too_old", status=409)
     if str(body.get("crystal")) != str(crystal) or str(body.get("base")) != str(crystal):
-        raise SyncError("crystal and base must name the team crystal of this server", code="bad_request")
+        raise SyncError("crystal and base must name the cloud crystal of this server", code="bad_request")
     # installation — a stable id the computer keeps across invitations (sync.installation): the same computer stays
     # one branch after it disconnects and joins again (server-15). Optional; an older client does not send it
     installation = body.get("installation")

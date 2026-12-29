@@ -544,7 +544,7 @@ async def _sync_loop(app: Starlette) -> None:
         try:
             ok = await anyio.to_thread.run_sync(_sync_once, app)
         except Exception as e:                            # noqa: BLE001 — обмен не роняет службу
-            log.warning("team crystal exchange failed: %s: %s", type(e).__name__, e)
+            log.warning("cloud crystal exchange failed: %s: %s", type(e).__name__, e)
             ok = False
         failures = 0 if ok else failures + 1
         await sync_pause(sync_delay(failures))

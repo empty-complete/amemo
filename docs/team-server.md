@@ -931,7 +931,7 @@ These are known and accepted for now. Plan around them.
   besides it is not sent to members, and a link from the main crystal into it does not reach their copies.
 - **The kinds of a cloud crystal come from its server.** The exchange brings them to the members' copies; a member's own
   kinds stay at home. When they change while a member has unsent changes, the exchange stops until the member presses
-  «Принять схему сервера» (Take the server's schema) on the crystal's page in Settings; nothing unsent is lost.
+  «Принять виды сервера» (Take the server's kinds) on the crystal's page in Settings; nothing unsent is lost.
 - **The kinds are checked when a record is written through the check.** A bundle import or a migration by an
   administrator brings records of any kind, and an edit that keeps an old kind passes after the list is narrowed.
 - **Upgrading keeps the kinds a team already uses.** A crystal that holds records when this release is installed

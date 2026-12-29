@@ -1053,7 +1053,7 @@ def propose(conn: psycopg.Connection, a, b, why: str, *, agent: str = CATALYST) 
         raise ProposeError(f"a {kind_x} does not name a thing: notes about the same subject are not duplicates",
                            code="names_nothing")
     if team_copy(conn, home_x):
-        raise ProposeError("the records belong to a connected team crystal", code="team_copy")
+        raise ProposeError("the records belong to a connected cloud crystal", code="team_copy")
     older, newer = sorted((x, y), key=lambda i: (rows[i][4], str(i)))
     with conn.transaction():
         records._ensure_agent(conn, agent)

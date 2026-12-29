@@ -575,11 +575,11 @@ def _check_doc(d: dict, remote: Remote, inside: set, objects_: set) -> None:
             if prefix in ("atm", "ent"):
                 mine(rest, "revision body reference")
             elif prefix == "obj" and _uuid(rest, "revision body object") not in objects_:
-                raise SyncError(f"revision {d['id']}: the object {rest} is not an object of the team crystal")
+                raise SyncError(f"revision {d['id']}: the object {rest} is not an object of the cloud crystal")
         for s in d.get("sources") or []:
             if _uuid(s.get("object_id"), "source.object_id") not in objects_:
                 raise SyncError(f"revision {d['id']}: the source object {s.get('object_id')} is not an object of "
-                                "the team crystal")
+                                "the cloud crystal")
             if not isinstance(s.get("object_version"), int):
                 raise SyncError("source.object_version: a whole number is required")
             if s.get("edition_id") is not None:
@@ -2346,8 +2346,8 @@ def _unit_body(conn, remote: Remote, unit: dict, *, signing: dict | None = None
         twins.add(object_id)
     foreign = sorted({str(o) for o, _ in cited if o not in owned and o not in twins})
     if foreign:
-        return {}, [], ("personal_file", f"the records cite files that are not files of the team crystal "
-                                         f"({', '.join(foreign)}): cite them by path again so that the team crystal "
+        return {}, [], ("personal_file", f"the records cite files that are not files of the cloud crystal "
+                                         f"({', '.join(foreign)}): cite them by path again so that the cloud crystal "
                                          "gets its own copy")
     optional = server_has(conn, remote.crystal, "files_optional")
     for object_id in sorted(owned | twins):
@@ -3036,7 +3036,7 @@ def forward(conn: psycopg.Connection, remote: Remote, method: str, path: str, bo
         if isinstance(e, SyncError) and e.state != "offline":
             raise
         set_state(conn, remote.id, "offline", str(e))
-        raise SyncError(f"no connection to the team server: {e} — changing a record of a team crystal needs a "
+        raise SyncError(f"no connection to the team server: {e} — changing a record of a cloud crystal needs a "
                         "connection", state="offline", code="needs_connection", status=409) from None
     if answer.status >= 300:
         err = _classify(answer)
@@ -3865,7 +3865,7 @@ def lost_first(conn: psycopg.Connection, remote: Remote, proposals: list, *, age
     except SyncError as e:
         if e.state != "offline":
             return False
-        raise SyncError(f"no connection to the team server: {e} — changing a record of a team crystal needs a "
+        raise SyncError(f"no connection to the team server: {e} — changing a record of a cloud crystal needs a "
                         "connection", state="offline", code="needs_connection", status=409) from None
     return whole
 

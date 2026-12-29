@@ -111,7 +111,7 @@ EXTENDED_COUNTS = {"0018_verbatim.sql": ("revision_verbatim",),
 # Tables whose rows never go into a dump: run_credential holds hashes of one-run Bearer secrets of automatic agent
 # runs (0015). A copy is not a way to bring a credential back; restore also revokes any an older dump carried.
 # keeper_account and own_model hold provider keys (0030, 0093): a dump never carries them.
-# remote holds the plain tokens of the team crystals this person joined (0033, kept like Catalyst keys): a copy never
+# remote holds the plain tokens of the cloud crystals this person joined (0033, kept like Catalyst keys): a copy never
 # carries them either; after a restore the person adds the crystal again (amemo remote add with a device invitation).
 # sync_known and sync_outbox describe the exchange with that server (0036) and go with remote, and so does cloud_file
 # (0072): a table with a key to a table left out here is left out too, or restore fails on its key
