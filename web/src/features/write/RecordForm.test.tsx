@@ -55,6 +55,30 @@ const NOTE = {
   tags: ["опора"],
 };
 
+test.each([true, false])("a new draft opens with its summary in view, lost access: %s", async (lost) => {
+  const template = formOf("note");
+  const draft = fromPayload({ ...NOTE, summary_plain: { ru: "Подъём" } }, template, "atom");
+  await renderWithApp(
+    <RecordForm
+      fresh
+      template={template}
+      draft={draft}
+      labels={{}}
+      issues={null}
+      onChange={vi.fn()}
+      body={<p>текст</p>}
+      kind={null}
+      lost={lost}
+      wide={false}
+      onWide={vi.fn()}
+      onAddSource={vi.fn()}
+    />,
+  );
+  const summary = await screen.findByDisplayValue("Подъём");
+  expect(summary.closest(".facts--all")).toBeNull();
+  expect(summary).toBeVisible();
+});
+
 test("filled rows stand in their places; «Все поля» opens the empty ones, and nothing moves", async () => {
   const { user } = await form(NOTE);
   expect(words()).toEqual(["Шифр", "Теги"]);
