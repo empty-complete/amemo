@@ -712,12 +712,7 @@ export function ConnectDialog({
               )
             ) : seen?.connected ? (
               // a button of its own (key), not the one that sent the form: only a new one takes the focus
-              <Button
-                key="open"
-                size="sm"
-                autoFocus
-                onPress={() => seen.crystal.id && open(seen.crystal.id)}
-              >
+              <Button key="open" size="sm" autoFocus onPress={() => seen.crystal.id && open(seen.crystal.id)}>
                 {t("team.open")}
               </Button>
             ) : paired && !again ? null : (
