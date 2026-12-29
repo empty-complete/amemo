@@ -3,7 +3,7 @@
 // message (addresses are not links), the role and the actions. The sign names the link.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
@@ -49,7 +49,7 @@ export function AskForm({
   features: string[] | undefined | null;
   via?: string;
   onSent?: () => void;
-  /** in a window: the form ends it with the pair of buttons every window has */
+  /** Close the request in its window or neighbour row. */
   onCancel?: () => void;
 }) {
   const { t } = useTranslation();
@@ -268,6 +268,7 @@ export function NeighbourAsk({ crystal, link, via }: { crystal: string; link: st
   const list = useMyAsks();
   const { act, busy, failure, question } = useAskActions();
   const [open, setOpen] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
   const mine = (list.data ?? []).find((a) => a.crystal === crystal);
   if (mine)
     return (
@@ -309,11 +310,15 @@ export function NeighbourAsk({ crystal, link, via }: { crystal: string; link: st
     );
   if (!open)
     return (
-      <Button size="sm" variant="outline" onPress={() => setOpen(true)}>
+      <Button ref={opener} size="sm" variant="outline" onPress={() => setOpen(true)}>
         {t("team.ask.do")}
       </Button>
     );
-  return <AskForm link={link} features={null} via={via} />;
+  const cancel = () => {
+    setOpen(false);
+    requestAnimationFrame(() => opener.current?.focus());
+  };
+  return <AskForm link={link} features={null} via={via} onCancel={cancel} />;
 }
 
 const ROLES = ["reader", "member", "admin"] as const;
@@ -478,10 +483,10 @@ export function TeamAsks({ place }: { place: TeamPlace }) {
       <Leaving>
         {section && sure && (
           <Confirm
-            title={asWord(sure)}
+            title={sure.known === "author" && numbers.length === 2 ? t("team.asks.compare") : asWord(sure)}
             text={`${held(sure)} · ${roleName(t, sure.role ?? chosen(sure))}`}
             extra={facts(sure).join(" · ")}
-            action={asWord(sure)}
+            action={sure.known === "removed" ? t("team.asks.readmit") : t("team.asks.accept")}
             calm
             onClose={() => setSure(null)}
             run={async () => {

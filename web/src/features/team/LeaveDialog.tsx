@@ -2,7 +2,7 @@
 // the service's own plan (GET /crystals/{id}/sync/plan), not computed here. Records the server does not have are asked
 // about first, as a question of its own: «Сначала отправить 3 записи?». What could not go is said in red with where it
 // stays: nothing is lost, the service moves it to a personal crystal or leaves it in the read-only copy.
-// Disconnecting leaves the person's own records in the copy; «Оставить у себя» brings them home by the same removal.
+// Disconnecting leaves the person's own records in the copy unless the tick brings them home first.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
@@ -40,7 +40,7 @@ export function LeaveDialog({
   const ids = useId();
   const off = action === "disable";
   const leaving = useQuery({ ...teamQ.plan(crystal.id, "disconnect"), enabled: !off });
-  // the removal of the copy: the deed itself, or what «Оставить у себя» does before disconnecting
+  // the removal of the copy: the deed itself, or what the tick does before disconnecting
   const removal = useQuery({ ...teamQ.plan(crystal.id, "disable"), enabled: off || !!leaving.data?.home });
   const plan = off ? removal : leaving;
   const p = plan.data;
@@ -111,11 +111,13 @@ export function LeaveDialog({
     ? t("team.off_first_text", { count })
     : waits
       ? t("team.off_blocked")
-      : unsent
-        ? off
+      : off
+        ? unsent
           ? ""
-          : t("team.disconnect_return")
-        : t(off ? "team.off_text" : "team.disconnect_text");
+          : t("team.off_text")
+        : !removes && p?.copy_kept
+          ? t("team.disconnect_copy")
+          : t(removes || count ? "team.disconnect_return" : "team.disconnect_text");
   const where = personal.find((c) => c.id === into)?.name ?? "";
   const stays = t(removes ? "team.off_moves" : "team.off_stays", { count: unsent, crystal: where });
   const red = offline ? t("team.off_offline", { what: stays }) : stays;

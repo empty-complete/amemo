@@ -250,10 +250,9 @@ test("sending shows what goes and sends the digest of what was shown, only on a 
   expect(seen.compareDocumentPosition(changes)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   expect(within(dialog).getByText(V.send.files_title)).toBeInTheDocument();
   expect(within(dialog).getByText("паспорт-стекла.pdf")).toBeInTheDocument();
-  // a page shows its name, its kind and its address, as in the publish window
+  // a page keeps its address beside the name, as in the publish window
   const page = within(dialog).getByText(/ГОСТ 30698/);
-  expect(page).toHaveTextContent("ГОСТ 30698 · страница · получено:");
-  expect(page).toHaveTextContent("https://example.org/gost-30698");
+  expect(page).toHaveTextContent("ГОСТ 30698 · https://example.org/gost-30698");
   expect(dialog).not.toHaveTextContent("[object Object]");
   const personal = within(dialog).getByText(/Мой черновик/);
   expect(personal).toHaveClass("vsend__note");
@@ -714,15 +713,15 @@ test("the send window prints what leaves, each thing once", async () => {
   expect(dialog.querySelector(".diff del")).toHaveTextContent("6");
   expect(dialog.querySelector(".diff__slot")?.parentElement).toHaveClass("sr-only");
   expect(dialog.textContent?.match(/закалка/g)).toHaveLength(1);
-  // a file leaves with its kind and date of retrieval: each is printed in plain words, no codes
+  // the source page does not repeat its kind or retrieval date
   const page = within(dialog)
     .getByText(/ГОСТ 30698/)
     .closest("li") as HTMLElement;
-  expect(page).toHaveTextContent(mainRu.review.file_kind.web);
+  expect(page).not.toHaveTextContent(mainRu.review.file_kind.web);
   expect(page).not.toHaveTextContent("text/html");
   const pdf = within(dialog).getByText(/паспорт-стекла\.pdf/);
   expect(pdf.closest("li")).not.toHaveTextContent(" · PDF");
-  expect(page).toHaveTextContent(new Date("2026-12-20T10:00:00Z").toLocaleDateString("ru"));
+  expect(page).not.toHaveTextContent(new Date("2026-12-20T10:00:00Z").toLocaleDateString("ru"));
   expect(page).not.toHaveTextContent(/\bweb\b|2026-12-20T/);
 });
 

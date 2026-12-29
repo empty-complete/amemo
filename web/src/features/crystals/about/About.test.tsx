@@ -338,11 +338,13 @@ test("a topic opens below all the chips", async () => {
     ),
   );
   await renderWithApp(<About crystal={ID} />);
-  await userEvent.click(await screen.findByRole("button", { name: "ножи · 38" }));
+  const topic = await screen.findByRole("button", { name: "ножи · 38" });
+  await userEvent.click(topic);
+  expect(topic).toHaveAttribute("aria-expanded", "true");
   const record = await screen.findByRole("link", { name: "Точилка" });
   expect(record.closest(".about__topics")).toBeNull();
   expect(record.closest("ul")).toHaveClass("setlist");
-  expect(screen.getByRole("button", { name: "Показать ещё" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Показать ещё" })).toHaveClass("button--outline");
 });
 
 test("the role is a word of the team section, not a code", async () => {

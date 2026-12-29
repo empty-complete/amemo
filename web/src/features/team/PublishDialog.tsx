@@ -150,7 +150,7 @@ export function PublishDialog({
           {hasOutgoing && (
             <p id={`${ids}-text`} className="modal__lead">
               <Sign tone="warning" />
-              <span>{t("team.publish.seen", { crystal: crystal?.name ?? "" })}</span>
+              <span>{t("team.publish.seen")}</span>
             </p>
           )}
           {outgoing.length > 0 && (

@@ -13,11 +13,10 @@
   gap: var(--s-sm);
   padding-top: var(--s-md);
 }
-.bpicked {
-  margin: 0;
-  font-size: var(--t-label);
+.modal__foot > .bdownload {
+  min-width: var(--set-btn);
 }
-.bpicked + .setgroup {
+.modal__in:has(> .modal__foot > .bdownload) > .setgroup {
   margin-top: 0;
 }
 

@@ -209,7 +209,7 @@ it takes and offers to remove it.
 - **A lost key.** Only you have your private key. **New key** gives a new number to new records. Old ones do not change.
   **Revoke** under **Computers** closes a computer that is not yours any more.
 - **Directory of people.** Settings → Profile → **People**: who wrote in the cloud crystals of this computer. **My name
-  for them**, **Remove** and **Same person as…** stay with you. Others see your Pass Card only after **Show**. Pass
+  for them**, **Remove** and **Merge with…** stay with you. Others see your Pass Card only after **Show**. Pass
   Cards of others travel between crystals only after **Turn on**.
 
 ## See it in action

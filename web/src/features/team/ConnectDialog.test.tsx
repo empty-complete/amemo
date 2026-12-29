@@ -665,7 +665,7 @@ test("служба спросила «созданный заново?» тол�
   expect(sent[1]).toMatchObject({ rebuilt: true });
 });
 
-test("ссылка второго компьютера: «Анна · кристаллов: 2», «Подключить» — строка на кристалл (net-10)", async () => {
+test("ссылка второго компьютера: «Вы: Анна · кристаллов: 2» (net-10)", async () => {
   const sent: unknown[] = [];
   server.use(
     http.post("/api/v1/remotes/pair", async ({ request }) => {
@@ -682,7 +682,7 @@ test("ссылка второго компьютера: «Анна · крист
   const link = secondLink();
   await renderWithApp(<ConnectDialog onClose={() => {}} />);
   await paste(link);
-  expect(await screen.findByText("Анна · кристаллов: 2")).toBeInTheDocument();
+  expect(await screen.findByText("Вы: Анна · кристаллов: 2")).toBeInTheDocument();
   expect(sent).toEqual([]);
   await userEvent.click(screen.getByRole("button", { name: ru.team.connect_do }));
   expect(await screen.findByText("Нет связи: Кухня")).toBeInTheDocument();

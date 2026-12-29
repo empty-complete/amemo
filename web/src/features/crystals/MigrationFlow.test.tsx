@@ -125,6 +125,7 @@ test("preview with the service's numbers, the name of the new crystal, the run a
   const user = await openFlow();
   await pick(user, "/home/sample/Vault");
   expect(await screen.findByText("Заметки 208, связей 640")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Другая папка" })).toBeEnabled();
   const dialog = screen.getByRole("dialog", { name: "Перенести заметки" });
   await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement));
   await user.keyboard("{Escape}");
@@ -141,7 +142,7 @@ test("preview with the service's numbers, the name of the new crystal, the run a
   expect(screen.getByText("Холсты .canvas")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Перенести" }).parentElement).toHaveClass("modal__foot");
   // the documents of the vault are not copied, so the vault must stay
-  expect(screen.getByText(/На месте: 31/)).toBeInTheDocument();
+  expect(screen.getByText(/Останутся в папке: 31 · Не нужны заметкам: 5/)).toBeInTheDocument();
   expect(screen.getByLabelText("Имя нового кристалла")).toHaveValue("Vault");
   await user.clear(screen.getByLabelText("Имя нового кристалла"));
   await user.type(screen.getByLabelText("Имя нового кристалла"), "основной");

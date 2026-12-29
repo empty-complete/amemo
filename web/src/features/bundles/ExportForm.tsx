@@ -155,7 +155,6 @@ export function ExportForm({ refs, onBuilt }: { refs: string[]; onBuilt?: () => 
   const n = refs.length.toLocaleString(i18n.language);
   return (
     <>
-      <p className="bpicked">{t("transfer.picked", { n })}</p>
       <Group>
         <ExportOptions
           purpose={purpose}
@@ -167,8 +166,14 @@ export function ExportForm({ refs, onBuilt }: { refs: string[]; onBuilt?: () => 
       </Group>
       {err && <Fault role="alert">{err}</Fault>}
       <WindowFoot>
-        <Button size="sm" isPending={busy} isDisabled={!refs.length} onPress={() => void build()}>
-          {t("transfer.build", { n })}
+        <Button
+          className="bdownload"
+          size="sm"
+          isPending={busy}
+          isDisabled={!refs.length}
+          onPress={() => void build()}
+        >
+          {t("transfer.download", { n })}
         </Button>
       </WindowFoot>
     </>

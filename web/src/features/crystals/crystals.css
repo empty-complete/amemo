@@ -188,7 +188,6 @@
 .crystals-set__projects {
   display: grid;
   gap: var(--s-xs);
-  margin-top: var(--s-lg);
   min-width: 0;
 }
 .crystals-set__subhead {

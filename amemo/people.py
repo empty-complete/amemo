@@ -692,8 +692,8 @@ def set_label(conn: psycopg.Connection, who, label) -> None:
 
 
 def remove(conn: psycopg.Connection, who, *, back: bool = False) -> None:
-    """«Убрать» и «Вернуть»: только пометка здесь; записи, имена у них и подписи не меняются. Один человек с
-    другим («Один человек с…») — пометка у всей общей строки."""
+    """«Убрать» и «Вернуть» меняют только местную пометку. Записи, имена у них и подписи не меняются.
+    После «Объединить с…» пометка относится ко всей общей строке."""
     uid = _uid_of(conn, _who(who))
     with conn.transaction():
         _note(conn, uid)
@@ -703,7 +703,7 @@ def remove(conn: psycopg.Connection, who, *, back: bool = False) -> None:
 
 
 def one(conn: psycopg.Connection, who, other) -> None:
-    """«Один человек с…»: оба получают одно значение `one` (если у одного оно уже есть — его)."""
+    """После «Объединить с…» оба получают одно значение `one` (если у одного оно уже есть — его)."""
     a, b = _uid_of(conn, _who(who)), _uid_of(conn, _who(other))
     if a == b:
         raise PeopleError("with: another person")

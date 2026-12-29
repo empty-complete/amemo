@@ -10,7 +10,7 @@ import { dayOf } from "../../test/day";
 import { renderWithApp } from "../../test/render";
 import { chooseValue } from "../../test/select";
 import { shownId } from "../settings/identity/api";
-import { AskForm, MyAsks, TeamAsks } from "./Asks";
+import { AskForm, MyAsks, NeighbourAsk, TeamAsks } from "./Asks";
 import { ConnectDialog } from "./ConnectDialog";
 import ru from "./i18n/ru.json";
 import { NewIds } from "./NewIds";
@@ -48,6 +48,21 @@ test("«Попросить доступ» sends the name and the message; then �
   await userEvent.click(screen.getByRole("button", { name: "Попросить доступ" }));
   expect(await screen.findByText(A.sent)).toBeInTheDocument();
   expect(sent).toEqual([{ link: LINK, name: "Вера", note: "Я из лаборатории" }]);
+});
+
+test("a neighbour request can be closed from the row without sending it", async () => {
+  const sent = vi.fn(() => HttpResponse.json({}));
+  server.use(http.post("/api/v1/asks", sent));
+  await renderWithApp(<NeighbourAsk crystal="other" link={LINK} via={TEAM} />);
+  await userEvent.click(screen.getByRole("button", { name: A.do }));
+  const cancel = screen.getByRole("button", { name: ru.team.cancel });
+  expect(cancel.nextElementSibling).toBe(screen.getByRole("button", { name: A.do }));
+  await userEvent.click(cancel);
+  expect(screen.queryByLabelText(A.note)).toBeNull();
+  const opener = screen.getByRole("button", { name: A.do });
+  expect(opener).toBeVisible();
+  await waitFor(() => expect(opener).toHaveFocus());
+  expect(sent).not.toHaveBeenCalled();
 });
 
 test("closing after a sent access request needs no discard confirmation", async () => {
@@ -291,17 +306,17 @@ test("a refused join of a known person: the two numbers stand once, in the windo
   expect(screen.queryByRole("button", { name: S.accept })).not.toBeInTheDocument();
   // the first press sends nothing: a window shows the numbers to check by voice, and only its button answers
   await userEvent.click(screen.getByRole("button", { name: S.is_author }));
-  let dialog = await screen.findByRole("alertdialog");
+  let dialog = await screen.findByRole("alertdialog", { name: S.compare });
   const rows = [...dialog.querySelectorAll(".settings__row")].map((r) => r.textContent);
   expect(rows).toEqual([S.number_asks + shownId(offered), S.number_was + shownId(known)]);
   expect(within(dialog).getByText("Называет себя автором 128 записей")).toBeInTheDocument();
   // the role the click gives (read-11)
   expect(within(dialog).getByText("Анна · Участник")).toBeInTheDocument();
   expect(answered).toEqual([]);
-  await userEvent.click(within(dialog).getByRole("button", { name: S.is_author }));
+  await userEvent.click(within(dialog).getByRole("button", { name: S.accept }));
   await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
   await userEvent.click(screen.getByRole("button", { name: S.readmit }));
-  dialog = await screen.findByRole("alertdialog");
+  dialog = await screen.findByRole("alertdialog", { name: S.readmit });
   expect(dialog).not.toHaveTextContent("0193b7c2-0000-7000-8000-00000000a0a0");
   expect(dialog.querySelector(".settings__row")).toBeNull();
   await userEvent.click(within(dialog).getByRole("button", { name: S.readmit }));

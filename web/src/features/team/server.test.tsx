@@ -81,7 +81,7 @@ test("Settings on a team server: no dictation, no Catalyst, no updates for a mem
 test("an administrator on the server can export the whole crystal without setting agent rights", async () => {
   onTeamServer("admin", ["remotes"]);
   await renderWithApp(<SettingsView initial={`storage/c-${MAIN_CRYSTAL}`} />);
-  expect(await screen.findByText("Выгрузить кристалл")).toBeVisible();
+  expect(await screen.findByText("Кристалл в файл")).toBeVisible();
 });
 
 test("Кристаллы on a team server: no connect, no create or migration for a member", async () => {

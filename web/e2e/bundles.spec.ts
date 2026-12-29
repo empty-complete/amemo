@@ -26,12 +26,15 @@ test("импорт из старой вкладки, проверка и пер�
   await win
     .locator('input[type="file"]')
     .setInputFiles({ name: "зима.zip", mimeType: "application/zip", buffer: Buffer.from("PK") });
-  await expect(win.getByRole("button", { name: "Добавить 5" })).toBeVisible();
+  const add = win.getByRole("button", { name: "Добавить 5" });
+  await expect(add).toBeVisible();
+  const cancel = win.locator(".transfer__foot").getByRole("button", { name: "Отмена" });
+  await expect(cancel).toHaveCSS("width", await add.evaluate((el) => getComputedStyle(el).width));
   await win.locator(".uiradio", { hasText: "Не доверять" }).click();
   const put = page.waitForRequest(
     (r) => r.url().endsWith("/bundles/import") && r.postDataJSON().dry_run === false,
   );
-  await win.getByRole("button", { name: "Добавить 5" }).click();
+  await add.click();
   expect((await put).postDataJSON().trust).toBe("review");
   await win.getByRole("link", { name: "Открыть", exact: true }).click();
   await expect(page).toHaveURL(/\/records/);

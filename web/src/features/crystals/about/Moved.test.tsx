@@ -44,6 +44,9 @@ test("the owner signs a new address: copy the signed text offline and retry with
   expect(await navigator.clipboard.readText()).toBe('{"signed":"s","sig":"g","public":"p"}');
   await user.click(screen.getByRole("button", { name: "Повторить" }));
   expect(await screen.findByText(A.done)).toBeInTheDocument();
+  expect(screen.queryByText(A.statement)).toBeNull();
+  expect(screen.queryByRole("button", { name: A.copy })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Повторить" })).toBeNull();
   expect(sent[1]).toMatchObject({ url: "https://new.example.org" });
 });
 

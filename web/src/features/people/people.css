@@ -34,6 +34,11 @@
 .people__page p {
   margin: 0;
 }
+p.people__id {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2xs);
+}
 .people__id {
   font-family: var(--mono, ui-monospace, monospace);
   font-size: 0.9em;

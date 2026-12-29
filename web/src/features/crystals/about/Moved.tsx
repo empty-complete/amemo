@@ -150,14 +150,14 @@ export function MovedSign({ crystal, owner }: { crystal: string; owner: string |
               />
             </Row>
           )}
-          {made ? (
+          {made?.put ? (
+            <Row label={t("about.done")} />
+          ) : made ? (
             <>
-              <Row label={made.put ? t("about.done") : t("about.no_link")} fault={failure}>
-                {!made.put && (
-                  <Button size="sm" type="submit" isPending={busy} isDisabled={locked && !password}>
-                    {t("region.retry")}
-                  </Button>
-                )}
+              <Row label={t("about.no_link")} fault={failure}>
+                <Button size="sm" type="submit" isPending={busy} isDisabled={locked && !password}>
+                  {t("region.retry")}
+                </Button>
               </Row>
               <Row label={t("about.statement")} hint={<span aria-live="polite">{message}</span>}>
                 <Button

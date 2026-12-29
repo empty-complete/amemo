@@ -407,8 +407,8 @@ test("a crystal connected already is said before joining", async () => {
   expect(within(dialog).queryByRole("button", { name: ru.team.connect_do })).toBeNull();
 });
 
-test("opening a refusal from New shows just the refused records, in our words", async () => {
-  connectTeam({ rejected: 1 });
+test.each(["New", "exchange"])("opening a refusal from %s shows just the refused records", async (from) => {
+  connectTeam({ rejected: 2 });
   team.records = [
     { ref: A3, label: "Замер ветра", state: "unsent", reason: null, item: null },
     { ref: OTHER, label: "Отчёт за ноябрь", state: "rejected", reason: "kind unknown", item: null },
@@ -421,14 +421,38 @@ test("opening a refusal from New shows just the refused records, in our words", 
       item: null,
     },
   ];
-  settingsWindow.open(refusedOf(TEAM));
+  if (from === "New") settingsWindow.open(refusedOf(TEAM));
   onTestFinished(() => settingsWindow.close());
   await renderWithApp(<SettingsView initial={`storage/c-${TEAM}`} />);
   const row = await teamRow();
+  expect(within(row).queryByRole("img", { name: S.in_sync })).toBeNull();
+  if (from === "exchange") {
+    expect(row).not.toHaveTextContent("Отчёт за ноябрь");
+    await userEvent.click(within(row).getByRole("link", { name: "Не принято: 2" }));
+  }
   expect(await within(row).findByRole("button", { name: "Отчёт за ноябрь" })).toBeVisible();
   expect(row).toHaveTextContent("Отчёт за ноябрьСервер не принял запись.");
   expect(row).toHaveTextContent("Иней на мачтеОна ссылается на личную запись.");
   expect(row).not.toHaveTextContent(/kind unknown|personal record|Замер ветра/);
+});
+
+test("the refused list takes focus on each press and leaves it on Members on the way back", async () => {
+  const user = userEvent.setup();
+  connectTeam({ rejected: 1 });
+  team.records = [{ ref: OTHER, label: "Отчёт за ноябрь", state: "rejected", reason: null, item: null }];
+  onTestFinished(() => settingsWindow.close());
+  await renderWithApp(<SettingsView initial={`storage/c-${TEAM}`} />);
+  const refused = () => screen.findByRole("link", { name: "Не принято: 1" });
+  const list = () => document.querySelector(`[data-need="${TEAM}"]`);
+  await user.click(await refused());
+  await waitFor(() => expect(list()).toHaveFocus());
+  await user.click(screen.getByRole("button", { name: "Участники" }));
+  await user.click(await screen.findByRole("button", { name: "Метеостанция" }));
+  const members = await screen.findByRole("button", { name: "Участники" });
+  await new Promise((done) => requestAnimationFrame(done));
+  expect(members).toHaveFocus();
+  await user.click(await refused());
+  await waitFor(() => expect(list()).toHaveFocus());
 });
 
 // --- turning synchronisation off and disconnecting ---
@@ -493,7 +517,7 @@ test("without a connection the red line says where the records not sent stay", a
   expect(await within(dialog).findByRole("alert")).toHaveTextContent(
     "Нет связи: 2 записи не отправлены и останутся на этом компьютере.",
   );
-  expect(within(dialog).getByText("Вернуться можно по новой ссылке.")).toBeVisible();
+  expect(within(dialog).getByText(ru.team.disconnect_copy)).toBeVisible();
   expect(within(dialog).getByRole("button", { name: "Отключить" })).toBeEnabled();
 });
 
@@ -519,7 +543,7 @@ test("disconnect keeps the copy and says so", async () => {
   const row = await teamRow();
   await user.click(within(row).getByRole("button", { name: "Отключить" }));
   const dialog = await screen.findByRole("dialog", { name: OUT });
-  expect(await within(dialog).findByText(ru.team.disconnect_text)).toBeInTheDocument();
+  expect(await within(dialog).findByText(ru.team.disconnect_copy)).toBeInTheDocument();
   // nothing of the person's own is there to keep
   expect(within(dialog).queryByRole("checkbox")).toBeNull();
   const leave = holdLeaving();
@@ -534,6 +558,17 @@ test("disconnect keeps the copy and says so", async () => {
   expect(crystal).toHaveFocus();
   await user.click(crystal);
   expect(within(await teamRow()).getByRole("img", { name: S.detached })).toBeInTheDocument();
+});
+
+test.each([true, false])("with exchange off, the plan says whether a copy stays: %s", async (kept) => {
+  const user = userEvent.setup();
+  connectTeam({ sync: false });
+  team.plan = { copy_kept: kept, records: kept ? 1 : 0 };
+  await renderWithApp(<SettingsView initial={`storage/c-${TEAM}`} />);
+  await user.click(within(await teamRow()).getByRole("button", { name: "Отключить" }));
+  const dialog = within(await screen.findByRole("dialog", { name: OUT }));
+  expect(await dialog.findByText(kept ? ru.team.disconnect_copy : ru.team.disconnect_text)).toBeVisible();
+  expect(dialog.queryByRole("checkbox")).toBeNull();
 });
 
 test("disconnect sends future records back to the main crystal", async () => {
@@ -552,7 +587,7 @@ test("disconnect sends future records back to the main crystal", async () => {
 test.each([
   ["off as it opens: only the disconnecting", false],
   ["on: they go home first, the others leave", true],
-])("«Оставить у себя мои 3 записи», %s", async (_name, ticked) => {
+])("«Убрать копию и вернуть мои 3 записи», %s", async (_name, ticked) => {
   const user = userEvent.setup();
   const calls = askedOf();
   connectTeam();
@@ -560,11 +595,14 @@ test.each([
   await renderWithApp(<SettingsView initial={`storage/c-${TEAM}`} />);
   await user.click(within(await teamRow()).getByRole("button", { name: "Отключить" }));
   const dialog = await screen.findByRole("dialog", { name: OUT });
-  const keep = await within(dialog).findByRole("checkbox", { name: "Оставить у себя мои 3 записи" });
+  const keep = await within(dialog).findByRole("checkbox", { name: "Убрать копию и вернуть мои 3 записи" });
   expect(keep).not.toBeChecked();
+  expect(within(dialog).getByText(ru.team.disconnect_copy)).toBeVisible();
   expect(within(dialog).queryByText(ru.team.disconnect_rest)).toBeNull();
   if (ticked) {
     await user.click(keep);
+    expect(within(dialog).queryByText(ru.team.disconnect_copy)).toBeNull();
+    expect(within(dialog).getByText(ru.team.disconnect_return)).toBeVisible();
     expect(within(dialog).getByText(ru.team.disconnect_rest)).toBeInTheDocument();
   }
   await user.click(within(dialog).getByRole("button", { name: "Отключить" }));
@@ -591,7 +629,7 @@ test("what «Отправить» sent is not counted again by the question of d
   expect(within(first).queryByRole("checkbox")).toBeNull();
   await user.click(go);
   const dialog = await screen.findByRole("dialog", { name: OUT });
-  await user.click(within(dialog).getByRole("checkbox", { name: "Оставить у себя мои 3 записи" }));
+  await user.click(within(dialog).getByRole("checkbox", { name: "Убрать копию и вернуть мои 3 записи" }));
   expect(within(dialog).queryByRole("alert")).toBeNull();
 });
 
@@ -750,14 +788,14 @@ test("publish: the whole chain is named before the only press that sends it", as
     { ref: "atm:p3", label: "Площадка", kind: "object", person: false, refers: [] },
   ];
   await renderWithApp(<PublishDialog refs={[A3]} label="Погрешность" onClose={() => {}} />);
-  const dialog = await screen.findByRole("dialog", { name: "Опубликовать в «Метеостанция»" });
+  const dialog = await screen.findByRole("dialog", { name: "Опубликовать в кристалл «Метеостанция»" });
   const list = await within(dialog).findByRole("list", { name: ru.team.publish.out.title });
   for (const title of ["Погрешность", "Метеостанция МС-1", "Площадка"])
     expect(within(list).getByText(title, { selector: ".teamout__name" })).toBeVisible();
   expect(within(dialog).queryByRole("radio")).toBeNull();
   expect(within(dialog).queryByRole("checkbox")).toBeNull();
   expect(dialog.querySelector('.modal__lead .roundsign[data-tone="warning"]')).toBeInTheDocument();
-  expect(within(dialog).getByText("Увидят все в «Метеостанция». Отозвать нельзя")).toBeVisible();
+  expect(within(dialog).getByText("Увидят все участники. Отозвать нельзя")).toBeVisible();
   expect(db.placement["atm:p3"]).not.toBe(TEAM);
   await user.click(within(dialog).getByRole("button", { name: "Опубликовать 3" }));
   await waitFor(() => expect(db.placement["atm:p3"]).toBe(TEAM));
@@ -897,6 +935,14 @@ test("publish: a changed text needs a new press with the latest digest, files an
                 send,
                 digests: [pdf],
               },
+              {
+                object: "obj:0193b7c2-0000-7000-8000-0000000f0f03",
+                name: null,
+                kind: "web",
+                media_type: "text/html",
+                url: "https://example.org/source",
+                retrieved_at: "2026-12-20T10:00:00Z",
+              },
             ],
             refused: [],
             new_tags: [],
@@ -924,6 +970,9 @@ test("publish: a changed text needs a new press with the latest digest, files an
   expect(file).not.toBeChecked();
   // a file has one row, also while it goes
   expect(screen.getByText(/вид\.png/)).toBeVisible();
+  const page = screen.getByText("https://example.org/source");
+  expect(page).toHaveClass("teamout__url");
+  expect(page.closest("li")?.textContent).toBe("https://example.org/source");
   expect(screen.getByText("Справочник")).toBeVisible();
   const mark = screen.getByRole("checkbox", { name: /Лаборатория/ });
   expect(mark).toBeChecked();

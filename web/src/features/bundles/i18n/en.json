@@ -3,7 +3,7 @@
     "any_status": "All but rejected"
   },
   "transfer": {
-    "picked": "Chosen: {{n}}",
+    "download": "Download {{n}}",
     "agents": "Agents",
     "what": "What to export",
     "all": "All records",
@@ -14,7 +14,7 @@
     "why_rejected": "Links to a rejected record",
     "why_missing": "Linked record not found",
     "why_file": "File missing on this computer",
-    "whole": "Export crystal",
+    "whole": "Crystal to a file",
     "whole_info": "Records including private ones, documents and history.",
     "stop": "Stop",
     "export": "Export",

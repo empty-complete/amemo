@@ -1,5 +1,5 @@
-// lit-32. The summary of a cloud crystal with the lines «Документы»: «Документы: 300 изменено» with «Отправить»,
-// «Документы: 12 новее» with «Обновить», «Нужно посмотреть: 3» — one line and one click for many cards.
+// lit-32. The cloud crystal summary shows «Изменены у вас: 300» with «Отправить»,
+// «Новее в кристалле: 12» with «Обновить» and «Нужно посмотреть: 3».
 export default ({ open, shot, team }) => ({
   async "lit32-summary"(page) {
     await team.fake(page, { states: [{ state: "in_sync", role: "member" }] });

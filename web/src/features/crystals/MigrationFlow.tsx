@@ -161,7 +161,7 @@ export function MigrationFlow({
       else onExit(); // closing a running or interrupted move keeps it available
     } else loss.close();
   };
-  const other = empty && !picked?.zip;
+  const other = !!picked && !picked.zip;
   const emptyMessage = empty && (
     <div className="migr__warn" role="alert">
       <Sign tone="warning" />
@@ -211,16 +211,13 @@ export function MigrationFlow({
                 </Select>
               </Row>
               {session.data?.local && picker.available && (
-                <Row
-                  label={t("migrate.folder")}
-                  hint={picked && !picked.zip && <PathText text={picked.label} />}
-                >
+                <Row label={t("migrate.folder")} hint={other && <PathText text={picked.label} />}>
                   <Button
                     size="sm"
                     variant="secondary"
                     aria-label={t(other ? "migrate.other_folder" : "migrate.folder_pick")}
                     onPress={async () => {
-                      const path = await picker.pick(picked && !picked.zip ? picked.label : null);
+                      const path = await picker.pick(other ? picked.label : null);
                       if (path) void inspect({ kind: app, source: { path }, label: path, zip: false });
                     }}
                   >

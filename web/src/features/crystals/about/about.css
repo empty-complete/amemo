@@ -43,6 +43,10 @@
   border-radius: var(--field-radius);
   background: var(--surface-secondary);
 }
+.about__topics > li > button[aria-expanded="true"] {
+  background: var(--select);
+  font-weight: 600;
+}
 .about__topics > li > span {
   display: inline-block;
   max-width: 100%;
@@ -116,6 +120,12 @@
 .about__neighbours .teamdlg__form {
   flex: 1 0 100%;
   min-width: 0;
+}
+.about__neighbours .modal__foot {
+  position: static;
+  margin: 0;
+  padding: 0;
+  background: none;
 }
 @container settings (max-width: 29.99rem) {
   .about__neighbours .about__actions > .button {

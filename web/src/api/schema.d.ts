@@ -2793,7 +2793,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Same person as…»: two people become one row here, only for this person. Only the person of the app; off on a team server */
+        /** «Merge with…»: two people become one row here, only for this person. Only the person of the app; off on a team server */
         post: operations["samePerson"];
         /** «Separate»: the person leaves the shared row. Only the person of the app; off on a team server */
         delete: operations["separatePerson"];
@@ -11171,7 +11171,7 @@ export interface components {
             /** @description Only when two crystals here have the same name */
             host: string | null;
         };
-        /** @description One row of «People» (amemo.people): one person here. num — the number among equal names, only above 1; label — «My name for them»; also — the people joined into this row by «Same person as…»; portrait — the id the portrait of the Pass Card is drawn from, null without a card that stands */
+        /** @description One row of «People» (amemo.people): one person here. num — the number among equal names, only above 1; label — «My name for them»; also — the people joined into this row by «Merge with…»; portrait — the id the portrait of the Pass Card is drawn from, null without a card that stands */
         PersonRow: {
             who: string;
             portrait?: string | null;
@@ -15689,7 +15689,7 @@ export interface components {
                 /** @description «Точно такие же, но записаны отдельно»: unpaired records with equal version keys */
                 equal: number;
             };
-            /** @description Pairs of document cards, compared in their wire form (lit-32, literature 10.9); they are not in counts. changed — «Документы: N изменено» (the cloud card gains by a merge by fields); newer — «Документы: N новее» (only the own card gains); look — «Нужно посмотреть: N» (both changed one field) */
+            /** @description Pairs of document cards, compared in their wire form (lit-32, literature 10.9); they are not in counts. changed — «Изменены у вас: N» (the cloud card gains by a merge by fields); newer — «Новее в кристалле: N» (only the own card gains); look — «Нужно посмотреть: N» (both changed one field) */
             documents?: {
                 changed: number;
                 newer: number;
@@ -31648,7 +31648,7 @@ export interface operations {
             content: {
                 "application/json": {
                     /**
-                     * @description send_cards — «Отправить» of the line «Документы: N изменено»: the changed own cards leave as edits of the cloud cards in one request, only with a connection (409 needs_connection; 409 card_home_old — an older server would erase fields of every one of them); update_cards — «Обновить» of «Документы: N новее»: the own cards take the fields of the cloud cards (lit-32). Neither needs stamp
+                     * @description send_cards — «Отправить» of the line «Изменены у вас: N»: the changed own cards leave as edits of the cloud cards in one request, only with a connection (409 needs_connection; 409 card_home_old — an older server would erase fields of every one of them); update_cards — «Обновить» of «Новее в кристалле: N»: the own cards take the fields of the cloud cards (lit-32). Neither needs stamp
                      * @enum {string}
                      */
                     action: "update" | "merge_sets" | "pair_equal" | "send_cards" | "update_cards" | "later" | "stop";
