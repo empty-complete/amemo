@@ -121,6 +121,14 @@
   min-height: 1.25rem;
   overflow-wrap: anywhere;
 }
+/* The ring stands 4 px inside its button. */
+.settings__row > .settings__label:has(> .infotip:last-child),
+.setitem__name:has(> .infotip) {
+  gap: var(--s-3xs);
+}
+.setgroup__head > .infotip {
+  margin-inline-start: calc(var(--s-3xs) - var(--s-md));
+}
 .settings__label .infotip,
 .setgroup__head .infotip,
 .setitem__name .infotip {

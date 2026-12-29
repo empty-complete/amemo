@@ -104,6 +104,34 @@ test("why something failed opens below the button that stands under the red word
   expect(screen.getByRole("tooltip").style.top).toBe("");
 });
 
+test("a warning clears its button and flips above at the bottom of the scrolling page", async () => {
+  render(
+    <div className="settings__row" style={{ overflowY: "auto" }}>
+      <InfoTip tone="warning">Проверить</InfoTip>
+      <button type="button" className="button">
+        Открыть
+      </button>
+    </div>,
+  );
+  const sign = screen.getByRole("button", { name: "Внимание" });
+  const row = sign.closest(".settings__row") as HTMLElement;
+  let height = 400;
+  Object.defineProperty(row, "clientHeight", { get: () => height });
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    if (this.className === "infotip") return new DOMRect(16, 200, 28, 28);
+    if (this.className === "infotip__text") return new DOMRect(16, 234, 200, 60);
+    return this.className === "button" ? new DOMRect(16, 232, 350, 44) : new DOMRect(0, 0, 400, height);
+  });
+  const user = userEvent.setup();
+  await user.click(sign);
+  expect(screen.getByRole("tooltip")).toHaveStyle({ top: "82px" });
+  await user.keyboard("{Escape}");
+  height = 300;
+  await user.click(sign);
+  expect(sign.parentElement).toHaveAttribute("data-place", "above");
+  expect(screen.getByRole("tooltip").style.top).toBe("");
+});
+
 test("a hint, a warning and a fault are three signs with three names, and no letter in the text", () => {
   const { container } = render(
     <>

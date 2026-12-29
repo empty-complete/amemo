@@ -96,16 +96,21 @@ export function InfoTip({
     el.style.top = "";
     const margin = 16;
     let lo = margin;
-    let hi = document.documentElement.clientWidth - margin;
+    let hi = (document.documentElement.clientWidth || window.innerWidth) - margin;
     let roof = 0;
-    for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
-      if (getComputedStyle(p).overflowX === "visible") continue;
-      const clip = p.getBoundingClientRect();
-      const left = clip.left + p.clientLeft;
-      roof = Math.max(roof, clip.top);
-      lo = Math.max(lo, left + margin / 2);
-      hi = Math.min(hi, left + p.clientWidth - margin / 2);
-      break;
+    let floor = document.documentElement.clientHeight || window.innerHeight;
+    for (let p = mark.parentElement; p && p !== document.body; p = p.parentElement) {
+      const { overflowX, overflowY } = getComputedStyle(p);
+      if (overflowX && overflowX !== "visible") {
+        const left = p.getBoundingClientRect().left + p.clientLeft;
+        lo = Math.max(lo, left + margin / 2);
+        hi = Math.min(hi, left + p.clientWidth - margin / 2);
+      }
+      if (overflowY && overflowY !== "visible" && p.clientHeight) {
+        const top = p.getBoundingClientRect().top + p.clientTop;
+        roof = Math.max(roof, top);
+        floor = Math.min(floor, top + p.clientHeight);
+      }
     }
     if (el.getBoundingClientRect().width > hi - lo) el.style.maxWidth = `${Math.max(0, hi - lo)}px`;
     const r = el.getBoundingClientRect();
@@ -117,19 +122,25 @@ export function InfoTip({
       el.style.left = `${r.left + shift - from.left}px`;
       el.style.right = "auto";
     }
-    // the buttons of a window stay free: a bubble that would lie on them opens above, when there is room
-    const foot = el.closest(".modal")?.querySelector(".modal__foot");
-    if (foot && r.bottom > foot.getBoundingClientRect().top && at.top - r.height > roof) {
-      mark.dataset.place = "above";
-      return;
+    if (place === "above") return;
+    const foot = el.closest(".modal")?.querySelector(".modal__foot")?.getBoundingClientRect();
+    if (foot?.height) floor = Math.min(floor, foot.top);
+    // On a narrow row a warning can stand immediately over the button that helps.
+    let top = r.top;
+    if (tone !== "info") {
+      const row = mark.closest(".settings__row, .setitem, .setgroup__head");
+      for (const control of row?.querySelectorAll(".button, .uisel, [role=switch], .fld") ?? []) {
+        const b = control.getBoundingClientRect();
+        if (!b.height || b.left >= r.right + shift || b.right <= r.left + shift) continue;
+        if (b.top < top + r.height && b.bottom > top) top = b.bottom + 6;
+      }
     }
-    // a narrow row has its button right under the red words: why it failed opens below the button that helps
-    if (tone !== "error") return;
-    const row = mark.closest(".settings__row, .setitem");
-    const help = [...(row?.querySelectorAll(".button") ?? [])]
-      .map((button) => button.getBoundingClientRect())
-      .find((b) => b.height > 0 && b.top >= at.bottom - 8 && b.top < at.bottom + 32);
-    if (help) el.style.top = `${help.bottom - at.top + 6}px`;
+    const above = at.top - 6 - roof;
+    if (top + r.height > floor && (above >= r.height || above > floor - top)) {
+      mark.dataset.place = "above";
+    } else if (top > r.top) {
+      el.style.top = `${top - from.top}px`;
+    }
   }, [open, place, tone]);
   // the page moves under it: the words go
   useEffect(() => {
