@@ -232,7 +232,7 @@ test("projects: without the local service there is nothing to bind", async () =>
   expect(screen.queryByRole("button", { name: "Добавить папку" })).not.toBeInTheDocument();
 });
 
-test("projects: an empty list explains the button; the form takes focus, Esc closes it and gives focus back", async () => {
+test("projects: an empty list explains the button and Esc gives it focus back", async () => {
   const { http, HttpResponse } = await import("msw");
   const { server } = await import("../../mocks/node");
   const session = (await import("../../mocks/fixtures/session.json")).default;
@@ -273,7 +273,7 @@ test("projects: refusals in the person's language, and a stale project unbinds w
   );
   db.projects = [
     {
-      root: "/home/ann/gone",
+      root: "C:\\work\\gone",
       crystal: "0193b000-0000-7000-8000-000000000001",
       crystal_name: "Основной",
       state: "trusted",

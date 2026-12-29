@@ -54,7 +54,7 @@ export function ProjectsBlock({ of, readOnly }: { of?: string; readOnly?: boolea
     onSuccess: ({ file }, { root, crystal }) => {
       const undo = file === "removed";
       announce({
-        text: t(UNBOUND[file], { folder: root.split(/[\/]/).pop() || root }),
+        text: t(UNBOUND[file], { folder: root.split(/[\\/]/).pop() || root }),
         error: file === "other" || file === "unreadable",
         button: undo ? t("storage.undo") : undefined,
         press: undo
