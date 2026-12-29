@@ -493,7 +493,7 @@ test("without a connection the red line says where the records not sent stay", a
   expect(await within(dialog).findByRole("alert")).toHaveTextContent(
     "Нет связи: 2 записи не отправлены и останутся на этом компьютере.",
   );
-  expect(within(dialog).getByText("Вернуться можно по новой ссылке.")).toBeVisible();
+  expect(within(dialog).getByText(ru.team.disconnect_copy)).toBeVisible();
   expect(within(dialog).getByRole("button", { name: "Отключить" })).toBeEnabled();
 });
 
@@ -519,7 +519,7 @@ test("disconnect keeps the copy and says so", async () => {
   const row = await teamRow();
   await user.click(within(row).getByRole("button", { name: "Отключить" }));
   const dialog = await screen.findByRole("dialog", { name: OUT });
-  expect(await within(dialog).findByText(ru.team.disconnect_text)).toBeInTheDocument();
+  expect(await within(dialog).findByText(ru.team.disconnect_copy)).toBeInTheDocument();
   // nothing of the person's own is there to keep
   expect(within(dialog).queryByRole("checkbox")).toBeNull();
   const leave = holdLeaving();
@@ -534,6 +534,17 @@ test("disconnect keeps the copy and says so", async () => {
   expect(crystal).toHaveFocus();
   await user.click(crystal);
   expect(within(await teamRow()).getByRole("img", { name: S.detached })).toBeInTheDocument();
+});
+
+test.each([true, false])("with exchange off, the plan says whether a copy stays: %s", async (kept) => {
+  const user = userEvent.setup();
+  connectTeam({ sync: false });
+  team.plan = { copy_kept: kept, records: kept ? 1 : 0 };
+  await renderWithApp(<SettingsView initial={`storage/c-${TEAM}`} />);
+  await user.click(within(await teamRow()).getByRole("button", { name: "Отключить" }));
+  const dialog = within(await screen.findByRole("dialog", { name: OUT }));
+  expect(await dialog.findByText(kept ? ru.team.disconnect_copy : ru.team.disconnect_text)).toBeVisible();
+  expect(dialog.queryByRole("checkbox")).toBeNull();
 });
 
 test("disconnect sends future records back to the main crystal", async () => {
@@ -552,7 +563,7 @@ test("disconnect sends future records back to the main crystal", async () => {
 test.each([
   ["off as it opens: only the disconnecting", false],
   ["on: they go home first, the others leave", true],
-])("«Оставить у себя мои 3 записи», %s", async (_name, ticked) => {
+])("«Убрать копию и вернуть мои 3 записи», %s", async (_name, ticked) => {
   const user = userEvent.setup();
   const calls = askedOf();
   connectTeam();
@@ -560,11 +571,14 @@ test.each([
   await renderWithApp(<SettingsView initial={`storage/c-${TEAM}`} />);
   await user.click(within(await teamRow()).getByRole("button", { name: "Отключить" }));
   const dialog = await screen.findByRole("dialog", { name: OUT });
-  const keep = await within(dialog).findByRole("checkbox", { name: "Оставить у себя мои 3 записи" });
+  const keep = await within(dialog).findByRole("checkbox", { name: "Убрать копию и вернуть мои 3 записи" });
   expect(keep).not.toBeChecked();
+  expect(within(dialog).getByText(ru.team.disconnect_copy)).toBeVisible();
   expect(within(dialog).queryByText(ru.team.disconnect_rest)).toBeNull();
   if (ticked) {
     await user.click(keep);
+    expect(within(dialog).queryByText(ru.team.disconnect_copy)).toBeNull();
+    expect(within(dialog).getByText(ru.team.disconnect_return)).toBeVisible();
     expect(within(dialog).getByText(ru.team.disconnect_rest)).toBeInTheDocument();
   }
   await user.click(within(dialog).getByRole("button", { name: "Отключить" }));
@@ -591,7 +605,7 @@ test("what «Отправить» sent is not counted again by the question of d
   expect(within(first).queryByRole("checkbox")).toBeNull();
   await user.click(go);
   const dialog = await screen.findByRole("dialog", { name: OUT });
-  await user.click(within(dialog).getByRole("checkbox", { name: "Оставить у себя мои 3 записи" }));
+  await user.click(within(dialog).getByRole("checkbox", { name: "Убрать копию и вернуть мои 3 записи" }));
   expect(within(dialog).queryByRole("alert")).toBeNull();
 });
 
