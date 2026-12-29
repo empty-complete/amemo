@@ -71,12 +71,12 @@
     {
       "id": "pass",
       "ru": {
-        "term": "обход",
-        "what": "Обход — фоновый запуск, в котором Каталист ищет связи между записями и проверяет их."
+        "term": "работа в фоне",
+        "what": "Когда Каталист работает в фоне, он ищет и проверяет связи между записями."
       },
       "en": {
-        "term": "pass",
-        "what": "A pass is a background run in which Catalyst finds links between records and checks them."
+        "term": "background work",
+        "what": "In the background, Catalyst looks for links between records and checks them."
       }
     },
     {
