@@ -115,7 +115,9 @@ export function AskForm({
       )}
       <div className={onCancel ? "modal__foot" : "crymerge__actions"}>
         {onCancel && (
-          <Button size="sm" variant="ghost" onPress={onCancel} isDisabled={busy}>{t("team.cancel")}</Button>
+          <Button size="sm" variant="ghost" onPress={onCancel} isDisabled={busy}>
+            {t("team.cancel")}
+          </Button>
         )}
         <Button size="sm" isPending={busy} isDisabled={!shown.trim()} onPress={() => void send()}>
           {t("team.ask.do")}
