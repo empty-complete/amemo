@@ -553,7 +553,7 @@ export function Result({
     </>
   );
   return empty && row ? (
-    <Bubble row={row} menu={false}>
+    <Bubble row={row} menu={false} wide={job.intent === "research"}>
       <div className="cat-ui cat-result">{body}</div>
     </Bubble>
   ) : (
