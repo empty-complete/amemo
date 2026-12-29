@@ -120,10 +120,26 @@ test.each(CASES)("state %s: its own icon, words and next step", async (state, ov
   if (state !== "in_sync")
     expect(within(row).queryByRole("img", { name: S.in_sync })).not.toBeInTheDocument();
   if (next) expect(row).toHaveTextContent(next);
-  expect(
-    within(row).getByRole("img", { name: /Облачный кристалл на https:\/\/team\.example\.org/ }),
-  ).toBeInTheDocument();
+  expect(within(row).getByText("team.example.org")).toBeInTheDocument();
   expect(screen.getByText("Облачный кристалл · вы читаете и пишете")).toBeInTheDocument();
+});
+
+test.each([
+  ["in_sync", false],
+  ["history_changed", true],
+] as const)("the menu at %s: «Подключить снова» — %s", async (state, there) => {
+  connectTeam({ state });
+  await renderWithApp(<SettingsView initial={`storage/c-${TEAM}`} />);
+  const row = await teamRow();
+  await userEvent.click(within(row).getByRole("button", { name: /^Действия с кристаллом/ }));
+  expect(await screen.findByRole("menuitem", { name: main.crystals.rename })).toBeInTheDocument();
+  const again = screen.queryByRole("menuitem", { name: main.team.reconnect });
+  if (there) expect(again).toBeInTheDocument();
+  else expect(again).toBeNull();
+  await userEvent.keyboard("{Escape}");
+  // red words on a plain button, not a red button
+  const off = await within(row).findByRole("button", { name: main.team.disconnect });
+  expect(off).toHaveClass("button--outline", "teambad");
 });
 
 test("brief mode needs only the switch, and a detached crystal is quiet on both pages", async () => {

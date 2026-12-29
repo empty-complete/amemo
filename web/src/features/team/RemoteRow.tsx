@@ -20,7 +20,7 @@ import { Fault, Group, Item, PageRow, Row, Switch } from "../settings/Row";
 import { refusedOf, settingsWindow, useSettingsWindow } from "../settings/store";
 import { CrystalSummary } from "../versions/lazy";
 import { ConnectDialog, MovedLook } from "./lazy";
-import { refusal, StateIcon, TeamMark } from "./marks";
+import { refusal, StateIcon } from "./marks";
 import { RawDetails } from "./RawDetails";
 import { type Crystal, linkState, STOPPED } from "./state";
 import { accessKey, loginHint, nextStep, rawOf, teamError } from "./words";
@@ -32,6 +32,9 @@ const MORE = ["conflict", "partial", "ontology_changed", "other_server", "histor
 
 /** The team server's own interface: the service serves it under /ui/ next to the API. */
 export const serverPage = (url: string) => new URL("ui/", url.endsWith("/") ? url : `${url}/`).href;
+
+/** The address as people read it: without the protocol and the last slash. */
+const hostOf = (url: string) => url.replace(/^https?:\/\//, "").replace(/\/$/, "");
 
 /** The next step after this refusal of the login by key is a link from the administrator: the key is not taken there, or
  * the server is another one than the key signed for (made again from a bundle, it has a new crystal id). A wrong clock
@@ -147,6 +150,8 @@ export function RemoteRow({
     }
   };
   const needsLogin = state === "revoked" || state === "detached";
+  // while the exchange runs there is nothing to connect again
+  const again = stopped && !needsLogin;
   const line = [t(`team.state.${state}`), ...steps].join(" ");
 
   const run = async (body: Parameters<typeof remoteApi.sync>[1], done: string) => {
@@ -178,7 +183,7 @@ export function RemoteRow({
   return (
     <div data-team-crystal={crystal.id}>
       <PageHead lead={lead}>
-        {person && (
+        {person && (onRename || again) && (
           <Dropdown>
             <Button isIconOnly size="sm" variant="ghost" aria-label={t("team.menu", { name: crystal.name })}>
               <Icon name="more" />
@@ -195,7 +200,7 @@ export function RemoteRow({
                     <Label>{t("crystals.rename")}</Label>
                   </Dropdown.Item>
                 )}
-                {!needsLogin && (
+                {again && (
                   <Dropdown.Item id="reconnect" textValue={t("team.reconnect")}>
                     <Label>{t("team.reconnect")}</Label>
                   </Dropdown.Item>
@@ -361,7 +366,7 @@ export function RemoteRow({
             settingsWindow.close();
           }}
         />
-        <Row label={t("team.open_server")} value={<TeamMark url={remote.url} />}>
+        <Row label={t("team.open_server")} value={hostOf(remote.url)}>
           {desktop() ? (
             <Button
               isIconOnly
@@ -390,7 +395,13 @@ export function RemoteRow({
         </Row>
         {person && state !== "detached" && (
           <Row label={t("storage.disconnect")}>
-            <Button size="sm" variant="danger" isDisabled={busy} onPress={() => onLeave("disconnect")}>
+            <Button
+              size="sm"
+              variant="outline"
+              className="teambad"
+              isDisabled={busy}
+              onPress={() => onLeave("disconnect")}
+            >
               {t("team.disconnect")}
             </Button>
           </Row>

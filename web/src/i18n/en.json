@@ -1991,7 +1991,6 @@
       "forbidden": "Your role does not allow this.",
       "crystal_taken": "The server claims this crystal. Nothing was sent. Tell the administrator."
     },
-    "mark": "Cloud crystal at {{url}}",
     "roles": {
       "reader": "reader",
       "member": "member",
@@ -2151,9 +2150,9 @@
       }
     },
     "kinds": {
-      "confirm_title": "Turn off the kind «{{kind}}»?",
+      "confirm_title": "Do not accept {{kind}}?",
       "confirm_text": "Records of this kind stay; no new ones.",
-      "confirm_yes": "Turn off",
+      "confirm_yes": "Do not accept",
       "cancel": "Cancel",
       "failed": "The list is not saved. {{why}}",
       "last_one": "Keep at least one kind.",

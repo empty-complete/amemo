@@ -37,22 +37,6 @@ export function StateIcon({ state }: { state: LinkState }) {
   );
 }
 
-/** The team mark next to the crystal name: the server address in the tooltip. */
-export function TeamMark({ url }: { url: string }) {
-  const { t } = useTranslation();
-  const text = t("team.mark", { url });
-  return (
-    <Tip text={text} placement="top">
-      <Focusable>
-        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: focusable only to open the tooltip from the keyboard */}
-        <span role="img" tabIndex={0} aria-label={text} className="teammark">
-          <Icon name="team" />
-        </span>
-      </Focusable>
-    </Tip>
-  );
-}
-
 const RECORD: Record<SyncRecord["state"], [IconName | "fault", "wait" | "bad"]> = {
   unsent: ["upload", "wait"],
   sent: ["clock", "wait"],

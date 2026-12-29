@@ -30,6 +30,16 @@
   opacity: 0.55;
   cursor: default;
 }
+/* a field of one line: «Ещё N» and the arrow stay in it; the text gets its room when somebody types */
+.chipfield[data-one]:not(:focus-within) .chipfield__box {
+  flex-basis: 1.5rem;
+}
+.chipfield[data-one]:not(:focus-within):has(> .chipfield__rest) {
+  flex-wrap: nowrap;
+}
+.chipfield[data-one] > .chipfield__rest {
+  flex: none;
+}
 /* the group and its list only name the chips: the chips themselves stand in the line of the field */
 .chipfield__chips {
   display: contents;
