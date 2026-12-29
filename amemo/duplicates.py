@@ -320,6 +320,15 @@ def _position(conn) -> tuple[str, str] | None:
     return (str(after[0]), str(after[1])) if isinstance(after, list) and len(after) == 2 else None
 
 
+def _keep_position(conn, after) -> None:
+    """after — последняя проверенная пара; None — место забыто: следующий поиск начнёт круг."""
+    if after is None:
+        conn.execute("DELETE FROM meta WHERE key = %s", (_position_key(),))
+    else:
+        conn.execute("INSERT INTO meta (key, value) VALUES (%s, %s) ON CONFLICT (key) DO UPDATE "
+                     "SET value = EXCLUDED.value", (_position_key(), Jsonb({"after": [str(x) for x in after]})))
+
+
 def find(conn: psycopg.Connection, *, want: int = PAIRS_MAX, accept=None, seconds: float | None = None,
          resume: bool = False, answered: str = "recent") -> tuple[list[dict], bool]:
     """Пары действующих записей одного вида и кристалла (не командной копии), совпавшие по признакам 1–3, о которых
@@ -343,7 +352,6 @@ def find(conn: psycopg.Connection, *, want: int = PAIRS_MAX, accept=None, second
     namings: dict = {}
     cut = False
     last = None                                   # последняя пара кандидатов, у которой признак проверен
-    key = _position_key() if resume else None
     after = _position(conn) if resume else None
     parts = [("after", after)] if after else [(None, None)]
     finished = False                              # кандидаты кончились: круг пройден
@@ -386,10 +394,9 @@ def find(conn: psycopg.Connection, *, want: int = PAIRS_MAX, accept=None, second
         cut = True
     if resume:
         if finished and not cut:
-            conn.execute("DELETE FROM meta WHERE key = %s", (key,))
+            _keep_position(conn, None)
         elif cut and last is not None:            # отменён до первой пачки — место прежнее
-            conn.execute("INSERT INTO meta (key, value) VALUES (%s, %s) ON CONFLICT (key) DO UPDATE "
-                         "SET value = EXCLUDED.value", (key, Jsonb({"after": [str(last[0]), str(last[1])]})))
+            _keep_position(conn, last)
     return out, cut
 
 
@@ -942,12 +949,16 @@ def _close_unfit(conn, at) -> None:
         _own_trouble(conn, "the look at an open item", close)
 
 
-def scan(conn: psycopg.Connection, *, agent: str = CATALYST, auto: bool | None = None) -> dict:
+def scan(conn: psycopg.Connection, *, agent: str = CATALYST, auto: bool | None = None, check=None,
+         merged: list | None = None) -> dict:
     """Обход (план, раздел 10; a20 «маркеры»): сначала закрываются пункты пар, которые Каталисту уже не дать, затем —
     пары признаков 1–3. Явные дубликаты объединяются (auto, по умолчанию — настройка); остальные, о которых можно
     спросить (judge_blocker) и ещё не отвечено (settled), получают пункт duplicate — его читает Каталист. Ответ:
     pairs, merged [{id, survivor, retired}], queued [{id, record, pair, rule}], skipped (пункт не поставлен). На
-    сервере команды Каталиста нет: там, как прежде, пункт получает каждая ещё не предложенная пара."""
+    сервере команды Каталиста нет: там, как прежде, пункт получает каждая ещё не предложенная пара.
+
+    Каждая пара — своей транзакцией. check — вызывается в ней до записи: его исключение кончает обход, а записанное
+    раньше остаётся. merged — список вызывающего, куда идут объединённые: по нему видно, что обход успел до отказа."""
     from . import merges, records
     records._require_autocommit(conn)
     team = _team(conn)
@@ -955,6 +966,7 @@ def scan(conn: psycopg.Connection, *, agent: str = CATALYST, auto: bool | None =
     auto = auto_setting(conn) if auto is None else (auto and not team)
     if not team:
         _close_unfit(conn, records._now())
+    place = _position(conn)
 
     def fits(pair: dict) -> bool:
         older, newer = pair["older"], pair["newer"]
@@ -968,7 +980,8 @@ def scan(conn: psycopg.Connection, *, agent: str = CATALYST, auto: bool | None =
     # есть ещё пары или проверена только часть записей (D0): человеку — «найдите снова», а не «дубликатов нет»
     stopped = len(found) > PAIRS_MAX or cut
     found = found[:PAIRS_MAX]
-    out = {"pairs": len(found), "merged": [], "queued": [], "clear": 0, "skipped": 0, "stopped": stopped}
+    out = {"pairs": len(found), "merged": [] if merged is None else merged, "queued": [], "clear": 0, "skipped": 0,
+           "stopped": stopped}
     gone: set = set()
 
     def join(pair: dict) -> dict | None:
@@ -985,23 +998,38 @@ def scan(conn: psycopg.Connection, *, agent: str = CATALYST, auto: bool | None =
             return None                       # ждала только как явная
         return queue_pair(conn, older, newer, pair["rule"], agent=agent, claim=_claim(conn, older, newer))
 
-    for pair in found:
+    def write(what: str, call):
+        if check is None:
+            return _own_trouble(conn, what, call)
+        with conn.transaction():
+            check()
+            return _own_trouble(conn, what, call)
+
+    def settle(pair: dict) -> None:
         older, newer = pair["older"], pair["newer"]
         if older in gone or newer in gone:
-            continue
+            return
         if auto and _own_trouble(conn, "the look at it", lambda: auto_blocker(conn, pair) or "clear") == "clear":
-            done = _own_trouble(conn, "the merge", lambda: join(pair))
+            done = write("the merge", lambda: join(pair))
             if done is not None:
                 gone.add(newer)
                 out["merged"].append({"id": done["id"], "survivor": done["survivor"], "retired": done["retired"]})
-                continue
-        item = _own_trouble(conn, "the item", lambda: queue(pair))
+                return
+        item = write("the item", lambda: queue(pair))
         if item is None:
             out["skipped"] += 1
         else:
             out["queued"].append({"id": str(item["id"]), "record": f"atm:{newer}", "pair": f"atm:{older}",
                                   "rule": pair["rule"], "clear": item["clear"]})
             out["clear"] += item["clear"]
+
+    try:
+        for pair in found:
+            settle(pair)
+    except Exception:
+        if cut and not conn.closed:
+            _keep_position(conn, place)           # оставшиеся пары найдёт следующий поиск
+        raise
     return out
 
 

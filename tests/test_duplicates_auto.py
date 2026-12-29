@@ -418,6 +418,20 @@ def test_e1_a_search_cut_by_time_goes_on_where_it_stopped(kb, monkeypatch):
     assert again["stopped"] is True and duplicates._position(kb) == (str(first[0]), str(first[1]))
 
 
+def test_e1_a_scan_refused_before_its_pairs_finds_them_again(kb, monkeypatch):
+    """Приказ из разговора (check) прервали: место поиска прежнее, иначе найденные им пары ждали бы нового круга."""
+    a, b = pair(kb)
+    monkeypatch.setattr(duplicates, "SEARCH_SECONDS", 0)
+
+    def refuse():
+        raise RuntimeError("the person stopped it")
+
+    with pytest.raises(RuntimeError):
+        duplicates.scan(kb, check=refuse)
+    assert queued(kb) == [] and duplicates._position(kb) is None
+    assert [(q["pair"], q["record"]) for q in duplicates.scan(kb)["queued"]] == [(f"atm:{a}", f"atm:{b}")]
+
+
 def test_e1_a_narrower_catalyst_pass_keeps_the_buttons_position(kb, monkeypatch):
     """Обход Каталиста видит меньше кристаллов, чем кнопка: у него своё место, и его конец круга не стирает место
     кнопки, а кнопка продолжает с того места, где остановилась."""
