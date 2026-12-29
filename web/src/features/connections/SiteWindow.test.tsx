@@ -178,7 +178,11 @@ test("an earlier refusal stays hidden while a new sign-in starts", async () => {
 
 test.each([
   ["the cloud port 8768 is busy: free it and restart amemo", "Адрес не получен", "Порт 8768 занят"],
-  ["this tailnet does not allow public addresses: ask its admin", "Сеть Tailscale запрещает", ""],
+  [
+    "this tailnet does not allow public addresses: ask its admin",
+    "Сеть Tailscale запрещает",
+    "В правилах сети разрешите Funnel этому компьютеру. Потом нажмите «Повторить».",
+  ],
 ])("no address, «%s»: the reason and the way out, in plain words", async (detail, said, why) => {
   const user = userEvent.setup();
   cloudMock.starts({ enabled: false, state: "off", detail });
@@ -191,7 +195,7 @@ test.each([
   expect(steps).not.toHaveTextContent(detail);
   const again = within(steps).getByRole("button", { name: "Повторить" });
   const policy = within(steps).queryByRole("button", { name: "Открыть Tailscale" });
-  if (why) {
+  if (detail.includes("port")) {
     expect(policy).toBeNull();
     return;
   }

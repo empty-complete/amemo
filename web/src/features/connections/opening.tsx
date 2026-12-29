@@ -167,7 +167,13 @@ export function useOpening(cancel: () => void, own: () => void) {
         ? t("apps.site.no_address")
         : undefined;
   const closed = s && whyClosed(s);
-  const why = shut && !forbidden && !start.error && closed ? t(closed.key, { port: closed.port }) : undefined;
+  const why = start.error
+    ? undefined
+    : forbidden
+      ? t("apps.site.forbidden_why", { again: t("apps.do.again") })
+      : shut && closed
+        ? t(closed.key, { port: closed.port })
+        : undefined;
   const awaits = opened !== null && opened === url;
   const getting = !bad && step === 1 && !page && (checked || pressed);
   // what holds the wait, when the helper says so

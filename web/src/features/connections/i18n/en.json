@@ -191,6 +191,7 @@
       "getting": "Getting the address, up to a few minutes",
       "no_address": "No address",
       "forbidden": "Tailscale does not allow public addresses",
+      "forbidden_why": "Allow Funnel for this computer in the network rules. Then press {{again}}.",
       "policy": "Open Tailscale",
       "copy_link": "Copy the link",
       "copy_address": "Copy the address",
