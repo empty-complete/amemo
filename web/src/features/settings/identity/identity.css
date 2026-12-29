@@ -84,9 +84,7 @@
   white-space: normal;
 }
 .keycomp__ask {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--s-xs);
+  width: var(--set-ctl);
 }
 .keydlg__list {
   margin: 0;

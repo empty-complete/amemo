@@ -92,8 +92,9 @@ test("the computer rows include the full code in a single question", async () =>
   // the name is chosen on that computer: the code is what a person compares
   expect(items[2]).toHaveTextContent(`Впустить «Планшет» с кодом ${CODE}?`);
   expect(items[2]?.querySelector("code")).toHaveTextContent(CODE);
-  expect(within(items[2] as HTMLElement).getByRole("button", { name: "Впустить" })).toBeInTheDocument();
-  expect(within(items[2] as HTMLElement).getByRole("button", { name: "Нет" })).toBeInTheDocument();
+  const pair = items[2]?.querySelectorAll(".settings__ctl > button");
+  expect(pair?.[0]).toHaveAccessibleName("Нет");
+  expect(pair?.[1]).toHaveAccessibleName("Впустить");
   expect(items[3]).toHaveTextContent(/Старый.*отозван 20 декабря/);
   expect(items[4]).toHaveTextContent(/Дача.*Доступ закрыт, ждёт связи: Кухня/);
   expect(items[4]?.querySelector(".setitem__more")).toBeNull();

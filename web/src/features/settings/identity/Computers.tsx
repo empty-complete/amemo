@@ -141,7 +141,7 @@ export function Computers({
             }
           >
             {c.state === "ask" ? (
-              <div className="keycomp__ask">
+              <div className="settings__ctl keycomp__ask">
                 <Button size="sm" variant="ghost" onPress={() => onRevoke(c)}>
                   {t("identity.no")}
                 </Button>
