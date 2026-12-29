@@ -11,6 +11,8 @@ import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { type ProjectDecision, projectApi } from "../../api/queries/crystals";
 import { Icon } from "../../ui/icons";
+import { Leaving } from "../../ui/Leaving";
+import { MovingRows, shortOrder } from "../../ui/motion/RowsMove";
 import { useFolderPicker } from "../../ui/pickFolder";
 import { Window, WindowFoot } from "../../ui/Window";
 import { DiscardText } from "./DiscardText";
@@ -112,7 +114,11 @@ export function ProjectsBlock({ of, readOnly }: { of?: string; readOnly?: boolea
       {projects.length > 0 ? (
         <>
           {of && <PageHead>{add}</PageHead>}
-          <ul className="setlist" aria-label={t("crystals.projects_title")}>
+          <MovingRows
+            className="setlist"
+            aria-label={t("crystals.projects_title")}
+            order={shortOrder(projects, (p) => `${p.root} ${p.crystal}`)}
+          >
             {projects.map((p) => (
               <Item
                 key={`${p.root} ${p.crystal}`}
@@ -151,7 +157,7 @@ export function ProjectsBlock({ of, readOnly }: { of?: string; readOnly?: boolea
                 }
               />
             ))}
-          </ul>
+          </MovingRows>
         </>
       ) : of && !list.isPending && !failure ? (
         <>
@@ -181,17 +187,19 @@ export function ProjectsBlock({ of, readOnly }: { of?: string; readOnly?: boolea
           )}
         </Row>
       )}
-      {of && binding && (
-        <BindForm
-          crystal={of}
-          onDone={(text) => {
-            clear();
-            closeForm(text);
-            void refresh();
-          }}
-          onCancel={() => closeForm()}
-        />
-      )}
+      <Leaving>
+        {of && binding && (
+          <BindForm
+            crystal={of}
+            onDone={(text) => {
+              clear();
+              closeForm(text);
+              void refresh();
+            }}
+            onCancel={() => closeForm()}
+          />
+        )}
+      </Leaving>
     </>
   );
   if (!of) return rows;

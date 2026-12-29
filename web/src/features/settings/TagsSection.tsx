@@ -12,6 +12,8 @@ import { q } from "../../api/queries";
 import { type TagRenameResult, tagApi } from "../../api/queries/tags";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
+import { Leaving } from "../../ui/Leaving";
+import { MovingRows, shortOrder } from "../../ui/motion/RowsMove";
 import { RegionState } from "../../ui/RegionState";
 import { rememberCrystal } from "../crystals/choice";
 import { useReferenceWindow } from "../references/open";
@@ -207,7 +209,11 @@ export function TagsSection() {
       ) : found.length === 0 ? (
         <None>{t("settings.none")}</None>
       ) : (
-        <ul className="setlist" aria-label={t("tags.title")}>
+        <MovingRows
+          className="setlist"
+          aria-label={t("tags.title")}
+          order={needle ? null : shortOrder(found, (x) => x.tag)}
+        >
           {found.slice(0, SHOWN).map((x) =>
             edit?.tag === x.tag ? (
               <li key={x.tag}>
@@ -297,28 +303,30 @@ export function TagsSection() {
               />
             ),
           )}
-        </ul>
+        </MovingRows>
       )}
       {found.length > SHOWN && (
         <p className="crystals-set__intro">{t("tags.more", { shown: SHOWN, total: found.length })}</p>
       )}
-      {merge && (
-        <TagMergeDialog
-          from={merge.from}
-          change={merge.change}
-          stay={merge.stay}
-          target={merge.target}
-          busy={busy}
-          failure={failure}
-          onCancel={() => {
-            setMerge(null);
-            setFailure("");
-            // the edit stays open: back into its field
-            requestAnimationFrame(() => field.current?.focus());
-          }}
-          onConfirm={() => void send(merge.from, merge.target, true)}
-        />
-      )}
+      <Leaving>
+        {merge && (
+          <TagMergeDialog
+            from={merge.from}
+            change={merge.change}
+            stay={merge.stay}
+            target={merge.target}
+            busy={busy}
+            failure={failure}
+            onCancel={() => {
+              setMerge(null);
+              setFailure("");
+              // the edit stays open: back into its field
+              requestAnimationFrame(() => field.current?.focus());
+            }}
+            onConfirm={() => void send(merge.from, merge.target, true)}
+          />
+        )}
+      </Leaving>
       {references.window}
     </div>
   );
