@@ -6,8 +6,8 @@ import { Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import { Icon } from "../../ui/icons";
-import { type LangString, pickText } from "../../ui/lang";
 import { Leaving } from "../../ui/Leaving";
+import { type LangString, pickText } from "../../ui/lang";
 import { PublishDialog } from "./lazy";
 
 const CROSS = /cross_crystal: (?:the record )?((?:atm|ent):[0-9a-f-]{36})/;

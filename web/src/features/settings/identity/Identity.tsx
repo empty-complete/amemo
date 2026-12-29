@@ -23,7 +23,7 @@ import {
   type Identity as Shown,
   withDoor,
 } from "./api";
-import { computerName, Computers } from "./Computers";
+import { Computers, computerName } from "./Computers";
 import { DoorCode, EnterKey, SaveKey } from "./KeyWindows";
 import { NewKey } from "./NewKey";
 import { RevokeComputer } from "./RevokeComputer";
