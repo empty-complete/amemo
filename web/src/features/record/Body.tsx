@@ -20,7 +20,8 @@ export type WikiTarget =
 
 /** Тело записи. Markdown рендерится в очищенный DOM-фрагмент и вставляется через ref; [[ссылки]] ведут роутером.
  * Картинки по адресу рисует только страница записи (pictures), в остальных местах на их месте слова. Страницу со
- * скриптами открывает она же (pictures.runs), в остальных местах и в сравнении это код. */
+ * скриптами открывает она же (pictures.runs), а где открыть нельзя, закрывает её длинный код. В остальных местах и в
+ * сравнении это код. */
 export function Body({
   text,
   textStyle,
@@ -46,6 +47,7 @@ export function Body({
   const [spots, setSpots] = useState<readonly HTMLElement[]>([]);
   const [places, setPlaces] = useState<readonly RunPlace[]>([]);
   const runs = !!pictures?.runs;
+  const page = !!pictures;
   const router = useRouter();
   const { i18n } = useTranslation();
   const targetRef = useRef(target);
@@ -64,7 +66,7 @@ export function Body({
       .then((frag) => {
         if (!live || !ref.current) return;
         const found = frag ? [...frag.querySelectorAll<HTMLElement>(".pic")] : [];
-        const rows = frag && runs && !marks ? runPlaces(frag) : [];
+        const rows = frag && page && !marks ? runPlaces(frag, runs) : [];
         // Если разметку не удалось загрузить, виден сам текст, как набран.
         ref.current.replaceChildren(frag ?? text);
         setSpots((old) => (found.length || old.length ? found : old));
@@ -76,7 +78,7 @@ export function Body({
       live = false;
       end();
     };
-  }, [text, was, own, runs, router, target, firstLine, i18n.language]);
+  }, [text, was, own, runs, page, router, target, firstLine, i18n.language]);
 
   useEffect(() => {
     if (!onSelection) return;

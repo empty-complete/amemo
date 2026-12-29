@@ -532,7 +532,8 @@ export default ({ base, t, open, shot, box, find, json, phone, versionRows, vers
     },
 
     // 187. a page with scripts in a text: its row, and the frame a press opens under it. The service gives the page as
-    // it does to everybody; only the browser is said to be one that keeps it from the network. A phone has the code
+    // it does to everybody; only the browser is said to be one that keeps it from the network. A phone has the
+    // code, closed
     async "187-record-html"(page) {
       const ref = atom(19);
       await page.addInitScript((mobile) => {
@@ -541,7 +542,7 @@ export default ({ base, t, open, shot, box, find, json, phone, versionRows, vers
       }, phone);
       await serve(page, ref, { payload: { kind: "fact", label: ru("Прогиб каната"), body: ru(SAG) } });
       await show(page, ref);
-      await page.locator(phone ? ".prose pre" : ".run__row").waitFor();
+      await page.locator(phone ? ".run__more button" : ".run__row").waitFor();
       await shot(page, "187-record-html");
       if (phone) return;
       await press(page, t("text.run"));

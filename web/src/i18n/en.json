@@ -2187,6 +2187,7 @@
     "picture_failed": "The picture did not open",
     "run": "Run",
     "stop": "Stop",
+    "show_code": "Show code",
     "callout": {
       "note": "Note",
       "info": "Info",

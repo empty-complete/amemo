@@ -91,6 +91,13 @@ test("на телефоне видна стрелка кристалла, «Ве
   expect(src("record/Tools.tsx")).toContain('isDisabled={window.matchMedia?.("(pointer: coarse)").matches}');
 });
 
+test("на телефоне в правке имя связанной записи во всю ширину, значение и ✕ под ним", () => {
+  const css = src("write/write.css");
+  const rows = '.rec[data-room="phone"] .links[data-writing] .facts__row--links';
+  expect(css).toContain(`${rows} {\n  grid-template-columns: minmax(0, 1fr);`);
+  expect(css).toContain(`${rows} > dd:has(> .facts__value) > a {\n  grid-column: 1 / -1;`);
+});
+
 test("широкий текст растёт вправо, действия со связями остаются между краями полей", () => {
   const page = src("record/page.css");
   expect(page).toContain("margin-inline: max(0px, (100% - 42.5rem) / 2) auto;");

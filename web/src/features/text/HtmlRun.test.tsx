@@ -72,6 +72,18 @@ test.each([
   expect(screen.queryByRole("button")).toBeNull();
 });
 
+test("the long code of a page that does not open here is closed, and a press shows it all", async () => {
+  await show(block(Array.from({ length: 9 }, (_, i) => `<p>Опора ${i + 1}</p>`).join("\n")), false);
+  const more = await button("Показать код");
+  const code = document.querySelector(".prose pre");
+  expect(code).toHaveAttribute("data-closed", "true");
+  expect(code).toHaveTextContent("Опора 9");
+  await userEvent.click(more);
+  expect(code).toHaveAttribute("data-closed", "false");
+  await userEvent.click(await button("Свернуть"));
+  expect(code).toHaveAttribute("data-closed", "true");
+});
+
 /** The page takes the keys, as `window.focus()` of its script would. */
 const take = (page: HTMLIFrameElement) => {
   page.tabIndex = -1; // a frame of jsdom takes no focus otherwise
