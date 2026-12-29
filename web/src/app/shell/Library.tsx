@@ -75,6 +75,8 @@ const listSearch = (view: Pick<TreeViewState, "crystal" | "author">, folder?: st
   ...(view.crystal ? { crystal: view.crystal } : {}),
   ...(view.author !== "library" ? { author: view.author } : {}),
 });
+/** Whether a choice of authors takes in Catalyst: his own notes then have their row. */
+const withKeeper = (writers: readonly string[]) => !writers.length || writers.includes("keeper");
 /** Every level of the tree stands 20 px deeper (sidebar.css). */
 const deep = (depth: number) => ({ "--d": depth }) as CSSProperties;
 
@@ -524,10 +526,15 @@ function CrystalBranch({
     (from) => !!take && from.crystal === c.id && fits(from.path, ""),
     take,
   );
-  const tree = useQuery(q.folders({ crystal: c.id, author }));
-  const view = { crystal: c.id, author, depth: 1 };
+  // Catalyst's crystal holds nothing but his own notes: its row stands for all of them
+  const notes = c.purpose === "catalyst" && withKeeper(writersOf(author));
+  const view: TreeViewState = notes
+    ? { crystal: null, author: "memory", depth: 1 }
+    : { crystal: c.id, author, depth: 1 };
+  const tree = useQuery(q.folders({ crystal: view.crystal, author: view.author }));
+  const folders = notes ? [] : (tree.data?.folders ?? []);
   const adding = edit?.mode === "child" && edit.path === null && c.main;
-  const expandable = !!tree.data && (tree.data.folders.length > 0 || tree.data.unfiled > 0);
+  const expandable = folders.length > 0 || !!tree.data?.unfiled;
   const shown = (open && expandable) || adding;
   const state = c.remote ? linkState(c.remote) : null;
   return (
@@ -570,10 +577,10 @@ function CrystalBranch({
       </div>
       <TreeView.Provider value={view}>
         <Unfold open={shown} still={!pressed.current}>
-          {(adding || !!tree.data?.folders.length) && (
+          {(adding || folders.length > 0) && (
             <ul>
               {adding && <NewFolder parent="" depth={1} deeds={deeds} />}
-              {tree.data?.folders.map((f) => (
+              {folders.map((f) => (
                 <FolderItem key={f.path} f={f} deeds={deeds} />
               ))}
             </ul>
@@ -629,9 +636,10 @@ export function Library() {
   const { crystals, id: chosen, main } = useCrystal();
   const several = crystals.length > 1;
   const shown = useQuery(q.folders({ author }));
-  // Catalyst's own notes: a node of their own under the tree, in the chosen crystal
+  // Catalyst's own notes: a node of their own under the tree, unless his crystal stands in it
   const keeperTree = useQuery(q.folders({ crystal: several ? chosen : null, author }));
-  const keeper = !writers.length || writers.includes("keeper") ? (keeperTree.data?.keeper ?? 0) : 0;
+  const keeper = withKeeper(writers) ? (keeperTree.data?.keeper ?? 0) : 0;
+  const own = several && crystals.some((c) => c.purpose === "catalyst");
   const signedOut = useAuthNeeded();
   const session = useQuery(q.session());
   const person = !!session.data?.agent.startsWith("person:");
@@ -895,7 +903,7 @@ export function Library() {
             <TreeRecords folder="-" depth={0} ask={ask} />
           </TreeView.Provider>
         )}
-        {keeper > 0 && (
+        {keeper > 0 && !own && (
           <Link
             className="library__keeper"
             to="/records"
