@@ -722,7 +722,7 @@ Proposal: Reuse PublishDialog; it already handles links to personal records and 
 Title: «Отправить мою версию» | Send my version.
 First part: what changes for others (DiffFields against the cloud text).
 Choice: «Предложить вместо нынешней» | Suggest it instead of the current one; «Оставить рядом веткой» | Keep it beside as a branch, with the field «Имя ветки» | Branch name.
-Then: «Уйдёт только этот текст. Прежние ревизии останутся у вас.» | Only this text is sent. Earlier revisions stay with you. «Его увидят все участники кристалла «{{crystal}}». Забрать назад нельзя.» | Every member of “{{crystal}}” will see it. It cannot be taken back.
+Then: «Уйдёт только этот текст. Прежние ревизии останутся у вас.» | Only this text is sent. Earlier revisions stay with you. «Увидят все участники «{{crystal}}». После отзыва текст останется» | All members of “{{crystal}}” will see it. The text stays visible after withdrawal.
 Button: «Отправить» | Send. Done: «Отправлено. Ждёт решения участников.» | Sent. It waits for a member's decision.
 Own steps that were not sent are marked «только у вас» | only yours. Other people do not see them, not even as a count.
 POST /records/{ref}/versions/send { crystal, as: suggestion | branch, name, head }. The preview uses the existing publish/preview shape plus changes.
