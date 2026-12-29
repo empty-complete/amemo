@@ -2778,7 +2778,7 @@ const scenes = {
     await field.fill("Чтение");
     await shot(page, "34-crystals-create");
     await field.fill("obsidian");
-    const fault = page.locator(".setfault").first();
+    const fault = page.locator(".cryrow__field + .fielderr");
     await fault.waitFor();
     await shot(page, "34-crystals-taken", { error: await box(fault) });
     await field.press("Escape");
@@ -5490,7 +5490,7 @@ const scenes = {
     await shot(page, "73-projects-bound", { block: await box(block) });
     await add(second.id);
     await form.getByRole("button", { name: t("crystals.project_bind_do") }).click();
-    await form.locator(".setfault").waitFor();
+    await form.getByRole("alert").waitFor();
     await shot(page, "73-projects-bind-replace", { form: await box(form) });
     await form.getByRole("button", { name: t("crystals.project_cancel") }).click();
     const guard = page.getByRole("dialog", { name: t("storage.folder_window") });

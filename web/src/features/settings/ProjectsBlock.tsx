@@ -5,7 +5,7 @@
 // кристалла удаляется, доверие снимается).
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
@@ -17,7 +17,7 @@ import { useFolderPicker } from "../../ui/pickFolder";
 import { Window, WindowFoot } from "../../ui/Window";
 import { Guard, useLoss } from "../connections/Guard";
 import { PageHead } from "./PageHead";
-import { Fault, Group, Item, None, Row } from "./Row";
+import { Fault, Item, None, Row } from "./Row";
 import "./i18n/load";
 
 type Project = { root: string; crystal: string };
@@ -220,6 +220,7 @@ function BindForm({
   onCancel: () => void;
 }) {
   const { t } = useTranslation();
+  const errorId = useId();
   const [path, setPath] = useState("");
   const loss = useLoss(!!path, onCancel);
   const picker = useFolderPicker();
@@ -241,6 +242,7 @@ function BindForm({
   };
   const typed = !picker.available || picker.failed;
   const valid = /^(?:\/|[a-z]:[\\/]|\\\\)/i.test(path.trim());
+  const problem = why || (path && !valid && t("storage.full_path"));
   return (
     <Window
       title={t("storage.folder_window")}
@@ -256,42 +258,47 @@ function BindForm({
         }}
       >
         <div className="setdraft" inert={loss.asking}>
-          <Group>
-            <Row
-              label={t("storage.folder_label")}
-              info={t("storage.folder_info")}
-              value={!typed && path ? path : undefined}
-              fault={why || (path && !valid && t("storage.full_path"))}
-              hint={picker.failed && t("crystals.project_folder_typed")}
-            >
-              {typed ? (
+          <Row
+            label={t("storage.folder_label")}
+            info={t("storage.folder_info")}
+            value={!typed && path ? path : undefined}
+            hint={picker.failed && t("crystals.project_folder_typed")}
+          >
+            {typed ? (
+              <>
                 <input
                   className="fld"
                   aria-label={t("storage.folder_label")}
+                  aria-invalid={!!problem}
+                  aria-describedby={problem ? errorId : undefined}
                   value={path}
                   spellCheck={false}
                   autoComplete="off"
                   disabled={bind.isPending}
-                  // biome-ignore lint/a11y/noAutofocus: opened on the person's press
-                  autoFocus
                   placeholder={t("crystals.project_folder_placeholder")}
                   onChange={(event) => edited(event.target.value)}
                 />
-              ) : (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  isDisabled={picker.open || bind.isPending}
-                  onPress={async () => {
-                    const picked = await picker.pick(path);
-                    if (picked) edited(picked);
-                  }}
-                >
-                  {t("storage.choose")}
-                </Button>
-              )}
-            </Row>
-          </Group>
+                {problem && (
+                  <span id={errorId} className="fielderr" role="alert">
+                    {problem}
+                  </span>
+                )}
+              </>
+            ) : (
+              <Button
+                size="sm"
+                variant="outline"
+                isDisabled={picker.open || bind.isPending}
+                onPress={async () => {
+                  const picked = await picker.pick(path);
+                  if (picked) edited(picked);
+                }}
+              >
+                {t("storage.choose")}
+              </Button>
+            )}
+          </Row>
+          {!typed && problem && <Fault role="alert">{problem}</Fault>}
         </div>
         <WindowFoot>
           {loss.asking ? (

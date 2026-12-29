@@ -34,7 +34,8 @@ test("creation rejects a duplicate, keeps the name on Back, and saves on Enter",
   await user.click(await screen.findByRole("menuitem", { name: "Новый кристалл" }));
   const field = await screen.findByRole("textbox", { name: "Имя" });
   await user.type(field, "основной");
-  expect(screen.getByRole("alert")).toHaveTextContent("Кристалл с таким именем уже есть.");
+  expect(field).toHaveAccessibleDescription("Кристалл с таким именем уже есть.");
+  expect(field.nextElementSibling).toBe(screen.getByRole("alert"));
   expect(screen.getByRole("button", { name: "Создать" })).toBeDisabled();
   await user.keyboard("{Escape}");
   expect(field).toBeVisible();
@@ -209,6 +210,7 @@ test("projects: the person of the local service binds a folder, replaces another
   await user.type(within(form).getByRole("textbox", { name: "Папка" }), "/home/ann/robot");
   await user.click(within(form).getByRole("button", { name: "Привязать" }));
   expect(await within(form).findByRole("alert")).toHaveTextContent("Она уже пишет в кристалл «Манипулятор»");
+  expect(within(form).getByRole("textbox").nextElementSibling).toBe(within(form).getByRole("alert"));
   expect(db.projects[0]?.crystal).toBe(WORK);
   await user.click(within(form).getByRole("button", { name: "Писать сюда" }));
   await waitFor(() => expect(db.projects.map((p) => p.crystal_name)).toEqual(["Основной"]));

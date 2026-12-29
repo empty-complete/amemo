@@ -1,7 +1,7 @@
 // The list, its two destinations and the pages behind each crystal.
 import { Button, Dropdown, Label } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
@@ -413,6 +413,7 @@ function AgentTarget({ own }: { own: Crystal[] }) {
 function Name({ crystals, current, close }: { crystals: Crystal[]; current?: Crystal; close?: () => void }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
+  const errorId = useId();
   const [draft, setDraft] = useState<string | null>(null);
   const original = current?.name ?? "";
   const loss = useLoss(draft !== null && draft !== original, () => close?.());
@@ -441,11 +442,12 @@ function Name({ crystals, current, close }: { crystals: Crystal[]; current?: Cry
         : save.error && errorText(save.error, t("region.offline"));
   const valid = !taken && !!name && name !== original && !save.isPending;
   const field = (
-    <Row label={t("storage.name")} fault={problem}>
+    <Row label={t("storage.name")}>
       <input
         className="fld cryrow__field"
         aria-label={t("storage.name")}
         aria-invalid={!!problem}
+        aria-describedby={problem ? errorId : undefined}
         maxLength={80}
         disabled={save.isPending}
         value={draft ?? original}
@@ -465,6 +467,11 @@ function Name({ crystals, current, close }: { crystals: Crystal[]; current?: Cry
           save.reset();
         }}
       />
+      {problem && (
+        <span id={errorId} className="fielderr" role="alert">
+          {problem}
+        </span>
+      )}
     </Row>
   );
   if (!close) return field;
@@ -476,7 +483,7 @@ function Name({ crystals, current, close }: { crystals: Crystal[]; current?: Cry
       onOpenChange={(open) => !open && loss.close()}
     >
       <div className="setdraft" inert={loss.asking}>
-        <Group>{field}</Group>
+        {field}
       </div>
       <WindowFoot>
         {loss.asking ? (

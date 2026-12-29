@@ -108,7 +108,7 @@
     "project_folder_placeholder": "/home/anna/projects/site",
     "project_folder_browse": "Find the folder on this computer",
     "project_bind_do": "Bind",
-    "project_exists": "It already writes to “{{name}}”",
+    "project_exists": "It already writes to {{name}}",
     "project_replace": "Write here",
     "project_bound": "Bound to “{{name}}”.",
     "project_unbind": "Unbind",
