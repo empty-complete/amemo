@@ -129,6 +129,9 @@
 .docs-task > .iconbtn {
   margin-inline-end: calc(-2rem - var(--s-xs));
 }
+:is(.docs-task, .docs-page__head) > .iconbtn[aria-haspopup] {
+  translate: 0.625rem 0;
+}
 .docs-task__label {
   display: inline-flex;
   align-items: center;
