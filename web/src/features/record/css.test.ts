@@ -65,7 +65,9 @@ test("у места записи уступает ширина, у вопрос�
   const css = src("record/page.css");
   expect(css).toMatch(/\.meta__need \{\s*flex-shrink: 0;/);
   expect(css).toContain(".meta__place + .meta__need {\n  max-width: calc(100% - 4rem);");
-  expect(css).toMatch(/\.rec\[data-room="narrow"\] \.rec__meta[^{}]+sessline\[data-asks\][^{}]+\{\s*flex-wrap: wrap;/);
+  expect(css).toMatch(
+    /\.rec\[data-room="narrow"\] \.rec__meta[^{}]+sessline\[data-asks\][^{}]+\{\s*flex-wrap: wrap;/,
+  );
 });
 
 test("короткое сообщение без кнопки и название одноимённой записи", () => {

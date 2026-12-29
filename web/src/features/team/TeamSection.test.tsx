@@ -203,8 +203,9 @@ test("agent access protects the name and the key until the key itself is copied"
   await shown.findByText(W.copied);
   const leave = holdLeaving();
   await user.click(shown.getByRole("button", { name: W.finish }));
-  expect(key).toBeInTheDocument();
-  expect(key.closest(".modal-overlay")).toHaveAttribute("inert");
+  // the row of the key was drawn anew after the question
+  const last = screen.getByText("amt_mock-token-for-ai");
+  expect(last.closest(".modal-overlay")).toHaveAttribute("inert");
   await leave.done();
   expect(document.body).not.toHaveTextContent("amt_mock-token-for-ai");
   await user.click(create);

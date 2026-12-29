@@ -128,7 +128,10 @@ test("an available release names the backup remedy without the service message",
   expect(versionRow(status, i18n.t, options).info).toBe("Проверьте путь к папке бэкапов.");
   expect(readMessage(message).raw).toBe("Сначала сделайте бэкап.");
   const two = readMessage(`${message}\nUpdate check failed: GitHub: HTTP 503.`, "no_folder");
-  expect(two).toEqual({ known: [{ key: "check_failed", v: undefined }], raw: "Проверьте путь к папке бэкапов." });
+  expect(two).toEqual({
+    known: [{ key: "check_failed", v: undefined }],
+    raw: "Проверьте путь к папке бэкапов.",
+  });
 });
 
 test("a rollback uses the service retry operation", () => {

@@ -63,10 +63,10 @@ export default ({ t, open, shot, find, json, fxSpeech, fxCatalyst }) => {
       await page.keyboard.press("Control+r");
       const strip = page.locator(".voice");
       // the page turns to writing, and for a moment the strip stands in both
+      await page.locator(".bodyedit .cm-content").waitFor();
       await strip.nth(1).waitFor({ state: "detached" });
       await strip.locator(".dictation__mic[aria-pressed=true]").waitFor();
       if (state === "no-model") {
-        await page.locator(".bodyedit .cm-content").waitFor();
         await strip.getByText(t("voice.insert_prompt")).waitFor();
       } else {
         await strip.locator(".voice__modes").waitFor();

@@ -686,7 +686,10 @@ export default ({ base, t, open, openPlace, openMenu, shot, box, json, fakeRight
       await press(typed, check);
       await hint(page, typed.locator(".catalyst__ok"), "catalyst-own-model-no-search");
       await press(typed, t("keeper.save"));
-      await page.getByText(t("keeper.own.now", { model: "llama3.2:3b" }), { exact: true }).first().waitFor();
+      await page
+        .getByText(t("keeper.own.now", { model: "llama3.2:3b" }), { exact: true })
+        .first()
+        .waitFor();
       await row(page, t("keeper.own.address")).waitFor();
       await shot(page, "catalyst-own-model-saved");
       await press(win(page), t("keeper.own.change"));

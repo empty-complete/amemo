@@ -5396,7 +5396,7 @@ const scenes = {
   async "69-kinds-member"(page) {
     await fakeTeam(page, { states: [{ state: "in_sync" }] });
     await kindsMock(page, teamId(0), ["decision", "deviation", "question", "note"]);
-    await openKinds(page, NAMES[0]);
+    await openKinds(page, NAMES[0], "words"); // a member reads the list, only an administrator changes it
     await shot(page, "69-kinds-member");
   },
   async "69-kinds-personal"(page) {
@@ -5848,6 +5848,8 @@ const scenes = {
     await page.waitForTimeout(400);
     await shot(page, "84-pass-card-edit", { dialog: await box(edit) });
     await edit.getByRole("button", { name: t("people.card.cancel"), exact: true }).click();
+    // a new word is not dropped without a question
+    await edit.getByRole("button", { name: t("window.close"), exact: true }).last().click();
     await edit.waitFor({ state: "detached" });
   },
   // 80–83. «Личный ключ» (net-5): строка с ключом (его сделала подпись в сцене 00), окно «Сохранить ключ» (окно системы
@@ -6678,11 +6680,12 @@ async function labCrystal(page) {
 }
 
 /** Open the kinds of the named crystal, or the first one when no name is given. */
-async function openKinds(page, name) {
+async function openKinds(page, name, as = "field") {
   await openStorage(page);
   const rows = page.locator('.setwin [data-to^="storage/c-"]');
   await (name ? rows.filter({ hasText: name }) : rows.first()).click();
-  await page.getByRole("combobox", { name: t("storage.kinds") }).waitFor();
+  const row = page.locator(".setwin .settings__row", { hasText: t("storage.kinds") });
+  await (as === "field" ? row.getByRole("combobox") : row).waitFor();
   if (name === LAB) {
     await page.getByRole("combobox", { name: t("storage.kinds") }).fill("Гипотеза");
     await page.getByRole("option", { name: /Гипотеза/ }).waitFor();
