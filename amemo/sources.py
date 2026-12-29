@@ -297,13 +297,43 @@ def _after_hyphen(text: str, i: int) -> int:
     return j
 
 
+def _composed(text: str) -> tuple[str, list[int] | None]:
+    """Буквы одним знаком и место каждой в исходном тексте (None — менять нечего): в PDF и в файлах с macOS «й» часто
+    записана двумя знаками, а цитата записи хранится с одним (canon)."""
+    if unicodedata.is_normalized("NFC", text):
+        return text, None
+    out: list[str] = []
+    pos: list[int] = []
+    i, n = 0, len(text)
+    while i < n:
+        j = i + 1
+        while j < n and unicodedata.combining(text[j]):
+            j += 1
+        for ch in unicodedata.normalize("NFC", text[i:j]):
+            out.append(ch)
+            pos.append(i)
+        i = j
+    return "".join(out), pos
+
+
+def letter_end(raw: str, at: int) -> int:
+    """Индекс сразу за буквой в позиции at: «й» из двух знаков — одна буква."""
+    end = at + 1
+    while (end < len(raw) and unicodedata.combining(raw[end])
+           and len(unicodedata.normalize("NFC", raw[at:end + 1])) == 1):
+        end += 1
+    return end
+
+
 def normalize(text: str) -> tuple[str, list[int]]:
     """Текст для сравнения цитат и карта «позиция в результате → позиция в исходном тексте».
     Нижний регистр, ё → е, латинские двойники кириллицы → кириллица, один пробел, единые кавычки и тире.
     Дефис (любое тире) сразу после буквы перед буквой убирается, через пробел или перенос строки тоже:
     «культурно-\\nдосуговой» = «культурно- досуговой» = «культурно‑досуговой» = «культурнодосуговой».
     После другого знака пробелы за ним убираются: «5-\\n10» = «5- 10» = «5–10». Тире после пробела не трогается:
-    «до 100 м -\\nминус 5» = «до 100 м - минус 5». Управляющие и невидимые символы выкидываются."""
+    «до 100 м -\\nминус 5» = «до 100 м - минус 5». Управляющие и невидимые символы выкидываются. Буква из двух знаков
+    («и» и кратка) равна такой же из одного."""
+    text, places = _composed(text)
     out: list[str] = []
     pos: list[int] = []
     i, n = 0, len(text)
@@ -340,12 +370,13 @@ def normalize(text: str) -> tuple[str, list[int]]:
     if out and out[-1] == " ":
         out.pop()
         pos.pop()
-    return "".join(out), pos
+    return "".join(out), pos if places is None else [places[p] for p in pos]
 
 
 def clean_anchor(raw: str) -> str:
     """Фрагмент исходного текста для подсветки: те же правила переносов и дефисов, что в normalize,
     но с исходными буквами, регистром и знаками. normalize(clean_anchor(x))[0] == normalize(x)[0]."""
+    raw = unicodedata.normalize("NFC", raw)
     out: list[str] = []
     i, n = 0, len(raw)
     while i < n:
@@ -425,11 +456,11 @@ def _anchor(doc: DocText, i: int, start: int, end: int, whole_words: bool = Fals
     while (start > 0 and text[start] == "-" and text[start - 1] != " "
            and _after_hyphen(raw, pos[start]) > pos[start] + 1):
         start -= 1
-    a, b = pos[start], pos[end - 1] + 1
+    a, b = pos[start], letter_end(raw, pos[end - 1])
     if whole_words:
-        while a > 0 and raw[a - 1].isalnum():
+        while a > 0 and (raw[a - 1].isalnum() or unicodedata.combining(raw[a - 1])):
             a -= 1
-        while b < len(raw) and raw[b].isalnum():
+        while b < len(raw) and (raw[b].isalnum() or unicodedata.combining(raw[b])):
             b += 1
     return clean_anchor(raw[a:b])
 

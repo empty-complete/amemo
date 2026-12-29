@@ -2,6 +2,7 @@
 
 const DASHES = /[−–—‐‑]/g;
 const QUOTES = /[«»„“”‟"]/g;
+const MARK = /\p{M}/u;
 
 /** Нормализация для сравнения: NFKC, единые минусы и кавычки, без переносов, пробелы схлопнуты, нижний регистр. */
 export function normalize(s: string): string {
@@ -23,17 +24,20 @@ export interface Pos {
 /** Склейка спанов с картой «символ склейки → (спан, смещение в исходном спане)». */
 function joined(spans: string[], breaks?: Set<number>) {
   const chars: string[] = [];
-  const map: Pos[] = [];
+  const map: (Pos & { end: number })[] = [];
   let prevSpace = true;
   spans.forEach((raw, span) => {
     const gap = !breaks || breaks.has(span);
     let hyphenated = false;
-    for (let i = 0; i < raw.length; i++) {
-      let c = (raw[i] as string).normalize("NFKC");
+    for (let i = 0, end = 0; i < raw.length; i = end) {
+      end = i + 1;
+      // «й» of two signs, as a PDF or a file from macOS has it, is one letter of the quote
+      while (end < raw.length && MARK.test(raw[end] as string)) end += 1;
+      let c = raw.slice(i, end).normalize("NFKC");
       if (c === "-" || DASHES.test(c)) {
         DASHES.lastIndex = 0;
         // перенос: «погреш-» в конце спана и продолжение в следующем
-        if (gap && i === raw.length - 1 && span < spans.length - 1 && /\p{L}/u.test(raw[i - 1] ?? "")) {
+        if (gap && i === raw.length - 1 && span < spans.length - 1 && /[\p{L}\p{M}]/u.test(raw[i - 1] ?? "")) {
           hyphenated = true;
           continue;
         }
@@ -49,12 +53,12 @@ function joined(spans: string[], breaks?: Set<number>) {
       } else prevSpace = false;
       for (const ch of c.toLowerCase()) {
         chars.push(ch);
-        map.push({ span, offset: i });
+        map.push({ span, offset: i, end });
       }
     }
     if (gap && !prevSpace && !hyphenated) {
       chars.push(" ");
-      map.push({ span, offset: raw.length });
+      map.push({ span, offset: raw.length, end: raw.length });
       prevSpace = true;
     }
   });
@@ -69,9 +73,13 @@ export function findQuote(spans: string[], quote: string | string[], breaks?: Se
   for (const q of new Set(candidates)) {
     const at = text.indexOf(q);
     if (at < 0) continue;
-    const first = map[at] as Pos;
-    const last = map[at + q.length - 1] as Pos;
-    return { start: first, end: { span: last.span, offset: last.offset + 1 } };
+    const first = map[at];
+    const last = map[at + q.length - 1];
+    if (!first || !last) continue;
+    return {
+      start: { span: first.span, offset: first.offset },
+      end: { span: last.span, offset: last.end },
+    };
   }
   return null;
 }

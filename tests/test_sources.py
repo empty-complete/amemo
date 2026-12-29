@@ -1,9 +1,10 @@
 import random
+import unicodedata
 
 import pymupdf
 import pytest
 
-from amemo import sources
+from amemo import page_text, sources
 from amemo.sources import (
     DocText, Verdict, as_page, clean_anchor, extract_pages, extract_text, find_locator, find_quote, judge,
     looks_like_file, normalize, safe_join,
@@ -281,6 +282,24 @@ def test_find_quote_fuzzy_prefers_claimed_page():
     same = "Нормативное значение ветрового давления для района"
     doc = DocText.of([same, same])
     assert find_quote(doc, "нормативное значение ветрового давлени для района", page=2).page == 2
+
+
+def test_a_letter_of_two_signs_equals_the_same_letter_of_one():
+    """PDFs and files from macOS often write «й» and «ё» with two signs; the quote of a record is kept with one."""
+    line = "Нижний ёлочный кронштейн — стальной, край-\nний ряд."
+    two = unicodedata.normalize("NFD", line)
+    assert len(two) > len(line) and normalize(two)[0] == normalize(line)[0]
+    assert normalize(clean_anchor(two))[0] == normalize(line)[0]
+    doc = DocText.of([two])
+    for quote in ("Нижний ёлочный", "кронштейн — стальной", "стальной, крайний ряд."):
+        verdict = find_quote(doc, quote, 1)
+        assert (verdict.verdict, verdict.page) == ("ok", 1)
+        assert normalize(verdict.anchor)[0] == normalize(quote)[0]
+    # the last letter is taken whole, and the text around begins behind it
+    assert find_quote(doc, "Нижний", 1).anchor == "Нижний"
+    before, after = page_text.cut(two, "Нижний")
+    assert before == "" and after == two[len(unicodedata.normalize("NFD", "Нижний")):][:len(after)]
+    assert find_quote(DocText.of(["Нижнии ряд"]), "Нижний", 1).verdict == "not_found"
 
 
 def test_find_quote_not_found(sp):

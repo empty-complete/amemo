@@ -116,7 +116,7 @@ def cut(text: str, quote: str, width: int = AROUND) -> tuple[str, str] | None:
     if not q or q not in norm:
         return None
     start = norm.index(q)
-    a, b = pos[start], pos[start + len(q) - 1] + 1
+    a, b = pos[start], sources.letter_end(text, pos[start + len(q) - 1])
     before, after = text[max(0, a - width):a], text[b:b + width]
     # не резать слово пополам на краю окна
     if a - width > 0 and " " in before:
