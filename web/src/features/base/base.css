@@ -21,8 +21,10 @@
   text-align: start;
   user-select: all;
 }
+/* The button lies over the frame, so the field keeps the height of a control. */
 .basefacts__id .iconbtn {
   flex: none;
+  margin-block: -1px;
 }
 .vault-details {
   margin-top: var(--s-lg);
