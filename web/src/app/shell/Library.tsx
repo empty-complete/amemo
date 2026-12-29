@@ -57,6 +57,7 @@ import {
 } from "./folderTree";
 import { menuStore } from "./menu";
 import { sidebarStore } from "./sidebarRail";
+import { inApp } from "./WindowControls";
 import { widthNow } from "./width";
 
 const TreeDialogs = lazy(() => import("./TreeDialogs"));
@@ -698,7 +699,7 @@ export function Library() {
   });
   // the same as Ctrl and a press on the row itself
   const beside: MenuRows = [];
-  if (widthNow() !== "slim") {
+  if (inApp || widthNow() !== "slim") {
     beside.push(
       {
         id: "beside",

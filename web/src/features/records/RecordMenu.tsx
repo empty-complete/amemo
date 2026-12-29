@@ -5,6 +5,7 @@ import { lazy, Suspense, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
+import { inApp } from "../../app/shell/WindowControls";
 import { useWidth } from "../../app/shell/width";
 import { openBeside } from "../../app/tabs/deeds";
 import { markAt, recordMark } from "../../app/tabs/names";
@@ -40,7 +41,7 @@ export function useRecordMenu({
   batch?: (rows: Target[], own: boolean) => Deed[];
 }) {
   const { t } = useTranslation();
-  const phone = useWidth() === "slim";
+  const phone = useWidth() === "slim" && !inApp;
   const router = useRouter();
   const family = useFamily();
   const qc = useQueryClient();
