@@ -239,7 +239,6 @@ export function Main({ go, anchor }: Pick<PageProps, "go" | "anchor">) {
   };
   const signIn = async () => {
     if (!provider) return;
-    if (!mine && usable(provider) && !signedOut(save.error)) return save.mutate(start(provider));
     save.reset();
     await run("line", elsewhere.signIn);
   };
@@ -266,7 +265,7 @@ export function Main({ go, anchor }: Pick<PageProps, "go" | "anchor">) {
     act: { word: t("keeper.retry"), run: () => void again() },
   });
   const idle = (): Said | null =>
-    spending.data?.enabled === false
+    !keeper || spending.data?.enabled === false
       ? {
           is: "idle",
           words: t("keeper.idle"),
@@ -274,7 +273,11 @@ export function Main({ go, anchor }: Pick<PageProps, "go" | "anchor">) {
           why: faultOf("line"),
           act: {
             word: t("keeper.turn_on"),
-            run: () => void run("line", () => spend.mutateAsync({ enabled: true })),
+            run: () =>
+              void run("line", async () => {
+                if (!keeper && provider) await save.mutateAsync(start(provider));
+                if (spending.data?.enabled === false) await spend.mutateAsync({ enabled: true });
+              }),
             pending: spend.isPending,
           },
         }
@@ -282,9 +285,12 @@ export function Main({ go, anchor }: Pick<PageProps, "go" | "anchor">) {
 
   const line = ((): Said | null => {
     if (waits) return null;
+    const off = idle();
     // a model of the person's own: it has no account, no limit and no program
-    if (!provider)
-      return activity?.state === "error" ? silent(t(`error.code.${reason}`, { defaultValue: "" })) : idle();
+    if (!provider) {
+      if (off) return off;
+      return activity?.state === "error" ? silent(t(`error.code.${reason}`, { defaultValue: "" })) : null;
+    }
     const cancel = (back?: () => void) => ({
       word: t("keeper.stop"),
       plain: true,
@@ -319,7 +325,7 @@ export function Main({ go, anchor }: Pick<PageProps, "go" | "anchor">) {
     if (save.isPending || choose.isPending)
       return { is: "checking", words: t("keeper.checking"), busy: true };
     const refused = wrong && mine && !mended && wantsAccount(reason);
-    if (!usable(provider) || !keeper || signedOut(save.error) || (refused && !key)) {
+    if (!usable(provider) || signedOut(save.error) || (refused && !key)) {
       const note = provider.account.note;
       return {
         is: "signin",
@@ -349,6 +355,7 @@ export function Main({ go, anchor }: Pick<PageProps, "go" | "anchor">) {
         tone: "bad",
         act: { word: t("keeper.key.new"), run: () => setAsks("key") },
       };
+    if (off) return off;
     if (mine && (full || (wrong && reason === "usage_limit"))) {
       const reset = full && resetText(t, i18n.language, full.resets_at);
       return {
@@ -376,7 +383,7 @@ export function Main({ go, anchor }: Pick<PageProps, "go" | "anchor">) {
           : t(`maintenance.reason.${reason}`, { defaultValue: "" }),
       );
     }
-    return idle();
+    return null;
   })();
 
   // nobody answers yet: there is no model to choose, but a key needs no sign-in
@@ -391,11 +398,19 @@ export function Main({ go, anchor }: Pick<PageProps, "go" | "anchor">) {
   const byKey = paid?.accounts.some((a) => a.active && a.kind === "api_key");
   return (
     <>
-      {line && <Line said={line} />}
+      {line && line.is !== "checking" && <Line said={line} />}
       <Group>
         <Row
           ref={anchor === "own" ? intoView : undefined}
-          label={t("keeper.who")}
+          label={
+            line?.is === "checking" ? (
+              <span className="catalyst__me" data-state="checking">
+                <Waiting>{line.words}</Waiting>
+              </span>
+            ) : (
+              t("keeper.who")
+            )
+          }
           info={managed && t("keeper.locked")}
           fault={faultOf("who")}
         >
@@ -428,7 +443,7 @@ export function Main({ go, anchor }: Pick<PageProps, "go" | "anchor">) {
             </Select>
           )}
         </Row>
-        {(waits || (provider && !bareline)) && (
+        {(waits || (provider && !bareline && (keeper || trying))) && (
           <Row
             ref={modelRow}
             label={t("keeper.model")}

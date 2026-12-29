@@ -69,8 +69,13 @@ test("a model that did not start stays chosen, with the reason and [Повтор
   const user = userEvent.setup();
   const sent = catalyst();
   let tries = 0;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   server.use(
-    http.put("/api/v1/chat/agents", () => {
+    http.put("/api/v1/chat/agents", async () => {
+      await held;
       tries += 1;
       // the second time the usual answer comes
       if (tries > 1) return;
@@ -80,6 +85,9 @@ test("a model that did not start stays chosen, with the reason and [Повтор
   await catalystPage();
   await waitFor(() => expect(selectTrigger("Модель")).toHaveTextContent("Opus 5.5"));
   await choose(user, "Модель", "Fable 5.2");
+  const check = await screen.findByText("Проверяем модель");
+  expect(rowOf(check)).toContainElement(selectTrigger("Отвечает"));
+  release();
   expect(await screen.findByText("Модель «Fable 5.2» не запустилась")).toBeInTheDocument();
   expect(line()).toHaveTextContent(/Ошибка программы.*out of memory.*Код выхода 3/);
   expect(selectTrigger("Модель")).toHaveTextContent("Fable 5.2");
@@ -306,12 +314,28 @@ test("the last answer did not come: [Повторить] asks the same question 
   rememberRetry(person, "claude-code:claude-opus-5-5");
 });
 
+test("signed in but without an agent, turning on chooses the first model", async () => {
+  const user = userEvent.setup();
+  const sent = catalyst();
+  await api.PUT("/chat/agents", { body: { slot: "linker", profile: null } });
+  sent.length = 0;
+  await catalystPage();
+  expect(await screen.findByText("Каталист выключен")).toBeInTheDocument();
+  expect(screen.queryByText("Модель")).toBeNull();
+  expect(sent).toEqual([]);
+  await user.click(screen.getByRole("button", { name: "Включить" }));
+  await waitFor(() => expect(selectTrigger("Модель")).toHaveTextContent("Opus 5.5"));
+  expect(sent).toEqual([
+    ["PUT /chat/agents", { slot: "linker", profile: "claude-code:claude-opus-5-5", effort: null }],
+  ]);
+});
+
 test("switched off once, he is switched on here", async () => {
   const user = userEvent.setup();
   catalyst();
   await api.PUT("/catalyst/settings", { body: { enabled: false } });
   await catalystPage();
-  expect(await screen.findByText("Каталист не берёт работу")).toBeInTheDocument();
+  expect(await screen.findByText("Каталист выключен")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Включить" }));
   await waitFor(() => expect(line()).toBeNull());
 });

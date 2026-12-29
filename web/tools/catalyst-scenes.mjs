@@ -562,7 +562,7 @@ export default ({ base, t, open, openPlace, openMenu, shot, box, json, fakeRight
       now.agents = [agent("linker"), agent("reviewer")];
       now.activity = { state: "disconnected", reason: null };
       await to(page);
-      await line(page, "signin");
+      await line(page, "idle");
       await shot(page, "catalyst-main-choose");
     },
     // he is connected and cannot answer, or is told not to; then he thinks and works: only his figure moves

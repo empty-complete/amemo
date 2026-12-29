@@ -27,6 +27,7 @@ test("each switch and «Когда» send their own field; switched off, all of 
     await user.click(row);
     await waitFor(() => expect(row).toHaveAttribute("aria-checked", String(on)));
   }
+  expect(rowOf(selectTrigger("Когда"))).toHaveTextContent("Работа идёт в тихую минуту, пока amemo открыт.");
   await choose(user, "Когда", "Раз в неделю");
   await user.click(await toggle("Работать в фоне"));
   await waitFor(() => expect(sent).toHaveLength(6));
