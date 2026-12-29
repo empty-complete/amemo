@@ -214,6 +214,20 @@ test("«Адрес MCP» stands whole with its copy; closed, the places that nee
   await says("claude-web", "Подключено");
 });
 
+test("a silent address can still be copied without opening a sign-in window", async () => {
+  const user = userEvent.setup();
+  cloudMock.open();
+  cloudMock.set({ state: "error", detail: "the address does not answer as this amemo" });
+  const sent = sentFromHere();
+  await appsPage();
+  const address = await screen.findByText("https://amemo.tail0.ts.net/mcp");
+  expect(address.closest("li")).toHaveTextContent("Не отвечает");
+  await press(user, "Скопировать адрес MCP");
+  expect(await screen.findByText("Адрес скопирован")).toBeInTheDocument();
+  expect(await navigator.clipboard.readText()).toBe("https://amemo.tail0.ts.net/mcp");
+  expect(sent).toEqual([]);
+});
+
 test("another site is let in after the copy of the address, and the row says until when", async () => {
   const user = userEvent.setup();
   cloudMock.open();

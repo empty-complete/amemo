@@ -73,7 +73,9 @@
   right: 0.5rem;
 }
 /* one press takes all of it */
-.apps__mcp .setitem__sub {
+.apps__mcp .setitem__sub,
+.apps__mcp .setfault__after {
+  overflow-wrap: anywhere;
   user-select: all;
 }
 /* the button of the page and the one of a request stand in the column of the others, also when no row has «…» */
@@ -333,7 +335,6 @@
     display: none;
   }
   .apps__mcp .setitem__sub {
-    overflow-wrap: anywhere;
     white-space: normal;
   }
   /* a request is read whole; its button and the code stand under it, from edge to edge */

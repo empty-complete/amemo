@@ -17,6 +17,7 @@ import { intoView } from "../settings/turn";
 import { remark } from "../write/submitQueue";
 import { Asks, AskWindow } from "./Ask";
 import { AppsContext, useApps } from "./apps";
+import { copy } from "./clipboard";
 import { type Family, familyWork, type Place, placesOf } from "./connections";
 import { useDeeds } from "./deeds";
 import { KeyWindow } from "./KeyWindow";
@@ -263,7 +264,8 @@ function Address({ shown }: { shown?: boolean }) {
   const { cloud, guest, show, deeds } = useApps();
   if (!cloud?.enabled) return null;
   const name = t("apps.mcp.name");
-  const url = cloud.state === "on" && cloud.connector_url;
+  const down = cloud.state === "error";
+  const url = (cloud.state === "on" || down) && cloud.connector_url;
   const closed = whyClosed(cloud);
   const asks = cloud.state === "needs_sign_in" || cloud.state === "needs_approval";
   const time = url && guest !== null && formatTime(new Date(guest).toISOString(), i18n.language);
@@ -276,11 +278,16 @@ function Address({ shown }: { shown?: boolean }) {
             name={name}
             note={time && t("apps.mcp.until", { time })}
             state={url || <Works>{t("apps.state.getting")}</Works>}
-            fault={cloud.state === "error" && t("apps.mcp.down")}
+            fault={down && t("apps.mcp.down")}
+            after={url}
             why={t(closed.key, { port: closed.port })}
             action={
               url ? (
-                <IconButton icon="copy" label={t("apps.mcp.copy")} onPress={() => void deeds.share(url)} />
+                <IconButton
+                  icon="copy"
+                  label={t("apps.mcp.copy")}
+                  onPress={() => void (down ? copy(url, t("apps.said.address")) : deeds.share(url))}
+                />
               ) : (
                 asks && <Do word={t("apps.do.show")} of={name} onPress={() => deeds.site(null)} />
               )

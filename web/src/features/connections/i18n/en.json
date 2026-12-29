@@ -158,7 +158,7 @@
     },
     "mcp": {
       "name": "MCP address",
-      "down": "Does not answer",
+      "down": "No answer",
       "own": "Own address",
       "tailscale": "Tailscale address",
       "close": "Close",
