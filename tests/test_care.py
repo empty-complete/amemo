@@ -7,11 +7,12 @@ from types import SimpleNamespace
 import pytest
 
 import contract
-from amemo import care, care_jobs, cards_fill, check, copies, doc_jobs, document_list, held, moved, objects, \
+from amemo import api, care, care_jobs, cards_fill, check, copies, doc_jobs, document_list, held, moved, objects, \
     page_text, places, scans, sources, visibility
 from amemo.check import Proposal
 from samples import make_pdf, make_scanned_pdf
 from test_documents_cards import cards_count
+from test_duplicates_review import queue
 from test_moved_content import DOI, copy_of
 from test_service_write import PERSON, V1, fact, written
 from versions_support import many
@@ -46,6 +47,23 @@ def view(kb) -> dict:
 
 def counted(kb) -> dict:
     return {line["code"]: line["count"] for line in view(kb)["lines"]}
+
+
+def test_a_pair_is_counted_and_offered_only_while_both_cards_are_in_use(kb):
+    cards = many(kb, [{"kind": "document", "label": {"ru": name}, "bib": {"type": "document", "title": name}}
+                      for name in ("Отчёт", "Отчёт за год")])
+    queue(kb, *cards)
+
+    def counts():
+        page = api.review_queue_page(kb, owner=True, reason="duplicate", who="all")
+        return counted(kb).get("duplicates", 0), len(page["items"])
+
+    assert counts() == (1, 1)
+    for card in cards:
+        document_list.remove(kb, [str(card)], agent=PERSON)
+        assert counts() == (0, 0)
+        document_list.restore(kb, [str(card)], agent=PERSON)
+        assert counts() == (1, 1)
 
 
 def ended(kb, store, job: dict) -> dict:

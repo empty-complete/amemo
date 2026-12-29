@@ -55,8 +55,10 @@ CHANGED = (
     + review.CHANGED_FILES + ") x WHERE ri.reason = 'source_changed' AND ri.state = ANY(%s) AND ")
 
 DUPLICATES = (
-    "SELECT count(*) FROM review_item ri JOIN atom da ON da.id = ri.record_id WHERE ri.reason = 'duplicate' "
-    "AND ri.state = ANY(%s) AND da.kind IN ('document', 'edition') AND ")
+    "SELECT count(*) FROM review_item ri JOIN atom rec ON rec.id = ri.record_id "
+    "JOIN atom_revision ar ON ar.id = ri.atom_revision_id WHERE ri.reason = 'duplicate' "
+    "AND ri.state = ANY(%(open)s) AND ar.payload->>'kind' IN ('document', 'edition') AND "
+    + review.CARD_PAIR + " AND ")
 
 
 def trashed(conn: psycopg.Connection) -> list[list]:
@@ -111,7 +113,8 @@ def lines(conn: psycopg.Connection, state=None) -> list[dict]:
     seen = review.visible_item("ri")
     files, records = conn.execute(CHANGED + seen, (list(review.OPEN),)).fetchone()
     line("changed", files, records=records)
-    line("duplicates", conn.execute(DUPLICATES + seen, (list(review.OPEN),)).fetchone()[0])
+    pairs = {"open": list(review.OPEN), "retired": list(review.CLOSING_STATUSES)}
+    line("duplicates", conn.execute(DUPLICATES + seen, pairs).fetchone()[0])
     line("no_card", document_list.no_card(conn))
     line("scans", scans.count(conn))
     spare = extra_size(conn)
