@@ -292,21 +292,21 @@ test("losing the connection leaves the first page readable and retries the missi
     }),
   );
   const { container } = await renderWithApp(<DocumentsPage />);
-  const page = within(container);
-  await userEvent.click(await page.findByRole("button", { name: "Показать ещё 40" }));
-  const fault = await page.findByText("Нет связи с amemo");
+  const docs = within(container);
+  await userEvent.click(await docs.findByRole("button", { name: "Показать ещё 40" }));
+  const fault = await docs.findByText("Нет связи с amemo");
   expect(fault).toBeVisible();
-  const first = page.getByRole("link", { name: ROW.label });
+  const first = docs.getByRole("link", { name: ROW.label });
   expect(first).toBeVisible();
   expect(container.querySelectorAll(".docs-row")).toHaveLength(1);
-  const retry = page.getByRole("button", { name: "Повторить" });
+  const retry = docs.getByRole("button", { name: "Повторить" });
   expect(first.compareDocumentPosition(fault)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   expect(first.compareDocumentPosition(retry)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   await userEvent.click(retry);
-  expect(await page.findByRole("link", { name: "Погода" })).toBeVisible();
-  expect(page.getByRole("link", { name: ROW.label })).toBeVisible();
+  expect(await docs.findByRole("link", { name: "Погода" })).toBeVisible();
+  expect(docs.getByRole("link", { name: ROW.label })).toBeVisible();
   expect(container.querySelectorAll(".docs-row")).toHaveLength(2);
-  expect(page.queryByText("Нет связи с amemo")).toBeNull();
+  expect(docs.queryByText("Нет связи с amemo")).toBeNull();
   expect(next).toBe(2);
 });
 
