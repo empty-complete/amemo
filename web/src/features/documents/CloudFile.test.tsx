@@ -50,8 +50,12 @@ test("the sender takes the file back only after the line about copies", async ()
     }),
   );
   await renderWithApp(<CloudFile o={view({ mine: true, sender: null, may_take_back: true })} owner />);
-  await userEvent.click(screen.getByRole("button", { name: ru.docs_cloud.do.take_back }));
+  const start = screen.getByRole("button", { name: ru.docs_cloud.do.take_back });
+  expect(start).toHaveClass("button--outline");
+  await userEvent.click(start);
   expect(screen.getByText(ru.docs_cloud.copies)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Отмена" })).toHaveClass("button--outline");
+  expect(screen.getByRole("button", { name: ru.docs_cloud.do.take_back })).toHaveClass("button--outline");
   expect(taken).toEqual([]);
   await userEvent.click(screen.getByRole("button", { name: ru.docs_cloud.do.take_back }));
   await vi.waitFor(() => expect(taken).toEqual([DIGEST]));
@@ -69,6 +73,8 @@ test("a member who keeps a copy decides: «Оставить» keeps it", async (
   expect(screen.getByText("Файл убран из облака")).toBeInTheDocument();
   const keep = screen.getByRole("button", { name: ru.docs_cloud.do.keep });
   const remove = screen.getByRole("button", { name: "Удалить у себя" });
+  expect(keep).toHaveClass("button--outline");
+  expect(remove).toHaveClass("button--outline");
   expect(keep.compareDocumentPosition(remove)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   await userEvent.click(keep);
   await vi.waitFor(() => expect(asked).toEqual([{ remove: false }]));
