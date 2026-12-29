@@ -161,6 +161,12 @@ export function MigrationFlow({
     } else loss.close();
   };
   const other = empty && !picked?.zip;
+  const emptyMessage = empty && (
+    <div className="migr__warn" role="alert">
+      <Icon name="warn" />
+      {t(picked?.zip ? "migrate.empty_zip" : "migrate.empty")}
+    </div>
+  );
   return (
     <Window title={t("migrate.entry")} busy={busy || picker.open} onOpenChange={close}>
       <div hidden={loss.asking}>
@@ -183,7 +189,10 @@ export function MigrationFlow({
             />
           ) : (
             <>
-              <Row label={t("migrate.app_label")}>
+              <Row
+                label={t("migrate.app_label")}
+                info={i18n.exists(`migrate.skipped_${app}`) && t(`migrate.skipped_${app}`)}
+              >
                 <Select
                   label={t("migrate.app_label")}
                   value={app}
@@ -218,6 +227,7 @@ export function MigrationFlow({
                   </Button>
                 </Row>
               )}
+              {other && emptyMessage}
               {picker.failed && <p className="migr__error">{t("migrate.folder_failed")}</p>}
               <Row label={t(zip)} hint={picked?.zip && <PathText text={picked.label} />}>
                 <Button
@@ -242,15 +252,7 @@ export function MigrationFlow({
                   }}
                 />
               </Row>
-              {i18n.exists(`migrate.skipped_${app}`) && (
-                <p className="migr__muted migr__meta">{t(`migrate.skipped_${app}`)}</p>
-              )}
-              {empty && (
-                <div className="migr__warn" role="alert">
-                  <Icon name="warn" />
-                  {t(picked?.zip ? "migrate.empty_zip" : "migrate.empty")}
-                </div>
-              )}
+              {picked?.zip && emptyMessage}
               {picked && preview?.counts.notes ? (
                 <Preview
                   picked={picked}
@@ -513,15 +515,11 @@ function SourceFacts({ preview }: { preview: MigrationPreview }) {
   );
 }
 
-function Summary({ notes, links, left }: { notes: number; links: number; left: number }) {
-  const { t, i18n } = useTranslation();
+function Summary({ totals, left }: { totals: string; left: number }) {
+  const { t } = useTranslation();
   return (
     <>
-      <p>
-        {i18n.language.startsWith("ru")
-          ? t("migrate.summary", { notes, links })
-          : sum([t("migrate.notes_n", { count: notes }), t("migrate.links_n", { count: links })])}
-      </p>
+      {totals && <p>{totals}</p>}
       {left > 0 && <p>{t("migrate.left", { count: left })}</p>}
     </>
   );
@@ -555,6 +553,13 @@ function NewStep({
   const c = preview.counts;
   const n = (x: number | undefined) => (x ?? 0).toLocaleString(i18n.language);
   const atoms = c.atoms ?? 0;
+  const totals =
+    c.links && i18n.language.startsWith("ru")
+      ? t("migrate.summary", { notes: atoms, links: c.links })
+      : sum([
+          t("migrate.notes_n", { count: atoms }),
+          !!c.links && t("migrate.links_n", { count: c.links }),
+        ]);
   /** Notes with amemo_id that change records of other crystals (counted by the crystal of the record). */
   const elsewhere = c.elsewhere ?? 0;
   /** Notes whose records were made or edited in amemo: they stay as they are. */
@@ -571,8 +576,7 @@ function NewStep({
   return (
     <>
       <Summary
-        notes={atoms}
-        links={c.links ?? 0}
+        totals={totals}
         left={
           (c.rejected ?? 0) +
           (c.same_elsewhere ?? 0) +
@@ -701,6 +705,7 @@ function IntoStep({
   const totals = sum([
     added > 0 && t("migrate.new_n", { n: n(added) }),
     revised > 0 && t("migrate.changed_n", { n: n(revised) }),
+    !!into?.links && t("migrate.links_n", { count: into.links }),
   ]);
   return (
     <>
@@ -716,13 +721,11 @@ function IntoStep({
         into && (
           <section className="migr__changes" aria-label={t("migrate.into_title")}>
             <Summary
-              notes={added + revised}
-              links={into.links}
+              totals={totals}
               left={
                 refused.length + into.cloud + into.away + into.same_elsewhere + (overwrite ? 0 : into.edited)
               }
             />
-            {totals && <p>{totals}</p>}
             {changesElsewhere.length > 0 && (
               <>
                 <Line name={t("migrate.into_elsewhere")} value={n(changesElsewhere.length)} />

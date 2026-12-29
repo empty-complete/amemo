@@ -39,14 +39,23 @@
   min-width: 0;
   white-space: nowrap;
 }
-.migr__path > span {
+.migr__path > span:first-child {
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.migr__path > span:first-child {
-  flex-shrink: 1000;
+.migr__path > span:last-child {
+  flex: none;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@container window (max-width: 27.99rem) {
+  .migr .settings__hint:has(.migr__path) {
+    --keep: 0rem;
+    --lift: 0rem;
+  }
 }
 .migr__sub {
   margin: 0;
