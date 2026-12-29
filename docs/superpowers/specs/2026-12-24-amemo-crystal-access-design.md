@@ -202,7 +202,7 @@
 | секрет `locked`, до ссылки | поле «Пароль» · «Дальше» | "Password" · "Next" |
 | секрет `absent`, до ссылки | «Файл ключа» · «12 слов» | "Key file" · "12 words" |
 | отказ | «Пароль не подходит» | "Wrong password" |
-| строка | «Ссылка — как пароль, действует сутки.» | "The link is like a password, valid for a day." |
+| знак «!» | «Ссылка — как пароль, действует сутки.» · «На другом компьютере: «Уже есть Pass Card» → «Ссылка».» | "The link is like a password, valid for a day." · "On the other computer: “I have a Pass Card” → “Link”." |
 | кристаллы | «Откроет: Лаборатория», «Нет связи: Кухня» | "Opens: Laboratory", "No connection: Kitchen" |
 | кнопка | «Скопировать» | "Copy" |
 
