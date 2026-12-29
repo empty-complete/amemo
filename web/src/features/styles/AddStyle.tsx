@@ -54,9 +54,12 @@ export function AddStyle({
     setLine("");
     setAsk(null);
     try {
-      await send(await file.text());
+      const body = await file.text();
+      if (body.trim()) await send(body);
+      else setBad(true);
     } catch {
       setBad(true);
+    } finally {
       setBusy(false);
     }
   }

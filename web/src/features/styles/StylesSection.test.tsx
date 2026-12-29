@@ -72,23 +72,26 @@ test("removing the chosen style names its replacement and refreshes the open lis
   expect(await screen.findByRole("radio", { name: /IEEE/ })).toBeInTheDocument();
 }, 15_000);
 
-test("an invalid style shows its error immediately under the chosen file name", async () => {
+test.each(["example", "", "  "])("an invalid style shows its error under the filename: %j", async (text) => {
+  const submitted = vi.fn();
   server.use(
     http.get("*/api/v1/references/styles", () =>
       HttpResponse.json({ styles: [style("nature", "Nature")], last: "nature" }),
     ),
-    http.post("*/api/v1/references/styles", () =>
-      HttpResponse.json(
+    http.post("*/api/v1/references/styles", () => {
+      submitted();
+      return HttpResponse.json(
         { type: "about:blank", status: 422, code: "style_broken", title: "Invalid style" },
         { status: 422, headers: { "Content-Type": "application/problem+json" } },
-      ),
-    ),
+      );
+    }),
   );
   await renderWithApp(<StylesSection />);
-  const file = new File(["example"], "example.csl");
-  Object.defineProperty(file, "text", { value: async () => "example" });
+  const file = new File([text], "example.csl");
+  Object.defineProperty(file, "text", { value: async () => text });
   await userEvent.upload(await screen.findByLabelText("Выбрать", { selector: "input" }), file);
   const error = await screen.findByText("Это не файл стиля");
+  expect(submitted).toHaveBeenCalledTimes(text.trim() ? 1 : 0);
   expect(error).toHaveClass("fielderr");
   expect(error.previousElementSibling).toHaveTextContent("example.csl");
 });
