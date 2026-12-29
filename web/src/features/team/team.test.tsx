@@ -1004,7 +1004,7 @@ test("removing a member asks once and says what happens", async () => {
   const members = await screen.findByRole("region", { name: "Участники" });
   await user.click(await within(members).findByRole("button", { name: "Действия: Борис" }));
   await user.click(await screen.findByRole("menuitem", { name: "Исключить" }));
-  const dialog = await screen.findByRole("alertdialog", { name: "Исключить участника?" });
+  const dialog = await screen.findByRole("alertdialog", { name: "Исключить «Борис»?" });
   expect(dialog).toHaveTextContent(/сразу потеряет доступ. Записи останутся/);
   await user.click(within(dialog).getByRole("button", { name: "Исключить" }));
   await waitFor(() => expect(team.members[1]?.removed_at).toBeTruthy());

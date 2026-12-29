@@ -132,7 +132,10 @@ test("a member with a keyed computer sees the Profile link without an empty devi
   expect(mine.queryByText("ноутбук")).toBeNull();
 });
 
-test("removal: the box «Вошли за 7 дней» is on and takes those people too", async () => {
+test.each([
+  ["off as the window opens: the others stay", false],
+  ["on: they go too", true],
+])("removal: the box «Вошли за 7 дней», %s", async (_name, ticked) => {
   const user = userEvent.setup();
   gleb(day(1));
   connectTeam({ role: "admin" });
@@ -140,15 +143,17 @@ test("removal: the box «Вошли за 7 дней» is on and takes those peop
   const members = await screen.findByRole("region", { name: W.members });
   expect(await within(members).findByText(/приглашение: Борис/)).toBeInTheDocument();
   await memberAction(user, members, W.remove);
-  const dialog = await screen.findByRole("alertdialog", { name: "Исключить участника?" });
+  const dialog = await screen.findByRole("alertdialog", { name: "Исключить «Борис»?" });
   const box = within(dialog).getByRole("checkbox", {
     name: "Исключить и вошедших по приглашению за 7 дней: 1",
   });
-  expect(box).toBeChecked();
+  expect(box).not.toBeChecked();
   // who goes too stands in the window, not in a hint
   expect(within(dialog).getByText("Глеб").closest('[role="tooltip"]')).toBeNull();
+  if (ticked) await user.click(box);
   await user.click(within(dialog).getByRole("button", { name: W.remove }));
-  await waitFor(() => expect(team.members.find((m) => m.uid === GLEB)?.removed_at).toBeTruthy());
+  await waitFor(() => expect(team.members.find((m) => m.uid === BORIS)?.removed_at).toBeTruthy());
+  expect(!!team.members.find((m) => m.uid === GLEB)?.removed_at).toBe(ticked);
 });
 
 test("removal: nobody joined within 7 days — no box", async () => {
@@ -158,7 +163,7 @@ test("removal: nobody joined within 7 days — no box", async () => {
   await admin();
   const members = await screen.findByRole("region", { name: W.members });
   await memberAction(user, members, W.remove);
-  const dialog = await screen.findByRole("alertdialog", { name: "Исключить участника?" });
+  const dialog = await screen.findByRole("alertdialog", { name: "Исключить «Борис»?" });
   expect(within(dialog).queryByRole("checkbox")).not.toBeInTheDocument();
   await user.click(within(dialog).getByRole("button", { name: W.remove }));
   await waitFor(() => expect(team.members.find((m) => m.uid === BORIS)?.removed_at).toBeTruthy());

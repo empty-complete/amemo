@@ -176,7 +176,7 @@ export function InvitedBy({ member }: { member: TeamMember }) {
   return <> · {t("team.section.invited_by", { name: member.invited_by_name })}</>;
 }
 
-/** «Исключить Бориса?» with the box «… за 7 дней: 12», on by default, and their names; no such people — no box. */
+/** «Исключить «Борис»?» with the box «… за 7 дней: 12» and their names: the others stay unless it is ticked. */
 export function RemoveMember({
   api,
   member,
@@ -209,7 +209,7 @@ export function RemoveMember({
     };
   }, []);
   const chain = invites.known ? chainOf(members, member.uid) : [];
-  const [withChain, setWithChain] = useState(true);
+  const [withChain, setWithChain] = useState(false);
   const name = member.name ?? member.agent;
   const names = chain.slice(0, CHAIN_NAMES).map((m) => m.name ?? m.agent);
   const more = chain.length - names.length;

@@ -97,7 +97,7 @@
       "you": "you",
       "role_of": "Role: {{name}}",
       "remove": "Remove",
-      "remove_title": "Remove the member?",
+      "remove_title": "Remove {{name}}?",
       "remove_text": "{{name}} loses access immediately. Records stay.",
       "members_admin_only": "The administrator sees the list of members.",
       "invitations": "Invitations",
