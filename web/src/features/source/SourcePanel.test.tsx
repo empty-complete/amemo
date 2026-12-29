@@ -46,8 +46,8 @@ test("the selected source has the sliding mark", async () => {
   server.use(http.get("/api/v1/objects/:id", () => HttpResponse.json(fileView("not_found"))));
   const sources = [source({}), source({ selectors: [] })];
   await renderWithApp(<SourcePanel sources={sources} active={1} onActive={() => {}} />);
-  const chosen = document.querySelector(".srcpanel__head .chosen-mark")?.closest("button");
-  expect(chosen).toHaveAttribute("aria-pressed", "true");
+  const chosen = screen.getByRole("radio", { checked: true });
+  expect(chosen.querySelector(".chosen-mark")).toBeInTheDocument();
   expect(chosen).toHaveTextContent("2");
 });
 

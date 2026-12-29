@@ -67,6 +67,7 @@ test("a key is seen once: closing before a copy asks, and green comes with the f
   const leave = holdLeaving();
   await user.click(within(made).getByRole("button", { name: "Готово" }));
   expect(made.closest(".modal-overlay")).toHaveAttribute("inert");
+  expect(made).toBeInTheDocument();
   expect(made).toHaveTextContent("amk_");
   await leave.done();
   expect(made).not.toBeInTheDocument();

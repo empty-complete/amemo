@@ -141,6 +141,7 @@ test("a settings page slides, the folder window leaves and the rows trade places
   await dialog.getByRole("button", { name: "Привязать" }).click();
   const leaving = page.locator(".modal-overlay[data-exiting]");
   await expect(leaving).toHaveAttribute("inert", "");
+  await expect(leaving).toHaveCSS("pointer-events", "none");
   await expect(add).toBeFocused();
   await expect(items).toHaveCount(2);
   await expect.poll(() => plays(page, rows)).toEqual(["opacity", "translate"]);
