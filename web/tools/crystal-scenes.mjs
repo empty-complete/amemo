@@ -484,8 +484,8 @@ export default ({
                 uid: PERSON,
                 known: "author",
                 records: 14,
-                person_id: code("V"),
-                accepted_id: code("A"),
+                person_id: `${"V".repeat(42)}A`,
+                accepted_id: "A".repeat(43),
                 invited_at: SEEN,
                 role: "member",
               }),
@@ -540,7 +540,7 @@ export default ({
       await shot(page, "team-asks");
       const sure = page.getByRole("alertdialog");
       await asks.getByRole("button", { name: t("team.asks.is_author"), exact: true }).click();
-      await sure.waitFor();
+      await sure.getByText(t("team.asks.number_was"), { exact: true }).waitFor();
       await shot(page, "team-asks-author");
       await sure.getByRole("button", { name: t("team.cancel"), exact: true }).click();
       await sure.waitFor({ state: "detached" });

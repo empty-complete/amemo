@@ -523,8 +523,7 @@
     "do": {
       "take_back": "Remove from the cloud",
       "remove": "Delete here",
-      "keep": "Keep",
-      "attach": "Attach files"
+      "keep": "Keep"
     },
     "missing": "Not found: {{count}}"
   }
