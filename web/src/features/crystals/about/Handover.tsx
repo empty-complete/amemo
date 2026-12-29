@@ -14,6 +14,7 @@ import type { components } from "../../../api/schema";
 import { InfoTip } from "../../../ui/InfoTip";
 import { CopyId } from "../../people/CopyId";
 import { IDENTITY, keyError, shownId, withWindow } from "../../settings/identity/api";
+import { Fault, Group, Row } from "../../settings/Row";
 import { Confirm } from "../../team/Confirm";
 import "./i18n/load";
 import "../../people/i18n/load";
@@ -142,7 +143,7 @@ export function Handover({
   if (key === undefined) return null;
   const to = change.to;
   if (!to || (key !== "open" && key !== "locked"))
-    return <p className="muted">{unsignedLine(change, !!change.mine, t, false)}</p>;
+    return <Row label={unsignedLine(change, !!change.mine, t, false)} />;
   const locked = key === "locked";
   const sign = async () => {
     setBusy(true);
@@ -156,20 +157,21 @@ export function Handover({
     }
   };
   return (
-    <div className="moved">
-      <h2>{t("about.handover")}</h2>
-      <NewId id={to} />
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!locked || password) void sign();
-        }}
-      >
+    <form
+      className="setblock about__handover"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!busy && (!locked || password)) void sign();
+      }}
+    >
+      <Group title={t("about.handover")}>
+        <Row label={t("identity.words_number")}>
+          <span className="people__id setvalue">
+            <CopyId id={to}>{shownId(to)}</CopyId>
+          </span>
+        </Row>
         {locked && (
-          <>
-            <label htmlFor={`${id}-pw`} className="settings__label">
-              {t("identity.password")}
-            </label>
+          <Row label={<label htmlFor={`${id}-pw`}>{t("identity.password")}</label>}>
             <input
               id={`${id}-pw`}
               className="fld"
@@ -179,17 +181,15 @@ export function Handover({
               disabled={busy}
               onChange={(e) => setPassword(e.target.value)}
             />
-          </>
+          </Row>
         )}
-        <Button size="sm" type="submit" isPending={busy} isDisabled={locked && !password}>
-          {t("about.sign")}
-        </Button>
-      </form>
-      {failure && (
-        <p className="fielderr" role="alert">
-          {failure}
-        </p>
-      )}
-    </div>
+        {failure && <Fault role="alert">{failure}</Fault>}
+        <div className="about__actions">
+          <Button size="sm" type="submit" isPending={busy} isDisabled={locked && !password}>
+            {t("about.sign")}
+          </Button>
+        </div>
+      </Group>
+    </form>
   );
 }

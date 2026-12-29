@@ -3,19 +3,23 @@
   container: settings / inline-size;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 0.75rem;
   max-width: 48rem;
-  padding: 1rem;
+  padding: var(--s-md);
+}
+.about > .setgroup {
+  margin-top: var(--s-sm);
 }
 .about__head {
   display: flex;
   align-items: baseline;
-  gap: 0.5rem;
+  flex-wrap: wrap;
+  gap: var(--s-xs);
 }
 .about__head h1 {
   margin: 0;
   font-weight: 600;
   letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
 }
 .about__role {
   color: var(--muted);
@@ -26,7 +30,7 @@
 .about__topics {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
+  gap: var(--s-xs);
   list-style: none;
   padding: 0;
 }
@@ -45,15 +49,17 @@
   overflow-wrap: anywhere;
 }
 .about h2 {
-  color: var(--muted);
-  font-size: var(--t-meta);
+  margin: 0 0 var(--s-xs);
+  color: var(--ink-2);
+  font-size: var(--t-label);
+  font-weight: 600;
 }
 .about__edit,
 .about__add,
 .about__form,
-.about__links form {
+.about__links {
   display: grid;
-  gap: 0.5rem;
+  gap: var(--s-xs);
 }
 .about__edit textarea,
 .about__add input,
@@ -85,12 +91,37 @@
 .about__made code {
   justify-self: stretch;
 }
-.about__neighbours ul,
-.about__links ul {
-  list-style: none;
+.about__handover .setgroup {
+  margin-top: 0;
+}
+.about__neighbours > .settings__row + .setlist:not(:empty) {
+  border-top: 1px solid var(--separator);
+}
+.about__neighbours :is(.setitem__name > span:first-child, .setitem__sub) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.about__neighbours .about__actions,
+.about__ask {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-xs);
+  align-items: center;
   padding: 0;
-  display: grid;
-  gap: 0.375rem;
+}
+.about__neighbours .about__actions > .button {
+  flex: 0 1 var(--set-btn);
+  min-width: max-content;
+}
+.about__neighbours .teamdlg__form {
+  flex: 1 0 100%;
+  min-width: 0;
+}
+@container settings (max-width: 29.99rem) {
+  .about__neighbours .about__actions > .button {
+    flex-grow: 1;
+    flex-basis: 0;
+  }
 }
 .about__looked,
 .about__made {

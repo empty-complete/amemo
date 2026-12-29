@@ -10,7 +10,7 @@ import { errorText } from "../../../api/errors";
 import { aboutApi, refreshTeam } from "../../../api/queries/team";
 import { useCopy } from "../../../ui/useCopy";
 import { IDENTITY, keyError, withWindow } from "../../settings/identity/api";
-import { Group, Row } from "../../settings/Row";
+import { Group, PageRow, Row } from "../../settings/Row";
 import "./i18n/load";
 import "../../settings/identity/i18n/load";
 import "./about.css";
@@ -111,18 +111,12 @@ export function MovedSign({ crystal, owner }: { crystal: string; owner: string |
       setBusy(false);
     }
   };
-  if (!open)
-    return (
-      <div>
-        <Button size="sm" variant="ghost" onPress={() => setOpen(true)}>
-          {t("about.new_address")}
-        </Button>
-      </div>
-    );
+  if (!open) return <PageRow label={t("about.new_address")} onOpen={() => setOpen(true)} />;
   return (
     <div className="moved">
       <Group title={t("about.new_address")}>
         <form
+          className="setblock"
           onSubmit={(e) => {
             e.preventDefault();
             if (!busy && !made?.put && url.trim() && (!locked || password)) void sign();

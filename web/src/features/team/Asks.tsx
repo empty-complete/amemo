@@ -305,7 +305,7 @@ export function NeighbourAsk({ crystal, link, via }: { crystal: string; link: st
     );
   if (!open)
     return (
-      <Button size="sm" variant="secondary" onPress={() => setOpen(true)}>
+      <Button size="sm" variant="outline" onPress={() => setOpen(true)}>
         {t("team.ask.do")}
       </Button>
     );

@@ -5,7 +5,7 @@
     "topics": "Темы",
     "records": "Записей: {{count}}",
     "neighbours": "Соседи",
-    "row": "{{name}} · {{topics}} · около {{count}} записей",
+    "row": "около {{count}} записей",
     "look": "Посмотреть",
     "seen_by_all": "Соседи · видят все",
     "open": "Открыть",
