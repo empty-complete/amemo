@@ -635,12 +635,8 @@ export function prepareShow(mode: Mode) {
   people();
   settings(restored);
   versionsMock.sample = { cloud: CLOUD, author: ANNA.name, synced: ago(0.1) };
-  const current = db.views[VERSIONED];
-  versionsMock.state = "apart_same";
-  if (current && current.revision > 3) {
-    const same = JSON.stringify(current.payload) === JSON.stringify(db.views[CLOUD_REF]?.payload);
-    versionsMock.state = same ? "same" : "mine_newer";
-  }
+  versionsMock.state = db.show?.versions?.state ?? "apart_same";
+  versionsMock.undo = db.show?.versions?.undo ?? null;
   versionsMock.role = "admin";
   versionsMock.places = 1;
   const questions = news();

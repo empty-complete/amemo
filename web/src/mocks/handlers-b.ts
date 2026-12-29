@@ -20,6 +20,7 @@ import {
   otherVersion,
   proposedText,
   recordVersions,
+  revertedVersion,
   VERSIONED,
   versionCount,
   versionPayload,
@@ -410,6 +411,7 @@ export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
       if (reverted !== ANSWERED && !result.retired.length && !result.restored.length)
         return refusal(409, "changed_since");
       result.undoable = !!result.retired.length && !result.restored.length;
+      if (result.restored.length) revertedVersion(reverted);
       db.save();
       return HttpResponse.json(result);
     }

@@ -17,7 +17,7 @@ import { peopleMock } from "./people";
 import { rightsMock } from "./rights";
 import { prepareShow, showMode, startShow } from "./show";
 import { TEAM } from "./team";
-import { CLOUD_REF, R, VERSIONED } from "./versions";
+import { CLOUD_REF, R, resetVersions, VERSIONED } from "./versions";
 
 type S = components["schemas"];
 
@@ -32,7 +32,11 @@ afterEach(() => {
 });
 
 // setup.ts checks the JSON of every call against the OpenAPI contract.
-async function call<T>(path: string, body?: unknown, method = body === undefined ? "GET" : "POST"): Promise<T> {
+async function call<T>(
+  path: string,
+  body?: unknown,
+  method = body === undefined ? "GET" : "POST",
+): Promise<T> {
   const response = await fetch(`${location.origin}/api/v1/${path}`, {
     method,
     headers: { "content-type": "application/json" },
@@ -375,6 +379,19 @@ test("the paper, the reader and the file agree on the document", async () => {
   expect(list.text).toContain("Руководство МС-1");
 });
 
+test("editing the local text does not join the cloud version after reload", async () => {
+  prepareShow("sample");
+  const path = `records/${VERSIONED}`;
+  const ru = "Проверить показания зимой.";
+  const payload = { kind: "note", label: { ru }, body: { ru }, summary_plain: { ru } };
+  await call("submit", { proposals: [{ target: "atom", record_id: VERSIONED.slice(4), payload }] });
+  resetVersions();
+  prepareShow("sample");
+  expect(await call(path)).toMatchObject({ revision: 4, versions: { can: { merge: true } } });
+  const graph = await call<S["VersionGraph"]>(`${path}/versions`);
+  expect(graph.versions.find((v) => v.ref === CLOUD_REF)?.state).toBe("apart_same");
+});
+
 test("compare, take, undo and join use the two actual texts of the station", async () => {
   prepareShow("sample");
   const path = `records/${VERSIONED}/versions`;
@@ -388,7 +405,12 @@ test("compare, take, undo and join use the two actual texts of the station", asy
   expect(await call(`${path}/send/preview`, {})).toMatchObject({ crystal: { id: TEAM } });
   const taken = await call<S["VersionActionResult"]>(`${path}/take`, { revision: R.lab3, head: R.mine3 });
   expect(db.views[VERSIONED]?.payload).toEqual(db.views[CLOUD_REF]?.payload);
+  resetVersions();
+  prepareShow("sample");
+  expect(await call(`records/${VERSIONED}`)).toMatchObject({ versions: { other: { state: "same" } } });
   await call("versions/undo", { changeset: taken.changeset_id });
+  resetVersions();
+  prepareShow("sample");
   expect(db.views[VERSIONED]?.revision).toBe(3);
   const choices = [{ id: "p1", take: "text", text: "Утром выше 90 %." }];
   const preview = await call<S["VersionMergePreview"]>(`${path}/merge/preview`, { choices });

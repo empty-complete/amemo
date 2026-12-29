@@ -786,6 +786,19 @@ const runOf = (
   pairing: action === "pair_equal" ? "0193b7c2-0000-7000-8000-0000000c5003" : null,
 });
 
+function saveVersions() {
+  const { state, undo } = versionsMock;
+  if (db.show) db.show.versions = { state, undo };
+}
+
+export function revertedVersion(changeset: string) {
+  const undo = versionsMock.undo;
+  if (!undo || undo.changeset !== changeset) return;
+  versionsMock.state = undo.state;
+  versionsMock.undo = null;
+  saveVersions();
+}
+
 /** A version taken or joined in the walkthrough becomes the same head in the reader, history and editor. */
 function applyVersion(ref: string, payload: unknown, merge: boolean) {
   const view = db.views[ref];
@@ -815,6 +828,7 @@ function applyVersion(ref: string, payload: unknown, merge: boolean) {
     const same = JSON.stringify(payload) === JSON.stringify(db.views[CLOUD_REF]?.payload);
     versionsMock.state = same ? "same" : "mine_newer";
   }
+  saveVersions();
   db.save();
   const revision_id = ref === VERSIONED ? ownerHead() : rev(revision);
   return HttpResponse.json(done(ref, { revision, revision_id, changeset_id: changeset }));
@@ -1046,8 +1060,7 @@ export const handlersVersions = [
       Object.assign(view, written, { revision: revision - 1, payload, recorded_at });
       if (row) Object.assign(row, written, { label: view.payload.label.ru, recorded_at });
       db.events = db.events.filter((e) => e.ref !== ref || e.revision !== revision);
-      versionsMock.state = undo.state;
-      versionsMock.undo = null;
+      revertedVersion(undo.changeset);
       db.save();
     }
     return HttpResponse.json({ undone: 1, skipped: 0 });
