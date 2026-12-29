@@ -13756,6 +13756,7 @@ components:
       type: object
       required: [id, thread, question, task, created_at, state, stage, reason]
       properties:
+        client: { type: string, description: "Client used for this question, without the model" }
         files: { type: array, items: { $ref: "#/components/schemas/ChatAttachment" } }
         id: { type: string, format: uuid, description: "The client_key it was sent with" }
         thread: { type: string, format: uuid }

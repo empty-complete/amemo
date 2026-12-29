@@ -14155,6 +14155,8 @@ export interface components {
             unanswered?: components["schemas"]["ChatQuestion"][];
         };
         ChatQuestion: {
+            /** @description Client used for this question, without the model */
+            client?: string;
             files?: components["schemas"]["ChatAttachment"][];
             /**
              * Format: uuid

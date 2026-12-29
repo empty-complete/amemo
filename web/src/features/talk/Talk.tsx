@@ -231,8 +231,9 @@ export function Talk({
 
   const answer = last?.kind === "turn" && !last.turn.withheld ? last.turn : null;
   const over = !!answer && overOf(answer);
-  // to whom one signs in: the program his last question went to
-  const client = ((last && askedOf(last.id)) || profile).split(":")[0] || undefined;
+  const original = last?.kind === "asked" ? last.asked.client : undefined;
+  const askedClient = original ?? (last && askedOf(last.id)?.split(":")[0]);
+  const client = askedClient || profile.split(":")[0] || undefined;
   const writes = session.data?.can_write !== false;
   const answerOf = (turn: Turn) => spoken(tied(turn.answer, turn.sources));
   const lost = !!last && lostFile(filesOf(last));
@@ -359,7 +360,7 @@ export function Talk({
               }
               rest={rest}
               again={last && !lost && !off ? () => again(last) : undefined}
-              client={client}
+              client={askedClient}
             />
           }
           next={quiet && <Asks label={t("talk.next")} items={next} disabled={!free} press={press} />}

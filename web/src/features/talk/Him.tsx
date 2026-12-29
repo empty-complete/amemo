@@ -205,7 +205,7 @@ export function Him({
       </div>
       {wait && <WordButton>{t(wait.model ? "talk.model" : "talk.account")}</WordButton>}
       {bad && help === "reload" && <Reload />}
-      {bad && account && <SignIn client={client} />}
+      {bad && account && <SignIn client={client || tools.profile.split(":")[0]} />}
       {bad && reason === "model_unavailable" && <WordButton>{t("talk.model")}</WordButton>}
     </div>
   );
