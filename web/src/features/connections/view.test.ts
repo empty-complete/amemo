@@ -108,6 +108,8 @@ test("a key whose app has the earlier address says so until it has come by the n
   const moved = view(key, { moved: new Set(["key:a"]) });
   expect(moved).toMatchObject({ state: "Адрес сменился", info: "Вставьте новый адрес MCP\nв Zed." });
   expect(moved.ok).toBeUndefined();
+  expect(moved.button).toMatchObject({ word: "Подключить", deed: "address" });
+  expect(view({ ...key, reason: "address_changed" }).button).toEqual(moved.button);
 });
 
 test("the day of the last call: today and yesterday by a word", () => {

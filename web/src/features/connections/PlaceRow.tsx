@@ -43,7 +43,7 @@ export function Menu({ name, lines }: { name: string; lines: Line[] }) {
   );
 }
 
-/** The button of a row; busy — a wheel beside its words, and it takes no press. */
+/** The button of a row; busy — a wheel in place of its words, and it takes no press. */
 export function Do({
   word,
   of,

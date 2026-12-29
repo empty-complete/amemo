@@ -108,6 +108,11 @@ export function useDeeds(state: AppsState) {
           return site(p.id);
         case "open":
           return void open();
+        case "address": {
+          // A moved key still works. Only the address in the app needs changing.
+          const url = live.current.cloud?.connector_url;
+          return url ? void copy(url, t("apps.said.address")) : site(null);
+        }
         case "step":
         case "replace":
           visit.press([p.id]);

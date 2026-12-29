@@ -113,7 +113,7 @@ export function ReplaceWindow({ place: p, onClose }: { place: Place; onClose: ()
           {t("apps.twice.keep")}
         </Button>
         <Button autoFocus isPending={replace.isPending} onPress={() => replace.mutate()}>
-          {t("apps.twice.replace")}
+          <span>{t("apps.twice.replace")}</span>
           {replace.isPending && <span className="setwheel" aria-hidden="true" />}
         </Button>
       </WindowFoot>
@@ -191,7 +191,7 @@ export function OffWindow({ place: p, onClose }: { place: Place; onClose: () => 
           {t("apps.do.cancel")}
         </Button>
         <Button variant="danger" isPending={off.isPending} onPress={() => off.mutate()}>
-          {t("apps.do.off")}
+          <span>{t("apps.do.off")}</span>
           {off.isPending && <span className="setwheel" aria-hidden="true" />}
         </Button>
       </WindowFoot>
@@ -316,7 +316,7 @@ export function AddressWindow({ back, onClose }: { back?: Shown; onClose: () => 
               {t("apps.do.cancel")}
             </Button>
             <Button isPending={save.isPending} isDisabled={!changed} onPress={press}>
-              {t("apps.do.save")}
+              <span>{t("apps.do.save")}</span>
               {save.isPending && <span className="setwheel" aria-hidden="true" />}
             </Button>
           </>

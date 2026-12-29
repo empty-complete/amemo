@@ -283,6 +283,9 @@ test("«Свой адрес»: who came by the earlier one says so, and the chan
   expect(sent).toEqual([["cloud-access/address", { address: "https://amemo.example.org" }]]);
   await says(`key:${zed.id}`, "Адрес сменился");
   await gone("dialog");
+  await press(user, "Подключить, Zed");
+  expect(await navigator.clipboard.readText()).toBe("https://amemo.example.org/mcp");
+  expect(sent).toHaveLength(1);
   await press(user, "Вернуть");
   await says(`key:${zed.id}`, "Подключено");
   expect(screen.getByText("https://amemo.tail0.ts.net/mcp")).toBeInTheDocument();

@@ -84,6 +84,7 @@ test("«Где пользоваться amemo» is the list of the settings; clo
   await renderWithApp(<Shell />);
   const step = await apps();
   expect(await within(step).findByRole("button", { name: "Подключить, Claude Cloud" })).toBeInTheDocument();
+  expect(step.querySelector(".apps [data-tail]")).toBeNull();
   expect(press(step, "Позже")).toBeInTheDocument();
   // what is connected here leaves the window open, and nothing is put off any more
   await user.click(press(step, "Подключить, Codex · lab"));

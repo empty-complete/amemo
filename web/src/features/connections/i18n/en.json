@@ -239,6 +239,7 @@
       "key": "Access key",
       "once": "**The key is shown once.**\nCopy it now.",
       "paste": "Paste into the settings of the app",
+      "terminal": "Paste into the terminal",
       "file": "mcpServers file",
       "vscode": "VS Code",
       "command": "Command",

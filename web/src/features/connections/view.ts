@@ -7,7 +7,7 @@ import type { Place } from "./connections";
 import type { visit } from "./visit";
 
 /** What the button of a row does. */
-export type Deed = "connect" | "site" | "step" | "link" | "replace" | "open" | "renew";
+export type Deed = "connect" | "site" | "step" | "link" | "replace" | "open" | "address" | "renew";
 /** The entries of «…». */
 export type Entry = "check" | "look" | "crystals" | "off" | "remove";
 
@@ -248,7 +248,11 @@ function access(t: TFunction, p: Place, at: Around): View {
     };
   if (!given) return off;
   const menu: Entry[] = ["crystals", "off"];
-  const paste = { info: t("apps.wait.moved", { name: nameOf(t, p) }), tone: "warning" as const };
+  const paste = {
+    info: t("apps.wait.moved", { name: nameOf(t, p) }),
+    tone: "warning" as const,
+    button: p.kind === "key" ? button(t, "connect", "address") : undefined,
+  };
   if (p.reason === "address_closed")
     return { state: t("apps.state.closed"), button: button(t, "open", "open"), menu };
   if (p.reason === "address_down") return { fault: t("apps.state.down"), why: t("apps.why.down"), menu };

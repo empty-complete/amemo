@@ -67,10 +67,14 @@
   font-weight: 600;
   line-height: 1;
 }
-/* a wheel stands beside the words of a button, and they do not move for it */
-:is(.apps, .appwin, .setpage__acts) .button > .setwheel {
+/* Keep the button's name and width while the wheel takes the place of its words. */
+:is(.apps, .appwin, .setview__page:has(.apps) .setpage__acts) .button:has(> .setwheel) > span:first-child {
+  opacity: 0;
+}
+:is(.apps, .appwin, .setview__page:has(.apps) .setpage__acts) .button > .setwheel {
   position: absolute;
-  right: 0.5rem;
+  inset-inline: 0;
+  margin-inline: auto;
 }
 /* one press takes all of it */
 .apps__mcp .setitem__sub,
@@ -78,12 +82,17 @@
   overflow-wrap: anywhere;
   user-select: all;
 }
-/* the button of the page and the one of a request stand in the column of the others, also when no row has «…» */
-@container settings (min-width: 30rem) {
-  .setview__page:has(.apps) .setpage__acts,
-  .apps__ask .settings__ctl {
-    margin-inline-end: calc(var(--set-tail) + var(--s-xs));
-  }
+/* Only a real menu takes space. A family's arrow belongs beside its name, before the button. */
+.apps .setitem > .setitem__menu:empty {
+  display: none;
+}
+.apps__head .setitem__act {
+  order: 1;
+}
+/* The settings frame otherwise reserves a menu column across the whole page. */
+.setview__page:has(.apps) .setpage__acts,
+.apps__ask .settings__ctl {
+  margin-inline-end: 0 !important;
 }
 
 /* ---------- somebody asks ---------- */
@@ -109,27 +118,8 @@
 }
 
 /* ---------- the windows ---------- */
-/* their buttons are cells of the same grid */
-.appwin .modal__foot {
-  padding-top: var(--s-xs);
-}
-.appwin .modal__foot > .button {
-  min-width: var(--set-btn);
-  max-width: 100%;
-  height: var(--set-h);
-  padding: 0 var(--s-xs);
-  font-size: var(--t-label);
-  font-weight: 600;
-}
-.appwin .modal__foot > .button:not(.button--primary, .button--danger) {
-  --button-bg: var(--surface);
-  --button-bg-hover: var(--select);
-  --button-bg-pressed: var(--select);
-  --button-fg: var(--foreground);
-  border: 1px solid var(--border);
-}
 /* what is said or offered beside them stands at the left */
-.modal__foot > :is(.apps__live, .apps__link, .setfault, p) {
+.appwin .modal__foot > :is(.apps__live, .apps__link, .setfault, p) {
   margin-inline-end: auto;
 }
 .apps__live > svg {
@@ -311,14 +301,6 @@
     width: 8.5rem;
     min-width: 0;
   }
-  /* «Подключить всё» has no room for a wheel: at work it stands in the place of the words */
-  .apps__head .button:has(> .setwheel) > span:first-child {
-    visibility: hidden;
-  }
-  .apps__head .button > .setwheel {
-    inset-inline: 0;
-    margin-inline: auto;
-  }
   /* where it is goes under the name; the place of a key and the day beside a right give way */
   .apps .setitem__name {
     flex-wrap: wrap;
@@ -346,15 +328,11 @@
   }
 }
 @container window (max-width: 27.99rem) {
-  .modal__foot > :is(.apps__live, .apps__link, .setfault, p) {
+  .appwin .modal__foot > :is(.apps__live, .apps__link, .setfault, p) {
     flex: 1 0 100%;
   }
   .apps__link {
     text-align: start;
-  }
-  .appwin .modal__foot > .button {
-    flex: 1 1 0;
-    min-width: min-content;
   }
   /* the code goes under its words */
   .apps__step:has(> .apps__code) {

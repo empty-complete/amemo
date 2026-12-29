@@ -91,7 +91,7 @@ function Page({ toAddress }: { toAddress?: boolean }) {
       <Heard />
       {short ? (
         <Group short label={t("apps.lead")}>
-          <MovingRows order={order} className="setlist" data-tail="">
+          <MovingRows order={order} className="setlist">
             {heads
               .flatMap((f) => f.places)
               .map((p) => (
@@ -106,7 +106,7 @@ function Page({ toAddress }: { toAddress?: boolean }) {
             <FamilyRows key={f.id} family={f} />
           ))}
           <Group short title={t("apps.others")}>
-            <MovingRows order={order} className="setlist" data-tail="">
+            <MovingRows order={order} className="setlist">
               {rest}
             </MovingRows>
           </Group>
@@ -122,7 +122,7 @@ const GrayFamilies = () => (
   <>
     {Object.entries(HEADS).map(([id, name]) => (
       <Group key={id} short>
-        <ul className="setlist" data-tail="">
+        <ul className="setlist">
           <Item mark={<AppMark program={id} name={name} />} name={name} state={<Gray of="text" />} />
         </ul>
       </Group>
@@ -147,7 +147,7 @@ function LookAgain() {
   };
   return (
     <Button variant="outline" isPending={looks} onPress={() => void look()}>
-      {t("apps.look_again")}
+      <span>{t("apps.look_again")}</span>
       {looks && <span className="setwheel" aria-hidden="true" />}
     </Button>
   );
@@ -190,7 +190,7 @@ function FamilyRows({ family: { id, places } }: { family: Family }) {
     return (
       <div className="apps__fam" data-fam={id} data-closed="">
         <Group short label={name}>
-          <ul className="setlist" data-tail="">
+          <ul className="setlist">
             <PlaceRow place={alone} />
           </ul>
         </Group>
@@ -206,7 +206,7 @@ function FamilyRows({ family: { id, places } }: { family: Family }) {
   return (
     <div className="apps__fam" data-fam={id} data-closed={open ? undefined : ""}>
       <Group short label={name}>
-        <ul className="setlist apps__head" data-tail="">
+        <ul className="setlist apps__head">
           <Item
             mark={<AppMark program={id} name={name} />}
             name={name}
@@ -227,7 +227,7 @@ function FamilyRows({ family: { id, places } }: { family: Family }) {
           />
         </ul>
         <Unfold open={open} id={under}>
-          <MovingRows order={shortOrder(places, (p) => p.id)} className="setlist apps__places" data-tail="">
+          <MovingRows order={shortOrder(places, (p) => p.id)} className="setlist apps__places">
             {places.map((p) => (
               <PlaceRow key={p.id} place={p} inside />
             ))}
@@ -272,7 +272,7 @@ function Address({ shown }: { shown?: boolean }) {
   return (
     <div className="apps__mcp" ref={shown ? intoView : undefined}>
       <Group short label={name}>
-        <ul className="setlist" data-tail="">
+        <ul className="setlist">
           <Item
             mark={<Icon name="link" />}
             name={name}

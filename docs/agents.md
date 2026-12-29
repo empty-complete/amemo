@@ -126,8 +126,9 @@ amemo shows the key once: the address, the key and these texts filled in, each w
 in no crystal gets search and reading; writing tools answer `insufficient_scope`. With a key the app has the same tools
 as a site: no tasks, no review queue, no documents. Its records are signed `model:cloud-key-<name>-…`: leave out
 `X-Amemo-Agent`, another name there is refused. A wrong key answers `401`. A key works on this computer only, unless it
-was made for the internet: then the address is the public one. Restoring a backup switches off every key and every
-sign-in; make a key again from the same row.
+was made for the internet: then the address is the public one. If it changes, press **Connect** in the key’s row
+to copy the new address and paste it into the app. The key stays the same. Restoring a backup switches off every key
+and every sign-in. Make a key again from the same row.
 
 ## Programs and how amemo connects them
 
