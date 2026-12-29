@@ -729,6 +729,7 @@
     > :is(.setvalue, .settings__ctl) {
     grid-area: 2 / auto;
   }
+  .settings__row:has(> .setfault):has(> .settings__ctl > .button:only-child) > .settings__hint,
   .settings__row[data-value] > :is(.settings__hint, .setfault) {
     grid-column: 1 / -1;
     margin-top: 0;

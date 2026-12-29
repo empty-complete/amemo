@@ -192,7 +192,7 @@ test("the weekly limit on a phone puts the name above the value and the list", a
   expect(layout).toEqual({ full: true, below: true, beside: true });
 });
 
-test("a phone puts the fault beside Retry when the value is absent or empty", async ({ page }) => {
+test("a phone keeps the hint below Retry and the fault for absent or empty values", async ({ page }) => {
   await seed(page);
   const sheet = await openPlace(page, "general");
   await loaded(sheet);
@@ -206,18 +206,24 @@ test("a phone puts the fault beside Retry when the value is absent or empty", as
         <span class="settings__label">Не принимать виды</span>
         <span class="settings__ctl"><button type="button" class="button">Повторить</button></span>
         <span class="setfault"><span class="roundsign"></span>
-          <span class="setfault__words">amemo не отвечает</span></span>`;
+          <span class="setfault__words">amemo не отвечает</span></span>
+        <small class="settings__hint">Без выделений</small>`;
       const aligned = () => {
         const label = row.querySelector(".settings__label")?.getBoundingClientRect();
         const button = row.querySelector("button")?.getBoundingClientRect();
         const fault = row.querySelector(".setfault")?.getBoundingClientRect();
-        if (!label || !button || !fault) return false;
+        const hint = row.querySelector(".settings__hint");
+        if (!label || !button || !fault || !hint) return false;
+        const line = hint.getBoundingClientRect();
         return (
           fault.left === label.left &&
           fault.top >= label.bottom &&
           fault.right <= button.left &&
           fault.top < button.bottom &&
-          button.top < fault.bottom
+          button.top < fault.bottom &&
+          line.top >= Math.max(fault.bottom, button.bottom) &&
+          line.width === label.width &&
+          getComputedStyle(hint).paddingInlineEnd === "0px"
         );
       };
       const absent = aligned();
