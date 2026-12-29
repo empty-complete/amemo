@@ -85,7 +85,8 @@ export function Background({ go, back }: Pick<PageProps, "go" | "back">) {
   // an own model only answers: then who works in the background is chosen here
   const apart = isOwn(keeperOf(connections.data));
   const kept = s?.executors.linker.source === "env";
-  const works = mover.isPending ? mover.variables.provider.id : (worker?.id ?? "");
+  const next = mover.isPending && "provider" in mover.variables ? mover.variables.provider : worker;
+  const works = next?.id ?? "";
   const hands = (listed?.providers ?? []).filter((p) => usable(p) || p === worker);
   const nobody: [string, string][] = works ? [] : [["", t("keeper.background.who_none")]];
   const move = (id: string) => {
