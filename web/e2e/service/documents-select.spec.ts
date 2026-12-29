@@ -22,6 +22,11 @@ test("removing a document leaves the file and offers to return its row", async (
   const name = `spare-${randomUUID().slice(0, 6)}`;
   await addFile(page, `${name}.pdf`);
   await page.setViewportSize({ width: 390, height: 844 });
+  const head = page.locator(".docs-page__head");
+  await expect(head.locator("h1")).toHaveCSS("white-space", "nowrap");
+  const add = head.getByRole("button", { name: "Добавить" });
+  await expect(add.locator(".docs-add__plus")).toBeVisible();
+  await expect(add.locator(".docs-menu__name")).toBeHidden();
   const row = docRow(page, name);
   await expect(row.locator(".docs-row__meta")).toHaveCSS("display", "flex");
   await expect(row.locator(".uicheck")).toHaveCSS("height", "44px");

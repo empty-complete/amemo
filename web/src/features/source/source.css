@@ -9,11 +9,16 @@
   border-left: 1px solid var(--separator);
   background: var(--background);
 }
-.file-missing {
+.file-missing,
+.srcpanel__state {
   display: flex;
   align-items: center;
   gap: var(--s-xs);
   color: var(--muted);
+}
+.srcpanel__state {
+  flex-wrap: wrap;
+  font-size: var(--t-label);
 }
 .srcpanel > .muted {
   align-self: start;
@@ -78,10 +83,24 @@
   background: transparent;
 }
 /* the button above the page takes its own row: only the page scrolls, not the view around it */
-.srcpanel__view:has(> .srcpanel__as-text + .pdf) {
+.srcpanel__view:has(> .srcpanel__as-text + :is(.pdf, .waits)) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
+}
+.srcpanel__view .waits,
+.srcpanel__view .waits > div {
+  height: 100%;
+  min-height: min(19rem, 60dvh);
+}
+.srcpanel__view .waits .skeleton-row:not(:only-child) {
+  height: auto;
+}
+.srcpage:has(> .srcpanel__view > .waits) {
+  height: 100%;
+}
+.srcpage > .srcpanel__view:has(> .waits) {
+  flex: 1 0 19rem;
 }
 /* in a low window a long quote does not squeeze the view to a strip: the view keeps its height, the panel scrolls */
 .srcpanel:has(> .srcpanel__view > :is(.pdf:not([data-empty]), .docxview, .srcpanel__other)) {
@@ -146,7 +165,8 @@
 .pdf__page {
   min-height: 12rem;
 }
-.pdf__page[aria-busy="true"] {
+.pdf__doc[aria-busy="true"] > .pdf__page {
+  min-height: 100%;
   background: var(--surface);
   border-radius: var(--radius);
 }
@@ -257,11 +277,6 @@
   max-height: 35%;
   flex: none;
   overflow: auto;
-}
-.srcpage__take blockquote {
-  margin: var(--s-xs) 0;
-  color: var(--ink-2);
-  overflow-wrap: anywhere;
 }
 .beside:has(.pdf[data-full]) {
   z-index: 50;
@@ -447,7 +462,7 @@ blockquote.quote {
   user-select: none;
 }
 
-/* DOCX с вёрсткой: страница документа на светлом листе, цитата подсвечена */
+/* DOCX с вёрсткой: лист и текст в цветах темы, цитата подсвечена */
 .docxview {
   height: 100%;
   overflow: auto;
@@ -455,8 +470,8 @@ blockquote.quote {
 .docxview__doc {
   padding: var(--s-md);
   border-radius: var(--r-panel);
-  background: #fff;
-  color: #111;
+  background: var(--surface);
+  color: var(--foreground);
   font-size: var(--t-label);
 }
 .docxview__doc .docx {
@@ -464,6 +479,10 @@ blockquote.quote {
   width: auto !important;
   min-height: 0 !important;
   box-shadow: none !important;
+}
+:root[data-theme="dark"] .docxview__doc :is(.docx, .docx *):not(mark) {
+  background-color: transparent !important;
+  color: inherit !important;
 }
 .docxview__doc table {
   border-collapse: collapse;

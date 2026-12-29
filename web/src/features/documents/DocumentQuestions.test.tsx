@@ -47,7 +47,7 @@ const card = (id: string, label: string, records: number) =>
     files: [],
     type: "book",
     status: "checked",
-    bib: {},
+    bib: id === a ? { author: [{ family: "Ветров" }] } : {},
     bib_by: {},
     bib_en: null,
     proposals: 0,
@@ -73,13 +73,16 @@ test("the card with more records stays by default and the title receives focus a
   );
   await renderWithApp(<DocumentQuestions kind="duplicates" close={() => {}} />);
   const radios = await screen.findAllByRole("radio");
+  expect(screen.queryByRole("rowheader", { name: "Год" })).toBeNull();
+  expect(screen.getByText("Ветров").closest("tr")).toHaveTextContent("—");
+  expect(screen.getAllByRole("rowheader")).toHaveLength(3);
   expect(radios[1]).toBeChecked();
   if (!radios[0]) throw new Error("Missing first card");
   await user.click(radios[0]);
   expect(radios[0]).toBeChecked();
   await user.click(screen.getByRole("button", { name: "Объединить" }));
-  expect(await screen.findByText("Повторов больше нет")).toBeInTheDocument();
-  expect(screen.getByText("Повторы")).toHaveFocus();
+  await waitFor(() => expect(screen.getByText("Повторов больше нет")).toHaveFocus());
+  expect(screen.getByRole("button", { name: "Готово" })).toHaveClass("button--outline");
   expect(answers).toEqual([{ survivor: item.ref, retired: `atm:${b}`, choices: {}, review_item: item.id }]);
 });
 

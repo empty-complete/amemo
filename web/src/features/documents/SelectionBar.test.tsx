@@ -6,6 +6,7 @@ import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { resetQueue } from "../write/submitQueue";
 import { UndoToasts } from "../write/UndoToast";
+import { SETTINGS } from "../zotero/view";
 import { CardAction } from "./CardAction";
 import { DocumentRow, rowState } from "./DocumentRow";
 import { SelectionBar } from "./SelectionBar";
@@ -61,7 +62,8 @@ test("only an enabled manager offers to send selected cards to Zotero", async ()
   };
   server.use(http.get("*/api/v1/zotero", () => HttpResponse.json(settings)));
   const user = userEvent.setup();
-  await renderWithApp(<SelectionBar rows={[row(1)]} done={() => {}} clear={() => {}} />);
+  const { client } = await renderWithApp(<SelectionBar rows={[row(1)]} done={() => {}} clear={() => {}} />);
+  await waitFor(() => expect(client.getQueryData(SETTINGS)).toEqual(settings));
   await user.click(screen.getByRole("button", { name: "Ещё" }));
   await waitFor(() => expect(screen.getByRole("menuitem", { name: "Отправить в Zotero…" })).toBeEnabled());
   expect(screen.queryByRole("menuitem", { name: "Верно" })).toBeNull();
@@ -93,6 +95,27 @@ test("export counts only cards and reports excluded rows and missing paths", asy
   await userEvent.click(screen.getByRole("button", { name: "Сохранить" }));
   expect(await screen.findByText(/Сохранён documents\.bib · Не вошли 2 · Без пути 1/)).toBeVisible();
   expect(requests).toMatchObject([{ source: { refs: [`atm:${row(1).id}`, `atm:${row(3).id}`] } }]);
+});
+
+test("the service decides whether a cited selection can be removed", async () => {
+  const rows = [row(1, { records: 3 }), row(2, { records: 1 })];
+  const calls: unknown[] = [];
+  server.use(
+    http.post("*/api/v1/documents/remove", async ({ request }) => {
+      calls.push(await request.json());
+      return problem(409, "Cited", "", "document_cited");
+    }),
+  );
+  await renderWithApp(
+    <>
+      <SelectionBar rows={rows} done={() => {}} clear={() => {}} />
+      <UndoToasts />
+    </>,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Убрать из списка" }));
+  expect(await screen.findByText("Не убрано: на них ссылаются записи")).toBeVisible();
+  expect(calls).toEqual([{ ids: [row(1).id, row(2).id] }]);
+  expect(screen.queryByRole("button", { name: "Вернуть" })).toBeNull();
 });
 
 test("a cloud card stays and does not block removing another card", async () => {

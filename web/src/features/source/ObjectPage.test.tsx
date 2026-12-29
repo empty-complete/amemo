@@ -230,8 +230,8 @@ test("a version whose file is not here gets no preview of its bytes", async () =
   for (const v of sheet.versions) v.state = "not_found";
   try {
     await renderWithApp(<ObjectPage objectId={SHEET} />, `/object/${SHEET}`);
-    expect(await screen.findByRole("button", { name: "Выбрать" })).toBeInTheDocument();
-    expect(screen.getAllByText("Файла нет")).toHaveLength(1);
+    expect(await screen.findByRole("button", { name: "Указать файл" })).toBeInTheDocument();
+    expect(screen.getAllByText("Файл не найден")).toHaveLength(1);
     await openFile(SHEET);
     expect(screen.queryByRole("table")).toBeNull();
   } finally {
@@ -274,7 +274,7 @@ test("a file put back to earlier bytes is read on its page: the version at its p
     await openFile(MANUAL);
     const pdf = await screen.findByText(/PDF, страница/);
     expect(pdf.getAttribute("data-url")).toContain("/versions/1/");
-    expect(screen.queryByText("Файла нет")).toBeNull();
+    expect(screen.queryByText("Файл не найден")).toBeNull();
   } finally {
     delete manual.back;
     manual.versions.forEach((v, i) => {
@@ -302,6 +302,6 @@ test("a file changed at its place is not «Не найден» on its page: the 
   await openFile(MANUAL);
   const pdf = await screen.findByText(/PDF, страница/);
   expect(pdf.getAttribute("data-url")).toContain("/versions/2/");
-  expect(screen.queryByText("Файла нет")).toBeNull();
-  expect(screen.queryByRole("button", { name: "Выбрать" })).toBeNull();
+  expect(screen.queryByText("Файл не найден")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Указать файл" })).toBeNull();
 });

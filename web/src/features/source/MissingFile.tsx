@@ -21,35 +21,24 @@ export function MissingFile({
   partly?: boolean;
 }) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState<boolean | undefined>();
+  const [begun, setBegun] = useState(false);
   return (
     <>
-      {gone && (
-        <div className="file-missing">
-          <span>{t("docs.card.no_file")}</span>
-          {may && (
-            <>
-              <span aria-hidden="true">·</span>
-              <button
-                type="button"
-                className="smallbtn"
-                aria-expanded={!!open}
-                onClick={() => setOpen(!open)}
-              >
-                {t("docs.do.choose")}
-              </button>
-            </>
-          )}
-        </div>
+      {may && (gone || begun) ? (
+        <Suspense fallback={null}>
+          <FindFiles
+            id={id}
+            version={version}
+            card={card}
+            gone={gone}
+            started={begun}
+            begin={() => setBegun(true)}
+          />
+        </Suspense>
+      ) : (
+        gone && <span className="muted">{t("docs.file.missing")}</span>
       )}
       {partly && <span className="muted">{t("error.partly")}</span>}
-      {may && open !== undefined && (
-        <div hidden={!open}>
-          <Suspense fallback={null}>
-            <FindFiles id={id} version={version} card={card} />
-          </Suspense>
-        </div>
-      )}
     </>
   );
 }

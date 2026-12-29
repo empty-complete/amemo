@@ -13,7 +13,7 @@ async function lostFile(page, open, t) {
     (route) => route.fulfill({ status: 404 }),
   );
   const block = await openFile(page, open);
-  await block.getByRole("button", { name: t("docs.do.choose") }).click();
+  await block.getByRole("button", { name: t("docs.file.choose") }).click();
   return block.locator(".file-block__find");
 }
 
@@ -38,7 +38,6 @@ export default ({ t, open, shot }) => ({
       (url) => url.pathname.endsWith(`/api/v1/documents/${CARD}/files`),
       (route) => route.fulfill({ json: { added: true, quotes: QUOTES } }),
     );
-    await block.getByRole("button", { name: t("docs.file.do.locate") }).click();
     const form = block.locator("form");
     await form.getByRole("textbox", { name: t("docs.path") }).fill("/home/user/Статьи/wind.pdf");
     await form.getByRole("button", { name: t("docs.file.do.locate") }).click();

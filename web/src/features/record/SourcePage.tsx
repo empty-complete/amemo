@@ -1,5 +1,5 @@
 // «Источник» in the panel of a record (FINAL 5.1): the page itself with the quote on it. A press on the page
-// opens the document. Under a quote that does not match: the words that stand there, to take instead of it.
+// opens the document. A marked replacement can be taken as the new quote.
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import type { ReactNode } from "react";
@@ -78,7 +78,6 @@ export function SourcePage({
           near &&
           onTake && (
             <div className="srcpage__take">
-              <blockquote>{near}</blockquote>
               <button type="button" className="smallbtn" onClick={() => onTake(s, sheet)}>
                 {t("page.quote_take")}
               </button>

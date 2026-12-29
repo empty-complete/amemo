@@ -33,6 +33,9 @@
         "another_document": "Another document",
         "another_file": "Another file"
       },
+      "missing": "File not found",
+      "choose": "Choose file",
+      "same": "Is it {{name}}?",
       "other": "This is another file.",
       "kept": "Copy kept."
     },
@@ -98,7 +101,8 @@
       "refused": "Not written: {{count}}.",
       "refused_mark": "not written",
       "offline": "No connection.",
-      "heading": "Look up"
+      "heading": "Look up",
+      "which": "Which work is it?"
     },
     "text": {
       "stay": "Quotes will stay.",
@@ -304,7 +308,7 @@
       "removed_many_docs_many": "{{count}} documents removed, files stay",
       "removed_many_docs_other": "{{count}} documents removed, files stay",
       "partial": "{{count}} removed. {{left}} are quoted by records",
-      "cited": "Not removed: records quote it",
+      "cited": "Not removed: records refer to them",
       "kept": "The copies stay in amemo",
       "retracted": "Retracted",
       "not_found": "Not found",
@@ -489,7 +493,6 @@
     "pair": {
       "title": "Two cards of one work",
       "changed": "Files changed",
-      "done": "Duplicates",
       "empty": "No more duplicates",
       "stays": "Stays",
       "joins": "Goes into it",

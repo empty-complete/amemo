@@ -2,7 +2,7 @@ import { Button, ToggleButton, ToggleButtonGroup } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
-import { lazy, type ReactNode, Suspense, useMemo, useState } from "react";
+import { lazy, type ReactNode, Suspense, useLayoutEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { contentUrl, q } from "../../api/queries";
@@ -29,6 +29,7 @@ import "./source.css";
 const DocxView = lazy(() => import("./DocxView"));
 const PdfPage = lazy(() => import("./PdfPage"));
 const KeepCopy = lazy(() => import("./KeepCopy"));
+const WAIT = <RegionState state="loading" skeleton={<div className="skeleton-row" />} />;
 
 type Source = components["schemas"]["SourceView"];
 /** Opens the document itself; behind: in a tab behind this one. */
@@ -138,13 +139,13 @@ function Viewer({
   const url = at ?? contentUrl(s.object, s.object_version);
   const action = whenMarked?.();
   const sheet = (
-    <Suspense fallback={<RegionState state="loading" />}>
+    <Suspense fallback={WAIT}>
       <PdfPage url={url} page={page ?? 1} quotes={quotes} onOpen={onOpen} whenMarked={action} />
     </Suspense>
   );
   if (kind === "image" && !away)
     return <AuthedImg className="objimg" src={url} alt={s.object_name || t("edit.source_card")} />;
-  if (kind === "pdf" && onOpen && !away) return looking ? <RegionState state="loading" /> : sheet;
+  if (kind === "pdf" && onOpen && !away) return looking ? WAIT : sheet;
   if (kind === "pdf") {
     // «Текст страницы» (spec, chapter 12): the words of the page instead of its picture; for a document from Zotero
     // the service takes Zotero's text, then the file, and keeps neither (6.8)
@@ -161,9 +162,15 @@ function Viewer({
           {t("source.page_text")}
         </Button>
         {asText ? (
-          <TextFragment id={s.object} version={s.object_version} page={page ?? 1} quotes={quotes} />
+          <TextFragment
+            id={s.object}
+            version={s.object_version}
+            page={page ?? 1}
+            quotes={quotes}
+            whenMarked={action}
+          />
         ) : away ? null : looking ? (
-          <RegionState state="loading" />
+          WAIT
         ) : (
           sheet
         )}
@@ -172,15 +179,15 @@ function Viewer({
   }
   if (sel(s, "range") || sel(s, "sheet")) {
     if (away) return null;
-    return looking ? <RegionState state="loading" /> : <SheetSource s={s} whenMarked={whenMarked} />;
+    return looking ? WAIT : <SheetSource s={s} whenMarked={whenMarked} />;
   }
   const props = { id: s.object, version: s.object_version, quotes, whenMarked: action };
   if (kind === "md") return <MarkdownView {...props} />;
   const text = <TextFragment {...props} page={page} />;
   if (kind === "docx" && !away) {
-    if (looking) return <RegionState state="loading" />;
+    if (looking) return WAIT;
     return (
-      <Suspense fallback={<RegionState state="loading" />}>
+      <Suspense fallback={WAIT}>
         <DocxView url={url} quotes={quotes} fallback={text} whenMarked={action} />
       </Suspense>
     );
@@ -195,7 +202,7 @@ function SheetSource({ s, whenMarked }: { s: Source; whenMarked?: MarkedAction }
   const names = useSheetNames(s.object, o.data ? s.object_version : undefined, o.data?.sheets);
   const sheet = String(sel(s, "sheet")?.value ?? "");
   const range = String(sel(s, "range")?.value ?? "");
-  if (o.isPending || names.pending) return <RegionState state="loading" />;
+  if (o.isPending || names.pending) return WAIT;
   const sheets = names.names;
   if (!sheets.length) return <p className="muted">{t("source.no_preview")}</p>;
   const checked = s.verdict === "fuzzy" || s.verdict === "moved";
@@ -268,7 +275,15 @@ type Around = NonNullable<ReturnType<typeof useAround>>;
 
 /** «Другой файл той же работы» (6.5): its page with the quote, for a file that is not here. The verdict of the source
  * stays about its own file. */
-function OtherFile({ other, quote }: { other: NonNullable<Around["other"]>; quote: string }) {
+function OtherFile({
+  other,
+  quote,
+  mark,
+}: {
+  other: NonNullable<Around["other"]>;
+  quote: string;
+  mark: ReactNode;
+}) {
   const { t } = useTranslation();
   const quotes = useMemo(() => [quote], [quote]);
   const pdf = fileKind({ original_name: other.name }) === "pdf";
@@ -284,11 +299,22 @@ function OtherFile({ other, quote }: { other: NonNullable<Around["other"]>; quot
         </Link>
       </p>
       {pdf ? (
-        <Suspense fallback={<RegionState state="loading" />}>
-          <PdfPage url={contentUrl(other.object, other.version)} page={other.page} quotes={quotes} />
+        <Suspense fallback={WAIT}>
+          <PdfPage
+            url={contentUrl(other.object, other.version)}
+            page={other.page}
+            quotes={quotes}
+            whenMarked={mark}
+          />
         </Suspense>
       ) : (
-        <TextFragment id={other.object} version={other.version} page={other.page} quotes={quotes} />
+        <TextFragment
+          id={other.object}
+          version={other.version}
+          page={other.page}
+          quotes={quotes}
+          whenMarked={mark}
+        />
       )}
     </section>
   );
@@ -352,15 +378,33 @@ export function useSource(s: Source | undefined) {
   const session = useQuery(q.session());
   const own = !!session.data?.owner && !session.data?.role;
   const file = useFile(s, own, session.isLoading);
-  return { own, ...file, away: file.gone || file.changed, around: useAround(s, own) };
+  const [marks, setMarks] = useState(0);
+  return {
+    own,
+    ...file,
+    away: file.gone || file.changed,
+    around: useAround(s, own),
+    marked: marks > 0,
+    setMarks,
+  };
 }
 type Now = ReturnType<typeof useSource>;
+
+/** A viewer mounts this only while the matching lines are visible. A second file may show them too. */
+function Marked({ set }: { set: Now["setMarks"] }) {
+  useLayoutEffect(() => {
+    set((count) => count + 1);
+    return () => set((count) => count - 1);
+  }, [set]);
+  return null;
+}
 
 /** What is known about the file here and now. */
 export function SourceState({ s, now, quiet }: { s: Source; now: Now; quiet?: boolean }) {
   const { t } = useTranslation();
   const { own, last, here, gone, partly, changed } = now;
   const missing = gone || (!here && s.verdict === "no_file");
+  const contradicted = now.marked && (s.verdict === "not_found" || s.verdict === "by_locator");
   return (
     <>
       <MissingFile
@@ -377,11 +421,15 @@ export function SourceState({ s, now, quiet }: { s: Source; now: Now; quiet?: bo
           {t("source.check.file_changed")}
         </span>
       )}
-      {!missing && !quiet && s.verdict !== "no_file" && <VerdictText verdict={s.verdict} />}
-      {!missing && own && s.verdict === "no_text" && (
-        <Suspense fallback={null}>
-          <KeepCopy key={`${s.object}-${s.object_version}`} id={s.object} version={s.object_version} />
-        </Suspense>
+      {!missing && !quiet && !contradicted && s.verdict !== "no_file" && (
+        <div className="srcpanel__state">
+          <VerdictText verdict={s.verdict} />
+          {own && s.verdict === "no_text" && (
+            <Suspense fallback={null}>
+              <KeepCopy key={`${s.object}-${s.object_version}`} id={s.object} version={s.object_version} />
+            </Suspense>
+          )}
+        </div>
       )}
       {here && !gone && !s.witness && s.verdict === "no_file" && (
         <span className="muted">{t("source.check.unchecked")}</span>
@@ -408,7 +456,8 @@ export function SourceSight({
   onOpen?: OpenDocument;
   whenMarked?: MarkedAction;
 }) {
-  const { here, away, looking, around } = now;
+  const { here, away, looking, around, marked } = now;
+  const mark = <Marked set={now.setMarks} />;
   const near = onOpen && here && !away && s.verdict === "fuzzy" && s.anchor;
   const file = s.object_kind !== "web" && s.object_kind !== "message";
   // the quote with the text around it; with no page to look at it takes the place of the page, not a second one
@@ -418,12 +467,19 @@ export function SourceSight({
     <>
       <div className="srcpanel__view">
         {/* a lost or changed file has no page to show: the quote in its place, the stored text after it */}
-        {away && here && quote}
-        {(!here && quote) || (
+        {away && here && !marked && quote}
+        {!here && quote ? (
+          !marked && quote
+        ) : (
           <Viewer
             key={name ?? s.object}
             s={near ? { ...s, quote: near } : s}
-            whenMarked={near ? whenMarked : undefined}
+            whenMarked={(sheet) => (
+              <>
+                {mark}
+                {near && whenMarked?.(sheet)}
+              </>
+            )}
             here={here}
             away={away}
             looking={looking}
@@ -431,9 +487,11 @@ export function SourceSight({
             onOpen={onOpen}
           />
         )}
-        {(away || !here) && around?.other && s.quote && <OtherFile other={around.other} quote={s.quote} />}
+        {(away || !here) && around?.other && s.quote && (
+          <OtherFile other={around.other} quote={s.quote} mark={mark} />
+        )}
       </div>
-      {here && !away && !onOpen && quote}
+      {here && !away && !onOpen && !marked && quote}
       {link ? (
         <a href={link.href} target="_blank" rel="noreferrer">
           {s.identifier ?? link.href}
@@ -518,7 +576,7 @@ export function SourcePanel({
           <Icon name="file" />
           {t("source.open_page")}
         </Link>
-        {now.here && !now.changed && (
+        {now.here && !now.away && !now.looking && (
           <EditionLinks id={s.object} version={s.object_version} name={s.object_name} />
         )}
       </footer>

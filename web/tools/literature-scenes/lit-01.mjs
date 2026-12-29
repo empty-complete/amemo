@@ -1,6 +1,6 @@
 // lit-1. The file is not copied: its state, and the notice after the update.
 export default ({ base, t, open, shot }) => ({
-  // A file at its place has just its line. For a missing file there is «Выбрать».
+  // A file at its place has just its line. For a missing file there is «Указать файл».
   async "lit01-file-state"(page) {
     const { items } = await (await page.request.get(`${base}/api/v1/objects?limit=50`)).json();
     // a real document of the sample, not a stand-in that another scene uploaded (a 44-byte PNG draws a broken picture)

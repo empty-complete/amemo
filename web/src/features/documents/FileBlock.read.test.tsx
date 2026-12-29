@@ -25,7 +25,7 @@ test("a file put back to earlier bytes shows the version that is here, not «not
   expect(container.querySelector("[data-state]")?.getAttribute("data-state")).toBe("in_place");
 });
 
-test("a lost last version has «Файла нет» and «Выбрать» despite an older copy", async () => {
+test("a lost last version has «Файл не найден» and «Указать файл» despite an older copy", async () => {
   const [first, second] = pdf.versions;
   const lost = {
     ...pdf,
@@ -35,17 +35,20 @@ test("a lost last version has «Файла нет» and «Выбрать» despi
     ],
   } as components["schemas"]["ObjectView"];
   const { container } = await renderWithApp(<FileBlock o={lost} owner />);
-  await screen.findByRole("button", { name: ru.docs.do.choose });
-  expect(screen.getAllByText(ru.docs.card.no_file)).toHaveLength(1);
+  await screen.findByRole("button", { name: ru.docs.file.choose });
+  expect(screen.getAllByText(ru.docs.file.missing)).toHaveLength(1);
   expect(screen.queryByRole("button", { name: ru.docs.file.do.locate })).toBeNull();
   expect(container.querySelector("[data-state]")?.getAttribute("data-state")).toBe("not_found");
 });
 
-test("«Файла нет» keeps «Открыть»: the press looks for the file again (read-13 records-0)", async () => {
+test("a missing file has only the file chooser until pressed", async () => {
   const lost = {
     ...pdf,
     versions: pdf.versions.map((v) => ({ ...v, state: "not_found" })),
   } as components["schemas"]["ObjectView"];
   await renderWithApp(<FileBlock o={lost} owner />);
-  expect(await screen.findByRole("link", { name: ru.docs.file.do.open })).toBeInTheDocument();
+  await screen.findByRole("button", { name: ru.docs.file.choose });
+  expect(screen.queryByRole("link", { name: ru.docs.file.do.open })).toBeNull();
+  expect(screen.queryByRole("button", { name: ru.docs.file.do.find })).toBeNull();
+  expect(screen.queryByLabelText(ru.docs.path)).toBeNull();
 });

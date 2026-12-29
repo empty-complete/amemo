@@ -73,7 +73,8 @@ export default ({ t, open, shot }) => {
       candidates = NOT_SURE;
       await chooseRow(page, t, t("page.look_up"));
       await search.click();
-      await dialog.locator(".lookup__list li").nth(2).waitFor();
+      const which = page.getByRole("dialog", { name: t("docs.lookup.which") });
+      await which.getByRole("radio").nth(2).waitFor();
       await shot(page, "lit28-lookup-several");
     },
   };

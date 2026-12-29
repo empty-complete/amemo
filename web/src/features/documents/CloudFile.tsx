@@ -90,17 +90,19 @@ export function CloudFile({ o, owner }: { o: ObjectView; owner: boolean }) {
       {asking && (
         <p className="cloud-file__ask">
           <span>{t("docs_cloud.copies")}</span>
-          <Button size="sm" variant="ghost" onPress={() => setAsking(false)}>
-            {t("documents.cancel")}
-          </Button>
-          <Button
-            size="sm"
-            variant="danger"
-            isDisabled={takeBack.isPending}
-            onPress={() => takeBack.mutate()}
-          >
-            {t("docs_cloud.do.take_back")}
-          </Button>
+          <span className="file-block__do">
+            <Button size="sm" variant="ghost" onPress={() => setAsking(false)}>
+              {t("documents.cancel")}
+            </Button>
+            <Button
+              size="sm"
+              variant="danger"
+              isDisabled={takeBack.isPending}
+              onPress={() => takeBack.mutate()}
+            >
+              {t("docs_cloud.do.take_back")}
+            </Button>
+          </span>
         </p>
       )}
       {owner && kept && (
@@ -111,17 +113,24 @@ export function CloudFile({ o, owner }: { o: ObjectView; owner: boolean }) {
       {cloud.taken > 0 && owner && !kept && (
         <p className="cloud-file__taken" role="status">
           <span>{t("docs_cloud.taken")}</span>
-          <Button
-            size="sm"
-            variant="ghost"
-            isDisabled={settle.isPending}
-            onPress={() => settle.mutate(false)}
-          >
-            {t("docs_cloud.do.keep")}
-          </Button>
-          <Button size="sm" variant="ghost" isDisabled={settle.isPending} onPress={() => settle.mutate(true)}>
-            {t("docs_cloud.do.remove")}
-          </Button>
+          <span className="file-block__do">
+            <Button
+              size="sm"
+              variant="ghost"
+              isDisabled={settle.isPending}
+              onPress={() => settle.mutate(false)}
+            >
+              {t("docs_cloud.do.keep")}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              isDisabled={settle.isPending}
+              onPress={() => settle.mutate(true)}
+            >
+              {t("docs_cloud.do.remove")}
+            </Button>
+          </span>
         </p>
       )}
       {err && <p role="alert">{errorText(err, t("chat.offline"))}</p>}

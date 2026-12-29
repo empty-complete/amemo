@@ -1,25 +1,41 @@
 // Границы строк в координатах страницы при масштабе 1. Поля листа остаются доступны прокруткой.
-type Item = { str: string; width: number; transform: number[] } | { type: string };
+type Item = { str: string; width: number; height?: number; transform: number[] } | { type: string };
 
 export const MIN_READ = 0.75;
 
 export function pdfFit(width: number, items: Item[], origin = 0, unit = 1) {
   let left = width;
   let right = 0;
+  const heights = new Map<number, number>();
+  let letters = 0;
   for (const item of items) {
     if (!("str" in item) || !item.str.trim() || !item.width) continue;
     const x = ((item.transform[4] ?? 0) - origin) * unit;
     left = Math.min(left, x);
     right = Math.max(right, x + item.width * unit);
+    const height = (item.height || Math.hypot(item.transform[2] ?? 0, item.transform[3] ?? 0)) * unit;
+    if (Number.isFinite(height) && height > 0) {
+      heights.set(height, (heights.get(height) ?? 0) + item.str.length);
+      letters += item.str.length;
+    }
   }
   // Скан и текст за краем листа показываем целиком.
-  if (right <= left || left < 0 || right > width) return { read: width, left: 0, measured: false };
+  if (right <= left || left < 0 || right > width) return { read: width, left: 0, measured: false, min: 0 };
+  // Высота средней буквы по числу знаков: заголовок и сноски не задают масштаб основного текста.
+  let min = 0;
+  for (const [height, count] of [...heights].sort(([a], [b]) => a - b)) {
+    letters -= 2 * count;
+    if (letters <= 0) {
+      min = 11 / height;
+      break;
+    }
+  }
   const read = Math.max(width * MIN_READ, right - left);
-  return { read, left: Math.max(0, Math.min(width - read, (left + right - read) / 2)), measured: true };
+  return { read, left: Math.max(0, Math.min(width - read, (left + right - read) / 2)), measured: true, min };
 }
 
 export type PageSize = { w: number; h: number } & ReturnType<typeof pdfFit>;
-export type Layout = { widest: number; sizes: Map<number, PageSize> };
+export type Layout = { widest: number; min?: number; sizes: Map<number, PageSize> };
 
 /** Текст на листах одной ширины читаем в одном масштабе. Скан и другой формат подгоняем отдельно. */
 const common = (size: PageSize, paper: number) => size.measured && size.w === paper;
@@ -27,13 +43,16 @@ const common = (size: PageSize, paper: number) => size.measured && size.w === pa
 export function addPage(layout: Layout, n: number, size: PageSize, paper: number): Layout {
   if (layout.sizes.has(n)) return layout;
   const widest = common(size, paper) ? Math.max(layout.widest, size.read) : layout.widest;
-  return { widest, sizes: new Map(layout.sizes).set(n, size) };
+  const min = common(size, paper) ? Math.max(layout.min ?? 0, size.min) : layout.min;
+  return { widest, min, sizes: new Map(layout.sizes).set(n, size) };
 }
 
-export function pageScale(layout: Layout, n: number, paper: number, room: number) {
+export function pageScale(layout: Layout, n: number, paper: number, room: number, panel = true) {
   const size = layout.sizes.get(n);
-  const read = size && !common(size, paper) ? size.read : Math.max(layout.widest, paper * MIN_READ);
-  return room / read;
+  const own = size && !common(size, paper);
+  const read = own ? size.read : Math.max(layout.widest, paper * MIN_READ);
+  const min = own ? size.min : (layout.min ?? 0);
+  return Math.max(room / read, panel ? min : 0);
 }
 
 /** Считаем от верха до постоянной линии в окне чтения. Кнопка под листом меняет высоту прокрутки. */

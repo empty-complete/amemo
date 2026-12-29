@@ -160,6 +160,37 @@ test("one card with one sure match shows the reference line with Correct and Not
   expect(screen.getByText("Отозвана")).toBeInTheDocument();
 });
 
+test("one card starts with no radio selected and accepts only the last choice", async () => {
+  const sent: unknown[] = [];
+  const candidates = [candidate(1, true), candidate(2, false)];
+  server.use(
+    http.post("/api/v1/documents/lookup", () =>
+      HttpResponse.json({
+        job: { ...job("done"), total: 1, done: 1 },
+        results: [{ card: card(1), label: {}, state: "found", to: "title", candidates }],
+      }),
+    ),
+    http.post("/api/v1/documents/lookup/apply", async ({ request }) => {
+      sent.push(await request.json());
+      return HttpResponse.json({ written: 1, proposals: 0, skipped: 0, cards: [card(1)], refused: [] });
+    }),
+  );
+  await renderWithApp(<Lookup cards={[card(1)]} job={JOB} onClose={() => {}} />);
+  expect(await screen.findByRole("dialog", { name: "Какая это работа?" })).toBeVisible();
+  const accept = screen.getByRole("button", { name: "Принять" });
+  expect(accept).toBeDisabled();
+  expect(accept.querySelector("svg")).toBeNull();
+  expect(screen.getAllByRole("radio", { checked: false })).toHaveLength(2);
+  const first = screen.getByRole("radio", { name: /Work 1/ });
+  await userEvent.click(first);
+  expect(first).toBeChecked();
+  await userEvent.click(screen.getByRole("radio", { name: /Work 2/ }));
+  expect(first).not.toBeChecked();
+  await userEvent.click(accept);
+  const picks = [{ card: card(1), candidate: 1 }];
+  await waitFor(() => expect(sent).toEqual([{ job: JOB, picks, shown: 1 }]));
+});
+
 test("«Верно» reads the open card and its proposals again (documents-pages-4)", async () => {
   server.use(
     http.post("/api/v1/documents/lookup", async ({ request }) => {
