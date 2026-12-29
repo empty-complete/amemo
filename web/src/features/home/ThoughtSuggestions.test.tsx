@@ -79,7 +79,11 @@ test("only punctuation and spaces may differ in a repeated first line", async ()
       const view = db.views["atm:0193b7c2-5e1a-7d40-9f2e-00000000000b"];
       if (!view) throw new Error("Missing record fixture");
       const body = lines[rows.findIndex((r) => r.ref === params.ref)];
-      return HttpResponse.json({ ...view, ref: params.ref, payload: { ...view.payload, kind: "person", body } });
+      return HttpResponse.json({
+        ...view,
+        ref: params.ref,
+        payload: { ...view.payload, kind: "person", body },
+      });
     }),
   );
   await renderWithApp(<Composer />);
