@@ -13,6 +13,7 @@ import { dayText } from "../../../ui/format";
 import { Icon } from "../../../ui/icons";
 import { Leaving } from "../../../ui/Leaving";
 import { useCopy } from "../../../ui/useCopy";
+import { remark } from "../../write/submitQueue";
 import { Row } from "../Row";
 import {
   type Computer,
@@ -105,8 +106,7 @@ export function Identity({ onMake, children }: { onMake: () => void; children: R
       if (isStale(e)) void qc.invalidateQueries({ queryKey: IDENTITY });
     },
   });
-  // «Это вы?» — «Да» (net-6): the id the question showed becomes the id of this computer without its secret, and the
-  // computer with the key asks «Ноутбук ваш?»
+  // «Это вы?» — «Да» takes the number without its secret. The computer with the key asks for confirmation.
   const take = useMutation({
     mutationFn: (ask: Ask) =>
       withDoor(async () =>
@@ -134,7 +134,7 @@ export function Identity({ onMake, children }: { onMake: () => void; children: R
   const words: Record<KeyState, string> = {
     none: "",
     open: t("identity.open"),
-    locked: t("identity.saved_at", { when: saved }),
+    locked: saved,
     absent: t("identity.absent"),
     missing: t("identity.missing"),
     no_work: t("identity.no_work"),
@@ -272,7 +272,15 @@ export function Identity({ onMake, children }: { onMake: () => void; children: R
             onRenewed={(next) => settle(next, "")}
           />
         ) : open === "save" ? (
-          <SaveKey shown={shown} locked={state === "locked"} onClose={() => setOpen(null)} onSaved={settle} />
+          <SaveKey
+            shown={shown}
+            locked={state === "locked"}
+            onClose={() => setOpen(null)}
+            onSaved={(next, message) => {
+              settle(next, "");
+              if (message) remark(message);
+            }}
+          />
         ) : open === "words" ? (
           <Words onClose={() => setOpen(null)} />
         ) : open === "enter" ? (

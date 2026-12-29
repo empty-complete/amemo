@@ -1,6 +1,5 @@
 // «Компьютеры» in Settings, Profile (net-6; spec 2026-12-24-amemo-person-keys-design, «Строка «Компьютеры»»): one row
-// per computer key of this person — this one, the others with «Отозвать», «Ноутбук ваш?» with «Да» and «Нет», revoked
-// ones. It replaces «Мои устройства» of «Команда»: there a link says where the computers are now.
+// per computer key — this one, the others with «Отозвать», a new one with its code and revoked ones.
 import { Button } from "@heroui/react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -30,7 +29,7 @@ export function Computers({
   const { t, i18n } = useTranslation();
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState("");
-  // «Да» with a saved key (locked): the password signs the statement, as in «Отозвать»
+  // «Впустить» with a saved key (locked): the password signs the statement, as in «Отозвать»
   const [asking, setAsking] = useState<Computer | null>(null);
   const [password, setPassword] = useState("");
   const close = () => {
@@ -44,12 +43,7 @@ export function Computers({
     return d && !Number.isNaN(d.getTime()) ? dayText(d, i18n.language) : "";
   };
   // the name is whatever that computer called itself: only the same code on both screens shows it is one's own
-  const code = (c: Computer) => (
-    <span className="keycomp__code">
-      <code>{c.shown}</code>
-      <span className="muted">{t("identity.compare")}</span>
-    </span>
-  );
+  const question = (c: Computer) => t("identity.is_yours", { name: computerName(c), code: c.shown });
   const yes = async (c: Computer, pass?: string) => {
     if (pass === undefined && me.key?.state === "locked") {
       setPassword("");
@@ -107,7 +101,7 @@ export function Computers({
   return (
     <Group short title={t("identity.computers")} action={<AddComputer keyState={me.key?.state ?? "none"} />}>
       <MovingRows
-        className="setlist"
+        className="setlist keycomp"
         aria-label={t("identity.computers")}
         order={shortOrder(rows, (c) => c.key)}
       >
@@ -115,13 +109,7 @@ export function Computers({
           <Item
             key={c.key}
             mark={<Icon name="device" />}
-            name={
-              c.state === "ask"
-                ? t("identity.is_yours", { name: computerName(c) })
-                : c.this
-                  ? t("identity.this_device")
-                  : computerName(c)
-            }
+            name={c.state === "ask" ? question(c) : c.this ? t("identity.this_device") : computerName(c)}
             state={c.state === "ask" ? undefined : since(c)}
             done={c.this && !c.waits_for ? t("identity.here") : undefined}
             action={
@@ -137,8 +125,7 @@ export function Computers({
             }
           >
             {c.state === "ask" ? (
-              <div className="keycomp__code">
-                {code(c)}
+              <div className="keycomp__ask">
                 <Button size="sm" variant="ghost" onPress={() => onRevoke(c)}>
                   {t("identity.no")}
                 </Button>
@@ -147,7 +134,7 @@ export function Computers({
                 </Button>
               </div>
             ) : c.waits_for ? (
-              code(c)
+              <code>{c.shown}</code>
             ) : c.waiting?.length ? (
               c.waiting.map((crystal) => (
                 <span key={crystal} className="muted">
@@ -162,7 +149,7 @@ export function Computers({
       <Leaving>
         {asking && (
           <KeyDialog
-            title={t("identity.is_yours", { name: computerName(asking) })}
+            title={question(asking)}
             guard={password ? t("identity.lose_text") : undefined}
             busy={busy !== ""}
             onClose={close}
@@ -182,7 +169,6 @@ export function Computers({
               </>
             )}
           >
-            {code(asking)}
             <label>
               <span className="settings__label">{t("identity.password")}</span>
               <input

@@ -131,7 +131,9 @@ export function AddComputer({ keyState }: { keyState: KeyState }) {
                 <ul className="keydlg__list">
                   {made.crystals.map((c) => (
                     <li key={c.crystal}>
-                      {c.state === "ready" ? c.name : t("identity.no_link", { crystal: c.name ?? "" })}
+                      {t(c.state === "ready" ? "identity.opens" : "identity.no_link", {
+                        crystal: c.name ?? "",
+                      })}
                     </li>
                   ))}
                 </ul>

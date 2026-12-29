@@ -196,15 +196,16 @@ it takes and offers to remove it.
 
 ## People and the private key
 
-- **Your Pass Card.** The first launch asks for your name, and **Done** makes the id and the key on this computer,
-  without signing up, and signs the card. Its portrait is drawn from the id. Add or change what you do, a site and a
+- **Your Pass Card.** The first launch asks for your name, and **Done** makes the number and the key on this computer,
+  without signing up, and signs the card. Its portrait is drawn from the number. Add or change what you do, a site and a
   link any time: Settings → Profile → **Edit**.
 - **Private key.** Save it to a password-protected file and write down the 12 words: Settings → Profile → **Private
   key**. It never goes to a server. On a second computer press **I have one** at the first launch and choose the key
   file or type the 12 words. Or press **Add computer** on the first one, copy the link and paste it there: it joins all
-  cloud crystals and works for 24 hours. The second computer must not be connected to a crystal under an id of its own
-  yet. Then the first computer asks **Is “Laptop” yours?** — compare the code on both and answer **Yes**.
-- **A lost key.** Only you have your private key. **New key** gives a new id for new records; old ones do not change.
+  cloud crystals and works for 24 hours. The second computer must not be connected to a crystal under its own number
+  yet. When the first computer asks **Let in Laptop with the code …?**, compare the codes and press **Let in** if
+  they match.
+- **A lost key.** Only you have your private key. **New key** gives a new number to new records. Old ones do not change.
   **Revoke** under **Computers** closes a computer that is not yours any more.
 - **Directory of people.** Settings → Profile → **People**: who wrote in the cloud crystals of this computer. **My name
   for them**, **Remove** and **Same person as…** stay with you. Others see your Pass Card only after **Show**. Pass

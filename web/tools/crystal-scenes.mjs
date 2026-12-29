@@ -331,7 +331,7 @@ export default ({
         .locator(".setwin .settings__ctl")
         .getByRole("button", { name: t("signin.leave") })
         .click();
-      const dialog = page.getByRole("dialog", { name: t("signin.leave"), exact: true });
+      const dialog = page.getByRole("dialog", { name: `${t("signin.leave")}?`, exact: true });
       await dialog.waitFor();
       await shot(page, "server-leave");
       await dialog.getByRole("button", { name: t("signin.leave"), exact: true }).click();

@@ -1782,7 +1782,7 @@
   "statusbar": {
     "point": {
       "new_member": "New member: {{name}}",
-      "made_on": "Your id was made on “{{name}}”. Is this you?"
+      "made_on": "Your number was made on “{{name}}”. Is this you?"
     },
     "catalyst_tip": "Catalyst: {{state}}",
     "window_week": "Week",

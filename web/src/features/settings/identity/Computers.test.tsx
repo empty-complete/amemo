@@ -82,17 +82,15 @@ async function list(state: "open" | "locked" = "open", change: (all: Rows) => Ro
 
 afterEach(() => keyMock.reset());
 
-test("each row: this one, another with «Отозвать», «ваш?» with «Да» and «Нет», revoked, closed and waiting", async () => {
+test("the computer rows include the full code in a single question", async () => {
   const ul = await list();
   const items = within(ul).getAllByRole("listitem");
   expect(items[0]).toHaveTextContent(/Этот компьютер.*с 24 декабря.*Вы здесь/);
   expect(within(items[0] as HTMLElement).queryByRole("button")).not.toBeInTheDocument();
   expect(items[1]).toHaveTextContent(/Ноутбук.*с 3 декабря/);
   expect(within(items[1] as HTMLElement).getByRole("button", { name: "Отозвать" })).toBeInTheDocument();
-  expect(items[2]).toHaveTextContent("Планшет ваш?");
   // the name is chosen on that computer: the code is what a person compares
-  expect(items[2]).toHaveTextContent(CODE);
-  expect(items[2]).toHaveTextContent("Сверьте код на обоих");
+  expect(within(ul).getByText(`Впустить «Планшет» с кодом ${CODE}?`)).toBeInTheDocument();
   expect(within(items[2] as HTMLElement).getByRole("button", { name: "Впустить" })).toBeInTheDocument();
   expect(within(items[2] as HTMLElement).getByRole("button", { name: "Нет" })).toBeInTheDocument();
   expect(items[3]).toHaveTextContent(/Старый.*отозван 20 декабря/);
@@ -133,7 +131,7 @@ test("the second computer waits for the first one: «этот · ждёт: Но�
   expect(within(ul).getAllByRole("listitem")[0]).toHaveTextContent("Рабочий · этот · ждёт: Ноутбук");
 });
 
-test("«Да» on «Планшет ваш?» signs the computer", async () => {
+test("«Впустить» signs the computer with the shown code", async () => {
   const user = userEvent.setup();
   const ul = await list();
   await user.click(within(ul).getByRole("button", { name: "Впустить" }));
@@ -141,11 +139,11 @@ test("«Да» on «Планшет ваш?» signs the computer", async () => {
   expect(keyMock.sent).toEqual([{ path: `mine/${KEY("c")}`, body: expect.objectContaining({ yes: true }) }]);
 });
 
-test("«Да» with a saved key asks for the password and sends it as the opener (keys-5)", async () => {
+test("«Впустить» with a saved key asks for the password and sends it as the opener (keys-5)", async () => {
   const user = userEvent.setup();
   const ul = await list("locked");
   await user.click(within(ul).getByRole("button", { name: "Впустить" }));
-  const dialog = await screen.findByRole("dialog", { name: "Планшет ваш?" });
+  const dialog = await screen.findByRole("dialog", { name: `Впустить «Планшет» с кодом ${CODE}?` });
   const password = within(dialog).getByLabelText("Пароль");
   expect(password).toHaveAccessibleName("Пароль");
   expect(dialog.querySelector("label button")).toBeNull();
@@ -203,7 +201,7 @@ test("revoking with a password keeps only the places still open until Done", asy
   expect(keyMock.sent[0]?.body.opener).toEqual({ password: "липа-Кедр-47-ольха" });
 });
 
-test("«Отозвать» of a key never saved: «Ключ был открыт», and «Новый ключ» opens with «Прежний украден» ticked", async () => {
+test("«Новый ключ» after revoking an exposed key opens with «Прежний ключ украден» ticked", async () => {
   keyMock.after = "key_was_open";
   const user = userEvent.setup();
   const ul = await list("open");
@@ -217,7 +215,7 @@ test("«Отозвать» of a key never saved: «Ключ был открыт�
   await user.click(within(dialog).getByRole("button", { name: "Новый ключ" }));
   dialog = await screen.findByRole("dialog", { name: "Новый ключ" });
   expect(screen.getAllByRole("dialog")).toHaveLength(1);
-  expect(within(dialog).getByRole("checkbox", { name: "Прежний украден" })).toBeChecked();
+  expect(within(dialog).getByRole("checkbox", { name: "Прежний ключ украден" })).toBeChecked();
   await user.click(within(dialog).getByRole("button", { name: "Новый ключ" }));
   await screen.findByText(/раньше:/);
   expect(dialog.closest(".modal-overlay")).toHaveAttribute("inert");

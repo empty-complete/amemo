@@ -5903,7 +5903,7 @@ const scenes = {
     await shot(page, "81-key-save", { dialog: await box(dialog) });
     await dialog.getByRole("button", { name: t("identity.save"), exact: true }).click();
     await dialog.waitFor({ state: "detached", timeout: 60_000 });
-    await row.getByText(/^Сохранён /).waitFor();
+    await page.getByText(t("identity.file_saved"), { exact: true }).waitFor();
     await shot(page, "81-key-save-done", { row: await box(row) });
   },
   async "82-key-words"(page) {

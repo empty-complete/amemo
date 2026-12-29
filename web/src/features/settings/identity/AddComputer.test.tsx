@@ -44,7 +44,7 @@ test("«Добавить компьютер» shows the link, «Скопиров
   expect(await screen.findByDisplayValue("amemo-add:eyJ2IjoxfQ")).toBeInTheDocument();
   expect(asked).toBe(1);
   expect(screen.getByRole("button", { name: "Внимание" })).toBeInTheDocument();
-  expect(screen.getByText("Лаборатория")).toBeInTheDocument();
+  expect(screen.getByText("Откроются «Лаборатория»")).toBeInTheDocument();
   expect(screen.getByText("Нет связи: Кухня")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: I.copy })).toBeEnabled();
   await user.keyboard("{Escape}");

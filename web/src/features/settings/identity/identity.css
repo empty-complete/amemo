@@ -20,7 +20,7 @@
   display: grid;
   gap: 10px;
 }
-.keydlg__body label,
+.keydlg__body label:not(.uicheck),
 .keydlg__field {
   display: flex;
   flex-direction: column;
@@ -81,8 +81,14 @@
   align-items: baseline;
   gap: 0 0.5rem;
 }
-.keycomp__code > .keycomp__code {
-  flex: 1 1 16rem;
+.keycomp .setitem__name > span:first-child {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.keycomp__ask {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s-xs);
 }
 .keydlg__list {
   margin: 0;
