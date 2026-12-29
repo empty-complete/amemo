@@ -280,6 +280,8 @@ test("more personal records than the list carries: «И ещё N» from mentions
   );
   const dialog = await screen.findByRole("dialog", { name: V.send.title });
   expect(await within(dialog).findByText(/Мой черновик/)).toHaveTextContent("И ещё 30.");
+  expect(within(dialog).queryByText(V.send.changes)).toBeNull();
+  expect(within(dialog).getByText(V.send.no_changes)).toBeVisible();
 });
 
 test("sending that cannot be: only the reason and one button, which tries again without a connection", async () => {
@@ -638,6 +640,11 @@ test("the send window prints the text that leaves", async () => {
   );
   const dialog = await screen.findByRole("dialog", { name: V.send.title });
   await within(dialog).findByText(V.send.files_title);
+  expect(within(dialog).getByText(V.send.changes)).toBeVisible();
+  const record = within(dialog).getByRole("button", { name: M.recordCard.record });
+  expect(record).toHaveAttribute("aria-expanded", "false");
+  await userEvent.click(record);
+  expect(dialog.querySelector(".teamout__fields")).toBeVisible();
   expect(dialog.querySelector(".teamout__fields")).toHaveTextContent("Толщина стекла 6 мм.");
   expect(dialog.querySelector(".diff__slot")?.parentElement).toHaveClass("sr-only");
   expect(dialog.textContent?.match(/закалка/g)).toHaveLength(1);
