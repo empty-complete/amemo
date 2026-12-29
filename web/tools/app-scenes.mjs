@@ -678,6 +678,10 @@ export default ({ base, t, open, openPlace, shot, box, json, problemJson, phone,
       const s = await appsPage(page, { places: but(usual(), NO_SITE), cloud, start: SIGN_IN });
       await press(page, "apps.do.connect", CLAUDE);
       await inWin(page, t("apps.site.sign_sub"));
+      const pair = win(page).locator(".modal__foot:has(> .apps__link) > .button");
+      const widths = await pair.evaluateAll((buttons) => buttons.map((b) => b.offsetWidth));
+      if (widths.length !== 2 || Math.abs(widths[0] - widths[1]) > 1)
+        throw new Error(`The link changed the button pair: ${widths}`);
       await pic(page, "apps-site-sign");
       await hint(win(page));
       await pic(page, "apps-site-hint");
