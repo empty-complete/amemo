@@ -451,7 +451,7 @@ def register(registry, *, connections=tariffs.candidates):
     registry.dynamic_connections.update({role: connections for role in ("dialectician", "reviewer", "answer")})
 
 
-def definition(registry, kind, snap):
+def definition(registry, kind, snap, *, for_plan=False):
     from .team import runtime
     step = runtime.definition(registry.steps[kind], kind, snap)
     if kind == "team_specialist":
@@ -459,4 +459,8 @@ def definition(registry, kind, snap):
     if kind not in registry.dynamic_connections:
         return step
     candidates = tuple(Connection(**item) for item in snap["revision"]["connections"])
-    return replace(step, connections=candidates if step.role != "reviewer" else tuple(reversed(candidates)))
+    # Keep the fingerprint of queued a19 plans. At dispatch all roles start with the first model of a key,
+    # and jobs._pick skips the checked model only for independent review.
+    if for_plan and step.role == "reviewer":
+        candidates = candidates[::-1]
+    return replace(step, connections=candidates)

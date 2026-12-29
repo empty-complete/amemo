@@ -70,7 +70,7 @@ def build(registry, intent, snap, policy):
     for step in registry.intents[intent](snap):
         if len(result) >= resources.MODES[policy["mode"]][1] or step.key in result or step.kind not in registry.steps:
             raise Refused("invalid_plan")
-        definition = orchestrator.definition(registry, step.kind, snap)
+        definition = orchestrator.definition(registry, step.kind, snap, for_plan=True)
         if (not definition.tools <= set(snap["tools"]) or not set(step.independent_of) <= set(step.after)):
             raise Refused("scope_unavailable", 403)
         result[key(step.key)] = {**asdict(step), "revision": definition.revision,
