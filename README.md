@@ -323,7 +323,8 @@ that works on request can have a model of its own.
   per day**. Answers and background work have separate costs when Catalyst uses a key. At a subscription limit,
   jobs wait for the next free try. You can choose a paid key instead. Catalyst shows the most the remaining steps
   can cost when their prices are known. A changed key or a higher total needs your approval again.
-  After six retries without a known reset time, choose **Go on** to try again.
+  After six retries without a known reset time, choose **Go on** to try again; the question also stands in **New**.
+  You can always stop a job.
   Without a subscription, or when the key comes first in the order, jobs use it within your daily budget.
   Crystal checks and web searches start only when you press the button. You see the spending limit and the words
   that will leave your computer before you press it.
