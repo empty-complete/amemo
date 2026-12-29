@@ -34,7 +34,6 @@ export interface RecordView {
 export interface MemoryStatus {
   base: string
   semantic: string
-  queued: number
 }
 
 declare module 'orca' {

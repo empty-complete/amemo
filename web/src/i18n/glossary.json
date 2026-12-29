@@ -40,7 +40,7 @@
       "id": "check",
       "ru": "проверка",
       "en": "review",
-      "note": "The queue of records waiting for a person's decision.",
+      "note": "One agent looks over the records of another; a person confirms nothing.",
       "do_not_write": { "ru": ["(?<![\\p{L}])ревью"], "en": [] }
     },
     {
