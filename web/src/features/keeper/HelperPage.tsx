@@ -193,7 +193,7 @@ function Model({ helper, given }: { helper: Helper; given?: Connection }) {
   if (!waits && !choices.length && !connection_id) return null;
 
   const chosen = builtin ? chosenOf(choices, given) : undefined;
-  const value = sent ?? (chosen ? choiceKey(chosen) : ((!builtin && connection_id) || ""));
+  const value = sent ?? (chosen ? choiceKey(chosen) : (!builtin && connection_id) || "");
   // an own helper keeps the connection it was given, also when that one is gone: then it does not work
   const gone = value !== "" && !choices.some((c) => choiceKey(c) === value);
   const words = (c: Connection) => {

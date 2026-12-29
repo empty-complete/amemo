@@ -1691,7 +1691,7 @@ export interface paths {
         put?: never;
         /**
          * Answer a notice; only the owner of this computer. Returns what is left to say.
-         * @description seen — it was on the screen. yes — the settings of «to» are set (for the message about the defaults: it is read); after an undo they are set again. no — the rule is silent for 30 days, after the second time for good. later — it comes back in seven days. undo — the settings of «from» are back, for the message at once, and a running pass ends. A setting the person changed since keeps its value. The message takes no «no» and no «later» (400).
+         * @description seen — it was on the screen. yes — the settings of «to» are set (for the message about the defaults: it is read); after an undo they are set again. no — the rule is silent for 30 days, after the second time for good. later — it comes back in seven days. undo — the settings of «from» are back, for the message at once, and a running pass ends. back — the answer is taken back with what it changed, and the question stands open again (409 when the same question is open already). A setting the person changed since keeps its value. The message takes no «no» and no «later» (400).
          */
         post: operations["answerCatalystNotice"];
         delete?: never;
@@ -5093,7 +5093,7 @@ export interface paths {
         put: operations["chooseKeeperAccount"];
         /**
          * Add an API-key account for the keeper (it becomes the provider's active account); only the signed-in vault owner.
-         * @description The key is kept in the vault, never returned (only a masked hint), never logged and never written into a backup. 404 not_found — the provider has no API-key accounts.
+         * @description The key is kept in the vault, never returned (only a masked hint), never logged and never written into a backup. The provider is asked first; 400 invalid_key — it does not know the key and nothing is kept. 404 not_found — the provider has no API-key accounts.
          */
         post: operations["addKeeperAccount"];
         delete?: never;
@@ -16317,10 +16317,7 @@ export interface operations {
             query?: {
                 name?: string;
                 encoding?: "UTF-8" | "UTF-16" | "Windows-1251" | "Windows-1252";
-                /**
-                 * @description Skip known cards without filling fields or making proposals.
-                 * @enum {string}
-                 */
+                /** @description Skip known cards without filling fields or making proposals. */
                 new_only?: "1";
             };
             header?: never;
@@ -19162,7 +19159,6 @@ export interface operations {
     readZotero: {
         parameters: {
             query?: {
-                /** @enum {string} */
                 files?: "1";
             };
             header?: never;

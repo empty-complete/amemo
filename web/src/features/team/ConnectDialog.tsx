@@ -711,7 +711,7 @@ export function ConnectDialog({
                 </Button>
               )
             ) : seen?.connected ? (
-              <Button size="sm" onPress={() => seen.crystal.id && open(seen.crystal.id)}>
+              <Button size="sm" autoFocus onPress={() => seen.crystal.id && open(seen.crystal.id)}>
                 {t("team.open")}
               </Button>
             ) : paired && !again ? null : (

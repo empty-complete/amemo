@@ -90,6 +90,6 @@ test("по-английски", async () => {
   await changeLocale("en");
   serve([proposal]);
   await show();
-  expect(await screen.findByText(/Catalyst · 4 Dec/)).toBeInTheDocument();
+  expect(await screen.findByText(/Catalyst · Dec 4/)).toBeInTheDocument();
   expect(await screen.findByText(proposal.src.quote)).toBeInTheDocument();
 });
