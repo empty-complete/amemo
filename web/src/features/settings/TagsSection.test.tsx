@@ -153,6 +153,7 @@ test("rename window: Esc cancels and keeps Settings open, the same name sends no
   await choose(user, "метрология");
   expect(screen.getByRole("dialog", { name: "Переименовать #метрология" })).toBeInTheDocument();
   const field = screen.getByRole("textbox", { name: "Новое имя тега #метрология" });
+  expect(field.closest(".settings__row")).toHaveTextContent("Имя");
   expect(field).toHaveFocus();
   expect(field).toHaveValue("метрология");
   await user.keyboard("{Escape}");
@@ -197,6 +198,7 @@ test("an invalid new name shows an error under the field, an existing tag passes
   await user.type(field, "два слова");
   expect(screen.getByRole("alert")).toHaveTextContent("Только буквы, цифры, _ и -");
   expect(field).toHaveAttribute("aria-invalid", "true");
+  expect(field).toHaveAccessibleDescription("Только буквы, цифры, _ и -");
   expect(screen.getByRole("button", { name: "Сохранить" })).toBeDisabled();
   await user.clear(field);
   await user.type(field, "проект/кампус");
