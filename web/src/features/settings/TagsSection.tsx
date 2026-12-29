@@ -167,19 +167,25 @@ export function TagsSection() {
     if (name === edit.tag) return close();
     void send(edit.tag, name, false);
   };
-  const actions = (tag: string) => {
-    const show = {
-      id: "show",
-      label: t("tags.show"),
+  const actions = (tag: string, records: number, documents: number) => {
+    const show = (cards: boolean) => ({
+      id: cards ? "documents" : "show",
+      label: t(cards ? "tags.show_documents" : "tags.show"),
       run: () => {
         rememberCrystal(null);
         settingsWindow.close();
-        void router.navigate({ to: "/records", search: { tag: [tag] } });
+        void router.navigate({
+          to: "/records",
+          search: { tag: [tag], kind: cards ? ["document"] : undefined },
+        });
       },
-    };
-    if (!editable) return [show];
+    });
+    const links = [];
+    if (records) links.push(show(false));
+    if (documents) links.push(show(true));
+    if (!editable) return links;
     return [
-      show,
+      ...links,
       {
         id: "rename",
         label: t("crystals.rename"),
@@ -258,21 +264,30 @@ export function TagsSection() {
           aria-label={t("tags.title")}
           order={needle ? null : shortOrder(found, (x) => x.tag)}
         >
-          {found.slice(0, SHOWN).map((x) => (
-            <Item
-              key={x.tag}
-              place={x.tag}
-              name={`#${x.tag}`}
-              state={t("records.count", { count: x.count })}
-              menu={
-                <More
-                  label={`${t("record.more")}, #${x.tag}`}
-                  disabled={busy || session.isPending}
-                  deeds={actions(x.tag)}
-                />
-              }
-            />
-          ))}
+          {found.slice(0, SHOWN).map(({ tag, count, documents = 0 }) => {
+            const records = count - documents;
+            const state = [
+              records && t("records.count", { count: records }),
+              documents && t("tags.documents", { count: documents }),
+            ]
+              .filter(Boolean)
+              .join(", ");
+            return (
+              <Item
+                key={tag}
+                place={tag}
+                name={`#${tag}`}
+                state={state}
+                menu={
+                  <More
+                    label={`${t("record.more")}, #${tag}`}
+                    disabled={busy || session.isPending}
+                    deeds={actions(tag, records, documents)}
+                  />
+                }
+              />
+            );
+          })}
         </MovingRows>
       )}
       {found.length > SHOWN && (

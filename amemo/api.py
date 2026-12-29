@@ -1806,7 +1806,7 @@ def tag_counts(conn: psycopg.Connection, *, q=None, limit=None, order=None, crys
     тегов и в фильтрах. q — начало тега без учёта регистра; crystal — только записи этого кристалла (как карта).
     order: frequent (по умолчанию) — сначала частые, затем по алфавиту; recent — сначала теги последних записей,
     чтобы новый тег был виден сразу. all=true — все теги по имени (раздел «Теги» настроек, tags.rename); q, limit
-    и order с ним не передаются."""
+    и order с ним не передаются. При all=true documents — сколько из них карточек документов, если они есть."""
     whole = _bool(all, "all", default=False)
     if whole and any(v not in (None, "") for v in (q, limit, order)):
         raise BadRequest("all: q, limit and order are not passed with all=true")
@@ -1821,9 +1821,10 @@ def tag_counts(conn: psycopg.Connection, *, q=None, limit=None, order=None, crys
     from . import visibility
     from .versions import view as versions_view
     count = "count(DISTINCT c.atom_id)" if crystal is not None else f"count(DISTINCT {versions_view.shown_as_sql('r')})"
+    cards = f"{count} FILTER (WHERE NOT {records.library_row_sql('r')})" if whole else "0"
     rank = "t" if whole else "max(c.recorded_at) DESC, t" if order == "recent" else f"{count} DESC, t"
     rows = conn.execute(
-        f"SELECT t, {count} FROM atom r JOIN atom_current c ON c.atom_id = r.id, "
+        f"SELECT t, {count}, {cards} FROM atom r JOIN atom_current c ON c.atom_id = r.id, "
         "jsonb_array_elements_text(coalesce(c.payload->'tags', '[]')) t "
         "WHERE r.status NOT IN ('rejected', 'deprecated', 'superseded') "
         # a call limited to some crystals counts only the records it may read (exposure-r4-4: a hidden own record
@@ -1831,7 +1832,7 @@ def tag_counts(conn: psycopg.Connection, *, q=None, limit=None, order=None, crys
         f"AND (%s::uuid IS NULL OR r.crystal = %s::uuid) AND {visibility.sql('r')} "
         f"AND {lang.unicode_lower('t')} LIKE {lang.unicode_lower('%s')} "
         f"GROUP BY t ORDER BY {rank} LIMIT %s", (crystal, crystal, like, limit)).fetchall()
-    return [{"tag": t, "count": n} for t, n in rows]
+    return [{"tag": t, "count": n, **({"documents": d} if d else {})} for t, n, d in rows]
 
 
 def tags_rename(conn: psycopg.Connection, source, to, *, agent: str, merge=None) -> dict:

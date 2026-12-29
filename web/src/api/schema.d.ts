@@ -13387,6 +13387,8 @@ export interface components {
         TagCount: {
             tag: string;
             count: number;
+            /** @description Document cards included in count (all=true), omitted if zero or unknown. */
+            documents?: number;
         };
         /** @description What a tag rename did: to — the name the records got (for a merge, the spelling of the target); changed — records with a new revision; links_retired — published Catalyst links whose quote held the tag */
         TagRenameResult: {

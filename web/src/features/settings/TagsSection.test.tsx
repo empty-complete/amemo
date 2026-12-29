@@ -118,6 +118,29 @@ test("«Переименовать» is there only for the person of the app on 
   expect(router.state.location.search).toMatchObject({ tag: ["метрология"] });
 });
 
+test("tag rows split cards from records and open the matching list", async () => {
+  tagged(["зима"], ["зима"]);
+  const card = db.records.find((r) => r.kind_or_class === "document");
+  if (!card) throw new Error("Missing sample document");
+  card.tags = ["зима", "отчёт"];
+  db.views[card.ref] = { payload: { kind: "document", bib: { type: "report" } } } as never;
+  const user = userEvent.setup();
+  const { router } = await renderWithApp(<Page />);
+  expect(await screen.findByText("2 записи, 1 документ")).toBeVisible();
+  expect(screen.getByText("1 документ")).toBeVisible();
+  const mixed = screen.getByRole("button", { name: "Ещё, #зима" });
+  await waitFor(() => expect(mixed).toBeEnabled());
+  await user.click(mixed);
+  expect(await screen.findByRole("menuitem", { name: "Показать записи" })).toBeVisible();
+  expect(screen.getByRole("menuitem", { name: "Показать документы" })).toBeVisible();
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByRole("button", { name: "Ещё, #отчёт" }));
+  expect(await screen.findAllByRole("menuitem")).toHaveLength(1);
+  await user.click(screen.getByRole("menuitem", { name: "Показать документы" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/records"));
+  expect(router.state.location.search).toMatchObject({ tag: ["отчёт"], kind: ["document"] });
+});
+
 test("rename window: Esc cancels and keeps Settings open, the same name sends nothing", async () => {
   asLocalPerson();
   tagged(["метрология"]);

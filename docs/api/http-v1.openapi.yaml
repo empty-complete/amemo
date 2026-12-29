@@ -13134,6 +13134,7 @@ components:
       properties:
         tag: { type: string }
         count: { type: integer, minimum: 1 }
+        documents: { type: integer, minimum: 0, description: "Document cards included in count (all=true), omitted if zero or unknown." }
     TagRenameResult:
       type: object
       required: [from, to, merged, changed, links_retired, skipped]

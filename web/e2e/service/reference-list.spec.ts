@@ -1,5 +1,5 @@
 // The window «Список» against the real service (literature 8.4, lit-23b; П8.30): one card, reached from the record
-// selection bar, from the menu of its folder and from the records shown by its tag in Settings → Atoms → Tags.
+// selection bar, from the menu of its folder and from the documents shown by its tag in Settings → Atoms → Tags.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { openPlace } from "../settings";
@@ -88,14 +88,12 @@ test("П8.30: the list from records, from a folder and from a tag", async ({ pag
 
   const tags = await openPlace(page, "atoms/tags");
   await tags.getByRole("searchbox", { name: "Найти тег" }).fill(tag);
+  await expect(tags.getByText("1 документ", { exact: true })).toBeVisible();
   await tags.getByRole("button", { name: `Ещё, #${tag}` }).click();
-  await page.getByRole("menuitem", { name: "Показать записи" }).click();
-  await expect(page).toHaveURL((url) => url.searchParams.get("tag")?.includes(tag) === true);
-  // As in the folder, the list only includes document cards under their kind.
-  await page.getByRole("main").getByRole("button", { name: "Фильтры" }).click();
-  await page.getByRole("option", { name: "Вид", exact: true }).click();
-  await page.getByRole("option", { name: "Документ", exact: true }).click();
-  await page.keyboard.press("Escape");
+  await page.getByRole("menuitem", { name: "Показать документы" }).click();
+  await expect(page).toHaveURL(
+    (url) => url.searchParams.get("tag") === tag && url.searchParams.get("kind") === "document",
+  );
   await selectCard(page);
   await seesTheLine(page);
 });

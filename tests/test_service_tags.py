@@ -45,6 +45,19 @@ def test_all_tags_come_whole_and_count_records(start, kb):
     problem(client.get(f"{V1}/tags", params={"all": "maybe"}), 400, "bad_request", "/tags")
 
 
+def test_all_tags_distinguish_document_cards_without_changing_the_total(start, kb):
+    client = start(person=True)
+    note(kb, "Мысль", ["ветер"])
+    doc = {"kind": "document", "label": {"ru": "Отчёт"}, "tags": ["ветер"]}
+    records.commit(kb, [Item("atom", doc)], agent=BOT)
+    card = {**doc, "tags": ["ветер", "отчёт"], "bib": {"type": "report", "title": "О ветре"}}
+    records.commit(kb, [Item("atom", card)], agent="person:anna")
+    got = contract.check(client.get(f"{V1}/tags", params={"all": "true"}), "/tags")
+    assert {"tag": "ветер", "count": 3, "documents": 1} in got
+    assert {"tag": "отчёт", "count": 1, "documents": 1} in got
+    assert {"tag": "ветер", "count": 3} in client.get(f"{V1}/tags").json()
+
+
 def test_rename_and_merge_by_the_person(start, kb):
     client = start(person=True)
     first = note(kb, "Первая", ["yfxer"])
