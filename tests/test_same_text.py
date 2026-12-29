@@ -50,9 +50,10 @@ def test_cover_pages_do_not_move_a_quote_from_an_unread_page(pg, store, tmp_path
     assert not pg.execute("SELECT 1 FROM doc_quote_location").fetchall()
 
 
-def test_p6_12_the_same_text_with_other_bytes_is_a_new_version_without_questions(pg, store, tmp_path):
+@pytest.mark.parametrize("quote", [QUOTE, "скорость вет", "4,2"])       # also one cut inside a word, and a short one
+def test_p6_12_the_same_text_with_other_bytes_is_a_new_version_without_questions(pg, store, tmp_path, quote):
     file = make_pdf(tmp_path / "away" / "ветер.pdf", [TEXT])
-    v = _cited(pg, store, file)
+    v = _cited(pg, store, file, quote=quote)
     revisions = pg.execute("SELECT count(*) FROM atom_revision").fetchone()[0]
     make_pdf(file, [TEXT + "<p></p>"])            # a reader saved its highlights: other bytes, the same text
     n = moved.new_version(pg, store, v.object_id, file, agent="person:ann")

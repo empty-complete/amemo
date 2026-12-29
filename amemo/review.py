@@ -16,12 +16,10 @@ claim записи не блокирует: берёт пункты FOR UPDATE S
 from __future__ import annotations
 
 import hashlib
-import re
 import unicodedata
 import uuid
 from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone
-from difflib import SequenceMatcher
 
 import psycopg
 from psycopg.types.json import Jsonb
@@ -31,6 +29,7 @@ from .catalyst import credits
 from .legacy_entities import QUOTE_JOIN, QUOTE_STATE, as_atom_payload
 from .maintenance import access
 from .ids import uuid7
+from .quote_place import quote_page
 from .records import as_target
 
 AUDIT_RATE = 0.02                      # постоянная доля аудита записей, перешедших в auto_verified (разд. 7.4)
@@ -205,58 +204,6 @@ def cited_page(source: dict) -> int | None:
         if selector.get("type") == "page" and str(selector.get("value")).isdigit():
             return int(selector["value"])
     return source.get("page") if "verdict" not in source else None
-
-
-def quote_page(old: list[str], new: list[str], text: str, page: int | None) -> int | None:
-    """На своей странице достаточно целой цитаты (для короткой — в обоих текстах). Иначе нужен
-    однозначный перенос страницы или одно новое место цитаты, не прежнее повторение."""
-    from . import sources
-
-    if not new or not text:
-        return None
-    text = unicodedata.normalize("NFC", text)
-    left = r"(?<!\w)" if text[0].isalnum() else ""
-    right = r"(?!\w)" if text[-1].isalnum() else ""
-    if text[0].isdigit():
-        left += r"(?<!\d[.,/])(?<![+−–‒—‐‑﹣－-])"
-        if re.match(r"\d{3}(?!\d)", text):
-            left += r"(?<!\d )"
-    if text[-1].isdigit():
-        right += r"(?![.,/]\d)"
-        if re.search(r"(?<!\d)[+−–‒—‐‑﹣－-]?\d{1,3}(?: \d{3})*$", text):
-            right += r"(?! \d{3}(?!\d))"
-    pattern = re.compile(left + re.escape(text) + right)
-
-    def holds(line):
-        return pattern.search(unicodedata.normalize("NFC", line))
-
-    if page and 0 < page <= len(new) and holds(new[page - 1]):
-        if len(text) >= sources.MIN_QUOTE or (page <= len(old) and holds(old[page - 1])):
-            return page
-    if not old:
-        return None
-    before = {i for i, t in enumerate(old, 1) if holds(t)}
-    after = {i for i, t in enumerate(new, 1) if holds(t)}
-    if not before or not after:
-        return None
-    if page is None:
-        return min(after) if len(after) >= len(before) else None
-    if page not in before:
-        return None
-    # Вставка или удаление целых страниц сдвигает и саму цитату, и её повторы.
-    same = {i: i for i in before}
-    if len(old) != len(new):
-        if len(after) < len(before) and old.count(old[page - 1]) > 1:
-            return None  # Неясно, какой из одинаковых листов исчез.
-        same = {}
-        for _, a, b, c, d in SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
-            if b - a == d - c:
-                same.update((i, i + c - a) for i in range(a + 1, b + 1) if i in before)
-    if same.get(page) in after:
-        return same[page]
-    occupied = {same.get(i, i) for i in before}
-    free = after - occupied
-    return next(iter(free)) if len(free) == 1 else None
 
 
 def exact_pages(conn, object_id, doc, cited: list[dict], texts: dict) -> dict[int, int]:
