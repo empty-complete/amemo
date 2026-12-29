@@ -712,33 +712,58 @@ def test_an_order_joins_what_the_pass_joins_by_itself_and_the_service_counts_it(
     assert ask()["answer"] == "Two pairs." and status(pg, b) == "auto_verified"     # taken back by the person
 
 
-def test_a_stop_joins_nothing_or_leaves_the_number(client, pg, monkeypatch):
+def test_an_order_that_ends_midway_leaves_what_it_has_joined_and_tells_the_number(client, pg, monkeypatch):
+    """Each pair is joined by itself: «Стоп», a right taken away and a failure end the order between two of them."""
+    from amemo import api, duplicates, merges
     from merge_support import status
 
     start(client)
-    _, b = _clear_pair(pg, "Пальчиковский В.В.")
+    newer = [_clear_pair(pg, name)[1] for name in ("Пальчиковский В.В.", "Лебедев К.Н.", "Ершов И.П.")]
     activity = chat.Activity()
+    told = "Merged: 1. Undo is on the record page."
 
-    def stopped_after(real):
+    def then(real, act):
         def call(*args, **more):
             out = real(*args, **more)
-            activity.now("test", "linker").cancel.set()
+            act()
             return out
         return call
 
-    def order():
+    def order(thread=None):
         return chat.respond(pg, key=uuid.uuid4(), question="Объедини дубликаты", login="test", owner="person:ann",
-                            slot="linker", profile=PROFILE, activity=activity, complete=lambda *_, **__: "None.")
+                            slot="linker", profile=PROFILE, activity=activity, thread=thread,
+                            complete=lambda *_, **__: "None.")
+
+    def joined():
+        return [status(pg, b) for b in newer].count("superseded")
+
+    def stop():
+        activity.now("test", "linker").cancel.set()
+
+    def close():                                            # what rights.choose does when Catalyst gets less
+        pg.execute("UPDATE catalyst_policy_epoch SET epoch = epoch + 1 WHERE owner = 'person:ann'")
+
+    def fail(*_):
+        raise RuntimeError("the search has failed")
 
     with monkeypatch.context() as during:
-        during.setattr(chat.duplicates, "scan", stopped_after(chat.duplicates.scan))
+        during.setattr(duplicates, "find", then(duplicates.find, stop))
         with pytest.raises(chat.ChatError, match="stopped"):
             order()
-    assert status(pg, b) == "auto_verified"
-    monkeypatch.setattr(chat, "_duplicate_pairs", stopped_after(chat._duplicate_pairs))
+    assert joined() == 0
+    with monkeypatch.context() as during:
+        during.setattr(merges, "merge", then(merges.merge, stop))
+        turn = order()
+    assert (turn["answer"], turn["cut"], joined()) == (told, True, 1)
+    with monkeypatch.context() as during:
+        during.setattr(merges, "merge", then(merges.merge, close))
+        with pytest.raises(api.Conflict, match="policy"):
+            order(turn["thread"])
+    turns = chat.history(pg, "test", "linker", PROFILE, os.environ, thread=turn["thread"], owner="person:ann")["turns"]
+    assert ([t["answer"] for t in turns], joined()) == ([told, told], 2)
+    monkeypatch.setattr(chat, "_duplicate_pairs", fail)
     turn = order()
-    assert (turn["answer"], turn["cut"]) == ("Merged: 1. Undo is on the record page.", True)
-    assert status(pg, b) == "superseded"
+    assert (turn["answer"], turn["duplicates"], joined()) == (told, None, 3) and "cut" not in turn
 
 
 @pytest.mark.parametrize("question,order", [
