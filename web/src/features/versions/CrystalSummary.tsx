@@ -37,9 +37,6 @@ type Counts = {
   equal: number;
 };
 
-/** The parts of the line under «Версии», in the order of the rows. */
-const LINE: (keyof Counts)[] = ["newer", "mine_newer", "sets_only", "look", "kept", "equal"];
-
 const ROWS: Part[] = [
   { key: "same" },
   { key: "newer", action: "update" },
@@ -263,9 +260,9 @@ function Summary({ crystal, onLeave }: Place) {
       </Button>
     </Row>
   );
-  // the parts that are not zero; «Всё совпадает.» only when nothing differs. The rows opened say the numbers themselves
-  const parts = LINE.filter((k) => c[k] > 0).map((k) => t(`versions.summary.part_${k}`, { count: c[k] }));
-  const line = parts.join(" ") || (!docs && t("versions.summary.line_quiet"));
+  const line = differ
+    ? t("versions.summary.different", { count: differ })
+    : !docs && t("versions.summary.line_quiet");
   const shared =
     d.shared > 0 &&
     (differ || docs ? t("versions.summary.shared", { count: d.shared }) : t("versions.summary.all_same"));

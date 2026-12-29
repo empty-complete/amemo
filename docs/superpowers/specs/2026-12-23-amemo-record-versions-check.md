@@ -699,17 +699,17 @@ Proposal: Shown after the first exchange in ConnectDialog, later in the crystal'
 | Кристалл «Лаборатория» подключён. Записей: 812.     |
 | 412 из них уже были у вас. Ваши не изменились.      |
 |   Одинаковые                 380                    |
-|   Новее в кристалле           20   [Обновить]       |
+|   В кристалле новее           20   [Обновить]       |
 |   Разные только теги           7   [Объединить]     |
 |   Нужно посмотреть             5   [Показать]       |
 |                                          [Потом]    |
 +----------------------------------------------------+
 Phone: the same rows; the button goes under its line at full width.
-Texts: «{{count}} из них уже были у вас. Ваши не изменились.» | You already had {{count}} of them. Yours have not changed. «Одинаковые» | Same. «Новее в кристалле» | Newer there. «Ваши новее» | Yours are newer. «Разные только теги» | Only tags differ. «Нужно посмотреть» | Need a look. «Потом» | Later. Running: «Сравниваю с вашими записями: {{done}} из {{total}}.» | Comparing with your records: {{done}} of {{total}}. Done: «Обновлено: {{count}}. Прежний текст остался в версиях.» | Updated: {{count}}. The earlier text stays in the versions. + «Отменить» / Undo.
+Texts: «{{count}} из них уже были у вас. Ваши не изменились.» | You already had {{count}} of them. Yours have not changed. «Одинаковые» | Same. «В кристалле новее» | Newer in the crystal. «У вас новее» | Newer here. «Разные только теги» | Only tags differ. «Нужно посмотреть» | Need a look. «Потом» | Later. Running: «Сравниваю с вашими записями: {{done}} из {{total}}.» | Comparing with your records: {{done}} of {{total}}. Done: «Обновлено: {{count}}. Прежний текст остался в версиях.» | Updated: {{count}}. The earlier text stays in the versions. + «Отменить» / Undo.
 Zero lines are hidden. If nothing was shared: today's text only. If everything is the same: one sentence, no buttons.
 «Разные только теги» joins sets only, so a tag renamed in 5,000 records is one click. Texts changed on both sides are always opened one by one.
 «Объединить» and «Обновить» act on the number shown: the request carries a stamp, and a record that moved meanwhile is skipped and counted: «Пропущено: {{count}}. Они изменились за это время.» | Skipped: {{count}}. They changed meanwhile.
-In Settings the row has one line: «Новее: 20. Нужно посмотреть: 5.» and «Открыть».
+In Settings the closed row shows «Отличаются: 32» | Different: 32 and «Открыть» | Open. The open row shows the individual counts.
 GET /crystals/{id}/versions -> { running, done, total, shared, counts { same, newer, mine_newer, sets_only, look, kept }, stamp, synced_at }.
 POST /crystals/{id}/versions/apply { action: update | merge_sets, stamp } -> { changeset_id, done, skipped }.
 Undo: the existing POST /changesets/{id}/revert.
