@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { db, newId } from "../../mocks/db";
+import { problem } from "../../mocks/documents";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
 import { connectTeam, TEAM, TEAM_NAME } from "../../mocks/team";
@@ -75,6 +76,23 @@ test.each(["", "Вторая мысль"])("undo restores the saved thought with
   await waitFor(() => expect(link).not.toBeInTheDocument());
   expect(field).toHaveValue(next || text);
   expect(readQuickDrafts().some((d) => d.text === text && !d.delivery)).toBe(true);
+});
+
+test.each([
+  { status: 409, code: "needs_connection", kept: true },
+  { status: 403, code: "role_forbidden", kept: false },
+])("Undo after $code keeps a copy only for an uncertain reply", async ({ status, code, kept }) => {
+  const saved = vi.fn();
+  server.use(http.post("/api/v1/changesets/:id/revert", () => problem(status, code)));
+  await renderWithApp(composer(scope, saved));
+  const text = "Проверить крепление";
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: text } });
+  fireEvent.click(screen.getByRole("button", { name: "Запомнить" }));
+  await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
+  const undo = saved.mock.lastCall?.[2];
+  if (typeof undo !== "function") throw new Error("Missing undo action");
+  await expect(undo()).rejects.toMatchObject({ status, code });
+  expect(readQuickDrafts().some((d) => d.text === text && !d.delivery)).toBe(kept);
 });
 
 test("Undo keeps the record when the browser cannot store its draft", async () => {
