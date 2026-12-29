@@ -1,6 +1,7 @@
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import { i18n } from "../../../app/i18n";
 import { server } from "../../../mocks/node";
 import { renderWithApp } from "../../../test/render";
 import { FarSearch } from "./FarSearch";
@@ -55,4 +56,35 @@ test("offline crystals have no count and a result opens the far record from a se
   const link = screen.getByRole("link", { name: /Керамика/ });
   expect(link).toHaveAttribute("href", `/far/${crystal.id}/${wire}`);
   expect(link.querySelector(".rowgrid__snippet b")).toHaveTextContent("ножи");
+});
+
+test("far results name known kinds in the current language and hide unknown codes", async () => {
+  const items = [
+    { wire: "a", label: "Керамика", kind: "knife_type" },
+    { wire: "b", label: "Сталь", kind: "unknown_kind" },
+  ];
+  server.use(
+    http.get("*/api/v1/search/far", () => HttpResponse.json({ crystals: [{ ...crystal, topics: [] }] })),
+    http.post("*/api/v1/search/far", () =>
+      HttpResponse.json({ q: "ножи", groups: [{ crystal, state: "fresh", items }] }),
+    ),
+    http.get("*/api/v1/vocab/kind", () =>
+      HttpResponse.json([{ code: "knife_type", label: { ru: "Тип ножа", en: "Knife type" } }]),
+    ),
+  );
+  await renderWithApp(<FarSearch q="ножи" />);
+  await userEvent.click(await screen.findByRole("button", { name: "Искать в чужих кристаллах" }));
+  expect(await screen.findByText("Тип ножа")).toBeVisible();
+  expect(screen.queryByText("unknown_kind")).toBeNull();
+  try {
+    await act(async () => {
+      await i18n.changeLanguage("en");
+    });
+    expect(screen.getByText("Knife type")).toBeVisible();
+    expect(screen.queryByText("unknown_kind")).toBeNull();
+  } finally {
+    await act(async () => {
+      await i18n.changeLanguage("ru");
+    });
+  }
 });

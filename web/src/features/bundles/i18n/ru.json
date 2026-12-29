@@ -73,6 +73,8 @@
     "added_one": "Добавлена {{count}} запись в кристалл «{{name}}»",
     "added_few": "Добавлено {{count}} записи в кристалл «{{name}}»",
     "added_many": "Добавлено {{count}} записей в кристалл «{{name}}»",
-    "added_other": "Добавлено {{count}} записи в кристалл «{{name}}»"
+    "added_other": "Добавлено {{count}} записи в кристалл «{{name}}»",
+    "default_title": "Антология",
+    "damaged_parts": "Повреждены части: {{list}}"
   }
 }

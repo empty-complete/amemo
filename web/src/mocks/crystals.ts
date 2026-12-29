@@ -393,7 +393,12 @@ export const handlersCrystals = [
       source: body.source ?? "obsidian",
       state: "running",
       crystal: { id: crystal.id, name: crystal.name },
-      progress: { phase: "notes", done: 0, total: VAULT.notes },
+      progress: {
+        phase: "notes",
+        done: 0,
+        total: VAULT.notes,
+        brought: before?.progress.brought ?? 0,
+      },
       started_at: new Date().toISOString(),
       finished_at: null,
       polls: 0,
@@ -412,7 +417,9 @@ export const handlersCrystals = [
     if (run.state === "running") {
       run.polls++;
       run.progress.done = Math.min(run.progress.total, run.progress.done + 71);
-      run.progress.brought = Math.min(VAULT.atoms, Math.max(0, run.progress.done - VAULT.files));
+      const writes = run.again ? (run.overwrite ? 9 : 8) : VAULT.atoms;
+      const fraction = run.progress.done / run.progress.total;
+      run.progress.brought = Math.max(run.progress.brought ?? 0, Math.floor(fraction * writes));
       if (run.error && run.polls > 1) {
         run.state = "failed";
         run.finished_at = new Date().toISOString();

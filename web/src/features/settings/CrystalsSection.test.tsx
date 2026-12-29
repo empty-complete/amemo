@@ -27,6 +27,34 @@ test("the list opens the main crystal with its count, name and no merge action",
   expect(screen.getByText("Сюда пишутся новые записи")).toBeInTheDocument();
 });
 
+test("the first migration window keeps its opener visible while loading and returns focus", async () => {
+  let release = () => {};
+  const loading = new Promise<void>((ready) => {
+    release = ready;
+  });
+  vi.doMock("../crystals/MigrationFlow", async (original) => {
+    await loading;
+    return original<typeof import("../crystals/MigrationFlow")>();
+  });
+  try {
+    const user = userEvent.setup();
+    await renderWithApp(<SettingsView initial="storage" />);
+    const add = await screen.findByRole("button", { name: "Добавить" });
+    await user.click(add);
+    await user.click(await screen.findByRole("menuitem", { name: "Перенести заметки" }));
+    await waitFor(() => expect(add).toHaveFocus());
+    expect(add).toBeVisible();
+    release();
+    const dialog = await screen.findByRole("dialog", { name: "Перенести заметки" });
+    await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement));
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(add).toHaveFocus());
+  } finally {
+    release();
+    vi.doUnmock("../crystals/MigrationFlow");
+  }
+});
+
 test("creation rejects a duplicate, keeps the name on Back, and saves on Enter", async () => {
   const user = userEvent.setup();
   await renderWithApp(<SettingsView initial="storage" />);

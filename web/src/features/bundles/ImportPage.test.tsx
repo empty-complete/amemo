@@ -22,7 +22,13 @@ function serve(warnings: { dry?: string[]; done?: string[] } = {}) {
     http.post("*/api/v1/bundles/inspect", () =>
       HttpResponse.json({
         upload_id: "up-1",
-        report: { format: "amem.bundle/2", counts: { atoms: 7, links: 3, objects: 1 }, ok: true },
+        report: {
+          format: "amem.bundle/2",
+          agent: "person:alice",
+          created_at: "2025-04-04T12:00:00Z",
+          counts: { atoms: 7, links: 3, objects: 1 },
+          ok: true,
+        },
       }),
     ),
     http.post("*/api/v1/bundles/import", async ({ request }) => {
@@ -51,17 +57,36 @@ async function upload() {
   return user;
 }
 
+test("an uploaded archive keeps its preview after Escape and Back", async () => {
+  server.use(
+    http.post("*/api/v1/bundles/inspect", () =>
+      HttpResponse.json({ upload_id: "up-zip", report: { format: "markdown", ok: true } }),
+    ),
+  );
+  const user = await upload();
+  const bring = await screen.findByRole("button", { name: "Перенести заметки" });
+  expect(bring.closest(".settings__row")).toHaveTextContent("208");
+  await user.click(bring);
+  const dialog = await screen.findByRole("dialog", { name: "Перенести заметки" });
+  await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement));
+  await user.keyboard("{Escape}");
+  expect(await screen.findByText("Выбор пропадёт.")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Назад" }));
+  expect(screen.getByText("Заметки 208, связей 640")).toBeVisible();
+  expect(screen.getByText("подборка.zip")).toBeVisible();
+});
+
 test("a damaged bundle has the circled failure mark and cannot be imported", async () => {
   server.use(
     http.post("*/api/v1/bundles/inspect", () =>
       HttpResponse.json({
         upload_id: "up-1",
-        report: { format: "amem.bundle/2", ok: false, damaged: ["notes"] },
+        report: { format: "amem.bundle/2", ok: false, damaged: ["notes", "tags"] },
       }),
     ),
   );
   await upload();
-  expect(await screen.findByText("Файл повреждён")).toBeVisible();
+  expect(await screen.findByRole("alert")).toHaveTextContent("Повреждены части: notes, tags");
   expect(screen.queryByRole("button", { name: /^Добавить/ })).toBeNull();
 });
 
@@ -94,6 +119,9 @@ test("switching trust runs a fresh trial before adding to the main crystal", asy
   const sent = serve();
   const user = await upload();
   await screen.findByRole("button", { name: "Добавить 5" });
+  const origin = screen.getByText(/alice · .*2025/);
+  const trust = screen.getByRole("radiogroup", { name: "Записи из файла" });
+  expect(origin.compareDocumentPosition(trust) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   await user.click(screen.getByRole("radio", { name: /Не доверять/ }));
   await user.click(await screen.findByRole("button", { name: "Добавить 5" }));
   await screen.findByRole("link", { name: "Открыть" });

@@ -9,10 +9,12 @@ import { useTranslation } from "react-i18next";
 import { errorText } from "../../../api/errors";
 import type { components } from "../../../api/schema";
 import { InfoTip } from "../../../ui/InfoTip";
+import { pickText } from "../../../ui/lang";
 import { RowGrid } from "../../../ui/RowGrid";
 import { drawTitle } from "../../../ui/textMarks";
 import { Lit, marksOf } from "../../find/lit";
 import { foundLine } from "../../find/rows";
+import { useKindVocab } from "../kindVocab";
 import { farApi } from "./api";
 import "./i18n/load";
 import "./far.css";
@@ -21,13 +23,14 @@ type Found = components["schemas"]["FarSearch"];
 
 /** children: what else can be done now, in one row with the button; it stands there also without such crystals. */
 export function FarSearch({ q, children }: { q: string; children?: ReactNode }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const names = useQuery({
     queryKey: ["far-names"],
     queryFn: farApi.names,
     staleTime: 60_000,
   });
   const [found, setFound] = useState<{ q: string; data: Found } | null>(null);
+  const kinds = useKindVocab(null, !!found);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
   const crystals = names.data?.crystals ?? [];
@@ -57,6 +60,7 @@ export function FarSearch({ q, children }: { q: string; children?: ReactNode }) 
   const shown = found && found.q === q ? found.data : null;
   const row = (item: Found["groups"][number]["items"][number]) => {
     const title = item.label ?? t("thoughtSuggestions.untitled");
+    const word = pickText(kinds.data?.find((kind) => kind.code === item.kind)?.label, i18n.language);
     const letters = marksOf(title, q);
     const line = foundLine(title, undefined, item.snippet ?? "", q);
     return {
@@ -64,7 +68,7 @@ export function FarSearch({ q, children }: { q: string; children?: ReactNode }) 
       title,
       heading: <Lit text={drawTitle(title)} marks={letters} />,
       snippet: line && <Lit text={line.text} marks={line.marks} />,
-      kind: item.kind ? { code: item.kind, word: item.kind } : undefined,
+      kind: item.kind && word ? { code: item.kind, word } : undefined,
     };
   };
   const none = shown?.groups.every((g) => g.state === "fresh" && !g.items.length);

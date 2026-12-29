@@ -103,7 +103,12 @@ function useExport() {
     setResult(null);
     setDetails(false);
   };
-  const run = async (selection: Selection, as: string, files: boolean, crystal?: Crystal) => {
+  const run = async (
+    selection: Selection,
+    as: string,
+    files: boolean,
+    { crystal, title }: { crystal?: Crystal; title?: string } = {},
+  ) => {
     if (current.current) return;
     clear();
     const controller = new AbortController();
@@ -123,6 +128,7 @@ function useExport() {
             with_files: files,
             with_packs: as === "amemo",
             anthology: reading,
+            ...(reading && title?.trim() ? { title: title.trim() } : {}),
           },
         }),
       );
@@ -196,7 +202,7 @@ export function CrystalExport({ crystal }: { crystal: Crystal }) {
         <Button
           size="sm"
           variant="outline"
-          onPress={() => (build.busy ? build.stop() : void build.run({}, "amemo", true, crystal))}
+          onPress={() => (build.busy ? build.stop() : void build.run({}, "amemo", true, { crystal }))}
         >
           {t(build.busy ? "transfer.stop" : "transfer.export")}
         </Button>
@@ -222,6 +228,7 @@ export default function ExportPage() {
   const list = useQuery(q.crystals());
   const build = useExport();
   const [fields, setFields] = useState(initial);
+  const [title, setTitle] = useState("");
   const { what, source, period, date, as, files } = fields;
   const set = (next: Partial<typeof initial>) => {
     if (build.busy) return;
@@ -296,6 +303,20 @@ export default function ExportPage() {
               <option value="read">{t("transfer.read")}</option>
             </Select>
           </Row>
+          {as === "read" && (
+            <Row label={t("bundles.anthology_title")}>
+              <input
+                className="fld"
+                aria-label={t("bundles.anthology_title")}
+                placeholder={t("transfer.default_title")}
+                value={title}
+                onChange={(e) => {
+                  build.clear();
+                  setTitle(e.target.value);
+                }}
+              />
+            </Row>
+          )}
           <Row label={t("transfer.files")}>
             <Switch label={t("transfer.files")} checked={files} onChange={(v) => set({ files: v })} />
           </Row>
@@ -354,7 +375,7 @@ export default function ExportPage() {
               <Button
                 size="sm"
                 isDisabled={!result?.records || count.isFetching}
-                onPress={() => void build.run(selection, as, files)}
+                onPress={() => void build.run(selection, as, files, { title })}
               >
                 {build.error
                   ? t("region.retry")

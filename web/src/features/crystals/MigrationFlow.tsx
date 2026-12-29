@@ -27,7 +27,7 @@ import { RegionState } from "../../ui/RegionState";
 import { Select } from "../../ui/Select";
 import { useCopy } from "../../ui/useCopy";
 import { Window, WindowFoot } from "../../ui/Window";
-import { DiscardText } from "../settings/DiscardText";
+import { Guard, useLoss } from "../connections/Guard";
 import { PageRow, Row } from "../settings/Row";
 import { settingsWindow } from "../settings/store";
 import { type Crystal, rememberCrystal, sortCrystals, useCrystal } from "./choice";
@@ -94,8 +94,8 @@ export function MigrationFlow({
   const [run, setRun] = useState(() => (initial ? null : savedRun()));
   const [rejected, setRejected] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [discard, ask] = useState(false);
   const [failure, fail] = useState<{ text: string; retry?: () => void }>();
+  const loss = useLoss(!!picked || !!failure?.retry || name !== undefined || into !== null, onExit);
   const [empty, setEmpty] = useState(!!initial && !initial.preview.counts.notes);
   const zip = app === "obsidian" ? "migrate.zip" : `migrate.zip_${app}`;
   const start = async (source: Picked, target: Target) => {
@@ -153,19 +153,17 @@ export function MigrationFlow({
   };
   const query = useQueryClient();
   const close = () => {
-    if (discard) ask(false);
-    else if (rejected) setRejected(false);
+    if (rejected) setRejected(false);
     else if (run) {
       const state = query.getQueryData(migrationQuery(run.id).queryKey)?.state;
       if (state === "done") leave();
       else onExit(); // closing a running or interrupted move keeps it available
-    } else if (name !== undefined || into !== null) ask(true);
-    else onExit();
+    } else loss.close();
   };
   const other = empty && !picked?.zip;
   return (
     <Window title={t("migrate.entry")} busy={busy || picker.open} onOpenChange={close}>
-      <div hidden={discard}>
+      <div hidden={loss.asking}>
         <fieldset className="migr" disabled={busy || picker.open}>
           {failure && (
             <div className="migr__empty" role="alert">
@@ -278,7 +276,15 @@ export function MigrationFlow({
           )}
         </fieldset>
       </div>
-      {discard && <DiscardText back={() => ask(false)} close={onExit} />}
+      {loss.asking && (
+        <WindowFoot>
+          <Guard
+            text={t(name !== undefined ? "apps.own.lose" : "apps.own.lose_choice")}
+            back={loss.back}
+            onClose={onExit}
+          />
+        </WindowFoot>
+      )}
     </Window>
   );
 }
@@ -511,9 +517,8 @@ function SourceFacts({ preview }: { preview: MigrationPreview }) {
   );
 }
 
-function Summary({ preview, left }: { preview: MigrationPreview; left: number }) {
+function Summary({ notes, links, left }: { notes: number; links: number; left: number }) {
   const { t, i18n } = useTranslation();
-  const { notes = 0, links = 0 } = preview.counts;
   return (
     <>
       <p>
@@ -525,6 +530,7 @@ function Summary({ preview, left }: { preview: MigrationPreview; left: number })
     </>
   );
 }
+
 function NewStep({
   app,
   preview,
@@ -569,9 +575,11 @@ function NewStep({
   return (
     <>
       <Summary
-        preview={preview}
+        notes={atoms}
+        links={c.links ?? 0}
         left={
           (c.rejected ?? 0) +
+          (c.same_elsewhere ?? 0) +
           stays.length +
           (preview.cloud_list?.length ?? 0) +
           (preview.away_list?.length ?? 0)
@@ -588,6 +596,7 @@ function NewStep({
         </>
       )}
       <Fold summary={t("migrate.details")}>
+        <Line name={t("migrate.notes")} value={n(c.notes)} />
         <Line name={t("migrate.folders")} value={n(c.folders)} />
         <SourceFacts preview={preview} />
         {(c.rejected ?? 0) > 0 && (
@@ -677,31 +686,24 @@ function IntoStep({
   const into = crystal ? against.data?.into : undefined;
   // notes of another vault are written either way: apart (new records) or in place of those
   const apart = replaceOther ? 0 : (into?.other ?? 0);
-  // changed counts the notes moved in the source too
-  const work =
-    (into?.new ?? 0) +
-    (into?.changed ?? 0) +
-    (into?.elsewhere ?? 0) +
-    (into?.other ?? 0) +
-    (overwrite ? (into?.edited ?? 0) : 0);
-  // the crystal does not hold this source yet: the run moves the notes (also those written apart)
-  // a first move only when everything to do is a new note (also those written apart)
-  const first = !!into && !into.known && !!work && work === into.new + apart;
-  // when their text is replaced, edited records of other crystals change there too
+  const added = (into?.new ?? 0) + apart;
+  // Only edits in this crystal count here. Changes to other crystals have their own line.
+  const edits = overwrite && into ? into.edited - into.edited_elsewhere_list.length : 0;
+  const revised = (into?.changed ?? 0) + (replaceOther ? (into?.other ?? 0) : 0) + edits;
   const changesElsewhere = [
     ...(into?.elsewhere_list ?? []),
     ...(overwrite ? (into?.edited_elsewhere_list ?? []) : []),
   ];
+  const work = added + revised + changesElsewhere.length;
+  const first = !!into && !into.known && !!work && work === added;
   // cloud notes are skipped before the check: listed once, under their own line
   const cloudPaths = new Set((into?.cloud_list ?? []).map((x) => x.path));
   const refused = crystal ? (against.data?.rejected ?? []).filter((r) => !cloudPaths.has(r.path)) : [];
   const label = into && !work && !into.links ? t("migrate.into_nothing") : t("migrate.start");
-  const totals = into
-    ? sum([
-        into.new + apart > 0 && t("migrate.new_n", { n: n(into.new + apart) }),
-        into.changed > 0 && t("migrate.changed_n", { n: n(into.changed) }),
-      ])
-    : "";
+  const totals = sum([
+    added > 0 && t("migrate.new_n", { n: n(added) }),
+    revised > 0 && t("migrate.changed_n", { n: n(revised) }),
+  ]);
   return (
     <>
       {!crystal ? null : against.isPending ? (
@@ -716,8 +718,16 @@ function IntoStep({
         into && (
           <section className="migr__changes" aria-label={t("migrate.into_title")}>
             <Summary
-              preview={against.data ?? preview}
-              left={refused.length + into.cloud + into.away + (overwrite ? 0 : into.edited)}
+              notes={added + revised}
+              links={into.links}
+              left={
+                refused.length +
+                into.cloud +
+                into.away +
+                into.retired +
+                into.same_elsewhere +
+                (overwrite ? 0 : into.edited)
+              }
             />
             {totals && <p>{totals}</p>}
             {changesElsewhere.length > 0 && (
@@ -761,12 +771,12 @@ function IntoStep({
             <Fold summary={t("migrate.details")}>
               {first && <p className="migr__muted migr__meta">{t("migrate.into_first_hint")}</p>}
               {into.foreign && !replaceOther && <Warning text={t("migrate.into_foreign")} all={[]} />}
-              <Line name={t("migrate.into_new")} value={n(into.new + apart)} quiet={!(into.new + apart)} />
+              <Line name={t("migrate.into_new")} value={n(added)} quiet={!added} />
               <Line
                 name={t("migrate.into_changed")}
-                hint={into.changed ? t("migrate.into_changed_hint") : undefined}
-                value={n(into.changed)}
-                quiet={!into.changed}
+                hint={revised ? t("migrate.into_changed_hint") : undefined}
+                value={n(revised)}
+                quiet={!revised}
               />
               {into.changed > 0 && (
                 <Warning
@@ -1007,15 +1017,18 @@ function RunStep({
       </div>
     );
   }
-  const brought = (c.atoms ?? 0) + (c.revised ?? 0) + (c.same ?? 0);
+  const written = (c.atoms ?? 0) + (c.revised ?? 0);
+  const brought = m.progress.brought ?? written + (m.existing ? 0 : (c.same ?? 0));
   const links = !!c.links && t("migrate.links_n", { count: c.links });
   // the title follows the choice the run was started with, not a guess from the numbers
   const totals = m.existing
-    ? sum([
-        !!c.atoms && t("migrate.new_n", { n: n(c.atoms) }),
-        !!c.revised && t("migrate.changed_n", { n: n(c.revised) }),
-        links,
-      ])
+    ? brought > written
+      ? sum([t("migrate.notes_n", { count: brought }), links])
+      : sum([
+          !!c.atoms && t("migrate.new_n", { n: n(c.atoms) }),
+          !!c.revised && t("migrate.changed_n", { n: n(c.revised) }),
+          links,
+        ])
     : [crystal, sum([!!c.files && t("migrate.files_n", { count: c.files }), links])]
         .filter(Boolean)
         .join(" · ");

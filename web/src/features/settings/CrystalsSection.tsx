@@ -46,10 +46,14 @@ const Copy = lazy(() => import("../bundles/ExportPage").then((m) => ({ default: 
 export function CrystalsSection(props: PageProps) {
   const migrating = useMigrationOpen();
   return (
-    <Suspense fallback={<GrayRows />}>
-      <Crystals {...props} />
-      <Leaving>{migrating && <MigrationFlow onExit={() => migrationView.set(false)} />}</Leaving>
-    </Suspense>
+    <>
+      <Suspense fallback={<GrayRows />}>
+        <Crystals {...props} />
+      </Suspense>
+      <Suspense fallback={null}>
+        <Leaving>{migrating && <MigrationFlow onExit={() => migrationView.set(false)} />}</Leaving>
+      </Suspense>
+    </>
   );
 }
 

@@ -35,6 +35,6 @@ test("повреждённая подборка — импорт недосту�
   await win
     .locator('input[type="file"]')
     .setInputFiles({ name: "битый.zip", mimeType: "application/zip", buffer: Buffer.from("PK") });
-  await expect(win.getByText("Файл повреждён")).toBeVisible();
+  await expect(win.getByText("Повреждены части: atoms.jsonl")).toBeVisible();
   await expect(win.getByRole("button", { name: /^Добавить/ })).toHaveCount(0);
 });

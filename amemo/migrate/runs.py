@@ -3,7 +3,7 @@
 блокируется»).
 
 Запуск — папка <state>/migrations/<id> с meta.json: владелец (как у подборок — session.owner), состояние (running,
-done, failed, interrupted), кристалл, ход {phase, done, total}, итоговый отчёт или ошибка, время начала и конца.
+done, failed, interrupted), кристалл, ход {phase, done, total, brought}, отчёт или ошибка, время начала и конца.
 meta.json переписывается целиком через временный файл: чтение не застанет его наполовину. Поток берёт соединение
 из пула службы (connect) на весь перенос. Остановка службы (close) просит переносы остановиться между шагами и ждёт
 их: такой перенос — interrupted. Запуск, который в этом процессе не идёт, а в meta.json остался running (служба
@@ -59,14 +59,15 @@ class Runs:
         return meta if isinstance(meta, dict) else None
 
     def start(self, source: Source, *, crystal: dict, agent: str, owner: str, existing: bool = False,
-              overwrite: bool = False, replace_other: bool = False) -> dict:
+              overwrite: bool = False, replace_other: bool = False, previous: int = 0) -> dict:
         """Запустить перенос source в кристалл crystal ({id, name}) в потоке; ответ — вид запуска (view). existing —
-        кристалл был до запуска (повторный перенос), overwrite — writer.write(overwrite)."""
+        кристалл был до запуска (повторный перенос), overwrite — writer.write(overwrite). previous — сколько
+        заметок перенеслось до остановки, в том числе если продолжение остановят уже на вложениях."""
         run_id = str(uuid7())
         self._folder(run_id).mkdir(parents=True)
         meta = {"id": run_id, "owner": owner, "source": source.kind, "state": "running", "crystal": crystal,
                 "existing": existing, "overwrite": overwrite, "replace_other": replace_other,
-                "progress": {"phase": "files", "done": 0, "brought": 0,
+                "progress": {"phase": "files", "done": 0, "brought": previous,
                              "total": len(source.attachments) + len(source.notes)},
                 "started_at": time.time()}
         self._save(run_id, meta)
@@ -87,6 +88,7 @@ class Runs:
             with self.connect() as conn:
                 meta["report"] = writer.write(conn, self.store, self.docs, source, crystal=meta["crystal"]["id"],
                                               agent=agent, progress=progress, cancel=cancel,
+                                              previous=meta["progress"]["brought"],
                                               overwrite=bool(meta.get("overwrite")),
                                               replace_other=bool(meta.get("replace_other")))
             meta["state"] = "done"

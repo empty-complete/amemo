@@ -9,6 +9,7 @@ import { peopleMock } from "../../mocks/people";
 import { renderWithApp } from "../../test/render";
 import { ownerKey, pendingLaunch, takeLaunch } from "../chat/context";
 import { personPage, usePersonPage } from "../people/store";
+import { settingsWindow } from "../settings/store";
 import { dropDraft, loadDraft, ownDraftKey } from "../write/drafts";
 import { useAuthors } from "./authors";
 import { FindLazy } from "./FindLazy";
@@ -107,6 +108,18 @@ test("the rows stay till the next answer; Enter waits for it, and a late one cha
   await user.type(field, "ер{Enter}");
   await waitFor(() => expect(router.state.location.pathname).toContain("0105"));
   await gone();
+});
+
+test.each([
+  ["Подборки", "Выгрузить в файл", "storage/export"],
+  ["About this crystal", "Служебные сведения", "storage/service"],
+])("the old name %s opens one settings action over the current page", async (old, name, place) => {
+  const show = vi.spyOn(settingsWindow, "open").mockImplementation(() => {});
+  const { user, field, router } = await open();
+  await user.type(field, old);
+  await user.click(await row(name));
+  await waitFor(() => expect(show).toHaveBeenCalledWith(place));
+  expect(router.state.location.pathname).toBe("/");
 });
 
 test("a kind that is the record name does not repeat on the right", async () => {

@@ -97,6 +97,9 @@ test("several .enex files are uploaded one by one and previewed as one Evernote 
   ]);
   expect(await screen.findByLabelText("Имя нового кристалла")).toHaveValue("Evernote");
   expect(sent).toEqual([{ source: "evernote", upload_id: ["up-1", "up-2"] }]);
+  await user.keyboard("{Escape}");
+  expect(await screen.findByText("Выбор пропадёт.")).toBeVisible();
+  await user.keyboard("{Escape}");
   expect(screen.getByText("Работа.enex, Личное.enex").parentElement).toHaveAttribute("data-tip", "");
   expect(screen.getByText("Зашифрованный текст")).toBeInTheDocument();
   expect(screen.getByText("Напоминания")).toBeInTheDocument();
@@ -119,9 +122,13 @@ test("preview with the service's numbers, the name of the new crystal, the run a
   asLocalOwner();
   const user = await openFlow();
   await pick(user, "/home/sample/Vault");
-  expect(await screen.findByText("Заметки 212, связей 640")).toBeVisible();
+  expect(await screen.findByText("Заметки 208, связей 640")).toBeVisible();
   const dialog = screen.getByRole("dialog", { name: "Перенести заметки" });
   await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement));
+  await user.keyboard("{Escape}");
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent("Выбор пропадёт.");
+  await user.click(within(dialog).getByRole("button", { name: "Назад" }));
+  expect(within(dialog).getByText("Заметки 208, связей 640")).toBeVisible();
   // the last folder of a long path is never the part that is cut
   const folder = screen.getByText("Vault", { selector: ".migr__path > :last-child" });
   expect(folder.parentElement).toHaveTextContent("/home/sample/Vault");
@@ -260,12 +267,13 @@ test("again into an existing crystal: changed and edited notes are listed, own e
   try {
     const user = await openFlow();
     await pick(user, "/home/sample/Vault");
-    expect(await screen.findByText("Заметки 212, связей 640")).toBeVisible();
+    expect(await screen.findByText("Заметки 208, связей 640")).toBeVisible();
     // the crystal that already holds this source is chosen by itself
     await user.click(screen.getByRole("radio", { name: "В существующий" }));
     expect(selectTrigger("Кристалл")).toHaveTextContent("Vault");
     const changes = await screen.findByRole("region", { name: "Что изменится" });
     const line = (name: string) => within(changes).getByText(name).closest(".migr__line") as HTMLElement;
+    expect(within(changes).getByText("Заметки 8, связей 4")).toBeVisible();
     expect(within(changes).getByText("Новых 3, изменённых 5")).toBeVisible();
     expect(line("Нет в источнике")).toHaveTextContent("2");
     expect(within(changes).getByText("Проекты/Мачта.md")).toBeInTheDocument();
@@ -279,6 +287,7 @@ test("again into an existing crystal: changed and edited notes are listed, own e
     expect(within(changes).queryByRole("checkbox", { name: "Заменить заметки другой папки" })).toBeNull();
     expect(screen.getByRole("button", { name: "Перенести" })).toBeEnabled();
     await user.click(within(mine).getByRole("radio", { name: "Заменить текстом из Obsidian" }));
+    expect(within(changes).getByText("Заметки 9, связей 4")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Перенести" }));
     expect(await screen.findByText("Переносим в кристалл «Vault»")).toBeInTheDocument();
     await waitFor(() => expect(sent).toHaveLength(1));
@@ -456,6 +465,7 @@ test("notes moved in the source count as changed; replacing names the records of
   expect(screen.queryByText("Изменятся в других кристаллах")).toBeNull();
   await user.click(screen.getByRole("radio", { name: "Заменить текстом из Obsidian" }));
   expect(line("Изменятся в других кристаллах")).toHaveTextContent("1");
+  expect(screen.getByText("Заметки 2, связей 0")).toBeVisible();
   expect(screen.getAllByText("Чужая.md").at(0)).toBeVisible();
   expect(screen.getByRole("button", { name: "Перенести" })).toBeEnabled();
 });
@@ -491,6 +501,8 @@ test("a new crystal of notes that are all unchanged in other crystals says so an
     ".migr__line",
   ) as HTMLElement;
   expect(line).toHaveTextContent("5");
+  expect(screen.getByText("Заметки 0, связей 0")).toBeVisible();
+  expect(screen.getByText("Не перенесутся 5")).toBeVisible();
   expect(screen.getByRole("button", { name: "Изменений нет" })).toBeDisabled();
 });
 
@@ -634,6 +646,7 @@ test("a new crystal tells which records of other crystals the notes with amemo_i
     ".migr__line",
   ) as HTMLElement;
   expect(line).toHaveTextContent("2");
+  expect(screen.getByText("Заметки 3, связей 0")).toBeVisible();
   expect(screen.getByText("Записка.md")).toBeInTheDocument();
   const stays = screen.getByText("Останутся как есть").closest(".migr__line") as HTMLElement;
   expect(stays).toHaveTextContent("1");
@@ -663,7 +676,7 @@ test("«Продолжить перенос» continues the same run: the servic
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[1]).toMatchObject({ again_of: expect.any(String), crystal: expect.any(String) });
     // the service keeps the choice of the first run: the crystal was created by it
-    expect(await screen.findByText(/^Перенесено \d+ заметок$/)).toBeInTheDocument();
+    expect(await screen.findByText("Перенесено 208 заметок")).toBeInTheDocument();
   } finally {
     server.events.removeListener("request:start", listen);
   }

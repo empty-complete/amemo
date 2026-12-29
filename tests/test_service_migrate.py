@@ -88,6 +88,7 @@ def test_a_preview_into_an_existing_crystal_tells_what_is_new_changed_and_gone(s
                                         "/migrations", "post")["id"])
     counts = again["report"]["counts"]
     assert (counts["atoms"], counts["revised"], counts["same"]) == (1, 1, 5)
+    assert again["progress"]["brought"] == 2  # пять прежних записей не перенесены этим запуском
     assert [m["path"] for m in again["report"]["missing"]] == ["Справочник.md"]
     problem(client.post(f"{V1}/migrations/inspect", json={"path": str(vault),
                                                           "crystal": "0193b7c2-5e1a-7d40-9f2e-000000000099"}),
@@ -1088,21 +1089,31 @@ def test_a_continued_first_run_keeps_its_choice(start, kb, vault, monkeypatch):
     from amemo.migrate import writer
 
     client = start(person=True)
-    stop = {"done": False}
+    monkeypatch.setattr(writer, "BATCH", 2)
     real = writer.write
+    stops = iter(("notes", "files", None))
 
-    def stopped(*a, **kw):
-        if not stop["done"]:
-            stop["done"] = True
-            raise writer.Interrupted("stopped for the test")
-        return real(*a, **kw)
+    def stopped(*a, progress, **kw):
+        phase = next(stops)
+
+        def watch(state):
+            progress(state)
+            if state["phase"] == phase:
+                raise writer.Interrupted("stopped for the test")
+        return real(*a, progress=watch, **kw)
     monkeypatch.setattr(writer, "write", stopped)
     first = wait(client, client.post(f"{V1}/migrations", json={"path": str(vault), "name": "Сад",
                                                                "overwrite": True}).json()["id"])
     assert first["state"] == "interrupted" and first["existing"] is False and first["overwrite"] is True
-    again = wait(client, client.post(f"{V1}/migrations", json={
-        "path": str(vault), "crystal": first["crystal"]["id"], "again_of": first["id"]}).json()["id"])
+    assert first["progress"]["brought"] == 2
+    target = {"path": str(vault), "crystal": first["crystal"]["id"]}
+    second = client.post(f"{V1}/migrations", json={**target, "again_of": first["id"]})
+    stopped_again = wait(client, second.json()["id"])
+    assert stopped_again["state"] == "interrupted" and stopped_again["progress"]["brought"] == 2
+    continued = client.post(f"{V1}/migrations", json={**target, "again_of": stopped_again["id"]})
+    again = wait(client, continued.json()["id"])
     assert again["state"] == "done" and again["existing"] is False and again["overwrite"] is True, again
+    assert again["progress"]["brought"] == 7 and again["report"]["counts"]["same"] == 2
     problem(client.post(f"{V1}/migrations", json={"path": str(vault), "crystal": first["crystal"]["id"],
                                                   "again_of": "0193b7c2-5e1a-7d40-9f2e-000000000099"}), 404,
             "not_found", "/migrations", "post")

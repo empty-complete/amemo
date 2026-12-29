@@ -92,8 +92,20 @@ const GO: Action[] = [
   action("kinds", text("Виды записей", "Record kinds"), "stack", "факт требование шаблоны types templates", {
     run: () => settingsWindow.open("kinds"),
   }),
-  action("bundles", text("Подборки", "Bundles"), "download", "экспорт списки", page("/bundles")),
-  action("base", text("О кристалле", "About this crystal"), "crystal", "хранилище", page("/base")),
+  action(
+    "bundles",
+    text("Выгрузить в файл", "Export to a file"),
+    "download",
+    "подборки bundles экспорт списки",
+    { run: () => settingsWindow.open("storage/export") },
+  ),
+  action(
+    "base",
+    text("Служебные сведения", "Service details"),
+    "crystal",
+    "о кристалле about this crystal хранилище",
+    { run: () => settingsWindow.open("storage/service") },
+  ),
   action("people", text("Люди", "People"), "user", "", {
     when: personPage.enabled,
     run: () => settingsWindow.open("people"),
@@ -142,8 +154,9 @@ export function useActions(ask: (() => void) | null): Action[] {
     const settings = t("settings.title");
     const place = (spot: Spot, icon: Command["icon"], title: string, needs?: readonly Need[]): Action[] => {
       const at = addressOf(spot);
-      // «Люди» and «Виды записей» stand above by themselves
-      if (!allows(met, needs) || at === "profile/people" || at === "atoms/kinds") return [];
+      // These pages already have their own commands above.
+      if (!allows(met, needs)) return [];
+      if (["profile/people", "atoms/kinds", "storage/export", "storage/service"].includes(at)) return [];
       const section = spot.page && PLACES.find((x) => x.id === spot.section);
       return [
         action(`settings.${at}`, text(t(title), t(title)), icon, PLACE_WORDS[at] ?? "", {

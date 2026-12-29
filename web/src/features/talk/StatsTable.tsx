@@ -1,12 +1,12 @@
 // The numbers of the base in an answer: a plain table, and each number leads where one works with it.
 import { Link, type LinkProps } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
+import { settingsWindow } from "../settings/store";
 import type { Turn } from "./rows";
 
 type Stats = NonNullable<Turn["statistics"]>;
-const PLACE: Record<"atoms" | "objects" | "links" | "review_open", LinkProps> = {
+const PLACE: Record<"atoms" | "links" | "review_open", LinkProps> = {
   atoms: { to: "/records" },
-  objects: { to: "/base" },
   links: { to: "/", search: { view: "map" } },
   review_open: { to: "/news" },
 };
@@ -24,7 +24,13 @@ export function StatsTable({ stats }: { stats: Stats }) {
               <tr key={key}>
                 <th scope="row">{t(`talk.counts.${key}`)}</th>
                 <td>
-                  <Link {...PLACE[key]}>{count}</Link>
+                  {key === "objects" ? (
+                    <button type="button" onClick={() => settingsWindow.open("storage/service")}>
+                      {count}
+                    </button>
+                  ) : (
+                    <Link {...PLACE[key]}>{count}</Link>
+                  )}
                 </td>
               </tr>
             );

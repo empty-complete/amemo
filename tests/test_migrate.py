@@ -241,6 +241,11 @@ def test_an_interrupted_import_continues(kb, store, docs, vault, monkeypatch):
     with pytest.raises(writer.Interrupted):
         writer.write(kb, store, docs, source, crystal=target["id"], agent=PERSON, progress=progress, cancel=stop)
     assert len(atoms(kb, target["id"])) == 2
+    # Ещё одна остановка при разборе уже записанных заметок показывает всё те же две.
+    stop.clear()
+    with pytest.raises(writer.Interrupted):
+        writer.write(kb, store, docs, source, crystal=target["id"], agent=PERSON, progress=progress, cancel=stop)
+    assert len(atoms(kb, target["id"])) == 2
     done = writer.write(kb, store, docs, obsidian.read(vault), crystal=target["id"], agent=PERSON)
     assert done["counts"]["same"] == 2 and done["counts"]["atoms"] == 5 and done["counts"]["links"] == 7
     assert len(atoms(kb, target["id"])) == 7
