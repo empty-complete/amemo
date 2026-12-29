@@ -409,6 +409,9 @@ def inspect(conn, registry, owner, job):
         try:
             verify(conn, registry, row)
         except Refused as exc:
+            if exc.code == "browser_policy_changed" and row["state"] == "waiting_user" and not row["proposal"]:
+                # not ended, because the answer of a paid step is lost: the job says so and can be stopped
+                return {**receipt(row), **about(row), "steps": _steps(conn, row), "proposal": None}
             # An open job whose crystals and epoch still hold stays visible. While a step runs it shows its state
             # and steps (it plans again by itself when the step ends); a job that stands still shows why, and Stop.
             if (row["state"] in TERMINAL or exc.code not in RENEWABLE or not in_scope(conn, registry, row)):
@@ -450,9 +453,14 @@ def _steps(conn, row):
 
 def end(conn, job, reason):
     """The job ends for good with its reason (the browser rules a research was consented under changed): what is
-    already answered is kept and shown (partial)."""
+    already answered is kept and shown (partial). With the answer of a paid step lost it does not end by itself: the
+    person hears first that the payment may have gone through."""
     conn.execute("UPDATE catalyst_step SET status='interrupted' WHERE job=%s AND status='running'", (job,))
-    conn.execute("UPDATE catalyst_job SET ended=%s WHERE id=%s", (reason, job))
+    lost = _lost(conn, job)
+    conn.execute("UPDATE catalyst_job SET held=NULL,ended=%s WHERE id=%s", (None if lost else reason, job))
+    if lost:
+        change(conn, job, "waiting_user")
+        return
     completed = conn.execute("SELECT 1 FROM catalyst_step WHERE job=%s AND status='completed' LIMIT 1", (job,))
     change(conn, job, "partial" if completed.fetchone() else "failed")
 
@@ -935,6 +943,9 @@ def claim(conn, registry, owner, job, live):
                     why = "ready" if row["intent"] == "deep_revision" and not lost and _may_pay(
                         conn, registry, row, snap, policy) else None
                 except Refused as exc:
+                    if exc.code == "browser_policy_changed":
+                        end(conn, job, exc.code)        # held so by an earlier service: the old rules never come back
+                        return None
                     why = _why(conn, registry, row, exc.code)
                 if why:
                     conn.execute("UPDATE catalyst_job SET held=%s,retry_at=now()+interval '1 minute',"
