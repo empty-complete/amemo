@@ -41,12 +41,7 @@ export function useMayUnlink(): (link: LinkView) => boolean {
 function useRefresh(ref: string) {
   const qc = useQueryClient();
   return () => {
-    for (const queryKey of [
-      ["links", ref],
-      historyKey(ref),
-      vetoKey(ref),
-      ["graph"],
-    ])
+    for (const queryKey of [["links", ref], historyKey(ref), vetoKey(ref), ["graph"]])
       void qc.invalidateQueries({ queryKey });
   };
 }

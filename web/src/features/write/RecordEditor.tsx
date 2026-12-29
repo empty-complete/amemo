@@ -1363,7 +1363,8 @@ export function RecordEditor(p: RecordEditorProps) {
               onSource={p.onSource}
               onAddSource={() => setPicking(true)}
               attachments={
-                !p.recordId && d.sources.length > 0 && (
+                !p.recordId &&
+                d.sources.length > 0 && (
                   <SourcesEditor
                     sources={d.sources}
                     issues={issues?.sources ?? {}}

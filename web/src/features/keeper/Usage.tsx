@@ -53,11 +53,7 @@ export function Usage({ go }: Pick<PageProps, "go">) {
   const key = provider?.accounts.find((a) => a.active && a.kind === "api_key");
   return (
     <>
-      {key ? (
-        <Bill name={key.label} spent={spent.data} />
-      ) : (
-        <Limits provider={provider} spent={spent.data} />
-      )}
+      {key ? <Bill name={key.label} spent={spent.data} /> : <Limits provider={provider} spent={spent.data} />}
       <Offer />
       <Went spent={spent.data} />
       <How go={go} byKey={!!key} spent={spent.data} provider={provider?.id} />

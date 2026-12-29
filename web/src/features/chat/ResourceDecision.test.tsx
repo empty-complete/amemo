@@ -256,10 +256,7 @@ test("ждёт, потому что нет входа: только вход и 
     />,
   );
   expect(await screen.findByText("Нужен вход в Claude Code или Codex")).toBeInTheDocument();
-  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([
-    "Остановить",
-    "Войти",
-  ]);
+  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Остановить", "Войти"]);
   expect(document.body.textContent).not.toMatch(/Продолжится/);
 });
 

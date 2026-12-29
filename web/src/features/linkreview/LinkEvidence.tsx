@@ -11,22 +11,14 @@ import "../record/i18n/load";
 
 type LinkView = components["schemas"]["LinkView"];
 
-export function LinkEvidence({
-  recordRef,
-  name,
-  link,
-}: {
-  recordRef: string;
-  name: string;
-  link: LinkView;
-}) {
+export function LinkEvidence({ recordRef, name, link }: { recordRef: string; name: string; link: LinkView }) {
   const { t, i18n } = useTranslation();
   const hist = useLinkHistory(recordRef, true);
   const items = proposalsFor(hist.data?.items ?? [], link, recordRef, link.other.ref);
   const checked = link.review_class === "accepted" || link.review_class === "reviewed";
   const p = checked
-    ? items.find((x) => x.link_id === link.id && x.state === "published") ??
-      items.find((x) => !x.link_id && x.state === "published")
+    ? (items.find((x) => x.link_id === link.id && x.state === "published") ??
+      items.find((x) => !x.link_id && x.state === "published"))
     : undefined;
   const reason = p?.reason || pickText(link.note, i18n.language);
   const at = link.created_at ?? p?.decided_at;

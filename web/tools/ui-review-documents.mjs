@@ -244,21 +244,25 @@ async function fixtures(page, state, json) {
     unread: [14, 96, 210].map((line) => ({ line })),
     unread_count: has("unread") ? 3 : 0,
   });
-  await route("documents/retractions/check", (r) =>
-    has("look")
-      ? pause(r)
-      : has("failed")
-  );
+  await route("documents/retractions/check", (r) => (has("look") ? pause(r) : has("failed")));
   for (let i = 0; i < 2; i++) {
     await answer("documents/" + id(i), {
-      ...rows[i], files: [{ name: rows[i].name }], bib: { author: [{ family: authors[i] }] },
+      ...rows[i],
+      files: [{ name: rows[i].name }],
+      bib: { author: [{ family: authors[i] }] },
     });
   }
-  const item = { id: id(30), ref: "atm:" + id(0), label: "Расчёт", kind_or_class: "document",
-    source: { object_name: "Расчёт.pdf" } };
+  const item = {
+    id: id(30),
+    ref: "atm:" + id(0),
+    label: "Расчёт",
+    kind_or_class: "document",
+    source: { object_name: "Расчёт.pdf" },
+  };
   await answer("review/queue", { items: state === "twins-done" ? [] : [item] });
   await answer("review/items/" + item.id, {
-    item, pair: { other: { ref: "atm:" + id(1) } },
+    item,
+    pair: { other: { ref: "atm:" + id(1) } },
     record: { ref: item.ref, payload: { sources: [{ object: id(8), quote: "1/200" }] } },
     changed_quotes: [{ position: 0, object: id(8), quote: "1/200", anchor: "1/250", page: 41, version: 3 }],
   });
@@ -267,13 +271,20 @@ async function fixtures(page, state, json) {
 
 async function settingsPage(page, state, { t, openPlace }) {
   await page.addInitScript(() => {
-    window.__TAURI__ = { core: { invoke: async (cmd) => cmd === "pick_folder" ? "D:\\Статьи" : null } };
+    window.__TAURI__ = { core: { invoke: async (cmd) => (cmd === "pick_folder" ? "D:\\Статьи" : null) } };
   });
-  const at = state.startsWith("settings-style") ? "documents/library/style"
-    : state.startsWith("settings-library") ? "documents/library" : "documents";
+  const at = state.startsWith("settings-style")
+    ? "documents/library/style"
+    : state.startsWith("settings-library")
+      ? "documents/library"
+      : "documents";
   await openPlace(page, state === "settings-search" ? "menu" : at);
   const win = page.locator(".setwin");
-  const row = (key) => win.locator(".settings__row").filter({ hasText: t(key) }).first();
+  const row = (key) =>
+    win
+      .locator(".settings__row")
+      .filter({ hasText: t(key) })
+      .first();
   const tip = (key) => row(key).locator(".infotip__btn").last().click();
   if (state === "settings-search")
     await win.getByRole("searchbox", { name: t("settings.find") }).fill("копии");
@@ -285,7 +296,10 @@ async function settingsPage(page, state, { t, openPlace }) {
     await win.locator(".chipfield__input").first().click();
   if (state === "settings-language" || state === "settings-language-failed") {
     await win.locator(".chipfield__input").first().click();
-    await page.getByRole("option", { name: /Немецкий/ }).first().click();
+    await page
+      .getByRole("option", { name: /Немецкий/ })
+      .first()
+      .click();
   }
   if (state === "settings-gone") await tip("docset.docs");
   if (state === "settings-hint") await row("docset.docs").locator(".infotip__btn").first().click();
@@ -294,7 +308,9 @@ async function settingsPage(page, state, { t, openPlace }) {
     await win.locator(".uifile").scrollIntoViewIfNeeded();
     if (state === "settings-style-bad-file") {
       await win.locator('.uifile input[type="file"]').setInputFiles({
-        name: "example.csl", mimeType: "text/plain", buffer: Buffer.from("example"),
+        name: "example.csl",
+        mimeType: "text/plain",
+        buffer: Buffer.from("example"),
       });
     }
   }
@@ -384,7 +400,7 @@ async function documentsPage(page, state, { t, open, openMenu, phone }) {
   }
   if (["references", "export", "retracted"].includes(kind)) {
     await more();
-    await choose("docs.page." + ({ references: "list", export: "export", retracted: "retract" })[kind]);
+    await choose("docs.page." + { references: "list", export: "export", retracted: "retract" }[kind]);
     if (state.endsWith("-menu")) await box.locator(".uisel button").first().click();
     if (kind === "retracted" && state !== "retracted") await press(box, "docs.retract.do.check");
   }
@@ -393,9 +409,12 @@ async function documentsPage(page, state, { t, open, openMenu, phone }) {
     const picker = page.waitForEvent("filechooser");
     await choose(kind === "files" ? "docs.page.files" : "docs.page.import");
     if (kind === "files") await (await picker).setFiles([]);
-    else await (await picker).setFiles({
-      name: "references.bib", mimeType: "text/plain", buffer: Buffer.from("example"),
-    });
+    else
+      await (await picker).setFiles({
+        name: "references.bib",
+        mimeType: "text/plain",
+        buffer: Buffer.from("example"),
+      });
   }
 }
 

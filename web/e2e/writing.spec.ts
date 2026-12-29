@@ -455,7 +455,9 @@ test("подсказки в тексте: @ — вид из настроек в 
   await expect(list.getByRole("option", { name: /Датчик влажности В-2/ })).toBeVisible();
   await list.getByRole("option", { name: /Датчик влажности В-2/ }).click();
   await expect(body).toContainText("[[Датчик влажности В-2]]");
-  await expect(page.locator(".facts__row").filter({ hasText: "О чём" })).toContainText("Датчик влажности В-2");
+  await expect(page.locator(".facts__row").filter({ hasText: "О чём" })).toContainText(
+    "Датчик влажности В-2",
+  );
   const about = page.locator(".refs[data-about]");
   await expect(about.locator(".pill__t")).toHaveText("Датчик влажности В-2");
   const gaps = await about.evaluate((field) => {

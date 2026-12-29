@@ -43,7 +43,11 @@ export const works = (r: Helper, compares: boolean) =>
 export const modelled = (id: string) => id !== "linker" && id !== "verifier" && id !== "reviewer";
 
 /** What a helper is for, by the first sentence of its task. */
-const purposeOf = (task: string) => task.trim().split(/[.!?\n]/)[0]?.trim() || task.trim();
+const purposeOf = (task: string) =>
+  task
+    .trim()
+    .split(/[.!?\n]/)[0]
+    ?.trim() || task.trim();
 
 /** A new helper: the person writes a name and a task, the rest is the same for each. The id is only for the program. */
 export function newHelper(name: string, task: string) {

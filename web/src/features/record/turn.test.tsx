@@ -34,19 +34,19 @@ test.each([
 ])("reading after writing stops at the real end of a %i px page", (height, expected) => {
   const { getByRole, getByText, container } = render(<Note />);
   const button = getByRole("button");
-  const page = getByRole("article");
+  const article = getByRole("article");
   fireEvent.click(button);
   const editor = container.querySelector(".bodyedit") as HTMLElement;
   const content = document.createElement("div");
   content.className = "cm-content";
   Object.defineProperty(content, "clientWidth", { value: 390 });
   editor.append(content);
-  Object.defineProperties(page, { scrollHeight: { value: height }, clientHeight: { value: 500 } });
-  page.scrollTop = 200;
+  Object.defineProperties(article, { scrollHeight: { value: height }, clientHeight: { value: 500 } });
+  article.scrollTop = 200;
   fireEvent.click(button);
   readingReady(getByText("Тропа"));
-  expect(page).not.toHaveAttribute("data-tail");
-  expect(page.scrollTop).toBe(expected);
+  expect(article).not.toHaveAttribute("data-tail");
+  expect(article.scrollTop).toBe(expected);
 });
 
 function hold() {

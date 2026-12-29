@@ -75,7 +75,8 @@ export function SourcePage({
         now={now}
         name={JSON.stringify([s.object, s.object_version, s.selectors, near])}
         whenMarked={(sheet) =>
-          near && onTake && (
+          near &&
+          onTake && (
             <div className="srcpage__take">
               <blockquote>{near}</blockquote>
               <button type="button" className="smallbtn" onClick={() => onTake(s, sheet)}>

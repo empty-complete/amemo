@@ -3307,7 +3307,10 @@ const scenes = {
     const { line } = await sharedRoom(page, {
       left: [{ field: "label", revision: 7, by: "u-vera", name: "Вера", value }],
     });
-    await page.locator(".together-left").getByRole("radiogroup", { name: t("live.title") }).waitFor();
+    await page
+      .locator(".together-left")
+      .getByRole("radiogroup", { name: t("live.title") })
+      .waitFor();
     await page.waitForTimeout(200);
     await shot(page, "114-left-out", { line: await box(line) });
   },
@@ -5946,7 +5949,10 @@ const scenes = {
         });
         // the loud take waits for the line of what has been said so far under the ring
         if (name === "loud")
-          await page.locator(".fx-scene__text").filter({ hasNotText: t("speech.speak") }).waitFor();
+          await page
+            .locator(".fx-scene__text")
+            .filter({ hasNotText: t("speech.speak") })
+            .waitFor();
         const scene = page.locator(".fx-scene");
         const grown = await box(scene);
         if (!grown || grown.height < 190) throw new Error(`сцена диктовки ниже 200 px: ${grown?.height}`);
