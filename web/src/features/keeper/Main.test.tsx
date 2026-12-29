@@ -70,9 +70,11 @@ test("a model that did not start stays chosen, with the reason and [Повтор
   const sent = catalyst();
   let tries = 0;
   let release = () => {};
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const hold = () =>
+    new Promise<void>((resolve) => {
+      release = resolve;
+    });
+  let held = hold();
   server.use(
     http.put("/api/v1/chat/agents", async () => {
       await held;
@@ -91,7 +93,15 @@ test("a model that did not start stays chosen, with the reason and [Повтор
   expect(await screen.findByText("Модель «Fable 5.2» не запустилась")).toBeInTheDocument();
   expect(line()).toHaveTextContent(/Ошибка программы.*out of memory.*Код выхода 3/);
   expect(selectTrigger("Модель")).toHaveTextContent("Fable 5.2");
-  await user.click(screen.getByRole("button", { name: "Повторить" }));
+  const failed = line();
+  held = hold();
+  try {
+    await user.click(screen.getByRole("button", { name: "Повторить" }));
+    await screen.findByText("Проверяем модель");
+    expect(line()).toBe(failed);
+  } finally {
+    release();
+  }
   await waitFor(() => expect(line()).toBeNull());
   expect(selectTrigger("Модель")).toHaveTextContent("Fable 5.2");
   expect(sent).toEqual([

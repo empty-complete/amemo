@@ -139,6 +139,7 @@ export function Main({ go, anchor }: Pick<PageProps, "go" | "anchor">) {
   /** The account was put right after the refusal: what is left is to ask once more. */
   const [mended, setMended] = useState(false);
   const modelRow = useRef<HTMLDivElement>(null);
+  const [above, setAbove] = useState(false);
 
   const agent = query.data?.agents.find((a) => a.slot === "linker");
   const keeper = keeperOf(query.data);
@@ -386,6 +387,10 @@ export function Main({ go, anchor }: Pick<PageProps, "go" | "anchor">) {
     return null;
   })();
 
+  // A check takes the place of the line that was there, otherwise the first label.
+  if (line?.is !== "checking" && above !== !!line) setAbove(!!line);
+  const inline = line?.is === "checking" && !above;
+
   // nobody answers yet: there is no model to choose, but a key needs no sign-in
   const out = line?.is === "signin" || line?.is === "signing";
   const bareline = out || line?.is === "missing" || line?.is === "installing";
@@ -398,12 +403,12 @@ export function Main({ go, anchor }: Pick<PageProps, "go" | "anchor">) {
   const byKey = paid?.accounts.some((a) => a.active && a.kind === "api_key");
   return (
     <>
-      {line && line.is !== "checking" && <Line said={line} />}
+      {line && !inline && <Line said={line} />}
       <Group>
         <Row
           ref={anchor === "own" ? intoView : undefined}
           label={
-            line?.is === "checking" ? (
+            inline ? (
               <span className="catalyst__me" data-state="checking">
                 <Waiting>{line.words}</Waiting>
               </span>
