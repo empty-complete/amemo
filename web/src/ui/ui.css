@@ -927,6 +927,22 @@ input[type="number"]::-webkit-outer-spin-button {
   color: var(--muted);
   cursor: pointer;
 }
+.uifilter__chip > button:last-child {
+  position: relative;
+}
+.uifilter__chip > button:last-child::after {
+  content: "";
+  position: absolute;
+  inset: var(--filter-hit, 0);
+}
+@media (pointer: coarse) {
+  .uifilter__chip {
+    --filter-hit: -12px -8px;
+  }
+}
+[data-w="slim"] .uifilter__chip {
+  --filter-hit: -12px -8px;
+}
 .uifilter__chip button:hover {
   background: var(--surface-tertiary);
   color: var(--foreground);
