@@ -348,6 +348,7 @@
       "no_addresses": "The server does not see addresses",
       "by_invite": "By the invitation of {{date}}",
       "is_author": "This is the author",
+      "compare": "Compare the numbers",
       "readmit": "Readmit",
       "waits": "Asks to be let in",
       "closed": "Access closed on {{date}}",

@@ -476,10 +476,10 @@ export function TeamAsks({ place }: { place: TeamPlace }) {
       <Leaving>
         {section && sure && (
           <Confirm
-            title={asWord(sure)}
+            title={sure.known === "author" && numbers.length === 2 ? t("team.asks.compare") : asWord(sure)}
             text={`${held(sure)} · ${roleName(t, sure.role ?? chosen(sure))}`}
             extra={facts(sure).join(" · ")}
-            action={asWord(sure)}
+            action={sure.known === "removed" ? t("team.asks.readmit") : t("team.asks.accept")}
             calm
             onClose={() => setSure(null)}
             run={async () => {
