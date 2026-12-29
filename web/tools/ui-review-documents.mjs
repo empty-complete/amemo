@@ -336,7 +336,7 @@ async function settingsPage(page, state, { t, openPlace }) {
         mimeType: "text/plain",
         buffer: Buffer.from("example"),
       });
-      await win.getByText(t("styles.bad"), { exact: true }).waitFor();
+      await win.getByText(t("styles.bad", { file: "example.csl" }), { exact: true }).waitFor();
     }
   }
 }
