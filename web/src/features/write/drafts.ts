@@ -252,6 +252,7 @@ export const hasText = (d: Draft | null) =>
     !!str(d.decided) ||
     !!(str(d.deviation?.wasText) || str(d.deviation?.decided)) ||
     !!(d.sources?.length || d.extra?.length) ||
+    Object.entries(d.heldValues ?? {}).some(([k, v]) => k !== "about" && !!valueText(v)) ||
     Object.entries(d.values ?? {}).some(([k, v]) => k !== "about" && !!valueText(v)));
 
 /** The text of a draft: the title as a heading, the summary, the body, then the fields that are not empty

@@ -59,6 +59,7 @@ import {
   type DraftSource,
   decisionLeft,
   type FieldIssues,
+  fieldsForKind,
   fieldsOf,
   type Template,
   typedBeside,
@@ -1132,13 +1133,6 @@ export function RecordEditor(p: RecordEditorProps) {
       kinds={p.recordId ? undefined : offered}
       onChange={(nt: Template) => {
         if (!p.recordId && p.onKind?.(nt.code, d)) return;
-        // общие ключи формы переезжают в новый вид, остальное остаётся в черновике
-        const keep = Object.fromEntries(
-          Object.entries(d.values).filter(([k]) => fieldsOf(nt).some((f) => f.key === k)),
-        );
-        const has = (at: string) =>
-          at.startsWith("links.") || fieldsOf(nt).some((f) => at === `values.${f.key}`);
-        const asked = (d.asked ?? []).filter((a) => has(a.at));
         // what was typed in the other language before the shared text opened takes its part of «Решили» too
         const beside = sharedText?.beside;
         const texts = {
@@ -1151,7 +1145,7 @@ export function RecordEditor(p: RecordEditorProps) {
           : held;
         const live = sharedText?.slot as Lang | undefined;
         const kind = withKind(d, nt.code, over, live);
-        const next = withAsked({ ...kind, values: keep }, asked);
+        const next = fieldsForKind(kind, tpl, nt);
         // A shared editor follows the room, never the value prop.
         if (sharedText && next.body !== d.body) {
           const why = sharedText.carry(d.body, next.body);
