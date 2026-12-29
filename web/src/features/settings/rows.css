@@ -676,8 +676,10 @@
 }
 /* a phone, a side panel */
 @container settings (max-width: 29.99rem) {
-  /* A single control keeps its cell even when the name takes the line above it. */
-  .settings__row:not(.settings__row--page, [data-value]) > .settings__label {
+  /* A single control keeps its cell even when the name takes the line above it. Words in the place of a control
+     have no width of their own: beside a name that grows nothing would be left for them. */
+  .settings__row:not(.settings__row--page, [data-value], :has(> .settings__ctl > .setvalue))
+    > .settings__label {
     flex-grow: 9999;
   }
   .settings__ctl > :is(.button:not(.button--icon-only), .uisel:not(.uisel--line)):only-child {
