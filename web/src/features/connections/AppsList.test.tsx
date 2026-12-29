@@ -100,7 +100,7 @@ test("«Отключить» of a program is done at once and can be taken back;
   expect(sent.map(([to]) => to)).toEqual(["connections/disconnect", "connections/connect"]);
 
   await menu(user, "Claude Cloud", "Отключить");
-  const ask = await screen.findByRole("alertdialog", { name: "Отключить Claude?" });
+  const ask = await screen.findByRole("alertdialog", { name: "Отключить Claude Cloud?" });
   // nobody else comes through the address: it goes with the last one
   expect(ask).toHaveTextContent(
     "На сайте и в телефоне он сразу перестанет видеть записи. Адрес MCP тоже закроется.",
