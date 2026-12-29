@@ -1061,7 +1061,7 @@ test("an administrator: members with role, devices, an invitation shown once, th
   expect(within(invite).getByText(ru.team.section.lost_link)).toBeInTheDocument();
   await user.click(within(invite).getAllByRole("button", { name: "Закрыть" }).at(-1) as HTMLElement);
   const log = await screen.findByRole("region", { name: "Журнал" });
-  expect(await within(log).findByText(/создано приглашение/)).toBeInTheDocument();
+  expect(await within(log).findByText(/^Создано приглашение/)).toBeInTheDocument();
 });
 
 test("removing a member asks once and says what happens", async () => {

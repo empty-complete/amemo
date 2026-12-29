@@ -980,6 +980,10 @@ function Log({ api, place }: { api: TeamApi; place: TeamPlace }) {
     if (group) group.push(entry);
     else days.set(day, [entry]);
   }
+  const action = (entry: (typeof entries)[number]) => {
+    const words = logWhat(entry, t);
+    return entry.person ? words : words.charAt(0).toLocaleUpperCase(i18n.language) + words.slice(1);
+  };
   const rows = (items: typeof entries) => (
     <ul className="setlist">
       {items.map((e) => (
@@ -988,7 +992,7 @@ function Log({ api, place }: { api: TeamApi; place: TeamPlace }) {
           name={
             <>
               {e.person && <>{who(e.person)}: </>}
-              {logWhat(e, t)}
+              {action(e)}
               {e.actor && e.actor !== e.person && <> · {who(e.actor)}</>}
             </>
           }
