@@ -28,6 +28,13 @@ test("type has only two weights, including classes, SVG and canvas labels", () =
   expect(bad.map(({ file }) => file)).toEqual([]);
 });
 
+test("a touch cannot leave the hover background of a row or button behind", () => {
+  const shade = /:hover[^{}]*\{[^{}]*background:\s*var\(--(?:quiet|select|hover|surface-)/;
+  const mouse = /@media \(hover: hover\) \{[\s\S]*?\n\}/g;
+  const bad = files(".css").filter(({ text }) => shade.test(text.replace(mouse, "")));
+  expect(bad.map(({ file }) => file)).toEqual([]);
+});
+
 test("the app draws its own hints, including on links and buttons", () => {
   const native = /<(?:[a-z][\w-]*|Link|Button)\b(?:[^<>]|=>)*?\stitle\s*=|<title>/;
   const bad = files(".tsx").filter(({ text }) => native.test(text));

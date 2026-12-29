@@ -74,9 +74,15 @@
   flex: none;
   color: var(--muted);
 }
-.talk__name:is(:hover, [aria-expanded="true"]) {
+.talk__name[aria-expanded="true"] {
   background: var(--select);
   color: var(--foreground);
+}
+@media (hover: hover) {
+  .talk__name:hover {
+    background: var(--select);
+    color: var(--foreground);
+  }
 }
 .talk__rename {
   flex: 1;
@@ -361,12 +367,14 @@
 .tbub__read[aria-expanded="true"] > svg {
   rotate: 180deg;
 }
-.tbub__on:hover {
-  background: var(--quiet);
-}
-.tbub__read:hover {
-  background: var(--quiet);
-  color: var(--foreground);
+@media (hover: hover) {
+  .tbub__on:hover {
+    background: var(--quiet);
+  }
+  .tbub__read:hover {
+    background: var(--quiet);
+    color: var(--foreground);
+  }
 }
 .tbub__rows {
   display: grid;
@@ -471,9 +479,11 @@
 .tbub__dots[aria-expanded="true"] {
   opacity: 1;
 }
-.tbub__dots:hover {
-  background: var(--select);
-  color: var(--foreground);
+@media (hover: hover) {
+  .tbub__dots:hover {
+    background: var(--select);
+    color: var(--foreground);
+  }
 }
 
 /* ---- words that tell something, and the deed beside them ---- */
@@ -513,8 +523,10 @@
   white-space: nowrap;
   cursor: pointer;
 }
-.tbtn:hover {
-  background: var(--select);
+@media (hover: hover) {
+  .tbtn:hover {
+    background: var(--select);
+  }
 }
 .tbtn[data-main] {
   height: 2rem;
@@ -525,8 +537,10 @@
   color: var(--press-ink);
   font-size: var(--t-label);
 }
-.tbtn[data-main]:hover {
-  background: color-mix(in oklab, var(--press) 88%, var(--press-ink));
+@media (hover: hover) {
+  .tbtn[data-main]:hover {
+    background: color-mix(in oklab, var(--press) 88%, var(--press-ink));
+  }
 }
 .tbtn:focus-visible,
 :is(.tbub__on, .tbub__read, .tbub__row, .tbub__dots, .talk__name, .talk__to):focus-visible,
@@ -655,9 +669,11 @@
   cursor: pointer;
   transition: background-color var(--dur-micro);
 }
-.asks__one:hover:not(:disabled) {
-  background: var(--select);
-  color: var(--foreground);
+@media (hover: hover) {
+  .asks__one:hover:not(:disabled) {
+    background: var(--select);
+    color: var(--foreground);
+  }
 }
 .asks__one:disabled {
   color: var(--muted);
@@ -902,8 +918,13 @@
 button.tnote__place:not(:disabled) {
   cursor: pointer;
 }
-button.tnote__place:not(:disabled):is(:hover, [aria-expanded="true"]) {
+button.tnote__place:not(:disabled)[aria-expanded="true"] {
   background: var(--select);
+}
+@media (hover: hover) {
+  button.tnote__place:not(:disabled):hover {
+    background: var(--select);
+  }
 }
 :is(.tnote__place, .tnote__ok) > span {
   overflow: hidden;
@@ -1024,9 +1045,11 @@ button.tnote__place:not(:disabled):is(:hover, [aria-expanded="true"]) {
   background: var(--overlay);
   color: var(--ink-2);
 }
-.iconbtn.talk__down:hover {
-  background: var(--select);
-  color: var(--foreground);
+@media (hover: hover) {
+  .iconbtn.talk__down:hover {
+    background: var(--select);
+    color: var(--foreground);
+  }
 }
 .talk__down > i {
   position: absolute;
@@ -1135,8 +1158,10 @@ button.tnote__place:not(:disabled):is(:hover, [aria-expanded="true"]) {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.tmap__name:hover {
-  background: var(--quiet);
+@media (hover: hover) {
+  .tmap__name:hover {
+    background: var(--quiet);
+  }
 }
 .tmap__name[aria-current] {
   background: var(--select);
@@ -1192,8 +1217,10 @@ button.tnote__place:not(:disabled):is(:hover, [aria-expanded="true"]) {
   border-radius: 50%;
   background: var(--select);
 }
-.talk__why .iconbtn.tic:hover {
-  background: color-mix(in oklab, var(--foreground) 16%, var(--select));
+@media (hover: hover) {
+  .talk__why .iconbtn.tic:hover {
+    background: color-mix(in oklab, var(--foreground) 16%, var(--select));
+  }
 }
 .talk__to {
   padding: 0;
@@ -1519,15 +1546,5 @@ button.tnote__place:not(:disabled):is(:hover, [aria-expanded="true"]) {
     width: 2.75rem;
     height: 2.75rem;
     margin: -8px -8px -8px -4px;
-  }
-}
-/* a finger leaves no pointer behind: a ground under an icon means «on» there and nothing else */
-@media (hover: none) {
-  .talk
-    :is(.iconbtn:not(.tnote__yes, .talk__down, .field-row__send), .tbub__on, .tbub__read, .asks__one):not(
-      [aria-pressed="true"],
-      [aria-expanded="true"]
-    ):hover {
-    background: transparent;
   }
 }

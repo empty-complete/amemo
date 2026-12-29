@@ -131,8 +131,10 @@
   cursor: pointer;
   transition: background-color var(--dur-micro) ease-out;
 }
-.fwin__sec:hover {
-  background: var(--surface-secondary);
+@media (hover: hover) {
+  .fwin__sec:hover {
+    background: var(--surface-secondary);
+  }
 }
 .fwin__sec:focus-visible {
   outline-offset: -2px;

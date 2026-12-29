@@ -47,14 +47,15 @@
   cursor: pointer;
   transition: background-color var(--dur-micro) var(--ease);
 }
-.rowgrid__row:where(
-    :has(> .rowgrid__menu:is(:hover, :focus-within)),
-    :has(> .rowgrid__menu [aria-expanded="true"]),
-    :has(> .rowgrid__tick:hover)
-  )
-  > .rowgrid__open,
-.rowgrid__open:is(:hover, :focus) {
+.rowgrid__row:where(:has(> .rowgrid__menu :is(:focus-visible, [aria-expanded="true"]))) > .rowgrid__open,
+.rowgrid__open:focus-visible {
   background: var(--quiet);
+}
+@media (hover: hover) {
+  .rowgrid__row:where(:has(> .rowgrid__menu:hover), :has(> .rowgrid__tick:hover)) > .rowgrid__open,
+  .rowgrid__open:hover {
+    background: var(--quiet);
+  }
 }
 .rowgrid__row[data-selected] > .rowgrid__open {
   background: var(--select);

@@ -79,7 +79,9 @@
   white-space: nowrap;
   cursor: pointer;
 }
-.catalyst__more:hover {
-  background: var(--select);
-  color: var(--foreground);
+@media (hover: hover) {
+  .catalyst__more:hover {
+    background: var(--select);
+    color: var(--foreground);
+  }
 }

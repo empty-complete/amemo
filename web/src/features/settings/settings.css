@@ -208,9 +208,11 @@
   white-space: nowrap;
   cursor: pointer;
 }
-.setpage__back:hover {
-  background: var(--select);
-  color: var(--foreground);
+@media (hover: hover) {
+  .setpage__back:hover {
+    background: var(--select);
+    color: var(--foreground);
+  }
 }
 /* the lines of × end where the rows end, the place to press hangs out */
 .setview__close {

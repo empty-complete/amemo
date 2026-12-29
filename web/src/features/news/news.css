@@ -319,8 +319,10 @@ html[data-w="slim"] .news-over:has(+ .rec) {
 .news-empty > .news-btn {
   flex: none;
 }
-.news-btn:enabled:hover {
-  background: var(--quiet);
+@media (hover: hover) {
+  .news-btn:enabled:hover {
+    background: var(--quiet);
+  }
 }
 :is(.news-word, .news-btn):enabled:active {
   scale: var(--mv-press);

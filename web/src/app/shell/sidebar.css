@@ -65,8 +65,10 @@
   font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
-.sidebar :is(a, .frow-btn):where(:hover) {
-  background: var(--hover);
+@media (hover: hover) {
+  .sidebar :is(a, .frow-btn):where(:hover) {
+    background: var(--hover);
+  }
 }
 /* a menu speaks of this row, a message speaks of this folder */
 .sidebar :is(a, .frow-btn):is(:active, [aria-expanded="true"], [data-lit]),
@@ -203,8 +205,10 @@
 .sidebar .iconbtn > svg {
   color: inherit;
 }
-.sidebar .iconbtn:hover {
-  background: var(--hover);
+@media (hover: hover) {
+  .sidebar .iconbtn:hover {
+    background: var(--hover);
+  }
 }
 .sidebar .iconbtn:is([aria-expanded="true"], [data-active]) {
   background: var(--select);
@@ -404,8 +408,10 @@
   text-align: start;
   cursor: pointer;
 }
-.profile-link:hover {
-  background: var(--hover);
+@media (hover: hover) {
+  .profile-link:hover {
+    background: var(--hover);
+  }
 }
 .profile-link > .sidebar__label {
   overflow: hidden;

@@ -943,9 +943,11 @@ input[type="number"]::-webkit-outer-spin-button {
 [data-w="slim"] .uifilter__chip {
   --filter-hit: -12px -8px;
 }
-.uifilter__chip button:hover {
-  background: var(--surface-tertiary);
-  color: var(--foreground);
+@media (hover: hover) {
+  .uifilter__chip button:hover {
+    background: var(--surface-tertiary);
+    color: var(--foreground);
+  }
 }
 .uifilter__chip button:focus-visible {
   outline: 2px solid var(--focus);

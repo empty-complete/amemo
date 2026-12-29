@@ -88,9 +88,11 @@
   color: var(--ink-2);
   cursor: pointer;
 }
-.fmenu__x > button:hover {
-  background: color-mix(in oklab, var(--foreground) 12%, transparent);
-  color: var(--foreground);
+@media (hover: hover) {
+  .fmenu__x > button:hover {
+    background: color-mix(in oklab, var(--foreground) 12%, transparent);
+    color: var(--foreground);
+  }
 }
 @media (pointer: coarse) {
   .fmenu__with .fmenu__x {

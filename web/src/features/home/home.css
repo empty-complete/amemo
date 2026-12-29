@@ -96,8 +96,10 @@
 .home__foot .navlink {
   color: var(--map-ink);
 }
-.home__foot .navlink:hover {
-  background: color-mix(in oklab, var(--map-ink) 14%, transparent);
+@media (hover: hover) {
+  .home__foot .navlink:hover {
+    background: color-mix(in oklab, var(--map-ink) 14%, transparent);
+  }
 }
 @media (max-width: 60rem) {
   .main:has(.home) {

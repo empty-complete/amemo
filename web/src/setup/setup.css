@@ -43,12 +43,14 @@
   color: var(--foreground);
   transition: background 120ms var(--ease);
 }
-.wz__bar-buttons button:hover {
-  background: var(--surface-tertiary);
-}
-.wz__bar-buttons .wz__bar-close:hover {
-  background: var(--danger);
-  color: var(--danger-foreground);
+@media (hover: hover) {
+  .wz__bar-buttons button:hover {
+    background: var(--surface-tertiary);
+  }
+  .wz__bar-buttons .wz__bar-close:hover {
+    background: var(--danger);
+    color: var(--danger-foreground);
+  }
 }
 .wz__bar-buttons svg {
   width: 10px;
@@ -466,8 +468,10 @@ li[data-state="done"] .wz__num-dot {
   cursor: pointer;
   transition: background 120ms var(--ease);
 }
-.car__btn:hover {
-  background: var(--surface-secondary);
+@media (hover: hover) {
+  .car__btn:hover {
+    background: var(--surface-secondary);
+  }
 }
 .car__btn svg {
   width: 16px;

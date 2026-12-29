@@ -69,8 +69,10 @@ body:has(.talk) .undo-stack__talk {
 .undo button > svg {
   display: block;
 }
-.undo button:hover {
-  background: var(--quiet);
+@media (hover: hover) {
+  .undo button:hover {
+    background: var(--quiet);
+  }
 }
 .undo button:focus-visible {
   outline: 2px solid var(--focus);
@@ -198,9 +200,11 @@ body:has(.talk) .undo-stack__talk {
   color: var(--muted);
   cursor: pointer;
 }
-.pill button:hover {
-  background: var(--surface-tertiary);
-  color: var(--foreground);
+@media (hover: hover) {
+  .pill button:hover {
+    background: var(--surface-tertiary);
+    color: var(--foreground);
+  }
 }
 .pill button:focus-visible {
   outline: 2px solid var(--focus);
@@ -237,9 +241,11 @@ body:has(.talk) .undo-stack__talk {
 .rec .addprop {
   padding-inline-start: 0;
 }
-.addprop:hover {
-  background: var(--surface-secondary);
-  color: var(--foreground);
+@media (hover: hover) {
+  .addprop:hover {
+    background: var(--surface-secondary);
+    color: var(--foreground);
+  }
 }
 .addprop:focus-visible {
   outline: 2px solid var(--focus);
@@ -991,8 +997,10 @@ body:has(.talk) .undo-stack__talk {
   color: var(--foreground);
   text-decoration: none;
 }
-.samename a:hover {
-  background: var(--surface-secondary);
+@media (hover: hover) {
+  .samename a:hover {
+    background: var(--surface-secondary);
+  }
 }
 .samename__words {
   flex: 1;
