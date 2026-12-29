@@ -117,11 +117,7 @@
   flex: var(--foot-button, 0 0 auto);
   min-width: var(--foot-least, 10.5rem);
   max-width: 100%;
-  /* both have a border, else one of the two would be two pixels narrower */
-  border: 1px solid transparent;
-}
-.appwin .modal__foot:has(> .apps__link) > .button--outline {
-  border-color: var(--border);
+  border: 1px solid var(--foot-border, transparent);
 }
 /* what is said or offered beside them stands at the left */
 .appwin .modal__foot > :is(.apps__live, .apps__link, .setfault, p) {

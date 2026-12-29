@@ -149,6 +149,24 @@ test("every place keeps the grid: one right edge, two widths of a control, a nam
   for (const [width, ends] of edges) expect([...ends], `the right edges at ${width}`).toHaveLength(1);
 });
 
+test("both outline buttons keep their border in a window footer", async ({ page }) => {
+  await seed(page);
+  const sheet = await openPlace(page, "general");
+  const borders = await sheet.evaluate((el) => {
+    const foot = document.createElement("div");
+    foot.className = "modal__foot";
+    el.append(foot);
+    for (const word of ["Back", "Close"]) {
+      const button = foot.appendChild(document.createElement("button"));
+      button.className = "button button--outline";
+      button.textContent = word;
+    }
+    return [...foot.children].map((button) => getComputedStyle(button).borderTopColor);
+  });
+  expect(borders[0]).not.toBe("rgba(0, 0, 0, 0)");
+  expect(borders[1]).toBe(borders[0]);
+});
+
 test("search results line up controls and arrows at the right edge", async ({ page }) => {
   await seed(page);
   await page.goto("./?settings=menu");
