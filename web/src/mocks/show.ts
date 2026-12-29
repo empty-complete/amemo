@@ -6,7 +6,7 @@ import { cloudMock } from "./access";
 import { autobackupMock } from "./autobackup";
 import { careMock } from "./care";
 import { resetConnections, SAMPLES } from "./connections";
-import { db, MAIN_CRYSTAL, openSample } from "./db";
+import { db, MAIN_CRYSTAL, openSample, sampleWriter } from "./db";
 import { bibliography, documentRows, type Row } from "./documents";
 import roles from "./fixtures/graph-roles-map.json";
 import type { CatalystScene } from "./handlers-chat";
@@ -305,7 +305,8 @@ function records({ refs, pair }: ReturnType<typeof news>) {
       ...old?.payload,
       ...(body ? { body: { ru: body } } : {}),
     };
-    Object.assign(row, { agent, recorded_at: at, credit: { writer: agent } });
+    const written = sampleWriter(agent);
+    Object.assign(row, written, { recorded_at: at });
     db.views[ref] = {
       ancestors: old?.ancestors ?? [],
       sources: old?.sources ?? [],
@@ -324,7 +325,7 @@ function records({ refs, pair }: ReturnType<typeof news>) {
       at,
       ref,
       label,
-      agent,
+      ...written,
       revision: ref === VERSIONED ? 3 : 1,
     } as (typeof db.events)[number]);
   }
@@ -361,13 +362,15 @@ function records({ refs, pair }: ReturnType<typeof news>) {
       const event = teamWorkMock.state.news.get(TEAM)?.events.find((one) => one.ref === ref);
       const by = event ? (event.by.uid === ANNA.uid ? ANNA : TIMUR) : db.records.length % 2 ? ANNA : TIMUR;
       const agent = by === ANNA ? "person:belova" : "person:kim";
-      const credit = { writer: agent, person: { uid: by.uid, name: by.name } };
-      Object.assign(row, { agent, credit });
-      Object.assign(view, { agent, credit });
+      const written = sampleWriter(agent, by);
+      Object.assign(row, written);
+      Object.assign(view, written);
     }
     row.recorded_at = view.recorded_at = recorded_at;
     const event = db.events.at(-1);
-    if (event) Object.assign(event, { at: recorded_at, agent: row.agent });
+    if (event) {
+      Object.assign(event, { at: recorded_at, agent: row.agent, credit: row.credit, person: view.person });
+    }
   };
   const shared = new Set(teamWorkMock.state.news.get(TEAM)?.events.map((event) => event.ref));
   for (const row of needsMock.rows)
@@ -397,13 +400,12 @@ function records({ refs, pair }: ReturnType<typeof news>) {
     put(CLOUD_REF, label, TEXT["03"] ?? label, "parameter", TEAM, [meteo("03")]);
     const row = db.records[0];
     const view = db.views[CLOUD_REF];
-    const credit = { writer: "person:belova", person: { uid: ANNA.uid, name: ANNA.name } };
+    const written = sampleWriter("person:belova", ANNA);
     const at = ago(2);
     if (row && view) {
-      Object.assign(row, { agent: credit.writer, credit, recorded_at: at });
+      Object.assign(row, written, { recorded_at: at });
       Object.assign(view, {
-        agent: credit.writer,
-        credit,
+        ...written,
         recorded_at: at,
         revision: 3,
         sources: structuredClone(mine.sources),
@@ -411,18 +413,19 @@ function records({ refs, pair }: ReturnType<typeof news>) {
       });
     }
     const event = db.events.at(-1);
-    if (event) Object.assign(event, { at, revision: 3, agent: credit.writer });
+    if (event) Object.assign(event, written, { at, revision: 3 });
   }
   for (const [i, text] of memory.entries()) {
     put(meteo(`d00${i}`), text, text, "note", MEMORY, [meteo("08")]);
   }
   for (const row of db.records) {
     if (db.placement[row.ref] !== MEMORY) continue;
-    row.agent = "model:keeper";
+    const written = sampleWriter("model:keeper");
+    Object.assign(row, written);
     const view = db.views[row.ref];
-    if (view) view.agent = row.agent;
+    if (view) Object.assign(view, written);
     const event = db.events.find((e) => e.ref === row.ref);
-    if (event) event.agent = row.agent;
+    if (event) Object.assign(event, written);
   }
   db.kindPages.decision = { start: { ru: "## Что решили\n\n## Почему", en: "## Decision\n\n## Why" } };
   db.kindPages.method = { start: { ru: "## Приборы\n\n## Порядок работы", en: "## Tools\n\n## Steps" } };

@@ -3,6 +3,7 @@ import type { components } from "../api/schema";
 import { readLocale } from "../app/i18n";
 import { readTheme } from "../app/theme";
 import { appsPage, resetApps, row } from "../test/apps";
+import { agentName, writerLine } from "../ui/format";
 import { readEffectsChoice } from "../ui/motion/effects";
 import { resetConnections } from "./connections";
 import { db } from "./db";
@@ -85,6 +86,24 @@ test("a tab remembers the walkthrough, with the local owner and no duplicate peo
       expect.objectContaining({ kind: "wsl", state: "connected" }),
     ]),
   );
+});
+
+test("the record head, writer filter, changes and versions all name the same person", async () => {
+  prepareShow("sample");
+  const counts = await call<S["RecordCounts"]>("records/counts?by=author");
+  const changes = await call<{ events: S["ChangeEvent"][] }>("changes");
+  const names = { maria: "Мария Лунина", belova: "Анна Белова", kim: "Тимур Ким" };
+  for (const [id, name] of Object.entries(names)) {
+    const agent = `person:${id}`;
+    const event = changes.events.find((e) => e.agent === agent && e.ref !== CLOUD_REF);
+    expect(agentName(event?.agent, "ru", event?.person)).toBe(name);
+    expect(counts.author?.items.find((r) => r.id === agent)?.name).toBe(name);
+    const view = await call<S["RecordView"]>(`records/${event?.ref}`);
+    expect(writerLine(view.credit?.writer, view.credit?.person, db.person.uid).text).toBe(name);
+    expect(view.person).toEqual(view.credit?.person);
+    const graph = await call<S["VersionGraph"]>(`records/${event?.ref}/versions`);
+    expect(graph.nodes[0]?.who.name).toBe(name);
+  }
 });
 
 test("the apps page leaves the loading state and shows both Windows and WSL", async () => {

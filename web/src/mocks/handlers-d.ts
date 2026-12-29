@@ -3,7 +3,7 @@ import type { components, operations } from "../api/schema";
 import { normalize } from "../features/source/quote";
 import { tidied } from "../features/text/textForm";
 import { hasText, type LangString, pickText } from "../ui/lang";
-import { db, newId } from "./db";
+import { db, newId, sampleWriter } from "./db";
 import session from "./fixtures/session.json";
 import textManual from "./fixtures/text-manual.json";
 import vocabKind from "./fixtures/vocab-kind.json";
@@ -208,7 +208,7 @@ function touchCard(p: Payload, ref: string) {
 
 function write(proposals: Proposal[], links: LinkP[], crystal?: string, sampleRef?: string) {
   const now = new Date().toISOString();
-  const agent = db.show ? db.person.agent : session.agent;
+  const written = db.show ? sampleWriter() : { agent: session.agent };
   const temp = new Map<string, string>();
   const records = proposals.map((p) => {
     const kind = p.payload.kind ?? p.payload.entity_class ?? "note";
@@ -229,8 +229,8 @@ function write(proposals: Proposal[], links: LinkP[], crystal?: string, sampleRe
       if (s) Object.assign(s, { label, recorded_at: now, status, tags: p.payload.tags ?? [] });
       if (s && db.show) {
         const about = (p.payload.about ?? []).map((ref) => ({ ref, label: labelOf(ref) }));
-        Object.assign(s, { agent, about, kind_or_class: kind, credit: { writer: agent } });
-        Object.assign(v, { agent, about, credit: s.credit });
+        Object.assign(s, written, { about, kind_or_class: kind });
+        Object.assign(v, written, { about });
         db.records = [s, ...db.records.filter((row) => row !== s)];
       }
       db.events.push({
@@ -239,7 +239,7 @@ function write(proposals: Proposal[], links: LinkP[], crystal?: string, sampleRe
         at: now,
         ref: p.record_id,
         label,
-        agent,
+        ...written,
         revision: v.revision,
       } as never);
       return {
@@ -266,7 +266,7 @@ function write(proposals: Proposal[], links: LinkP[], crystal?: string, sampleRe
       status: "verified",
       review_state: "none",
       recorded_at: now,
-      agent,
+      ...written,
       folder,
       about,
       ancestors: [],
@@ -284,7 +284,7 @@ function write(proposals: Proposal[], links: LinkP[], crystal?: string, sampleRe
       about,
       tags: p.payload.tags ?? [],
       recorded_at: now,
-      agent,
+      ...written,
     } as never);
     db.graph.nodes.push({
       ref,
@@ -303,7 +303,7 @@ function write(proposals: Proposal[], links: LinkP[], crystal?: string, sampleRe
       at: now,
       ref,
       label,
-      agent,
+      ...written,
       revision: 1,
     } as never);
     touchCard(p.payload, ref);

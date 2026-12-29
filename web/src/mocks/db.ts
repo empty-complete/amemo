@@ -28,11 +28,12 @@ type Summary = Row<(typeof recordsFx.items)[number]> & {
   asks?: boolean;
   credit?: components["schemas"]["RevisionCredit"];
 };
-type View = (typeof viewsFx)[keyof typeof viewsFx];
+type Credit = Pick<components["schemas"]["RecordView"], "credit" | "person">;
+type View = (typeof viewsFx)[keyof typeof viewsFx] & Credit;
 type Card = typeof cardFx;
 type Obj = (typeof objectsFx)[keyof typeof objectsFx];
 type Template = (typeof templatesFx)[number];
-type Event = (typeof changesFx.events)[number] & Record<string, unknown>;
+type Event = (typeof changesFx.events)[number] & Record<string, unknown> & Credit;
 type GNode = (typeof graphFx.nodes)[number];
 type GEdge = (typeof graphFx.edges)[number];
 export interface Task {
@@ -137,6 +138,12 @@ const stored = (key = KEY) => {
 /** В браузере состояние моков живёт в sessionStorage вкладки: переход по адресу его не теряет. */
 export const db = { ...fresh(), ...(stored() ?? {}), reset() {}, save() {} };
 db.reset = () => Object.assign(db, fresh());
+
+/** The record, its current text and the change feed name the same writer. */
+export function sampleWriter(agent = db.person.agent, by: components["schemas"]["PersonRef"] = db.person) {
+  const person = agent.startsWith("person:") ? { uid: by.uid, name: by.name } : undefined;
+  return { agent, person, credit: { writer: agent, person } };
+}
 
 /** Keep the walkthrough and the first launch separate from each other and from ordinary browser tests. */
 export function openSample(mode: "sample" | "first") {

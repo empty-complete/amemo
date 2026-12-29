@@ -5,7 +5,7 @@
 import { HttpResponse, http } from "msw";
 import type { components } from "../api/schema";
 import { crystalOf } from "./crystals";
-import { db, newId } from "./db";
+import { db, newId, sampleWriter } from "./db";
 
 type S = components["schemas"];
 export type VersionState = S["VersionState"];
@@ -302,7 +302,10 @@ function graph(ref: string, revision: string | null = null): S["VersionGraph"] {
       const n = view.revision - i;
       const event = db.events.find((e) => e.ref === ref && e.revision === n);
       const agent = event?.agent ?? view.agent;
-      const author = agent.startsWith("model:") ? { ...ME_PERSON, name: null, agent } : who(db.person.name);
+      const person = event?.credit?.person ?? view.credit?.person;
+      const author = agent.startsWith("model:")
+        ? { ...ME_PERSON, name: null, agent }
+        : { ...who(person?.name ?? db.person.name), uid: person?.uid };
       return node(rev(n), "mine", n, {
         at: event?.at ?? view.recorded_at,
         who: author,
@@ -734,10 +737,10 @@ function applyVersion(ref: string, payload: unknown, merge: boolean) {
   versionsMock.undo = { changeset, ref, revision, state: versionsMock.state };
   db.revisions[ref] = { ...db.revisions[ref], [view.revision]: view.payload };
   const at = earlier(0);
-  const agent = db.person.agent;
-  Object.assign(view, { revision, payload, recorded_at: at, agent });
-  Object.assign(row, { label: view.payload.label.ru, recorded_at: at, agent });
-  const event = { type: "revision", id: newId("task"), ref, at, agent, revision, label: row.label, merge };
+  const written = sampleWriter();
+  Object.assign(view, written, { revision, payload, recorded_at: at });
+  Object.assign(row, written, { label: view.payload.label.ru, recorded_at: at });
+  const event = { type: "revision", id: newId("task"), ref, at, ...written, revision, label: row.label, merge };
   db.events.push(event as (typeof db.events)[number]);
   if (ref === VERSIONED) {
     const same = JSON.stringify(payload) === JSON.stringify(db.views[CLOUD_REF]?.payload);
@@ -959,8 +962,9 @@ export const handlersVersions = [
       const payload = db.revisions[ref]?.[revision - 1];
       const previous = db.events.find((e) => e.ref === ref && e.revision === revision - 1);
       const recorded_at = previous?.at ?? earlier(1);
-      Object.assign(view, { revision: revision - 1, payload, recorded_at });
-      if (row) Object.assign(row, { label: view.payload.label.ru, recorded_at });
+      const written = sampleWriter(previous?.agent, previous?.person ?? db.person);
+      Object.assign(view, written, { revision: revision - 1, payload, recorded_at });
+      if (row) Object.assign(row, written, { label: view.payload.label.ru, recorded_at });
       db.events = db.events.filter((e) => e.ref !== ref || e.revision !== revision);
       versionsMock.state = undo.state;
       versionsMock.undo = null;
