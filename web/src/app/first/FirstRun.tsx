@@ -69,22 +69,15 @@ export function FirstRun() {
   }, [waits]);
 
   return (
-    <>
+    <Suspense fallback={null}>
       <Leaving>
-        {stage === "card" && (
-          <Suspense fallback={null}>
-            <CardStep onDone={() => setStage("done")} />
-          </Suspense>
-        )}
+        {stage === "card" ? (
+          <CardStep onDone={() => setStage("done")} />
+        ) : apps.open ? (
+          <AppsStep onDone={apps.done} />
+        ) : null}
       </Leaving>
-      <Leaving>
-        {apps.open && (
-          <Suspense fallback={null}>
-            <AppsStep onDone={apps.done} />
-          </Suspense>
-        )}
-      </Leaving>
-    </>
+    </Suspense>
   );
 }
 
