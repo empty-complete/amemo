@@ -235,7 +235,7 @@ function Models({ state: s, removed }: { state: SpeechSettings; removed: Readonl
           {t("speech.errors.speech_runtime_missing")}
         </p>
       )}
-      <ul className="setlist" aria-label={t("speech.models")} data-tail="">
+      <ul className="setlist" aria-label={t("speech.models")}>
         {models.map((m) => {
           const job = s.download?.model === m.id && !custom ? s.download : null;
           const installed = m.installed;

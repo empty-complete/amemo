@@ -5,7 +5,7 @@
 // кристалла удаляется, доверие снимается).
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
@@ -15,17 +15,18 @@ import { Leaving } from "../../ui/Leaving";
 import { MovingRows, shortOrder } from "../../ui/motion/RowsMove";
 import { useFolderPicker } from "../../ui/pickFolder";
 import { Window, WindowFoot } from "../../ui/Window";
-import { DiscardText } from "./DiscardText";
+import { Guard, useLoss } from "../connections/Guard";
+import { announce } from "./Message";
 import { PageHead } from "./PageHead";
-import { Fault, Group, Item, None, Row } from "./Row";
+import { Fault, Item, Row } from "./Row";
 import "./i18n/load";
 
 type Project = { root: string; crystal: string };
 
-/** What became of .amemo.toml after «Отвязать»: the status line names it. */
+/** Only an actual removal can be reversed without changing anything else in the folder. */
 const UNBOUND = {
   removed: "crystals.project_unbound",
-  absent: "crystals.project_unbound_absent",
+  absent: "crystals.project_unbound",
   other: "crystals.project_untrusted",
   unreadable: "crystals.project_untrusted_unreadable",
 } as const;
@@ -47,11 +48,29 @@ export function ProjectsBlock({ of, readOnly }: { of?: string; readOnly?: boolea
   const list = useQuery(q.projects());
   const refresh = () => qc.invalidateQueries({ queryKey: ["projects"] });
   const decide = useMutation({ mutationFn: projectApi.decide, onSettled: refresh });
-  const unbind = useMutation({ mutationFn: projectApi.unbind, onSettled: refresh });
-  const restore = useMutation({ mutationFn: projectApi.bind, onSettled: refresh });
+  const unbind = useMutation({
+    mutationFn: projectApi.unbind,
+    onSettled: refresh,
+    onSuccess: ({ file }, { root, crystal }) => {
+      const undo = file === "removed";
+      announce({
+        text: t(UNBOUND[file], { folder: root.split(/[\\/]/).pop() || root }),
+        error: file === "other" || file === "unreadable",
+        button: undo ? t("storage.undo") : undefined,
+        press: undo
+          ? () => {
+              // No force: a binding made in the meantime must stay.
+              void projectApi
+                .bind({ path: root, crystal })
+                .catch((e) => announce({ text: bindError(e, t, t("region.offline")), error: true }))
+                .finally(refresh);
+            }
+          : undefined,
+      });
+    },
+  });
   const [binding, setBinding] = useState(false);
   const [trusted, setTrusted] = useState<Project | null>(null);
-  const [removed, setRemoved] = useState<Project | null>(null);
   const [status, say] = useState("");
   const opener = useRef<HTMLButtonElement>(null);
   const projects = (list.data?.projects ?? []).filter((p) =>
@@ -60,8 +79,6 @@ export function ProjectsBlock({ of, readOnly }: { of?: string; readOnly?: boolea
   const clear = () => {
     decide.reset();
     unbind.reset();
-    restore.reset();
-    setRemoved(null);
     setTrusted(null);
     say("");
   };
@@ -81,15 +98,9 @@ export function ProjectsBlock({ of, readOnly }: { of?: string; readOnly?: boolea
   };
   const detach = (p: Project) => {
     clear();
-    const project = { root: p.root, crystal: p.crystal };
-    unbind.mutate(project, {
-      onSuccess: ({ file }) => {
-        if (file === "removed") setRemoved(project);
-        say(t(UNBOUND[file], { folder: p.root.split(/[\\/]/).pop() || p.root }));
-      },
-    });
+    unbind.mutate({ root: p.root, crystal: p.crystal });
   };
-  const failure = decide.error ?? unbind.error ?? restore.error ?? list.error;
+  const failure = decide.error ?? unbind.error ?? list.error;
   const closeForm = (text?: string) => {
     setBinding(false);
     if (text) say(text);
@@ -160,28 +171,15 @@ export function ProjectsBlock({ of, readOnly }: { of?: string; readOnly?: boolea
           </MovingRows>
         </>
       ) : of && !list.isPending && !failure ? (
-        <>
-          <None>{t("storage.empty_folders")}</None>
+        <Row label={t("storage.empty_folders")} long>
           {add}
-        </>
+        </Row>
       ) : null}
       {failure && <Fault role="alert">{errorText(failure, t("region.offline"))}</Fault>}
       {status && (
         <Row label={<span role="status">{status}</span>} long>
           {trusted && (
             <Button size="sm" variant="ghost" onPress={() => act(trusted, "withdraw")}>
-              {t("storage.undo")}
-            </Button>
-          )}
-          {removed && (
-            <Button
-              size="sm"
-              variant="ghost"
-              isPending={restore.isPending}
-              onPress={() =>
-                restore.mutate({ path: removed.root, crystal: removed.crystal }, { onSuccess: clear })
-              }
-            >
               {t("storage.undo")}
             </Button>
           )}
@@ -220,9 +218,9 @@ function BindForm({
   onCancel: () => void;
 }) {
   const { t } = useTranslation();
-  const [discard, ask] = useState(false);
+  const errorId = useId();
   const [path, setPath] = useState("");
-  const cancel = () => (path ? ask(!discard) : onCancel());
+  const loss = useLoss(!!path, onCancel);
   const picker = useFolderPicker();
   const bind = useMutation({
     mutationFn: projectApi.bind,
@@ -242,42 +240,48 @@ function BindForm({
   };
   const typed = !picker.available || picker.failed;
   const valid = /^(?:\/|[a-z]:[\\/]|\\\\)/i.test(path.trim());
+  const problem = why || (path && !valid && t("storage.full_path"));
   return (
     <Window
       title={t("storage.folder_window")}
       busy={bind.isPending}
-      onOpenChange={(open) => !open && cancel()}
+      onOpenChange={(open) => !open && loss.close()}
     >
-      {discard && <DiscardText back={() => ask(false)} close={onCancel} />}
       <form
-        hidden={discard}
         aria-label={t("storage.folder_window")}
         onSubmit={(event) => {
           event.preventDefault();
-          if (valid && !bind.isPending) bind.mutate({ path: path.trim(), crystal, force: replace });
+          if (valid && !bind.isPending && !loss.asking)
+            bind.mutate({ path: path.trim(), crystal, force: replace });
         }}
       >
-        <Group>
+        <div className="setdraft" inert={loss.asking}>
           <Row
             label={t("storage.folder_label")}
             info={t("storage.folder_info")}
             value={!typed && path ? path : undefined}
-            fault={why || (path && !valid && t("storage.full_path"))}
             hint={picker.failed && t("crystals.project_folder_typed")}
           >
             {typed ? (
-              <input
-                className="fld"
-                aria-label={t("storage.folder_label")}
-                value={path}
-                spellCheck={false}
-                autoComplete="off"
-                disabled={bind.isPending}
-                // biome-ignore lint/a11y/noAutofocus: opened on the person's press
-                autoFocus
-                placeholder={t("crystals.project_folder_placeholder")}
-                onChange={(event) => edited(event.target.value)}
-              />
+              <>
+                <input
+                  className="fld"
+                  aria-label={t("storage.folder_label")}
+                  aria-invalid={!!problem}
+                  aria-describedby={problem ? errorId : undefined}
+                  value={path}
+                  spellCheck={false}
+                  autoComplete="off"
+                  disabled={bind.isPending}
+                  placeholder={t("crystals.project_folder_placeholder")}
+                  onChange={(event) => edited(event.target.value)}
+                />
+                {problem && (
+                  <span id={errorId} className="fielderr" role="alert">
+                    {problem}
+                  </span>
+                )}
+              </>
             ) : (
               <Button
                 size="sm"
@@ -292,14 +296,21 @@ function BindForm({
               </Button>
             )}
           </Row>
-        </Group>
+          {!typed && problem && <Fault role="alert">{problem}</Fault>}
+        </div>
         <WindowFoot>
-          <Button size="sm" variant="ghost" isDisabled={bind.isPending} onPress={cancel}>
-            {t("crystals.project_cancel")}
-          </Button>
-          <Button type="submit" size="sm" isDisabled={!valid} isPending={bind.isPending}>
-            {t(replace ? "crystals.project_replace" : "crystals.project_bind_do")}
-          </Button>
+          {loss.asking ? (
+            <Guard text={t("storage.lose_text")} back={loss.back} onClose={onCancel} />
+          ) : (
+            <>
+              <Button size="sm" variant="ghost" isDisabled={bind.isPending} onPress={loss.close}>
+                {t("crystals.project_cancel")}
+              </Button>
+              <Button type="submit" size="sm" isDisabled={!valid} isPending={bind.isPending}>
+                {t(replace ? "crystals.project_replace" : "crystals.project_bind_do")}
+              </Button>
+            </>
+          )}
         </WindowFoot>
       </form>
     </Window>

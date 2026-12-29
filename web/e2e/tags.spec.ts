@@ -19,31 +19,37 @@ async function seed(page: Page, extra: Record<string, string> = {}) {
   );
 }
 
+async function rename(page: Page, tag: string) {
+  await page.getByRole("button", { name: `Ещё, #${tag}` }).click();
+  await page.getByRole("menuitem", { name: "Переименовать" }).click();
+}
+
 const noSideScroll = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
 
 test("rename a tag, then merge it into one that exists", async ({ page }) => {
   await seed(page);
   const tags = await openPlace(page, "atoms/tags");
-  await tags.getByRole("button", { name: "Переименовать #метео" }).click();
-  const field = tags.getByRole("textbox", { name: "Новое имя тега #метео" });
+  await rename(page, "метео");
+  const field = page.getByRole("textbox", { name: "Новое имя тега #метео" });
   await field.fill("погода");
   await field.press("Enter");
-  await expect(tags.getByRole("status")).toContainText(/#метео → #погода\. Изменено записей: \d+/);
-  await expect(tags.getByRole("button", { name: "Переименовать #погода" })).toBeFocused();
+  await expect(page.locator(".set-message")).toContainText("#метео теперь #погода");
+  await expect(tags.getByRole("button", { name: "Ещё, #погода" })).toBeFocused();
 
-  await tags.getByRole("button", { name: "Переименовать #погода" }).click();
-  await tags.getByRole("textbox", { name: "Новое имя тега #погода" }).fill("Зима");
+  await rename(page, "погода");
+  await page.getByRole("textbox", { name: "Новое имя тега #погода" }).fill("Зима");
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("alertdialog");
-  await expect(dialog).toContainText("Объединить #погода с #зима?");
+  await expect(dialog).toContainText("Объединить #погода");
+  await expect(dialog).toContainText("#зима");
   await expect(dialog.getByRole("button", { name: "Отмена" })).toBeFocused();
   await dialog.getByRole("button", { name: "Объединить" }).click();
   await expect(dialog).toBeHidden();
-  await expect(tags.getByRole("status")).toContainText(/#погода → #зима\. Изменено записей: \d+/);
+  await expect(page.locator(".set-message")).toContainText("#погода теперь #зима");
   await expect(tags.getByRole("list", { name: "Теги" }).getByRole("listitem")).toHaveCount(1);
   // the focus goes to the merged tag once the dialog is gone, not back to the page
-  await expect(tags.getByRole("button", { name: "Переименовать #зима" })).toBeFocused();
+  await expect(tags.getByRole("button", { name: "Ещё, #зима" })).toBeFocused();
 });
 
 test.describe("on a phone", () => {
@@ -54,8 +60,8 @@ test.describe("on a phone", () => {
     const tags = await openPlace(page, "atoms/tags");
     await expect(tags.getByRole("listitem").first()).toBeVisible();
     expect(await noSideScroll(page)).toBe(true);
-    await tags.getByRole("button", { name: "Переименовать #метео" }).click();
-    await tags.getByRole("textbox").fill("зима");
+    await rename(page, "метео");
+    await page.getByRole("textbox").fill("зима");
     expect(await noSideScroll(page)).toBe(true);
     await page.keyboard.press("Enter");
     await expect(page.getByRole("alertdialog")).toBeVisible();
@@ -66,9 +72,9 @@ test.describe("on a phone", () => {
 for (const theme of ["light", "dark"]) {
   test(`no axe violations in the edit of a tag, ${theme} theme`, async ({ page }) => {
     await seed(page, { "amemo.theme": theme });
-    const tags = await openPlace(page, "atoms/tags");
-    await tags.getByRole("button", { name: "Переименовать #метео" }).click();
-    const r = await new AxeBuilder({ page }).include(".setview__body").analyze();
+    await openPlace(page, "atoms/tags");
+    await rename(page, "метео");
+    const r = await new AxeBuilder({ page }).include(".modal__in").analyze();
     const bad = r.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
     expect(bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
   });
@@ -78,8 +84,9 @@ test("the same page in English", async ({ page }) => {
   await seed(page, { "amemo.locale": "en" });
   const tags = await openPlace(page, "atoms/tags");
   await expect(tags.getByRole("heading", { name: "Tags" })).toBeVisible();
-  await tags.getByRole("button", { name: "Rename #метео" }).click();
-  await tags.getByRole("textbox", { name: "New name for #метео" }).fill("зима");
+  await tags.getByRole("button", { name: "More, #метео" }).click();
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+  await page.getByRole("textbox", { name: "New name for #метео" }).fill("зима");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("alertdialog").getByRole("button", { name: "Merge" })).toBeVisible();
 });

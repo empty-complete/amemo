@@ -63,7 +63,7 @@
     "g_look": "Вид",
     "g_search": "Поиск и голос",
     "g_program": "Программа",
-    "new_in": "Папка для новых",
+    "new_in": "Папка для новых записей",
     "new_in_root": "Без папки",
     "core": {
       "map.home": "Карта на главной",
@@ -113,15 +113,14 @@
     "project_bound": "Привязано к «{{name}}».",
     "project_unbind": "Отвязать",
     "project_unbound": "{{folder}} отвязана",
-    "project_untrusted": "Доверие снято. Файл привязки к другому кристаллу остался.",
+    "project_untrusted": "Доверие снято. Папка связана с другим кристаллом.",
     "project_cancel": "Отмена",
     "project_folder_missing": "Папка не найдена.",
     "project_not_git": "Это не репозиторий git: выберите папку проекта с .git.",
     "project_service": "В кристалл Каталиста записи проекта не пишутся.",
     "project_folder_typed": "Окно выбора не открылось: впишите путь.",
     "project_invalid": "Файл .amemo.toml в этой папке не прочесть. Заменить его?",
-    "project_unbound_absent": "Папка отвязана: файла .amemo.toml в ней уже нет.",
-    "project_untrusted_unreadable": "Доверие снято; файл .amemo.toml не прочесть, он остался."
+    "project_untrusted_unreadable": "Доверие снято. Не удалось прочитать привязку."
   },
   "storage": {
     "crystal": "Кристалл",

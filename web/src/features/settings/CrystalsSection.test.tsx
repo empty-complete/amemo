@@ -34,9 +34,11 @@ test("creation rejects a duplicate, keeps the name on Back, and saves on Enter",
   await user.click(await screen.findByRole("menuitem", { name: "Новый кристалл" }));
   const field = await screen.findByRole("textbox", { name: "Имя" });
   await user.type(field, "основной");
-  expect(screen.getByRole("alert")).toHaveTextContent("Кристалл с таким именем уже есть.");
+  expect(field).toHaveAccessibleDescription("Кристалл с таким именем уже есть.");
+  expect(field.nextElementSibling).toBe(screen.getByRole("alert"));
   expect(screen.getByRole("button", { name: "Создать" })).toBeDisabled();
   await user.keyboard("{Escape}");
+  expect(field).toBeVisible();
   await user.click(await screen.findByRole("button", { name: "Назад" }));
   const kept = screen.getByRole("textbox", { name: "Имя" });
   expect(kept).toHaveValue("основной");
@@ -208,6 +210,7 @@ test("projects: the person of the local service binds a folder, replaces another
   await user.type(within(form).getByRole("textbox", { name: "Папка" }), "/home/ann/robot");
   await user.click(within(form).getByRole("button", { name: "Привязать" }));
   expect(await within(form).findByRole("alert")).toHaveTextContent("Она уже пишет в кристалл «Манипулятор»");
+  expect(within(form).getByRole("textbox").nextElementSibling).toBe(within(form).getByRole("alert"));
   expect(db.projects[0]?.crystal).toBe(WORK);
   await user.click(within(form).getByRole("button", { name: "Писать сюда" }));
   await waitFor(() => expect(db.projects.map((p) => p.crystal_name)).toEqual(["Основной"]));
@@ -217,8 +220,8 @@ test("projects: the person of the local service binds a folder, replaces another
   await user.click(within(row as HTMLElement).getByRole("button", { name: "Отвязать" }));
   await waitFor(() => expect(db.projects).toEqual([]));
   const notice = await screen.findByText("robot отвязана");
-  const result = within(notice.closest(".settings__row") as HTMLElement);
-  expect(result.getByRole("status")).toHaveTextContent("robot отвязана");
+  expect(notice).toHaveClass("set-message");
+  const result = within(notice);
   await user.click(result.getByRole("button", { name: "Вернуть" }));
   await waitFor(() => expect(db.projects[0]?.crystal).toBe(MAIN_CRYSTAL));
 });
@@ -229,7 +232,7 @@ test("projects: without the local service there is nothing to bind", async () =>
   expect(screen.queryByRole("button", { name: "Добавить папку" })).not.toBeInTheDocument();
 });
 
-test("projects: an empty list has only the button; the form takes focus, Esc closes it and gives focus back", async () => {
+test("projects: an empty list explains the button and Esc gives it focus back", async () => {
   const { http, HttpResponse } = await import("msw");
   const { server } = await import("../../mocks/node");
   const session = (await import("../../mocks/fixtures/session.json")).default;
@@ -237,6 +240,7 @@ test("projects: an empty list has only the button; the form takes focus, Esc clo
   const user = userEvent.setup();
   await renderWithApp(<SettingsView initial={`storage/c-${MAIN_CRYSTAL}/folders`} />);
   const open = await screen.findByRole("button", { name: "Добавить папку" });
+  expect(open.closest(".settings__row")).toHaveTextContent("Агенты в папке будут писать в этот кристалл");
   await user.click(open);
   const form = screen.getByRole("form", { name: "Папка для агентов" });
   expect(within(form).getByRole("textbox", { name: "Папка" })).toHaveFocus();
@@ -269,7 +273,7 @@ test("projects: refusals in the person's language, and a stale project unbinds w
   );
   db.projects = [
     {
-      root: "/home/ann/gone",
+      root: "C:\\work\\gone",
       crystal: "0193b000-0000-7000-8000-000000000001",
       crystal_name: "Основной",
       state: "trusted",
@@ -291,12 +295,14 @@ test("projects: refusals in the person's language, and a stale project unbinds w
   expect(await within(form).findByText("Папка не найдена.")).toBeInTheDocument();
   await user.click(within(form).getByRole("button", { name: "Отмена" }));
   const guard = screen.getByRole("dialog", { name: "Папка для агентов" });
-  expect(within(guard).getByRole("alert")).toHaveTextContent("Набранное пропадёт.");
+  expect(within(guard).getByText("Набранное пропадёт.").closest(".modal__foot")).toBeTruthy();
+  expect(form).toBeVisible();
   expect(within(guard).getByRole("button", { name: "Назад" })).toHaveFocus();
   await user.click(within(guard).getByText("Закрыть"));
   const [row] = within(screen.getByRole("list", { name: "Проекты" })).getAllByRole("listitem");
   await user.click(within(row as HTMLElement).getByRole("button", { name: "Отвязать" }));
-  expect(await screen.findByText("Папка отвязана: файла .amemo.toml в ней уже нет.")).toBeInTheDocument();
+  expect(await screen.findByText("gone отвязана")).toHaveClass("set-message");
+  expect(screen.queryByRole("button", { name: "Вернуть" })).toBeNull();
 });
 
 test("the new-record destination follows the same choice as capture", async () => {

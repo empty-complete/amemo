@@ -8,7 +8,7 @@ import { useFolderPicker } from "../../ui/pickFolder";
 import { RegionState } from "../../ui/RegionState";
 import { say } from "../write/submitQueue";
 import { Gray, Row, Switch } from "./Row";
-import { useDocumentSettings } from "./useDocumentSettings";
+import { useDocumentSave, useDocumentSettings } from "./useDocumentSettings";
 import "./settings.css";
 import "./i18n/load";
 import "../documents/i18n/load";
@@ -33,6 +33,7 @@ export function DocumentSettings({ scans }: { scans?: boolean }) {
   const { t, i18n } = useTranslation();
   const langName = (code: string) => ocrLanguageName(code, i18n.language);
   const { view, save } = useDocumentSettings();
+  const folder = useDocumentSave();
   const [path, setPath] = useState("");
   const picker = useFolderPicker();
   const shown = view.data?.docs.path ?? "";
@@ -63,14 +64,14 @@ export function DocumentSettings({ scans }: { scans?: boolean }) {
       </>
     );
   const choose = (next: string) => {
-    if (next === shown || save.isPending) return;
-    save.mutate(
+    if (next === shown || folder.isPending) return;
+    folder.mutate(
       { docs: next || null },
       {
         onSuccess: () => {
           if (next)
             say("documents-folder", t("docset.docs_done"), t("write.undo"), () =>
-              save.mutate({ docs: shown || null }),
+              folder.mutate({ docs: shown || null }),
             );
         },
       },
@@ -79,12 +80,12 @@ export function DocumentSettings({ scans }: { scans?: boolean }) {
   const error = save.error && errorText(save.error, t("region.offline"));
   const change = save.variables;
   const folderError =
-    save.error instanceof ApiError && save.error.code === "not_a_folder"
-      ? t("docset.docs_not_found", { path: change?.docs })
-      : change?.docs !== undefined && error;
+    folder.error instanceof ApiError && folder.error.code === "not_a_folder"
+      ? t("docset.docs_not_found", { path: folder.variables?.docs })
+      : folder.error && errorText(folder.error, t("region.offline"));
   const native = picker.available && !picker.failed && !v.docs.locked;
   const { ocr } = v;
-  const on = ocr.mode !== "none";
+  const on = ocr.mode !== "none" || (save.isPending && change?.ocr === "tesseract");
   const ticked = ocr.languages.filter((l) => ocr.installed.includes(l));
   const asked = change?.ocr_languages ?? (change?.ocr === "tesseract" ? ocr.languages : []);
   const missing = asked.filter((l) => !ocr.installed.includes(l));
@@ -108,7 +109,7 @@ export function DocumentSettings({ scans }: { scans?: boolean }) {
           <Button
             size="sm"
             variant="outline"
-            isDisabled={picker.open || save.isPending}
+            isDisabled={picker.open || folder.isPending}
             onPress={async () => {
               const next = await picker.pick(shown);
               if (next) choose(next);
@@ -123,7 +124,7 @@ export function DocumentSettings({ scans }: { scans?: boolean }) {
             value={path}
             placeholder={t("docset.docs_none")}
             spellCheck={false}
-            disabled={v.docs.locked || save.isPending}
+            disabled={v.docs.locked || folder.isPending}
             onChange={(e) => setPath(e.target.value)}
             onBlur={() => choose(path.trim())}
             onKeyDown={(e) => {
@@ -145,11 +146,11 @@ export function DocumentSettings({ scans }: { scans?: boolean }) {
         <Switch
           label={t("docset.ocr")}
           checked={on}
-          disabled={ocr.locked || save.isPending}
+          disabled={ocr.locked || (save.isPending && !missing.length)}
           onChange={(active) => save.mutate({ ocr: active ? "tesseract" : "none" })}
         />
       </Row>
-      {(on || (save.isPending && change?.ocr === "tesseract")) && (
+      {on && (
         <Row
           label={t("docset.ocr_langs")}
           info={!picked.length && t("docset.ocr_no_language")}

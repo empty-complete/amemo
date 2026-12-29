@@ -2,6 +2,7 @@
 import { Button } from "@heroui/react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import "./i18n/load";
 
 /** lose — something goes with the window; leave — it closes. ×, Esc, a press beside and [Отмена] all come to `close`:
  * the first one asks, the next one is [Назад]. Only [Закрыть] of the question leaves. */

@@ -185,6 +185,8 @@ export function ModelWindow({
           <span id={id}>{words}</span>
         </Fault>
       )}
+      {check.isPending && <Waiting>{t("speech.testing")}</Waiting>}
+      {guard && loading && <p role="alert">{t("speech.guard")}</p>}
       <WindowFoot>
         {!ready && !job && (
           <Button variant="ghost" onPress={close} isDisabled={busy}>
@@ -193,23 +195,18 @@ export function ModelWindow({
         )}
         {guard && loading ? (
           <>
-            <span>{t("speech.guard")}</span>
-            <Button variant="ghost" onPress={() => setGuard(false)}>
+            <Button variant="outline" autoFocus isDisabled={busy} onPress={() => setGuard(false)}>
               {t("speech.back")}
             </Button>
             <Button variant="danger" isPending={stop.isPending} onPress={() => stop.mutate()}>
               {t("speech.stop")}
             </Button>
           </>
-        ) : job ? (
-          <Button
-            variant="outline"
-            isPending={stop.isPending}
-            onPress={() => (loading ? stop.mutate() : close())}
-          >
+        ) : loading ? (
+          <Button variant="outline" isPending={stop.isPending} onPress={() => stop.mutate()}>
             {t("speech.stop")}
           </Button>
-        ) : facts && (ready || facts.installed) ? (
+        ) : job || check.isPending ? null : facts && (ready || facts.installed) ? (
           <>
             {ready && state.model !== facts.id && (
               <Button variant="ghost" onPress={close} isDisabled={busy}>
@@ -228,11 +225,7 @@ export function ModelWindow({
             {t("speech.download")}
           </Button>
         ) : (
-          <Button
-            isDisabled={!link.trim()}
-            isPending={check.isPending}
-            onPress={() => check.mutate(link.trim())}
-          >
+          <Button isDisabled={!link.trim()} onPress={() => check.mutate(link.trim())}>
             {t("speech.check")}
           </Button>
         )}

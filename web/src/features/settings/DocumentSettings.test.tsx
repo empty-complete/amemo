@@ -172,7 +172,8 @@ test("a configured language that is not downloaded is not chosen, and turning re
   await user.click(toggle);
   expect(await screen.findByText("Скачиваем: Русский")).toBeInTheDocument();
   expect(screen.getByText("Скачиваем: Английский")).toBeInTheDocument();
-  expect(toggle).toBeDisabled();
+  expect(toggle).toBeChecked();
+  expect(toggle).toBeEnabled();
   expect(sent).toEqual([{ ocr: "tesseract" }]);
   release();
 });
@@ -208,9 +209,10 @@ test("a picked language joins the installed ones and is a chip at once, while it
     ),
     http.put("*/api/v1/settings/documents", async ({ request }) => {
       sent.push(await request.json());
-      await new Promise<void>((done) => {
-        release = done;
-      });
+      if (sent.length === 1)
+        await new Promise<void>((done) => {
+          release = done;
+        });
       return HttpResponse.json(view());
     }),
   );
@@ -221,7 +223,14 @@ test("a picked language joins the installed ones and is a chip at once, while it
   await waitFor(() => expect(sent).toEqual([{ ocr_languages: ["rus", "deu", "eng"] }]));
   expect(await screen.findByText("Скачиваем: Английский")).toBeInTheDocument();
   expect(screen.getByRole("combobox", { name: "Языки сканов" })).toBeDisabled();
+  const folder = screen.getByRole("textbox", { name: "Папка документов" });
+  expect(folder).toBeEnabled();
+  expect(screen.getByRole("switch", { name: "Распознавать сканы" })).toBeEnabled();
+  await user.type(folder, "/docs{Enter}");
+  expect(screen.getByText("Скачиваем: Английский")).toBeInTheDocument();
+  expect(sent).toHaveLength(1);
   release();
+  await waitFor(() => expect(sent.at(-1)).toEqual({ docs: "/docs" }));
 });
 
 test.each([

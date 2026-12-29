@@ -291,9 +291,9 @@ test("окно настроек: Ctrl+, разделы и поиск; карту
     "page",
   );
   await win.getByRole("searchbox", { name: "Найти настройку" }).fill("папка для");
-  await win.getByRole("button", { name: "Папка для новых" }).click();
+  await win.getByRole("button", { name: "Папка для новых записей" }).click();
   // поле пути с подсказками папок (datalist) — для доступности это combobox
-  await expect(win.getByRole("combobox", { name: "Папка для новых" })).toBeVisible();
+  await expect(win.getByRole("combobox", { name: "Папка для новых записей" })).toBeVisible();
   await win.getByRole("button", { name: "Общие", exact: true }).click();
   await win.getByRole("switch", { name: "Карта на главной", exact: true }).uncheck();
   await win.getByRole("button", { name: "Закрыть" }).click();

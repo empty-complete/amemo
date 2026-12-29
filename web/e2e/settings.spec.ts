@@ -58,10 +58,15 @@ const offGrid = (sheet: Locator, finished: boolean) =>
     // On a page with «…» the buttons and fields end one cell before the edge, beside the menu column.
     const tail = page.querySelector(".setitem:has(.setitem__act > .button) .setitem__menu");
     const beside = tail && box(tail).width > 0 && (box(page).width >= 480 || tail.closest("[data-short]"));
+    const paired = page.querySelector(
+      ".settings__ctl > .button:not(.button--icon-only):has(~ .button--icon-only[aria-haspopup])",
+    );
     const controlEdge =
-      tail && beside && tail.parentElement
-        ? box(tail).left - Number.parseFloat(getComputedStyle(tail.parentElement).columnGap)
-        : edge;
+      paired && box(page).width >= 480
+        ? box(paired).right
+        : tail && beside && tail.parentElement
+          ? box(tail).left - Number.parseFloat(getComputedStyle(tail.parentElement).columnGap)
+          : edge;
     for (const row of all(page, ".setgroup__rows > .settings__row, .setlist > li")) {
       if (!near(box(row).right, edge)) say(row, `the row ends at ${box(row).right}, not ${edge}`);
       if (!strict) continue;
@@ -95,6 +100,8 @@ const offGrid = (sheet: Locator, finished: boolean) =>
         // a cell or a line; under 608 px a line takes the whole width
         if (wide && !near(width, 168) && !near(width, 344)) say(row, `a control ${width} wide`);
         const line = x.matches(".fld, .react-aria-ComboBox, .uisel--line");
+        if (phone && !line && x.matches(".settings__ctl > :only-child") && !near(width, 168))
+          say(row, `a cell ${width} wide`);
         if (line && !near(width, wide ? 344 : box(page).width)) say(row, `a line ${width} wide`);
       }
     }
@@ -139,6 +146,42 @@ test("every place keeps the grid: one right edge, two widths of a control, a nam
   }
   // the page itself does not move from one place to the next either
   for (const [width, ends] of edges) expect([...ends], `the right edges at ${width}`).toHaveLength(1);
+});
+
+test("search results line up controls and arrows at the right edge", async ({ page }) => {
+  await seed(page);
+  await page.goto("./?settings=menu");
+  await page.getByRole("searchbox", { name: "Найти настройку" }).fill("вид");
+  const list = page.locator(".setview[data-find] .setlist");
+  await expect(list.locator(".setitem__menu > svg").first()).toBeVisible();
+  await expect(list.locator(".setitem__act > *").first()).toBeVisible();
+  await still(page);
+  const ends = await list.evaluate((el) =>
+    [...el.querySelectorAll(".setitem__act:not(:empty), .setitem__menu:not(:empty)")].map((x) =>
+      Math.round(el.getBoundingClientRect().right - x.getBoundingClientRect().right),
+    ),
+  );
+  expect([...new Set(ends)]).toEqual([0]);
+});
+
+test("speech and library progress bars have the theme and height of the search bar", async ({ page }) => {
+  await seed(page);
+  const sheet = await openPlace(page, "general");
+  const bars = await sheet.evaluate((el) =>
+    ["docset__progress", "speech-progress", "zotero__count"].map((name) => {
+      const row = document.createElement("span");
+      row.className = name;
+      const bar = row.appendChild(document.createElement("progress"));
+      bar.value = 0.5;
+      el.append(row);
+      const style = getComputedStyle(bar);
+      const look = [style.appearance, style.height, style.backgroundColor];
+      row.remove();
+      return look;
+    }),
+  );
+  expect(bars[1]).toEqual(bars[0]);
+  expect(bars[2]).toEqual(bars[0]);
 });
 
 test("a column stays where it is when a row, a button or the last «…» goes", async ({ page, isMobile }) => {

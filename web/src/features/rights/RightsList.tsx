@@ -8,7 +8,7 @@ import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { Select } from "../../ui/Select";
 import { SelectFind } from "../../ui/SelectFind";
-import { Group, Item } from "../settings/Row";
+import { Group, Item, SearchField } from "../settings/Row";
 import { hush, say } from "../write/submitQueue";
 import { rightOptions } from "./options";
 import {
@@ -24,6 +24,7 @@ import {
   type Sort,
   useRights,
 } from "./rights";
+import "../settings/i18n/load";
 import "./i18n/load";
 import "./rights.css";
 
@@ -258,14 +259,7 @@ function Lists({
       <Group short>
         <ul className="setlist">{both}</ul>
       </Group>
-      <input
-        className="fld rights__find"
-        type="search"
-        aria-label={t("rights.find")}
-        placeholder={t("rights.find")}
-        value={find}
-        onChange={(e) => setFind(e.target.value)}
-      />
+      <SearchField className="rights__find" label={t("rights.find")} value={find} onChange={setFind} />
       <Group short>
         <ul className="setlist">
           {rows}

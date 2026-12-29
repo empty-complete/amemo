@@ -24,3 +24,10 @@
 .styles-set__line {
   flex-wrap: wrap;
 }
+.styles-set__bad {
+  display: grid;
+  gap: var(--s-2xs);
+  min-width: 0;
+  max-width: 100%;
+  text-align: start;
+}

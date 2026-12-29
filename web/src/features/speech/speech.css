@@ -79,11 +79,6 @@
   gap: var(--s-xs);
   font-variant-numeric: tabular-nums;
 }
-.speech-progress progress {
-  width: 100%;
-  height: var(--s-xs);
-  accent-color: var(--accent);
-}
 @container settings (max-width: 29.99rem) {
   .setitem:has(.speech-progress) :is(.setitem__text, .setitem__sub) {
     display: contents;

@@ -64,6 +64,26 @@ test("the menu: seven places in their order, the open one is marked", async () =
   expect(menu().getByRole("button", { name: "Профиль" })).not.toHaveAttribute("aria-current");
 });
 
+test("the mark finds a place that was still gray until the session answered", async () => {
+  let release = () => {};
+  const wait = new Promise<void>((done) => {
+    release = done;
+  });
+  server.use(
+    http.get("*/api/v1/session", async () => {
+      await wait;
+      return HttpResponse.json({ ...session, local: true, person: db.person });
+    }),
+  );
+  const { container } = await renderWithApp(<SettingsView initial="keeper" />);
+  expect(container.querySelector(".setview__sec .setgray")).toBeInTheDocument();
+  expect(container.querySelector(".setview__mark")).toHaveAttribute("hidden");
+  release();
+  expect(await menu().findByRole("button", { name: "Каталист" })).toHaveAttribute("aria-current", "page");
+  expect(container.querySelector(".setview__mark")).not.toHaveAttribute("hidden");
+  expect(container.querySelector(".setview__sec .setgray")).toBeNull();
+});
+
 test("«Каталист» is his figure: with its circle in the menu, alive before his name", async () => {
   await renderWithApp(<SettingsView initial="keeper" />);
   const place = await menu().findByRole("button", { name: "Каталист" });
@@ -137,11 +157,11 @@ test("«Атомы»: the tags and the kinds behind «›» with their numbers, 
   const place = within(screen.getByRole("region", { name: "Атомы" }));
   expect(await place.findByRole("button", { name: /^Теги\s*\d+$/ })).toBeInTheDocument();
   expect(await place.findByRole("button", { name: /^Виды записей\s*\d+$/ })).toBeInTheDocument();
-  expect(place.getByRole("combobox", { name: "Папка для новых" })).toHaveAttribute(
+  expect(place.getByRole("combobox", { name: "Папка для новых записей" })).toHaveAttribute(
     "placeholder",
     "Без папки",
   );
-  expect(selectTrigger("@ отмечает")).toBeInTheDocument();
+  expect(selectTrigger("Знак @ в записи")).toBeInTheDocument();
   // the rows say it all: no line under them
   expect(container.querySelector(".settings__row small")).toBeNull();
 });

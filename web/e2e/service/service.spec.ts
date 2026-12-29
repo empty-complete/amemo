@@ -213,7 +213,7 @@ test("подборка: антология — zip и HTML-отчёт", async ({
   expect(problems).toEqual([]);
 });
 
-test("свой вид на службе: страница вида, сразу запись по нему, удаление при записях — отказ", async ({
+test("свой вид на службе: страница вида, сразу запись по нему, переход к записям вида", async ({
   page,
 }) => {
   // длинный путь по службе: сохранение вида, запись с окном отмены 6,5 с, снова страница вида
@@ -244,12 +244,10 @@ test("свой вид на службе: страница вида, сразу �
   expect(rec.payload.qualifiers?.[0]?.value_text).toBe("растяжка ослабла");
 
   await openPlace(page, "atoms/kinds/obkhod_ploshchadki");
-  await expect(place.getByRole("link", { name: "1 запись", exact: true })).toBeVisible();
-  await place.getByRole("button", { name: "Ещё", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Удалить", exact: true }).click();
-  const held = place.getByRole("alert");
-  await expect(held).toHaveText("Сначала смените вид у 1 записи");
-  await held.getByRole("link").click();
+  const held = place.getByRole("link", { name: "Показать 1 запись", exact: true });
+  await expect(held).toBeVisible();
+  await expect(place.getByRole("button", { name: "Удалить вид" })).toHaveCount(0);
+  await held.click();
   await expect(page.locator("main .page-head .count")).toHaveText("1 запись");
   await expect(page.getByRole("main").getByRole("link", { name: /Обход 10 ноября/ })).toBeVisible();
   expect(problems).toEqual([]);

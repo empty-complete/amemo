@@ -48,7 +48,7 @@ import {
   type Setting,
   type Spot,
 } from "./places";
-import { Item, None } from "./Row";
+import { Gray, Item, None, SearchField } from "./Row";
 import { MENU } from "./store";
 import { intoView, onPhone, usePhone, useTurn } from "./turn";
 import "./settings.css";
@@ -106,6 +106,7 @@ export function SettingsView({
   const kind = kindOf(spot.page);
   const helper = spot.section === "keeper" ? helperOf(spot.page) : undefined;
   const finding = query.trim() !== "";
+  const places = PLACES.filter((x) => !known || allows(met, x.needs));
 
   const go = (next: Spot, focus?: string, row?: string) => {
     const step = next.section === spot.section && !finding ? depth(next) - depth(spot) : 0;
@@ -242,64 +243,49 @@ export function SettingsView({
           <h1>{t("settings.title")}</h1>
           {phone && turn.menu && cross}
         </div>
-        <div className="setview__find">
-          <Icon name="search" />
-          <input
-            ref={field}
-            className="fld"
-            type="search"
-            aria-label={t("settings.find")}
-            placeholder={t("settings.find")}
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              turn.show(true);
-            }}
-            onKeyDown={(e) => {
-              // the first Esc clears the search, the next one closes the window
-              if (e.key !== "Escape" || !query) return;
-              e.preventDefault();
-              e.stopPropagation();
-              setQuery("");
-            }}
-          />
-          {query && (
-            <button
-              type="button"
-              aria-label={t("settings.clear")}
-              onClick={() => {
-                setQuery("");
-                field.current?.focus();
-              }}
-            >
-              <Icon name="close" size={12} />
-            </button>
-          )}
-        </div>
+        <SearchField
+          field={field}
+          label={t("settings.find")}
+          value={query}
+          onChange={(value) => {
+            setQuery(value);
+            turn.show(true);
+          }}
+        />
         <div className="setview__menu" ref={menu}>
-          <SelectionPill className="setview__mark chosen-mark" selected={finding ? null : spot.section} />
+          <SelectionPill
+            className="setview__mark chosen-mark"
+            selected={finding ? null : spot.section}
+            among={known ? places.map((x) => x.id).join(" ") : ""}
+          />
           <ul>
-            {PLACES.filter((x) => allows(met, x.needs)).map((x) => (
-              <li key={x.id}>
-                <button
-                  type="button"
-                  className="setview__sec"
-                  data-sec={x.id}
-                  data-pill-key={x.id}
-                  aria-current={!finding && x.id === spot.section ? "page" : undefined}
-                  aria-label={x.icon === "catalyst" && dot ? t("settings.says") : undefined}
-                  onClick={() => go({ section: x.id }, onPhone() ? "h2" : undefined)}
-                >
-                  {x.icon === "catalyst" ? (
-                    <CatalystCrystal state="idle" size={16} still decorative dot={dot} />
-                  ) : (
-                    <Icon name={x.icon} />
-                  )}
-                  <span>{t(x.title)}</span>
-                  <Icon name="chev" className="setview__chev" />
-                </button>
-              </li>
-            ))}
+            {places.map((x) =>
+              !known && x.needs ? (
+                <li key={x.id} className="setview__sec" aria-hidden="true">
+                  <Gray of="text" />
+                </li>
+              ) : (
+                <li key={x.id}>
+                  <button
+                    type="button"
+                    className="setview__sec"
+                    data-sec={x.id}
+                    data-pill-key={x.id}
+                    aria-current={!finding && x.id === spot.section ? "page" : undefined}
+                    aria-label={x.icon === "catalyst" && dot ? t("settings.says") : undefined}
+                    onClick={() => go({ section: x.id }, onPhone() ? "h2" : undefined)}
+                  >
+                    {x.icon === "catalyst" ? (
+                      <CatalystCrystal state="idle" size={16} still decorative dot={dot} />
+                    ) : (
+                      <Icon name={x.icon} />
+                    )}
+                    <span>{t(x.title)}</span>
+                    <Icon name="chev" className="setview__chev" />
+                  </button>
+                </li>
+              ),
+            )}
           </ul>
         </div>
       </nav>

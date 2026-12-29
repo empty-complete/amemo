@@ -142,7 +142,7 @@ test("a full list of 200 people is not all of them: the 201st name is asked from
 test("the kind @ marks is chosen in Settings: person by default", async () => {
   expect(mentionKind()).toBe("person");
   await renderWithApp(<SettingsView initial="files" />);
-  const select = await waitFor(() => selectTrigger("@ отмечает"));
+  const select = await waitFor(() => selectTrigger("Знак @ в записи"));
   await userEvent.click(select);
   await userEvent.click(await screen.findByRole("option", { name: "Изделие" }));
   expect(mentionKind()).toBe("artifact");

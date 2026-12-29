@@ -3,6 +3,8 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { api } from "../../api/client";
 import { sampleNotice } from "../../mocks/catalystNotices";
+import { db } from "../../mocks/db";
+import { rightsMock } from "../../mocks/rights";
 import { catalyst, catalystPage, rowOf } from "../../test/catalyst";
 import { holdLeaving } from "../../test/leaving";
 
@@ -29,6 +31,23 @@ test("two switches and the counts of what is kept; «Договорились» 
   ]);
   await user.click(await press(/^Что запомнил/));
   expect(go).toHaveBeenCalledWith("memory/notes");
+});
+
+test("when his memory crystal is closed the warning opens his crystals", async () => {
+  catalyst();
+  const id = "0193b7c2-0000-7000-8000-00000000c003";
+  db.crystals.push({
+    id,
+    name: "Память",
+    main: false,
+    purpose: "catalyst",
+    created_at: "2026-01-10T09:00:00Z",
+  });
+  rightsMock.state.chosen.set(`catalyst ${id}`, "read");
+  const { go } = await catalystPage("memory");
+  const row = rowOf(await screen.findByText("Некуда записывать"));
+  await userEvent.click(within(row).getByRole("button", { name: "Открыть" }));
+  expect(go).toHaveBeenCalledWith("crystals");
 });
 
 test("what he remembers can be corrected and forgotten, a lesson of his only forgotten", async () => {
@@ -110,6 +129,9 @@ test("more than eight sentences are searched", async () => {
   expect(screen.getAllByRole("listitem")).toHaveLength(1);
   await user.type(find, "0");
   expect(screen.getByText("Ничего не нашлось")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Очистить" }));
+  expect(find).toHaveFocus();
+  expect(screen.getAllByRole("listitem")).toHaveLength(9);
 });
 
 test("«Договорились» keeps a «Да», and [Как раньше] can be taken back", async () => {

@@ -11,7 +11,7 @@ import { useMaintenance, useMaintenanceActions } from "../maintenance/api";
 import { CATALYST, useRights } from "../rights/rights";
 import { PageHead } from "../settings/PageHead";
 import type { PageProps } from "../settings/places";
-import { GrayRows, Group, None, PageRow, Row } from "../settings/Row";
+import { Fault, GrayRows, Group, None, PageRow, Row, SearchField } from "../settings/Row";
 import { Confirm } from "../team/Confirm";
 import { remark, say } from "../write/submitQueue";
 import { useNotices } from "./api";
@@ -23,6 +23,7 @@ import { Failed, Toggle } from "./parts";
 import { useProfileConsent } from "./profile";
 import { Lines, Typed } from "./Typed";
 import "../rights/i18n/load";
+import "../settings/i18n/load";
 
 /** So many sentences need no search. */
 const FEW = 8;
@@ -62,9 +63,16 @@ export function Memory({ go }: Pick<PageProps, "go">) {
       <Toggle
         label={t("keeper.memory.writes")}
         on={writes}
-        fault={faultOf("writes") ?? (writes && closed ? t("rights.nowhere") : undefined)}
+        fault={faultOf("writes")}
         set={(on) => void run("writes", () => change.mutateAsync({ keeper_writes: on }))}
       />
+      {writes && closed && (
+        <Row label={<Fault>{t("rights.nowhere")}</Fault>}>
+          <Button size="sm" variant="outline" onPress={() => go("crystals")}>
+            {t("storage.open")}
+          </Button>
+        </Row>
+      )}
       <ProfileConsent />
       <PageRow
         label={t("settings.keeper.notes")}
@@ -140,14 +148,7 @@ export function Sentences({ of }: { of: Sheet }) {
           <Group>
             {all.length > FEW && (
               <div className="setblock">
-                <input
-                  className="fld"
-                  type="search"
-                  aria-label={t("keeper.memory.find")}
-                  placeholder={t("keeper.memory.find")}
-                  value={find}
-                  onChange={(e) => setFind(e.target.value)}
-                />
+                <SearchField label={t("keeper.memory.find")} value={find} onChange={setFind} />
               </div>
             )}
             {shown.length ? (

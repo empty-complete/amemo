@@ -457,10 +457,8 @@ export default ({ t, open, openMenu, shot, box, find, json, phone, team }) => {
       await place
         .getByRole("button", { name: t("kindpage.remove", { name: "Кто был" }), exact: true })
         .click();
-      await place.getByRole("button", { name: t("record.more"), exact: true }).click();
       await shot(page, "145-kind-removed");
-      await row(page, t("kindpage.delete")).click();
-      const held = place.getByRole("alert");
+      const held = place.locator(".kindpage__head").getByRole("link");
       await held.waitFor();
       await shot(page, "145-kind-in-use", { held: await box(held) });
       await open(page, "/ui/?settings=atoms/kinds/decision");

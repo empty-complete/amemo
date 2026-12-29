@@ -12,7 +12,7 @@
 атомов parameter о записи, их показывает блок «Свойства» (profile.card).
 
 Тип — из ui.fields[path].type, иначе по пути (infer). Подпись и подсказка — из ui.fields, иначе из словаря property,
-иначе подпись поля записи (LABELS), иначе сам путь. Блок ui сводится по порядку применения шаблонов: поле — по path,
+иначе подпись поля записи (LABELS), иначе «Поле». Блок ui сводится по порядку применения шаблонов: поле — по path,
 body, widgets и каждое свойство style — у последнего шаблона, где они заданы. Величины ui заменяют общее поле
 content.values; их обязательность — ui.fields[path].required, иначе: правило content.values просит хотя бы одно
 значение, поэтому величина обязательна, только если она одна.
@@ -43,7 +43,8 @@ VALUES = "content.values"
 LABELS = {
     "about": {"ru": "О чём", "en": "About"},
     "tags": {"ru": "Теги", "en": "Tags"},
-    "codes": {"ru": "Коды", "en": "Codes"},
+    "codes": {"ru": "Шифр", "en": "Code"},
+    "edition_of": {"ru": "Редакция чего", "en": "Edition of"},
     "aliases": {"ru": "Другие имена", "en": "Aliases"},
     "valid_from": {"ru": "Действует с", "en": "Valid from"},
     "valid_to": {"ru": "Действует до", "en": "Valid to"},
@@ -226,7 +227,7 @@ def _form(ctx: _Vocab, target: str, code: str) -> tuple[list[dict], str, list[st
             hint = None
         if own.get("type"):
             ftype = own["type"]
-        out.append(_field(key, path, ftype, label=own.get("label") or label or {"ru": path, "en": path},
+        out.append(_field(key, path, ftype, label=own.get("label") or label or {"ru": "Поле", "en": "Field"},
                           hint=own.get("hint") or hint, required=required, extra=extra))
     return out, body or BODY_DEFAULT, list(widgets or WIDGETS_DEFAULT), start, style
 
@@ -351,7 +352,7 @@ def has_property(form: list[dict], code: str) -> bool:
 
 def templates_of(conn: psycopg.Connection, crystal=None) -> dict[str, dict]:
     """What an agent fills in, by the code of the kind: `start`, the text a new record begins with, and `properties`,
-    the lines above it with the place each one is written to. «О чём», «Теги» and «Коды» are in every kind and are not
+    the lines above it with the place each one is written to. «О чём», «Теги» and «Шифр» are in every kind and are not
     named; a kind with neither has no entry."""
     out = {}
     for view in views(conn, crystal=crystal):

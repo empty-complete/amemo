@@ -248,7 +248,7 @@ export default ({ t, open, openPlace, shot, phone, base }) => {
     if (name === "general-model") return;
     await field.fill(name.endsWith("-unclear") ? "Whisper" : link);
     await button(modal, "speech.check").click();
-    if (name.endsWith("-checking")) return;
+    if (name.endsWith("-checking")) return modal.getByText(t("speech.testing")).waitFor();
     if (["refused", "unclear", "space"].includes(name.split("-").at(-1))) {
       await modal.getByRole("alert").waitFor();
       return;
