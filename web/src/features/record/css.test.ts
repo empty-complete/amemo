@@ -62,7 +62,10 @@ test("панель на телефоне занимает окно до нижн
 });
 
 test("у места записи уступает ширина, у вопроса о совместном письме нет", () => {
-  expect(src("record/page.css")).toMatch(/\.meta__need \{\s*flex-shrink: 0;/);
+  const css = src("record/page.css");
+  expect(css).toMatch(/\.meta__need \{\s*flex-shrink: 0;/);
+  expect(css).toContain(".meta__place + .meta__need {\n  max-width: calc(100% - 4rem);");
+  expect(css).toMatch(/\.rec\[data-room="narrow"\] :is\(\.rec__meta[^{}]+\{\s*flex-wrap: wrap;/);
 });
 
 test("короткое сообщение без кнопки и название одноимённой записи", () => {
