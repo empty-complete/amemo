@@ -484,6 +484,24 @@ test("signing in outside the bar also clears a refusal after a signed-out readin
   expect(await win.findByRole("button", { name: "Try again" })).toBeVisible();
 });
 
+test("a pass keeps its progress and Pause while the Catalyst switch is off", async () => {
+  const user = userEvent.setup();
+  await api.PUT("/chat/agents", { body: { slot: "linker", profile: "claude-code:claude-opus-5-5" } });
+  await api.PUT("/catalyst/settings", { body: { enabled: false } });
+  const { bar: footer, client } = await bar();
+  const figure = await within(footer).findByRole("button", { name: "Catalyst is off" });
+  await waitFor(() => expect(client.getQueryData(["maintenance"])).toBeDefined());
+  server.use(maintenance(synthetic.running));
+  await client.invalidateQueries({ queryKey: ["maintenance"] });
+  await waitFor(() => expect(figure).toHaveAccessibleName(/^Catalyst: Looking for links/));
+  expect(figure.querySelector("[data-catalyst]")).toHaveAttribute("data-state", "thinking");
+  await user.click(figure);
+  const win = within(await screen.findByRole("dialog"));
+  expect(win.getByText(/^Looking for links/)).toBeVisible();
+  expect(win.getByRole("button", { name: "Pause" })).toBeEnabled();
+  expect(win.queryByRole("button", { name: "Turn on" })).toBeNull();
+});
+
 test("a running pass replaces the previous sign-in failure with its progress and Pause", async () => {
   const user = userEvent.setup();
   server.use(keeper("background_error", "auth_required"), maintenance(synthetic.running));
