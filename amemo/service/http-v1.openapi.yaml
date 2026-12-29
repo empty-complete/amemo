@@ -8532,7 +8532,7 @@ paths:
               type: object
               required: [action]
               properties:
-                action: { type: string, enum: [update, merge_sets, pair_equal, send_cards, update_cards, later, stop], description: "send_cards — «Отправить» of the line «Изменены у вас: N»: the changed own cards leave as edits of the cloud cards in one request, only with a connection (409 needs_connection; 409 card_home_old — an older server would erase fields of every one of them); update_cards — «Обновить» of «Новее в кристалле: N»: the own cards take the fields of the cloud cards (lit-32). Neither needs stamp" }
+                action: { type: string, enum: [update, merge_sets, pair_equal, send_cards, update_cards, later, stop], description: "send_cards — «Отправить» of the line «Документы изменены у вас: N»: the changed own cards leave as edits of the cloud cards in one request, only with a connection (409 needs_connection; 409 card_home_old — an older server would erase fields of every one of them); update_cards — «Обновить» of «Документы новее в кристалле: N»: the own cards take the fields of the cloud cards (lit-32). Neither needs stamp" }
                 stamp: { type: string, description: "CrystalVersions.stamp; required except for later and stop" }
       responses:
         "200": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/CrystalVersionsRun" } } } }
@@ -15002,7 +15002,7 @@ components:
             equal: { type: integer, minimum: 0, description: "«Точно такие же, но записаны отдельно»: unpaired records with equal version keys" }
         documents:
           type: object
-          description: "Pairs of document cards, compared in their wire form (lit-32, literature 10.9); they are not in counts. changed — «Изменены у вас: N» (the cloud card gains by a merge by fields); newer — «Новее в кристалле: N» (only the own card gains); look — «Нужно посмотреть: N» (both changed one field)"
+          description: "Pairs of document cards, compared in their wire form (lit-32, literature 10.9); they are not in counts. changed — «Документы изменены у вас: N» (the cloud card gains by a merge by fields); newer — «Документы новее в кристалле: N» (only the own card gains); look — «Документы, нужно посмотреть: N» (both changed one field)"
           required: [changed, newer, look]
           properties:
             changed: { type: integer, minimum: 0 }

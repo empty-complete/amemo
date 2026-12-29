@@ -1,6 +1,6 @@
-// Document cards in the crystal summary (lit-32, literature 10.9). «Отправить» on «Изменены у вас: 300»
-// sends all edits in one request. «Обновить» on «Новее в кристалле: 12» takes cloud fields into my cards.
-// «Нужно посмотреть: 3» counts cards where both sides changed the same field. Equal cards have no line.
+// Document cards in the crystal summary (lit-32, literature 10.9). «Отправить» on «Документы изменены у вас: 300»
+// sends all edits in one request. «Обновить» on «Документы новее в кристалле: 12» takes cloud fields into my cards.
+// «Документы, нужно посмотреть: 3» counts cards where both sides changed the same field. Equal cards have no line.
 import { Button } from "@heroui/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
