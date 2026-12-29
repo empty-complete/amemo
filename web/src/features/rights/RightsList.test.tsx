@@ -128,7 +128,7 @@ test("a server that gives less stands apart, and the wider right cannot be chose
   state.server.set(id(204), "read");
   state.server.set(id(205), "deny");
   await list("codex");
-  expect(screen.getByRole("tooltip", { name: /amemo просит об этом/ })).toBeInTheDocument();
+  expect(screen.getByRole("tooltip", { name: /Это просьба, не запрет/ })).toBeInTheDocument();
   expect(screen.getByRole("tooltip", { name: /Изменения сразу увидят/ })).toBeInTheDocument();
   expect(screen.getByText("Нет доступа на сервере")).toBeInTheDocument();
   expect(selectTrigger("Архив")).toBeDisabled();

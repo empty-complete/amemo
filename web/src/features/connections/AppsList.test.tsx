@@ -244,13 +244,13 @@ test("another site is let in after the copy of the address, and the row says unt
   const notes = { redirect_host: "notes.example.net", client_name: "Notes", known: false };
   expect(() => cloudMock.ask(notes)).toThrow("window_closed");
   await press(user, "Скопировать адрес MCP");
-  expect(await screen.findByText(/^ждём вход до \d/)).toBeInTheDocument();
+  expect(await screen.findByText(/^Ждём вход до \d/)).toBeInTheDocument();
   expect(sent).toEqual([["cloud-access/window", null]]);
   cloudMock.ask(notes);
   await reread();
   expect(await screen.findByRole("button", { name: "Посмотреть, notes.example.net" })).toBeInTheDocument();
   // the request says it now
-  expect(screen.queryByText(/^ждём вход до/)).toBeNull();
+  expect(screen.queryByText(/^Ждём вход до/)).toBeNull();
 });
 
 test("a new key rises in the list of apps", async () => {
@@ -316,7 +316,7 @@ test("Tailscale gave no address: the own one is open again after [Вернуть
 
 test.each([
   [
-    "По нему отвечает не этот amemo.",
+    "По этому адресу amemo не отвечает.",
     () => cloudMock.starts({ state: "error", detail: "the address does not answer as this amemo" }),
   ],
   ["Не получилось.", startFails],

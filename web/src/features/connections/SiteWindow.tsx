@@ -101,7 +101,7 @@ export function SiteWindow({ site, onClose }: { site: string | null; onClose: ()
   const word = gpt ? "add_gpt" : "add_claude";
   const time = until === undefined ? "" : formatTime(new Date(until).toISOString(), i18n.language);
   const last: Step = code
-    ? { name: t("apps.ask.code", { name }), sub: t("apps.ask.secret"), control: <Code code={code} /> }
+    ? { name: t("apps.ask.code"), sub: t("apps.ask.secret"), control: <Code code={code} /> }
     : { name: t("apps.site.ask") };
   const steps: Step[] = [
     ...(short ? [] : opening.steps),

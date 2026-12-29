@@ -232,7 +232,7 @@ export function Identity({ onMake, children }: { onMake: () => void; children: R
             <Button isIconOnly size="sm" variant="ghost" aria-label={t("identity.menu")}>
               <Icon name="more" />
             </Button>
-            <Dropdown.Popover>
+            <Dropdown.Popover placement="bottom end">
               <Dropdown.Menu
                 onAction={(key) => {
                   if (key === "copy") void copy.copy(shown, t("identity.copied"));

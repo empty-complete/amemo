@@ -119,7 +119,15 @@ export function AddComputer({ keyState }: { keyState: KeyState }) {
             {failure && <Fault role="alert">{failure}</Fault>}
             {made && (
               <>
-                <Row label={t("identity.link")} tone="warning" info={t("identity.link_line")}>
+                <Row
+                  label={t("identity.link")}
+                  tone="warning"
+                  info={t("identity.link_line", {
+                    warning: t("identity.link_warning"),
+                    page: t("identity.enter_have"),
+                    tab: t("identity.link"),
+                  })}
+                >
                   <input
                     className="fld"
                     readOnly

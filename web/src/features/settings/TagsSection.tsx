@@ -210,7 +210,7 @@ export function TagsSection() {
         retry={() => list.refetch()}
       />
     );
-  const error = invalid ? t("tags.invalid") : failure;
+  const error = invalid ? t(/^[\p{N}_-]+$/u.test(name) ? "settings.tag_letter" : "tags.invalid") : failure;
   return (
     <div ref={root} className="crystals-set tags-set">
       {(all.length > 0 || partial) && (
@@ -222,17 +222,23 @@ export function TagsSection() {
             <div className="tags-set__outcome" role="alert">
               {partial.skipped.map((s) => (
                 <Fault key={`${s.why}-${s.crystal_id ?? ""}`}>
-                  <Link
-                    className="tags-set__skip"
-                    to="/records"
-                    search={{ tag: [partial.from], crystal: s.crystal_id }}
-                    onClick={() => {
-                      rememberCrystal(s.crystal_id ?? null);
-                      settingsWindow.close();
-                    }}
-                  >
-                    {t(`tags.skip.${s.why}`, { count: s.count, crystal: s.crystal ?? "" })}
-                  </Link>
+                  {s.why === "pending" ? (
+                    <Link className="tags-set__skip" to="/news" onClick={settingsWindow.close}>
+                      {t("tags.skip.pending", { count: s.count })}
+                    </Link>
+                  ) : (
+                    <Link
+                      className="tags-set__skip"
+                      to="/records"
+                      search={{ tag: [partial.from], crystal: s.crystal_id }}
+                      onClick={() => {
+                        rememberCrystal(s.crystal_id ?? null);
+                        settingsWindow.close();
+                      }}
+                    >
+                      {t(`tags.skip.${s.why}`, { count: s.count, crystal: s.crystal ?? "" })}
+                    </Link>
+                  )}
                 </Fault>
               ))}
             </div>

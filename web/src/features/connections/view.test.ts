@@ -92,7 +92,16 @@ test("a site: waited for until a time, then in vain; who asks already has no but
 test.each([
   ["address_closed", "not_connected", { state: "Адрес закрыт", button: { word: "Открыть" } }],
   ["address_down", "failed", { fault: "Адрес не отвечает" }],
-  ["address_changed", "failed", { state: "Адрес сменился", button: { word: "Подключить" } }],
+  [
+    "address_changed",
+    "failed",
+    {
+      state: "Адрес сменился",
+      info: "Вставьте новый адрес MCP\nв Claude Cloud.",
+      tone: "warning",
+      button: { word: "Подключить", deed: "site" },
+    },
+  ],
   [null, "waiting", { state: "Ждём, когда подключится" }],
 ] as const)("a site that was let in, the address is %s", (reason, state, said) => {
   const seen = view({ ...SITE, grants: ["a"], reason, state });

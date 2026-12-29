@@ -192,6 +192,51 @@ test("the weekly limit on a phone puts the name above the value and the list", a
   expect(layout).toEqual({ full: true, below: true, beside: true });
 });
 
+test("a phone keeps the hint below Retry and the fault for absent or empty values", async ({ page }) => {
+  await seed(page);
+  const sheet = await openPlace(page, "general");
+  await loaded(sheet);
+  for (const width of [390, 360]) {
+    await page.setViewportSize({ width, height: 844 });
+    await still(page);
+    const layout = await sheet.locator(".setview__body").evaluate((body) => {
+      const row = body.appendChild(document.createElement("div"));
+      row.className = "settings__row";
+      row.innerHTML = `
+        <span class="settings__label">Не принимать виды</span>
+        <span class="settings__ctl"><button type="button" class="button">Повторить</button></span>
+        <span class="setfault"><span class="roundsign"></span>
+          <span class="setfault__words">amemo не отвечает</span></span>
+        <small class="settings__hint">Без выделений</small>`;
+      const aligned = () => {
+        const label = row.querySelector(".settings__label")?.getBoundingClientRect();
+        const button = row.querySelector("button")?.getBoundingClientRect();
+        const fault = row.querySelector(".setfault")?.getBoundingClientRect();
+        const hint = row.querySelector(".settings__hint");
+        if (!label || !button || !fault || !hint) return false;
+        const line = hint.getBoundingClientRect();
+        return (
+          fault.left === label.left &&
+          fault.top >= label.bottom &&
+          fault.right <= button.left &&
+          fault.top < button.bottom &&
+          button.top < fault.bottom &&
+          line.top >= Math.max(fault.bottom, button.bottom) &&
+          line.width === label.width &&
+          getComputedStyle(hint).paddingInlineEnd === "0px"
+        );
+      };
+      const absent = aligned();
+      row.dataset.value = "";
+      row.firstElementChild?.insertAdjacentHTML("afterend", '<span class="setvalue"></span>');
+      const empty = aligned();
+      row.remove();
+      return { absent, empty };
+    });
+    expect(layout).toEqual({ absent: true, empty: true });
+  }
+});
+
 test("both outline buttons keep their border in a window footer", async ({ page }) => {
   await seed(page);
   const sheet = await openPlace(page, "general");

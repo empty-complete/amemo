@@ -69,8 +69,9 @@
 
 /* ---------- a row ---------- */
 .settings__row {
-  /* what a line takes; a narrow container changes these three (at the end of the file) */
+  /* what a line takes; a narrow container changes these at the end of the file */
   --line: var(--set-ctl);
+  --line-label: var(--set-h);
   --line-keep: calc(var(--set-ctl) + var(--s-md));
   --line-lift: -0.75rem;
   /* the place of the control, and what the words under the name keep free of it */
@@ -209,7 +210,7 @@
   align-items: flex-start;
 }
 .settings__row:has(> .settings__ctl > .fielderr) > .settings__label {
-  min-height: var(--set-h);
+  min-height: var(--line-label);
 }
 
 /* every button of a row, of a list and of a page has one face and the width of a cell; the filled one keeps its own */
@@ -659,6 +660,7 @@
 @container settings (max-width: 37.99rem) {
   .settings__row {
     --line: 100%;
+    --line-label: auto;
     --line-keep: 0rem;
     --line-lift: 0rem;
   }
@@ -666,6 +668,7 @@
 @container window (max-width: 27.99rem) {
   .settings__row {
     --line: 100%;
+    --line-label: auto;
     --line-keep: 0rem;
     --line-lift: 0rem;
   }
@@ -702,11 +705,14 @@
     margin-inline-start: auto;
     text-align: start;
   }
+  .settings__row:has(> .setfault):has(> .settings__ctl > .button:only-child),
   .settings__row[data-value]:has(> .settings__ctl:not(:empty)) {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: var(--s-3xs);
   }
   /* The Pass Card count has its own three-column row. */
+  .settings__row:not([data-value]):has(> .setfault) > .settings__label,
   .settings__row[data-value]:has(> .settings__ctl:not(:empty)):not(.teamsec__cards *) > .settings__label {
     grid-column: 1 / -1;
   }
@@ -714,6 +720,7 @@
     grid-area: 2 / 1;
     margin-inline-start: 0;
   }
+  .settings__row:has(> .setfault) > .settings__ctl:has(> .button:only-child),
   .settings__row[data-value] > .settings__ctl {
     grid-area: var(--at);
   }
@@ -722,10 +729,18 @@
     > :is(.setvalue, .settings__ctl) {
     grid-area: 2 / auto;
   }
+  .settings__row:has(> .setfault):has(> .settings__ctl > .button:only-child) > .settings__hint,
   .settings__row[data-value] > :is(.settings__hint, .setfault) {
     grid-column: 1 / -1;
     margin-top: 0;
     padding-inline-end: 0;
+  }
+  /* When the list of excluded kinds failed to load, its value may be an empty string. */
+  .settings__row:not(:has(> .setvalue:not(:empty))) > .settings__ctl:has(> .button:only-child) + .setfault {
+    grid-area: 2 / 1;
+    margin-top: 0;
+    padding-inline-end: 0;
+    overflow-wrap: anywhere;
   }
   .settings__row--page[data-value] {
     padding-inline-end: 1.25rem;
@@ -762,9 +777,9 @@
     overflow-wrap: anywhere;
     white-space: normal;
   }
-  /* Phone roles share the narrow cell of the Apps buttons. */
+  /* Leave room for the arrow after «Администратор». */
   .teamsec .setgroup__rows[data-short] .setitem__act > .uisel {
-    width: 8.5rem;
+    width: 9.5rem;
   }
   [data-short] .setitem__mark:has(> svg:only-child) {
     display: none;

@@ -63,12 +63,7 @@ function Ask({ request: r, first }: { request: CloudSignIn; first: boolean }) {
   const inWindow = shown?.what === "ask" || shown?.what === "site";
   const code = inWindow ? undefined : around.visit.codes.get(r.id)?.code;
   const row = code ? (
-    <Item
-      mark={mark}
-      name={t("apps.ask.code", { name })}
-      state={t("apps.ask.secret")}
-      action={<Code code={code} />}
-    />
+    <Item mark={mark} name={t("apps.ask.code")} state={t("apps.ask.secret")} action={<Code code={code} />} />
   ) : tooOld(r) ? (
     <Item
       mark={mark}
@@ -95,7 +90,7 @@ function Ask({ request: r, first }: { request: CloudSignIn; first: boolean }) {
   );
 }
 
-/** The code is typed on the page of the app: here it is only read. */
+/** The code is typed on the sign-in page: here it is only read. */
 export function Code({ code }: { code: string }) {
   const { t } = useTranslation();
   return (
@@ -125,11 +120,7 @@ export function AskWindow({ request: r, onClose }: { request: CloudSignIn; onClo
       {code ? (
         <>
           <ul className="setlist">
-            <Item
-              name={t("apps.ask.code", { name })}
-              state={t("apps.ask.secret")}
-              action={<Code code={code} />}
-            />
+            <Item name={t("apps.ask.code")} state={t("apps.ask.secret")} action={<Code code={code} />} />
           </ul>
           <WindowFoot>
             <Button variant="outline" onPress={refuse}>

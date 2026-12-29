@@ -276,7 +276,7 @@ function Address({ shown }: { shown?: boolean }) {
           <Item
             mark={<Icon name="link" />}
             name={name}
-            note={time && t("apps.mcp.until", { time })}
+            note={time && <span className="apps__os">{t("apps.mcp.until", { time })}</span>}
             state={url || <Works>{t("apps.state.getting")}</Works>}
             fault={down && t("apps.mcp.down")}
             after={url}

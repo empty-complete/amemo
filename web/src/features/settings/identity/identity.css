@@ -86,6 +86,11 @@
 .keycomp__ask {
   width: var(--set-ctl);
 }
+@container settings (max-width: 29.99rem) {
+  .keycomp__ask {
+    width: 100%;
+  }
+}
 .keydlg__list {
   margin: 0;
   padding: 0;

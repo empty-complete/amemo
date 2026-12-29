@@ -134,7 +134,7 @@ export function Background({ go, back }: Pick<PageProps, "go" | "back">) {
           fault={faultOf("when")}
           set={(when) => set("when", { when: when as MaintenanceStatus["when"] })}
         />
-        <Now status={s} worker={worker} power={power} back={back} />
+        <Now status={s} worker={worker} power={power} apart={apart} back={back} />
         <PageRow
           label={t("settings.keeper.log")}
           to="keeper/background/log"
@@ -252,11 +252,13 @@ function Now({
   status: s,
   worker,
   power,
+  apart,
   back,
 }: {
   status?: MaintenanceStatus;
   worker?: Provider;
   power: Power;
+  apart: boolean;
   back: () => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -292,6 +294,8 @@ function Now({
   const { state, reason } = connections.data?.activity ?? {};
   // An own model can answer alone. The row above already offers the choice of a background worker.
   const unassigned = power.state === "on" && linker?.reason === "agent_not_connected";
+  const missing = linker?.reason === "executor_missing";
+  const assigned = !unassigned && !missing;
   const refusals = [linker?.reason, state === "background_error" ? reason : null];
   const out =
     !mended &&
@@ -333,7 +337,7 @@ function Now({
         value: t("keeper.idle"),
         act: button(t("keeper.turn_on"), () => run("now", power.turnOn), power.pending),
       };
-    if (!unassigned && out) {
+    if (assigned && out) {
       const since = standsSince(passes.data);
       const why = [
         worker && t("keeper.background.out", { name: programOf(worker) }),
@@ -347,29 +351,28 @@ function Now({
         act: button(t("keeper.sign_in"), () => (worker ? run("now", signIn) : back()), opening),
       };
     }
-    if (!unassigned && (s.paused || asked))
+    if (assigned && (s.paused || asked))
       return {
         now: true,
         value: t(asked ? "keeper.background.asked" : "keeper.background.paused"),
         act: runButton(),
       };
-    if (!unassigned && held) {
+    if (assigned && held) {
       const share = held.reason === "week_share";
       const day = untilDay(t, lang, held.until);
       const week = slots.find((p) => p.provider === worker?.id)?.windows.find((w) => w.kind === "week");
       const info = t(share ? "keeper.background.share_info" : "keeper.background.wait_info");
       // how much is left was not read: then only what is known is said
-      const left = week
-        ? t("keeper.background.spend_text", { day, n: Math.max(0, 100 - week.percent) })
-        : info.replace("\n", " ");
-      const used = week && t("keeper.background.wait_week", { n: week.percent });
+      const n = week && Math.max(0, 100 - week.percent);
+      const left = week ? t("keeper.background.spend_text", { day, n }) : info.replace("\n", " ");
+      const remaining = week && t("keeper.background.wait_week", { n });
       return {
         now: true,
         info,
         value: (
           <Two
             first={t("keeper.background.wait", { day })}
-            second={share ? t("keeper.background.wait_share") : used}
+            second={share ? t("keeper.background.wait_share") : remaining}
           />
         ),
         act: runButton(() => setAsks(share ? t("keeper.background.spend_share") : left)),
@@ -379,15 +382,15 @@ function Now({
     const pass = passes.data?.[0];
     // an older service, or nothing kept so long: the state itself knows the time
     const at = pass?.finished_at ?? s.last_run?.finished_at;
-    const failure = !unassigned && !linker?.available && linker?.reason;
+    const failure = assigned && !linker?.available && linker?.reason;
     return {
-      fault: failure ? reasonText(t, failure) : undefined,
+      fault: missing ? t("keeper.background.missing") : failure ? reasonText(t, failure) : undefined,
       value: at ? (
         <Two first={momentText(t, lang, at)} second={pass && outcome(t, pass)} />
       ) : (
         t("keeper.background.never")
       ),
-      act: !unassigned && runButton(),
+      act: missing && !apart ? button(t("keeper.background.choose"), back) : assigned && runButton(),
     };
   };
   const said = now();
@@ -404,7 +407,7 @@ function Now({
         {said.act ?? <Gray />}
       </Row>
       <Leaving>
-        {asks && (
+        {asks && !missing && (
           <Confirm
             calm
             title={t("keeper.background.spend")}

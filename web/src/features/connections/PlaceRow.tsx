@@ -30,7 +30,7 @@ export function Menu({ name, lines }: { name: string; lines: Line[] }) {
           <Icon name="more" />
         </Button>
       </Tip>
-      <Dropdown.Popover>
+      <Dropdown.Popover placement="bottom end">
         <Dropdown.Menu onAction={(id) => lines.find((x) => x.id === id)?.run()}>
           {lines.map(({ id, word, bad }) => (
             <Dropdown.Item key={id} id={id} textValue={word} variant={bad ? "danger" : undefined}>

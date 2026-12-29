@@ -148,7 +148,7 @@ function Crystals({ page, go, become }: PageProps) {
                 <Button size="sm" variant="outline">
                   {t("storage.add")} <Icon name="down" />
                 </Button>
-                <Dropdown.Popover>
+                <Dropdown.Popover placement="bottom end">
                   <Dropdown.Menu
                     onAction={(key) => {
                       say("");

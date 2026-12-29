@@ -83,6 +83,8 @@ export function dayWord(at: string, lang: string, now = Date.now()): string {
 function before(t: TFunction, p: Place): Pick<View, "info" | "tone"> {
   if (p.note === "account_copy") return { info: t("apps.hint.twice_before"), tone: "warning" };
   if (p.kind === "wsl") return { info: t("apps.hint.wsl", { name: p.name, where: p.where }) };
+  if (p.kind === "site" && p.id === "chatgpt")
+    return { info: `${t("apps.hint.chatgpt")}\n${t("apps.hint.plugins")}` };
   if (p.kind === "site") return { info: t(`apps.hint.${p.id}`) };
   if (p.program === "claude-desktop") return {};
   if (p.program === "codex") return { info: t("apps.hint.codex") };
@@ -248,19 +250,17 @@ function access(t: TFunction, p: Place, at: Around): View {
     };
   if (!given) return off;
   const menu: Entry[] = ["crystals", "off"];
-  const paste = {
-    info: t("apps.wait.moved", { name: nameOf(t, p) }),
-    tone: "warning" as const,
-    button: p.kind === "key" ? button(t, "connect", "address") : undefined,
-  };
   if (p.reason === "address_closed")
     return { state: t("apps.state.closed"), button: button(t, "open", "open"), menu };
   if (p.reason === "address_down") return { fault: t("apps.state.down"), why: t("apps.why.down"), menu };
-  if (p.reason === "address_changed")
-    return site
-      ? { state: t("apps.state.moved"), button: button(t, "connect", "site"), menu }
-      : { state: t("apps.state.moved"), ...paste, menu };
-  if (at.moved.has(p.id)) return { state: t("apps.state.moved"), ...paste, menu };
+  if (p.reason === "address_changed" || at.moved.has(p.id))
+    return {
+      state: t("apps.state.moved"),
+      info: t("apps.wait.moved", { name: nameOf(t, p) }),
+      tone: "warning",
+      button: site || p.kind === "key" ? button(t, "connect", site ? "site" : "address") : undefined,
+      menu,
+    };
   const odd = p.note === "unverified" && { info: t("apps.hint.unproved"), tone: "warning" as const };
   if (p.state === "connected") return { state: t("apps.state.connected"), ok: true, ...odd, menu };
   // let in, but nobody has come with it yet: nothing is lost with it, so nothing is asked
