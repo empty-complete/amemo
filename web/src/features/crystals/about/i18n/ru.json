@@ -4,7 +4,6 @@
     "what": "О чём",
     "topics": "Темы",
     "records": "Записей: {{count}}",
-    "owner": "Владелец: {{name}}",
     "neighbours": "Соседи",
     "row": "{{name}} · {{topics}} · около {{count}} записей",
     "look": "Посмотреть",

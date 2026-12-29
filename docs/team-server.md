@@ -713,7 +713,7 @@ The owner can be changed before the move or after it, as long as the former owne
 the signed changes (`owners` on the page and beside the statement, the last 20), and the members' amemo follow them
 one by one. A change made on the server's own page, by another administrator or without the password of the key is not
 signed. Nor is one made in a plain browser that was not given the code of the computer (`amemo identity`), or for an
-id the server named in place of the one your amemo knew («Новый id: …»). Then the members' amemo still know the former
+id the server named in place of the one your amemo knew («Новый номер: …»). Then the members' amemo still know the former
 owner, the new one sees no «Новый адрес», and «О кристалле» says to the administrators who can sign it: «Передачу
 подписывает Анна в своём amemo.» Anna opens «О кристалле» on the computer with her key and presses «Подписать» (a
 plain browser asks for the code first); the change itself is not repeated. She can do it while she is an administrator

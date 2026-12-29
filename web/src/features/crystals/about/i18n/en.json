@@ -4,7 +4,6 @@
     "what": "What it is about",
     "topics": "Topics",
     "records": "Records: {{count}}",
-    "owner": "Owner: {{name}}",
     "neighbours": "Neighbours",
     "row": "{{name}} · {{topics}} · about {{count}} records",
     "look": "Look",

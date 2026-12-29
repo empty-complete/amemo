@@ -362,7 +362,8 @@ export const handlersE = [
   http.post("/api/v1/backups/snapshot", () => {
     if (!db.show) return;
     const created_at = new Date().toISOString();
-    const snapshots: components["schemas"]["Backup"][] = (db.show.snapshots ??= []);
+    db.show.snapshots ??= [];
+    const snapshots: components["schemas"]["Backup"][] = db.show.snapshots;
     const name = `amemo-${created_at.slice(0, 19).replaceAll(":", "-")}-${snapshots.length + 1}`;
     snapshots.unshift({ name, created_at, kind: "snapshot" });
     db.save();

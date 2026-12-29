@@ -150,7 +150,8 @@ test("days without the year, «Вы здесь» in the place of the time", asyn
   await admin();
   const members = await screen.findByRole("region", { name: W.members });
   const words = (at: Date) => at.toLocaleDateString("ru", { day: "numeric", month: "long" });
-  expect(await within(members).findByText(`с ${words(now)}`)).toBeVisible();
+  // the owner is told in the same line, without the name that stands above it
+  expect(await within(members).findByText(`Владелец · с ${words(now)}`)).toBeVisible();
   expect(within(members).getByText(/^с 5 декабря 2025/)).toBeVisible();
   expect(await screen.findByText(`До ${words(soon)}`)).toBeVisible();
   const row = (await screen.findByText(W.here)).closest("li");

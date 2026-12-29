@@ -706,7 +706,7 @@ test("the send window prints what leaves, each thing once", async () => {
 
 test("a new title is said once in the send window: not by the short text, nor by the first paragraph", async () => {
   const change = { slot: "ru", kind: "text", added: [], removed: [] };
-  const [was, now] = ["Стекло 6 мм", "Стекло 8 мм"];
+  const [was, now] = ["Стекло сырое", "Стекло закалённое"];
   server.use(
     http.post("/api/v1/records/:ref/versions/send/preview", () =>
       HttpResponse.json({
@@ -732,7 +732,7 @@ test("a new title is said once in the send window: not by the short text, nor by
   const dialog = await screen.findByRole("dialog", { name: V.send.title });
   await within(dialog).findByText(V.send.changes);
   expect(dialog.textContent?.match(/Стекло/g)).toHaveLength(1);
-  expect([...dialog.querySelectorAll(".diff ins")].at(-1)).toHaveTextContent("8");
+  expect([...dialog.querySelectorAll(".diff ins")].at(-1)).toHaveTextContent("закалённое");
   expect(dialog).toHaveTextContent("Хранить");
   expect(dialog).toHaveTextContent("стоя");
 });

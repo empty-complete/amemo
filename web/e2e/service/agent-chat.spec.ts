@@ -39,7 +39,10 @@ test("Catalyst answers with a link to his source, writes a thought down, groups 
   await panel.getByRole("button", { name: "Включить" }).click();
   await expect(panel.getByRole("textbox", { name: "Ваш вопрос" })).toBeVisible();
   await bar.getByRole("button", { name: /^Каталист/ }).click();
-  await page.getByRole("dialog", { name: "Каталист" }).getByRole("button", { name: /^Модель/ }).click();
+  await page
+    .getByRole("dialog", { name: "Каталист" })
+    .getByRole("button", { name: /^Модель/ })
+    .click();
   const settings = page.getByRole("dialog");
   await settings.getByRole("button", { name: /Отвечает/ }).click();
   await page.getByRole("option", { name: "OpenAI" }).click();

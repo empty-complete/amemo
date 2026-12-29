@@ -159,7 +159,8 @@ export const handlersSampleDocuments = [
   http.post("/api/v1/objects/:id/forget-text", ({ params }) => {
     if (!db.show) return;
     const id = String(params.id);
-    const forgotten: string[] = (db.show.forgotten ??= []);
+    db.show.forgotten ??= [];
+    const forgotten: string[] = db.show.forgotten;
     const count = forgotten.includes(id) ? 0 : (db.objects[id]?.pages ?? 0);
     if (count) forgotten.push(id);
     db.save();

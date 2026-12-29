@@ -131,7 +131,8 @@ test.each([
   connectTeam({ state });
   await renderWithApp(<SettingsView initial={`storage/c-${TEAM}`} />);
   const row = await teamRow();
-  await userEvent.click(within(row).getByRole("button", { name: /^Действия с кристаллом/ }));
+  // the menu stands at the title of the page, outside the rows
+  await userEvent.click(await screen.findByRole("button", { name: /^Действия с кристаллом/ }));
   expect(await screen.findByRole("menuitem", { name: main.crystals.rename })).toBeInTheDocument();
   const again = screen.queryByRole("menuitem", { name: main.team.reconnect });
   if (there) expect(again).toBeInTheDocument();
@@ -162,7 +163,7 @@ test("signing back in from the list tries the key, then names this crystal", asy
   await renderWithApp(<SettingsView initial="storage" />);
   await userEvent.click(await screen.findByRole("button", { name: "Войти" }));
   const dialog = await screen.findByRole("dialog", { name: "Войти в кристалл «Метеостанция»" });
-  expect(within(dialog).getByRole("button", { name: "Войти" })).toBeVisible();
+  expect(within(dialog).getByRole("button", { name: ru.team.go_on })).toBeVisible();
   expect(within(dialog).getByText(ru.team.ask_invite)).toBeVisible();
 });
 
@@ -584,8 +585,9 @@ test("what «Отправить» sent is not counted again by the question of d
   await renderWithApp(<SettingsView initial={`storage/c-${TEAM}`} />);
   await user.click(within(await teamRow()).getByRole("button", { name: "Отключить" }));
   const first = await screen.findByRole("dialog", { name: FIRST });
+  const go = await within(first).findByRole("button", { name: ru.team.off_send });
   expect(within(first).queryByRole("checkbox")).toBeNull();
-  await user.click(within(first).getByRole("button", { name: ru.team.off_send }));
+  await user.click(go);
   const dialog = await screen.findByRole("dialog", { name: OUT });
   await user.click(within(dialog).getByRole("checkbox", { name: "Оставить у себя мои 3 записи" }));
   expect(within(dialog).queryByRole("alert")).toBeNull();

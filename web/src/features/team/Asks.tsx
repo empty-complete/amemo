@@ -259,15 +259,7 @@ export function MyAsks() {
 /** The block «Попросить» of a neighbour (spec «Доступ», «Соседи»): not asked — «Попросить»; waiting — «Ждёт ответа»;
  * accepted — «Подключить»; connected — «Открыть» (the page shows it). The request goes straight to the neighbour's
  * server, only by the click under its address. */
-export function NeighbourAsk({
-  crystal,
-  link,
-  via,
-}: {
-  crystal: string;
-  link: string;
-  via: string;
-}) {
+export function NeighbourAsk({ crystal, link, via }: { crystal: string; link: string; via: string }) {
   const { t } = useTranslation();
   const list = useMyAsks();
   const { act, busy, failure, question } = useAskActions();

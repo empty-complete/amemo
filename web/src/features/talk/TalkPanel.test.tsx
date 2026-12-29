@@ -618,7 +618,10 @@ test("the open talk stays readable while the accounts are checked after disconne
   const wait = new Promise<void>((resolve) => {
     release = resolve;
   });
-  const { panel, client } = await start(usual(), http.get("/api/v1/chat/providers", () => wait));
+  const { panel, client } = await start(
+    usual(),
+    http.get("/api/v1/chat/providers", () => wait),
+  );
   await fieldOf(panel);
   const question = panel.getByText("Какая погрешность у Т-1?");
   try {
@@ -639,7 +642,7 @@ test("signed in without an agent, the talk can turn on the available program", a
   expect(await panel.findByText("Каталист выключен")).toBeInTheDocument();
   expect(panel.queryByRole("textbox")).toBeNull();
   await user.click(panel.getByRole("button", { name: "Включить" }));
-  await fieldOf(panel);
+  expect(await panel.findByRole("textbox", { name: "Ваша мысль" })).toBeVisible(); // nothing is written yet
   expect((await api.GET("/chat/agents")).data?.agents[0]?.client).toBe("codex");
 });
 
@@ -675,7 +678,7 @@ test("an available agent restores the field despite an earlier signed-out accoun
   const { data } = await api.PUT("/chat/agents", { body });
   expect(data?.agents[0]?.available).toBe(true);
   await client.invalidateQueries({ queryKey: ["chat-agents"] });
-  expect(await fieldOf(panel)).toBeVisible();
+  expect(await panel.findByRole("textbox", { name: "Ваша мысль" })).toBeVisible();
 });
 
 test("without an account there is one word and one button to the settings", async () => {

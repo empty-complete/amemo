@@ -362,7 +362,7 @@ function Members({
                 info={last ? t("team.section.another") : undefined}
                 state={
                   <>
-                    {owner.uid === m.uid && <>{t("about.owner", { name: m.name ?? m.agent })} · </>}
+                    {owner.uid === m.uid && <>{t("about.owner_label")} · </>}
                     {t("team.section.joined", { date: dayWords(m.joined_at, i18n.language) })}
                     {m.as_author != null && <> · {t("team.section.as_author", { count: m.as_author })}</>}
                     {m.as_author != null && m.as_author_name && (

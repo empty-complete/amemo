@@ -2844,7 +2844,10 @@ const scenes = {
     await page.waitForTimeout(300);
     await shot(page, "36-migration-preview-evernote");
     await page.keyboard.press("Escape");
-    await page.locator(".modal__foot").getByRole("button", { name: t("apps.key.close") }).click();
+    await page
+      .locator(".modal__foot")
+      .getByRole("button", { name: t("apps.key.close") })
+      .click();
     await page.locator(".migr").waitFor({ state: "detached" });
   },
   // 36. переезд из Obsidian (образец tests/fixtures/obsidian-vault): источник, пустая папка, просмотр, имя занято,
@@ -5563,7 +5566,10 @@ const scenes = {
     await page.waitForTimeout(300);
     await shot(page, "72-migration-folder-picked");
     await page.keyboard.press("Escape");
-    await page.locator(".modal__foot").getByRole("button", { name: t("apps.key.close") }).click();
+    await page
+      .locator(".modal__foot")
+      .getByRole("button", { name: t("apps.key.close") })
+      .click();
   },
   // 105. «Люди» (net-4): раздел настроек, пока людей ещё нет; список и человека снимает сцена 108
   async "105-people"(page) {

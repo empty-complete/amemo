@@ -466,8 +466,7 @@ export function Groups({
       {!edit && (!shape.total || tied) && (
         <NearLine view={view} canTie={canTie} onTie={() => setTied(true)} />
       )}
-      {!shape.few &&
-        lines.map((line) => <ClosedLine key={line.key} here={here} line={line} menu={menu} />)}
+      {!shape.few && lines.map((line) => <ClosedLine key={line.key} here={here} line={line} menu={menu} />)}
       {!shape.few && more.length > 0 && (
         <RestLine edit={edit} lines={more}>
           {more.map((line) => (

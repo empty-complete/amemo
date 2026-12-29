@@ -419,7 +419,10 @@ export const handlersDocuments = [
     if (!db.show) return;
     const { body, replace } = (await request.json()) as { body: string; replace: boolean };
     const name = body.match(/<title>([^<]+)<\/title>/)?.[1];
-    const id = body.match(/<id>([^<]+)<\/id>/)?.[1]?.split("/").at(-1);
+    const id = body
+      .match(/<id>([^<]+)<\/id>/)?.[1]
+      ?.split("/")
+      .at(-1);
     if (!name || !id || !body.includes("<bibliography")) return problem(422, "style_broken");
     return includeStyle({ ...available, id, name, name_en: name }, replace);
   }),
