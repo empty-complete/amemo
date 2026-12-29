@@ -106,7 +106,10 @@ test("the English mobile home keeps a draft while switching between the keeper a
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   await menu.click();
   await column.getByRole("link", { name: "Memory Map", exact: true }).click();
-  await page.getByRole("link", { name: "Back to capture" }).click();
+  await expect(page.getByRole("application")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Back to capture" })).toBeHidden();
+  await menu.click();
+  await column.getByRole("link", { name: "Capture", exact: true }).click();
   await expect(field).toHaveValue("A thought to finish here");
 });
 

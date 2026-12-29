@@ -110,7 +110,7 @@
   position: absolute;
   left: var(--s-sm);
   right: var(--s-sm);
-  bottom: var(--s-xs);
+  bottom: calc(var(--map-covered, 0px) + var(--s-xs));
   margin: 0;
   color: var(--map-muted);
   font-size: var(--t-meta);
@@ -263,8 +263,14 @@
     top: var(--s-xs);
     right: var(--s-xs);
   }
-  .crylegend {
-    position: absolute;
-    inset: auto var(--s-md) var(--s-sm);
+  /* The legend and the count share the space above the card, also when the links unfold. */
+  .memory-map:has(.crylegend) {
+    display: grid;
+    align-content: end;
+    gap: var(--s-2xs);
+    padding: 0 var(--s-md) calc(var(--map-covered, 0px) + var(--s-sm));
+  }
+  .memory-map:has(.crylegend) .memory-map__note {
+    position: static;
   }
 }
