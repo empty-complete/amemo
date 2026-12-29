@@ -201,7 +201,7 @@ export default function PdfPage({
   /** В выборе источника цитата остаётся на странице, где её взяли. */
   quotePage?: number;
   /** Выделение в слое текста — цитата для «+ Источник». */
-  onSelectText?: (text: string, page: number) => void;
+  onSelectText?: (text: string, page: number, spans: string[]) => void;
   onPage?: (page: number) => void;
   hint?: ReactNode;
   /** «В запись» у выделения (lit-19): цитата и страница файла. */
@@ -476,7 +476,10 @@ export default function PdfPage({
           onMouseUp={() => {
             if (!onSelectText) return;
             const sel = picked(view.current, window.getSelection());
-            if (sel) onSelectText(sel.text, sel.page);
+            if (!sel || !view.current) return;
+            const selector = `[data-page="${sel.page}"] .textLayer span:not(.markedContent)`;
+            const spans = [...view.current.querySelectorAll(selector)].map((span) => span.textContent ?? "");
+            onSelectText(sel.text, sel.page, spans);
           }}
         >
           {doc &&
