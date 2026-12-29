@@ -37,8 +37,10 @@ export async function wholeOf(qc: QueryClient, typed: Draft, base?: Record<strin
 
 /** The own record holds the text and its fields: not an «Исходник» that cannot be read, nor what stands beside the text
  * or was picked as a link. */
-const holdsAll = (left: Draft, whole: Draft) =>
-  !!asRead(left) && !typedBeside(left) && !Object.values(whole.links ?? {}).some((refs) => refs.length > 0);
+const holdsAll = (left: Draft, whole: Draft) => {
+  if (!asRead(left) || whole.asked?.length || typedBeside(left)) return false;
+  return !Object.values(whole.links ?? {}).some((refs) => refs.length > 0);
+};
 
 /** The own record has it: it goes from its place. whole: what went into that one (wholeOf). What it has no place for is
  * kept in «Черновики» with the text. The answer puts the text back there. */
@@ -47,19 +49,18 @@ export function taken(key: string, whole: Draft | null): () => void {
   const mark = draftMark(key);
   const aside = left && !holdsAll(left, whole ?? left) ? setAside(key, mark, "other") : null;
   let former = left;
+  for (const a of whole?.asked ?? []) remark(noLink(a));
   if (left && !aside) {
-    const waits = whole?.asked ?? [];
-    const came = (left.asked ?? []).filter((a) => !waits.some((x) => x.key === a.key));
+    const came = left.asked ?? [];
     // the text that comes back has their links too: nobody else keeps the addresses
     former = came.reduce(
       (to, { key: one, at }) => {
         const now = cameOf(one, left.session?.by ?? "");
         return now?.is === "made" ? withRef(to, at, now.ref) : to;
       },
-      withAsked(left, waits),
+      withAsked(left, []),
     );
     for (const a of came) takeAway(a.key);
-    for (const a of waits) remark(noLink(a));
   }
   if (!aside) dropDraft(key, mark);
   return () => {

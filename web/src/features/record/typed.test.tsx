@@ -981,8 +981,12 @@ test("an own record takes the field that waits: with the link, or a line says th
   expect(await screen.findByText(`«${NAME}» ещё не записана: связи нет`)).toBeInTheDocument();
   expect(loadDraft(KEY)).toBeNull();
   expect(loadDraft(MAST)?.label).toBe(NAME);
+  expect(keysOf(ASIDE).map((key) => loadDraft(key)?.asked)).toEqual([
+    [{ key: MAST, label: NAME, at: "values.about" }],
+  ]);
   await press(user, "Отменить");
   await waitFor(() => expect(loadDraft(KEY)?.asked).toHaveLength(1));
+  expect(keysOf(ASIDE)).toEqual([]);
   // the record is written by now. Taking the own one back leaves the link in the text
   act(() => layDown(MAST, { ref: VALUE, label: NAME, by: "" }));
   const had = views[N1].payload.about;
