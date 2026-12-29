@@ -78,6 +78,7 @@ function SignIn({ client, main }: { client?: string; main?: boolean }) {
 /** He is not there: why, and the one way to have him. reason: he is signed in, and something else is wrong. */
 export function Off({ power, reason, client }: { power: Power; reason?: string | null; client?: string }) {
   const { t } = useTranslation();
+  if (power.state === "reading") return null;
   if (power.state === "off") {
     const start = () => power.turnOn().catch((e) => remark(errorText(e, t("region.offline")), true));
     return (

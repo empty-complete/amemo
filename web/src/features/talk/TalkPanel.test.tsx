@@ -613,6 +613,27 @@ test("a talk is renamed in its place, and a deleted one comes back whole", async
   expect(await panel.findByText("Почему мачта два метра?")).toBeInTheDocument();
 });
 
+test("the open talk stays readable while the accounts are checked after disconnecting", async () => {
+  let release = () => {};
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const { panel, client } = await start(usual(), http.get("/api/v1/chat/providers", () => wait));
+  await fieldOf(panel);
+  const question = panel.getByText("Какая погрешность у Т-1?");
+  try {
+    await api.PUT("/chat/agents", { body: { slot: "linker", profile: null } });
+    await client.invalidateQueries({ queryKey: ["chat-agents"] });
+    await waitFor(() => expect(panel.queryByRole("textbox")).toBeNull());
+    expect(panel.getByRole("heading", { name: /Что у меня есть о датчиках/ })).toBeVisible();
+    expect(question).toBeVisible();
+    expect(document.querySelector(".talk__foot")).toBeEmptyDOMElement();
+  } finally {
+    release();
+  }
+  expect(await panel.findByRole("button", { name: "Включить" })).toBeVisible();
+});
+
 test("signed in without an agent, the talk can turn on the available program", async () => {
   const { panel, user } = await start(undefined, ...chatHandlers(undefined, { signedOut: ["claude"] }));
   expect(await panel.findByText("Каталист выключен")).toBeInTheDocument();

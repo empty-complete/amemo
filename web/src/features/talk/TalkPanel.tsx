@@ -83,7 +83,7 @@ export default function TalkPanel({ onClose, pressed }: { onClose: () => void; p
   const { data: work } = useMaintenance();
   if (!says && (notices?.open || heldOf(work)?.reason === "week_full")) setSays(true);
 
-  const ready = !session.isPending && owner && power.state !== "reading" && !!talk;
+  const ready = !session.isPending && owner && !!query.data && !!talk;
   // opened by a press the talk takes the cursor, and so does a new one a question from a full talk goes on in
   const takes = useRef(pressed);
   const room = talk?.room;
