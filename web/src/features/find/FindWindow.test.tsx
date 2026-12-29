@@ -275,6 +275,20 @@ test("a person and the program they use are separate author choices", async () =
   expect(result.current[0]).toEqual(["person:boris", "model:codex"]);
 });
 
+test("the author filter distinguishes site writers without local sign-ins", async () => {
+  act(() => personPage.enable(true));
+  const first = peopleMock.rows[0];
+  if (!first) throw new Error("no people");
+  first.writers = ["model:cloud-site.example-12ab.anna", "model:cloud-site.example-34cd.anna"];
+  const { user, field } = await open();
+  await user.type(field, "@");
+  const one = await row("site.example · 12ab");
+  expect(one.querySelector(".muted")).toHaveTextContent("12ab");
+  expect(await row("site.example · 34cd")).toBeVisible();
+  await user.click(one);
+  expect(document.querySelector(".fwin__chips .muted")).toHaveTextContent("12ab");
+});
+
 test("a person is found by their name and opens in a window of their own", async () => {
   const { result } = renderHook(() => usePersonPage());
   act(() => personPage.enable(true));

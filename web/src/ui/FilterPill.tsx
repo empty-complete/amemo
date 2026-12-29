@@ -103,12 +103,31 @@ export function FilterRow({ label, children }: { label: string; children: ReactN
   );
 }
 
+/** Keep the sign-in id in the searchable name, in lighter ink beside the site. */
+export function filterLabel(text: string, writer?: string) {
+  if (!writer?.startsWith("model:cloud-") || !text.endsWith(` · ${writer.slice(-4)}`)) return text;
+  return (
+    <>
+      {text.slice(0, -4)}
+      <span className="muted">{writer.slice(-4)}</span>
+    </>
+  );
+}
+
 /** A chosen filter beside the pill: its name and a cross that removes it. */
-export function FilterChip({ children, onRemove }: { children: string; onRemove: () => void }) {
+export function FilterChip({
+  children,
+  writer,
+  onRemove,
+}: {
+  children: string;
+  writer?: string;
+  onRemove: () => void;
+}) {
   const { t } = useTranslation();
   return (
     <span className="uifilter__chip">
-      <span data-tip="">{children}</span>
+      <span data-tip="">{filterLabel(children, writer)}</span>
       <button type="button" aria-label={t("filters.remove", { name: children })} onClick={onRemove}>
         <Icon name="cross" size={12} />
       </button>

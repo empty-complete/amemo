@@ -193,7 +193,8 @@ export const chatName = (host: string): string => CHATS[host] ?? host;
 /** The address in an OAuth writer, without the suffix of this sign-in (oauth.agent_for). */
 export function siteName(client: string) {
   const host = /^cloud-(?!key-)(.+)-[0-9a-f]{4}$/.exec(client)?.[1];
-  return host && chatName(host);
+  if (!host) return undefined;
+  return Object.hasOwn(CHATS, host) ? `${chatName(host)} Cloud` : host;
 }
 
 /** amemo itself (an update, the import of links): the names model:amemo-… belong to the program (identity.py). */

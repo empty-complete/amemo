@@ -7,7 +7,6 @@ import { db, newId } from "../../mocks/db";
 import { problem } from "../../mocks/documents";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
-import { dayText } from "../../ui/format";
 import type { Summary } from "./listRows";
 import { RecordFilters } from "./RecordFilters";
 
@@ -204,7 +203,7 @@ test("writer choices name each client and group Catalyst's specialists and merge
   expect(screen.getAllByRole("option")).toHaveLength(4);
 });
 
-test("two sign-ins to the same site keep their days on the author chip and in the menu", async () => {
+test("two sign-ins to the same site keep their short ids on the author chip and in the menu", async () => {
   db.session.local = true;
   const user = userEvent.setup();
   const writers = ["model:cloud-claude.ai-00dd", "model:cloud-claude.ai-00ee"];
@@ -231,9 +230,13 @@ test("two sign-ins to the same site keep their days on the author chip and in th
     http.get("/api/v1/records/counts", () => HttpResponse.json({ author: { items, more: false } })),
   );
   await renderWithApp(<RecordFilters value={{ writers }} onChange={() => {}} />);
-  const names = days.map((at) => `Claude · ${dayText(at, "ru")}`);
-  await user.click(await screen.findByRole("button", { name: `Автор: ${names.join(", ")}` }));
-  for (const name of names) expect(await screen.findByRole("option", { name: `${name} ✓` })).toBeVisible();
+  const chip = await screen.findByRole("button", { name: "Автор: Claude Cloud · 00dd, Claude Cloud · 00ee" });
+  expect([...chip.querySelectorAll(".muted")].map((el) => el.textContent)).toEqual(["00dd", "00ee"]);
+  await user.click(chip);
+  for (const id of ["00dd", "00ee"]) {
+    const option = await screen.findByRole("option", { name: `Claude Cloud · ${id} ✓` });
+    expect(option.querySelector(".muted")).toHaveTextContent(id);
+  }
 });
 
 test("every author of the column has a chip, and its cross takes off that author alone", async () => {

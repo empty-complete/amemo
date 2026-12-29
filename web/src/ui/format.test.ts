@@ -42,8 +42,8 @@ test("размер и агент", () => {
   expect(programOf("model:claude-code.anna")).toBe("model:claude-code");
   expect(programOf("model:cloud-claude.ai-00dd")).toBe("model:cloud-claude.ai-00dd");
   expect(programOf("model:cloud-claude.ai-00dd.anna-k.2")).toBe("model:cloud-claude.ai-00dd");
-  expect(agentName("model:cloud-claude.ai-00dd.anna-k.2")).toBe("Claude");
-  expect(agentName("model:cloud-chatgpt.com-1234", "en")).toBe("ChatGPT");
+  expect(agentName("model:cloud-claude.ai-00dd.anna-k.2")).toBe("Claude Cloud");
+  expect(agentName("model:cloud-chatgpt.com-1234", "en")).toBe("ChatGPT Cloud");
   expect(agentName("model:cloud-my-site.example-2afe")).toBe("my-site.example");
   expect(agentName("model:keeper", "ru", { uid: "u", name: "Анна" })).toBe("Каталист");
   expect(agentName("person:anna")).toBe("anna");
