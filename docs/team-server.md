@@ -693,7 +693,8 @@ closed link and an unknown hash all answer `404`. Every request, answer and answ
 Before the old address goes away, the owner opens «О кристалле» in their own amemo, presses «Новый адрес», types the
 new address and presses «Подписать». Their amemo signs `{crystal, url, n, id}` with the owner's private key and puts
 the statement on the server (`PUT /api/v1/about/moved`; anyone reads it without signing in at
-`GET /api/v1/about/moved`). The text under «Заявление» can also be copied and sent to the members.
+`GET /api/v1/about/moved`). Press «Скопировать» beside «Адрес с подписью» to send it manually.
+If the server does not answer, «Повторить» signs the address again.
 
 Each member's amemo remembers the owner's id from the first page that names it and never takes another id from a
 later page alone: only the signature of the remembered owner under «Назначить владельцем» leads to the next one. Only a
@@ -704,7 +705,7 @@ one press is enough. A server that does not know the key opens the connect windo
 новую ссылку» (Ask for a new link) says what to do. The copy keeps its connection row and its unsent edits, and the
 token of the old address is never sent to the new one. If the old address is already silent, a member can press «Новый
 адрес» on that page and paste the address the owner sent: the statement is read there and checked the same way. The
-same field takes the text under «Заявление» itself; then nobody is asked. A crystal kept in brief has «Новый адрес» at
+same field takes the copied signed address; then nobody is asked. A crystal kept in brief has «Новый адрес» at
 any time and stays in brief at the new address.
 
 The owner can be changed before the move or after it, as long as the former owner signs the change: the server keeps

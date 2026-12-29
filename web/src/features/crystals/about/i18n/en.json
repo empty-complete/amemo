@@ -39,10 +39,10 @@
     "handover_nobody": "Nobody can sign the hand-over.",
     "new_address": "New address",
     "address": "Address",
-    "address_or_statement": "Address or statement",
     "sign": "Sign",
-    "statement": "Statement",
+    "statement": "Signed address",
     "close_asks": "Requests by it: {{count}}",
-    "keep": "Keep"
+    "keep": "Keep",
+    "done": "Done"
   }
 }

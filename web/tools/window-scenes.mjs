@@ -681,7 +681,7 @@ export default ({ t, open, openMenu, shot, box, find, json, phone, team }) => {
       await form.scrollIntoViewIfNeeded();
       await shot(page, "151-crystal-new-address", { form: await box(form) });
       await form.getByRole("button", { name: t("about.sign"), exact: true }).click();
-      const statement = form.getByRole("textbox", { name: t("about.statement"), exact: true });
+      const statement = form.getByText(t("about.statement"), { exact: true });
       await statement.waitFor();
       await statement.scrollIntoViewIfNeeded();
       await shot(page, "151-crystal-statement", { form: await box(form) });

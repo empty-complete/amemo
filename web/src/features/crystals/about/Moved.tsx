@@ -15,8 +15,7 @@ import "./i18n/load";
 import "../../settings/identity/i18n/load";
 import "./about.css";
 
-/** A member pastes the new address the owner sent, or the text under «Заявление»: the statement is checked here; a
- * checked one goes to «Перейти». */
+/** Check either the pasted address or the signed text before offering «Перейти». */
 export function MovedLook({ crystal, onFound }: { crystal: string; onFound: (url: string) => void }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
@@ -54,7 +53,7 @@ export function MovedLook({ crystal, onFound }: { crystal: string; onFound: (url
       }}
     >
       <label htmlFor={`${id}-url`} className="settings__label">
-        {t("about.address_or_statement")}
+        {t("about.new_address")}
       </label>
       <input
         id={`${id}-url`}
@@ -79,7 +78,7 @@ export function MovedLook({ crystal, onFound }: { crystal: string; onFound: (url
   );
 }
 
-/** The owner's form on «О кристалле»: «Новый адрес» → «Адрес» → «Подписать» → «Заявление» · «Скопировать». */
+/** A retry signs the same address again. Keep the last signed text available to copy until then. */
 export function MovedSign({ crystal, owner }: { crystal: string; owner: string | null | undefined }) {
   const { t } = useTranslation();
   const me = useQuery({
@@ -123,37 +122,13 @@ export function MovedSign({ crystal, owner }: { crystal: string; owner: string |
   return (
     <div className="moved">
       <Group title={t("about.new_address")}>
-        {made ? (
-          <>
-            <Row label={t("about.statement")} fault={!made.put && t("about.no_link")}>
-              <textarea
-                aria-label={t("about.statement")}
-                className="fld moved__statement"
-                readOnly
-                rows={4}
-                value={made.statement}
-              />
-            </Row>
-            <div className="about__actions">
-              <span aria-live="polite" className="muted">
-                {message}
-              </span>
-              <Button
-                size="sm"
-                variant="outline"
-                onPress={() => void copy(made.statement, t("record.copied"))}
-              >
-                {t("about.copy")}
-              </Button>
-            </div>
-          </>
-        ) : (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!busy && url.trim() && (!locked || password)) void sign();
-            }}
-          >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!busy && !made?.put && url.trim() && (!locked || password)) void sign();
+          }}
+        >
+          {!made && (
             <Row label={t("about.address")} fault={failure}>
               <input
                 aria-label={t("about.address")}
@@ -167,19 +142,41 @@ export function MovedSign({ crystal, owner }: { crystal: string; owner: string |
                 onChange={(e) => setUrl(e.target.value)}
               />
             </Row>
-            {locked && (
-              <Row label={t("identity.password")}>
-                <input
-                  aria-label={t("identity.password")}
-                  className="fld"
-                  type="password"
-                  autoComplete="current-password"
-                  value={password}
-                  disabled={busy}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
+          )}
+          {locked && !made?.put && (
+            <Row label={t("identity.password")}>
+              <input
+                aria-label={t("identity.password")}
+                className="fld"
+                type="password"
+                autoComplete="current-password"
+                value={password}
+                disabled={busy}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </Row>
+          )}
+          {made ? (
+            <>
+              <Row label={made.put ? t("about.done") : t("about.no_link")} fault={failure}>
+                {!made.put && (
+                  <Button size="sm" type="submit" isPending={busy} isDisabled={locked && !password}>
+                    {t("region.retry")}
+                  </Button>
+                )}
               </Row>
-            )}
+              <Row label={t("about.statement")} hint={<span aria-live="polite">{message}</span>}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  type="button"
+                  onPress={() => void copy(made.statement, t("record.copied"))}
+                >
+                  {t("about.copy")}
+                </Button>
+              </Row>
+            </>
+          ) : (
             <div className="about__actions">
               <Button
                 size="sm"
@@ -190,8 +187,8 @@ export function MovedSign({ crystal, owner }: { crystal: string; owner: string |
                 {t("about.sign")}
               </Button>
             </div>
-          </form>
-        )}
+          )}
+        </form>
       </Group>
     </div>
   );

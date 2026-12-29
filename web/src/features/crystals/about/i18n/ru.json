@@ -39,10 +39,10 @@
     "handover_nobody": "Передачу подписать некому.",
     "new_address": "Новый адрес",
     "address": "Адрес",
-    "address_or_statement": "Адрес или заявление",
     "sign": "Подписать",
-    "statement": "Заявление",
+    "statement": "Адрес с подписью",
     "close_asks": "Заявки по ней: {{count}}",
-    "keep": "Оставить"
+    "keep": "Оставить",
+    "done": "Готово"
   }
 }
