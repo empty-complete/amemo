@@ -127,12 +127,11 @@ export function ResourceDecision({
   const p = job.proposal;
   const signIn = p?.switch === "provider_refused" && p.waiting !== "retry" && !p.late;
   // A login opens outside amemo. Read its result on return, even if the settings are already closed.
-  const providers = useQuery({
+  useQuery({
     queryKey: PROVIDERS_KEY,
-    enabled: signIn && asks(job),
+    enabled: signIn && !p?.signed_in && asks(job),
     queryFn: async () => data(await api.GET("/chat/providers", { params: { query: { refresh: true } } })),
     refetchOnWindowFocus: "always",
-    refetchInterval: signIn && p?.waiting ? 30_000 : false,
     retry: false,
   });
   if (!asks(job)) return null;
@@ -149,17 +148,9 @@ export function ResourceDecision({
     held && held !== "connection_required" && (job.state === "paused" || job.state === "waiting_budget");
   const interrupted = p ? [] : job.steps.filter((step) => step.reason === "unconfirmed_dispatch");
   const refused = job.steps.filter((step) => step.reason && step.reason === p?.switch).at(-1);
-  const program = PROGRAMS[refused?.connection.client ?? ""] ?? t("dialogue.resource.programs");
-  const clients = p?.signin_clients ?? [refused?.connection.client];
-  const connected =
-    signIn &&
-    providers.data?.providers.some(
-      (v) =>
-        clients.includes(v.client) &&
-        v.installed &&
-        v.account.state === "signed_in" &&
-        v.accounts.some((a) => a.active && a.kind === "system"),
-    );
+  const refusedClient = refused?.connection.client ?? p?.signin_clients?.[0];
+  const program = PROGRAMS[refusedClient ?? ""] ?? t("dialogue.resource.programs");
+  const connected = signIn && p?.signed_in;
   const noModel =
     held === "connection_required" || (!p && !held && !interrupted.length && job.state === "waiting_user");
   const said = () => {

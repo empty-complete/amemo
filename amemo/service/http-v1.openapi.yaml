@@ -9579,6 +9579,9 @@ components:
           items:
             type: string
             enum: [claude-api, codex-api]
+        signed_in:
+          type: boolean
+          description: The service saw a new sign-in after the refusal and scheduled an immediate retry
         signin_clients:
           type: array
           description: Programs whose own sign-in was refused

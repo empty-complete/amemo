@@ -9416,6 +9416,8 @@ export interface components {
             switch: "provider_refused" | "provider_limit" | "provider_timeout" | "provider_failed" | "runs_limit" | "independent_review" | "key_changed" | "amount_spent";
             /** @description The paid connections the remaining steps may use, in the owner's order (empty while a temporary failure is retried) */
             clients: ("claude-api" | "codex-api")[];
+            /** @description The service saw a new sign-in after the refusal and scheduled an immediate retry */
+            signed_in?: boolean;
             /** @description Programs whose own sign-in was refused */
             signin_clients?: string[];
             /** @description The highest price of one remaining step on those connections, in US cents (null when unknown) */

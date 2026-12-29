@@ -260,7 +260,7 @@ test("ждёт, потому что нет входа: только вход и 
   expect(document.body.textContent).not.toMatch(/Продолжится/);
 });
 
-test("после входа в свою программу можно сразу продолжить проверку без второго входа", async () => {
+test("вход в программу подтверждает задача, даже если сама программа уже видит вход", async () => {
   const sent: string[] = [];
   server.use(
     // The shared providers fixture has an active Claude Code sign-in.
@@ -269,13 +269,23 @@ test("после входа в свою программу можно сразу
       return HttpResponse.json({ id: job(null).id, state: "queued", version: 5 });
     }),
   );
-  const proposal = { ...question, switch: "provider_refused" as const, signin_clients: ["claude-code"] };
-  await renderWithApp(
-    <ResourceDecision
-      job={job({ ...proposal, waiting: "subscription" }, "waiting_budget")}
-      refresh={() => {}}
-    />,
+  const proposal = {
+    ...question,
+    switch: "provider_refused" as const,
+    signin_clients: ["claude-code"],
+    waiting: "subscription" as const,
+  };
+  const page = await renderWithApp(
+    <ResourceDecision job={job(proposal, "waiting_budget")} refresh={() => {}} />,
   );
+  expect(await screen.findByText("Нужен вход в Claude Code")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Войти" })).toBeVisible();
+  expect(screen.queryByText("Сейчас продолжится")).toBeNull();
+  page.unmount();
+  await renderWithApp(
+    <ResourceDecision job={job({ ...proposal, signed_in: true }, "waiting_budget")} refresh={() => {}} />,
+  );
+  expect(await screen.findByText("Сейчас продолжится")).toBeVisible();
   await userEvent.click(await screen.findByRole("button", { name: "Продолжить" }));
   expect(screen.queryByText("Войти")).toBeNull();
   expect(screen.queryByRole("button", { name: PAY })).toBeNull();

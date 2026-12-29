@@ -520,13 +520,28 @@ def test_a_fresh_signin_wakes_only_the_wait_for_that_program(compare, pg, monkey
     jobs.signed_in(pg, "other", ["claude-code"])
     jobs.signed_in(pg, state.catalyst_owner, ["codex"])
     assert pg.execute("SELECT retry_at>now() FROM catalyst_job").fetchone() == (True,)
-    limit["limited"] = False
+    account = {"state": "signed_in", "label": None}
     monkeypatch.setattr(providers, "listing", lambda env, refresh: {"providers": [
-        {"id": "claude", "name": "Claude", "installed": True, "account": {"state": "signed_in", "label": None}}]})
-    client.get("/api/v1/chat/providers?refresh=true").raise_for_status()
-    assert pg.execute("SELECT retry_at<=now() FROM catalyst_job").fetchone() == (True,)
-    run(client, rounds=4)
-    assert [c for c, _, _ in calls] == ["claude-code"] * 3
+        {"id": "claude", "name": "Claude", "installed": True, "account": account}]})
+    providers_url = "/api/v1/chat/providers"
+    client.get(providers_url + "?refresh=true").raise_for_status()
+    assert pg.execute("SELECT retry_at>now() FROM catalyst_job").fetchone() == (True,)
+    for refused in (True, False):
+        account["state"] = "signed_out"
+        client.get(providers_url).raise_for_status()
+        account["state"] = "signed_in"
+        client.get(providers_url).raise_for_status()        # also seen from News, without refresh
+        assert pg.execute("SELECT retry_at<=now() FROM catalyst_job").fetchone() == (True,)
+        assert the_job(client, pg)[1]["proposal"]["signed_in"]
+        limit["limited"] = refused
+        run(client, rounds=4)
+        if refused:
+            retry, proposal = pg.execute("SELECT retry_at,proposal FROM catalyst_job").fetchone()
+            assert proposal["switch"] == "provider_refused" and not proposal.get("signed_in")
+            client.get(providers_url + "?refresh=true").raise_for_status()
+            same, = pg.execute("SELECT retry_at=%s AND retry_at>now() FROM catalyst_job", (retry,)).fetchone()
+            assert same
+    assert [c for c, _, _ in calls] == ["claude-code"] * 4
 
 
 def test_a_client_without_a_login_is_tried_once_per_job(compare, pg, monkeypatch):

@@ -493,7 +493,10 @@ def signed_in(conn, owner, clients):
     """A fresh check of the program's own login wakes only its outstanding refusals for this owner."""
     if clients:
         conn.execute(
-            "UPDATE catalyst_job j SET retry_at=now() WHERE j.owner=%s "
+            "UPDATE catalyst_job j SET retry_at=now(),version=version+1,"
+            "proposal=proposal||jsonb_build_object('signed_in',true),"
+            "switch=CASE WHEN switch IS NULL OR switch='ask' THEN 'wait' ELSE switch END WHERE j.owner=%s "
+            "AND j.proposal->>'signed_in' IS DISTINCT FROM 'true' "
             "AND j.state IN ('waiting_budget','waiting_user') "
             "AND j.proposal->>'switch'='provider_refused' AND EXISTS ("
             "SELECT FROM catalyst_step s JOIN catalyst_usage u ON u.attempt_id=s.attempt_id "
