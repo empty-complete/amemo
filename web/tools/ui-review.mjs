@@ -1512,7 +1512,14 @@ async function fakeTeam(
       const u = new URL(route.request().url());
       const what = u.pathname.split("/team/")[1];
       const method = route.request().method();
-      if (what === "members") return json(route, { members });
+      // a member who is not an administrator is told of themselves and of those they invited
+      const mine = states[0] && states[0].role !== "admin";
+      if (what === "members")
+        return json(route, {
+          members: mine
+            ? [{ ...members[0], role: states[0].role }, ...members.filter((m) => m.invited_by === ME_UID)]
+            : members,
+        });
       if (what === "settings")
         return json(route, {
           pass_on: method === "PUT" ? route.request().postDataJSON().pass_on : passOn,
@@ -3840,8 +3847,8 @@ const scenes = {
     const row = await openCloud(page);
     await row.getByRole("button", { name: t("storage.members") }).click();
     await page
-      .locator(".teamsec")
-      .getByRole("button", { name: t("team.section.computers_there") })
+      .getByRole("region", { name: t("team.section.members") })
+      .getByText(t("team.roles.reader"))
       .waitFor();
     await page.waitForTimeout(400);
     await shot(page, "47-team-member-devices");
@@ -5677,7 +5684,7 @@ const scenes = {
     await page.waitForTimeout(400);
     await shot(page, "108-person-card-back");
   },
-  // 109. Команда облачного кристалла, администратор: «Чужие Pass Card: 1 240» с переключателем
+  // 109. Команда облачного кристалла, администратор: «Чужие Pass Card», число и переключатель
   async "109-team-outside-cards"(page) {
     await fakeTeam(page, { states: [{ state: "in_sync", role: "admin" }], passOn: true, chain: true });
     let brought = true;
@@ -5690,7 +5697,7 @@ const scenes = {
     );
     const row = await openCloud(page);
     await row.getByRole("button", { name: t("storage.members") }).click();
-    const sw = page.locator(".teamsec").getByRole("switch", { name: /^Чужие Pass Card: / });
+    const sw = page.locator(".teamsec").getByRole("switch", { name: t("team.section.cards_outside") });
     await sw.waitFor();
     await sw.scrollIntoViewIfNeeded();
     await page.waitForTimeout(300);

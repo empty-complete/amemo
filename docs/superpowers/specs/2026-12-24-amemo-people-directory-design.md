@@ -189,8 +189,8 @@ Try again in Profile.").
 of 3 March:", "New id: 9TRA-…", "Find this id there or ask in person.", "Same person", "No". Текст — всегда прежней
 Pass Card. После «Нет» заявление больше не показывается.
 
-**Команда облачного кристалла, администратор**: «Чужие Pass Card: 1 240» и переключатель
-("Pass Cards from outside: 1,240").
+**Команда облачного кристалла, администратор**: «Чужие Pass Card», справа число «1 240» и
+переключатель ("Pass Cards from outside").
 
 **Нажатия**
 

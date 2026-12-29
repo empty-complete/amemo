@@ -1,6 +1,6 @@
 // «Компьютеры» in Settings, Profile (net-6; spec 2026-12-24-amemo-person-keys-design, «Строка «Компьютеры»»): one row
 // per computer key of this person — this one, the others with «Отозвать», «Ноутбук ваш?» with «Да» and «Нет», revoked
-// ones. It replaces «Мои устройства» of «Команда»: there a link says where the computers are now.
+// ones. «Мои устройства» of a cloud crystal name only what opens that crystal.
 import { Button } from "@heroui/react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";

@@ -6,13 +6,12 @@ import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import type { TeamInvitationMade } from "../../api/queries/team";
 import type { TeamAgentToken, TeamInvitesApi } from "../../api/queries/teamInvites";
-import { formatDate } from "../../ui/format";
 import { IconButton } from "../../ui/IconButton";
 import { Window, WindowFoot } from "../../ui/Window";
 import { Guard, useLoss } from "../connections/Guard";
 import { Fault, Group, Row } from "../settings/Row";
 import { limitError } from "./Invites";
-import { roleName, teamError } from "./words";
+import { endWords, roleName, teamError } from "./words";
 import "../settings/i18n/load";
 import "./i18n/load";
 
@@ -110,7 +109,7 @@ export function LinkWindow({
       <Row
         label={t("team.section.valid")}
         info={note}
-        value={formatDate(made.expires_at, i18n.language, true)}
+        value={t("team.section.until", { date: endWords(made.expires_at, i18n.language) })}
       />
     </Issued>
   );

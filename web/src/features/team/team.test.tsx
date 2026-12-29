@@ -1054,7 +1054,7 @@ test("removing a member asks once and says what happens", async () => {
   await waitFor(() => expect(team.members[1]?.removed_at).toBeTruthy());
 });
 
-test("a member who is not an administrator sees only their own devices and can add one", async () => {
+test("a member who is not an administrator sees their own devices and can add one", async () => {
   const user = userEvent.setup();
   connectTeam();
   await renderWithApp(
@@ -1064,10 +1064,7 @@ test("a member who is not an administrator sees only their own devices and can a
       me={team.members[0]?.uid as string}
     />,
   );
-  const mark = screen.getByRole("button", { description: ru.team.section.members_admin_only });
-  expect(mark).toHaveAttribute("aria-expanded", "false");
-  expect(screen.queryByRole("region", { name: "Участники" })).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Журнал" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Журнал" })).not.toBeInTheDocument();
   const mine = await screen.findByRole("region", { name: "Мои устройства" });
   expect(await within(mine).findByText("ноутбук")).toBeInTheDocument();
   expect(within(mine).queryByText("рабочий")).not.toBeInTheDocument();

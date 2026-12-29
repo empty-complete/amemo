@@ -287,8 +287,8 @@ role not above their own. Author invitations, «Вернуть» and devices of 
   invitations: the sixth gets `429 too_many` with `Retry-After`, and the code stays valid for later.
 - An invitation works only while its maker may still give it: switching «Приглашать могут все» off
   expires the unused invitations of members, and an invitation for a role above the maker's present role stops.
-- Such a member sees only «Приглашения» with their own links and «Мои приглашённые» ("People I invited"); `GET
-  /api/v1/team/members` gives them themselves and the people they invited. Administrators see «приглашение: Борис»
+- Such a member sees «Приглашения» with their own links and, under «Участники» ("Members"), themselves and the people
+  they invited: `GET /api/v1/team/members` names no others to them. Administrators see «приглашение: Борис»
   ("invited by Boris") at every member, and a point «Новый участник: Вера» ("New member: Vera") in the status bar of
   their own amemo when someone joins by a member's invitation.
 - «Исключить» ("Remove") offers «Исключить и вошедших по приглашению за 7 дней: N» ("Also remove those who joined
@@ -347,7 +347,7 @@ and cards are not in search, MCP or the Catalyst.
 Cards may also travel between crystals, but only after a member presses «Включить» under «Люди»: once a day that
 member's amemo brings up to 50 cards it has held for a week to each of its servers. On the server they lie on that
 member's shelf (200 cards, 50 new a day, 2 000 on the server; the oldest goes first); an id of a member here is never
-brought by others. Servers never talk to each other. An administrator sees «Чужие Pass Card: N» and switches them off
+brought by others. Servers never talk to each other. An administrator sees the number of «Чужие Pass Card» and switches them off
 with `PUT /api/v1/team/people {brought: false}`, which removes the brought cards (access log `people_brought`). At home
 they stand under «Нет общих записей» until the person meets them; «Очистить» removes them, and «Получать» off reads
 no new ones (the switch stands under «Люди» while a server with cards is connected). A person who lost the key names the old id on

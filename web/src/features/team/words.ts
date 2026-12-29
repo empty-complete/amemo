@@ -3,6 +3,7 @@ import type { TFunction } from "i18next";
 import { ApiError } from "../../api/errors";
 import { russian } from "../../api/issues";
 import { i18n } from "../../app/i18n";
+import { dayText, soonDay } from "../../ui/format";
 import type { LinkState, Remote } from "./state";
 
 type T = TFunction | ((key: string, o?: Record<string, unknown>) => string);
@@ -10,6 +11,13 @@ type T = TFunction | ((key: string, o?: Record<string, unknown>) => string);
 export function roleName(t: T, role: string | null | undefined): string {
   return role ? (t as TFunction)(`team.roles.${role}`) : "—";
 }
+
+/** English puts the day first here: “since 1 December”. */
+const dayLang = (lang: string) => (lang.startsWith("en") ? "en-GB" : lang);
+/** The day a member came or left: the year only when it is not this one. */
+export const dayWords = (at: string, lang: string) => dayText(at, dayLang(lang));
+/** The last day of an invitation: it lives for a month at most, so without the year. */
+export const endWords = (at: string, lang: string) => soonDay(new Date(at), dayLang(lang));
 
 /** The reason already known before another attempt to sign in. */
 export const loginHint = (t: TFunction, key: Remote["key"]) =>
