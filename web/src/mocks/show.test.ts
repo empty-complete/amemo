@@ -322,6 +322,12 @@ test("the paper, the reader and the file agree on the document", async () => {
   prepareShow("sample");
   const { items } = await call<S["DocumentRows"]>("documents");
   expect(items.length).toBeGreaterThanOrEqual(6);
+  expect(db.views[CLOUD_REF]?.payload.label.ru).not.toBe(db.views[VERSIONED]?.payload.label.ru);
+  for (const row of items) {
+    const cited = await call<{ items: { id: string }[] }>(`documents/${row.card}/atoms`);
+    expect(row.records).toBe(cited.items.length);
+    expect(cited.items.map((item) => item.id)).not.toContain(CLOUD_REF.slice(4));
+  }
   expect(items.every((r) => r.author && r.year && db.views[`atm:${r.card}`])).toBe(true);
   expect(items.map((r) => r.state)).toEqual(expect.arrayContaining(["not_found", "changing"]));
   const manual = items.find((r) => r.name?.endsWith(".pdf"));

@@ -559,6 +559,7 @@ export function versionPayload<T>(ref: string, n: number | null, payload: T): T 
   if (versionsMock.state === null || versionsMock.single) return payload;
   const stored = n === null ? undefined : (proposedText(ref, n) ?? db.revisions[ref]?.[n]);
   if (db.show && stored) return stored as T;
+  if (db.show && ref === CLOUD_REF && n === db.views[ref]?.revision) return payload;
   if (db.show && ref !== VERSIONED && ref !== CLOUD_REF) return payload;
   if (db.show && (ref === CLOUD_REF || (n && n < 3))) {
     payload = (db.revisions[VERSIONED]?.[3] ?? db.views[VERSIONED]?.payload) as T;

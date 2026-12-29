@@ -7,7 +7,7 @@ import { autobackupMock } from "./autobackup";
 import { careMock } from "./care";
 import { resetConnections, SAMPLES } from "./connections";
 import { db, MAIN_CRYSTAL, openSample, rememberEdit, sampleWriter } from "./db";
-import { bibliography, documentRows, type Row } from "./documents";
+import { bibliography, citedBy, documentRows, type Row } from "./documents";
 import graph from "./fixtures/graph-base.json";
 import roles from "./fixtures/graph-roles-map.json";
 import type { CatalystScene } from "./handlers-chat";
@@ -446,7 +446,7 @@ function records({ refs, pair }: ReturnType<typeof news>) {
   db.graph.edges.push(...structuredClone([...graph.edges, ...roles.edges.filter((e) => e.rel !== "about")]));
   const mine = db.views[VERSIONED];
   if (mine) {
-    const label = mine.payload.label.ru;
+    const label = "Влажность выше 90 % зимой на Чайной горе";
     put(CLOUD_REF, label, TEXT["03"] ?? label, "parameter", TEAM, [meteo("03")]);
     const row = db.records[0];
     const view = db.views[CLOUD_REF];
@@ -459,7 +459,7 @@ function records({ refs, pair }: ReturnType<typeof news>) {
         recorded_at: at,
         revision: 3,
         sources: structuredClone(mine.sources),
-        payload: versionPayload(CLOUD_REF, null, mine.payload),
+        payload: { ...versionPayload(CLOUD_REF, null, mine.payload), label: { ru: label } },
       });
     }
     const event = db.events.at(-1);
@@ -527,7 +527,7 @@ function documents(restored: boolean) {
       size: version?.size ?? null,
       pages: file?.pages ?? null,
       state: i === 0 ? "in_place" : i === 2 ? "not_found" : i === 3 ? "changing" : "no_file",
-      records: file?.cited_by.length ?? 0,
+      records: 0,
       proposals: 0,
     };
     if (!restored && !db.views[ref]) {
@@ -541,6 +541,7 @@ function documents(restored: boolean) {
     return row;
   });
   documentRows.set(rows);
+  for (const row of rows) row.records = citedBy(row.id).length;
   for (const request of careMock.requests) request.asked = ago(2);
   Object.assign(careMock, { trash: 0, duplicates: 0, scans: 0, changed: 0 });
   documentSettings.docs = { path: "D:\\Документы", exists: true, locked: false };

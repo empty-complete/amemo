@@ -5,6 +5,7 @@
 import { HttpResponse, http } from "msw";
 import type { components } from "../api/schema";
 import { db, graphEdges } from "./db";
+import { CLOUD_REF } from "./versions";
 
 type S = components["schemas"];
 export type Row = S["DocumentRow"];
@@ -159,6 +160,7 @@ export const FILTERS: Record<string, (r: Row) => boolean> = {
 };
 
 function list(url: URL): S["DocumentRows"] {
+  if (db.show) for (const row of rows) row.records = citedBy(row.id).length;
   const name = url.searchParams.get("filter") ?? "all";
   const filter = FILTERS[name] ?? (() => true);
   const q = (url.searchParams.get("q") ?? "").trim().toLowerCase();
@@ -198,7 +200,7 @@ function card(r: Row): S["DocumentCard"] {
     bib: bibliography(r),
     bib_en: null,
     bib_by: r.status ? { title: "file" } : {},
-    records: r.records,
+    records: db.show ? citedBy(r.id).length : r.records,
     proposals: r.proposals,
     files:
       r.object && r.kind
@@ -326,9 +328,10 @@ function styles(): S["ReferenceStyles"] {
   return { last: documentRows.style, styles };
 }
 
-function citedBy(id: string) {
+export function citedBy(id: string) {
   const file = rows.find((r) => r.card === id)?.object ?? id;
   return db.records
+    .filter((r) => !db.show || r.ref !== CLOUD_REF)
     .filter((r) => db.views[r.ref]?.sources.some((s) => s.object === file))
     .map(({ ref, label }) => ({ id: ref.slice(4), label }));
 }
@@ -527,7 +530,7 @@ export const handlersDocuments = [
         url: file.url,
         version: version?.n ?? 1,
         size: version?.size ?? null,
-        count: file.cited_by.length,
+        count: citedBy(file.id).length,
         manage: true,
         archived: false,
         state: version?.state,
