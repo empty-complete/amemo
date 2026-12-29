@@ -29,7 +29,7 @@ test("the new defaults are told once: what is so now, [Как раньше] and 
   const his = await card();
   expect(his.getByText("Работаю в фоне раз в день")).toBeInTheDocument();
   expect(his.getByText(/^И беру не больше 10 % недельного лимита/)).toHaveTextContent(
-    "Сравнивать с документами, Объединять явные повторы",
+    "Сравнивать с документами Объединять явные повторы",
   );
   await user.click(his.getByRole("button", { name: "Хорошо" }));
   expect(await his.findByText("Так и оставим")).toBeInTheDocument();
@@ -99,10 +99,10 @@ test("a way back that did not arrive leaves the answer and says so", async () =>
   expect(his.getByText("Связи ищу раз в неделю")).toBeInTheDocument();
 });
 
-test("defaults that bring no day and no share say only what is switched on", () => {
+test("defaults that bring no day and no share say only what is switched on, a line for each", () => {
   const { from, to, ...notice } = sampleNotice("defaults");
   const { when: _when, week_share: _share, ...rest } = to;
   const said = noticeText(i18n.t, { ...notice, from, to: rest });
   expect(said.ask).toBe("Теперь делаю и это");
-  expect(said.why).toBe("Сравнивать с документами, Объединять явные повторы");
+  expect(said.why).toBe("Сравнивать с документами\nОбъединять явные повторы");
 });

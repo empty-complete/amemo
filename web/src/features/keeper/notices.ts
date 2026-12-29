@@ -51,7 +51,7 @@ export function noticeText(t: TFunction, { kind, data: d, from, to }: Notice, no
     const on = (["catalyst_verifies", "auto_merge"] as const)
       .filter((key) => to[key] && !from[key])
       .map((key) => t(`keeper.background.${SWITCHED[key]}`))
-      .join(", ");
+      .join("\n");
     const spends = to.when === "day" && !!to.week_share;
     // an update may have brought only the switches: then nothing is said of a day and of a share
     if (!spends) return { ask: say("defaults.also"), why: on, done: say("defaults.kept") };
