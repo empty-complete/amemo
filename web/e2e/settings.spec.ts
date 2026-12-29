@@ -224,6 +224,18 @@ test("a key has its letter mark before the Apps page loads", async ({ page }) =>
   await expect(apps.locator('.apps [data-place^="key:"] .setitem__note').first()).toBeVisible();
 });
 
+test("a framed address scrolls without an ellipsis", async ({ page }) => {
+  await seed(page);
+  const apps = await openPlace(page, "apps");
+  await apps.getByRole("button", { name: "Добавить другое приложение" }).click();
+  const form = page.getByRole("dialog", { name: "Другое приложение" });
+  await form.getByRole("textbox", { name: "Название" }).fill("Planner");
+  await form.getByRole("button", { name: "Создать ключ" }).click();
+  const address = page.getByRole("dialog", { name: "Planner" }).getByRole("region", { name: "адрес" });
+  await expect(address).toHaveCSS("overflow-x", "auto");
+  await expect(address).toHaveCSS("text-overflow", "clip");
+});
+
 test("speech and library progress bars have the theme and height of the search bar", async ({ page }) => {
   await seed(page);
   const sheet = await openPlace(page, "general");

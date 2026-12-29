@@ -226,7 +226,7 @@
   text-wrap: pretty;
 }
 
-/* a value to take away: its end is hidden, the sign that copies it never */
+/* scroll the value alone, leaving its copy button in sight */
 .fld.apps__copy {
   box-sizing: border-box;
   display: flex;
@@ -239,13 +239,13 @@
 .apps__copy > code {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
+  overflow: auto hidden;
   padding-inline-start: 0.6875rem;
   font-family: var(--mono);
   font-size: var(--t-meta);
   line-height: 1.25rem;
   text-align: start;
-  text-overflow: ellipsis;
+  text-overflow: clip;
   white-space: nowrap;
 }
 .apps__copy > .iconbtn {
@@ -262,7 +262,6 @@
   white-space: pre-wrap;
 }
 .apps__copy--block > code[data-lines] {
-  overflow-x: auto;
   white-space: pre;
 }
 .apps__pair h3 {
