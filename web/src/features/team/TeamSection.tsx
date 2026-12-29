@@ -140,13 +140,13 @@ function OwnMembers({ api, place, me }: { api: TeamApi; place: TeamPlace; me: st
   return (
     <section className="teamsec__part" aria-label={t("team.section.members")}>
       <Group title={place.kind === "server" ? t("team.section.members") : undefined} short>
-        <MovingRows className="setlist" order={shortOrder(list, (m) => m.uid)}>
+        <MovingRows className="setlist teamsec__members" order={shortOrder(list, (m) => m.uid)}>
           {list.map((m) => (
             <Item
               key={m.uid}
               mark={<PassFace id={m.id} />}
               name={m.name ?? m.agent}
-              note={m.uid === me ? t("team.section.you") : undefined}
+              note={m.uid === me && ` · ${t("team.section.you")}`}
               info={m.uid === me ? t("team.section.members_admin_only") : undefined}
               state={
                 <>
@@ -340,7 +340,10 @@ function Members({
           </Row>
         )}
         {!filtered.length && <None>{t("settings.none")}</None>}
-        <MovingRows className="setlist" order={query ? null : shortOrder(filtered, (m) => m.uid)}>
+        <MovingRows
+          className="setlist teamsec__members"
+          order={query ? null : shortOrder(filtered, (m) => m.uid)}
+        >
           {filtered.map((m) => {
             const last = m.role === "admin" && admins === 1;
             const actions = [];
@@ -358,7 +361,7 @@ function Members({
                 key={m.uid}
                 mark={<PassFace id={m.id} />}
                 name={m.name ?? m.agent}
-                note={m.uid === me ? t("team.section.you") : undefined}
+                note={m.uid === me && ` · ${t("team.section.you")}`}
                 info={last ? t("team.section.another") : undefined}
                 state={
                   <>
@@ -476,7 +479,7 @@ function DeviceLink({
   return (
     <>
       <Button size="sm" variant="outline" isPending={add.isPending} onPress={() => add.mutate()}>
-        {title}
+        {readmit ? title : t("team.section.add")}
       </Button>
       {add.isError && (
         <Fault role="alert">
@@ -629,7 +632,7 @@ function Devices({
         const name = tokenName(tk);
         const owner = admin && (names.get(tk.person) ?? tk.person.slice(0, 8));
         const whose = [owner, tk.agent && crystal?.name].filter(Boolean).join(" · ");
-        // «Вы здесь» already says when
+        // «вы здесь» already says when
         const here = tk.id === current;
         const seen = tk.last_used_at ? <RelativeTime at={tk.last_used_at} /> : t("team.section.never_used");
         return (
@@ -637,7 +640,7 @@ function Devices({
             key={tk.id}
             mark={<Icon name={tokenIcon(tk)} data-icon={tokenIcon(tk)} />}
             name={name}
-            note={here ? t("team.section.here") : undefined}
+            note={here && ` · ${t("team.section.here")}`}
             state={
               here ? (
                 whose

@@ -109,13 +109,32 @@
   line-height: 18px;
 }
 @container settings (max-width: 29.99rem) {
-  /* a phone keeps a row on one floor: the name has the room, a role is as wide as its word */
   .teamsec {
-    --set-btn: 9rem;
+    --set-btn: 8.5rem;
   }
-  .teamsec .setlist .setitem__act > .uisel {
-    width: auto;
-    min-width: 6.75rem;
+  /* A name and the invitation below it have the full line beside the portrait. */
+  .teamsec__members .setitem__text {
+    flex: 1 0 calc(100% - 2rem - var(--s-sm));
+  }
+  .teamsec__members .setitem__act {
+    margin-inline-start: auto;
+  }
+  .teamsec :is(.setitem__name > span:first-child, .setitem__note, .setitem__sub) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .teamsec .setitem__note {
+    flex-shrink: 0;
+  }
+  .teamsec__members .uisel__field {
+    font-size: var(--t-meta);
+    padding-inline: var(--s-2xs);
+  }
+  .teamsec__members .uisel__field::after {
+    min-width: 1rem;
+  }
+  .teamsec__members .uisel__chev {
+    inset-inline-end: var(--s-2xs);
   }
   /* the number stays between its name and the switch */
   .teamsec .teamsec__cards .settings__row[data-value]:has(> .settings__ctl) {

@@ -1044,7 +1044,7 @@ test("an administrator: members with role, devices, an invitation shown once, th
   const members = await screen.findByRole("region", { name: "Участники" });
   expect(await within(members).findByText("Анна")).toBeInTheDocument();
   expect(within(members).getByText("Борис")).toBeInTheDocument();
-  expect(within(members).getByText("вы")).toBeInTheDocument();
+  expect(within(members).getByText("· вы")).toBeInTheDocument();
   expect(within(members).queryByText("ноутбук")).toBeNull();
   expect(within(members).queryByRole("heading", { name: "Участники" })).toBeNull();
   const devices = await screen.findByRole("region", { name: "Устройства" });
@@ -1097,7 +1097,7 @@ test("a member who is not an administrator sees their own devices and can add on
   const mine = await screen.findByRole("region", { name: "Мои устройства" });
   expect(await within(mine).findByText("ноутбук")).toBeInTheDocument();
   expect(within(mine).queryByText("рабочий")).not.toBeInTheDocument();
-  await user.click(within(mine).getByRole("button", { name: "Добавить устройство" }));
+  await user.click(within(mine).getByRole("button", { name: "Добавить" }));
   const link = await screen.findByRole("dialog", { name: "Добавить устройство" });
   const note = within(link).getByRole("button", { description: ru.team.section.add_device_note });
   expect(note).toHaveAttribute("aria-expanded", "false");
@@ -1175,7 +1175,7 @@ test("a member's portrait, name and mark stay together in the same list item", a
   const who = name.closest(".setitem") as HTMLElement;
   expect(who).not.toBeNull();
   await waitFor(() => expect(who.querySelector("canvas.pface")).not.toBeNull());
-  expect(within(who).getByText("вы")).toBeInTheDocument();
+  expect(within(who).getByText("· вы")).toBeInTheDocument();
 });
 
 test("«Перейти» by key: one press, no code, the service takes the checked address; refused — the code window", async () => {

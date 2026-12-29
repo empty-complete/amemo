@@ -139,7 +139,7 @@ test("a member sees all of their devices, the one with a key too", async () => {
   expect(mine.queryByText(W.devices_empty)).toBeNull();
 });
 
-test("days without the year, «Вы здесь» in the place of the time", async () => {
+test("days without the year, «вы здесь» in the place of the time", async () => {
   connectTeam({ role: "admin" });
   const now = new Date();
   const soon = new Date(now.getTime() + 7 * 86_400_000);
@@ -154,9 +154,9 @@ test("days without the year, «Вы здесь» in the place of the time", asyn
   expect(await within(members).findByText(`Владелец · с ${words(now)}`)).toBeVisible();
   expect(within(members).getByText(/^с 5 декабря 2025/)).toBeVisible();
   expect(await screen.findByText(`До ${words(soon)}`)).toBeVisible();
-  const row = (await screen.findByText(W.here)).closest("li");
+  const row = (await screen.findByText(`· ${W.here}`)).closest("li");
   expect(row?.querySelector("time")).toBeNull();
-  expect(row).toHaveTextContent(/^ноутбукВы здесьАннаОтозвать$/);
+  expect(row).toHaveTextContent(/^ноутбук · вы здесьАннаОтозвать$/);
 });
 
 test.each([
