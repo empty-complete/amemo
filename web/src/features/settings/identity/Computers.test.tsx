@@ -175,7 +175,9 @@ test("a plain browser meets 403 door: «Код» is asked once and the request i
   const ul = await list();
   await user.click(within(ul).getByRole("button", { name: "Впустить" }));
   const dialog = await screen.findByRole("dialog", { name: "Код" });
-  expect(within(dialog).getByText("amemo identity")).toBeInTheDocument();
+  expect(within(dialog).getByText("Код", { selector: "label" })).toBeVisible();
+  await user.click(within(dialog).getByRole("button", { name: "Скопировать" }));
+  expect(await navigator.clipboard.readText()).toBe("amemo identity");
   await user.type(within(dialog).getByRole("textbox", { name: "Код" }), "the-code");
   await user.click(within(dialog).getByRole("button", { name: "Дальше" }));
   await vi.waitFor(() => expect(doors).toEqual([null, "the-code"]));

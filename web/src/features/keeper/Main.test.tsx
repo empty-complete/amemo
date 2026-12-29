@@ -113,6 +113,8 @@ test("signed out: «Не подключён» [Войти], the command, and not
   expect(screen.queryByText("Модель")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Войти" }));
   expect(await screen.findByText("claude /login")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Скопировать" }));
+  expect(await navigator.clipboard.readText()).toBe("claude /login");
   await user.click(screen.getByRole("button", { name: "Отменить" }));
   await user.click(await screen.findByRole("button", { name: "Войти" }));
   await screen.findByText("claude /login");
