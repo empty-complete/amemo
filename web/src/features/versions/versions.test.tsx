@@ -121,6 +121,32 @@ test("merge: what one side alone wrote is taken, unless it is left out", async (
   });
 });
 
+test("merge: a title renamed on both sides asks once, and answers for the short text that repeats it", async () => {
+  const user = userEvent.setup();
+  versionsMock.state = "apart_same";
+  versionsMock.places = 2;
+  server.use(
+    http.post("/api/v1/records/:ref/versions/merge/preview", async ({ request }) => {
+      const preview = mergePreview((await request.json()) as Record<string, unknown>);
+      const both = { mine: "Стекло 6", other: "Стекло 8" };
+      const places = preview.places.map((x, i) => ({ ...x, ...both, field: i ? "label" : "summary_plain" }));
+      return HttpResponse.json({ ...preview, places, texts: {} });
+    }),
+  );
+  await renderWithApp(merge());
+  expect(await screen.findAllByRole("radiogroup")).toHaveLength(1);
+  expect(screen.getByRole("button", { name: /^Осталось 1/ })).toBeVisible();
+  await user.click(choice(0, /^Анна/));
+  await user.click(await saveButton());
+  await waitFor(() => expect(calls("merge")).toHaveLength(1));
+  expect(calls("merge")[0]?.body).toMatchObject({
+    choices: [
+      { id: "p1", take: "other" },
+      { id: "p2", take: "other" },
+    ],
+  });
+});
+
 test("merge: a text of one's own begins with mine, and what was chosen is there when one comes back", async () => {
   const user = userEvent.setup();
   versionsMock.state = "apart_same";

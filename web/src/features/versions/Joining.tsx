@@ -21,7 +21,7 @@ import { Frame } from "../record/Frame";
 import { wikiTarget } from "../record/ref";
 import { kindLabel } from "../records/RecordLinks";
 import { DiffFields, Words } from "../review/DiffFields";
-import { fromServiceChanges } from "../review/diff";
+import { fromServiceChanges, repeatsTitle } from "../review/diff";
 import { say } from "../write/submitQueue";
 import { longTitle } from "../write/title";
 import { Exposure } from "./Exposure";
@@ -262,6 +262,7 @@ function Rows({
   for (const change of p.result.changes) {
     const { field, slot } = change;
     if (field === "tags" || (field === "label" && titleSlot && slot === titleSlot)) continue;
+    if (repeatsTitle(change, p.result.changes)) continue;
     if (field === "body" || field === "description") {
       // Before 0.1.0a20 only this comparison carries the words that came in without a question.
       if (!p.texts) {

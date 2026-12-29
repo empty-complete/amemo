@@ -239,6 +239,11 @@ function serviceValue(x: string | null | undefined): string {
   }
 }
 
+/** A short text that only repeats the title has changed with it: that is one change, told once. */
+export const repeatsTitle = (c: ServiceChange, all: readonly ServiceChange[]) =>
+  c.field === "summary_plain" &&
+  all.some((x) => x.field === "label" && x.slot === c.slot && x.from === c.from && x.to === c.to);
+
 /** The service's readable comparison (versions): text and values are marked by words here, sets come as they are. */
 export function fromServiceChanges(changes: ServiceChange[]): FieldChange[] {
   return changes.map((c) => {
