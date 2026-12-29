@@ -338,7 +338,7 @@ by its address, `![](https://…)`, is fetched when you read the text. While **W
 pass and the reading of new notes ask the model: with an API key at `api.anthropic.com` or `api.openai.com`, otherwise
 through the program you signed in to. Each other request below starts with a press in the app, so a firewall must let
 it through only if you want that button to work. The requests go from the service, by an API key also from Claude Code
-and Codex, which it starts. They name `amemo/<version>`, except those to a model, and carry no e-mail.
+and Codex, which it starts. They name amemo, except those to a model, and carry no e-mail.
 
 | Button | Address | What leaves |
 |---|---|---|
