@@ -252,6 +252,7 @@ def news(client, pg):
 #   no key can be paid       key_budget                no   S R         S R          a greater sum, connections
 #   the paid answer is lost  no question               –    S           S            –
 #   0.1.0a19: a limit as a question                         as six tries over        the next tick (a new wait)
+# A check of a crystal (its report) has R beside S in every wait that names no ready key: the sign-in is tried now.
 # HELD by the service (its records or connections changed; no question): S R or S L, tried each minute.
 # QUEUED while the app is closed: S; the app wakes it. A sign-in just seen: S R, tried at once, not in «Новое».
 # L and W on a question that asks are the answer «wait»: six new tries. «Новое» shows W only where it helps.

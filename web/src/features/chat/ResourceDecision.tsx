@@ -185,9 +185,11 @@ export function ResourceDecision({
   // the key is offered wherever the question names it, unless it was agreed already or the sign-in is back
   const paid = !connected && !!p?.clients.length && (!waiting || job.switch !== "paid");
   const canResume = !p
-    ? held && held !== "connection_required" && (job.state === "paused" || job.state === "waiting_budget")
+    ? held
+      ? held !== "connection_required" && (job.state === "paused" || job.state === "waiting_budget")
+      : resume && job.state === "waiting_budget"
     : waiting
-      ? signIn || (resume && waiting !== "budget" && !paid && !p.late)
+      ? signIn || (resume && !paid && !p.late)
       : connected || (p.manual ? p.switch !== "runs_limit" : !signIn && TRIED.includes(p.switch));
   const renewed = waiting && (p?.switch === "amount_spent" || p?.switch === "key_changed");
   return (
