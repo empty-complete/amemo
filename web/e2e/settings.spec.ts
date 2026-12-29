@@ -154,6 +154,20 @@ test("every place keeps the grid: one right edge, two widths of a control, reada
   for (const [width, ends] of edges) expect([...ends], `the right edges at ${width}`).toHaveLength(1);
 });
 
+test("People caps long Pass Card descriptions at one line or two on a phone", async ({ page, isMobile }) => {
+  await seed(page);
+  await page.setViewportSize({ width: isMobile ? 390 : 1440, height: 844 });
+  const sheet = await openPlace(page, "profile/people");
+  const note = sheet.locator(".people .setitem__note").first();
+  await expect(note).toBeVisible();
+  const lines = await note.evaluate((el) => {
+    el.textContent = "Метеоролог ".repeat(50).slice(0, 500);
+    return Math.round(el.clientHeight / Number.parseFloat(getComputedStyle(el).lineHeight));
+  });
+  expect(lines).toBe(isMobile ? 2 : 1);
+  if (!isMobile) await expect(note).toHaveCSS("text-overflow", "ellipsis");
+});
+
 test("the weekly limit on a phone puts the name above the value and the list", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await seed(page);

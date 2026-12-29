@@ -5,6 +5,21 @@
   gap: 4px;
   font-size: var(--t-label);
 }
+.people .setitem__note {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@container settings (max-width: 29.99rem) {
+  .people .setitem__note {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    white-space: normal;
+  }
+}
 .people__muted {
   color: var(--muted);
 }
