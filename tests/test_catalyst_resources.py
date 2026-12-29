@@ -59,7 +59,7 @@ def test_no_per_step_question_for_a_later_connection_without_payment(pg):
 
 
 @pytest.mark.parametrize(("bounds", "state"), [
-    ({}, "waiting_budget"), ({"cost": 2}, "running"), ({"cost": 2, "tokens": 799}, "waiting_budget")])
+    ({}, "waiting_user"), ({"cost": 2}, "running"), ({"cost": 2, "tokens": 799}, "waiting_user")])
 def test_the_money_alone_holds_a_key_until_another_number_is_set(pg, bounds, state):
     """The page of the keys asks only for the money of a day."""
     db.prepare(pg)

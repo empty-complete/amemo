@@ -347,6 +347,8 @@ def paid(kb, *_, owner="ann"):
 def test_a_free_retry_in_news_offers_the_key_until_the_person_answers(own):
     kb = own().conn
     paid(kb)
+    kb.execute("UPDATE catalyst_job SET deadline=now()")
+    assert len(needs._paid(own())) == 1
     kb.execute("UPDATE catalyst_job SET state='waiting_budget',retry_at=now(),"
                "proposal=proposal||%s", (Jsonb({"waiting": "subscription", "switch": "provider_limit"}),))
     assert len(needs._paid(own())) == 1

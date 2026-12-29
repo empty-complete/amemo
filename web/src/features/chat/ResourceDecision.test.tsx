@@ -107,6 +107,29 @@ test.each([
   expect(screen.getByRole("button", { name: PAY })).toBeVisible();
 });
 
+test("пока ждём подписку, отдельно видна причина нового предложения", async () => {
+  const p = { ...question, switch: "amount_spent" as const, waiting: "subscription" as const };
+  await renderWithApp(
+    <ResourceDecision job={job({ ...p, retry: at(22, 14, 30, 0) }, "waiting_budget")} refresh={() => {}} />,
+  );
+  expect(await screen.findByText("Продолжится в 14:30: лимит исчерпан")).toBeVisible();
+  expect(screen.getByText("Утверждённой суммы не хватит")).toBeVisible();
+  expect(screen.getByRole("button", { name: PAY })).toBeVisible();
+});
+
+test.each([
+  ["provider_limit", "Лимит подписки исчерпан"],
+  ["key_budget", "Не хватает бюджета на ключ API"],
+] as const)("после остановки попыток можно продолжить вручную, %s", async (reason, words) => {
+  const clients = reason === "key_budget" ? [] : question.clients;
+  const p = { ...question, switch: reason, manual: true, clients };
+  await renderWithApp(<ResourceDecision job={job(p)} refresh={() => {}} />);
+  expect(await screen.findByText(words)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Продолжить" })).toBeVisible();
+  expect(screen.getAllByRole("button")).toHaveLength(2);
+  expect(screen.queryByText("Сейчас продолжится")).toBeNull();
+});
+
 test("нет входа: «Войти» открывает настройки Каталиста, а задача ждёт и больше не спрашивает", async () => {
   const sent: unknown[] = [];
   server.use(
@@ -260,33 +283,32 @@ test("ждёт, потому что нет входа: только вход и 
   expect(document.body.textContent).not.toMatch(/Продолжится/);
 });
 
-test("после входа в свою программу можно сразу продолжить проверку без второго входа", async () => {
+test("вход в программу подтверждает задача, даже если сама программа уже видит вход", async () => {
   const sent: string[] = [];
   server.use(
-    http.get("*/api/v1/chat/providers", () =>
-      HttpResponse.json({
-        providers: [
-          {
-            client: "claude-code",
-            installed: true,
-            account: { state: "signed_in" },
-            accounts: [{ active: true, kind: "system" }],
-          },
-        ],
-      }),
-    ),
+    // The shared providers fixture has an active Claude Code sign-in.
     http.post("*/api/v1/catalyst/jobs/:id/actions", async ({ request }) => {
       sent.push(((await request.json()) as { action: string }).action);
       return HttpResponse.json({ id: job(null).id, state: "queued", version: 5 });
     }),
   );
-  const proposal = { ...question, switch: "provider_refused" as const, signin_clients: ["claude-code"] };
-  await renderWithApp(
-    <ResourceDecision
-      job={job({ ...proposal, waiting: "subscription" }, "waiting_budget")}
-      refresh={() => {}}
-    />,
+  const proposal = {
+    ...question,
+    switch: "provider_refused" as const,
+    signin_clients: ["claude-code"],
+    waiting: "subscription" as const,
+  };
+  const page = await renderWithApp(
+    <ResourceDecision job={job(proposal, "waiting_budget")} refresh={() => {}} />,
   );
+  expect(await screen.findByText("Нужен вход в Claude Code")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Войти" })).toBeVisible();
+  expect(screen.queryByText("Сейчас продолжится")).toBeNull();
+  page.unmount();
+  await renderWithApp(
+    <ResourceDecision job={job({ ...proposal, signed_in: true }, "waiting_budget")} refresh={() => {}} />,
+  );
+  expect(await screen.findByText("Сейчас продолжится")).toBeVisible();
   await userEvent.click(await screen.findByRole("button", { name: "Продолжить" }));
   expect(screen.queryByText("Войти")).toBeNull();
   expect(screen.queryByRole("button", { name: PAY })).toBeNull();

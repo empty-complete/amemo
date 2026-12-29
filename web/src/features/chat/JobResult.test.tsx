@@ -209,7 +209,22 @@ test("ключ подключён, но бюджет 0: сказано подн�
   expect(document.body.textContent).not.toMatch(/добавьте ключ API/);
 });
 
-test.each([true, false])("отмена правки оставляет запись и ссылку на неё, успех %s", async (ok) => {
+function revert(reverted: string, atom: string, ok: boolean): components["schemas"]["RevertResult"] {
+  const ref = "atm:" + atom;
+  return {
+    changeset_id: crypto.randomUUID(),
+    reverted,
+    retired: [],
+    restored: ok ? [ref] : [],
+    declined: [],
+    skipped: ok ? [] : [{ ref, why: "changed_later" }],
+    links: 0,
+    undoable: ok,
+  };
+}
+
+test.each(["back", "settled", "refused"])("отмена правки сохраняет ссылку, %s", async (how) => {
+  const ok = how !== "refused";
   const write = {
     id: crypto.randomUUID(),
     fingerprint: "kept",
@@ -221,7 +236,8 @@ test.each([true, false])("отмена правки оставляет запи�
     gone: false,
   };
   const reviewed = { ...step(1, "completed", null), step: "reviewer", role: "reviewer" };
-  const result = { findings: [{ ...FINDING, claim: "Первое\n\nВторое" }] };
+  const evidence = [{ atom: write.atom, field: "body", quote: "Слово", number: 2 }];
+  const result = { findings: [{ ...FINDING, evidence, claim: "Первое\n\nВторое" }] };
   const job = {
     id: JOB,
     state: "completed",
@@ -230,17 +246,30 @@ test.each([true, false])("отмена правки оставляет запи�
     steps: [{ ...reviewed, result }],
     writes: [write],
   };
-  server.use(
-    http.post("/api/v1/changesets/:id/revert", () =>
-      HttpResponse.json({ retired: [], restored: ok ? [write.atom] : [], declined: [], undoable: ok }),
-    ),
-  );
-  await renderWithApp(<Result job={job as Job} thread="t" refresh={() => {}} />);
+  const response = { ...revert(write.changeset, write.atom, ok), undoable: how === "back" };
+  server.use(http.post("/api/v1/changesets/:id/revert", () => HttpResponse.json(response)));
+  const view = await renderWithApp(<Result job={job as Job} thread="t" refresh={() => {}} />);
   expect(await screen.findByText("Второе", { selector: "p" })).toBeVisible();
+  for (const name of ["Копировать", "Спросить ещё раз", "Искать в сети"]) {
+    expect(screen.getByRole("button", { name })).toBeVisible();
+  }
+  expect(screen.queryByRole("button", { name: "Записать" })).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Отменить" }));
   if (ok) {
     expect(await screen.findByRole("link", { name: "Отменено" })).toBeVisible();
     expect(screen.queryByText("Убрано")).toBeNull();
+    if (how === "settled") {
+      expect(screen.queryByRole("button", { name: "Вернуть" })).toBeNull();
+      view.unmount();
+      const next = { ...job, writes: [{ ...write, gone: true, changeset: undefined }] };
+      await renderWithApp(<Result job={next as Job} thread="t" refresh={() => {}} />);
+      expect(await screen.findByRole("link", { name: "Отменено" })).toBeVisible();
+      expect(screen.queryByRole("button", { name: "Вернуть" })).toBeNull();
+    } else {
+      expect(screen.getByRole("button", { name: "Вернуть" })).toBeVisible();
+    }
+    expect(screen.getByRole("button", { name: "Записать" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Предложить правку" })).toBeVisible();
   } else {
     expect(await screen.findByRole("alert")).toHaveTextContent(/^Запись уже изменена$/);
     expect(screen.getByRole("link", { name: "Записано в «Из разговора»" })).toBeVisible();
@@ -269,8 +298,10 @@ test("после открытия разговора убранная запис
     writes: [write],
   };
   const sent: unknown[] = [];
+  let refused = true;
   server.use(
     http.post("/api/v1/catalyst/dialogue/:job/confirm", async ({ request }) => {
+      if (refused) return problem(409, "record_changed");
       sent.push(await request.json());
       const revision = crypto.randomUUID();
       return HttpResponse.json({ atom: write.atom, revision, changeset: write.changeset });
@@ -280,7 +311,11 @@ test("после открытия разговора убранная запис
   expect(await screen.findByText("Убрано")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Записать" })).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Вернуть" }));
-  expect(await screen.findByText("Записано в «Из разговора»")).toBeVisible();
+  expect(await screen.findByRole("alert")).toHaveTextContent(/^Запись уже изменена$/);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Вернуть" })).toHaveFocus());
+  refused = false;
+  await userEvent.click(screen.getByRole("button", { name: "Вернуть" }));
+  expect(await screen.findByRole("link", { name: "Записано в «Из разговора»" })).toBeVisible();
   expect(screen.getByRole("button", { name: "Отменить" })).toBeVisible();
   expect(sent).toEqual([{ id: write.id, fingerprint: "kept", confirm: true }]);
 });
@@ -328,6 +363,8 @@ test("один клик записывает по отпечатку, отмен
         fingerprint: "checked",
         before: body.mode === "edit" ? source.quote : "",
         after: stale && body.mode === "create" ? "Другой текст" : finding.claim,
+        destination: source.crystal,
+        dependencies: ["atm:" + source.atom],
         destination_name: "От агентов",
       });
     }),
@@ -337,7 +374,7 @@ test("один клик записывает по отпечатку, отмен
     }),
     http.post("/api/v1/changesets/:id/revert", ({ params }) => {
       sent.push(params.id);
-      return HttpResponse.json({ retired: [], restored: [], declined: [], skipped: [{ ref: JOB }] });
+      return HttpResponse.json(revert(changeset, JOB, false));
     }),
   );
   await renderWithApp(<Result job={job as Job} thread="t" refresh={() => {}} />);
@@ -349,6 +386,7 @@ test("один клик записывает по отпечатку, отмен
   expect(screen.getByRole("button", { name: "Предложить правку" })).toHaveFocus();
   await user.click(screen.getByRole("button", { name: "Записать" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Предложение изменилось");
+  await waitFor(() => expect(screen.getByRole("button", { name: "Записать" })).toHaveFocus());
   expect(sent).toHaveLength(2);
   stale = false;
   await user.click(screen.getByRole("button", { name: "Записать" }));
@@ -362,6 +400,7 @@ test("один клик записывает по отпечатку, отмен
   ]);
   await user.click(screen.getByRole("button", { name: "Отменить" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(/Запись уже изменена/);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Отменить" })).toHaveFocus());
   expect(sent.at(-1)).toBe(changeset);
   expect(screen.getByRole("link", { name: "Записано в «От агентов»" })).toBeVisible();
   expect(screen.getByText(finding.claim, { selector: "p" })).toBeVisible();

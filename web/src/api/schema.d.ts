@@ -9404,18 +9404,22 @@ export interface components {
             model: string | null;
             effort: string | null;
         };
-        /** @description One question per job: the connections without payment per use (Claude Code, Codex) cannot run now and a paid API key is ready. The answer (continue on the key, or wait for the subscription) covers every remaining step and stays valid while the job lives. While the job waits, waiting and retry say until when. */
+        /** @description A job waiting for a resource or an answer. Paid approval covers only the named connections and agreed sum. A limit still retries while a new paid offer is open. A question remains open until answered or superseded. */
         CatalystProposal: {
             /** Format: uuid */
             id: string;
             step: string;
             /**
-             * @description Why the connections without payment per use cannot run now; independent_review — independent review leaves only a paid key for the check (there is nothing to wait for); key_changed — the keys or prices differ from those an earlier answer named, or no sign-in is left to wait for: the job asks again before it spends, and «wait» is refused for this question (invalid_transition). amount_spent means the approved sum cannot cover the next turn
+             * @description Why the connections without payment per use cannot run now; independent_review — independent review leaves only a paid key for the check (there is nothing to wait for); key_changed — the keys or prices differ from those an earlier answer named, or no sign-in is left to wait for: the job asks again before it spends, and «wait» is refused for this question (invalid_transition). amount_spent means the approved sum cannot cover the next turn. key_budget means that waiting cannot free enough budget
              * @enum {string}
              */
-            switch: "provider_refused" | "provider_limit" | "provider_timeout" | "provider_failed" | "runs_limit" | "independent_review" | "key_changed" | "amount_spent";
+            switch: "provider_refused" | "provider_limit" | "provider_timeout" | "provider_failed" | "runs_limit" | "independent_review" | "key_changed" | "amount_spent" | "key_budget";
             /** @description The paid connections the remaining steps may use, in the owner's order (empty while a temporary failure is retried) */
             clients: ("claude-api" | "codex-api")[];
+            /** @description Automatic retries stopped. Resume asks the service to try again */
+            manual?: boolean;
+            /** @description The service saw a new sign-in after the refusal and scheduled an immediate retry */
+            signed_in?: boolean;
             /** @description Programs whose own sign-in was refused */
             signin_clients?: string[];
             /** @description The highest price of one remaining step on those connections, in US cents (null when unknown) */
@@ -9429,13 +9433,13 @@ export interface components {
             waiting?: "subscription" | "retry";
             /** @description When the next try comes (Unix seconds); with late, when the client said its limit resets */
             retry?: number;
-            /** @description The limit resets after the job's deadline, so no further try comes; only the key or a stop */
+            /** @description Earlier services could stop retrying at the deadline */
             late?: boolean;
         };
         CatalystJob: {
             /** Format: uuid */
             report?: string;
-            /** @description The latest visible save of each finding, including a reverted save */
+            /** @description The latest visible save of each finding. A cancelled edit omits changeset if undo is unavailable. */
             writes?: {
                 finding: number;
                 /** Format: uuid */

@@ -127,12 +127,11 @@ export function ResourceDecision({
   const p = job.proposal;
   const signIn = p?.switch === "provider_refused" && p.waiting !== "retry" && !p.late;
   // A login opens outside amemo. Read its result on return, even if the settings are already closed.
-  const providers = useQuery({
+  useQuery({
     queryKey: PROVIDERS_KEY,
-    enabled: signIn && asks(job),
+    enabled: signIn && !p?.signed_in && asks(job),
     queryFn: async () => data(await api.GET("/chat/providers", { params: { query: { refresh: true } } })),
     refetchOnWindowFocus: "always",
-    refetchInterval: signIn && p?.waiting ? 30_000 : false,
     retry: false,
   });
   if (!asks(job)) return null;
@@ -146,20 +145,13 @@ export function ResourceDecision({
     "replan_limit",
   ];
   const canResume =
-    held && held !== "connection_required" && (job.state === "paused" || job.state === "waiting_budget");
+    (p?.manual && !signIn) ||
+    (held && held !== "connection_required" && (job.state === "paused" || job.state === "waiting_budget"));
   const interrupted = p ? [] : job.steps.filter((step) => step.reason === "unconfirmed_dispatch");
   const refused = job.steps.filter((step) => step.reason && step.reason === p?.switch).at(-1);
-  const program = PROGRAMS[refused?.connection.client ?? ""] ?? t("dialogue.resource.programs");
-  const clients = p?.signin_clients ?? [refused?.connection.client];
-  const connected =
-    signIn &&
-    providers.data?.providers.some(
-      (v) =>
-        clients.includes(v.client) &&
-        v.installed &&
-        v.account.state === "signed_in" &&
-        v.accounts.some((a) => a.active && a.kind === "system"),
-    );
+  const refusedClient = refused?.connection.client ?? p?.signin_clients?.[0];
+  const program = PROGRAMS[refusedClient ?? ""] ?? t("dialogue.resource.programs");
+  const connected = signIn && p?.signed_in;
   const noModel =
     held === "connection_required" || (!p && !held && !interrupted.length && job.state === "waiting_user");
   const said = () => {
@@ -189,8 +181,9 @@ export function ResourceDecision({
   };
   const busy = decide.isPending || undefined;
   const outlined = { size: "sm", type: "button", variant: "outline", "aria-disabled": busy } as const;
-  const paid = !signIn && !!p?.clients.length && (!waiting || job.switch !== "paid");
+  const paid = !signIn && !p?.manual && !!p?.clients.length && (!waiting || job.switch !== "paid");
   const retry = waiting && resume && !signIn && !paid && !p?.late;
+  const renewed = waiting && (p?.switch === "amount_spent" || p?.switch === "key_changed");
   return (
     <fieldset ref={box} className="resource-decision" aria-label={title ?? t("dialogue.resource.question")}>
       {title && <p className="resource-decision__job">{title}</p>}
@@ -222,6 +215,7 @@ export function ResourceDecision({
       ) : (
         <p>{t("dialogue.resource.blocked")}</p>
       )}
+      {renewed && p && <p>{t(`dialogue.resource.switch_${p.switch}`)}</p>}
       <Acts>
         <Button {...outlined} onPress={() => send("cancel")}>
           {t("dialogue.resource.cancel")}
@@ -231,7 +225,7 @@ export function ResourceDecision({
             {...outlined}
             onPress={() => {
               if (decide.isPending) return;
-              if (signIn && !waiting) decide.mutate({ action: "wait", version: job.version });
+              if (signIn && !waiting && !p?.manual) decide.mutate({ action: "wait", version: job.version });
               settingsWindow.open("keeper");
             }}
           >

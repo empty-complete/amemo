@@ -142,6 +142,13 @@ def configure(conn, owner, registry, body):
             bump = ", revision=revision+1" if fenced(result) != fenced(before) else ""
             conn.execute("UPDATE catalyst_settings SET policy=%s" + bump + " WHERE owner=%s", (Jsonb(result), owner))
             conn.execute("UPDATE catalyst_job SET retry_at=now() WHERE owner=%s AND state='waiting_budget'", (owner,))
+            wake = ["runs_limit"] if result["runs"] > before["runs"] else []
+            if result["cost"] > before["cost"] or result["chat_reserve"] < before["chat_reserve"] or any(
+                    before[k] and (not result[k] or result[k] > before[k]) for k in ("calls", "tokens")):
+                wake.append("key_budget")
+            if wake:
+                conn.execute("UPDATE catalyst_job SET retry_at=now() WHERE owner=%s AND state='waiting_user' "
+                             "AND proposal->>'switch'=ANY(%s)", (owner, wake))
         return result
 
 
@@ -261,12 +268,20 @@ def ordered(definition, policy):
 
 
 def available(conn, owner, job, policy, budget, conn_spec, *, background):
+    return admission(conn, owner, job, policy, budget, conn_spec, background=background)[0]
+
+
+def admission(conn, owner, job, policy, budget, conn_spec, *, background):
+    """State and the first time a charge holding this turn can leave the rolling day. A job ceiling,
+    or a turn too large even for an empty day, has no reset time."""
     # Job ceilings last for the job. The owner's window is rolling 24h, with
     # outstanding/uncertain reservations retained until billing is reconciled.
     row = conn.execute(
         """WITH ledger AS (
              SELECT j.id=%s AS same_job, s.status='running' AS active, r.client=ANY(%s) AS signin,
                     (b.attempt_id IS NULL OR b.recorded_at > now()-interval '24 hours') AS in_window,
+                    CASE WHEN b.attempt_id IS NOT NULL THEN b.recorded_at + interval '24 hours'
+                         WHEN s.status='running' THEN now() + interval '1 minute' END AS opens,
                     coalesce(b.cost,r.cost) AS cost, coalesce(b.tokens,r.tokens) AS tokens,
                     coalesce(b.calls,r.calls) AS calls
              FROM catalyst_job j JOIN catalyst_step s ON s.job=j.id
@@ -277,27 +292,43 @@ def available(conn, owner, job, policy, budget, conn_spec, *, background):
                   coalesce(sum(cost) FILTER (WHERE in_window),0), coalesce(sum(tokens) FILTER (WHERE in_window),0),
                   coalesce(sum(calls) FILTER (WHERE in_window AND NOT signin),0),
                   coalesce(sum(cost) FILTER (WHERE same_job),0),
-                  coalesce(sum(tokens) FILTER (WHERE same_job),0), coalesce(sum(calls) FILTER (WHERE same_job),0)
+                  coalesce(sum(tokens) FILTER (WHERE same_job),0), coalesce(sum(calls) FILTER (WHERE same_job),0),
+                  min(opens) FILTER (WHERE in_window AND cost>0), min(opens) FILTER (WHERE in_window AND tokens>0),
+                  min(opens) FILTER (WHERE in_window AND calls>0 AND NOT signin),
+                  min(opens) FILTER (WHERE in_window AND calls>0 AND signin)
            FROM ledger""", (job, list(SIGNIN), owner, job)).fetchone()
     if row[0] >= min(policy["parallel"], MODES[policy["mode"]][0]) or row[1] >= budget.get("parallel", 4):
-        return "busy"
+        return "busy", None
     signin = conn_spec.client in SIGNIN
     if signin:
-        # a quarter of the day's runs stays for the open chat: a background job (a revision) does not use them up
+        # A quarter of the day's runs stays for the open chat.
         used, reserve = (runs_used(conn, owner), runs_reserve(policy)) if background else (job_runs(conn, owner), 0)
+        if admit(policy["runs"], reserve, conn_spec.calls, False) != "ready":
+            return "runs_limit", None
         if admit(max(policy["runs"] - used, 0), reserve, conn_spec.calls, False) != "ready":
-            return "runs_limit"     # amemo's own runs of the day
+            retry = row[11]
+            if background:
+                other, = conn.execute(
+                    "SELECT min(started_at)+interval '24 hours' FROM model_run WHERE started_at>now()-interval "
+                    "'24 hours' AND client=ANY(%s) AND ref_kind IS DISTINCT FROM 'job' "
+                    "AND (reason IS NULL OR reason<>ALL(%s))", (list(SIGNIN), list(spending.UNUSED))).fetchone()
+                if other:
+                    retry = min(other, retry or other)
+            return "runs_limit", retry
+    opens = []
     for i, key in enumerate(DIMENSIONS):
         upper = getattr(conn_spec, key)
         if upper == 0 or (signin and key == "calls"):
             continue    # a turn that uses none of it is not held back by it (a sign-in's calls are its runs)
+        if key in budget and admit(budget[key] - row[5+i], 0, upper, False) != "ready":
+            return "waiting_budget", None
         if key == "cost" or policy[key]:
             reserve = policy["chat_reserve"] if background and key == "tokens" else 0
             if admit(policy[key] - row[2+i], reserve, upper, False) != "ready":
-                return "waiting_budget"
-        if key in budget and admit(budget[key] - row[5+i], 0, upper, False) != "ready":
-            return "waiting_budget"
-    return "ready"
+                if admit(policy[key], reserve, upper, False) != "ready" or not row[8+i]:
+                    return "waiting_budget", None
+                opens.append(row[8+i])
+    return ("waiting_budget", min(opens)) if opens else ("ready", None)
 
 
 def record(conn, attempt, event, spec, amounts, observed=None):

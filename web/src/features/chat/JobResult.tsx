@@ -59,7 +59,7 @@ function Sources({ items }: { items: Source[] }) {
   );
 }
 type Offer = components["schemas"]["DialogueOffer"];
-type Saved = NonNullable<DialogueJob["writes"]>[number] & { settled?: boolean };
+type Saved = NonNullable<DialogueJob["writes"]>[number];
 
 function FindingCard({
   job,
@@ -106,6 +106,9 @@ function FindingCard({
       setSource(from);
       setEdit(offer);
     },
+    onError: () => {
+      onward.current = edit ? ".uisel button" : ".cat-edit";
+    },
   });
   const confirm = async ({ id, fingerprint }: Pick<Offer, "id" | "fingerprint">) =>
     data(
@@ -137,6 +140,9 @@ function FindingCard({
       wrote(qc);
       refresh();
     },
+    onError: () => {
+      onward.current = edit ? ".cat-choice button" : ".cat-save";
+    },
   });
   const undo = useMutation({
     mutationFn: async (id: string) => {
@@ -151,22 +157,22 @@ function FindingCard({
       }
       const r = data(await api.POST("/changesets/{id}/revert", { params, body: {} }));
       return r.retired.length || r.restored.length || r.declined.length
-        ? { gone: true, settled: saved?.mode === "edit" && !r.undoable }
+        ? { gone: true, ...(saved?.mode === "edit" && !r.undoable ? { changeset: undefined } : {}) }
         : null;
     },
     onSuccess: (next) => {
-      if (next && saved) {
-        onward.current = ".tnote__foot button";
-        setLocal({ before: written, now: { ...saved, ...next } });
-      }
+      if (next && saved) setLocal({ before: written, now: { ...saved, ...next } });
       wrote(qc);
       refresh();
     },
+    onSettled: () => {
+      onward.current = ".tnote__foot button";
+    },
   });
   useCrystalAttention(!!edit);
-  const busy = save.isPending || change.isPending;
+  const busy = save.isPending || change.isPending || undo.isPending;
   useLayoutEffect(() => {
-    if (!onward.current || busy || undo.isPending) return;
+    if (!onward.current || busy) return;
     const target = box.current?.querySelector<HTMLElement>(onward.current);
     onward.current = null;
     const active = document.activeElement;
@@ -175,9 +181,12 @@ function FindingCard({
     }
   });
   const changed =
-    undo.data === null || (undo.error instanceof ApiError && undo.error.code === "changed_since");
-  const error = changed ? null : (undo.error ?? (saved ? null : (change.error ?? save.error)));
-  const canSave = saving && !item.unverified && !!(item.evidence.length || item.citations?.length);
+    undo.data === null ||
+    (undo.error instanceof ApiError &&
+      (undo.error.code === "changed_since" || (saved?.gone && undo.error.code === "selection_changed")));
+  const error = changed ? null : (undo.error ?? change.error ?? save.error);
+  const unsaved = !edit && (!saved || (saved.mode === "edit" && saved.gone));
+  const canSave = unsaved && saving && !item.unverified && !!(item.evidence.length || item.citations?.length);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(spoken(item.claim));
@@ -194,7 +203,7 @@ function FindingCard({
       {item.limitations && <p className="muted">{item.limitations}</p>}
       <Sources items={item.evidence} />
       {item.citations && item.citations.length > 0 && <BrowserPanel items={item.citations} />}
-      {saved ? (
+      {saved && !edit && (
         <div className="tnote__foot">
           <span className="tnote__ok" role="status">
             {saved.gone && saved.mode === "create" ? (
@@ -210,18 +219,23 @@ function FindingCard({
             )}
             {!saved.gone && <Icon name="tick" />}
           </span>
-          {saved.changeset && !saved.settled && (
+          {saved.changeset && (
             <IconButton
               className="tic"
               icon="undo"
               placement="top"
               label={t(saved.gone ? "talk.note.back" : "talk.note.undo")}
-              isDisabled={undo.isPending}
-              onPress={() => saved.changeset && undo.mutate(saved.changeset)}
+              isDisabled={busy}
+              onPress={() => {
+                change.reset();
+                save.reset();
+                if (saved.changeset) undo.mutate(saved.changeset);
+              }}
             />
           )}
         </div>
-      ) : edit ? (
+      )}
+      {edit && (
         <Card
           label={t("dialogue.edit")}
           busy={busy}
@@ -249,37 +263,47 @@ function FindingCard({
           <Body text={edit.after} was={edit.before} target={wikiTarget} />
           <Choice yes={t("dialogue.confirm")} busy={busy} onYes={() => save.mutate()} />
         </Card>
-      ) : (
-        <Acts>
-          <IconButton icon="copy" label={t("talk.copy")} placement="top" onPress={copy} />
-          {canSave && (
-            <IconButton
-              icon="note"
-              label={t("talk.note.yes")}
-              placement="top"
-              isDisabled={busy}
-              onPress={() => save.mutate()}
-            />
-          )}
-          {again}
-          {canSave && !item.research && sources.length > 0 && (
-            <IconButton
-              className="cat-edit"
-              icon="pencil"
-              label={t("dialogue.edit")}
-              placement="top"
-              isDisabled={busy}
-              onPress={() => change.mutate(source)}
-            />
-          )}
-          {saving && !item.unverified && !item.research && (
-            <ResearchFinding thread={thread} claim={item.claim} finding={{ job, index }} onStart={refresh} />
-          )}
-        </Acts>
       )}
+      <Acts>
+        <IconButton icon="copy" label={t("talk.copy")} placement="top" onPress={copy} />
+        {canSave && (
+          <IconButton
+            className="cat-save"
+            icon="note"
+            label={t("talk.note.yes")}
+            placement="top"
+            isDisabled={busy}
+            onPress={() => {
+              undo.reset();
+              change.reset();
+              save.mutate();
+            }}
+          />
+        )}
+        {again}
+        {canSave && !item.research && sources.length > 0 && (
+          <IconButton
+            className="cat-edit"
+            icon="pencil"
+            label={t("dialogue.edit")}
+            placement="top"
+            isDisabled={busy}
+            onPress={() => {
+              undo.reset();
+              save.reset();
+              change.mutate(source);
+            }}
+          />
+        )}
+        {saving && !item.unverified && !item.research && (
+          <ResearchFinding thread={thread} claim={item.claim} finding={{ job, index }} onStart={refresh} />
+        )}
+      </Acts>
       {error && <p role="alert">{errorText(error, t("chat.offline"))}</p>}
       {changed && (
-        <p role="alert">{t(saved?.mode === "edit" ? "dialogue.record_changed" : "talk.note.page")}</p>
+        <p role="alert">
+          {t(saved?.mode === "edit" || saved?.gone ? "error.code.record_changed" : "talk.note.page")}
+        </p>
       )}
     </section>
   );
@@ -331,12 +355,12 @@ function Again({
           icon={check ? "note" : "refresh"}
           label={t(check ? "dialogue.check_save" : "talk.again")}
           placement="top"
-          isDisabled={ask.isPending}
+          isPending={ask.isPending}
           onPress={() => ask.mutate()}
         />
       ) : (
         <Acts>
-          <Button size="sm" isDisabled={ask.isPending} onPress={() => ask.mutate()}>
+          <Button size="sm" isPending={ask.isPending} onPress={() => ask.mutate()}>
             {t("chat.retry_send")}
           </Button>
         </Acts>

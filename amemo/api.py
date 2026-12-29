@@ -3629,6 +3629,11 @@ def revert_changeset(conn: psycopg.Connection, changeset_id, *, agent: str, reas
                 result = sync.forward(conn, remote, "POST", f"/api/v1/changesets/{unit}/revert",
                                       {**({"reason": reason} if reason is not None else {})}, agent=agent)
                 undoable = undoable and result.get("undoable") is True         # a server of 0.1.0a19 says nothing
+            # A cloud revert has no local undo journal. Keep the server's receipt for a saved edit in the talk.
+            if undoable and result.get("restored"):
+                conn.execute("UPDATE catalyst_text_proposal SET receipt=receipt||jsonb_build_object("
+                             "'remote_undo',%s::text) WHERE receipt->>'changeset'=%s AND plan->>'mode'='edit'",
+                             (result["changeset_id"], str(cs)))
             _catch_up(conn, remote, store)
             return {**result, "undoable": undoable}
         with sync.local_writes(conn, remote):

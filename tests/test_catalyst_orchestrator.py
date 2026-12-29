@@ -41,12 +41,14 @@ def test_forged_evidence_is_removed_without_relocating_duplicate_quotes():
 
 
 @pytest.mark.parametrize("word,accepted", [(" Supported ", True), ("resolved", True), ("disputed", False),
-                                            ("подтверждено", False), ("refuted", False)])
+                                            ("подтверждено", False), ("refuted", False), ("reviewed", False)])
 def test_only_accepted_status_with_checked_evidence_is_confirmed(word, accepted):
     item = {**finding("Candidate", []), "kind": "гипотеза", "status": word, "confirmed": True}
     value = evidence.answer({"findings": [{**item, "unverified": False}, {**item, "unverified": True}]})
     assert [f["confirmed"] for f in value["findings"]] == [accepted, False]
-    assert all(code in evidence.STATUS for code in evidence.ACCEPTED)
+    research = evidence.answer({"findings": [{**item, "research": True, "unverified": False}]})
+    assert research["findings"][0]["confirmed"] == (accepted or word == "reviewed")
+    assert all(code in evidence.STATUS for code in evidence.ACCEPTED) and "reviewed" not in evidence.STATUS
 
 
 def test_an_exact_quote_with_a_miscounted_place_is_found_by_its_text():
@@ -203,6 +205,31 @@ def test_a_reverted_finding_returns_to_the_same_record_and_history(dialogue_run,
         assert not written()
         assert save() == first and written()
         assert pg.execute("SELECT status FROM atom WHERE id=%s", (first["atom"],)).fetchone()[0] != "deprecated"
+    ref = "atm:" + first["atom"]
+    for edit in (False, True):
+        if edit:
+            payload = {"kind": "note", "label": {"en": "Edited"}, "body": {"en": "My words"}}
+            records.commit(pg, [records.Item("atom", payload, record_id=first["atom"])], agent="person:ann")
+        assert client.post("/api/v1/records/away", json={"refs": [ref]}).json()["done"] == [ref]
+        assert not written()
+        assert save() == first and written()
+    assert pg.execute("SELECT payload->'body'->>'en' FROM atom_current WHERE atom_id=%s",
+                      (first["atom"],)).fetchone() == ("My words",)
+
+
+def test_a_cloud_return_without_a_way_back_has_one_record_refusal(monkeypatch):
+    from amemo import api, sync, way_back
+    from amemo.catalyst import dialogue
+
+    def missing(call, batch):
+        raise sync.SyncError("no way back", status=404, code="not_found")
+
+    monkeypatch.setattr(api, "records_back", lambda *a, **k: {"done": [], "skipped": [{"why": "cloud"}]})
+    monkeypatch.setattr(api, "_reader", lambda *a: "reader")
+    monkeypatch.setattr(way_back, "undo", missing)
+    receipt = {"atom": "a", "changeset": "0193b7c2-0000-7000-8000-0000000000c1"}
+    with pytest.raises(Refused, match="record_changed"):
+        dialogue._return_record(None, "person:ann", receipt, None)
 
 
 def test_ontology_command_is_scoped_and_only_previews(serve, pg):
@@ -489,6 +516,18 @@ def test_confirmed_edit_updates_only_the_selected_range_once(dialogue_run, pg):
     assert reverted.json()["restored"] == ["atm:" + source["atom"]]
     write, = client.get("/api/v1/catalyst/jobs/" + job).json()["writes"]
     assert write["mode"] == "edit" and write["gone"] and write["atom"] == source["atom"]
+    assert write["changeset"] == result["changeset"]
+    assert client.post(endpoint + "/proposal", json={"mode": "create", "finding": 0}).status_code == 200
+    again = client.post(endpoint + "/proposal", json={"mode": "edit", "finding": 0, "text": "replacement"})
+    assert again.json()["id"] != offer["id"]
+    later = {"kind": "note", "label": {"en": "Later"}, "body": {"en": "Edited by hand"}}
+    records.commit(pg, [records.Item("atom", later, record_id=source["atom"])], agent="person:ann")
+    assert client.get("/api/v1/catalyst/jobs/" + job).json()["writes"] == [write]
+    assert client.post(endpoint + "/proposal", json={"mode": "create", "finding": 0}).status_code == 409
+    # The history of the edit remains after the way back has expired.
+    pg.execute("DELETE FROM need_answer WHERE key=%s", ("revert:" + result["changeset"],))
+    write.pop("changeset")
+    assert client.get("/api/v1/catalyst/jobs/" + job).json()["writes"] == [write]
 
 
 @pytest.mark.parametrize("role", ["member", "reader"])

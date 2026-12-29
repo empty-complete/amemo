@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import os
 import shutil
+import threading
 import uuid
 from urllib.parse import quote
 
@@ -335,7 +336,10 @@ async def apply_grouping(request: Request) -> JSONResponse:
     return await _scoped(request, apply, service=True)
 
 
-def _providers(conn, refresh=False):
+_login_lock = threading.Lock()
+
+
+def _providers(conn, state, refresh=False):
     """Providers with the system login read from the service environment (for Claude without ANTHROPIC_API_KEY) and
     every provider's accounts from the vault; never a key, only its masked hint."""
     out = providers.listing(accounts.drop_private(os.environ), refresh=refresh)
@@ -348,6 +352,22 @@ def _providers(conn, refresh=False):
                                                  "hint": None, "active": True}]
         p["api_keys"] = key is not None
         p["login"] = providers.LOGIN.get(p["id"]) and " ".join(providers.LOGIN[p["id"]])
+    # Opening the login terminal is not proof of success. Only a change seen by this service is.
+    woke = []
+    with _login_lock:
+        absent = getattr(state, "signed_out_clients", set())
+        for p in out["providers"]:
+            if not any(a["active"] and a["kind"] == "system" for a in p["accounts"]):
+                continue
+            client = p["client"]
+            if not p["installed"] or p["account"]["state"] == "signed_out":
+                absent.add(client)
+            elif p["account"]["state"] == "signed_in" and client in absent:
+                absent.remove(client)
+                woke.append(client)
+        state.signed_out_clients = absent
+    if woke:
+        jobs.signed_in(conn, state.catalyst_owner, woke)
     return out
 
 
@@ -362,16 +382,7 @@ async def provider_list(request: Request) -> JSONResponse:
     _owner(request)
     refresh = request.query_params.get("refresh") == "true"
 
-    def listing(conn):
-        result = _providers(conn, refresh)
-        if refresh:
-            clients = [p["client"] for p in result["providers"] if p["installed"] and
-                       p["account"]["state"] == "signed_in" and any(a["active"] and a["kind"] == "system"
-                                                                    for a in p["accounts"])]
-            jobs.signed_in(conn, request.app.state.catalyst_owner, clients)
-        return result
-
-    return await _accounts(request, listing)
+    return await _accounts(request, lambda c: _providers(c, request.app.state, refresh))
 
 
 async def provider_models(request: Request) -> JSONResponse:
@@ -424,7 +435,7 @@ async def provider_accounts(request: Request) -> JSONResponse:
         else:
             accounts.activate(conn, name, body["active"])
         providers.reset()                   # model lists and sign-in states follow the chosen account
-        return _providers(conn)
+        return _providers(conn, request.app.state)
     return await _accounts(request, change)
 
 
@@ -434,7 +445,7 @@ async def provider_account(request: Request) -> JSONResponse:
     def change(conn):
         accounts.remove(conn, request.path_params["provider"], request.path_params["account"])
         providers.reset()
-        return _providers(conn)
+        return _providers(conn, request.app.state)
     return await _accounts(request, change)
 
 

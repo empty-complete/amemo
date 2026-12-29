@@ -513,6 +513,8 @@ def register(registry, *, connections=tariffs.candidates, store=None):
         f = rows[0]
         if checked and not original["evidence"]:
             f.update(unverified=False, status=evidence.status(original["status"]))
+        if f["status"] == "reviewed":  # reserved for earlier answers checked by the service
+            f["status"] = "uncertain"
         references = [
             f"“{cite['quote']}” · atm:{cite['atom']} · v{cite['number']} [{cite['start']},{cite['end']})"
             for cite in f["evidence"]
