@@ -166,6 +166,32 @@ test("the keyboard answers only the focused child, returns focus and guards the 
   expect(screen.getByRole("button", { name: /^«campus.*меняет.*2/ })).toBeVisible();
 });
 
+test("a stop that stands alone answers only to its own key", async () => {
+  needsMock.show("paid");
+  const lost = needsMock.rows[0] as Need;
+  lost.values = { ...lost.values, reason: "lost", clients: [], cost: null, total_cost: null };
+  const sent: string[] = [];
+  server.use(
+    http.post("*/api/v1/catalyst/jobs/:id/actions", async ({ params, request }) => {
+      sent.push(((await request.json()) as { action: string }).action);
+      return HttpResponse.json({ id: params.id, state: "cancelled", version: 5 });
+    }),
+  );
+  await renderWithApp(<NewsPage />, "/news");
+  const stop = await screen.findByRole("button", { name: /^Остановить,/ });
+  expect(stop).toHaveAttribute("aria-keyshortcuts", "1");
+  const row = stop.closest("li") as HTMLElement;
+  row.focus();
+  await new Promise((resolve) => setTimeout(resolve, HOLD + 10));
+  fireEvent.keyDown(row, { code: "Enter" });
+  fireEvent.keyDown(row, { code: "Digit2" });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(sent).toEqual([]);
+  fireEvent.keyDown(row, { code: "Digit1" });
+  expect(await screen.findByText("Остановлено")).toBeVisible();
+  expect(sent).toEqual(["cancel"]);
+});
+
 test("a login stops being cancellable as soon as the agent signs in", () => {
   needsMock.show("login");
   const row = needsMock.rows[0] as Need;

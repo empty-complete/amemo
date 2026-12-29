@@ -75,9 +75,10 @@ function useKeys(visit: Visit) {
       if (e.repeat || (two && Date.now() - last < HOLD)) return e.preventDefault();
       if (!two && el !== row) return;
       const title = row.querySelector<HTMLElement>(":scope > .need-text h2 :is(button,a)");
-      const target = two
-        ? buttons[buttons.length === 1 || e.code.endsWith("1") ? 0 : 1]
-        : (title ?? (buttons.length === 1 ? buttons[0] : null));
+      // a lone stop cannot be taken back: neither Enter nor the key that goes on in other rows presses it
+      const lone =
+        buttons.length === 1 && buttons[0]?.getAttribute("aria-keyshortcuts") !== "1" ? buttons[0] : null;
+      const target = two ? buttons[lone || e.code.endsWith("1") ? 0 : 1] : (title ?? lone);
       if (target) {
         e.preventDefault();
         target.click();
