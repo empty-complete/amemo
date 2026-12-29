@@ -528,7 +528,15 @@
 /* a page whose list has both buttons and «…»: every other control of the page stands in the column of those buttons.
    data-tail: there was a «…» a moment ago, so the column stays where it is (SettingsView.tsx) */
 @container settings (min-width: 30rem) {
-  .setview__page:is([data-tail], :has(.setitem__menu > *):has(.setitem__act > *))
+  .setview__page:has(.settings__ctl > .button:not(.button--icon-only) ~ .button--icon-only[aria-haspopup])
+    .setitem__menu {
+    display: flex;
+  }
+  .setview__page:is(
+      [data-tail],
+      :has(.setitem__menu > *):has(.setitem__act > *),
+      :has(.settings__ctl > .button:not(.button--icon-only) ~ .button--icon-only[aria-haspopup])
+    )
     :is(
       .settings__row:not(.settings__row--page) > .settings__ctl:not(:has(> .button--icon-only:last-child)),
       .settings__row:not(.settings__row--page) > .setvalue:last-child,
@@ -608,16 +616,13 @@
 }
 /* a phone, a side panel */
 @container settings (max-width: 29.99rem) {
-  /* the name takes the free room of the line; a button that had to go under it has the line for itself */
+  /* A single control keeps its cell even when the name takes the line above it. */
   .settings__row:not(.settings__row--page, [data-value]) > .settings__label {
     flex-grow: 9999;
   }
-  .settings__ctl:has(> :is(.button:not(.button--icon-only), .uisel)) {
-    flex-grow: 1;
-  }
-  .settings__ctl > :is(.button:not(.button--icon-only), .uisel:not(.uisel--line)) {
-    flex: 1 1 var(--set-btn);
-    width: auto;
+  .settings__ctl > :is(.button:not(.button--icon-only), .uisel:not(.uisel--line)):only-child {
+    flex: 0 0 var(--set-btn);
+    width: var(--set-btn);
   }
   .settings__row[data-long]:not([data-short] > *):has(> .settings__ctl > .uisel),
   .settings__row[data-long]:not([data-short] > *):has(> .settings__ctl > .button:not(.button--icon-only)) {
