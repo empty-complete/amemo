@@ -1,6 +1,6 @@
 // A choice of another tag, or the exact target returned by the service after a name collision.
 import { Button } from "@heroui/react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Icon } from "../../ui/icons";
 import { Select } from "../../ui/Select";
@@ -33,6 +33,12 @@ export function TagMergeDialog({
 }) {
   const { t } = useTranslation();
   const [choice, setChoice] = useState("");
+  const cancel = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!target || busy) return;
+    const frame = requestAnimationFrame(() => cancel.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [target, busy]);
   const into = target ?? (choices.includes(choice) ? choice : "");
   return (
     <Window
@@ -76,7 +82,7 @@ export function TagMergeDialog({
       )}
       <WindowFoot>
         {/* the safe choice takes the focus in a confirmation that cannot be undone */}
-        <Button size="sm" variant="ghost" autoFocus onPress={onCancel} isDisabled={busy}>
+        <Button size="sm" variant="ghost" ref={cancel} onPress={onCancel} isDisabled={busy}>
           {t("crystals.cancel")}
         </Button>
         <Button

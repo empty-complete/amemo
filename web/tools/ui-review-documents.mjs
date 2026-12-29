@@ -71,7 +71,7 @@ async function fixtures(page, state, json) {
     route.fulfill({
       status,
       contentType: "application/problem+json",
-      body: JSON.stringify({ title: "Нет связи", code, status }),
+      body: JSON.stringify({ type: "about:blank", title: "Нет связи", code, status }),
     });
   const problem = (route) => (has("loading") ? pause(route) : has("offline") ? route.abort() : error(route));
   const route = (address, fn) => page.route((u) => u.pathname === `/api/v1/${address}`, fn);
@@ -428,7 +428,6 @@ async function documentsPage(page, state, { t, open, openMenu, phone }) {
         mimeType: "text/plain",
         buffer: Buffer.from("example"),
       });
-      await win.getByText(t("styles.bad"), { exact: true }).waitFor();
   }
 }
 

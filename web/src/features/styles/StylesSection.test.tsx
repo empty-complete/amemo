@@ -79,7 +79,7 @@ test("an invalid style shows its error immediately under the chosen file name", 
     ),
     http.post("*/api/v1/references/styles", () =>
       HttpResponse.json(
-        { status: 422, code: "style_broken", title: "Invalid style" },
+        { type: "about:blank", status: 422, code: "style_broken", title: "Invalid style" },
         { status: 422, headers: { "Content-Type": "application/problem+json" } },
       ),
     ),
