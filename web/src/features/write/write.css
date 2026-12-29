@@ -445,7 +445,6 @@ body:has(.talk) .undo-stack__talk {
 }
 .rec[data-room="phone"] .facts--edit .refs > .pill {
   min-height: 1.75rem;
-  padding-inline: var(--s-3xs);
 }
 .rec[data-room="phone"] .facts--edit .refs :is(.suggest__wrap, .refs__box, .fld--inline) {
   min-width: 2rem;

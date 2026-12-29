@@ -110,6 +110,7 @@ test("«и ещё» у Каталиста на телефоне занимает
 test("на телефоне ввод помещается рядом с метками, ✕ связи с краю и со значением, и без него", () => {
   const css = src("write/write.css");
   const inputs = ":is(.suggest__wrap, .refs__box, .fld--inline)";
+  expect(css).not.toMatch(/\.facts--edit \.refs > \.pill \{[^}]*padding-inline:/);
   expect(css).toContain(`.refs ${inputs} {\n  min-width: 2rem;`);
   expect(css).toContain(`.refs > ${inputs}:focus-within {\n  min-width: min(8rem, 100%);`);
   expect(css).toContain(".refs > .refs__box {\n  flex: 1 1 2rem;");
