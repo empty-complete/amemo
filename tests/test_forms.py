@@ -109,6 +109,19 @@ def _view(conn, code, target="atom") -> dict:
     return view
 
 
+def test_edition_form_names_the_record_and_shows_only_one_period():
+    fields = [{"path": p} for p in ("edition_of", "valid_from", "valid_to", "qualifiers[property=unknown]")]
+    template = {"target": "atom", "version": "1", "fields": fields[:3], "ui": {"fields": fields[3:]}}
+    ctx = forms._Vocab({"edition": template}, {}, {}, {})
+    form = forms._form(ctx, "atom", "edition")[0]
+    by = {f["path"]: f["label"] for f in form}
+    assert by["edition_of"] == {"ru": "Редакция чего", "en": "Edition of"}
+    assert by["codes"] == {"ru": "Шифр", "en": "Code"}
+    assert by["valid_from"] == {"ru": "Действует", "en": "Valid"}
+    assert "valid_to" not in by
+    assert by["qualifiers[property=unknown]"] == {"ru": "Поле", "en": "Field"}
+
+
 def test_form_types_from_paths(kb):
     """about → object, величины ui → quantity (property, unit словаря), valid_from и valid_to → period,
     rank (перечень со словарём) → choice, derived_from (rel через поле) → record, tags → tags."""
