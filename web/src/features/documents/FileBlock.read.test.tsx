@@ -41,14 +41,14 @@ test("a lost last version has «Файл не найден» and «Указат�
   expect(container.querySelector("[data-state]")?.getAttribute("data-state")).toBe("not_found");
 });
 
-test("a missing file has only the file chooser until pressed", async () => {
+test("a missing file offers the file and folder pickers on the same line at once", async () => {
   const lost = {
     ...pdf,
     versions: pdf.versions.map((v) => ({ ...v, state: "not_found" })),
   } as components["schemas"]["ObjectView"];
   await renderWithApp(<FileBlock o={lost} owner />);
-  await screen.findByRole("button", { name: ru.docs.file.choose });
+  const choose = await screen.findByRole("button", { name: ru.docs.file.choose });
   expect(screen.queryByRole("link", { name: ru.docs.file.do.open })).toBeNull();
-  expect(screen.queryByRole("button", { name: ru.docs.file.do.find })).toBeNull();
+  expect(screen.getByRole("button", { name: ru.docs.file.do.find }).parentElement).toBe(choose.parentElement);
   expect(screen.queryByLabelText(ru.docs.path)).toBeNull();
 });

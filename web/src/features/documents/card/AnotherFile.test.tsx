@@ -138,9 +138,14 @@ test("«Это другой файл.»: «Ещё файл» adds that very file
   await user.type(screen.getByLabelText(ru.docs.path), "/home/me/ветер.pdf");
   await user.click(screen.getByRole("button", { name: ru.docs.file.do.locate }));
   const line = (await screen.findByText(ru.docs.file.other)).parentElement as HTMLElement;
+  expect(screen.queryByText(ru.docs.file.missing)).toBeNull();
+  expect(screen.queryByRole("button", { name: ru.docs.file.choose })).toBeNull();
+  expect(screen.queryByRole("button", { name: ru.docs.file.do.find })).toBeNull();
   await user.click(within(line).getByRole("button", { name: ANOTHER }));
-  expect(await within(line).findByText("Добавлено: 1")).toBeInTheDocument();
-  expect(within(line).getByText("Цитаты: 5 из 6")).toBeInTheDocument();
+  expect(await within(line).findByText("Цитаты: 5 из 6")).toBeInTheDocument();
+  expect(screen.queryByText("Добавлено: 1")).toBeNull();
+  expect(screen.queryByText(ru.docs.file.other)).toBeNull();
+  expect(screen.queryByRole("button", { name: ANOTHER })).toBeNull();
   expect(sent).toEqual([{ paths: ["/home/me/ветер.pdf"] }, { object: FILE, version: 1 }]);
 });
 

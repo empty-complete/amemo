@@ -46,10 +46,12 @@ test("a moved file: «Указать» refuses another file, «Найти» bind
   await block.getByRole("button", { name: "Указать", exact: true }).click();
   await expect(block.getByText("Это другой файл.")).toBeVisible();
   // the same press goes on: that file joins the card as another file of the same work
-  const met = block.locator(".file-block__do", { hasText: "Это другой файл." });
-  await met.getByRole("button", { name: "Ещё файл" }).click();
-  await expect(met.getByText("Добавлено: 1")).toBeVisible();
+  await block.getByRole("button", { name: "Ещё файл" }).click();
+  await expect(block.getByText("Добавлено: 1")).toBeVisible();
+  await expect(block.getByText("Это другой файл.")).toHaveCount(0);
 
+  // Reopen the original file to search for its own bytes.
+  await page.reload();
   await block.getByRole("button", { name: "Найти" }).click();
   await block.getByLabel("Путь").fill(join(root, "far"));
   await block.getByRole("button", { name: "Найти" }).click();
