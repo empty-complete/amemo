@@ -320,6 +320,7 @@ test("a name another tag has asks to merge into the tag the service names", asyn
   expect(dialog).toHaveTextContent("1 запись получит #Научка.");
   expect(dialog).not.toHaveTextContent("останется");
   expect(dialog).toHaveTextContent("Разделить обратно будет нельзя.");
+  expect(dialog.querySelector('#tagmerge-warn .roundsign[data-tone="warning"]')).toBeInTheDocument();
   await waitFor(() => expect(within(dialog).getByRole("button", { name: "Отмена" })).toHaveFocus());
   const leave = holdLeaving();
   await user.keyboard("{Escape}");
