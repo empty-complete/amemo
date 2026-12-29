@@ -53,6 +53,3 @@ gh run download <run-id> -n readme-gifs-ru -D docs/assets/readme/ru
 ```
 
 Only the samples are shot: no real bases, paths, or names of people and companies.
-
-The files here are still those of 0.1.0a19: retake them all before the tag of 0.1.0a20. Until then the READMEs leave
-out `review` and its scene, which show the old page Review.

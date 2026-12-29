@@ -121,6 +121,7 @@ other records.
       <h3>A claim next to its source</h3> A record reads like a note: properties, a Markdown body and the quote highlighted on the real page of the file. Files stay in their folder: amemo remembers their place and fingerprint and does not copy them.
     </td>
     <td width="50%" valign="top">
+      <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a20/docs/assets/readme/en/review-dark.png"><img alt="The New page: three questions, each with its answers" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a20/docs/assets/readme/en/review-light.png"></picture>
       <h3>New: only what needs you</h3> Let a person in, choose between two values, accept an edit to your text. Agents check each other and do not ask you to confirm their records. What Catalyst did is listed below the questions: <b>Undo</b> takes a merge back, <b>Remove</b> takes a link away.
     </td>
   </tr>
@@ -225,6 +226,8 @@ The recordings below show the real service on a sample crystal: weather stations
 
 **New from the keyboard.** Press <kbd>G</kbd>, <kbd>N</kbd>. Move through questions with
 <kbd>J</kbd> and <kbd>K</kbd>. Press <kbd>1</kbd> or <kbd>2</kbd> to choose the left or right answer.
+
+<img alt="The New page: J moves to the next question, 2 gives the right answer, and Undo takes its place" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a20/docs/assets/readme/en/demo-review.gif" width="100%">
 
 **Values.** Everything known about the station is on its page. Press a value to open the record it came from.
 
