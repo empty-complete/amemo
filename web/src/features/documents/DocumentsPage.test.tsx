@@ -310,6 +310,12 @@ test("losing the connection leaves the first page readable and retries the missi
   expect(next).toBe(2);
 });
 
+test("Russian job results agree with the singular form, including counts ending in 21", () => {
+  expect(i18n.t("docs.care.read", { count: 1, lng: "ru" })).toBe("Прочитан 1 скан");
+  expect(i18n.t("docs.care.made", { count: 1, lng: "ru" })).toBe("Создана 1 карточка");
+  expect(i18n.t("docs.page.removed_many_docs", { count: 21, lng: "ru" })).toMatch(/^Убран 21 документ/);
+});
+
 test("care folds after the first of three, excludes requests and focuses the safe choice", async () => {
   mock([], [ROW]);
   server.use(

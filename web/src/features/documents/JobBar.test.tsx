@@ -60,7 +60,7 @@ test.each(["done", "stopped"])("a %s folder offers undo for only the new cards",
       <UndoToasts />
     </>,
   );
-  expect(await screen.findByText("Добавлено 1 документ")).toBeInTheDocument();
+  expect(await screen.findByText("Добавлен 1 документ")).toBeInTheDocument();
   expect(screen.queryByText("Продолжить")).toBeNull();
   await userEvent.click(await screen.findByRole("button", { name: "Отменить" }));
   await waitFor(() => expect(undo).toHaveBeenCalledOnce());

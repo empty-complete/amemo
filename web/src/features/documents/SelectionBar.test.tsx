@@ -138,7 +138,7 @@ test("a cloud card stays and does not block removing another card", async () => 
   expect(cloud).toHaveAttribute("data-tip", "В облачном кристалле");
   expect(cloud).not.toHaveAttribute("title");
   await userEvent.click(screen.getByRole("button", { name: "Убрать из списка" }));
-  expect(await screen.findByText(/В облачном кристалле осталось 1/)).toBeInTheDocument();
+  expect(await screen.findByText(/В облачном кристалле осталось 1/)).toHaveTextContent("Убран 1 документ");
   expect(calls).toEqual([{ ids: [row(2).id] }]);
 });
 
