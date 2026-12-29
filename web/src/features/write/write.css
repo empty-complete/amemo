@@ -2,7 +2,7 @@
   position: fixed;
   /* over a window (ui/window.css), under a menu */
   z-index: 650;
-  /* above the status bar, not over it */
+  /* above the status bar, not over it; while a window is open, never on its buttons (clearOfWindow.ts) */
   inset: auto 0 calc(var(--status-height, 32px) + var(--s-sm)) 0;
   display: flex;
   flex-direction: column;
