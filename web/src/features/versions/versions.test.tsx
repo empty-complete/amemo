@@ -242,7 +242,8 @@ test("sending shows what goes and sends the digest of what was shown, only on a 
     <SendVersion recordRef={VERSIONED} crystal={LAB} head={R.mine3} onClose={() => {}} onDone={onDone} />,
   );
   const dialog = await screen.findByRole("dialog", { name: V.send.title });
-  expect(await within(dialog).findByText("Новые теги: #закалка")).toBeInTheDocument();
+  await within(dialog).findByText(V.send.changes);
+  expect(dialog.querySelector(".diff__set ins")).toHaveTextContent("закалка");
   // who will see it stands before what changes
   const seen = within(dialog).getByText(V.send.seen_by.replace("{{crystal}}", LAB.name));
   const changes = within(dialog).getByText(V.send.changes);
@@ -254,7 +255,9 @@ test("sending shows what goes and sends the digest of what was shown, only on a 
   expect(page).toHaveTextContent("ГОСТ 30698 · страница · получено:");
   expect(page).toHaveTextContent("https://example.org/gost-30698");
   expect(dialog).not.toHaveTextContent("[object Object]");
-  expect(within(dialog).getByText(/Мой черновик/)).toBeInTheDocument();
+  const personal = within(dialog).getByText(/Мой черновик/);
+  expect(personal).toHaveClass("vsend__note");
+  expect(personal.querySelector("svg")).toBeNull();
   expect(calls("send")).toHaveLength(0);
   await user.click(within(dialog).getByRole("button", { name: V.send.do }));
   await waitFor(() => expect(calls("send")).toHaveLength(1));
@@ -293,6 +296,18 @@ test("an answer the screens do not know shows one short line, not the text of th
   versionsMock.fail = "strange_case";
   await user.click(go);
   expect(await within(dialog).findByRole("alert")).toHaveTextContent(V.error.failed);
+});
+
+test("the comparison also names tags listed only in the outgoing text", async () => {
+  server.use(
+    http.post("/api/v1/records/:ref/versions/send/preview", () =>
+      HttpResponse.json({ crystal: LAB, changes: [], new_tags: ["снег"], files: [], mentions: [] }),
+    ),
+  );
+  await renderWithApp(<SendVersion recordRef={VERSIONED} crystal={LAB} head={R.mine3} onClose={() => {}} />);
+  const dialog = await screen.findByRole("dialog", { name: V.send.title });
+  await within(dialog).findByText(V.send.changes);
+  expect(dialog.querySelector(".diff__set ins")).toHaveTextContent("снег");
 });
 
 test("more personal records than the list carries: «И ещё N» from mentions_total", async () => {

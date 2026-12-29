@@ -123,7 +123,6 @@
       "title": "Send my version",
       "changes": "What changes",
       "no_changes": "No differences.",
-      "new_tags": "New tags: {{tags}}",
       "files_title": "Files that leave:",
       "mentions": "Personal records do not leave: {{names}}.",
       "only_text": "Only this text leaves.",
