@@ -109,7 +109,7 @@ test("a failed answer keeps the facts and height of a row and its open group", a
       await group.locator(".need-title").first().click();
       await expect(child).toBeVisible();
     }
-    for (const row of [child, group]) {
+    for (const row of [group, child]) {
       const facts = row.locator(":scope > .need-text .need-facts");
       const height = await facts.evaluate((el) => (el as HTMLElement).offsetHeight);
       await row.locator(":scope > .need-actions button").last().click();
@@ -117,6 +117,11 @@ test("a failed answer keeps the facts and height of a row and its open group", a
       expect(await facts.evaluate((el) => (el as HTMLElement).offsetHeight)).toBe(height);
       await expect(child).toBeVisible();
     }
+    const common = group.locator(":scope > .need-text [role=alert]");
+    await expect(common).toBeHidden();
+    await expect(child.getByRole("alert")).toBeVisible();
+    await group.locator("button.need-title").click();
+    await expect(common).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   }
 });
