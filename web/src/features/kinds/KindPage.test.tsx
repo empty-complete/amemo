@@ -135,7 +135,7 @@ test("an own kind is a page one writes in: its name, its lines, its text, and no
   expect(lines()).toEqual(["Давление", "Мачта"]);
   expect(await text()).toBe("Погода:");
   expect(screen.getAllByRole("textbox")).toHaveLength(4);
-  for (const name of ["Свойство", "Ещё"]) expect(screen.getByRole("button", { name })).toBeInTheDocument();
+  for (const name of ["Свойство", "Удалить вид"]) expect(screen.getByRole("button", { name })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Сохранить" })).toBeNull();
 });
 
@@ -148,7 +148,7 @@ test("a kind out of the box: its own lines are only read, those added and the te
   expect(await text()).toBe("");
   expect(lines()).toEqual(["Цена"]);
   expect(screen.queryByRole("textbox", { name: "Название" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "Ещё" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Удалить вид" })).toBeNull();
   await write("Почему: ");
   leave();
   await waitFor(() => expect(sent).toHaveLength(1));
@@ -180,7 +180,7 @@ test("a reader sees the same page without a field", async () => {
   for (const words of ["Давление", "Мачта", "Погода:"])
     expect(await screen.findByText(words)).toBeInTheDocument();
   expect(screen.queryAllByRole("textbox")).toEqual([]);
-  for (const name of ["Свойство", "Ещё"]) expect(screen.queryByRole("button", { name })).toBeNull();
+  for (const name of ["Свойство", "Удалить вид"]) expect(screen.queryByRole("button", { name })).toBeNull();
 });
 
 test("the text is saved when its field is left; what the page does not show goes back as read", async () => {
@@ -390,8 +390,7 @@ test.each([
 });
 
 async function pressDelete(user: UserEvent) {
-  await user.click(await screen.findByRole("button", { name: "Ещё" }));
-  await user.click(await screen.findByRole("menuitem", { name: "Удалить" }));
+  await user.click(await screen.findByRole("button", { name: "Удалить вид" }));
 }
 const question = async () =>
   within(await screen.findByRole("alertdialog", { name: "Удалить вид «Наблюдение»?" }));
@@ -400,14 +399,17 @@ test("a kind without records is deleted after a question; a record that came sin
   const code = ownKind();
   const [record] = db.records;
   if (!record) throw new Error("records.json is empty");
-  const { user } = await open(code);
+  const { user, unmount } = await open(code);
   await pressDelete(user);
   const first = await question();
   record.kind_or_class = code;
   await user.click(first.getByRole("button", { name: "Удалить" }));
-  await said("Сначала смените вид у 1 записи");
+  await screen.findByRole("link", { name: "Показать 1 запись" });
+  expect(screen.queryByRole("alert")).toBeNull();
   expect(isThere(code)).toBe(true);
   record.kind_or_class = "fact";
+  unmount();
+  await open(code);
   await pressDelete(user);
   await user.click((await question()).getByRole("button", { name: "Удалить" }));
   expect(await screen.findByRole("region", { name: "Виды записей" })).toBeInTheDocument();
@@ -428,15 +430,14 @@ test("records hold their kind: a line counts them, and its number leads to exact
     kind: JSON.stringify([code]),
     crystals: JSON.stringify([MAIN_CRYSTAL]),
   };
-  const { user } = await open(code);
-  expect(search(await screen.findByRole("link", { name: "2 записи" }))).toEqual(these);
-  await pressDelete(user);
-  await said("Сначала смените вид у 2 записей");
-  expect(search(screen.getByRole("link", { name: "2 записей" }))).toEqual(these);
+  const { unmount } = await open(code);
+  expect(search(await screen.findByRole("link", { name: "Показать 2 записи" }))).toEqual(these);
+  expect(screen.queryByRole("button", { name: "Удалить вид" })).toBeNull();
+  unmount();
   for (const { ref } of two) db.away[ref] = { before: "verified", at: "2026-12-01T09:00:00Z" };
-  await pressDelete(user);
-  await said("Сначала смените вид у 2 убранных записей");
-  const away = screen.getByRole("link", { name: "2 убранных записей" });
+  await open(code);
+  const away = await screen.findByRole("link", { name: "Показать 2 записи" });
+  expect(screen.queryByRole("button", { name: "Удалить вид" })).toBeNull();
   expect(search(away)).toEqual({ ...these, away: "true" });
   expect(screen.queryByRole("alertdialog")).toBeNull();
 });

@@ -19,7 +19,6 @@ import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
-import { More } from "../../ui/More";
 import { MovingRows } from "../../ui/motion/RowsMove";
 import { RegionState } from "../../ui/RegionState";
 import { Window, WindowFoot } from "../../ui/Window";
@@ -106,7 +105,10 @@ function Open({ code, view, back, become }: { code: string; view?: Template } & 
   const writes = own || (adds && kind?.code !== "deviation" && kind?.body !== "none");
   const lines = linesOf(sheet);
   const name = typed.name ?? nameOf(kind, typed.lang);
-  const count = (view ?? kind)?.records ?? 0;
+  // A fresh library read before deletion also catches a record that arrived after the page opened.
+  const counted = view ?? (typeof asks === "object" ? asks : kind);
+  const count = counted?.records ?? 0;
+  const away = !count && own ? (counted?.away ?? 0) : 0;
   const at = [NAME, TEXT, ...lines.map((x) => x.id)].find((x) => x === said?.at) ?? TOP;
   const under = (field: string) =>
     said &&
@@ -141,15 +143,6 @@ function Open({ code, view, back, become }: { code: string; view?: Template } & 
 
   return (
     <div ref={box} className="kindpage editor" onBlurCapture={left}>
-      {typeof asks === "object" && (
-        <p className="fielderr" role="alert">
-          {asks.records ? (
-            <Records words={t("kindpage.in_use", { count: asks.records })} code={sheet.code} />
-          ) : (
-            <Records words={t("kindpage.away", { count: asks.away })} code={sheet.code} away />
-          )}
-        </p>
-      )}
       {under(TOP)}
       <div className="kindpage__head">
         {own ? (
@@ -179,14 +172,17 @@ function Open({ code, view, back, become }: { code: string; view?: Template } & 
           </div>
         )}
         <div className="setpage__acts">
-          {count > 0 && (
-            <span>
-              <Records words={t("kindpage.records", { count })} code={sheet.code} />
-            </span>
-          )}
-          {own && kind && (
-            <More deeds={[{ id: "delete", label: t("kindpage.delete"), run: () => void page.ask() }]} />
-          )}
+          {count || away ? (
+            <Records
+              words={t(own ? "kindpage.show" : "kindpage.records", { count: count || away })}
+              code={sheet.code}
+              away={away ? true : undefined}
+            />
+          ) : own && kind ? (
+            <Button size="sm" variant="outline" onPress={() => void page.ask()}>
+              {t("kindpage.delete_kind")}
+            </Button>
+          ) : null}
         </div>
       </div>
       <div className="kindpage__props">
@@ -315,7 +311,7 @@ function Property({
   );
 }
 
-/** Words with a number in them: from the number on they lead to the list of exactly these records. */
+/** Only the records counted here, including the ones put away when those alone hold the kind. */
 function Records({ words, code, away }: { words: string; code: string; away?: true }) {
   const { met } = useNeeds();
   const home = met.has("home");
@@ -323,18 +319,14 @@ function Records({ words, code, away }: { words: string; code: string; away?: tr
   // those the number counts: not the copies of a cloud, not the memory of Catalyst
   const own = crystals.data?.crystals.filter((c) => !c.remote && c.purpose !== "catalyst").map((c) => c.id);
   if (home && !own) return words;
-  const at = Math.max(0, words.search(/\d/));
   return (
-    <>
-      {words.slice(0, at)}
-      <Link
-        className="linkbtn"
-        to="/records"
-        search={{ target: "atom", kind: [code], crystals: home ? own : undefined, away }}
-        onClick={() => settingsWindow.close()}
-      >
-        {words.slice(at)}
-      </Link>
-    </>
+    <Link
+      className="linkbtn"
+      to="/records"
+      search={{ target: "atom", kind: [code], crystals: home ? own : undefined, away }}
+      onClick={() => settingsWindow.close()}
+    >
+      {words}
+    </Link>
   );
 }
