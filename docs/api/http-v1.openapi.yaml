@@ -6533,7 +6533,7 @@ paths:
       tags: [team]
       operationId: postAsk
       security: [{}]
-      summary: "On a team server: a request for access by a crystal link {link, code_hash, name, note} without a sign-in; the same hash again changes nothing; a wrong or closed link — 404 not_found; 409 member — signed by the accepted id of a member; 30 requests a minute per address (429 too_many_requests) (net-14). In the own amemo: «Попросить» — {link (https://<address>/about#<code>), name?, note?, via?}; the code is made here and only its hash leaves through remote.outside(); 409 member, server_old. Only a person"
+      summary: "On a team server: a request for access by a crystal link {link, code_hash, name, note} without a sign-in; the same hash again changes nothing; a wrong or closed link — 404 not_found; 409 member — signed by the accepted id of a member; 30 requests a minute per address (429 too_many_requests) (net-14). In the own amemo: «Попросить доступ» — {link (https://<address>/about#<code>), name?, note?, via?}; the code is made here and only its hash leaves through remote.outside(); 409 member, server_old. Only a person"
       requestBody:
         required: true
         content:

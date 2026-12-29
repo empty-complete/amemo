@@ -373,8 +373,8 @@ COLUMNS = "id, url, crystal, name, link, state, role, created_at, checked_at"
 
 
 def mine_ask(conn: psycopg.Connection, link, *, agent: str, name=None, note=None, via=None) -> dict:
-    """«Попросить»: the page behind the link says whether the server takes requests; the code is made here and only
-    its hash leaves. The crystal is connected here already — «Вы уже здесь» (409 member). To a server that names our
+    """«Попросить доступ» checks whether the server takes requests. The code is made here and only its hash leaves.
+    A crystal already connected here gets «Вы уже здесь» (409 member). To a server that names our
     signature set (key_sets) the request goes signed by the own id; it refused the signature — once more without it."""
     from . import api, identity, key_join, remote, sync
     base, secret = api._about_link(link)

@@ -197,7 +197,7 @@ function useAskActions() {
   return { act, busy, failure, question };
 }
 
-/** The own requests, rows of the group «Ждёт вас» of the settings; nothing when there are none. */
+/** The person's requests appear under «Не закончено» in settings while there are any. */
 export function MyAsks() {
   const { t } = useTranslation();
   const list = useMyAsks();

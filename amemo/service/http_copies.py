@@ -9,7 +9,7 @@ POST /documents/copies/remove — «Убрать копии» работой с�
 GET /documents/copies — «Копии: 214 файлов, 3,1 ГБ»: {"files", "bytes"} (lit-10b).
 GET /documents/copies/preview — перед «Убрать копии»: {"will", "nowhere", "drives"}.
 POST /backups/snapshot — «Сделать бэкап» с экрана: {"with_files": bool}; ответ — имя, время, «Файлов вне бэкапа».
-GET /backups/outside — сколько файлов не попадёт в бэкап без «С файлами»: для уведомления «Бэкап без файлов».
+GET /backups/outside — число «Файлов вне бэкапа», если галочка «С файлами» снята.
 Всё — только человек своей службы; на сервере команды нет."""
 from __future__ import annotations
 

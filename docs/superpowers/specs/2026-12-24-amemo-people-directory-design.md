@@ -137,7 +137,7 @@ Try again in Profile.").
 | группа, открыта | «Знакомы»: «Анна · Лаборатория, Кухня», «Анна (2) · Лаборатория» | "Met" |
 | группа, закрыта | «Нет общих записей · 412»; меню «Очистить», «Получать» | "No shared records · 412"; "Clear", "Receive" |
 | группа, закрыта | «Скрытые · 3» | "Hidden · 3" |
-| пусто | «Здесь появятся те, кто пишет в ваших облачных кристаллах» | "People who write in your cloud crystals will appear here" |
+| пусто | «Пока никого нет» | "Nobody yet" |
 | подключены два сервера с `people` | «Передавать Pass Card между кристаллами» · «Включить» | "Share Pass Cards between crystals" · "Turn on" |
 | передача включена | «Pass Card передаются» · «Выключить» | "Pass Cards are shared" · "Turn off" |
 

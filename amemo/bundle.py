@@ -913,7 +913,7 @@ NAMES_SHOWN = 20
 
 def told(missing: list[str], left: list[dict], warnings: list[str] | None = None) -> dict:
     """Что ответ экспорта говорит сверх записанного манифеста: чего в файле нет. missing — файлы «имя vN», которых нет
-    на месте: строка warnings, их число и первые имена, без версий («Не найдено: N» под «Приложить файлы», lit-31);
+    на месте: строка warnings, их число и первые имена, без версий («Не найдено: N» в итоге выгрузки, lit-31);
     left — записи, оставленные дома (leave_out)."""
     warnings, out = [*(warnings or [])], {}
     if missing:
