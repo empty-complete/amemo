@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { createRootRoute, Outlet, useRouter, useRouterState } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useAuthNeeded } from "../api/auth";
 import { q } from "../api/queries";
 import { corner, rewritten, useCorner } from "../app/shell/corner";
 import { menuStore, useMenuOpen } from "../app/shell/menu";
@@ -40,12 +41,16 @@ const SettingsWindow = lazy(() => import("../features/settings/SettingsWindow"))
 /** Beside the first page, not before it: what an editor needs comes with it. */
 const Sessions = lazy(() => import("../features/write/Sessions"));
 
-/** Окно настроек грузится, только когда его открыли. */
+/** Окно настроек грузится, только когда его открыли. A place asked for by the address waits while nobody has come in:
+ * a window over the sign-in would not let its button be pressed. A window that was open when the access went stays, with
+ * what is typed in it. */
 function SettingsLazy() {
   const open = useSettingsWindow();
+  const session = useQuery(q.session());
+  const waits = useAuthNeeded() && !session.data;
   return (
     <Leaving>
-      {open != null && (
+      {open != null && !waits && (
         <Suspense fallback={null}>
           <SettingsWindow />
         </Suspense>

@@ -1,10 +1,11 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { auth } from "../../api/auth";
 import ru from "../../i18n/ru.json";
 import { server } from "../../mocks/node";
 import { Leave } from "./Leave";
+import { settingsWindow, useSettingsWindow } from "./store";
 
 const OWN = "01938a4c-0000-7000-8000-000000000011";
 const TOKEN = {
@@ -51,8 +52,12 @@ test("«Выйти» на сервере спрашивает, закрывае�
 
 test("«Выйти» на своей службе — без вопроса, как раньше", async () => {
   act(() => auth.set("amt_local", true));
+  act(() => settingsWindow.open("profile"));
+  const place = renderHook(() => useSettingsWindow());
   render(<Leave onServer={false} />);
   await userEvent.click(screen.getByRole("button", { name: ru.signin.leave }));
   expect(auth.token()).toBeNull();
+  // the sign-in that follows stands in the place of the settings, not under them
+  expect(place.result.current).toBeNull();
   expect(screen.queryByText(ru.signin.leave_note)).toBeNull();
 });
