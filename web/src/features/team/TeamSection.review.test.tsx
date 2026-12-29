@@ -248,6 +248,6 @@ test("one choice — one token for an agent: a second choice while the first run
   const issue = await agentButton(user);
   await user.dblClick(issue);
   const token = await screen.findByText("amt_mock-token-for-ai");
-  expect(token.closest('[role="dialog"]')).toHaveTextContent(W.access_key);
+  expect(token.closest('[role="dialog"]')).toHaveTextContent(W.token_once);
   expect(made).toBe(1);
 });

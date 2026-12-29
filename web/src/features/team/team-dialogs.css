@@ -151,13 +151,18 @@
   flex-basis: 100%;
   white-space: normal;
 }
+/* what is shown once: the whole of it, in the look of a field; one press marks it */
+.teammade.fld {
+  height: auto;
+  padding: var(--s-xs);
+  background: var(--quiet);
+}
 .teammade__value {
-  flex: 1;
-  min-width: 0;
   overflow-wrap: anywhere;
   color: var(--foreground);
   font-size: var(--t-meta);
   line-height: 18px;
+  user-select: all;
 }
 @media (max-width: 40rem) {
   .teamrow {

@@ -1,6 +1,7 @@
-// A link, code or key is sent once. Copying the address does not count as copying the key.
+// A link, code or key is sent once: the whole of it stands in a field, and «Скопировать» is the button of the window.
+// Copying the address does not count as copying the key.
 import { Button } from "@heroui/react";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import type { TeamInvitationMade } from "../../api/queries/team";
@@ -17,7 +18,6 @@ import "./i18n/load";
 
 function Issued({
   title,
-  label,
   secret,
   info,
   lost,
@@ -26,8 +26,8 @@ function Issued({
   onClose,
 }: {
   title: string;
-  label: string;
   secret: string;
+  /** that it is shown once */
   info: string;
   lost: string;
   address?: string;
@@ -35,6 +35,7 @@ function Issued({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
+  const ids = useId();
   const [copied, setCopied] = useState(false);
   const guard = useLoss(!copied, onClose);
   const [message, say] = useState("");
@@ -51,33 +52,33 @@ function Issued({
     }
   };
   return (
-    <Window title={title} onOpenChange={(open) => !open && guard.close()}>
+    <Window title={title} describedBy={`${ids}-once`} onOpenChange={(open) => !open && guard.close()}>
+      <p id={`${ids}-once`}>{info}</p>
+      <div className="fld teammade">
+        <code className="teammade__value">{secret}</code>
+      </div>
       <Group>
         {address && (
           <Row label={t("team.section.mcp")} value={address}>
             <IconButton icon="copy" label={t("team.section.copy_address")} onPress={() => void copy(false)} />
           </Row>
         )}
-        <Row
-          long
-          tone="warning"
-          label={label}
-          info={info}
-          value={<code className="teammade__value">{secret}</code>}
-        >
-          <IconButton icon="copy" label={t("team.section.copy")} onPress={() => void copy(true)} />
-        </Row>
         {children}
-        {message && <span role="status">{message}</span>}
-        {failure && <Fault role="alert">{failure}</Fault>}
       </Group>
+      {failure && <Fault role="alert">{failure}</Fault>}
       <WindowFoot>
         {guard.asking ? (
           <Guard size="sm" text={lost} back={guard.back} onClose={onClose} />
         ) : (
-          <Button size="sm" onPress={guard.close}>
-            {t("team.section.finish")}
-          </Button>
+          <>
+            {message && <p role="status">{message}</p>}
+            <Button size="sm" variant="outline" onPress={guard.close}>
+              {t("team.section.finish")}
+            </Button>
+            <Button size="sm" onPress={() => void copy(true)}>
+              {t("team.section.copy")}
+            </Button>
+          </>
         )}
       </WindowFoot>
     </Window>
@@ -100,7 +101,6 @@ export function LinkWindow({
   return (
     <Issued
       title={title}
-      label={t(made.link ? "team.section.made" : "team.section.made_code")}
       secret={made.link ?? made.code}
       info={t(made.link ? "team.section.once" : "team.section.made_code_note")}
       lost={t(made.link ? "team.section.lost_link" : "team.section.lost_code")}
@@ -158,7 +158,6 @@ export function AgentWindow({
     return (
       <Issued
         title={title}
-        label={t("team.section.access_key")}
         secret={made.token}
         info={t("team.section.token_once")}
         lost={t("team.section.lost_key")}
