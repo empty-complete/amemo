@@ -356,12 +356,20 @@ test("the summary lists only rows with records; «Обновить» carries the
   const user = userEvent.setup();
   await renderWithApp(<CrystalSummary crystal={LAB} />);
   await openRows();
-  const summary = await screen.findByRole("region", {
+  const summary = await screen.findByRole("group", {
     name: V.summary.title.replace("{{crystal}}", LAB.name),
   });
   expect(within(summary).getByText(V.summary.newer)).toBeInTheDocument();
   expect(within(summary).getByText(V.summary.sets_only)).toBeInTheDocument();
   expect(within(summary).queryByText(V.summary.kept)).toBeNull();
+  // rows of the settings: the number, then the deed at the right, a button and a link alike
+  const newer = within(summary).getByText(V.summary.newer).closest(".settings__row");
+  expect(newer?.querySelector(".setvalue")).toHaveTextContent("20");
+  for (const deed of [
+    within(summary).getByRole("button", { name: V.summary.update }),
+    ...within(summary).getAllByRole("link", { name: V.summary.show }),
+  ])
+    expect(deed.closest(".settings__ctl")?.firstElementChild).toBe(deed);
   expect(writes()).toEqual([]);
   await user.click(within(summary).getByRole("button", { name: V.summary.update }));
   await waitFor(() => expect(calls("crystal")).toHaveLength(1));

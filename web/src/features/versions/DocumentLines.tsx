@@ -10,6 +10,7 @@ import { useTranslation } from "react-i18next";
 import { refreshVersions, versionsApi } from "../../api/queries/versions";
 import type { components } from "../../api/schema";
 import { atomRef } from "../record/ref";
+import { Row } from "../settings/Row";
 import { versionError } from "./words";
 import "../team/i18n/load";
 
@@ -30,11 +31,7 @@ export function DocumentLines({
   const [listed, setListed] = useState(false);
   const [note, setNote] = useState("");
   const shown = documents ? documents.changed + documents.newer + documents.look : 0;
-  const told = note && (
-    <p className="vsum__note" role="status">
-      {note}
-    </p>
-  );
+  const told = note && <Row long label={<span role="status">{note}</span>} />;
   if (!documents || !shown) return told || null;
 
   const run = async (action: "send_cards" | "update_cards") => {
@@ -56,54 +53,52 @@ export function DocumentLines({
     }
   };
 
+  const look = t("team.docs_cloud.look", { count: documents.look });
   return (
     <>
-      <ul className="vsum__rows" data-testid="document-lines">
-        {documents.changed > 0 && (
-          <li data-row="documents_changed">
-            <span className="vsum__name">{t("team.docs_cloud.changed", { count: documents.changed })}</span>
-            <Button size="sm" variant="secondary" isDisabled={busy} onPress={() => void run("send_cards")}>
-              {t("team.docs_cloud.do.send")}
+      {documents.changed > 0 && (
+        <Row label={t("team.docs_cloud.changed", { count: documents.changed })}>
+          <Button size="sm" variant="outline" isDisabled={busy} onPress={() => void run("send_cards")}>
+            {t("team.docs_cloud.do.send")}
+          </Button>
+        </Row>
+      )}
+      {documents.newer > 0 && (
+        <Row label={t("team.docs_cloud.newer", { count: documents.newer })}>
+          <Button size="sm" variant="outline" isDisabled={busy} onPress={() => void run("update_cards")}>
+            {t("team.docs_cloud.do.update")}
+          </Button>
+        </Row>
+      )}
+      {/* the cards both sides changed: each opens its versions, where it is settled (10.9) */}
+      {documents.look > 0 && (
+        <Row label={look}>
+          {!!documents.look_cards?.length && !listed && (
+            <Button size="sm" variant="outline" onPress={() => setListed(true)}>
+              {t("team.docs_cloud.do.show")}
             </Button>
-          </li>
-        )}
-        {documents.newer > 0 && (
-          <li data-row="documents_newer">
-            <span className="vsum__name">{t("team.docs_cloud.newer", { count: documents.newer })}</span>
-            <Button size="sm" variant="secondary" isDisabled={busy} onPress={() => void run("update_cards")}>
-              {t("team.docs_cloud.do.update")}
-            </Button>
-          </li>
-        )}
-        {documents.look > 0 && (
-          <li data-row="documents_look">
-            <span className="vsum__name">{t("team.docs_cloud.look", { count: documents.look })}</span>
-            {/* the cards both sides changed: each opens its versions, where it is settled (10.9) */}
-            {!!documents.look_cards?.length && !listed && (
-              <Button size="sm" variant="ghost" onPress={() => setListed(true)}>
-                {t("team.docs_cloud.do.show")}
-              </Button>
-            )}
-            {listed && (
-              <ul className="vsum__unsent" aria-label={t("team.docs_cloud.look", { count: documents.look })}>
-                {documents.look_cards?.map((card) => (
-                  <li key={card.ref}>
-                    <Link
-                      className="navlink"
-                      to="/atom/$ref"
-                      params={{ ref: atomRef(card.ref) }}
-                      search={{ view: "versions" } as never}
-                      onClick={onLeave}
-                    >
-                      {card.label || card.ref}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </li>
-        )}
-      </ul>
+          )}
+        </Row>
+      )}
+      {documents.look > 0 && listed && (
+        <div className="setblock">
+          <ul className="vsum__names" aria-label={look}>
+            {documents.look_cards?.map((card) => (
+              <li key={card.ref}>
+                <Link
+                  className="navlink"
+                  to="/atom/$ref"
+                  params={{ ref: atomRef(card.ref) }}
+                  search={{ view: "versions" } as never}
+                  onClick={onLeave}
+                >
+                  {card.label || card.ref}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {told}
     </>
   );

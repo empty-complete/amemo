@@ -472,83 +472,34 @@ textarea.join__own {
   font-weight: 600;
 }
 
-/* --- summary of a crystal --- */
-.vsum {
-  display: grid;
-  gap: var(--s-xs);
-  font-size: var(--t-label);
-}
-/* in a crystal's row of Settings: under the name, past its icon, with the row's line under the summary, not
-   between the crystal and its own summary */
-.cryrow__item .vsum {
-  padding: var(--s-xs) 0 var(--s-sm) calc(16px + var(--s-xs));
-}
-.cryrow__item:has(.vsum) > .cryrow {
-  border-bottom: 0;
-}
-.cryrow__item:has(.vsum) {
-  border-bottom: 1px solid var(--separator);
-}
-.vsum--row {
+/* --- summary of a crystal: rows of the settings (settings/rows.css) --- */
+.vsum__run {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--s-xs);
-  color: var(--ink-2);
 }
-.vsum--row p,
-.vsum__lead,
-.vsum__note {
-  margin: 0;
+.vsum__run > svg {
+  flex-shrink: 0;
 }
-.vsum__rows {
+.vsum__names {
   display: grid;
   gap: var(--s-2xs);
   margin: 0;
   padding: 0;
+  font-size: var(--t-label);
   list-style: none;
 }
-.vsum__rows li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 4ch 9rem;
-  align-items: center;
-  gap: var(--s-xs);
-  min-height: 36px;
-}
-.vsum__n {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-.vsum__rows li > :nth-child(3) {
-  justify-self: end;
-}
-.vsum__run {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-xs);
+.vsum__note {
   margin: 0;
   color: var(--ink-2);
-}
-.vsum__note {
-  color: var(--ink-2);
+  font-size: var(--t-label);
 }
 
-@media (max-width: 40rem) {
-  /* label, number and its button stay in one line */
-  .vsum__rows li {
-    grid-template-columns: minmax(0, 1fr) auto auto;
-  }
-}
 @media (pointer: coarse) {
-  .vsum__rows li {
-    min-height: 44px;
-  }
   .join__acts > .pillbtn {
     height: 2.75rem;
   }
   /* the small link buttons of the versions screens are fingers wide too */
-  .vsum .linkbtn,
   .vproposal .linkbtn {
     display: inline-flex;
     align-items: center;

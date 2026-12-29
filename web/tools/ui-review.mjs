@@ -3738,15 +3738,15 @@ const scenes = {
       },
     );
     const row = await openCloud(page);
-    await row.locator(".vsum").waitFor();
+    const lines = row.getByRole("group", { name: t("versions.summary.title", { crystal: V_LAB.name }) });
+    const more = lines.getByRole("button", { name: t("versions.summary.open") });
+    await more.waitFor();
     await shot(page, "65-versions-summary-line");
-    await row
-      .locator(".vsum")
-      .getByRole("button", { name: t("versions.summary.open") })
-      .click();
-    await row.locator(".vsum__rows").waitFor();
+    await more.click();
+    const newer = lines.locator(".settings__row", { hasText: t("versions.summary.newer") });
+    await newer.waitFor();
     await shot(page, "65-versions-summary");
-    await row.locator('[data-row="newer"]').getByRole("button").click();
+    await newer.getByRole("button").click();
     await row.locator(".vsum__run").waitFor();
     await shot(page, "65-versions-summary-running");
   },

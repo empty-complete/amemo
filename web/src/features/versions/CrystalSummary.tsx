@@ -1,8 +1,9 @@
-// The summary of a cloud crystal against my records (screen 3 of the spec), in the crystal's row in Settings: one
-// line, and «Открыть» shows the rows. Nothing was replaced, and the person is not asked record by record: «Обновить»
-// the records I did not change, «Объединить» those that differ only in tags and other sets, «Показать» opens Records
-// with the filter «Версии». Every bulk action carries the stamp of the numbers shown and has one undo.
-import { Button } from "@heroui/react";
+// The summary of a cloud crystal against my records (screen 3 of the spec), on the crystal's page in Settings: the row
+// «Версии», and «Открыть» shows the rest, each in a row of its own with its button at the right. Nothing was replaced,
+// and the person is not asked record by record: «Обновить» the records I did not change, «Объединить» those that differ
+// only in tags and other sets, «Показать» opens Records with the filter «Версии». Every bulk action carries the stamp
+// of the numbers shown and has one undo.
+import { Button, buttonVariants } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -18,13 +19,14 @@ import {
 import { Icon } from "../../ui/icons";
 import { type LangString, pickText } from "../../ui/lang";
 import { recordPath } from "../records/RecordLinks";
+import { Group, Row } from "../settings/Row";
 import { DocumentLines } from "./DocumentLines";
 import { Exposure, needsExposure } from "./Exposure";
 import { codeOf, versionError } from "./words";
 import "./i18n/load";
 import "./versions.css";
 
-type Row = { key: keyof Counts; action?: "update" | "merge_sets" | "pair_equal"; show?: VersionsRow };
+type Part = { key: keyof Counts; action?: "update" | "merge_sets" | "pair_equal"; show?: VersionsRow };
 type Counts = {
   same: number;
   newer: number;
@@ -35,10 +37,10 @@ type Counts = {
   equal: number;
 };
 
-/** The parts of the one line in the crystal's row, in the order of the rows. */
+/** The parts of the line under «Версии», in the order of the rows. */
 const LINE: (keyof Counts)[] = ["newer", "mine_newer", "sets_only", "look", "kept", "equal"];
 
-const ROWS: Row[] = [
+const ROWS: Part[] = [
   { key: "same" },
   { key: "newer", action: "update" },
   { key: "mine_newer", show: "mine_newer" },
@@ -48,6 +50,8 @@ const ROWS: Row[] = [
   { key: "equal", action: "pair_equal" },
 ];
 
+const DEEDS = { update: "update", merge_sets: "merge", pair_equal: "pair" } as const;
+
 type Place = {
   crystal: { id: string; name: string };
   /** A link to a page: close Settings over it, or the page opens unseen. */
@@ -55,12 +59,13 @@ type Place = {
 };
 
 export function CrystalSummary(props: Place) {
+  const { t } = useTranslation();
   return (
-    <>
+    <Group label={t("versions.summary.title", { crystal: props.crystal.name })}>
       <Summary {...props} />
       <Also crystal={props.crystal} onLeave={props.onLeave} />
       <NotSent crystal={props.crystal} onLeave={props.onLeave} />
-    </>
+    </Group>
   );
 }
 
@@ -74,37 +79,44 @@ function Also({ crystal, onLeave }: { crystal: { id: string; name: string }; onL
   const also = s.data?.also ?? [];
   const differ = s.data?.also_differ;
   if (!also.length) return null;
+  const told = differ?.count ? t("versions.sum.also_differ", { count: differ.count }) : "";
   return (
-    <div className="vsum vsum--row vsum--also">
+    <>
       {also.map((a) => (
-        <p key={a.crystal.id}>{t("versions.sum.also", { crystal: a.crystal.name, count: a.count })}</p>
+        <Row
+          key={a.crystal.id}
+          long
+          label={t("versions.sum.also", { crystal: a.crystal.name, count: a.count })}
+        />
       ))}
-      {!!differ?.count && (
-        <>
-          <p>{t("versions.sum.also_differ", { count: differ.count })}</p>
-          {!open ? (
-            <Button size="sm" variant="ghost" onPress={() => setOpen(true)}>
+      {told && (
+        <Row label={told}>
+          {!open && (
+            <Button size="sm" variant="outline" onPress={() => setOpen(true)}>
               {t("versions.sum.show")}
             </Button>
-          ) : (
-            <ul className="vsum__unsent" aria-label={t("versions.sum.also_differ", { count: differ.count })}>
-              {differ.records.map((r) => (
-                <li key={r.ref}>
-                  <Link
-                    className="navlink"
-                    {...recordPath(r.ref)}
-                    search={{ view: "versions" } as never}
-                    onClick={onLeave}
-                  >
-                    {pickText(r.label as LangString | string | null, i18n.language) || r.ref}
-                  </Link>
-                </li>
-              ))}
-            </ul>
           )}
-        </>
+        </Row>
       )}
-    </div>
+      {told && open && (
+        <div className="setblock">
+          <ul className="vsum__names" aria-label={told}>
+            {differ?.records.map((r) => (
+              <li key={r.ref}>
+                <Link
+                  className="navlink"
+                  {...recordPath(r.ref)}
+                  search={{ view: "versions" } as never}
+                  onClick={onLeave}
+                >
+                  {pickText(r.label as LangString | string | null, i18n.language) || r.ref}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -117,30 +129,35 @@ function NotSent({ crystal, onLeave }: { crystal: { id: string; name: string }; 
   const q = useQuery({ ...teamQ.records(crystal.id), retry: false });
   const refused = (q.data?.records ?? []).filter((r) => r.state === "rejected");
   if (!refused.length) return null;
+  const told = t("versions.summary.unsent", { count: refused.length });
   return (
-    <div className="vsum vsum--row vsum--unsent">
-      <p>{t("versions.summary.unsent", { count: refused.length })}</p>
-      {!open ? (
-        <Button size="sm" variant="ghost" onPress={() => setOpen(true)}>
-          {t("versions.summary.show")}
-        </Button>
-      ) : (
-        <ul className="vsum__unsent" aria-label={t("versions.summary.unsent", { count: refused.length })}>
-          {refused.map((r) => (
-            <li key={r.ref}>
-              <Link className="navlink" {...recordPath(r.ref)} onClick={onLeave}>
-                {r.label || r.ref}
-              </Link>
-            </li>
-          ))}
-        </ul>
+    <>
+      <Row label={told}>
+        {!open && (
+          <Button size="sm" variant="outline" onPress={() => setOpen(true)}>
+            {t("versions.summary.show")}
+          </Button>
+        )}
+      </Row>
+      {open && (
+        <div className="setblock">
+          <ul className="vsum__names" aria-label={told}>
+            {refused.map((r) => (
+              <li key={r.ref}>
+                <Link className="navlink" {...recordPath(r.ref)} onClick={onLeave}>
+                  {r.label || r.ref}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
-    </div>
+    </>
   );
 }
 
 function Summary({ crystal, onLeave }: Place) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -211,123 +228,106 @@ function Summary({ crystal, onLeave }: Place) {
   };
 
   const result = run && !running && (
-    <p className="vsum__run" role="status">
-      <span>
-        {run.state === "stopped"
-          ? t("versions.summary.stopped", { count: run.done })
-          : run.state === "failed"
-            ? t("versions.summary.failed", { count: run.done })
-            : t(`versions.summary.done_${run.action}`, { count: run.done })}
-        {run.skipped > 0 && ` ${t("versions.summary.skipped", { count: run.skipped })}`}
-      </span>
+    <Row
+      long
+      label={
+        <span className="vsum__run" role="status">
+          {run.state === "stopped"
+            ? t("versions.summary.stopped", { count: run.done })
+            : run.state === "failed"
+              ? t("versions.summary.failed", { count: run.done })
+              : t(`versions.summary.done_${run.action}`, { count: run.done })}
+          {run.skipped > 0 && ` ${t("versions.summary.skipped", { count: run.skipped })}`}
+        </span>
+      }
+    >
       {(run.changeset_id || run.pairing) && (
-        <button type="button" className="linkbtn" disabled={busy} onClick={() => void undo(run)}>
+        <Button size="sm" variant="outline" isDisabled={busy} onPress={() => void undo(run)}>
           {t("versions.act.undo")}
-        </button>
+        </Button>
       )}
-    </p>
+    </Row>
   );
   const progress = running && (
-    <p className="vsum__run" role="status">
-      <Icon name="refresh" className="teamdlg__spin" />
-      <span>
-        {t(`versions.summary.running_${running.action}`, { done: running.done, total: running.total })}
-      </span>
-      <Button size="sm" variant="ghost" isDisabled={busy} onPress={() => void apply("stop")}>
+    <Row
+      long
+      label={
+        <span className="vsum__run" role="status">
+          <Icon name="refresh" className="teamdlg__spin" />
+          {t(`versions.summary.running_${running.action}`, { done: running.done, total: running.total })}
+        </span>
+      }
+    >
+      <Button size="sm" variant="outline" isDisabled={busy} onPress={() => void apply("stop")}>
         {t("versions.summary.stop")}
       </Button>
-    </p>
+    </Row>
   );
-  const exposure = asking && (
-    <Exposure
-      exposes={d.exposes}
-      crystal={crystal.name}
-      busy={busy}
-      onCancel={() => setAsking(null)}
-      onOk={() => {
-        const a = asking;
-        setAsking(null);
-        void apply(a);
-      }}
-    />
-  );
+  // the parts that are not zero; «Всё совпадает.» only when nothing differs. The rows opened say the numbers themselves
+  const parts = LINE.filter((k) => c[k] > 0).map((k) => t(`versions.summary.part_${k}`, { count: c[k] }));
+  const line = parts.join(" ") || (!docs && t("versions.summary.line_quiet"));
+  const shared =
+    d.shared > 0 &&
+    (differ || docs ? t("versions.summary.shared", { count: d.shared }) : t("versions.summary.all_same"));
 
-  if (!open) {
-    // one line of the parts that are not zero; «Всё совпадает.» only when nothing differs
-    const parts = LINE.filter((k) => c[k] > 0).map((k) => t(`versions.summary.part_${k}`, { count: c[k] }));
-    return (
-      <div className="vsum vsum--row">
-        <p>{parts.length || docs ? parts.join(" ") : t("versions.summary.line_quiet")}</p>
-        <DocumentLines crystal={crystal.id} documents={d.documents} onLeave={onLeave} />
-        {differ > 0 && (
-          <Button size="sm" variant="ghost" onPress={() => setOpen(true)}>
+  return (
+    <>
+      <Row label={t("versions.title")} hint={open ? shared : line}>
+        {!open && differ > 0 && (
+          <Button size="sm" variant="outline" onPress={() => setOpen(true)}>
             {t("versions.summary.open")}
           </Button>
         )}
-        {progress}
-        {result}
-      </div>
-    );
-  }
-
-  return (
-    <section className="vsum" aria-label={t("versions.summary.title", { crystal: crystal.name })}>
-      {d.shared > 0 && (
-        <p className="vsum__lead">
-          {differ || docs
-            ? t("versions.summary.shared", { count: d.shared })
-            : t("versions.summary.all_same")}
-        </p>
-      )}
+      </Row>
       <DocumentLines crystal={crystal.id} documents={d.documents} onLeave={onLeave} />
-      {differ > 0 && (
-        <ul className="vsum__rows">
-          {ROWS.filter((r) => c[r.key] > 0).map((r) => (
-            <li key={r.key} data-row={r.key}>
-              <span className="vsum__name">{t(`versions.summary.${r.key}`)}</span>
-              <span className="vsum__n">{c[r.key]}</span>
-              {r.action && (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  isDisabled={busy || !!running}
-                  onPress={() =>
-                    r.action === "pair_equal"
-                      ? void apply("pair_equal")
-                      : ask(r.action as "update" | "merge_sets")
-                  }
-                >
-                  {t(
-                    r.action === "update"
-                      ? "versions.summary.update"
-                      : r.action === "merge_sets"
-                        ? "versions.summary.merge"
-                        : "versions.summary.pair",
-                  )}
-                </Button>
-              )}
-              {r.show && (
-                <Link
-                  className="navlink vsum__show"
-                  to="/records"
-                  search={{ crystal: crystal.id, versions: r.show } as never}
-                  onClick={onLeave}
-                >
-                  {t("versions.summary.show")}
-                </Link>
-              )}
-            </li>
-          ))}
-        </ul>
+      {open &&
+        ROWS.filter((r) => c[r.key] > 0).map(({ key, action, show }) => (
+          <Row key={key} label={t(`versions.summary.${key}`)} value={c[key].toLocaleString(i18n.language)}>
+            {action && (
+              <Button
+                size="sm"
+                variant="outline"
+                isDisabled={busy || !!running}
+                onPress={() => (action === "pair_equal" ? void apply(action) : ask(action))}
+              >
+                {t(`versions.summary.${DEEDS[action]}`)}
+              </Button>
+            )}
+            {show && (
+              <Link
+                className={buttonVariants({ size: "sm", variant: "outline" })}
+                to="/records"
+                search={{ crystal: crystal.id, versions: show } as never}
+                onClick={onLeave}
+              >
+                {t("versions.summary.show")}
+              </Link>
+            )}
+          </Row>
+        ))}
+      {asking && (
+        <div className="setblock">
+          <Exposure
+            exposes={d.exposes}
+            crystal={crystal.name}
+            busy={busy}
+            onCancel={() => setAsking(null)}
+            onOk={() => {
+              setAsking(null);
+              void apply(asking);
+            }}
+          />
+        </div>
       )}
-      {exposure}
       {progress}
       {result}
       {failure && (
-        <p className="vsum__note" role="alert">
-          {failure}
-        </p>
+        <div className="setblock">
+          <p className="vsum__note" role="alert">
+            {failure}
+          </p>
+        </div>
       )}
-    </section>
+    </>
   );
 }
