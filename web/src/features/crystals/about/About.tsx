@@ -145,8 +145,7 @@ export function About({ crystal }: { crystal: string }) {
           ) : (
             <Links crystal={crystal} base={page.url} />
           ))}
-        {/* the members' amemo takes a new address only from the owner's id it remembers: a later owner signs one
-         * after the former owner signed the change (Handover) */}
+        {/* Members trust the next owner's address only after a signed handover. */}
         {admin && page.owner?.id === kept.data?.owner_id && (
           <MovedSign crystal={crystal} owner={page.owner?.id} />
         )}
@@ -254,7 +253,7 @@ function Neighbours({
   const crystals = useQuery({ ...q.crystals(), retry: false });
   const list = page.neighbours ?? [];
   if (list.length === 0 && !admin) return null;
-  // a neighbour connected here already: «Открыть» instead of «Попросить доступ» (a revoked or detached one may ask again)
+  // A connected neighbour opens here. A revoked or detached member may ask again.
   const connected = (id: string) =>
     (crystals.data?.crystals ?? []).some(
       (c) => c.id === id && c.remote && !STOPPED.includes(c.remote.state ?? ""),

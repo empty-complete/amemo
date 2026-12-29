@@ -51,7 +51,7 @@ test("a closed link says that it does not work and leads to amemo", async () => 
   expect(screen.getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual([`${OWN_SERVICE}/ui/`]);
 });
 
-test("«Попросить доступ»: the code stays in this browser, only its hash goes; the same link shows the answer and «Войти»", async () => {
+test("only the hash leaves the browser and the same link shows the answer and «Войти»", async () => {
   const sent: Record<string, string>[] = [];
   let state = "waiting";
   server.use(
@@ -107,7 +107,7 @@ test("«Попросить доступ»: the code stays in this browser, only 
   expect(screen.getByRole("button", { name: team.team.ask.drop })).toBeVisible();
 });
 
-test("«Попросить доступ» without network: the form keeps the text, and the next press sends the same hash", async () => {
+test("the form keeps the text offline and the next press sends the same hash", async () => {
   const sent: Record<string, string>[] = [];
   let down = true;
   server.use(

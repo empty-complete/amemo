@@ -235,7 +235,7 @@ test("«Закрыть» takes the link off the screen: the answer 204 has no bo
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-test("a neighbour: «Попросить доступ» shows the server before the click; a connected one — «Открыть»", async () => {
+test("a neighbour shows the server before asking and lets existing members open it", async () => {
   const T = team.team.ask;
   const sent: unknown[] = [];
   const far = "0190a4b2-7c3d-7e5f-8a9b-00000000aa01";

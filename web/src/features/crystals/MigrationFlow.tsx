@@ -20,8 +20,8 @@ import { Cure } from "../../ui/Cure";
 import { Field, type Wrong } from "../../ui/Field";
 import { Fold, Unfold } from "../../ui/Fold";
 import { formatSize } from "../../ui/format";
-import { Icon } from "../../ui/icons";
 import { Sign } from "../../ui/InfoTip";
+import { Icon } from "../../ui/icons";
 import { useFolderPicker } from "../../ui/pickFolder";
 import { Radios } from "../../ui/Radios";
 import { RegionState } from "../../ui/RegionState";
@@ -557,10 +557,7 @@ function NewStep({
   const totals =
     c.links && i18n.language.startsWith("ru")
       ? t("migrate.summary", { notes: atoms, links: c.links })
-      : sum([
-          t("migrate.notes_n", { count: atoms }),
-          !!c.links && t("migrate.links_n", { count: c.links }),
-        ]);
+      : sum([t("migrate.notes_n", { count: atoms }), !!c.links && t("migrate.links_n", { count: c.links })]);
   /** Notes with amemo_id that change records of other crystals (counted by the crystal of the record). */
   const elsewhere = c.elsewhere ?? 0;
   /** Notes whose records were made or edited in amemo: they stay as they are. */

@@ -6,8 +6,8 @@ import pytest
 from psycopg.types.json import Jsonb
 
 import cards_support
-from amemo import (api, cards, check, crystals, duplicates, embed, enrichment, folders, lookup, objects, recipes, records,
-                   review)
+from amemo import (api, cards, check, crystals, duplicates, embed, enrichment, folders, lookup, objects, recipes,
+                   records, review)
 from amemo.catalyst.revision import snapshot
 from amemo.check import Proposal
 from amemo.maintenance import runner, verify

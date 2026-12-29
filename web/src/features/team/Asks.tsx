@@ -1,8 +1,6 @@
-// Заявки на доступ (net-14; spec «Доступ», «Заявки»). AskForm — «Имя», «Сообщение», «Попросить доступ» under the page of a
-// pasted crystal link in «Подключить кристалл». MyAsks — the own requests in Settings, Crystals: «Ждёт ответа» ·
-// «Отозвать», «Вас приняли» · «Подключить», «Отказ» and «Заявка закрыта» · «Убрать». TeamAsks — «Ждёт вас» of an
-// administrator in «Команда»: who asks to be let in, the message as plain text (addresses in it are not links), the
-// role, «Отклонить» · «Впустить»; by which link — behind the sign.
+// Заявки на доступ (net-14, spec «Доступ», «Заявки»). AskForm goes under the pasted crystal link.
+// MyAsks lists this person's requests. TeamAsks shows an administrator who asked to join, the plain
+// message (addresses are not links), the role and the actions. The sign names the link.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -38,9 +36,8 @@ function hostOf(link: string): string {
   }
 }
 
-/** «Попросить доступ» under the page of a crystal link; the server without `ask` — «Сервер старее.». `features` null: not
- * known here (a neighbour), the own service asks the page and refuses with server_old. `via` — the crystal whose page
- * named the neighbour. */
+/** A server without `ask` gets «Сервер старее.». When `features` is null, the local service checks
+ * the neighbour's page and may refuse with server_old. `via` names the introducing crystal. */
 export function AskForm({
   link,
   features,
@@ -256,9 +253,8 @@ export function MyAsks() {
   );
 }
 
-/** The block «Попросить доступ» of a neighbour (spec «Доступ», «Соседи»): not asked — «Попросить доступ»; waiting — «Ждёт ответа»;
- * accepted — «Подключить»; connected — «Открыть» (the page shows it). The request goes straight to the neighbour's
- * server, only by the click under its address. */
+/** A neighbour's request (spec «Доступ», «Соседи») goes straight to its server only after the click
+ * under its address. The page shows «Открыть» for a connected neighbour. */
 export function NeighbourAsk({ crystal, link, via }: { crystal: string; link: string; via: string }) {
   const { t } = useTranslation();
   const list = useMyAsks();
@@ -388,7 +384,10 @@ export function TeamAsks({ place }: { place: TeamPlace }) {
   const numbers = sure
     ? [
         { word: "team.asks.number_asks", id: shownId(sure.person_id) },
-        { word: "team.asks.number_was", id: sure.accepted_id !== sure.person_id && shownId(sure.accepted_id) },
+        {
+          word: "team.asks.number_was",
+          id: sure.accepted_id !== sure.person_id && shownId(sure.accepted_id),
+        },
       ].filter((n) => n.id)
     : [];
   // the role chosen in the row; a held invitation keeps its own one, which the server names (ask.role)

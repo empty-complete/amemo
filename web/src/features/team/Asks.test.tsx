@@ -1,5 +1,4 @@
-// Заявки (net-14): «Попросить доступ» sends name and message, then «Заявка отправлена»; a server without `ask` — «Сервер
-// старее.»; the own requests with their buttons; «Ждёт вас» and «Новый номер» of an administrator.
+// Заявки (net-14). Sending a name and message, servers without `ask`, personal and admin actions.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
