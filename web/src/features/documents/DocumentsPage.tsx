@@ -196,9 +196,7 @@ export function DocumentsPage() {
       {refs.window}
       <Suspense fallback={null}>
         <Leaving>
-          {list ? (
-            <Import initial={list} onClose={() => setList(null)} />
-          ) : dialog === "export" ? (
+          {dialog === "export" ? (
             <Export
               source={{ all: true }}
               count={counts.all ?? rows.length}
@@ -208,6 +206,9 @@ export function DocumentsPage() {
             <Retractions onClose={() => setDialog(undefined)} />
           ) : null}
         </Leaving>
+      </Suspense>
+      <Suspense fallback={null}>
+        <Leaving>{list && <Import initial={list} onClose={() => setList(null)} />}</Leaving>
       </Suspense>
       {over && (
         <div className="docs-drop">

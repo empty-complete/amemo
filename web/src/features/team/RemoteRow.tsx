@@ -19,7 +19,7 @@ import { crystalPage, type PageProps } from "../settings/places";
 import { Fault, Group, PageRow, Row, Switch } from "../settings/Row";
 import { refusedOf, settingsWindow, useSettingsWindow } from "../settings/store";
 import { CrystalSummary } from "../versions/lazy";
-import { ConnectDialog, LeaveDialog, MovedLook } from "./lazy";
+import { ConnectDialog, MovedLook } from "./lazy";
 import { StateIcon, TeamMark } from "./marks";
 import { RawDetails } from "./RawDetails";
 import { type Crystal, linkState, STOPPED } from "./state";
@@ -90,18 +90,16 @@ export function SignIn({ crystal, say }: { crystal: Crystal; say: (text: string)
 
 export function RemoteRow({
   crystal,
-  crystals,
   person,
   onStatus,
   onRename,
   goPage,
-  onDisconnected,
+  onLeave,
 }: {
   crystal: Crystal;
   onRename?: () => void;
   goPage: PageProps["go"];
-  onDisconnected: (message: string) => void;
-  crystals: Crystal[];
+  onLeave: (action: "disable" | "disconnect") => void;
   /** Only a person changes synchronisation and disconnects (a model gets 403). */
   person: boolean;
   onStatus: (text: string) => void;
@@ -114,7 +112,6 @@ export function RemoteRow({
   const refused = place === refusedOf(crystal.id);
   const records = useQuery({ ...teamQ.records(crystal.id), enabled: refused });
   const setsRights = useSetsRights();
-  const [leaving, setLeaving] = useState<"disable" | "disconnect" | null>(null);
   const [reconnecting, setReconnecting] = useState(false);
   // «Перейти» (net-17): the connect window on the address of the owner's checked statement
   const [going, setGoing] = useState<string | null>(null);
@@ -261,7 +258,7 @@ export function RemoteRow({
               disabled={busy || !!remote.busy}
               onChange={(on) => {
                 if (on) void run({ action: "enable" }, t("team.synced"));
-                else setLeaving("disable");
+                else onLeave("disable");
               }}
             />
           </Row>
@@ -395,7 +392,7 @@ export function RemoteRow({
         </Row>
         {person && state !== "detached" && (
           <Row label={t("storage.disconnect")}>
-            <Button size="sm" variant="danger" isDisabled={busy} onPress={() => setLeaving("disconnect")}>
+            <Button size="sm" variant="danger" isDisabled={busy} onPress={() => onLeave("disconnect")}>
               {t("team.disconnect")}
             </Button>
           </Row>
@@ -403,19 +400,7 @@ export function RemoteRow({
       </Group>
       <Suspense fallback={null}>
         <Leaving>
-          {leaving ? (
-            <LeaveDialog
-              crystal={crystal}
-              action={leaving}
-              crystals={crystals}
-              onClose={() => setLeaving(null)}
-              onDone={(text) => {
-                setLeaving(null);
-                if (leaving === "disconnect") onDisconnected(text);
-                else onStatus(text);
-              }}
-            />
-          ) : going ? (
+          {going ? (
             <ConnectDialog
               offered={going}
               moved

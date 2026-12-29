@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
+import { useState } from "react";
 import type { components } from "../../api/schema";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
@@ -42,13 +43,27 @@ const fileView = (...states: string[]) => ({
   logical_paths: [],
 });
 
-test("the selected source has the sliding mark", async () => {
-  server.use(http.get("/api/v1/objects/:id", () => HttpResponse.json(fileView("not_found"))));
+function NumberedSources() {
+  const [active, setActive] = useState(1);
   const sources = [source({}), source({ selectors: [] })];
-  await renderWithApp(<SourcePanel sources={sources} active={1} onActive={() => {}} />);
-  const chosen = screen.getByRole("radio", { checked: true });
-  expect(chosen.querySelector(".chosen-mark")).toBeInTheDocument();
-  expect(chosen).toHaveTextContent("2");
+  return <SourcePanel sources={sources} active={active} onActive={setActive} />;
+}
+
+test("one mark slides beneath both source numbers in either direction", async () => {
+  const { default: userEvent } = await import("@testing-library/user-event");
+  server.use(http.get("/api/v1/objects/:id", () => HttpResponse.json(fileView("not_found"))));
+  await renderWithApp(<NumberedSources />);
+  const first = screen.getByRole("radio", { checked: false });
+  const second = screen.getByRole("radio", { checked: true });
+  expect(second).toHaveTextContent("2");
+  const mark = second.parentElement?.firstElementChild;
+  expect(mark).toHaveClass("chosen-mark");
+  vi.spyOn(first, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 0, 20, 20));
+  vi.spyOn(second, "getBoundingClientRect").mockReturnValue(new DOMRect(30, 0, 20, 20));
+  await userEvent.click(first);
+  expect(mark).toHaveStyle({ transform: "translate(10px, 0px)" });
+  await userEvent.click(second);
+  expect(mark).toHaveStyle({ transform: "translate(30px, 0px)" });
 });
 
 test("an absent file has one action and keeps its quote, even with a witness", async () => {

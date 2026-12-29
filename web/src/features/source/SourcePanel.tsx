@@ -3,11 +3,11 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
 import { lazy, type ReactNode, Suspense, useMemo, useState } from "react";
-import { SelectionIndicator } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { contentUrl, q } from "../../api/queries";
 import type { components } from "../../api/schema";
+import { SelectionPill } from "../../ui/amorph/SelectionPill";
 import { AuthedImg } from "../../ui/FileLink";
 import { Icon, type IconName } from "../../ui/icons";
 
@@ -484,13 +484,14 @@ export function SourcePanel({
             }}
             aria-label={t("source.panel")}
           >
+            <SelectionPill className="chosen-mark" selected={String(active)} among={String(sources.length)} />
             {sources.map((x, i) => (
               <ToggleButton
                 key={`${x.object}-${JSON.stringify(x.selectors)}`}
                 id={String(i)}
+                data-pill-key={i}
                 aria-label={t("source.which", { n: i + 1 })}
               >
-                <SelectionIndicator className="srcpanel__mark chosen-mark" />
                 {i > 0 && <ToggleButtonGroup.Separator />}
                 {i + 1}
               </ToggleButton>

@@ -89,6 +89,7 @@ export function SettingsView({
   const [head, setHead] = useState<HTMLElement | null>(null);
   const title = useId();
   const field = useRef<HTMLInputElement>(null);
+  const nav = useRef<HTMLElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const sheet = useRef<HTMLElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -114,16 +115,23 @@ export function SettingsView({
     turn.show(false);
   };
   const back = () => go(above(spot), `[data-to="${address}"]`);
+  useLayoutEffect(() => {
+    if (turn.back && onPhone() && nav.current) comeFrom(nav.current, -8, 300);
+  }, [turn.back]);
   // a new place starts at its top; one asked for by its row (the version) is scrolled to the row by its page
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the shown place changes
   useLayoutEffect(() => {
     const kept = at.way === "back" && !finding ? left.current.get(address) : 0;
     if (body.current && (finding || !spot.anchor)) body.current.scrollTop = kept ?? 0;
+  }, [drawn, finding]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a phone can reopen the same page
+  useLayoutEffect(() => {
+    if (finding || !at.way || (phone && turn.menu)) return;
     const next = body.current?.querySelector<HTMLElement>(".setview__page");
-    if (!next || finding || !at.way) return;
+    if (!next) return;
     if (at.way === "beside" && !phone) riseIn(next);
     else comeFrom(next, at.way === "back" ? -8 : 8, 300);
-  }, [drawn, finding]);
+  }, [drawn, finding, turn.menu]);
   // A result without a dedicated anchor may be in a lazy page, or arrive with the service's answer.
   useLayoutEffect(() => {
     const page = body.current;
@@ -229,7 +237,7 @@ export function SettingsView({
       data-find={finding || undefined}
       onKeyDown={onKey}
     >
-      <nav className="setview__nav" aria-label={t("settings.sections")}>
+      <nav ref={nav} className="setview__nav" aria-label={t("settings.sections")}>
         <div className="setview__top">
           <h1>{t("settings.title")}</h1>
           {phone && turn.menu && cross}
