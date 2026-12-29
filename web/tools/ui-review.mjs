@@ -2330,6 +2330,13 @@ const scenes = {
     if (phone) await shot(page, "12-settings-00-list");
     const ids = await page.locator(".setview__sec").evaluateAll((els) => els.map((x) => x.dataset.sec));
     if (!ids.length) throw new Error("нет мест настроек");
+    // a crystal gets a new address in every run: its picture is called by its place in the list
+    const crystals = [];
+    const named = (to) =>
+      to.replaceAll("/", "-").replace(/c-[0-9a-f]{8}-[0-9a-f-]{27}/, (one) => {
+        if (!crystals.includes(one)) crystals.push(one);
+        return `crystal-${crystals.indexOf(one) + 1}`;
+      });
     const behind = async (nn) => {
       const rows = await page
         .locator(".setwin .setview__page [data-to]")
@@ -2340,7 +2347,7 @@ const scenes = {
         await page.locator(`.setwin [data-to="${to}"]`).click();
         await page.waitForTimeout(700);
         const extra = to === "general/keys" ? { hotkeys: await hotkeyMetrics(page) } : {};
-        await shot(page, `12-settings-${nn}-${to.replaceAll("/", "-")}`, extra);
+        await shot(page, `12-settings-${nn}-${named(to)}`, extra);
         await behind(nn);
         await page.locator(".setwin .setpage__back").click();
         await page.waitForTimeout(500);
