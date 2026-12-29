@@ -1394,14 +1394,18 @@ button.tnote__place:not(:disabled)[aria-expanded="true"] {
 .crymenu.fmenu--bubble {
   width: 11rem;
 }
-.fmenu--talks :is(.fmenu__line, .fmenu__line ~ .fmenu__row) {
+.fmenu--talks .fmenu__line,
+.fmenu--talks .fmenu__line ~ .fmenu__row {
   position: sticky;
   z-index: 1;
+}
+.fmenu--talks .fmenu__line ~ .fmenu__row {
   bottom: 0;
 }
 .fmenu--talks .fmenu__line + .fmenu__row {
   bottom: var(--row);
 }
+/* No other rule may say its bottom: the ground of both rows hangs on it. */
 .fmenu--talks .fmenu__line {
   bottom: calc(2 * var(--row));
   height: var(--s-xs);

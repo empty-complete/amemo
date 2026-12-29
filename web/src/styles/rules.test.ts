@@ -48,6 +48,21 @@ test("dark talk lists and their active rows stand above the card, including menu
   expect(dark.find((r) => r.name.endsWith(".palette__opt[data-focused]"))?.body).toContain("var(--select)");
 });
 
+test("the names of the talks end above the opaque ground of «Rename» and «Delete»", () => {
+  // a second rule with a bottom of its own once took the line, and the ground with it, down to the last row
+  const line = rules.filter(
+    (r) =>
+      r.file.endsWith("/talk.css") &&
+      /(^|[\s;])bottom:/.test(r.body) &&
+      r.name.split(",").some((one) => one.trim().endsWith(".fmenu__line")),
+  );
+  expect(line.map((r) => r.name)).toEqual([".fmenu--talks .fmenu__line"]);
+  expect(line[0]?.body).toContain("bottom: calc(2 * var(--row))");
+  const ground = rules.find((r) => r.name === ".fmenu--talks .fmenu__line::after");
+  expect(ground?.body).toContain("height: calc(2 * var(--row))");
+  expect(ground?.body).toContain("background: var(--overlay)");
+});
+
 test("the app draws its own hints, including on links and buttons", () => {
   const native = /<(?:[a-z][\w-]*|Link|Button)\b(?:[^<>]|=>)*?\stitle\s*=|<title>/;
   const bad = files(".tsx").filter(({ text }) => native.test(text));
