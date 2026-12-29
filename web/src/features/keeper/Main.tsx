@@ -159,7 +159,7 @@ export function Main({ go, anchor }: Pick<PageProps, "go" | "anchor">) {
   const managed = agent?.source === "env" || worker?.source === "env";
   /** A provider begins with its first model, but the one that has worked in the background comes back as it is. */
   const start = (to: Provider) =>
-    isOwn(keeper) && worker && to === behind
+    isOwn(keeper) && worker && to.id === behind?.id
       ? { provider: to, model: worker.model, effort: worker.effort, kept: managed }
       : { provider: to };
 

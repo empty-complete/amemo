@@ -330,6 +330,51 @@ test("beside an own model an agent of the environment is the only other choice",
   expect(selectTrigger("Отвечает")).toHaveTextContent("Claude");
 });
 
+test("back from an own model by a new key, the one of the background keeps its model", async () => {
+  const user = userEvent.setup();
+  behind({ model: "claude-fable-5-2", effort: "high" });
+  const sent = catalyst({ model: ownModel(), signedOut: ["claude"] });
+  await catalystPage();
+  await waitFor(() => expect(selectTrigger("Отвечает")).toHaveTextContent("local:8b"));
+  await way(/^Работа в фоне\s*Раз в день$/);
+  await choose(user, "Отвечает", "Claude");
+  expect(await screen.findByText("Не подключён")).toBeInTheDocument();
+  expect(sent).toEqual([]);
+  await choose(user, "Аккаунт", "Добавить ключ…");
+  const dialog = within(await screen.findByRole("dialog", { name: "Новый ключ" }));
+  await user.type(dialog.getByLabelText("Ключ модели"), "sk-ant-test-key-1234");
+  await user.click(dialog.getByRole("button", { name: "Сохранить" }));
+  await waitFor(() => expect(sent).toHaveLength(2));
+  expect(sent[1]).toEqual([
+    "PUT /chat/agents",
+    { slot: "linker", profile: "claude-code:claude-fable-5-2", effort: "high" },
+  ]);
+  await waitFor(() => expect(selectTrigger("Модель")).toHaveTextContent("Fable 5.2"));
+});
+
+test("back from an own model by another account, an agent of the environment takes no name", async () => {
+  const user = userEvent.setup();
+  db.session.local = true;
+  behind({ source: "env" });
+  const sent = catalyst({ model: ownModel(), signedOut: ["claude"] });
+  const params = { path: { provider: "claude" } };
+  await api.POST("/chat/providers/{provider}/accounts", {
+    params,
+    body: { label: "Рабочий", key: "sk-ant-test-key-1234" },
+  });
+  await api.PUT("/chat/providers/{provider}/accounts", { params, body: { active: "system" } });
+  sent.length = 0;
+  await catalystPage();
+  await waitFor(() => expect(selectTrigger("Отвечает")).toHaveTextContent("local:8b"));
+  await way(/^Работа в фоне\s*Раз в день$/);
+  await choose(user, "Отвечает", "Claude");
+  await choose(user, "Аккаунт", /^Рабочий/);
+  await waitFor(() => expect(sent).toHaveLength(2));
+  expect(sent[0]?.[0]).toBe("PUT /chat/providers/claude/accounts");
+  expect(sent[1]).toEqual(["PUT /chat/agents", { slot: "linker", profile: null }]);
+  await waitFor(() => expect(line()).toBeNull());
+});
+
 test("the last answer of an own model did not come: the line says why", async () => {
   catalyst({ model: ownModel(), fault: "own_silent" });
   await catalystPage();
