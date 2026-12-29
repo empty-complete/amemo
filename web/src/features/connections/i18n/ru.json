@@ -242,7 +242,7 @@
       "terminal": "Вставьте в терминал",
       "file": "Файл mcpServers",
       "vscode": "VS Code",
-      "command": "Команда",
+      "command": "Claude Code",
       "history": "Ключ останется\nв истории терминала.",
       "the_address": "адрес",
       "the_key": "ключ",

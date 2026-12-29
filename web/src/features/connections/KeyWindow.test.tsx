@@ -60,8 +60,9 @@ test("a key is seen once: closing before a copy asks, and green comes with the f
   await choose(user, "Вставьте в настройки приложения", "VS Code", made);
   await user.click(within(made).getByRole("button", { name: "Скопировать настройку" }));
   await waitFor(async () => expect(await navigator.clipboard.readText()).toContain('"servers"'));
-  await choose(user, "Вставьте в настройки приложения", "Команда", made);
-  expect(selectTrigger("Вставьте в терминал", made)).toHaveTextContent("Команда");
+  await choose(user, "Вставьте в настройки приложения", "Claude Code", made);
+  expect(selectTrigger("Вставьте в терминал", made)).toHaveTextContent("Claude Code");
+  expect(within(made).getByText(/^claude mcp add /)).toBeVisible();
 
   expect(within(made).getByText("Ждём, когда приложение подключится…")).toBeInTheDocument();
   await says(`key:${grant.id}`, "Ждём, когда подключится");
