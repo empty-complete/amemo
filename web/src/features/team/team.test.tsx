@@ -23,6 +23,7 @@ import { problem as problemWithExtra } from "../../mocks/documents";
 import { problem } from "../../mocks/handlers-b";
 import { server } from "../../mocks/node";
 import { connectTeam, remote, TEAM, team } from "../../mocks/team";
+import { holdLeaving } from "../../test/leaving";
 import { renderWithApp } from "../../test/render";
 import { selectTrigger } from "../../test/select";
 import { rememberTarget } from "../crystals/choice";
@@ -463,9 +464,17 @@ test("disconnect keeps the copy and says so", async () => {
   await user.click(within(row).getByRole("button", { name: "Отключить" }));
   const dialog = await screen.findByRole("dialog", { name: "Отключить кристалл «Метеостанция»?" });
   expect(await within(dialog).findByText(ru.team.disconnect_text)).toBeInTheDocument();
+  const leave = holdLeaving();
   await user.click(within(dialog).getByRole("button", { name: "Отключить" }));
   expect(await screen.findByText("Кристалл «Метеостанция» отключён.")).toBeInTheDocument();
-  await user.click(await screen.findByRole("button", { name: "Метеостанция" }));
+  expect(row).not.toBeInTheDocument();
+  expect(dialog).toBeInTheDocument();
+  expect(dialog.closest(".modal-overlay")).toHaveAttribute("inert");
+  await leave.done();
+  expect(dialog).not.toBeInTheDocument();
+  const crystal = await screen.findByRole("button", { name: "Метеостанция" });
+  expect(crystal).toHaveFocus();
+  await user.click(crystal);
   expect(within(await teamRow()).getByRole("img", { name: S.detached })).toBeInTheDocument();
 });
 

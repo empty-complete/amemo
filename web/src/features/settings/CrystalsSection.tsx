@@ -1,7 +1,7 @@
 // The list, its two destinations and the pages behind each crystal.
 import { Button, Dropdown, Label } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
@@ -16,7 +16,7 @@ import { Window, WindowFoot } from "../../ui/Window";
 import { type Crystal, rememberTarget, sortCrystals, useTarget } from "../crystals/choice";
 import { migrationView, useMigrationOpen } from "../crystals/migrationView";
 import { useSetsRights } from "../rights/rights";
-import { ConnectDialog, MyAsks, TeamSection } from "../team/lazy";
+import { ConnectDialog, LeaveDialog, MyAsks, TeamSection } from "../team/lazy";
 import { RemoteRow, SignIn } from "../team/RemoteRow";
 import { linkState, STOPPED, writeGate } from "../team/state";
 import { UnfinishedRow } from "../team/Unfinished";
@@ -52,6 +52,13 @@ export function CrystalsSection(props: PageProps) {
   );
 }
 
+type CrystalDialog =
+  | "new"
+  | "connect"
+  | "merge"
+  | "rename"
+  | { action: "disable" | "disconnect"; crystal: Crystal };
+
 function Crystals({ page, go, become }: PageProps) {
   const { t, i18n } = useTranslation();
   const list = useQuery(q.crystals());
@@ -62,10 +69,18 @@ function Crystals({ page, go, become }: PageProps) {
   const setsRights = useSetsRights() && person;
   const canJoin = person && !off.has("remotes");
   const canMove = editable && !off.has("migrations");
-  const [dialog, show] = useState<"new" | "connect" | "merge" | "rename" | null>(null);
+  const [dialog, show] = useState<CrystalDialog | null>(null);
   const [status, say] = useState("");
   const [library, setLibrary] = useState(useSettingsWindow() === ONTOLOGY_LIBRARY);
   const { crystal: target } = useTarget();
+  const rows = useRef<HTMLUListElement>(null);
+  const returning = useRef<string | null>(null);
+  // Disconnecting takes the opener away. Its crystal in the list takes the focus instead.
+  useEffect(() => {
+    if (page || !returning.current) return;
+    rows.current?.querySelector<HTMLElement>(`[data-to="storage/${returning.current}"]`)?.focus();
+    returning.current = null;
+  }, [page]);
 
   if (list.isPending) return <GrayRows count={4} />;
   const failure = list.isError && (
@@ -155,9 +170,13 @@ function Crystals({ page, go, become }: PageProps) {
             )}
             {person && !session?.role && <ProjectsBlock />}
           </Group>
-          {canJoin && <MyAsks />}
+          {canJoin && (
+            <Suspense fallback={null}>
+              <MyAsks />
+            </Suspense>
+          )}
           <Group>
-            <ul className="setlist" aria-label={t("crystals.list")}>
+            <ul ref={rows} className="setlist" aria-label={t("crystals.list")}>
               {[...own, ...cloud].map((c) => {
                 const r = c.remote;
                 const state = r && linkState(r);
@@ -235,16 +254,11 @@ function Crystals({ page, go, become }: PageProps) {
       ) : remote ? (
         <RemoteRow
           crystal={current}
-          crystals={crystals}
           person={person}
           goPage={go}
           onStatus={say}
           onRename={editable ? () => show("rename") : undefined}
-          onDisconnected={(message) => {
-            if (target?.id !== current.id || !main) return done(message);
-            rememberTarget(main.id);
-            done(t("storage.switched", { name: current.name, main: main.name }));
-          }}
+          onLeave={(action) => show({ action, crystal: current })}
         />
       ) : (
         <>
@@ -283,7 +297,28 @@ function Crystals({ page, go, become }: PageProps) {
       )}
       {status && <None>{status}</None>}
       <Leaving>
-        {dialog === "merge" && current && !remote ? (
+        {dialog && typeof dialog === "object" ? (
+          <Suspense fallback={null}>
+            <LeaveDialog
+              crystal={crystals.find((c) => c.id === dialog.crystal.id) ?? dialog.crystal}
+              crystals={crystals}
+              action={dialog.action}
+              onClose={close}
+              onDone={(message) => {
+                if (dialog.action === "disable") {
+                  close();
+                  say(message);
+                  return;
+                }
+                const { id, name } = dialog.crystal;
+                returning.current = crystalPage(id);
+                if (target?.id !== id || !main) return done(message);
+                rememberTarget(main.id);
+                done(t("storage.switched", { name, main: main.name }));
+              }}
+            />
+          </Suspense>
+        ) : dialog === "merge" && current && !remote ? (
           <MergeDialog from={current} crystals={crystals} onClose={close} onMerged={done} />
         ) : dialog === "new" || dialog === "rename" ? (
           <Name crystals={crystals} current={current} close={close} />
