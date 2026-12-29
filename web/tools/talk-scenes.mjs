@@ -491,6 +491,13 @@ export default ({ t, open, openMenu, shot, box, find, json, phone }) => {
       await panel.locator(".talk__name").click();
       const list = page.getByRole("menu", { name: t("talk.talks"), exact: true });
       await list.waitFor();
+      await list.evaluate((menu) => {
+        const edge = menu.querySelector(".fmenu__line").getBoundingClientRect().top;
+        for (const row of menu.querySelectorAll('[role="menuitemradio"]')) {
+          const { top, bottom } = row.getBoundingClientRect();
+          if (top < edge - 1 && bottom > edge + 1) throw new Error("a talk runs under Rename");
+        }
+      });
       await shot(page, "216-talk-talks", { list: await box(list) });
     },
 
@@ -568,6 +575,16 @@ export default ({ t, open, openMenu, shot, box, find, json, phone }) => {
       const why = panel.locator(".talk__why");
       await field.fill("А когда её проверяли?");
       await refused(panel);
+      if (phone) {
+        const stop = await box(why.getByRole("button", { name: t("talk.stop"), exact: true }));
+        const send = await box(panel.locator(".field-row__send"));
+        if (stop.width < 44 || stop.height < 44 || stop.y + stop.height > send.y)
+          throw new Error("Stop needs a separate touch target above Send");
+        const form = await box(panel.locator(".chat-compose"));
+        const mine = await box(panel.locator(".tmsg[data-mine] .tbub").last());
+        if (Math.abs(form.x + form.width - mine.x - mine.width) > 1)
+          throw new Error("the field and the last question have different right edges");
+      }
       await shot(page, "218-talk-busy", { why: await box(why) });
       const free = await talk(page, { turns });
       const words = "Собери всё о мачте и ветре за прошлую зиму. ".repeat(98);
