@@ -76,7 +76,7 @@ export function RevokeComputer({
             <ul className="keydlg__list" role="status">
               {open.map((c) => (
                 <li key={c.crystal}>
-                  {t(c.state === "unknown" ? "identity.close_there" : "identity.no_link", {
+                  {t(c.state === "unknown" ? "identity.close_there" : "identity.close_later", {
                     crystal: c.name,
                   })}
                 </li>
@@ -119,7 +119,7 @@ export function RevokeComputer({
           <Button size="sm" variant="ghost" onPress={cancel} isDisabled={busy}>
             {t("identity.cancel")}
           </Button>
-          <Button size="sm" isPending={busy} onPress={() => void revoke()}>
+          <Button size="sm" variant="danger" isPending={busy} onPress={() => void revoke()}>
             {t("identity.revoke")}
           </Button>
         </>

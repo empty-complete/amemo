@@ -648,7 +648,7 @@ export default ({
       await shot(page, "keys-revoke");
       await dialog.getByRole("button", { name: t("identity.revoke"), exact: true }).click();
       const result = page.getByRole("dialog", { name: t("identity.revoked", { name: "Ноутбук" }) });
-      await result.getByText(t("identity.no_link", { crystal: names[1] })).waitFor();
+      await result.getByText(t("identity.close_later", { crystal: names[1] })).waitFor();
       await shot(page, "keys-revoke-done");
       await result.getByRole("button", { name: t("identity.new_key"), exact: true }).click();
       const renew = page.getByRole("dialog", { name: t("identity.new_key"), exact: true });
