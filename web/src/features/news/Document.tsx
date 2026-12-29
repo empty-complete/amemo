@@ -38,17 +38,22 @@ export function Citation({
     <button
       type="button"
       className="news-cite"
-      aria-label={name + suffix}
+      aria-label={brief ? undefined : name + suffix}
       data-brief={brief || undefined}
       data-tip=""
       data-whole={name}
       onClick={(e) => onOpen(place, e.currentTarget)}
     >
-      <span data-name="">{name}</span>
+      {/* the short name is only for the eye: a screen reader hears the whole one, with its page */}
+      <span data-name="">{brief ? name + suffix : name}</span>
       <span className="news-short" aria-hidden="true">
         {short}
       </span>
-      {suffix && <span className="news-page-number">{suffix}</span>}
+      {suffix && (
+        <span className="news-page-number" aria-hidden={brief || undefined}>
+          {suffix}
+        </span>
+      )}
       <Icon name="chev" size={14} />
     </button>
   );
