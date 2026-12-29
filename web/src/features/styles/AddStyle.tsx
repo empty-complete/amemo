@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../api/errors";
 import { type StyleTable, styleApi } from "../../api/references";
 import { FileButton } from "../../ui/FileButton";
+import { Row } from "../settings/Row";
 
 type Ask = { kind: "replace"; body: string } | { kind: "parent"; body: string; parent: string; name: string };
 
@@ -78,9 +79,15 @@ export function AddStyle({
   }
   return (
     <>
-      <FileButton accept={[".csl"]} disabled={disabled || busy} onFiles={([file]) => file && void read(file)}>
-        {t("styles.do.file")}
-      </FileButton>
+      <Row label={t("styles.file")} info={t("styles.file_info")}>
+        <FileButton
+          accept={[".csl"]}
+          disabled={disabled || busy}
+          onFiles={([file]) => file && void read(file)}
+        >
+          {t("styles.do.file")}
+        </FileButton>
+      </Row>
       {bad && (
         <span className="styles-set__bad" role="alert">
           <span className="uifile__name" data-tip="">

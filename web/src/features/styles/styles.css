@@ -29,5 +29,6 @@
   gap: var(--s-2xs);
   min-width: 0;
   max-width: 100%;
-  text-align: start;
+  font-size: var(--t-label);
+  color: var(--muted);
 }
