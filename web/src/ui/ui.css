@@ -548,6 +548,19 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.crymenu__name[data-tone="bad"] {
+  color: var(--bad);
+}
+.crymenu__note {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: var(--t-meta);
+  white-space: nowrap;
+}
+/* the notes of a list end on one line, with the tick or without it */
+.crymenu__note:last-child {
+  margin-inline-end: calc(1rem + var(--s-xs));
+}
 
 /* DayField (ui/DayField.tsx): the field and the mark of what is no day */
 .dayfld {
@@ -624,6 +637,9 @@
 /* the name itself is what is cut, so the hint of the program finds it (app/shell/Hint.tsx) */
 .uisel__value > .crymenu__name {
   display: block;
+}
+.uisel__value > .crymenu__note {
+  display: none;
 }
 .uisel__chev {
   color: var(--muted);

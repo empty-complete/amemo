@@ -40,7 +40,7 @@ A model never writes a semantic link directly: `/submit` rejects machine links o
 run judges it, and the service publishes it when both runs are finished and are two different runs
 (`link_review.gate`). By default one keeper does both runs on the same model. Every applied review stores
 `independent` — whether the two runs had two different observed exact models (`amemo/maintenance/attest.py`).
-When the owner turns on `independent_review` («Проверять другой моделью», `PUT /maintenance`), publication also
+When the owner turns on `independent_review` («Вторая модель проверяет», `PUT /maintenance`), publication also
 requires that independence, as before. Implementation: `amemo/link_review.py`, `amemo/link_review_claims.py`,
 migrations `0014_link_review.sql` (tables `link_run`, `link_proposal`, `link_review`, `link_veto`) and
 `0028_keeper_review.sql` (`independent`, `independent_review`).

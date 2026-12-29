@@ -513,7 +513,7 @@ def sealed_evidence(conn, run_id) -> attest.ModelEvidence | None:
 
 
 def require_independent(conn) -> bool:
-    """The owner's «Проверять другой моделью» (maintenance_state.independent_review, migration 0028)."""
+    """The owner's «Вторая модель проверяет» (maintenance_state.independent_review, migration 0028)."""
     row = conn.execute("SELECT independent_review FROM maintenance_state WHERE id = 1").fetchone()
     return bool(row and row[0])
 

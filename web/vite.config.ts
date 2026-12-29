@@ -69,7 +69,10 @@ export default defineConfig({
                   : // the words of «Новое» come with the page that speaks them; the name is for the budget
                     /features\/news\/i18n\/(ru|en)\.json$/.test(id)
                     ? "news-texts"
-                    : undefined,
+                    : // so do the words of Catalyst: his pages, his message and the first set-up speak them
+                      /features\/keeper\/i18n\/(ru|en)\.json$/.test(id)
+                      ? "keeper-texts"
+                      : undefined,
       },
     },
   },

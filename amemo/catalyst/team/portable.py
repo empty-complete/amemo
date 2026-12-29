@@ -4,8 +4,9 @@ import json
 import re
 
 from ...ontology.lock import check_path, decode, digest, encode
+from ..builtins import ROLES
 from ..dispatch import Refused
-from .registry import identifier, validate_role
+from .registry import TASK, identifier, validate_role, words
 from .styles import FIELDS, customize, presets
 
 FORMAT = "amemo.team/1"
@@ -33,11 +34,12 @@ def export_settings(config):
     if (
         not isinstance(config, dict)
         or config.get("format") != FORMAT
-        or set(config) - {"format", "style", "language", "model_policy", "roles", "styles", "lock", "package_files"}
+        or set(config)
+        - {"format", "style", "language", "model_policy", "roles", "tasks", "styles", "lock", "package_files"}
         or len(encode(config)) > LIMIT
     ):
         raise Refused("invalid_portable_settings")
-    for field in ("styles", "roles", "lock", "package_files"):
+    for field in ("styles", "roles", "tasks", "lock", "package_files"):
         entries = config.get(field, {})
         if not isinstance(entries, dict) or len(entries) > 64:
             raise Refused("invalid_collection")
@@ -62,6 +64,10 @@ def export_settings(config):
     for key, value in config.get("roles", {}).items():
         if validate_role(value)["id"] != key:
             raise Refused("invalid_role_id")
+    for key, value in config.get("tasks", {}).items():
+        if key not in ROLES or key == "catalyst":
+            raise Refused("invalid_role_id")
+        words(value, TASK)
     if config.get("package_files", {}).keys() != config.get("lock", {}).keys():
         raise Refused("missing_package_contents")
     for key, pin in config.get("lock", {}).items():
@@ -82,6 +88,7 @@ def defaults():
         format=FORMAT,
         style="companion",
         roles={},
+        tasks={},
         styles={},
         lock={},
         package_files={},
@@ -95,12 +102,32 @@ def documents(config):
     result = {
         name: json.dumps(value, ensure_ascii=True, indent=2, sort_keys=True) + "\n"
         for name, value in (
-            ("catalyst.json", {k: v for k, v in config.items() if k not in ("lock", "package_files")}),
+            # an older amemo reads the settings of one that rewrote no task
+            ("catalyst.json", {k: v for k, v in config.items()
+                               if k not in ("lock", "package_files") and (k != "tasks" or v)}),
             ("catalyst.lock", config.get("lock", {})),
         )
     }
     result.update({f"agents/{key}/role.json": value for key, value in config.get("package_files", {}).items()})
     return result
+
+
+def helpers_file(config) -> str:
+    """«Сохранить в файл»: the person's own helpers and the tasks they rewrote. No model, no switch, no style."""
+    value = {"format": FORMAT, "roles": config["roles"], "tasks": config["tasks"]}
+    return json.dumps(value, ensure_ascii=False, indent=2) + "\n"
+
+
+def from_file(text) -> dict:
+    """{roles, tasks} of helpers_file()."""
+    try:
+        value = decode(text, LIMIT)
+    except ValueError as exc:
+        raise Refused("helpers_file_refused") from exc
+    if not isinstance(value, dict) or value.keys() != {"format", "roles", "tasks"}:
+        raise Refused("helpers_file_refused")
+    checked = export_settings(value)
+    return {"roles": checked["roles"], "tasks": checked["tasks"]}
 
 
 def load_documents(contents):

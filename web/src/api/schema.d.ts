@@ -5564,6 +5564,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/maintenance/passes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The log of the background work: the passes of the last 30 days, the newest first, and what came out of each; the crystal owner only */
+        get: operations["listMaintenancePasses"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/bundles/export": {
         parameters: {
             query?: never;
@@ -8325,6 +8342,8 @@ export interface components {
             running: boolean;
             available: boolean;
             builtin: boolean;
+            /** @description What the person wrote instead of the task of a built-in helper */
+            task: string | null;
             archive_suggested: boolean;
             read_selected: boolean;
         };
@@ -8345,10 +8364,12 @@ export interface components {
             /** @enum {string} */
             language: "system" | "en" | "ru";
             choices: components["schemas"]["CatalystConnection"][];
+            /** @description The own helpers and the rewritten tasks as one file; the change file takes it back */
+            file: string;
             history: {
                 commit: string;
                 summary: string;
-                /** @description What the change did (role, temporary, local, select, style, reset, restore, import, package, publish); null for an entry of another kind */
+                /** @description What the change did (role, temporary, local, select, style, reset, restore, import, package, publish, task, remove, file); null for an entry of another kind */
                 action?: string | null;
                 /** @description Commit time, Unix seconds; null when the settings store cannot be read */
                 at?: number | null;
@@ -8442,13 +8463,39 @@ export interface components {
                     sha256: string;
                 };
             };
+        } | {
+            /** @enum {string} */
+            action: "task";
+            generation: number;
+            data: {
+                /** @description A built-in helper */
+                id: string;
+                /** @description What it should do, in the words of the person; null returns the task it came with */
+                task: string | null;
+            };
+        } | {
+            /** @enum {string} */
+            action: "remove";
+            generation: number;
+            data: {
+                /** @description One of the own helpers */
+                id: string;
+            };
+        } | {
+            /** @enum {string} */
+            action: "file";
+            generation: number;
+            data: {
+                /** @description A text of TeamState.file: the own helpers and the rewritten tasks become those of the file */
+                file: string;
+            };
         };
         TeamPreview: {
             id: string;
             fingerprint: string;
             generation: number;
             summary: string;
-            /** @description The change: role, temporary, local, select, style, reset, restore, import, package or publish */
+            /** @description The change: role, temporary, local, select, style, reset, restore, import, package, publish, task, remove or file */
             action?: string;
             before: {
                 [key: string]: string;
@@ -8487,10 +8534,10 @@ export interface components {
             to: string;
         };
         TeamComparison: {
-            /** @description Roles, styles and pins by id, then preferences; only changed fields. tools and sources compare as sets */
+            /** @description Roles, rewritten tasks, styles and pins by id, then preferences; only changed fields. tools and sources compare as sets */
             changes: {
                 /** @enum {string} */
-                section: "roles" | "styles" | "pins" | "preferences";
+                section: "roles" | "tasks" | "styles" | "pins" | "preferences";
                 id: string;
                 /** @enum {string} */
                 change: "added" | "removed" | "changed" | "renamed";
@@ -9526,8 +9573,11 @@ export interface components {
             choices: {
                 [key: string]: components["schemas"]["CatalystConnection"][];
             };
+            /** @description US cents API keys may spend per rolling 24 hours. 0, nothing is spent on them. */
             cost: number;
+            /** @description Tokens API keys may use per rolling 24 hours. 0, no limit of its own; the money alone holds. */
             tokens: number;
+            /** @description Requests to API keys per rolling 24 hours. 0, no limit of its own; the money alone holds. */
             calls: number;
             /** @description Runs of the owner's own Claude Code or Codex per rolling 24 hours. A subscription has no per-token price. */
             runs: number;
@@ -9547,8 +9597,11 @@ export interface components {
             followups?: boolean;
         };
         CatalystSettingsUpdate: {
+            /** @description US cents API keys may spend per rolling 24 hours. 0, nothing is spent on them. */
             cost?: number;
+            /** @description Tokens API keys may use per rolling 24 hours. 0, no limit of its own; the money alone holds. */
             tokens?: number;
+            /** @description Requests to API keys per rolling 24 hours. 0, no limit of its own; the money alone holds. */
             calls?: number;
             /** @description Runs of the owner's own Claude Code or Codex per rolling 24 hours. A subscription has no per-token price. */
             runs?: number;
@@ -9804,6 +9857,11 @@ export interface components {
             items: (components["schemas"]["CatalystMemoryNote"] & {
                 /** @enum {string} */
                 purpose: "profile" | "agreement" | "observation";
+                /**
+                 * Format: date-time
+                 * @description When this text was written
+                 */
+                at: string;
                 partition: string;
                 sources: {
                     ref: string;
@@ -14110,6 +14168,34 @@ export interface components {
         ChatStarters: {
             starters: ("start" | "kinds" | "import" | "can" | "news" | "unlinked" | "group" | "recent" | "stats")[];
         };
+        MaintenancePass: {
+            /**
+             * Format: uuid
+             * @description null — it ended before its first run
+             */
+            id: string | null;
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            finished_at: string;
+            /**
+             * @description stopped — the person ended it
+             * @enum {string}
+             */
+            result: "done" | "stopped" | "failed";
+            /** @description Why it failed; a code of the runs and of last_run */
+            reason: string | null;
+            /** @description What it did that still stands, the largest first; the groups of CatalystDone */
+            groups: {
+                /** @enum {string} */
+                group: "compared" | "no_proof" | "linked" | "merged" | "typos" | "tidied";
+                n: number;
+            }[];
+            /** @description null — no model was started or none said a number */
+            tokens: number | null;
+            /** @description Some of its models did not say how many tokens they took */
+            partial: boolean;
+        };
         MaintenanceProgress: {
             running: boolean;
             run: {
@@ -14173,7 +14259,7 @@ export interface components {
              */
             keeper_writes: boolean;
             /**
-             * @description «Каталист объединяет дубликаты»; on by default
+             * @description «Объединять явные повторы»; on by default
              * @default true
              */
             auto_merge: boolean;
@@ -14182,7 +14268,7 @@ export interface components {
              * @default false
              */
             tidies: boolean;
-            /** @description «Проверять другой моделью»; off by default */
+            /** @description «Вторая модель проверяет»; off by default */
             independent_review: boolean;
             paused: boolean;
             /** @enum {string} */
@@ -14234,7 +14320,7 @@ export interface components {
             };
             runs: components["schemas"]["MaintenanceRun"][];
             /**
-             * @description «Каталист проверяет записи»: the pass compares records of programs with their sources and asks the person only about a refuted one; on by default
+             * @description «Сравнивать с документами»: the pass compares records of programs with their sources and asks the person only about a refuted one; on by default
              * @default true
              */
             catalyst_verifies: boolean;
@@ -18576,7 +18662,7 @@ export interface operations {
             content: {
                 "application/json": {
                     /** @enum {string} */
-                    answer: "seen" | "yes" | "no" | "later" | "undo";
+                    answer: "seen" | "yes" | "no" | "later" | "undo" | "back";
                 };
             };
         };
@@ -25963,15 +26049,15 @@ export interface operations {
                     reviewer?: string | null;
                     /** @description Owner permission for independently reviewed wording edits. Off initially. */
                     allow_clarity?: boolean;
-                    /** @description «Проверять другой моделью». Off: the keeper reviews its own proposals in a separate run. On: publication needs two different observed models. Owner only. */
+                    /** @description «Вторая модель проверяет». Off: the keeper reviews its own proposals in a separate run. On: publication needs two different observed models. Owner only. */
                     independent_review?: boolean;
                     /** @description «Каталист может записывать своё»: the keeper saves short notes of its own (conclusions, agreements, observations) as atoms authored by the keeper. On initially. Owner only. */
                     keeper_writes?: boolean;
-                    /** @description «Каталист проверяет записи». On initially. Owner only. */
+                    /** @description «Сравнивать с документами». On initially. Owner only. */
                     catalyst_verifies?: boolean;
                     /** @description Review items per pass. Owner only. */
                     verify_budget?: number;
-                    /** @description «Каталист объединяет дубликаты»: the maintenance pass merges two checked records of models itself when the pair is clear, and Catalyst reads the other pairs a strong fact supports and merges those he is sure of (undo on the record page). On initially; off: the pairs are only marked. Owner only; never on a team server. */
+                    /** @description «Объединять явные повторы»: the maintenance pass merges two checked records of models itself when the pair is clear, and Catalyst reads the other pairs a strong fact supports and merges those he is sure of (undo on the record page). On initially; off: the pairs are only marked. Owner only; never on a team server. */
                     auto_merge?: boolean;
                     /** @description «Прибирать записи»: a text that is one wall gets the same words in parts. A text of a program is written at once, a text of a person or a checked record only as a proposal. Off initially. Owner only. */
                     tidies?: boolean;
@@ -26327,6 +26413,30 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MaintenanceProgress"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listMaintenancePasses: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["MaintenancePass"][];
+                    };
                 };
             };
             403: components["responses"]["Problem"];

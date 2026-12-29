@@ -1,9 +1,9 @@
 import { api } from "../api/client";
-import { chatHandlers, type OwnModelScene } from "./handlers-chat";
+import { type CatalystScene, chatHandlers } from "./handlers-chat";
 import { server } from "./node";
 
 test("the scene chooses a checked panel model and keeps the background client", async () => {
-  const scene: OwnModelScene = { result: "no_search", models: ["local:8b"] };
+  const scene: CatalystScene = { result: "no_search", models: ["local:8b"] };
   server.use(...chatHandlers(undefined, scene));
   const path = "/chat/own-model";
   const check = "/chat/own-model/check";

@@ -14,7 +14,8 @@ CONTEXT_BYTES = {"economy": 8192, "balanced": 32768, "quality": 65536}
 DEPTH = {"economy": 3, "balanced": 8, "quality": 16}
 PRIORITY = ("claude-code", "codex", "opencode", "claude-api", "codex-api")
 SIGNIN = ("claude-code", "codex")
-# cost, tokens and calls bound API keys (money). A subscription has no per-token price: its runs are counted
+# cost bounds API keys: cents of a rolling day, 0 — nothing is spent. tokens and calls bound them further only when a
+# number is set; 0 is no limit, the money alone holds. A subscription has no per-token price: its runs are counted
 # separately ("runs", per rolling 24 hours), each run bounded in time by the adapter. Background work gives way to every
 # start: jobs, chat, cards and passes together. A job the person waits for is held back only by the steps of jobs.
 # enabled — the rollback switch (plans 02–04): off stops new jobs; running ones finish or are cancelled.
@@ -290,9 +291,10 @@ def available(conn, owner, job, policy, budget, conn_spec, *, background):
         upper = getattr(conn_spec, key)
         if upper == 0 or (signin and key == "calls"):
             continue    # a turn that uses none of it is not held back by it (a sign-in's calls are its runs)
-        reserve = policy["chat_reserve"] if background and key == "tokens" else 0
-        if admit(policy[key] - row[2+i], reserve, upper, False) != "ready":
-            return "waiting_budget"
+        if key == "cost" or policy[key]:
+            reserve = policy["chat_reserve"] if background and key == "tokens" else 0
+            if admit(policy[key] - row[2+i], reserve, upper, False) != "ready":
+                return "waiting_budget"
         if key in budget and admit(budget[key] - row[5+i], 0, upper, False) != "ready":
             return "waiting_budget"
     return "ready"

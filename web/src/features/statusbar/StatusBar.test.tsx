@@ -18,7 +18,6 @@ import { type ProviderUsage, pollEvery, untilReset, usagePolling } from "./limit
 import { footprint } from "./Outline";
 import { StatusBar } from "./StatusBar";
 import { type Entry, words } from "./troubleRows";
-import { UsageFigure } from "./UsageFigure";
 
 beforeEach(async () => {
   await i18n.changeLanguage("en");
@@ -471,7 +470,7 @@ test("a running pass replaces the previous sign-in failure with its progress and
   const user = userEvent.setup();
   server.use(keeper("background_error", "auth_required"), maintenance(synthetic.running));
   const { bar: footer } = await bar();
-  await user.click(await within(footer).findByRole("button", { name: /^Catalyst: Finding links/ }));
+  await user.click(await within(footer).findByRole("button", { name: /^Catalyst: Looking for links/ }));
   const win = within(await screen.findByRole("dialog"));
   expect(win.getByRole("button", { name: "Pause" })).toBeVisible();
   expect(win.queryByRole("button", { name: "Try again" })).toBeNull();
@@ -499,7 +498,7 @@ test("pause stops the pass and Run resumes it, without closing the window", asyn
     }),
   );
   const { bar: footer } = await bar();
-  await user.click(await within(footer).findByRole("button", { name: /^Catalyst: Finding links/ }));
+  await user.click(await within(footer).findByRole("button", { name: /^Catalyst: Looking for links/ }));
   const win = within(await screen.findByRole("dialog"));
   await user.click(win.getByRole("button", { name: "Pause" }));
   await win.findByText("Paused");
@@ -536,6 +535,19 @@ test("a ready conversation survives a pause, its circle is a ring once it is see
   } finally {
     act(() => openedJob(job.id));
   }
+});
+
+test("what he has to say makes his circle blue, and the window leads to it and nowhere else", async () => {
+  const user = userEvent.setup();
+  server.use(keeper("idle"), ...chatHandlers(undefined, { says: ["links"] }));
+  const { bar: footer } = await bar();
+  const figure = await within(footer).findByRole("button", { name: "Catalyst: Has a message" });
+  expect(figure.querySelector("[data-dot=new]")).toBeInTheDocument();
+  await user.click(figure);
+  const win = within(await screen.findByRole("dialog"));
+  expect(await win.findByText("Look for links once a week?")).toBeInTheDocument();
+  expect(win.getByRole("button", { name: "Open" })).toBeVisible();
+  expect(win.queryByRole("button", { name: "Run" })).toBeNull();
 });
 
 const provider = (percent: number): ProviderUsage => ({
@@ -613,7 +625,7 @@ test("three limits keep the compact layout while one or all are loading", async 
   expect(limits).not.toHaveAccessibleName(/OpenAI/);
 });
 
-test.each([89, 90])("the meter, account and figure use the same threshold at %s", async (n) => {
+test.each([89, 90])("the meter and his figure use the same threshold at %s", async (n) => {
   const silent: ProviderUsage = {
     ...provider(0),
     provider: "openai",
@@ -632,16 +644,14 @@ test.each([89, 90])("the meter, account and figure use the same threshold at %s"
   await renderWithApp(
     <>
       <StatusBar onChat={() => {}} />
-      <UsageFigure provider="claude" />
       <CatalystCrystal size={40} />
     </>,
   );
-  await screen.findByText(`${n} % used`);
   const limits = await screen.findByRole("button", { name: /^Limits/ });
   expect(limits).not.toHaveAccessibleName(/OpenAI/);
   expect(limits.querySelector(".sbar__reserve")).toBeInTheDocument();
   const meters = () => document.querySelectorAll(".sbar__meter[data-high]");
-  await waitFor(() => expect(meters()).toHaveLength(n === 90 ? 2 : 0));
+  await waitFor(() => expect(meters()).toHaveLength(n === 90 ? 1 : 0));
   const figure = await screen.findByRole("button", { name: /^Catalyst/ });
   // yellow in the bar and wherever else he stands
   await waitFor(() => expect(!!figure.querySelector("[data-dot=needs]")).toBe(n === 90));

@@ -92,7 +92,8 @@ function useKeys(visit: Visit) {
   }, [visit]);
 }
 
-export function NewsPage({ item }: { item?: string }) {
+/** did — what Catalyst did is asked for: that part is open and in view. */
+export function NewsPage({ item, did }: { item?: string; did?: boolean }) {
   const { t, i18n } = useTranslation();
   const client = useQueryClient();
   const list = useQuery(needs);
@@ -105,6 +106,7 @@ export function NewsPage({ item }: { item?: string }) {
   const first = useRef(true);
   const title = useRef<HTMLHeadingElement>(null);
   const recent = useRef(visit.change);
+  const lines = useRef<HTMLDivElement>(null);
   const resolved = list.isSuccess
     ? visit.rows.find(
         (row) =>
@@ -152,6 +154,11 @@ export function NewsPage({ item }: { item?: string }) {
     if (previous.current && !settings) void client.invalidateQueries({ queryKey: needs.queryKey });
     previous.current = settings;
   }, [client, settings]);
+  useEffect(() => {
+    if (!did || !list.isSuccess) return;
+    if (!visit.open.has("done")) visit.toggle("done");
+    lines.current?.scrollIntoView?.({ block: "start" });
+  }, [did, list.isSuccess, visit]);
   const done = list.data?.done;
   const kept = [...visit.receipts.values()].some((r) => r.taken);
   const showDone = !!keeperOf(query.data) && (done?.any || visit.open.has("done") || kept);
@@ -181,7 +188,7 @@ export function NewsPage({ item }: { item?: string }) {
       <div role="status" className="sr-only">
         {announcement}
       </div>
-      <div className="news-lines">
+      <div ref={lines} className="news-lines">
         {showDone && <Done visit={visit} fresh={done?.fresh ?? 0} />}
         <Link className="news-line" to="/changes" search={{ fromNews: id }}>
           {t("changes.title")} <Icon name="chev" size={14} />

@@ -1,9 +1,12 @@
+// «Помнить обо мне»: may Catalyst keep conclusions about the person. On the page «Память» and in the first set-up.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
-import { Row, Switch } from "../settings/Row";
+import { Toggle } from "./parts";
 import { consentKey, refreshMemory, useProfileConsent } from "./profile";
+import { bare } from "./words";
+import "./i18n/load";
 
 export function ProfileConsent() {
   const { t } = useTranslation();
@@ -14,24 +17,21 @@ export function ProfileConsent() {
       data(await api.PUT("/catalyst/memory", { body: next })),
     onSuccess: (next) => {
       qc.setQueryData(consentKey, next);
-      refreshMemory(qc);
+      void refreshMemory(qc);
     },
     onError: () => {
       void consent.refetch();
     },
   });
-  if (!consent.data) return null;
+  if (consent.isError && !consent.data) return null;
   return (
-    <>
-      <Row label={t("memory.profile")} info={t("memory.consent")}>
-        <Switch
-          label={t("memory.profile")}
-          checked={consent.data.profile}
-          disabled={save.isPending}
-          onChange={(profile) => consent.data && save.mutate({ profile, epoch: consent.data.epoch })}
-        />
-      </Row>
-      {save.error && <p role="alert">{errorText(save.error, t("region.offline"))}</p>}
-    </>
+    <Toggle
+      label={t("keeper.memory.about")}
+      info={t("keeper.memory.about_info")}
+      on={save.isPending ? save.variables.profile : consent.data?.profile}
+      disabled={save.isPending}
+      fault={save.error ? bare(errorText(save.error, t("region.offline"))) : undefined}
+      set={(profile) => consent.data && save.mutate({ profile, epoch: consent.data.epoch })}
+    />
   );
 }

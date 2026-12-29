@@ -81,13 +81,13 @@ const refusedStep = (client: string, reason: string) => ({
 test("в разговоре предупреждение об оплате называет шаг без модели", async () => {
   const step = {
     ...refusedStep("codex-api", "unconfirmed_dispatch"),
-    label: "Диалектик",
+    label: "Оппонент",
     connection: { client: "codex-api", model: "Sample-Model" },
   };
   await renderWithApp(
     <ResourceDecision job={job(null, "waiting_user", { steps: [step] })} refresh={() => {}} />,
   );
-  expect(await screen.findByText(/Оплата могла пройти/)).toHaveTextContent("Диалектик");
+  expect(await screen.findByText(/Оплата могла пройти/)).toHaveTextContent("Оппонент");
   expect(document.body).not.toHaveTextContent("Sample-Model");
 });
 
@@ -379,10 +379,7 @@ test("задаче не на чем идти: причина, подключен
     <ResourceDecision job={job(null, "waiting_user", { held: "connection_required" })} refresh={() => {}} />,
   );
   expect(await screen.findByText("Каталист не подключён")).toBeInTheDocument();
-  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([
-    "Остановить",
-    "Подключить",
-  ]);
+  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Остановить", "Войти"]);
 });
 
 /** A Settings-like list: the answered job leaves it, as GET /catalyst/jobs drops it. */

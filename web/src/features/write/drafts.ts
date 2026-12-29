@@ -372,12 +372,15 @@ export const draftFile = (name: string) =>
       .trim() || "amemo-draft"
   }.md`;
 
-/** A file in the downloads, made in the browser: a draft needs no service. */
-export function saveTextFile(name: string, text: string) {
-  const href = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));
+/** A file in the downloads, made in the browser. */
+export function saveFile(name: string, text: string, mime: string) {
+  const href = URL.createObjectURL(new Blob([text], { type: `${mime};charset=utf-8` }));
   const a = document.createElement("a");
   a.href = href;
-  a.download = draftFile(name);
+  a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(href), 1000);
 }
+
+/** A draft needs no service. */
+export const saveTextFile = (name: string, text: string) => saveFile(draftFile(name), text, "text/markdown");

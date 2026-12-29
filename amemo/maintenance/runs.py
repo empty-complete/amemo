@@ -39,7 +39,7 @@ ROLES = ("linker", "reviewer", "verifier")   # verifier — стадия про�
 FINAL = ("done", "failed", "skipped")
 RESULTS = ("done", "partial", "failed", "skipped", "refused", "paused", "lease_held")
 STOPPED = "stopped"                          # the reason of a run or a pass that the person ended
-AGREED = ("links_weekly", STOPPED)           # why a linker run is skipped by the word of the person: no fault
+AGREED = ("links_weekly", "linker_off", STOPPED)     # why a linker run is skipped by the word of the person: no fault
 WHEN = ("now", "day", "week", "button")      # maintenance_state.run_when
 WEEK_SHARES = (5, 10, 20, 50)                # percent of the weekly limit; None — no ceiling
 RUN_COLUMNS = ("id, role, client, requested_model, observed_model, model_source, evidence_sha256, interval_start, "
@@ -390,6 +390,12 @@ def recent(conn, *, limit: int = 10) -> list[dict]:
 def pass_mark(flags) -> str | None:
     """The mark of the pass a run belongs to (pass:<id> in its flags); runs of 0.1.0a19 have none."""
     return next((flag for flag in flags or () if flag.startswith("pass:")), None)
+
+
+def pass_id(flags) -> UUID | None:
+    """The id in that mark: by it the journal of costs knows the questions of a pass that are no runs."""
+    mark = pass_mark(flags)
+    return UUID(mark.removeprefix("pass:")) if mark else None
 
 
 def pass_runs(conn, *, until: datetime | None = None) -> list[UUID]:

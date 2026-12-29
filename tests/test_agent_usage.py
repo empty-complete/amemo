@@ -240,6 +240,7 @@ def test_http_usage_is_owner_only_reads_the_clients_and_keeps_what_they_said(ser
     assert kept == [("claude", "session", None, 13), ("claude", "week", None, 34), ("claude", "model", "Fable", 36),
                     ("openai", "week", None, 44)]
     assert "ann" not in pg.execute("SELECT string_agg(limit_reading::text, ' ') FROM limit_reading").fetchone()[0]
+    monkeypatch.setattr(providers, "key_refused", lambda *_: False)
     added = c.post(V1 + "/chat/providers/claude/accounts", json={"label": "Work", "key": "sk-ant-account-key-9876"},
                    headers=SAME)
     assert added.status_code == 200, added.text

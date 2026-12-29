@@ -13,7 +13,7 @@ const step = (attempt: number, state: string, reason: string | null, client = "c
   attempt_id: `0193b7c2-0000-7000-8000-00000000000${attempt}`,
   attempt,
   role: "dialectician",
-  label: "Диалектик",
+  label: "Оппонент",
   state,
   result: state === "completed" ? { findings: [] } : null,
   reason,
@@ -84,7 +84,7 @@ test("проверенный ответ без имён шагов и полей
   expect(screen.getAllByText("Не подтверждено")).toHaveLength(2);
   expect(screen.queryByRole("textbox")).toBeNull();
   expect(screen.queryByRole("status")).toBeNull();
-  expect(document.body.textContent).not.toMatch(/Готово|Диалектик|Рецензент|dialectician|reviewer/);
+  expect(document.body.textContent).not.toMatch(/Готово|Оппонент|Рецензент|dialectician|reviewer/);
   expect(screen.getByRole("button", { name: "Спросить ещё раз" })).toBeVisible();
   expect(screen.queryByRole("button", { name: "Записать" })).toBeNull();
 });

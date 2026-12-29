@@ -293,3 +293,20 @@ describe("the motion of the chips", () => {
     expect(played).toEqual([]);
   });
 });
+
+test("a field with nothing to offer takes what is typed, in the form the caller gives it", async () => {
+  const seen = vi.fn();
+  const user = userEvent.setup();
+  const free = (text: string) => (text.includes(".") ? text.toLowerCase().replace(/^https:\/\//, "") : null);
+  render(<Field groups={[]} seen={seen} free={free} none="Впишите адрес целиком" />);
+  await user.type(field(), "forum");
+  expect(screen.getByText("Впишите адрес целиком")).toBeInTheDocument();
+  await user.keyboard("{Enter}");
+  expect(seen).not.toHaveBeenCalled();
+  await user.clear(field());
+  await user.type(field(), "https://Forum.example");
+  expect(options()).toEqual(["forum.example"]);
+  await user.keyboard("{Enter}");
+  expect(seen).toHaveBeenCalledWith(["forum.example"]);
+  expect(chips()).toEqual(["forum.example"]);
+});

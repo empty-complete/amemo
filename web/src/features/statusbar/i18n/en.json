@@ -1,6 +1,6 @@
 {
   "statusbar": {
-    "used_share": "{{percent}}\u00a0% used",
+    "message": "Has a message",
     "window": "{{name}}: {{percent}}\u00a0% used",
     "window_reset": "{{name}}: {{percent}}\u00a0% used, resets in {{time}}"
   }

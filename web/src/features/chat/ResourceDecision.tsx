@@ -235,7 +235,7 @@ export function ResourceDecision({
               settingsWindow.open("keeper");
             }}
           >
-            {t(signIn ? "dialogue.resource.sign_in" : "dialogue.resource.connect")}
+            {t("dialogue.resource.sign_in")}
           </Button>
         )}
         {p && paid && (

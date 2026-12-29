@@ -52,6 +52,7 @@ import { resetRuns } from "../mocks/crystals";
 import { db } from "../mocks/db";
 import { resetDocuments } from "../mocks/documents";
 import { deviceDrafts, writeLog } from "../mocks/handlers-d";
+import { resetMaintenance } from "../mocks/handlers-linking";
 import { keyMock } from "../mocks/keys";
 import { needsMock } from "../mocks/needs";
 import { server } from "../mocks/node";
@@ -79,6 +80,7 @@ afterEach(async () => {
   peopleMock.reset(); // after db: the card stands on its key
   cloudMock.reset();
   resetRuns();
+  resetMaintenance();
   teamWorkMock.reset();
   rightsMock.reset();
   resetTeam();

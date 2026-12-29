@@ -38,12 +38,11 @@ test("Catalyst answers with a link to his source, writes a thought down, groups 
   await expect(panel).toContainText("Не подключён");
   await panel.getByRole("button", { name: "Войти" }).click();
   const settings = page.getByRole("dialog");
-  await settings.getByRole("button", { name: /Провайдер/ }).click();
+  await settings.getByRole("button", { name: /Отвечает/ }).click();
   await page.getByRole("option", { name: "OpenAI" }).click();
+  // the service asks the program for its models and tries the first one: the row comes with it
   const model = settings.getByRole("button", { name: /Модель/ });
-  await model.click();
-  await page.getByRole("option", { name: /GPT-5\.5 Codex/ }).click();
-  await expect(model).toContainText("gpt-5.5-codex");
+  await expect(model).toContainText("GPT-5.5 Codex");
   // Escape must start inside the dialog, where a person's focus would be
   await model.focus();
   await page.keyboard.press("Escape");

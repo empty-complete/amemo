@@ -89,6 +89,7 @@ REASONS = {
     "week_full": "The weekly limit is almost used; the work continues after the reset.",
     "stopped": "You stopped the pass; the next one goes on from there.",
     "links_weekly": "Links are looked for once a week, as you agreed.",
+    "linker_off": "You switched the helper that looks for links off.",
     "text_only": "Semantic search was unavailable; text search only.",
     "paused": "Paused by the owner; nothing ran.",
     "lease_held": "Another pass holds the lease; nothing ran.",
@@ -353,6 +354,14 @@ def _no_model(conn, *, role: Role, interval_start, interval_end, flags, store, s
     return _outcome(conn, run, state, reason)
 
 
+def _helper(conn, key: str) -> tuple[bool, str]:
+    """Does this helper of Catalyst work, and the task the person gave it in their own words."""
+    from ..catalyst.team import registry
+
+    owner = resources.owner_of(conn, runs.owner())
+    return registry.works(conn, owner, key), registry.told(registry.task(conn, owner, key))
+
+
 def _linked_lately(conn) -> bool:
     """Were links looked for in the last week? A little less, so that the turn does not slip from week to week."""
     return conn.execute("SELECT EXISTS (SELECT 1 FROM maintenance_run WHERE role = 'linker' AND state = 'done' "
@@ -401,6 +410,7 @@ def _carry_out(conn, run, *, role: Role, prompt: str, flags, spawn, executors, s
                 else:
                     prompt += (" For a clarify proposal, compare the pinned original with the replacement. Accept only "
                                "a minimal wording correction preserving the author's voice, facts and uncertainty.")
+            prompt += _helper(conn, role.role)[1]
             # Legacy lessons have no proven source scope. Only the owner can inspect them.
             if role.role != "verifier":
                 prompt = skill_prompt(skill, prompt)
@@ -585,8 +595,8 @@ def _verify_stage(conn, *, st, linker: Role, flags, spawn, executors, env, amemo
     порция не закончилась неудачей или не разобрала ни одного пункта. Выключено владельцем — ничего не запускается.
     most — не больше порций: старый долг не забирает у связей весь день.
 
-    pairs — те же запуски о парах повторов (maintenance.doubles): их включает одна настройка «Каталист объединяет
-    дубликаты», порция вдвое меньше, а пара — две записи бюджета. Парам — не больше его половины; сколько взяла стадия,
+    pairs — те же запуски о парах повторов (maintenance.doubles): их включает одна настройка «Объединять явные
+    повторы», порция вдвое меньше, а пара — две записи бюджета. Парам — не больше его половины; сколько взяла стадия,
     вычитается из st, и сравнению достаётся остальное."""
     from .. import duplicates
     from . import doubles, verify
@@ -654,7 +664,8 @@ def _requests_stage(conn, *, linker: Role, reviewer: Role, strict: bool, flags, 
 
     # the second look: the other model when the person has turned it on, else the same one with a step more effort
     other = strict and reviewer.problem is None
-    asker = partial(requests.asker, conn, env=env, cancel=wish, asked="desktop_session" not in flags, ref_kind="pass")
+    asker = partial(requests.asker, conn, env=env, cancel=wish, asked="desktop_session" not in flags, ref_kind="pass",
+                    ref=runs.pass_id(flags))
     second = ask or (asker(reviewer.client, reviewer.model) if other else
                      asker(linker.client, linker.model, effort="medium"))
     ask = ask or asker(linker.client, linker.model)
@@ -723,7 +734,7 @@ def _tidy_stage(conn, *, st, linker: Role, down: str | None, flags, env, holder,
         mark = tidy.new_mark()
         try:
             with spending.journal(conn, asked="desktop_session" not in flags, purpose="tidy", items=len(walls),
-                                  ref_kind="pass"):
+                                  ref_kind="pass", ref=runs.pass_id(flags)):
                 reply = chat.completion(linker.client, linker.model, tidy.ask(walls, mark), env, linker.effort,
                                         cancel=wish, timeout=tidy.TIMEOUT)
         except chat.ChatError as e:
@@ -870,8 +881,10 @@ def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, 
         _renew(conn, holder)
         since = st["checkpoint"].isoformat() if st["checkpoint"] else "the beginning (backfill)"
         read = linker.problem is not None or scan.waiting(conn, st["checkpoint"], end)
+        off = read and not _helper(conn, "linker")[0]                # «Помощники»: his switch «Работает»
         rests = read and scheduled and st["links_weekly"] and _linked_lately(conn)     # «Искать связи раз в неделю»
-        waits = "links_weekly" if rests else _waits(conn, linker, flags, wish, begin) if read else None
+        waits = ("linker_off" if off else "links_weekly" if rests else _waits(conn, linker, flags, wish, begin)
+                 if read else None)
         if not read or waits in runs.AGREED:
             out["linker"] = _no_model(conn, role=linker, interval_start=st["checkpoint"], interval_end=end,
                                       flags=flags, store=store,
@@ -888,7 +901,7 @@ def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, 
                        "again. An item with links_only: true is another member's: only links start at it. "
                        "The pass counts only if you page through all of it. "
                        f"rules_version={RULES_VERSION}.")
-        if out["linker"]["state"] != "done" and not rests:
+        if out["linker"]["state"] != "done" and not (off or rests):
             out["result"] = out["linker"]["state"]
             out["reasons"].append(out["linker"]["reason"])
             out["reviewer"] = {"state": "skipped", "reason": "linker_incomplete"}

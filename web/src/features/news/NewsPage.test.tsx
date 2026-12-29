@@ -3,10 +3,12 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { i18n } from "../../app/i18n";
 import { autobackupMock } from "../../mocks/autobackup";
+import { chatHandlers } from "../../mocks/handlers-chat";
 import { samples } from "../../mocks/needSamples";
 import { NEED_KINDS, needsMock } from "../../mocks/needs";
 import { server } from "../../mocks/node";
 import { rightsMock } from "../../mocks/rights";
+import { sampleTalk } from "../../mocks/talk";
 import { renderWithApp } from "../../test/render";
 import { settingsWindow } from "../settings/store";
 import { Done } from "./Done";
@@ -430,4 +432,15 @@ test("a link taken back in a long list stays in the first eight with its undo", 
   await renderWithApp(<Done visit={visit} fresh={0} />);
   await screen.findByRole("button", { name: "Ещё 1" });
   expect(screen.getByRole("button", { name: "Отменить" })).toBeVisible();
+});
+
+test("the way from the journal opens what Catalyst did, and it can be closed again", async () => {
+  needsMock.show("usual");
+  server.use(...chatHandlers({ ...sampleTalk(), unanswered: [], jobs: [] }));
+  const user = userEvent.setup();
+  await renderWithApp(<NewsPage did />, "/news");
+  const did = await screen.findByRole("button", { name: /^Каталист разобрал/ });
+  await waitFor(() => expect(did).toHaveAttribute("aria-expanded", "true"));
+  await user.click(did);
+  expect(did).toHaveAttribute("aria-expanded", "false");
 });

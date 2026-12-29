@@ -374,7 +374,10 @@ def fitted(conn, owner, snap, chosen, instructions, *, file_bytes=0, solo=False)
     """The snapshot of a question to models with its connections pinned and its whole records cut to the budget of
     the mode and of the connections (inputs.cut: how many were cut)."""
     from . import resources
-    room = budget(resources.settings(conn, owner), chosen, instructions, file_bytes=file_bytes, solo=solo)
+    from .team import runtime
+    own = runtime.room(conn, owner)
+    room = budget(resources.settings(conn, owner), chosen, [i + own for i in instructions], file_bytes=file_bytes,
+                  solo=solo)
     inputs, cut = fit(snap["inputs"], room - (16 if file_bytes else 0))  # include the cut count
     if cut:
         inputs = {**inputs, "cut": cut}

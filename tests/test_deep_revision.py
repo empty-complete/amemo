@@ -259,12 +259,12 @@ def test_revoked_pages_disappear_from_both_sides_and_job_respects_budget(audit, 
     a = note(pg, "Confidential hypothesis")
     offer = audit.preview([a])
     receipt = audit.start(offer)
-    audit.client.put(API + "/settings", json={"calls": 0}).raise_for_status()
+    audit.client.put(API + "/settings", json={"cost": 0}).raise_for_status()
     assert not audit.tick()
     current = audit.client.get(REPORTS + "/" + offer["report"]).json()
     assert current["state"] == "waiting_budget" and current["coverage"]["model"] == 0
     assert not audit.calls
-    audit.client.put(API + "/settings", json={"calls": 1000}).raise_for_status()
+    audit.client.put(API + "/settings", json={"cost": 100000}).raise_for_status()
     result = audit.finish(offer)
     assert result["state"] == "completed"
     denied = audit.client.put(

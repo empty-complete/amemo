@@ -154,7 +154,7 @@ test("the talk beside takes its new name when he may read less, and when he has 
   await choose(user, "Свои", "Нет");
   expect(await named("Сколько датчиков?")).toBeInTheDocument();
   talk.thread.title = "…";
-  act(() => refreshMemory(client));
+  act(() => void refreshMemory(client));
   expect(await named("…")).toBeInTheDocument();
 });
 

@@ -1,6 +1,18 @@
 import type { components } from "../../api/schema";
-import { answers, found, HOME, KIND_NEW, metNeeds, opens, PLACES, resolve, SETTINGS } from "./places";
-import { CATALYST_TEAM, kindPlace, MCP_ADDRESS, MENU, ONTOLOGY_LIBRARY, teamOf } from "./store";
+import {
+  above,
+  answers,
+  found,
+  HOME,
+  KIND_NEW,
+  metNeeds,
+  opens,
+  PLACES,
+  pageOf,
+  resolve,
+  SETTINGS,
+} from "./places";
+import { kindPlace, MCP_ADDRESS, MENU, ONTOLOGY_LIBRARY, teamOf } from "./store";
 
 type Session = components["schemas"]["Session"];
 const person: Session = {
@@ -44,12 +56,15 @@ const OLD: Record<string, string> = {
   connections: "apps",
   [MCP_ADDRESS]: "apps#address",
   keeper: "keeper",
-  "keeper/usage": "keeper#usage",
+  "keeper/usage": "keeper/usage",
+  "keeper/usage/more": "keeper/usage/more",
   "keeper/accounts": "keeper#accounts",
-  "keeper/background": "keeper#background",
+  "keeper/background": "keeper/background",
   agents: "keeper",
   linking: "keeper",
-  [CATALYST_TEAM]: "keeper/team",
+  "keeper/team": "keeper/team",
+  "keeper/team/linker": "keeper/team/linker",
+  "keeper/team/own-1a": "keeper/team/own-1a",
   team: "team",
   [MENU]: "profile",
   "no-such-place": "profile",
@@ -88,7 +103,12 @@ test.each([
   ["connections", "Подключить всё", "Connect all"],
   ["connections", "Доступ к кристаллам", "Crystal access"],
   ["app-other", "Ключ доступа", "Access key"],
-  ["keeper", "Проверять другой моделью", "Check with another model"],
+  ["keeper", "Провайдер", "Provider"],
+  ["keeper-answers", "Вопросы под ответом", "Follow-up questions"],
+  ["keeper-background", "Фоновая работа", "Once a day"],
+  ["keeper-background", "Проверять другой моделью", "Check with another model"],
+  ["specialists", "Специалисты", "Specialists"],
+  ["usage", "Расход лимитов в строке состояния", "Usage limits in the status bar"],
   ["keeper-crystals", "Доступ к кристаллам", "Crystal access"],
   ["semantic", "Модель поиска", "Search model"],
   ["scans", "Распознавание сканов", "Scan recognition"],
@@ -102,11 +122,25 @@ test.each([
   expect(answers(`${ru} нет`, words)).toBe(false);
 });
 
-test("«Команда» of Catalyst is a page of the owner: nobody else opens or finds it", () => {
+test("«Каталист» is a place of the owner: nobody else opens it, a page of it or finds one", () => {
   const other = metNeeds({ ...person, owner: false, local: true }, true);
-  const finds = (met: typeof own) => SETTINGS.some((x) => x.id === "specialists" && found(met, x));
-  expect([own, other].map((met) => opens(met, resolve(CATALYST_TEAM)))).toEqual([true, false]);
-  expect([own, other].map(finds)).toEqual([true, false]);
+  const his = SETTINGS.filter((x) => resolve(x.at).section === "keeper");
+  expect(his.length).toBeGreaterThan(5);
+  for (const [met, open] of [
+    [own, true],
+    [other, false],
+  ] as const) {
+    for (const at of ["keeper", "keeper/team", "keeper/team/linker"])
+      expect(opens(met, resolve(at))).toBe(open);
+    expect(his.map((x) => found(met, x))).toEqual(his.map(() => open));
+  }
+});
+
+test("the page of a helper has no title in the table, and «‹» leads from it to the helpers", () => {
+  const helper = resolve("keeper/team/linker");
+  expect(pageOf(helper)).toEqual({ id: "team/linker" });
+  expect(pageOf(above(helper))?.title).toBe("settings.keeper.team");
+  expect(pageOf(above(resolve("keeper/usage/more")))?.title).toBe("settings.keeper.usage");
 });
 
 test("the page of a new kind opens for who may change kinds, that of a kind for everybody", () => {

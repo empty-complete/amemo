@@ -886,7 +886,7 @@ def judge_blocker(conn: psycopg.Connection, older, newer, rule: str, *, bodies: 
 
 
 def auto_setting(conn: psycopg.Connection) -> bool:
-    """«Каталист объединяет дубликаты» (условие а): настройка обслуживания; на сервере команды — никогда."""
+    """«Объединять явные повторы» (условие а): настройка обслуживания; на сервере команды — никогда."""
     from . import team
     if team.initialised(conn):
         return False

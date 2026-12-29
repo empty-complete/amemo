@@ -62,7 +62,7 @@
   --lift: -0.75rem;
 }
 /* a line: a field, chips, a bar, a long list, two buttons, or words about what went wrong with the control */
-.settings__row:has(> .settings__ctl > :is(.fld, .chipfield, .uisel--line, .agentsel, .settings__name)),
+.settings__row:has(> .settings__ctl > :is(.fld, .chipfield, .uisel--line, .settings__name)),
 .settings__row:has(> .settings__ctl > :is(.docset__progress, .projbind__path, .react-aria-ComboBox)),
 .settings__row:has(> .settings__ctl > .button:not(.button--icon-only) ~ .button:not(.button--icon-only)),
 .settings__row:has(> .settings__ctl > .fielderr) {
@@ -133,7 +133,7 @@
   white-space: normal;
 }
 .settings__ctl > .react-aria-ComboBox,
-.settings__ctl > :is(.fld, .chipfield, .uisel--line, .agentsel, .settings__name, .docset__progress) {
+.settings__ctl > :is(.fld, .chipfield, .uisel--line, .settings__name, .docset__progress) {
   flex: 1 1 0;
   min-width: 0;
   max-width: 100%;
@@ -143,7 +143,7 @@
   flex: 1 1 100%;
   min-width: 0;
 }
-.settings__ctl > :is(.uisel, .agentsel, .settings__name, .react-aria-ComboBox) .fld {
+.settings__ctl > :is(.uisel, .settings__name, .react-aria-ComboBox) .fld {
   width: 100%;
 }
 .settings__ctl > .uisel:not(.uisel--line) {

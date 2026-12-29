@@ -1,6 +1,6 @@
 import { Button } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError } from "../../api/errors";
@@ -14,8 +14,9 @@ import { dayText, modelTitle } from "../../ui/format";
 import { providerOfAgent } from "../../ui/ProviderMark";
 import { clientName, keeperOf, profileOf, useConnections } from "../chat/api";
 import { askPanel, ownerKey, retryQuestion, seenJob, useResult } from "../chat/results";
-import { providerOf, useAccounts, useModels, useProviders, useRefresh } from "../keeper/api";
+import { providerOf, useAccounts, useModels, useNotices, useProviders, useRefresh } from "../keeper/api";
 import {
+  heldOf,
   passRequest,
   reasonBase,
   useMaintenance,
@@ -26,6 +27,9 @@ import { settingsWindow } from "../settings/store";
 import { fullest, LIMIT_WARNING, percent, timeOf } from "./limits";
 import { type Place, Row, SmallWindow, toKeeper } from "./SmallWindow";
 import { type Limits, Usage, UsageDetails } from "./Usage";
+
+// the words of his message come with it
+const NoticeLine = lazy(() => import("../keeper/Notice").then((m) => ({ default: m.NoticeLine })));
 
 function usePass() {
   const { t } = useTranslation();
@@ -42,7 +46,11 @@ function usePass() {
   }, [settled]);
   useEffect(() => {
     if (requested == null) return;
-    const id = window.setInterval(() => setNow(Date.now()), 5_000);
+    const id = window.setInterval(() => {
+      setNow(Date.now());
+      // it never began: nobody says any longer that it is about to
+      if (Date.now() - requested >= 120_000) passRequest.set(null);
+    }, 5_000);
     return () => window.clearInterval(id);
   }, [requested]);
   const role = m?.runs.find((r) => r.state === "running")?.role;
@@ -172,7 +180,8 @@ export function Keeper({
   });
   const current = limits.shown.find((p) => p.provider === id && p.state !== "unavailable");
   const top = current && fullest(current);
-  const held = pass.m?.held?.reason === "week_full" ? pass.m.held : null;
+  const waiting = heldOf(pass.m);
+  const held = waiting?.reason === "week_full" ? waiting : null;
   const high = !!held || !!(top && top.percent >= LIMIT_WARNING);
   const reset = held?.until ?? top?.resets_at;
   const back = reset && t(`statusbar.day_${new Date(reset).getDay()}`);
@@ -180,6 +189,7 @@ export function Keeper({
   const busy = ["thinking", "answering", "listening"].includes(crystal.state);
   const working = running || (busy && (!paused || crystal.state !== "thinking"));
   const run = pass.m?.last_run;
+  const notice = useNotices().query.data?.open;
   const finished = run?.result === "done" || run?.result === "partial" ? run.finished_at : null;
   const last = useLastPass(person, open && owner && !working && !problem, finished);
   const [pending, setPending] = useState(false);
@@ -222,7 +232,8 @@ export function Keeper({
     if (activity?.state === "reading") return t("statusbar.reading");
     if (pass.line) return pass.line;
     if (busy) return t("statusbar.thinking");
-    return high ? near : last;
+    if (high) return near;
+    return notice ? t("statusbar.message") : last;
   };
   const state = (): CrystalState => {
     if (problem) return problem === "failed" || problem === "signin" ? "error" : "sleeping";
@@ -285,15 +296,21 @@ export function Keeper({
   }, [part, show, available]);
   const text = line();
   const title = t("statusbar.catalyst");
-  const hint = problem || working || result || paused || high || pass.line ? text : "";
+  const hint = problem || working || result || paused || high || pass.line || notice ? text : "";
+  // the message itself waits in the panel, so the window leads there and nowhere else: only his work can be stopped,
+  // and what the person has stopped can be started
+  const waits = !problem && !working && !paused && !!(result || notice || held);
   const label = hint ? t("statusbar.catalyst_tip", { state: hint }) : title;
   const usage = place.phone && available && part === "usage";
   const deed = signedOut ? "sign_in" : "retry";
-  // blue — a thing is ready, yellow — he needs the person or a limit is near, a ring — ready, seen and not opened
+  // blue — a thing is ready or he has something to say, yellow — he needs the person or a limit is near, a ring — seen
+  // and not opened, not answered
   const dot = ((): Dot | null => {
     if (problem) return problem === "signin" ? "needs" : null;
     if (result && !result.seen) return "new";
-    return high ? "needs" : result ? "seen" : null;
+    if (high) return "needs";
+    if (notice && !notice.seen) return "new";
+    return result || notice ? "seen" : null;
   })();
   // everywhere he stands the circle is the same
   useEffect(() => {
@@ -329,24 +346,36 @@ export function Keeper({
                   {t("keeper.login_command")} <code>{command}</code>
                 </p>
               ) : (
-                text && <p>{text}</p>
+                text && (
+                  <p>
+                    {notice && text === t("statusbar.message") ? (
+                      <Suspense fallback={text}>
+                        <NoticeLine notice={notice} />
+                      </Suspense>
+                    ) : (
+                      text
+                    )}
+                  </p>
+                )
               )}
               {failed && <p role="alert">{t("statusbar.again")}</p>}
               <div className="small__buttons">
                 {!problem && (
                   <Button size="sm" variant="primary" onPress={panel}>
-                    {t(result ? "statusbar.open" : "statusbar.ask")}
+                    {t(result || waits ? "statusbar.open" : "statusbar.ask")}
                   </Button>
                 )}
-                <Button
-                  size="sm"
-                  variant="outline"
-                  isPending={pending}
-                  isDisabled={!problem && !running && (busy || high || pass.running || !!pass.line)}
-                  onPress={act}
-                >
-                  {t(`statusbar.${problem ? deed : running ? "pause" : "run"}`)}
-                </Button>
+                {!waits && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    isPending={pending}
+                    isDisabled={!problem && !running && (busy || high || pass.running || !!pass.line)}
+                    onPress={act}
+                  >
+                    {t(`statusbar.${problem ? deed : running ? "pause" : "run"}`)}
+                  </Button>
+                )}
               </div>
             </div>
             <hr />

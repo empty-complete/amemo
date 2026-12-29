@@ -121,11 +121,43 @@ def _probe(p: Provider, args: list[str], env) -> tuple[int | None, str, str]:
     return res.returncode, out, out + "\n" + res.stderr.decode("utf-8", "replace")
 
 
-def _http_json(url: str, headers: dict) -> dict:
+CLAUDE_MODELS = "https://api.anthropic.com/v1/models?limit=1000"
+OPENAI_MODELS = "https://api.openai.com/v1/models"
+
+
+def _claude_headers(key: str) -> dict:
+    return {"x-api-key": key, "anthropic-version": "2023-06-01"}
+
+
+def _openai_headers(key: str) -> dict:
+    return {"Authorization": "Bearer " + key}
+
+
+def _answer(url: str, headers: dict) -> dict:
     request = urllib.request.Request(url, headers={**headers, "Accept": "application/json"})
+    with urllib.request.urlopen(request, timeout=TIMEOUT) as res:
+        return json.loads(res.read(8 * 1024 * 1024))
+
+
+def key_refused(provider: str, key) -> bool:
+    """Does the provider say that it does not know this key? Asked before the key is kept. No answer is no refusal,
+    nor is 403: a key may answer questions and still not list the models."""
+    if provider not in accounts.KEY_PROVIDERS or not isinstance(key, str) or not key.strip():
+        return False                                        # accounts.add says what is wrong
+    url, headers = ((CLAUDE_MODELS, _claude_headers(key.strip())) if provider == "claude"
+                    else (OPENAI_MODELS, _openai_headers(key.strip())))
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT) as res:
-            return json.loads(res.read(8 * 1024 * 1024))
+        _answer(url, headers)
+    except urllib.error.HTTPError as e:
+        return e.code == 401
+    except (OSError, ValueError):
+        pass
+    return False
+
+
+def _http_json(url: str, headers: dict) -> dict:
+    try:
+        return _answer(url, headers)
     except urllib.error.HTTPError as e:
         if e.code in (401, 403):
             raise ProviderError(409, "auth_required", "the provider refused the API key") from None
@@ -300,8 +332,7 @@ def _claude(p: Provider, env) -> dict:
     key = env.get(accounts.CLAUDE_KEY, "").strip()
     if not key:
         return _fallback("claude")
-    data = _http_json("https://api.anthropic.com/v1/models?limit=1000",
-                      {"x-api-key": key, "anthropic-version": "2023-06-01"})
+    data = _http_json(CLAUDE_MODELS, _claude_headers(key))
     models = [_model(m["id"], m.get("display_name"))
               for m in data.get("data", []) if isinstance(m, dict) and _exact(m.get("id"), "claude-code")]
     return {"source": "api", "models": models}
@@ -383,7 +414,7 @@ def _openai(p: Provider, env) -> dict:
     key = env.get("OPENAI_API_KEY", "").strip()
     if not key:
         raise ProviderError(409, "auth_required", "add an OpenAI API key account")
-    data = _http_json("https://api.openai.com/v1/models", {"Authorization": "Bearer " + key})
+    data = _http_json(OPENAI_MODELS, _openai_headers(key))
     ids = sorted(m["id"] for m in data.get("data", []) if isinstance(m, dict) and isinstance(m.get("id"), str)
                  and OPENAI_TEXT.match(m["id"]) and not any(s in m["id"] for s in OPENAI_SKIP)
                  and _exact(m["id"], "codex-api"))

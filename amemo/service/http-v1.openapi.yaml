@@ -1381,7 +1381,9 @@ paths:
         seen — it was on the screen. yes — the settings of «to» are set (for the message about the defaults: it is read);
         after an undo they are set again. no — the rule is silent for 30 days, after the second time for good. later — it
         comes back in seven days. undo — the settings of «from» are back, for the message at once, and a running pass
-        ends. A setting the person changed since keeps its value. The message takes no «no» and no «later» (400).
+        ends. back — the answer is taken back with what it changed, and the question stands open again (409 when the same
+        question is open already). A setting the person changed since keeps its value. The message takes no «no» and no
+        «later» (400).
       tags: [maintenance]
       parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
       requestBody:
@@ -1393,7 +1395,7 @@ paths:
               additionalProperties: false
               required: [answer]
               properties:
-                answer: { type: string, enum: [seen, "yes", "no", later, undo] }
+                answer: { type: string, enum: [seen, "yes", "no", later, undo, back] }
       responses:
         "200": { description: The notices, content: { application/json: { schema: { $ref: "#/components/schemas/CatalystNotices" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -5303,7 +5305,7 @@ paths:
     post:
       operationId: addKeeperAccount
       summary: Add an API-key account for the keeper (it becomes the provider's active account); only the signed-in vault owner.
-      description: The key is kept in the vault, never returned (only a masked hint), never logged and never written into a backup. 404 not_found — the provider has no API-key accounts.
+      description: The key is kept in the vault, never returned (only a masked hint), never logged and never written into a backup. The provider is asked first; 400 invalid_key — it does not know the key and nothing is kept. 404 not_found — the provider has no API-key accounts.
       requestBody:
         required: true
         content:
@@ -5595,11 +5597,11 @@ paths:
                 linker: { type: [string, "null"] }
                 reviewer: { type: [string, "null"] }
                 allow_clarity: { type: boolean, description: "Owner permission for independently reviewed wording edits. Off initially." }
-                independent_review: { type: boolean, description: "«Проверять другой моделью». Off: the keeper reviews its own proposals in a separate run. On: publication needs two different observed models. Owner only." }
+                independent_review: { type: boolean, description: "«Вторая модель проверяет». Off: the keeper reviews its own proposals in a separate run. On: publication needs two different observed models. Owner only." }
                 keeper_writes: { type: boolean, description: "«Каталист может записывать своё»: the keeper saves short notes of its own (conclusions, agreements, observations) as atoms authored by the keeper. On initially. Owner only." }
-                catalyst_verifies: { type: boolean, description: "«Каталист проверяет записи». On initially. Owner only." }
+                catalyst_verifies: { type: boolean, description: "«Сравнивать с документами». On initially. Owner only." }
                 verify_budget: { type: integer, minimum: 1, maximum: 500, description: "Review items per pass. Owner only." }
-                auto_merge: { type: boolean, description: "«Каталист объединяет дубликаты»: the maintenance pass merges two checked records of models itself when the pair is clear, and Catalyst reads the other pairs a strong fact supports and merges those he is sure of (undo on the record page). On initially; off: the pairs are only marked. Owner only; never on a team server." }
+                auto_merge: { type: boolean, description: "«Объединять явные повторы»: the maintenance pass merges two checked records of models itself when the pair is clear, and Catalyst reads the other pairs a strong fact supports and merges those he is sure of (undo on the record page). On initially; off: the pairs are only marked. Owner only; never on a team server." }
                 tidies: { type: boolean, description: "«Прибирать записи»: a text that is one wall gets the same words in parts. A text of a program is written at once, a text of a person or a checked record only as a proposal. Off initially. Owner only." }
                 when: { type: string, enum: [now, day, week, button], description: "When the app starts a pass by itself: after a saved record and once a day, once a day, once a week, or never. Owner only." }
                 week_share: { type: [integer, "null"], enum: [5, 10, 20, 50, null], description: "Percent of the weekly limit the passes nobody asked for may take; null — no ceiling. Owner only." }
@@ -5796,6 +5798,16 @@ paths:
         summary of the last finished pass. 403 for anyone but the crystal owner; a team server has no maintenance.
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MaintenanceProgress" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /maintenance/passes:
+    get:
+      tags: [maintenance]
+      operationId: listMaintenancePasses
+      summary: "The log of the background work: the passes of the last 30 days, the newest first, and what came out of each; the crystal owner only"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/MaintenancePass" } } } } } } }
         "403": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
@@ -8717,7 +8729,7 @@ components:
     CatalystTeamRole:
       type: object
       additionalProperties: false
-      required: ["id","name","purpose","instruction","input","output","example_input","example_output","tools","sources","model","effort","alias","archived","connection_id","pinned","temporary","running","available","builtin","archive_suggested","read_selected"]
+      required: ["id","name","purpose","instruction","input","output","example_input","example_output","tools","sources","model","effort","alias","archived","connection_id","pinned","temporary","running","available","builtin","task","archive_suggested","read_selected"]
       properties:
         id: {"type":"string"}
         name: {"type":"string"}
@@ -8739,6 +8751,7 @@ components:
         running: {"type":"boolean"}
         available: {"type":"boolean"}
         builtin: {"type":"boolean"}
+        task: {"type":["string","null"],"description":"What the person wrote instead of the task of a built-in helper"}
         archive_suggested: {"type":"boolean"}
         read_selected: {"type":"boolean"}
     TeamStyle:
@@ -8755,7 +8768,7 @@ components:
     TeamState:
       type: object
       additionalProperties: false
-      required: ["generation","head","roles","styles","style","language","choices","history"]
+      required: ["generation","head","roles","styles","style","language","choices","file","history"]
       properties:
         generation: {"type":"integer"}
         head: {"type":["string","null"]}
@@ -8764,7 +8777,8 @@ components:
         style: {"type":"string"}
         language: {"type":"string","enum":["system","en","ru"]}
         choices: {"type":"array","items":{"$ref":"#/components/schemas/CatalystConnection"}}
-        history: {"type":"array","items":{"type":"object","additionalProperties":false,"required":["commit","summary"],"properties":{"commit":{"type":"string"},"summary":{"type":"string"},"action":{"type":["string","null"],"description":"What the change did (role, temporary, local, select, style, reset, restore, import, package, publish); null for an entry of another kind"},"at":{"type":["integer","null"],"description":"Commit time, Unix seconds; null when the settings store cannot be read"}}}}
+        file: {"type":"string","description":"The own helpers and the rewritten tasks as one file; the change file takes it back"}
+        history: {"type":"array","items":{"type":"object","additionalProperties":false,"required":["commit","summary"],"properties":{"commit":{"type":"string"},"summary":{"type":"string"},"action":{"type":["string","null"],"description":"What the change did (role, temporary, local, select, style, reset, restore, import, package, publish, task, remove, file); null for an entry of another kind"},"at":{"type":["integer","null"],"description":"Commit time, Unix seconds; null when the settings store cannot be read"}}}}
     TeamLocalChange:
       type: object
       additionalProperties: false
@@ -8839,6 +8853,27 @@ components:
             action: {"type":"string","enum":["package"]}
             generation: {type: integer, minimum: 0}
             data: {"type":"object","additionalProperties":false,"required":["pin"],"properties":{"pin":{"type":"object","additionalProperties":false,"required":["url","commit","path","sha256"],"properties":{"url":{"type":"string"},"commit":{"type":"string"},"path":{"type":"string"},"sha256":{"type":"string"}}}}}
+        - type: object
+          additionalProperties: false
+          required: [action, generation, data]
+          properties:
+            action: {"type":"string","enum":["task"]}
+            generation: {type: integer, minimum: 0}
+            data: {"type":"object","additionalProperties":false,"required":["id","task"],"properties":{"id":{"type":"string","description":"A built-in helper"},"task":{"type":["string","null"],"maxLength":600,"description":"What it should do, in the words of the person; null returns the task it came with"}}}
+        - type: object
+          additionalProperties: false
+          required: [action, generation, data]
+          properties:
+            action: {"type":"string","enum":["remove"]}
+            generation: {type: integer, minimum: 0}
+            data: {"type":"object","additionalProperties":false,"required":["id"],"properties":{"id":{"type":"string","description":"One of the own helpers"}}}
+        - type: object
+          additionalProperties: false
+          required: [action, generation, data]
+          properties:
+            action: {"type":"string","enum":["file"]}
+            generation: {type: integer, minimum: 0}
+            data: {"type":"object","additionalProperties":false,"required":["file"],"properties":{"file":{"type":"string","description":"A text of TeamState.file: the own helpers and the rewritten tasks become those of the file"}}}
     TeamPreview:
       type: object
       additionalProperties: false
@@ -8848,7 +8883,7 @@ components:
         fingerprint: {"type":"string"}
         generation: {"type":"integer"}
         summary: {"type":"string"}
-        action: {"type":"string","description":"The change: role, temporary, local, select, style, reset, restore, import, package or publish"}
+        action: {"type":"string","description":"The change: role, temporary, local, select, style, reset, restore, import, package, publish, task, remove or file"}
         before: {"type":"object","additionalProperties":{"type":"string"}}
         files: {"type":"object","additionalProperties":{"type":"string"}}
         matches: {"type":"array","items":{"type":"string"}}
@@ -8877,12 +8912,12 @@ components:
       properties:
         changes:
           type: array
-          description: "Roles, styles and pins by id, then preferences; only changed fields. tools and sources compare as sets"
+          description: "Roles, rewritten tasks, styles and pins by id, then preferences; only changed fields. tools and sources compare as sets"
           items:
             type: object
             required: [section, id, change, previous, fields]
             properties:
-              section: { type: string, enum: [roles, styles, pins, preferences] }
+              section: { type: string, enum: [roles, tasks, styles, pins, preferences] }
               id: { type: string }
               change: { type: string, enum: [added, removed, changed, renamed] }
               previous: { type: [string, "null"], description: "The old id of a renamed entry" }
@@ -9839,14 +9874,17 @@ components:
           type: integer
           minimum: 0
           maximum: 1000000000000
+          description: "US cents API keys may spend per rolling 24 hours. 0, nothing is spent on them."
         tokens:
           type: integer
           minimum: 0
           maximum: 1000000000000
+          description: "Tokens API keys may use per rolling 24 hours. 0, no limit of its own; the money alone holds."
         calls:
           type: integer
           minimum: 0
           maximum: 1000000000000
+          description: "Requests to API keys per rolling 24 hours. 0, no limit of its own; the money alone holds."
         runs:
           type: integer
           minimum: 0
@@ -9892,14 +9930,17 @@ components:
           type: integer
           minimum: 0
           maximum: 1000000000000
+          description: "US cents API keys may spend per rolling 24 hours. 0, nothing is spent on them."
         tokens:
           type: integer
           minimum: 0
           maximum: 1000000000000
+          description: "Tokens API keys may use per rolling 24 hours. 0, no limit of its own; the money alone holds."
         calls:
           type: integer
           minimum: 0
           maximum: 1000000000000
+          description: "Requests to API keys per rolling 24 hours. 0, no limit of its own; the money alone holds."
         runs:
           type: integer
           minimum: 0
@@ -10151,9 +10192,10 @@ components:
                 allOf:
                   - { $ref: "#/components/schemas/CatalystMemoryNote" }
                   - type: object
-                    required: [purpose, partition, sources]
+                    required: [purpose, partition, at, sources]
                     properties:
                       purpose: { type: string, enum: [profile, agreement, observation] }
+                      at: { type: string, format: date-time, description: When this text was written }
                       partition: { type: string }
                       sources:
                         type: array
@@ -13712,6 +13754,26 @@ components:
           maxItems: 6
           items: { type: string, enum: [start, kinds, import, can, news, unlinked, group, recent, stats] }
 
+    MaintenancePass:
+      type: object
+      required: [id, started_at, finished_at, result, reason, groups, tokens, partial]
+      properties:
+        id: { type: [string, "null"], format: uuid, description: null — it ended before its first run }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
+        result: { type: string, enum: [done, stopped, failed], description: stopped — the person ended it }
+        reason: { type: [string, "null"], description: Why it failed; a code of the runs and of last_run }
+        groups:
+          type: array
+          description: What it did that still stands, the largest first; the groups of CatalystDone
+          items:
+            type: object
+            required: [group, n]
+            properties:
+              group: { type: string, enum: [compared, no_proof, linked, merged, typos, tidied] }
+              n: { type: integer }
+        tokens: { type: [integer, "null"], description: null — no model was started or none said a number }
+        partial: { type: boolean, description: Some of its models did not say how many tokens they took }
     MaintenanceProgress:
       type: object
       required: [running, run, phase, total, seen, recent, events, proposed, last]
@@ -13777,9 +13839,9 @@ components:
         enabled: { type: boolean }
         allow_clarity: { type: boolean, default: false }
         keeper_writes: { type: boolean, default: true, description: "«Каталист может записывать своё»; on by default" }
-        auto_merge: { type: boolean, default: true, description: "«Каталист объединяет дубликаты»; on by default" }
+        auto_merge: { type: boolean, default: true, description: "«Объединять явные повторы»; on by default" }
         tidies: { type: boolean, default: false, description: "«Прибирать записи»: a text that is one wall gets the same words in parts; off by default" }
-        independent_review: { type: boolean, description: "«Проверять другой моделью»; off by default" }
+        independent_review: { type: boolean, description: "«Вторая модель проверяет»; off by default" }
         paused: { type: boolean }
         state: { type: string, enum: ["off", paused, idle, running] }
         checkpoint: { type: [string, "null"], format: date-time, description: "null: the next pass reads the whole vault" }
@@ -13817,7 +13879,7 @@ components:
             platform: { type: [string, "null"], enum: [systemd, windows, null] }
             error: { type: [string, "null"], description: "Why the last registration failed; enabling again retries" }
         runs: { type: array, items: { $ref: "#/components/schemas/MaintenanceRun" } }
-        catalyst_verifies: { type: boolean, default: true, description: "«Каталист проверяет записи»: the pass compares records of programs with their sources and asks the person only about a refuted one; on by default" }
+        catalyst_verifies: { type: boolean, default: true, description: "«Сравнивать с документами»: the pass compares records of programs with their sources and asks the person only about a refuted one; on by default" }
         verification:
           type: object
           description: "The review stage of the pass: open work and how many items the last pass answered"
