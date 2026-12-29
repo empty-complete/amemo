@@ -200,10 +200,12 @@ test("an invalid new name shows an error under the field, an existing tag passes
   expect(field).toHaveAttribute("aria-invalid", "true");
   expect(field).toHaveAccessibleDescription("Только буквы, цифры, _ и -");
   expect(screen.getByRole("button", { name: "Сохранить" })).toBeDisabled();
-  await user.clear(field);
-  await user.type(field, "#123");
-  expect(field).toHaveAccessibleDescription("Нужна хотя бы одна буква");
-  expect(screen.getByRole("button", { name: "Сохранить" })).toBeDisabled();
+  for (const name of ["#123", "2026-12", "12_5"]) {
+    await user.clear(field);
+    await user.type(field, name);
+    expect(field).toHaveAccessibleDescription("Нужна хотя бы одна буква");
+    expect(screen.getByRole("button", { name: "Сохранить" })).toBeDisabled();
+  }
   await user.clear(field);
   await user.type(field, "проект/кампус");
   expect(screen.queryByRole("alert")).toBeNull();

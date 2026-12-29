@@ -210,7 +210,7 @@ export function TagsSection() {
         retry={() => list.refetch()}
       />
     );
-  const error = invalid ? t(/^\p{N}+$/u.test(name) ? "settings.tag_letter" : "tags.invalid") : failure;
+  const error = invalid ? t(/^[\p{N}_-]+$/u.test(name) ? "settings.tag_letter" : "tags.invalid") : failure;
   return (
     <div ref={root} className="crystals-set tags-set">
       {(all.length > 0 || partial) && (
