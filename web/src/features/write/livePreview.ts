@@ -1,6 +1,6 @@
 // Живой предпросмотр, как в Obsidian: разметка Markdown скрыта везде, кроме строк с курсором; заголовки крупнее,
 // [[ссылки]], выноски и формулы $…$ отрисованы. Текст остаётся исходным Markdown — меняется только вид. Без фокуса
-// отрисовано всё. Адрес ссылки виден только при правке самой ссылки.
+// отрисовано всё. Адрес записи внутри [[…]] скрыт всегда. Адрес сайта виден при правке ссылки.
 import { syntaxTree } from "@codemirror/language";
 import type { EditorState, Range } from "@codemirror/state";
 import {
@@ -11,7 +11,7 @@ import {
   type ViewUpdate,
   WidgetType,
 } from "@codemirror/view";
-import { type CalloutLook, MEASURE, parseCallout, WIKI, wikiParts } from "../../ui/textMarks";
+import { type CalloutLook, MEASURE, parseCallout, WIKI, wikiParts, wikiRef } from "../../ui/textMarks";
 import { renderMath } from "../record/markdown";
 import { sharedSource } from "./blockPreview";
 
@@ -115,7 +115,7 @@ function preview(view: EditorView): { decorations: DecorationSet; atoms: Decorat
   const active = sharedSource(state) ?? activeLines(state, view.hasFocus);
   const raw = (pos: number) => active.has(state.doc.lineAt(pos).number);
   const editing = (a: number, b: number) =>
-    view.hasFocus && state.selection.ranges.some((r) => r.from < b && r.to > a);
+    view.hasFocus && state.selection.ranges.some((r) => r.from <= b && r.to >= a);
   const out: Range<Decoration>[] = [];
   const atoms: Range<Decoration>[] = [];
   const taken: [number, number][] = [];
@@ -131,11 +131,12 @@ function preview(view: EditorView): { decorations: DecorationSet; atoms: Decorat
       if (!link.words || inside(state, a, IN_CODE)) continue;
       taken.push([a, b]);
       const [start, end] = [a + 2 + link.from, a + 2 + link.till];
-      if (link.from ? editing(a, b) : raw(a)) out.push(LINK.range(a, b));
-      else {
-        out.push(hide.range(a, start), LINK.range(start, end), hide.range(end, b));
-        if (link.from) atoms.push(hide.range(a, start));
-      }
+      const address = link.from > 0 && wikiRef(link.to);
+      if (link.from ? editing(a, b) : raw(a)) {
+        out.push(LINK.range(a, b));
+        if (address) out.push(hide.range(a + 2, start));
+      } else out.push(hide.range(a, start), LINK.range(start, end), hide.range(end, b));
+      if (address) atoms.push(hide.range(a, start));
     }
     for (const m of text.matchAll(/(?<![\\$])\$([^$\n]+?)\$(?!\$)/g)) {
       const a = from + m.index;
