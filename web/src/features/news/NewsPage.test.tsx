@@ -254,7 +254,7 @@ test("granting access needs a second press and the code is only in the question"
   const allow = within(dialog).getByRole("button", { name: "Разрешить" });
   await waitFor(() => expect(allow).toBeEnabled());
   expect(allow).toHaveClass("button--primary");
-  expect(within(dialog).getByRole("button", { name: "Отклонить" })).toHaveClass("button--ghost");
+  expect(within(dialog).getByRole("button", { name: "Отказать" })).toHaveClass("button--ghost");
   expect(dialog).toHaveTextContent("Свои");
   expect(dialog).toHaveTextContent("Облачные");
   expect(screen.queryByText("K7M-2QX")).toBeNull();

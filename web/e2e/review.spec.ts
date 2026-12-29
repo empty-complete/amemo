@@ -67,7 +67,7 @@ test("refusing access in the dialog sends the decision and answers the row", asy
   const sent = page.waitForRequest(
     (r) => r.method() === "POST" && r.url().includes("/api/v1/cloud-access/requests/"),
   );
-  await dialog.getByRole("button", { name: "Отклонить" }).click();
+  await dialog.getByRole("button", { name: "Отказать" }).click();
   expect((await sent).postDataJSON()).toEqual({ decision: "deny" });
   await expect(dialog).toBeHidden();
   await expect(page.locator(".need > .need-actions")).toHaveText("Отказано");
@@ -77,7 +77,7 @@ test("a refusal pressed in the access window reaches the row under it", async ({
   await page.goto("./news?needs=signin");
   await page.getByRole("button", { name: /^Выбрать доступ,/ }).click();
   const dialog = page.getByRole("dialog", { name: "Доступ для Claude" });
-  await dialog.getByRole("button", { name: "Отклонить" }).click();
+  await dialog.getByRole("button", { name: "Отказать" }).click();
   await expect(dialog).toBeHidden();
   await expect(page.locator(".need").getByText("Отказано")).toBeVisible();
 });
