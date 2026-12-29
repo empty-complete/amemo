@@ -336,7 +336,7 @@ def inspect(conn, data: bytes, name: str | None = None, encoding: str | None = N
     return {"format": got["format"], "encoding": got["encoding"], "entries": len(got["entries"]),
             "new": len(got["entries"]) - known, "known": known,
             "files": sum(len(e["files"]) for e in got["entries"]),
-            "files_found": _found([path for e in fresh for path in e["files"]]),
+            "files_found": _found(list(dict.fromkeys(path for e in fresh for path in e["files"]))),
             "unread": got["unread"][:100], "unread_count": len(got["unread"]),
             "first": [_first(e) for e in got["entries"][:PREVIEW]]}
 

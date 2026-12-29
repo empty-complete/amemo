@@ -381,6 +381,8 @@ def test_undo_takes_back_two_entries_of_one_work_that_were_joined(kb, store, doc
     file = f", file={{{pdf}}}" if linked else ""
     text = ("@article{a, title={One work}, doi={10.1000/one}, year=2020" + file + "}\n"
             "@article{b, title={One work}, doi={10.1000/one}, year=2020, pages={1--5}" + file + "}\n")
+    # один файл у двух записей — один файл, иначе после загрузки «привязано: 1 из 2»
+    assert exchange.inspect(kb, text.encode(), "a.bib")["files_found"] == int(linked)
     done = exchange.run(kb, store, docs, text.encode(), "a.bib", agent=PERSON)
     assert len(_cards(kb)) == 1
     if linked:
