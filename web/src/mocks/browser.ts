@@ -24,6 +24,7 @@ import { handlersNotes } from "./notes";
 import { handlersPictures } from "./pictures";
 import { handlersRights } from "./rights";
 import { handlersSampleDocuments } from "./sampleDocuments";
+import { handlersSampleRoutes } from "./sampleRoutes";
 import { showMode, startShow } from "./show";
 import { handlersSpeech } from "./speech";
 import { handlersTags } from "./tags";
@@ -78,4 +79,5 @@ export const worker = setupWorker(
   ...(sample ? handlersSampleDocuments : []),
   ...handlersB(pdf),
   ...handlers,
+  ...(sample ? handlersSampleRoutes : []),
 );

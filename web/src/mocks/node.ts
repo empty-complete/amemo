@@ -23,6 +23,7 @@ import { handlersNotes } from "./notes";
 import { handlersPictures } from "./pictures";
 import { handlersRights } from "./rights";
 import { handlersSampleDocuments } from "./sampleDocuments";
+import { handlersSampleRoutes } from "./sampleRoutes";
 import { handlersSpeech } from "./speech";
 import { handlersTags } from "./tags";
 import { handlersTeam } from "./team";
@@ -65,4 +66,5 @@ export const server = setupServer(
   ...handlersSampleDocuments,
   ...handlersB(pdf),
   ...handlers,
+  ...handlersSampleRoutes,
 );
