@@ -55,13 +55,14 @@ export function Hints() {
         const text = textOf(anchor);
         // in the column the names go down one under another: the hint stands beside it, not over the next name
         const right = host.closest("#sidebar")?.getBoundingClientRect().right ?? null;
+        const version = anchor.closest(".vs .vs__row");
         if (text)
           setTip({
             text,
-            box: anchor.getBoundingClientRect(),
+            box: (version ?? anchor).getBoundingClientRect(),
             right,
             whole: !!host.closest(".news-page, .news-record"),
-            above: host.classList.contains("need-title"),
+            above: !!version || host.classList.contains("need-title"),
           });
       }, delay);
     };

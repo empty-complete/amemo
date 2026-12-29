@@ -89,6 +89,28 @@ test("one plate follows keyboard focus to a clipped name in a list and leaves wi
   expect(plate()).toHaveTextContent("Name 75");
 });
 
+test("the full date stands above the version row for a pointer and a keyboard", () => {
+  render(
+    <div className="vs">
+      <button type="button" className="vs__row">
+        <time data-tip="26 December, 14:05">26 Dec</time>
+        <span>34acdef</span>
+      </button>
+      <Hints />
+    </div>,
+  );
+  const row = screen.getByRole("button");
+  vi.spyOn(row, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 100, 320, 56));
+  fireEvent.pointerOver(screen.getByText("26 Dec"), { pointerType: "mouse" });
+  wait(400);
+  expect(plate()).toHaveStyle({ top: "92px" });
+  fireEvent.pointerOver(document.body, { pointerType: "mouse" });
+  fireEvent.focusIn(row);
+  wait(400);
+  expect(plate()).toHaveTextContent("26 December, 14:05");
+  expect(plate()).toHaveStyle({ top: "92px" });
+});
+
 test("a name that stands there already is told only when it is cut", () => {
   render(
     <>
