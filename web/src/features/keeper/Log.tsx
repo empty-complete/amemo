@@ -42,7 +42,7 @@ export function Log() {
     void navigate({ to: "/news", search: { done: true } });
   };
   return (
-    <Group>
+    <Group short>
       <ul className="setlist" aria-label={t("settings.keeper.log")}>
         {passes.data.map((pass) => (
           <Item

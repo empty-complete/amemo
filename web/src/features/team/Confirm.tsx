@@ -22,7 +22,7 @@ export function Confirm({
   calm,
 }: {
   title: string;
-  text: string;
+  text?: string;
   extra?: string;
   /** More of the dialog under the text: a box such as «Вошли за 7 дней». */
   children?: ReactNode;
@@ -57,15 +57,17 @@ export function Confirm({
     <Window
       title={title}
       role="alertdialog"
-      describedBy={discard ? undefined : `${ids}-text`}
+      describedBy={discard || !text ? undefined : `${ids}-text`}
       busy={busy}
       onOpenChange={(open) => !open && close()}
     >
       {discard && <DiscardText back={() => ask(false)} close={onClose} />}
       <div className="setdraft" hidden={discard}>
-        <p id={`${ids}-text`} className="teamdlg__muted">
-          {text}
-        </p>
+        {text && (
+          <p id={`${ids}-text`} className="teamdlg__muted">
+            {text}
+          </p>
+        )}
         {extra && <p className="teamdlg__note">{extra}</p>}
         {children}
         {failure && (

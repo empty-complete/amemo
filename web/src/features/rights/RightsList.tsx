@@ -8,7 +8,7 @@ import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { Select } from "../../ui/Select";
 import { SelectFind } from "../../ui/SelectFind";
-import { Group, Item } from "../settings/Row";
+import { GrayRows, Group, Item } from "../settings/Row";
 import { hush, say } from "../write/submitQueue";
 import { rightOptions } from "./options";
 import {
@@ -69,7 +69,7 @@ function Saved({ who }: { who: string }) {
         retry={() => void query.refetch()}
       />
     );
-  return <RegionState state="loading" />;
+  return <RegionState state="loading" skeleton={<GrayRows />} />;
 }
 
 function Lists({
@@ -222,6 +222,7 @@ function Lists({
       action={
         <Select
           className="rights__more"
+          placeholder={t("rights.choose")}
           label={t("rights.another")}
           value=""
           onChange={pick}
@@ -231,7 +232,6 @@ function Lists({
               : undefined
           }
         >
-          <option value="">{t("rights.choose")}</option>
           {others.map((c) => (
             <option key={c.id} value={c.id}>
               {c.name}

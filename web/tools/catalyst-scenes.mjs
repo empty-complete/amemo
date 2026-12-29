@@ -890,7 +890,7 @@ export default ({ base, t, open, openPlace, openMenu, shot, box, json, fakeRight
       await forget.waitFor();
       await shot(page, "catalyst-notes-forget", { dialog: await box(forget) });
       await press(forget, t("keeper.memory.forget"));
-      await page.getByText(t("keeper.memory.forgotten"), { exact: true }).first().waitFor();
+      await page.getByText(t("keeper.memory.forgot"), { exact: true }).first().waitFor();
       await more(NOTES[0]).waitFor({ state: "detached" });
       await shot(page, "catalyst-notes-forgotten");
       await to(page, "memory/rules");

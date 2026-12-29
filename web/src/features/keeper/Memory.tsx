@@ -11,7 +11,7 @@ import { useMaintenance, useMaintenanceActions } from "../maintenance/api";
 import { CATALYST, useRights } from "../rights/rights";
 import { PageHead } from "../settings/PageHead";
 import type { PageProps } from "../settings/places";
-import { GrayRows, Group, None, PageRow, Row } from "../settings/Row";
+import { GrayRows, Group, Item, None, PageRow, Row } from "../settings/Row";
 import { Confirm } from "../team/Confirm";
 import { remark, say } from "../write/submitQueue";
 import { useNotices } from "./api";
@@ -151,16 +151,19 @@ export function Sentences({ of }: { of: Sheet }) {
               </div>
             )}
             {shown.length ? (
-              <ul className="setlist" aria-label={title}>
+              <ul className="setlist catalyst__sentences" aria-label={title}>
                 {shown.map((kept) => (
-                  <li key={kept.id}>
-                    <Row long label={kept.text} hint={dayText(kept.at, i18n.language)}>
+                  <Item
+                    key={kept.id}
+                    name={kept.text}
+                    state={dayText(kept.at, i18n.language)}
+                    menu={
                       <More
                         deeds={deeds(kept)}
                         label={t("keeper.memory.more", { text: kept.text.slice(0, 60) })}
                       />
-                    </Row>
-                  </li>
+                    }
+                  />
                 ))}
               </ul>
             ) : (
@@ -175,19 +178,12 @@ export function Sentences({ of }: { of: Sheet }) {
         ) : gone ? (
           <Confirm
             title={t(rules ? "keeper.memory.remove_ask" : "keeper.memory.forget_ask")}
-            text={t(
-              rules
-                ? "keeper.memory.remove_text"
-                : gone.note
-                  ? "keeper.memory.forget_text"
-                  : "keeper.memory.forget_lesson",
-            )}
+            text={rules ? t("keeper.memory.remove_text") : undefined}
             action={t(rules ? "keeper.memory.remove" : "keeper.memory.forget")}
             onClose={() => setGone(undefined)}
             run={async () => {
               await drop.mutateAsync(gone);
-              const done = rules ? "removed" : gone.note ? "forgotten" : "forgot";
-              remark(t(`keeper.memory.${done}`));
+              remark(t(rules ? "keeper.memory.removed" : "keeper.memory.forgot"));
             }}
           />
         ) : null}
