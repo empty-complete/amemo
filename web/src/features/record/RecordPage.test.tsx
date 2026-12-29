@@ -8,6 +8,7 @@ import { db, MAIN_CRYSTAL } from "../../mocks/db";
 import objects from "../../mocks/fixtures/objects-b.json";
 import views from "../../mocks/fixtures/records-b.json";
 import session from "../../mocks/fixtures/session.json";
+import similar from "../../mocks/fixtures/similar-a3.json";
 import templates from "../../mocks/fixtures/templates.json";
 import { problem } from "../../mocks/handlers-b";
 import { server } from "../../mocks/node";
@@ -421,7 +422,7 @@ test("отметку «Не дубликаты» снимают в «Похож�
   serve(views[N1], { about: [], distinct: [mark] });
   server.use(
     http.get("/api/v1/records/:ref/links", () => HttpResponse.json([])),
-    http.get("/api/v1/similar", () => HttpResponse.json({ items: [] })),
+    http.get("/api/v1/similar", () => HttpResponse.json({ ...similar, candidate_count: 0, items: [] })),
     http.post("/api/v1/duplicates/distinct/:id/withdraw", ({ params }) => {
       withdrawn.push(params.id);
       serve(views[N1], { about: [] });
