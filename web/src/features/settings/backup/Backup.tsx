@@ -7,8 +7,9 @@ import { ApiError, errorText } from "../../../api/errors";
 import type { components, operations } from "../../../api/schema";
 import { useFolderPicker } from "../../../ui/pickFolder";
 import { Select } from "../../../ui/Select";
+import { failed } from "../../write/submitQueue";
 import { Gray, Group, Row, Switch } from "../Row";
-import { intoView } from "../turn";
+import { intoView, onPhone } from "../turn";
 import { backupFault, lastCopy } from "./words";
 import "./backup.css";
 
@@ -34,7 +35,14 @@ export function Backup({ shown }: { shown: boolean }) {
   const picker = useFolderPicker();
   const [typed, type] = useState<string>();
   const input = useRef<HTMLInputElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const pending = useRef<(() => void) | undefined>(undefined);
   const issue = useId();
+  useEffect(() => {
+    if (shown) intoView(panel.current);
+  }, [shown]);
+  // Removing the field need not fire blur. Enter, Escape and blur all spend the pending edit.
+  useEffect(() => () => pending.current?.(), []);
   const view = useQuery({
     queryKey,
     queryFn: async ({ signal }) => data(await api.GET("/autobackup", { signal })),
@@ -46,6 +54,11 @@ export function Backup({ shown }: { shown: boolean }) {
     type(undefined);
     if (!next.on) void client.invalidateQueries({ queryKey: ["needs"] });
   };
+  const refusal = (error: unknown) => {
+    const fallback = errorText(error, t("autoBackup.failed"));
+    const code = error instanceof ApiError && error.status && error.code;
+    return code ? backupFault(t, code, null, fallback) : fallback;
+  };
   const save = useMutation({
     mutationFn: async (change: Change | "run") => {
       if (change === "run") return data(await api.POST("/autobackup/run"));
@@ -56,6 +69,12 @@ export function Backup({ shown }: { shown: boolean }) {
       return data(await api.POST("/autobackup/run"));
     },
     onSuccess: saved,
+    onError: (error, change) => {
+      if (change === "run" || !change.folder) return;
+      const el = panel.current;
+      if (!el || el.closest("[inert]") || (onPhone() && el.closest(".setview[data-menu]")))
+        failed(`${t("autoBackup.title")}: ${refusal(error)}`);
+    },
   });
   // Even an identical poll must refresh «Just now» once the minute is over.
   void view.dataUpdatedAt;
@@ -76,23 +95,20 @@ export function Backup({ shown }: { shown: boolean }) {
     change === "run" || (change?.folder && change.folder === s?.folder)
       ? "run"
       : change && Object.keys(change)[0];
-  const fault = (id: string) => {
-    if (row !== id || !save.error) return "";
-    const fallback = errorText(save.error, t("autoBackup.failed"));
-    const code = save.error instanceof ApiError && save.error.status && save.error.code;
-    return code ? backupFault(t, code, null, fallback) : fallback;
-  };
+  const fault = (id: string) => (row === id && save.error ? refusal(save.error) : "");
   const error = fault("folder");
   useEffect(() => {
     if (error) input.current?.focus();
   }, [error]);
   const cancel = () => {
+    pending.current = undefined;
     type(undefined);
     save.reset();
   };
   const folder = s?.folder;
   const take = (path: string) => {
     if (busy) return;
+    pending.current = undefined;
     if (!path || path === folder) return cancel();
     save.mutate(folder ? { folder: path } : { folder: path, on: true });
   };
@@ -104,11 +120,11 @@ export function Backup({ shown }: { shown: boolean }) {
     else if (path === undefined) type(folder ?? "");
   };
   const label = t("autoBackup.on");
-  const failed = view.isError && !s;
+  const unread = view.isError && !s;
   return (
-    <div data-need="autobackup" tabIndex={-1} ref={shown ? intoView : undefined}>
+    <div data-need="autobackup" tabIndex={-1} ref={panel}>
       <Group title={t("autoBackup.title")}>
-        <Row label={label} fault={failed ? t("autoBackup.unread") : fault("on")}>
+        <Row label={label} fault={unread ? t("autoBackup.unread") : fault("on")}>
           {s ? (
             <Switch
               label={label}
@@ -119,7 +135,7 @@ export function Backup({ shown }: { shown: boolean }) {
                 else save.mutate({ on });
               }}
             />
-          ) : failed ? (
+          ) : unread ? (
             <Button size="sm" variant="outline" onPress={() => void view.refetch()}>
               {t("region.retry")}
             </Button>
@@ -146,6 +162,8 @@ export function Backup({ shown }: { shown: boolean }) {
                 readOnly={busy}
                 onChange={(e) => {
                   save.reset();
+                  const path = e.target.value.trim();
+                  pending.current = path ? () => take(path) : undefined;
                   type(e.target.value);
                 }}
                 onKeyDown={(e) => {
@@ -157,13 +175,9 @@ export function Backup({ shown }: { shown: boolean }) {
                     else take(typed.trim());
                   }
                 }}
-                onBlur={(e) => {
-                  const field = e.currentTarget;
-                  // Leave time for Escape, closing the window or choosing another page.
-                  setTimeout(() => {
-                    if (field.isConnected && !field.readOnly && !error && field.value.trim())
-                      take(field.value.trim());
-                  }, 80);
+                onBlur={() => {
+                  if (pending.current) pending.current();
+                  else if (typed === folder && !busy) cancel();
                 }}
               />
             ) : (
