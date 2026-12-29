@@ -165,7 +165,7 @@ function Crystals({ page, go, become }: PageProps) {
               </Dropdown>
             )}
           </PageHead>
-          <Group title={t("storage.waiting")}>
+          <Group title={t("storage.unfinished")}>
             {!!list.data.unfinished?.length && (
               <ul className="setlist">
                 {list.data.unfinished.map((u) => (
