@@ -3,7 +3,7 @@
 // no message goes there or is heard from there. What it may do its service says (amemo/service/http_run.py).
 import { Button } from "@heroui/react";
 import { useMutation } from "@tanstack/react-query";
-import { type RefObject, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
@@ -19,23 +19,28 @@ import "../record/i18n/load";
 export function HtmlRun({ places }: { places: readonly RunPlace[] }) {
   return (
     <>
-      {places.map(({ node, html, code }, i) =>
-        createPortal(code ? <Code box={code} /> : <Row html={html} />, node, String(i)),
+      {places.map(({ node, html, code, name }, i) =>
+        createPortal(
+          code ? <Code box={code} name={name} /> : <Row html={html} name={name || "HTML"} />,
+          node,
+          String(i),
+        ),
       )}
     </>
   );
 }
 
-/** Under the code of a page that does not open here: the first lines are seen, a press shows them all. */
-function Code({ box }: { box: HTMLElement }) {
+/** Above the code of a named page, or under the first lines when only code is shown. */
+function Code({ box, name }: { box: HTMLElement; name?: string }) {
   const { t } = useTranslation();
   const id = useId();
   const [open, setOpen] = useState(false);
   useLayoutEffect(() => {
     box.id = id;
-    box.dataset.closed = String(!open);
-  }, [box, id, open]);
-  return (
+    if (name) box.hidden = !open;
+    else box.dataset.closed = String(!open);
+  }, [box, id, name, open]);
+  const button = (
     <button
       type="button"
       className="morebtn"
@@ -48,11 +53,20 @@ function Code({ box }: { box: HTMLElement }) {
       <Icon name="down" size={14} className="turns" />
     </button>
   );
+  if (!name) return button;
+  return (
+    <>
+      <div className="run__row run__row--closed" data-drawn="">
+        <span className="run__name">{name}</span>
+        <span className="muted">{t("page.run_desktop")}</span>
+      </div>
+      <div className="run__more">{button}</div>
+    </>
+  );
 }
 
-function Row({ html }: { html: string }) {
+function Row({ html, name }: { html: string; name: string }) {
   const { t } = useTranslation();
-  const name = useMemo(() => new DOMParser().parseFromString(html, "text/html").title || "HTML", [html]);
   const finger = useRef(false);
   const run = useMutation({
     mutationFn: async () => {

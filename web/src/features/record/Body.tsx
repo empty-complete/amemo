@@ -20,8 +20,8 @@ export type WikiTarget =
 
 /** Тело записи. Markdown рендерится в очищенный DOM-фрагмент и вставляется через ref; [[ссылки]] ведут роутером.
  * Картинки по адресу рисует только страница записи (pictures), в остальных местах на их месте слова. Страницу со
- * скриптами открывает она же (pictures.runs), а где открыть нельзя, закрывает её длинный код. В остальных местах и в
- * сравнении это код. */
+ * скриптами открывает она же (pictures.runs), а где открыть нельзя, показывает её имя. В чужом кристалле, прошлой
+ * версии и сравнении это код. */
 export function Body({
   text,
   textStyle,
@@ -46,7 +46,7 @@ export function Body({
   const ref = useRef<HTMLDivElement>(null);
   const [spots, setSpots] = useState<readonly HTMLElement[]>([]);
   const [places, setPlaces] = useState<readonly RunPlace[]>([]);
-  const runs = !!pictures?.runs;
+  const runs = pictures?.own ? pictures.runs : undefined;
   const page = !!pictures;
   const router = useRouter();
   const { i18n } = useTranslation();

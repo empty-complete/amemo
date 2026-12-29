@@ -18,14 +18,14 @@ beforeEach(() => {
   );
 });
 
-const show = (text: string, runs = true, was?: string) =>
+const show = (text: string, runs: boolean | "away" = true, was?: string) =>
   renderWithApp(
     <>
       <input aria-label="Поле" />
       <RecordText
         payload={{ kind: "note", body: { ru: text } }}
         base={was === undefined ? undefined : { kind: "note", body: { ru: was } }}
-        pictures={{ id: "atm:0193", own: true, runs }}
+        pictures={runs === "away" ? { id: "away/0193" } : { id: "atm:0193", own: true, runs }}
       />
     </>,
   );
@@ -62,8 +62,26 @@ test("nothing opens by itself, and a page without a title is «HTML»", async ()
   expect(asked).toEqual([]);
 });
 
-test.each([
-  ["elsewhere", block(SAG), false, undefined],
+test("where the page cannot run, its name stands above the closed code", async () => {
+  await show(block(SAG), false);
+  expect(await screen.findByText("Прогиб каната")).toBeVisible();
+  expect(screen.getByText("Откроется в amemo на компьютере")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Запустить" })).toBeNull();
+  const code = document.querySelector(".prose pre");
+  expect(code).not.toBeVisible();
+  const more = await button("Показать код");
+  expect(more).toHaveAttribute("aria-expanded", "false");
+  await userEvent.click(more);
+  expect(code).toBeVisible();
+  expect(code?.textContent).toBe(`${SAG}\n`);
+  await userEvent.click(await button("Свернуть"));
+  expect(code).not.toBeVisible();
+  expect(asked).toEqual([]);
+  expect(frame()).toBeNull();
+});
+
+test.each<[string, string, boolean | "away", string | undefined]>([
+  ["in another crystal", block(SAG), "away", undefined],
   ["compared with another version", block(SAG), true, block(SAG.replace("1 + 1", "1 + 2"))],
   ["over 200 KB", block(SAG + "я".repeat(100 * 1024)), true, undefined],
 ])("it stays code %s", async (_, text, runs, was) => {
@@ -72,7 +90,7 @@ test.each([
   expect(screen.queryByRole("button")).toBeNull();
 });
 
-test("the long code of a page that does not open here is closed, and a press shows it all", async () => {
+test("without a title the first lines stay in sight and a press shows them all", async () => {
   await show(block(Array.from({ length: 9 }, (_, i) => `<p>Опора ${i + 1}</p>`).join("\n")), false);
   const more = await button("Показать код");
   const code = document.querySelector(".prose pre");
