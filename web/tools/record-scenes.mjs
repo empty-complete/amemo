@@ -739,8 +739,8 @@ export default ({ base, t, open, shot, box, find, json, phone, versionRows, vers
       await far(phone ? "197-line-closed-keyboard" : "197-line-closed-far", t("session.closed"));
     },
 
-    // 198. one asks to write together: «Вместе» at the name, «Ждём ответа», the one who has gone, a yes to a room that
-    // is full, a no
+    // 198. one asks to write together: «Писать вместе» at the name, «Ждём ответа», the one who has gone, a yes to a
+    // room that is full, a no
     async "198-line-ask"(page) {
       const ref = atom(17);
       const payload = {

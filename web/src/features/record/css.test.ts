@@ -98,6 +98,12 @@ test("на телефоне в правке имя связанной запис
   expect(css).toContain(`${rows} > dd:has(> .facts__value) > a {\n  grid-column: 1 / -1;`);
 });
 
+test("вопросы «Сейчас или моё» отстоят друг от друга, как части формы", () => {
+  const css = src("record/choice.css");
+  expect(css).toContain(".join__choice + .join__choice {\n  margin-top: 1.25rem;");
+  expect(src("versions/versions.css")).toContain(".join__body > * + * {\n  margin-top: 1.25rem;");
+});
+
 test("широкий текст растёт вправо, действия со связями остаются между краями полей", () => {
   const page = src("record/page.css");
   expect(page).toContain("margin-inline: max(0px, (100% - 42.5rem) / 2) auto;");

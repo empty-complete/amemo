@@ -795,8 +795,8 @@ exchange and its own pause, so a silent server holds back no other. Caddy passes
 
 ### One text for two people
 
-Two members may write one record together (feature `together`). One asks («Вместе»), the one who edits answers, and
-the server opens a room: the text of the record as a Yjs document (pycrdt on the server, yjs in the app), its other
+Two members may write one record together (feature `together`). One asks («Писать вместе»), the one who edits answers,
+and the server opens a room: the text of the record as a Yjs document (pycrdt on the server, yjs in the app), its other
 fields as whole values, each held by one person at a time. Messages `ask`, `answer` and `room.*` go through
 `POST /api/v1/live`; the room's changes and cursors come back through the stream. Only people in the room receive them; a
 reader never enters one. A message of at most 3 MiB: a person who comes back sends the document whole. The writer
@@ -815,14 +815,14 @@ and the one of its author under it. A press on one sets it for everybody; a save
 value that stands in the room. Limits: 50 rooms per server, 20 people per room, 512 KiB of text, 30 changes a second per
 stream. A text with a `<private>` mark is refused before the room keeps or sends it (422 `private_mark`).
 
-In the app, «Вместе» stands on a record of a cloud crystal whose server announced `together`, while another person edits
-it: in the open editor, and beside «Анна правит» in reading, where it opens the editor and asks. The other one sees
+In the app, «Писать вместе» stands on a record of a cloud crystal whose server announced `together`, while another
+person edits it: in the open editor, and beside «Анна правит» in reading, where it opens the editor and asks. The other one sees
 «Борис хочет писать вместе» · «Да» · «Нет» in the grey line under the title, where everything about the text is said, one
-state at a time. Several people are answered at once. After 20 seconds without an answer «Вместе» can
-be pressed again, and a late yes still opens the text; after a no there is no «Вместе» for 10 minutes. A person's own other
-computer is only named («Вы на другом компьютере: …»); it cannot be asked yet. Nothing of the text leaves the computer
-before both said «Вместе». The editor then shows the others' cursors with their names; Ctrl+Z undoes only one's own
-typing. The title, the tags, a property or the sources are changed by one person at a time: such a field has the name of
+state at a time. Several people are answered at once. After 20 seconds without an answer «Писать вместе» can
+be pressed again, and a late yes still opens the text; after a no there is no «Писать вместе» for 10 minutes. A person's
+own other computer is only named («Вы на другом компьютере: …»); it cannot be asked yet. Nothing of the text leaves the computer
+before both said «Писать вместе». The editor then shows the others' cursors with their names; Ctrl+Z undoes only one's
+own typing. The title, the tags, a property or the sources are changed by one person at a time: such a field has the name of
 the one who is in it and cannot be typed in meanwhile, and what they set appears in every form. A person who leaves the
 field, the record or the connection holds nothing any more. «Готово» writes the text and closes the editor of the one
 who pressed it, the others stay; Esc or another page only leaves it, and nothing is asked. The own amemo keeps the

@@ -369,8 +369,8 @@ The server is installed from a ready Docker image. One person with several compu
   or do not accept it. The previous text stays in the versions, and an action can be undone. A reader compares and
   merges at home; a member can send a version.
 - **Who edits.** When a member presses the pencil in a record of a cloud crystal, the others see **Anna is
-  editing**; reading is told to nobody. **Together** opens one text with everyone's cursors; **Copy to “Main”** under
-  **⋯** makes your own record.
+  editing**; reading is told to nobody. **Write together** opens one text with everyone's cursors; **Copy to “Main”**
+  under **⋯** makes your own record.
 - **Network of crystals.** Crystals live on several servers; a record two servers hold is one row while the texts are
   equal. The icon at the crystal switcher opens **About**: topics and neighbours. An administrator can make a link to
   the crystal: with it a person from outside presses **Ask**, and the request waits for an administrator.
@@ -392,7 +392,8 @@ A cloud crystal was tried on a real server on the internet, but not yet between 
   leave. Where the server allows a choice, **Send** starts checked for pictures. A document file goes only if you
   tick **Send**. Records written directly in the cloud crystal go with the next exchange. Attached pictures go
   without a separate tick in that exchange and when you use **Send version**. Page text and file locations never leave.
-- To the members: the id of a record after the pencil; your draft after **Together**; your Pass Card after **Show**.
+- To the members: the id of a record after the pencil; your draft after **Write together**; your Pass Card after
+  **Show**.
 - To the model you chose for Catalyst: your question and the chat, the files and pictures you attach, the record open
   beside the talk, the records and files it reads for an answer, a larger job or background work; for a voice edit your
   words and the text; with a note where it looks for requests, the names of similar records, people, folders and tags;

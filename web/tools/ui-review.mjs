@@ -3273,7 +3273,7 @@ const scenes = {
     await page.waitForTimeout(400);
     await shot(page, "52-versions-own-open");
   },
-  // 112. who edits (net-7): «Анна Смирнова правит · Вместе» on a cloud record, from the stream of the tab
+  // 112. who edits (net-7): «Анна Смирнова правит · Писать вместе» on a cloud record, from the stream of the tab
   async "112-live-edits"(page) {
     const ref = await find("Проверить крепление мачты");
     await fakeTeam(page, { states: [{ state: "in_sync", role: "member" }], teamRefs: [ref] });

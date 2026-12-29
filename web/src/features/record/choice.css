@@ -1,7 +1,7 @@
 /* The same choice in a shared editor and when joining versions. */
 .together-left {
   --name: 8rem;
-  margin: 0;
+  margin: 1.25rem 0 0;
   padding: 0;
   list-style: none;
 }
@@ -12,8 +12,9 @@
   padding-block: var(--s-sm);
   border-block: 1px solid var(--separator);
 }
+/* the next question stands off by as much as every part of the form */
 .join__choice + .join__choice {
-  margin-top: 0;
+  margin-top: 1.25rem;
   border-top: 0;
 }
 .join__name {
