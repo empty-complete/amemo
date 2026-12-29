@@ -1,9 +1,10 @@
 import { EditorView } from "@codemirror/view";
-import { useLocation } from "@tanstack/react-router";
+import { createMemoryHistory, useLocation } from "@tanstack/react-router";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import * as Y from "yjs";
+import { pageOf, tabs } from "../../app/tabs/store";
 import { db, MAIN_CRYSTAL } from "../../mocks/db";
 import objects from "../../mocks/fixtures/objects-b.json";
 import views from "../../mocks/fixtures/records-b.json";
@@ -399,6 +400,22 @@ test.each(["list", "link"])("a failed page keeps the title from the %s", async (
   expect(screen.getByRole("heading", { name: "Заметка" })).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "Повторить" }));
   await screen.findByRole("button", { name: "Править" });
+});
+
+test("a failed record never takes the title of the page replaced in its tab", async () => {
+  const path = `/atom/${N1}`;
+  const history = createMemoryHistory({ initialEntries: [path] });
+  tabs.replace(`/ui/atom/${A3}`);
+  tabs.tell(pageOf(tabs.front()).state.__TSR_key, "Мачта");
+  tabs.replace(`/ui${path}`, history.location.state);
+  server.use(http.get("/api/v1/records/:ref", () => HttpResponse.error()));
+  try {
+    await renderWithApp(<RecordPage recordRef={N1} />, path, history);
+    await screen.findByText("Текст не открылся");
+    expect(screen.queryByRole("heading", { name: "Мачта" })).toBeNull();
+  } finally {
+    tabs.forget();
+  }
 });
 
 test("a reader cannot send a version even if an old permission still says yes", async () => {
