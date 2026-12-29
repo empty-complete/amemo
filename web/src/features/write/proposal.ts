@@ -126,6 +126,8 @@ export interface Draft {
   /** The text field holds all the words of the record. Absent in drafts of 0.1.0a19: what stood in description was
    * not in it (upgraded). */
   whole?: boolean;
+  /** The shared copy has its own texts in both languages, even before its revision is read. */
+  copied?: Partial<Record<TextKey, LangString>>;
   /** [[Link]] picks: the label (trimmed, lower case) → the record chosen for it. Stored with the draft, so a
    * restored draft links to the record that was picked, not to the first record with the same name. Absent in
    * drafts saved before 0.1.0a19. */
@@ -209,17 +211,19 @@ function decisionIn(d: Draft, base: Record<string, unknown> | undefined, lang: s
   const own = ownDescription(base);
   const there = (base?.description ?? {}) as LangString;
   // записанное берём один раз: из текста его могли уже и стереть
-  const stored = own && !d.joined ? there : {};
+  const stored = d.joined ? {} : (d.copied?.description ?? (own ? there : {}));
   const of = description ?? slotOf(there, lang) ?? langOf(lang);
   const said: LangString = d.decided === undefined ? stored : { ...stored, [of]: d.decided };
   // набранное над заметкой и стёртое: из общего текста оно ещё должно уйти
-  if (!own && !said[of]?.trim() && !(live && there[of])) return { ...d, decided: undefined };
+  if (!own && !d.copied?.description && !said[of]?.trim() && !(live && there[of]))
+    return { ...d, decided: undefined };
   const shown = live ?? at ?? of;
-  const texts = { ...(base?.body as LangString | undefined), ...d.joined?.texts, [shown]: d.body };
+  const body = d.copied?.body ?? (base?.body as LangString | undefined);
+  const texts = { ...body, ...d.joined?.texts, [shown]: d.body };
   const joined: Joined = {
-    texts: d.joined?.texts,
+    texts: d.joined?.texts ?? d.copied?.body,
     said: [...(d.joined?.said ?? []), said],
-    was: [...(d.joined?.was ?? []), { ...stored, [of]: there[of] }, said],
+    was: [...(d.joined?.was ?? []), own && !d.joined ? there : { [of]: there[of] }, said],
   };
   const slots = { ...d.slots, body: d.slots?.body ?? shown };
   return { ...d, body: withDecision(texts, said, shown)[shown] ?? "", slots, decided: undefined, joined };
@@ -246,8 +250,9 @@ function joinedTexts(body: unknown, joined: Joined, shown: Lang): LangString {
 
 /** Все тексты записи base с набранным в черновике; shown — язык, на котором его правят. */
 export function draftTexts(d: Draft, base: Record<string, unknown>, shown: Lang): LangString {
-  const { body } = oneText(base);
-  const texts = d.joined && ownDescription(base) ? joinedTexts(body, d.joined, shown) : (body as LangString);
+  const body = d.copied?.body ?? oneText(base).body;
+  const joined = ownDescription(base) || d.copied ? d.joined : undefined;
+  const texts = joined ? joinedTexts(body, joined, shown) : (body as LangString);
   return { ...texts, [shown]: d.body };
 }
 
@@ -464,6 +469,11 @@ export function upgraded(
   base: Record<string, unknown> | undefined,
   lang: string = i18n.language,
 ): Draft {
+  if (d.copied && ownDescription(base) && !d.joined && !hasText(d.copied.description)) {
+    // The room already moved (or erased) the decision. Only now do we know which words it replaced.
+    const was = [(base?.description ?? {}) as LangString];
+    return { ...d, joined: { said: [], was, texts: d.copied.body ?? {} } };
+  }
   const waits = d.decided !== undefined || (ownDescription(base) && !d.joined);
   if (waits && !ownDescription(d)) return decisionIn(d, base, lang);
   const record = base && oneText(base);
@@ -506,9 +516,10 @@ export function toProposal(
   const base: Record<string, unknown> = opts.base ?? {};
   const textless = t?.body === "none" && !d.joined;
   const payload = structuredClone(textless ? base : oneText(base));
-  if (d.joined && ownDescription(base)) {
+  if (d.copied) Object.assign(payload, d.copied);
+  if (d.joined && (ownDescription(base) || d.copied)) {
     payload.body = joinedTexts(base.body, d.joined, typedSlots(d, lang)?.body ?? langOf(lang));
-    const left = decisionLeft(base.description, d.joined);
+    const left = ownDescription(base) && decisionLeft(base.description, d.joined);
     if (left) payload.description = left;
     else delete payload.description;
   }

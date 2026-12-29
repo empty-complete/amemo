@@ -2,6 +2,7 @@
 // typed ones (write/session.ts) too, with the room it was left in. The pencil goes back into that room with it; by any
 // other deed the text goes on alone, and the copy of the room is not needed any more.
 import { useEffect, useRef } from "react";
+import { oneText } from "../../ui/textOf";
 import type { Kept } from "../live/kept";
 import type { Together } from "../live/Together";
 import { loadDraft, newDraftId, saveDraft } from "../write/drafts";
@@ -35,8 +36,13 @@ export function textOfCopy(
   // a bibliography is joined with another's from the revision it was typed over
   const began = beside?.card && beside.session?.base;
   const base = began || (copy.base?.n ? { id: copy.base.id, n: copy.base.n } : null);
+  const words = oneText(copy.payload);
+  const copied = Object.fromEntries(
+    ["label", "summary_plain", "body", "description"].filter((k) => words[k]).map((k) => [k, words[k]]),
+  ) as Draft["copied"];
   return {
     ...fromPayload(copy.payload, form, target, undefined, slot),
+    copied,
     wiki: beside?.wiki,
     links: beside?.links,
     ties: beside?.ties,

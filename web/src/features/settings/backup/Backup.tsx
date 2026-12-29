@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { api, data } from "../../../api/client";
 import { ApiError, errorText } from "../../../api/errors";
 import type { components, operations } from "../../../api/schema";
-import { canPickFolder, useFolderPicker } from "../../../ui/pickFolder";
+import { useFolderPicker } from "../../../ui/pickFolder";
 import { Select } from "../../../ui/Select";
 import { Gray, Group, Row, Switch } from "../Row";
 import { intoView } from "../turn";
@@ -101,7 +101,7 @@ export function Backup({ shown }: { shown: boolean }) {
     if (!picker.available) return type(folder ?? "");
     const path = await picker.pick(folder);
     if (path) take(path);
-    else if (!canPickFolder()) type(folder ?? "");
+    else if (path === undefined) type(folder ?? "");
   };
   const label = t("autoBackup.on");
   const failed = view.isError && !s;
