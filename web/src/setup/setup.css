@@ -569,11 +569,8 @@ li[data-state="done"] .wz__num-dot {
 .st__details {
   width: 100%;
 }
-.st__details summary {
-  cursor: pointer;
-}
 .st__error {
-  margin: var(--s-xs) 0 0;
+  margin: 0;
   font-size: var(--t-meta);
   user-select: text;
   white-space: pre-wrap;

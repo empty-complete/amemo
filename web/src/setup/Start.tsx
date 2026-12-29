@@ -1,6 +1,7 @@
 import { Button } from "@heroui/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Fold } from "../ui/Fold";
 import { type AppStatus, type Bridge, type Defaults, PAUSED } from "./bridge";
 import { OfflineDrafts } from "./OfflineDrafts";
 import { TitleBar } from "./Wizard";
@@ -86,10 +87,9 @@ export function Start({ bridge, defaults }: { bridge: Bridge; defaults: Defaults
             <span className="wz__mark st__spin" data-state="running" aria-hidden="true" />
           )}
           {state === "failed" && error && (
-            <details className="st__details">
-              <summary>{t("start.failed.details")}</summary>
+            <Fold summary={t("start.failed.details")} className="st__details" level={2}>
               <p className="st__error">{error}</p>
-            </details>
+            </Fold>
           )}
           {state !== "starting" && (
             <div className="st__actions">
