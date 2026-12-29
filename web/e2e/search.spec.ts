@@ -173,7 +173,7 @@ test("все отобранные — в папку одним запросом,
     .first()
     .check();
   const bar = page.getByRole("toolbar", { name: "Выбранные записи" });
-  if (n > 1) await deed(bar, `Все ${n}`);
+  if (n > 1) await deed(bar, `Выбрать все ${n}`);
   const moves: string[] = [];
   page.on("request", (r) => {
     if (r.url().endsWith("/records/move")) moves.push(r.postData() ?? "");

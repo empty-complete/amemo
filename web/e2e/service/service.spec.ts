@@ -190,6 +190,9 @@ test("папки: создать, перенести запись из «Све�
   await openSampleCrystal(page);
   await nav.getByRole("link", { name: "Обходы площадки", exact: true }).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Удалить" }).click();
+  const question = page.getByRole("alertdialog", { name: "Удалить папку?" });
+  await expect(question).toContainText("Обходы площадки");
+  await question.getByRole("button", { name: "Удалить" }).click();
   await expect(nav.getByRole("link", { name: /^Обходы площадки( \d+)?$/ })).toHaveCount(0);
   expect(problems).toEqual([]);
 });

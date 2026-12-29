@@ -738,7 +738,7 @@ test("a list of one author says whose records it holds; the chip's cross brings 
   expect(seen).toEqual([undefined, "mine"]);
 });
 
-test("выбор: флажок и Shift — диапазон; «Все N» и перенос списком одним запросом", async () => {
+test("выбор: флажок и Shift — диапазон; «Выбрать все N» и перенос списком одним запросом", async () => {
   const user = userEvent.setup();
   const total = active().length;
   await renderWithApp(<FilterHarness />);
@@ -749,7 +749,7 @@ test("выбор: флажок и Shift — диапазон; «Все N» и п
   await user.keyboard("{/Shift}");
   const bar = screen.getByRole("toolbar", { name: "Выбранные записи" });
   expect(within(bar).getByText("Выбрано 4")).toBeInTheDocument();
-  await user.click(within(bar).getByRole("button", { name: `Все ${total}` }));
+  await user.click(within(bar).getByRole("button", { name: `Выбрать все ${total}` }));
   expect(within(bar).getByText(`Выбрано ${total}`)).toBeInTheDocument();
   await user.click(await within(bar).findByRole("button", { name: "В папку" }));
   const dlg = await screen.findByRole("dialog", { name: new RegExp(`^Перенести ${total} `) });
@@ -946,7 +946,7 @@ test("Tag limits each packet to 50 records and 900 kB including non-ASCII text",
   await renderWithApp(<FilterHarness />);
   await screen.findByText("53 записи");
   await user.click(screen.getByRole("button", { name: "Выбрать записи" }));
-  await user.click(screen.getByRole("button", { name: "Все 53" }));
+  await user.click(screen.getByRole("button", { name: "Выбрать все 53" }));
   await user.click(screen.getByRole("button", { name: "Тег" }));
   await user.type(await tagField(), "папка{Enter}");
   const dialog = screen.getByRole("dialog");

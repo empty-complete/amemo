@@ -209,7 +209,6 @@
   "tabs": {
     "title": "Tabs",
     "open_beside": "Open in new tab",
-    "click": "{{key}} + click",
     "one_of": "{{name}}, tabs: {{n}}",
     "close": "Close",
     "delete_hint": "Delete closes",
@@ -235,6 +234,7 @@
     "moved": "Moved to “{{to}}”",
     "rename": "Rename",
     "delete": "Delete",
+    "ask_delete": "Delete folder?",
     "new_name": "New folder name",
     "menu": "Folder “{{name}}”: actions",
     "move_to": "Move to folder",
@@ -287,7 +287,7 @@
     "bar": "Selected records",
     "one": "Select “{{what}}”",
     "count": "{{count}} selected",
-    "all": "All {{count}}",
+    "all": "Select all {{count}}",
     "move": "To folder",
     "clear": "Clear selection"
   },
