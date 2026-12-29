@@ -16,7 +16,7 @@
     "remove": "Remove",
     "removed": "Removed",
     "return": "Return",
-    "id": "Id: {{id}}",
+    "id": "Number: {{id}}",
     "before": "before: {{id}} · until {{date}}",
     "by": "according to: {{crystal}}",
     "same_id": "Same id: {{name}}",
@@ -112,7 +112,7 @@
       "writes": "The old id still writes · {{date}}",
       "count": "Claim to be this person: {{count}}",
       "before": "{{name}} before, of {{date}}:",
-      "new_id": "New id: {{id}}",
+      "new_id": "New number: {{id}}",
       "find": "Find this id there or ask in person.",
       "same": "Same person",
       "no": "No"

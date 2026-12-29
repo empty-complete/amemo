@@ -80,7 +80,7 @@ test("«Проверить» draws the old card, the new id as the Profile shows
   const dialog = await screen.findByRole("dialog", { name: c.check });
   const card = await within(dialog).findByRole("article", { name: "Pass Card: Анна" });
   expect(within(card).getByText("anna.example.org")).toBeInTheDocument();
-  expect(within(dialog).getByText(`Новый id: ${shownId(NEW)}`)).toBeInTheDocument();
+  expect(within(dialog).getByText(`Новый номер: ${shownId(NEW)}`)).toBeInTheDocument();
   await user.click(within(dialog).getByRole("button", { name: "Скопировать" }));
   expect(write).toHaveBeenCalledWith(shownId(NEW));
   expect(await within(dialog).findByText("Скопировано")).toBeInTheDocument();

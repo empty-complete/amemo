@@ -183,7 +183,7 @@ test("«Id» stands in the form of the Profile and is copied so; a former id is 
   await renderWithApp(<PersonPage />);
   act(() => personPage.open("u-anna"));
   expect(shownId(NOW)).toMatch(/^([2-9A-Z]{4}-){4}[2-9A-Z]{4}$/);
-  expect(await screen.findByText(`Id: ${shownId(NOW)}`)).toBeInTheDocument();
+  expect(await screen.findByText(`Номер: ${shownId(NOW)}`)).toBeInTheDocument();
   expect(screen.queryByText(NOW, { exact: false })).toBeNull();
   expect(screen.getByText(`раньше: ${shownId(WAS).slice(0, 4)} · до ${MARCH}`)).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Скопировать" }));

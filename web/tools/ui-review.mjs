@@ -5742,7 +5742,7 @@ const scenes = {
     const row = await openCloud(page);
     await row.getByRole("button", { name: t("storage.members") }).click();
     const appoint = page.getByRole("menuitem", { name: t("about.make_owner") });
-    const dialog = page.getByRole("alertdialog", { name: t("about.make_owner") });
+    const dialog = page.getByRole("alertdialog", { name: t("about.owner_question", { name: boris.name }) });
     for (const [scene, answer] of [
       ["118-owner-hand-over", to],
       ["118-owner-new-id", { to: null, new: id }],
