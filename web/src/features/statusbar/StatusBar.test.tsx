@@ -113,7 +113,7 @@ test("a requested pass shows at once, before the service starts it", async () =>
   server.use(keeper("idle"), maintenance(synthetic.idle));
   passRequest.set(Date.now());
   const { bar: footer } = await bar();
-  await within(footer).findByRole("button", { name: /^Catalyst: Pass requested/ });
+  await within(footer).findByRole("button", { name: /^Catalyst: Starting soon/ });
 });
 
 test("a turn over the notes is named at the figure and in its window, without a pass", async () => {
@@ -276,7 +276,7 @@ test("a refused pass cannot take the place of a finished pass", async () => {
   const { bar: footer, client } = await bar();
   await user.click(await within(footer).findByRole("button", { name: "Catalyst" }));
   const win = within(await screen.findByRole("dialog"));
-  await win.findByText(/pass finished/);
+  await win.findByText(/nothing new/);
   const setResult = (result: string) => {
     act(() => {
       client.setQueryData(["maintenance"], {
@@ -286,9 +286,9 @@ test("a refused pass cannot take the place of a finished pass", async () => {
     });
   };
   setResult("refused");
-  await waitFor(() => expect(win.queryByText(/pass finished/)).toBeNull());
+  await waitFor(() => expect(win.queryByText(/nothing new/)).toBeNull());
   setResult("partial");
-  await win.findByText(/pass finished/);
+  await win.findByText(/nothing new/);
 });
 
 test("signed in without an agent, the still figure says nothing and its window turns him on", async () => {
