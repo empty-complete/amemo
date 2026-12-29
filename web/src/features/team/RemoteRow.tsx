@@ -18,7 +18,7 @@ import { AgentRow, FolderRow, KindsRow, RecordsRow } from "../settings/CrystalRo
 import { PageHead } from "../settings/PageHead";
 import { crystalPage, type PageProps } from "../settings/places";
 import { Fault, Group, Item, PageRow, Row, Switch } from "../settings/Row";
-import { refusedOf, settingsWindow, useSettingsWindow } from "../settings/store";
+import { refusedOf, settingsWindow, useSettingsAsks, useSettingsWindow } from "../settings/store";
 import { intoView } from "../settings/turn";
 import { CrystalSummary } from "../versions/lazy";
 import { ConnectDialog, MovedLook } from "./lazy";
@@ -93,6 +93,9 @@ export function SignIn({ crystal, say }: { crystal: Crystal; say: (text: string)
   );
 }
 
+// Going back from Members mounts the row again, but the settings request is still the same.
+let lastRefusedAsk = -1;
+
 export function RemoteRow({
   crystal,
   person,
@@ -114,17 +117,20 @@ export function RemoteRow({
   const navigate = useNavigate();
   const remote = crystal.remote;
   const place = useSettingsWindow();
+  const ask = useSettingsAsks();
   const refused = place === refusedOf(crystal.id);
   const records = useQuery({ ...teamQ.records(crystal.id), enabled: refused });
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!refused || records.isPending) return;
+    if (!refused || records.isPending || ask === lastRefusedAsk) return;
     const frame = requestAnimationFrame(() => {
+      lastRefusedAsk = ask;
+      if (list.current?.contains(document.activeElement)) return;
       list.current?.focus({ preventScroll: true });
       intoView(list.current);
     });
     return () => cancelAnimationFrame(frame);
-  }, [refused, records.isPending]);
+  }, [ask, refused, records.isPending]);
   const setsRights = useSetsRights();
   const [reconnecting, setReconnecting] = useState(false);
   // «Перейти» (net-17): the connect window on the address of the owner's checked statement

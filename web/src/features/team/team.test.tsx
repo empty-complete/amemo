@@ -436,6 +436,25 @@ test.each(["New", "exchange"])("opening a refusal from %s shows just the refused
   expect(row).not.toHaveTextContent(/kind unknown|personal record|Замер ветра/);
 });
 
+test("the refused list takes focus on each press and leaves it on Members on the way back", async () => {
+  const user = userEvent.setup();
+  connectTeam({ rejected: 1 });
+  team.records = [{ ref: OTHER, label: "Отчёт за ноябрь", state: "rejected", reason: null, item: null }];
+  onTestFinished(() => settingsWindow.close());
+  await renderWithApp(<SettingsView initial={`storage/c-${TEAM}`} />);
+  const refused = () => screen.findByRole("link", { name: "Не принято: 1" });
+  const list = () => document.querySelector(`[data-need="${TEAM}"]`);
+  await user.click(await refused());
+  await waitFor(() => expect(list()).toHaveFocus());
+  await user.click(screen.getByRole("button", { name: "Участники" }));
+  await user.click(await screen.findByRole("button", { name: "Метеостанция" }));
+  const members = await screen.findByRole("button", { name: "Участники" });
+  await new Promise((done) => requestAnimationFrame(done));
+  expect(members).toHaveFocus();
+  await user.click(await refused());
+  await waitFor(() => expect(list()).toHaveFocus());
+});
+
 // --- turning synchronisation off and disconnecting ---
 
 const OFF = `${ru.team.off_title} Метеостанция`;
