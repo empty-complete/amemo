@@ -6,6 +6,7 @@ import { fillPositions, placeMap, restLength } from "./layout";
 import {
   ATOM_LABEL_ZOOM,
   type LabelItem,
+  labelCount,
   labelOrder,
   type MapModel,
   type MapNode,
@@ -117,6 +118,7 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
     }
     let lastClick = { id: "", at: 0 };
     let lastBg = 0;
+    let labels: LabelOffset[] | undefined;
     g.backgroundColor("rgba(0,0,0,0)")
       .nodeId("id")
       .nodeLabel((n) => {
@@ -187,7 +189,14 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
       })
       .onRenderFramePost((ctx, scale) => {
         paintNodes(ctx, order.current, scale, live.current, viewBox(ctx), flashes.current, performance.now());
-        drawLabels(ctx, scale, live.current, nodes.current, fit.current.zoom);
+        const p = live.current;
+        ctx.font = `600 ${12 / scale}px ${p.colors.font}`;
+        ctx.textBaseline = "middle";
+        // Keep the side and offset of every name throughout a drag and its settling frames.
+        if (!labels || (!engine.running && !flashes.current.size)) {
+          labels = layoutLabels(ctx, scale, p, nodes.current, fit.current.zoom, labelCount(g.width()));
+        }
+        drawLabels(ctx, scale, p, nodes.current, labels);
       })
       .onEngineStop(() => {
         // вписываем, когда укладка остыла, — один раз на новые данные
@@ -446,15 +455,18 @@ function linkStyles(c: MapColors) {
   };
 }
 
-function drawLabels(
+type LabelOffset = { id: string; text: string; dx: number; dy: number };
+
+function layoutLabels(
   ctx: CanvasRenderingContext2D,
   scale: number,
   p: MapCanvasProps,
   nodes: Map<string, N>,
   fitZoom: number,
-) {
-  const visible = visibleLabels(p.labelModel, p.selected, scale, fitZoom);
-  if (!visible.size) return;
+  keep: number,
+): LabelOffset[] {
+  const visible = visibleLabels(p.labelModel, p.selected, scale, fitZoom, keep);
+  if (!visible.size) return [];
   const m = ctx.getTransform().inverse();
   const a = m.transformPoint({ x: 0, y: 0 });
   const b = m.transformPoint({ x: ctx.canvas.width, y: ctx.canvas.height });
@@ -472,25 +484,32 @@ function drawLabels(
     )
       visible.delete(id);
   }
-  if (!visible.size) return;
+  if (!visible.size) return [];
   const size = 12 / scale;
-  ctx.font = `600 ${size}px ${p.colors.font}`;
-  ctx.textBaseline = "middle";
   const order = labelOrder(p.labelModel, p.selected, visible);
   const pad = 3 / scale;
   const h = size + 2 * pad;
   const items = order.flatMap((s) => {
     const n = nodes.get(s.id);
     if (!n || n.x == null || n.y == null) return [];
-    const text = clip(s.label, p.labelMax ?? LABEL_DEFAULT);
+    let text = clip(s.label, p.labelMax ?? LABEL_DEFAULT);
+    const important = (p.labelModel.hubs.get(s.id) ?? keep) < keep;
+    const room = b.x - a.x - 2 * pad;
+    let width = ctx.measureText(text).width;
+    while (important && width > room && text.length > 2) {
+      const max = Math.min(text.length - 1, Math.floor((text.length * room) / width));
+      text = clip(text, Math.max(2, max));
+      width = ctx.measureText(text).width;
+    }
     return [
       {
         id: s.id,
+        keep: important,
         text,
         x: n.x,
         y: n.y,
         r: paintRadius(n.r, scale) + 2 / scale,
-        w: ctx.measureText(text).width + 2 * pad,
+        w: width + 2 * pad,
         h,
       },
     ];
@@ -505,16 +524,37 @@ function drawLabels(
   }
   const bounds = { x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y };
   const placed = placeLabels(items, 3 / scale, obstacles, bounds, closeZoom ? 32 / scale : 0);
+  const labels: LabelOffset[] = [];
+  for (const it of items) {
+    const box = placed.get(it.id);
+    if (!box) continue;
+    const dx = (box.x + pad - it.x) * scale;
+    const dy = (box.y + box.h / 2 - it.y) * scale;
+    labels.push({ id: it.id, text: it.text, dx, dy });
+  }
+  return labels;
+}
+
+function drawLabels(
+  ctx: CanvasRenderingContext2D,
+  scale: number,
+  p: MapCanvasProps,
+  nodes: Map<string, N>,
+  labels: LabelOffset[],
+) {
   ctx.save();
   ctx.strokeStyle = p.colors.bg;
   ctx.lineWidth = 3 / scale;
   ctx.lineJoin = "round";
-  for (const it of items) {
-    const b = placed.get(it.id);
-    if (!b) continue;
-    ctx.strokeText(it.text, b.x + pad, b.y + b.h / 2);
-    ctx.fillStyle = it.id === p.selected ? p.colors.ink : withAlpha(p.colors.ink, 0.86);
-    ctx.fillText(it.text, b.x + pad, b.y + b.h / 2);
+  const ink = withAlpha(p.colors.ink, 0.86);
+  for (const { id, text, dx, dy } of labels) {
+    const n = nodes.get(id);
+    if (n?.x == null || n.y == null || p.hidden?.has(id)) continue;
+    const x = n.x + dx / scale;
+    const y = n.y + dy / scale;
+    ctx.strokeText(text, x, y);
+    ctx.fillStyle = id === p.selected ? p.colors.ink : ink;
+    ctx.fillText(text, x, y);
   }
   ctx.restore();
 }

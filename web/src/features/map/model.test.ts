@@ -5,6 +5,7 @@ import {
   arrowNeighbour,
   buildMap,
   labelCandidates,
+  labelCount,
   labelOrder,
   nodeRadius,
   POINT_RADIUS,
@@ -102,11 +103,13 @@ test("a record is as large as the number of its neighbours", () => {
   expect(s.total).toBe(31);
 });
 
-test("the full overview leaves lines clear, selection and zoom reveal record titles", () => {
+test("the full overview names the largest five points on desktop and three on a phone, plus focus", () => {
   const graph = { ...model(), center: null };
-  expect([...visibleLabels(graph, null, 0.1)]).toEqual([]);
-  expect([...visibleLabels(graph, A3, 0.1)]).toEqual([A3]);
-  expect([...visibleLabels({ ...graph, center: E3 }, null, 0.1)]).toEqual([E3]);
+  const hubs = [...graph.hubs.keys()];
+  expect([...visibleLabels(graph, null, 0.1, 0, labelCount(1024))]).toEqual(hubs.slice(0, 5));
+  expect([...visibleLabels(graph, null, 0.1, 0, labelCount(390))]).toEqual(hubs.slice(0, 3));
+  expect(visibleLabels(graph, A3, 0.1)).toEqual(new Set([A3, ...hubs.slice(0, 5)]));
+  expect(visibleLabels({ ...graph, center: A3 }, null, 0.1)).toContain(A3);
   expect(visibleLabels(graph, null, 3).has(A3)).toBe(true);
 });
 
@@ -117,13 +120,14 @@ test("a dense fitted map stays quiet at a high-resolution viewport's actual fit 
     ...sample,
     nodes: [...sample.nodes, ...Array.from({ length: 150 }, (_, i) => atom(`atm:extra${i}`))],
   });
-  expect(visibleLabels(full, null, 0.78, 0.78).size).toBe(0);
-  expect(visibleLabels(full, A3, 0.78, 0.78)).toEqual(new Set([A3]));
+  const top = [...full.hubs.keys()].slice(0, 5);
+  expect([...visibleLabels(full, null, 0.78, 0.78)]).toEqual(top);
+  expect(visibleLabels(full, A3, 0.78, 0.78)).toEqual(new Set([A3, ...top]));
   expect(visibleLabels(full, null, 1.5, 0.78).size).toBe(12);
   expect(visibleLabels(graph, null, 1.5, 1.5)).toContain(E3);
 });
 
-test("labels start with the twelve highest degrees, tied by id", () => {
+test("labels start with the twelve largest radii, tied by id regardless of stored degree", () => {
   const nodes = [..."mlkjihgfedcba"].map((id) => ({ ...atom(id), degree: 2 }));
   nodes.unshift({ ...atom("p"), family: "object", degree: 0 });
   nodes.push({ ...atom("n"), family: "source", degree: 3 });
@@ -134,7 +138,7 @@ test("labels start with the twelve highest degrees, tied by id", () => {
     total: nodes.length,
     truncated: false,
   });
-  const best = [..."nabcdefghijk"];
+  const best = [..."lmabcdefghij"];
   expect([...visibleLabels(graph, null, 0.6)]).toEqual(best);
   expect([...labelCandidates(graph, 1)]).toEqual(best);
   const close = visibleLabels(graph, null, ATOM_LABEL_ZOOM);
@@ -144,7 +148,37 @@ test("labels start with the twelve highest degrees, tied by id", () => {
   expect(order.slice(0, 12)).toEqual(best);
   const centred = { ...graph, center: "p" };
   const focused = labelOrder(centred, "l", visibleLabels(centred, "l"));
-  expect(focused.map((n) => n.id)).toEqual(["l", "p", "m", ...best]);
+  expect(focused.map((n) => n.id)).toEqual(["l", "p", ...best.slice(1)]);
+});
+
+test("a crowded cluster keeps its largest names inside the canvas without covering another name", () => {
+  const bounds = { x: 0, y: 0, w: 200, h: 180 };
+  const items = [..."abcdef"].map((id, i) => ({
+    id,
+    keep: i < 5,
+    x: 22,
+    y: 90,
+    r: 8,
+    w: 145,
+    h: 18,
+  }));
+  const dots = Array.from({ length: 10 }, (_, i) => ({
+    id: `dot${i}`,
+    x: 70,
+    y: i * 18,
+    r: 2,
+    w: 0,
+    h: 0,
+  }));
+  const placed = placeLabels(items, 3, dots, bounds);
+  const boxes = [...placed.values()].filter((b) => b !== null);
+  expect(boxes).toHaveLength(5);
+  expect(placed.get("f")).toBeNull();
+  for (const box of boxes) {
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.w).toBeLessThanOrEqual(bounds.w);
+    for (const other of boxes) if (box !== other) expect(overlap(box, other)).toBe(false);
+  }
 });
 
 test("раскладка подписей: справа, слева, под, над — без наложений, иначе прячет", () => {
