@@ -6100,7 +6100,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Members of the cloud crystal with their roles and live token counts, removed ones too. An administrator sees everyone; a member who is not one sees themselves and the people they invited («Мои приглашённые»). The person (not a model) */
+        /** Members of the cloud crystal with their roles and live token counts, removed ones too. An administrator sees everyone; a member who is not one sees themselves and the people they invited. The person (not a model) */
         get: operations["listTeamMembers"];
         put?: never;
         post?: never;
