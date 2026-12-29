@@ -956,8 +956,7 @@ These are known and accepted for now. Plan around them.
   supersede records), write personal kinds into the cloud crystal, move the read mark, and with an administrator's
   token change the kinds. It cannot trust a project binding: only the app does that, under your session. Give agents a token only on a device you trust with your
   own access.
-- **News of a status change at the very moment of the read mark may be listed twice**, never missed. A member who
-  never marked anything sees the whole history of the crystal as new.
+- **News of a status change at the very moment of the read mark may be listed twice**, never missed.
 - **Records written without a network go to the server with their current version only.** Earlier local versions
   of such a record stay in the history on the author's device. The author's device keeps its own time and batch of
   the versions it sent; other members see the server's.
