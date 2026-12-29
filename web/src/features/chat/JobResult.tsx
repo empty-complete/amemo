@@ -439,6 +439,8 @@ export function Result({
   onEdit?: () => void;
 }) {
   const { t } = useTranslation();
+  // Stopping a job can replace the whole card with a bubble. Its new state line takes the focus.
+  const noAnswer = useRef<HTMLSpanElement>(null);
   const { reviewed, single, result } = answerOf(job);
   // the kinds of records in plain words: the ontologist's proposal in the wizard's preview
   const proposal = job.steps.find((s) => s.step === "ontologist" && s.state === "completed")?.result as
@@ -530,7 +532,7 @@ export function Result({
       {(empty || (job.state === "failed" && !asked)) && (
         <Acts>
           {empty && (
-            <span role="status" className="cat-result__state">
+            <span ref={noAnswer} role="status" className="cat-result__state">
               {t("talk.no_answer")}
             </span>
           )}
@@ -547,7 +549,7 @@ export function Result({
             ))}
         </Acts>
       )}
-      <ResourceDecision job={job} refresh={refresh} />
+      <ResourceDecision job={job} refresh={refresh} after={() => noAnswer.current} />
     </>
   );
   return empty && row ? (

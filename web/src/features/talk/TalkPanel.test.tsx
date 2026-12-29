@@ -643,6 +643,35 @@ test("with no program left the last work still says what it does and can be stop
   await waitFor(() => expect(sent).toEqual([expect.objectContaining({ action: "cancel" })]));
 });
 
+test("stopping a review with Enter puts focus on the new no-answer line", async () => {
+  const jobs = sampleTalk().jobs;
+  const job = jobs[0]?.job;
+  if (!job) throw new Error("no job");
+  job.intent = "research";
+  job.state = "waiting_user";
+  job.proposal = {
+    id: crypto.randomUUID(),
+    step: "critique",
+    switch: "provider_limit",
+    clients: ["codex-api"],
+    cost: 28,
+  };
+  job.steps = job.steps.map((s) => ({ ...s, step: "literature", role: "literature", result: {} }));
+  const stop = http.post("/api/v1/catalyst/jobs/:id/actions", async ({ request }) => {
+    const { action } = (await request.json()) as { action: string };
+    if (action !== "cancel") return problem(409, "invalid_transition");
+    job.state = "partial";
+    job.version++;
+    job.proposal = null;
+    return HttpResponse.json({ id: job.id, state: job.state, version: job.version });
+  });
+  const { panel, user } = await start(usual({ jobs }), stop);
+  (await panel.findByRole("button", { name: "Остановить" })).focus();
+  await user.keyboard("{Enter}");
+  const line = await panel.findByText("Нет ответа");
+  await waitFor(() => expect(line).toHaveFocus());
+});
+
 function spentClaude(read_at: string) {
   const resets_at = new Date(Date.now() + 2 * 3_600_000).toISOString();
   const windows = [{ kind: "session", percent: 100, resets_at, minutes: 300, scope: null }];
