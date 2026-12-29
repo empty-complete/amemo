@@ -7453,8 +7453,14 @@ if (slow.size) {
   process.exitCode = 1;
 }
 // parts that are meant to go sideways: the strip of tabs, the sections of the search on a phone, a sheet of a table,
-// the lines of a settings file (connections/Copy.tsx)
-const RUNS_SIDEWAYS = ["div.strip ", "div.fwin__tabs ", "section.sheet__scroll ", "code "];
+// the lines of a settings file (connections/Copy.tsx), a page of a PDF whose letters would be too small to read
+const RUNS_SIDEWAYS = [
+  "div.strip ",
+  "div.fwin__tabs ",
+  "section.sheet__scroll ",
+  "section.pdf__zoom ",
+  "code ",
+];
 const cutOff = report.scenes.flatMap((s) =>
   (s.sideways ?? []).filter((x) => !RUNS_SIDEWAYS.some((r) => x.startsWith(r))).map((x) => `${s.scene} ${x}`),
 );

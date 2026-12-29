@@ -252,6 +252,8 @@ export function ConnectDialog({
   const typedIn = (!!text && text !== initial) || !!code || name !== null || !!card.about;
   const over = paired || unfinished || sent || seen?.connected || here;
   const guard = useLoss(typedIn && !over, () => onClose());
+  // the form that asks for access has both buttons of the window
+  const asks = !!page && !here && !sent && !guard.asking && !!page.features?.includes("ask");
 
   const fail = (e: unknown) =>
     setFailure({
@@ -632,6 +634,7 @@ export function ConnectDialog({
                   link={page.link ?? splitAbout(text) ?? ""}
                   features={page.features}
                   onSent={() => setSent(true)}
+                  onCancel={asks ? close : undefined}
                 />
               )}
             </section>
@@ -707,9 +710,9 @@ export function ConnectDialog({
               </>
             ) : (
               <>
-                {!paired && (
-                  <Button size="sm" variant="ghost" onPress={close} isDisabled={busy}>
-                    {t("team.cancel")}
+                {!paired && !asks && (
+                  <Button size="sm" variant={sent ? undefined : "ghost"} onPress={close} isDisabled={busy}>
+                    {t(sent ? "window.close" : "team.cancel")}
                   </Button>
                 )}
                 {unfinished ? (

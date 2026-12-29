@@ -43,11 +43,14 @@ export function AskForm({
   features,
   via,
   onSent,
+  onCancel,
 }: {
   link: string;
   features: string[] | undefined | null;
   via?: string;
   onSent?: () => void;
+  /** in a window: the form ends it with the pair of buttons every window has */
+  onCancel?: () => void;
 }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
@@ -110,7 +113,10 @@ export function AskForm({
           {failure}
         </p>
       )}
-      <div className="crymerge__actions">
+      <div className={onCancel ? "modal__foot" : "crymerge__actions"}>
+        {onCancel && (
+          <Button size="sm" variant="ghost" onPress={onCancel} isDisabled={busy}>{t("team.cancel")}</Button>
+        )}
         <Button size="sm" isPending={busy} isDisabled={!shown.trim()} onPress={() => void send()}>
           {t("team.ask.do")}
         </Button>

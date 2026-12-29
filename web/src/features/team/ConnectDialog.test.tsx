@@ -598,7 +598,9 @@ test("«Перейти» на сервер, созданный заново: «�
   await paste("https://new.example.org/about#abc");
   expect(await screen.findByText("Ножи и рецепты")).toBeInTheDocument();
   expect(screen.queryByText(ru.team.ask_invite)).not.toBeInTheDocument();
-  expect(await screen.findByRole("button", { name: ru.team.ask.do })).toBeInTheDocument();
+  const ask = await screen.findByRole("button", { name: ru.team.ask.do });
+  // the two answers of the window stand together, and «Отмена» is there once
+  expect(screen.getByRole("button", { name: ru.team.cancel }).parentElement).toBe(ask.parentElement);
 });
 
 test("закрытая ссылка на кристалл — «Ссылка закрыта»", async () => {
