@@ -9,7 +9,17 @@ import { HttpResponse, http } from "msw";
 import { refreshVersions } from "../../api/queries/versions";
 import mainRu from "../../i18n/ru.json";
 import { server } from "../../mocks/node";
-import { ADDED, CLOUD_REF, ITEM, LAB, R, resultDigest, VERSIONED, versionsMock } from "../../mocks/versions";
+import {
+  ADDED,
+  CLOUD_REF,
+  ITEM,
+  LAB,
+  mergePreview,
+  R,
+  resultDigest,
+  VERSIONED,
+  versionsMock,
+} from "../../mocks/versions";
 import { renderWithApp } from "../../test/render";
 import { waitingSave } from "../../test/waitingSave";
 import { Author } from "../../ui/Author";
@@ -785,7 +795,7 @@ test("a server of 0.1.0a19: the places stand by their names, a text of one's own
         ],
         result: {
           payload: {},
-          changes: [{ field: "tags", kind: "set", added: [{ label: "повторный разбор" }], removed: [] }],
+          changes: mergePreview().result.changes.filter((c) => c.field === "tags"),
           digest: "sha256:r",
           open: 3,
         },
@@ -800,7 +810,7 @@ test("a server of 0.1.0a19: the places stand by their names, a text of one's own
   const body = within(screen.getByRole("radiogroup", { name: V.merge.what }));
   expect(body.getByRole("radio", { name: V.merge.text })).toBeInTheDocument();
   expect(screen.queryByText(/RU · строка/)).toBeNull();
-  expect(screen.queryByText("повторный разбор")).toBeNull();
+  expect(screen.queryByText(/закалка/)).toBeNull();
   expect(group(/Цена$/).queryByRole("radio", { name: V.merge.text })).toBeNull();
   // a value of the bibliography is read as words, not as it lies in the record
   const year = screen.getByRole("radio", { name: /^Анна\. 2022/ });

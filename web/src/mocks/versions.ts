@@ -501,7 +501,7 @@ export const ADDED: S["VersionPlace"] = {
   side: "other",
 };
 
-function mergePreview(body: Record<string, unknown> | null = null): S["VersionMergePreview"] {
+export function mergePreview(body: Record<string, unknown> | null = null): S["VersionMergePreview"] {
   const m = versionsMock;
   // no shared past proven (state unknown): no base, every difference is a place
   const unproven = m.state === "unknown";
