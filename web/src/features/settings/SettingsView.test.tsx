@@ -76,7 +76,8 @@ test("the mark finds a place that was still gray until the session answered", as
     }),
   );
   const { container } = await renderWithApp(<SettingsView initial="keeper" />);
-  expect(container.querySelector(".setview__sec .setgray")).toBeInTheDocument();
+  // Reserve lines for Documents, Apps and Catalyst. A server gets its section once known.
+  expect(container.querySelectorAll(".setview__sec .setgray")).toHaveLength(3);
   expect(container.querySelector(".setview__mark")).toHaveAttribute("hidden");
   release();
   expect(await menu().findByRole("button", { name: "Каталист" })).toHaveAttribute("aria-current", "page");

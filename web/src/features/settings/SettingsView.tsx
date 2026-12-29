@@ -107,7 +107,7 @@ export function SettingsView({
   const kind = kindOf(spot.page);
   const helper = spot.section === "keeper" ? helperOf(spot.page) : undefined;
   const finding = query.trim() !== "";
-  const places = PLACES.filter((x) => !known || allows(met, x.needs));
+  const places = PLACES.filter((x) => (known ? allows(met, x.needs) : !x.needs?.includes("server")));
 
   const go = (next: Spot, focus?: string, row?: string) => {
     const step = next.section === spot.section && !finding ? depth(next) - depth(spot) : 0;

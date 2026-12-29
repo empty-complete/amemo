@@ -259,7 +259,7 @@ test("«Ввести ключ» by words: the own-key line, no «Провери�
   const user = userEvent.setup();
   const region = await profile();
   const dialog = await enterWindow(user, region);
-  expect(within(dialog).getByText(/^Только свой ключ · личных записей здесь: \d+$/)).toBeInTheDocument();
+  expect(within(dialog).getByText("Вводите только свой ключ.")).toBeInTheDocument();
   expect(within(dialog).getByRole("button", { name: "Файл" })).toBeInTheDocument();
   // the file mode is open from the start: its own button opens the picker, the tab only switches
   expect(within(dialog).getByRole("button", { name: "Выбрать файл" })).toBeInTheDocument();

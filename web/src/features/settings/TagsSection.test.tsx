@@ -201,6 +201,10 @@ test("an invalid new name shows an error under the field, an existing tag passes
   expect(field).toHaveAccessibleDescription("Только буквы, цифры, _ и -");
   expect(screen.getByRole("button", { name: "Сохранить" })).toBeDisabled();
   await user.clear(field);
+  await user.type(field, "#123");
+  expect(field).toHaveAccessibleDescription("Нужна хотя бы одна буква");
+  expect(screen.getByRole("button", { name: "Сохранить" })).toBeDisabled();
+  await user.clear(field);
   await user.type(field, "проект/кампус");
   expect(screen.queryByRole("alert")).toBeNull();
   expect(screen.getByRole("button", { name: "Сохранить" })).toBeEnabled();

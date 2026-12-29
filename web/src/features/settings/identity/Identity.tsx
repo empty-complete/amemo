@@ -285,7 +285,6 @@ export function Identity({ onMake, children }: { onMake: () => void; children: R
           <Words onClose={() => setOpen(null)} />
         ) : open === "enter" ? (
           <EnterKey
-            personal={me.data.personal ?? 0}
             hasKey={!!shown}
             unsaved={state === "open"}
             onClose={() => setOpen(null)}
