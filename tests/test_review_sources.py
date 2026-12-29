@@ -86,7 +86,7 @@ def test_changed_quotes_leave_out_a_quote_that_still_stands(kb, store, docs, mon
 
 def test_an_edit_of_the_label_preserves_a_decomposed_quote(kb, store, docs):
     quote = "Кронштеи\u0306н КБ-14 крепится анкером."
-    write(docs, V1)
+    write(docs, V1.replace("Кронштейн КБ-14 крепится анкером.", quote))
     body = atom("@a", sources=[source_md(NOTE, quote)])
     first = send(kb, store, docs, body, agent=PERSON).records[0]
     edited = {**body, "label": {"ru": "Крепление кронштейна"}}
