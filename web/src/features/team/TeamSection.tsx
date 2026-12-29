@@ -18,6 +18,8 @@ import { Cure } from "../../ui/Cure";
 import { dayText, formatDate } from "../../ui/format";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
+import { Leaving } from "../../ui/Leaving";
+import { MovingRows, shortOrder } from "../../ui/motion/RowsMove";
 import { RegionState } from "../../ui/RegionState";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Select } from "../../ui/Select";
@@ -323,7 +325,7 @@ function Members({
           </Row>
         )}
         {!filtered.length && <None>{t("settings.none")}</None>}
-        <ul className="setlist">
+        <MovingRows className="setlist" order={query ? null : shortOrder(filtered, (m) => m.uid)}>
           {filtered.map((m) => {
             const last = m.role === "admin" && admins === 1;
             const actions = [];
@@ -378,54 +380,53 @@ function Members({
               />
             );
           })}
-        </ul>
+        </MovingRows>
         {failure && <Fault role="alert">{failure}</Fault>}
       </Group>
-      {adding && (
-        <DeviceFor
-          api={invites.api}
-          member={adding}
-          tokens={byPerson.get(adding.uid) ?? []}
-          listed={tokens}
-          onMade={refresh}
-          onClose={() => setAdding(null)}
-        />
-      )}
-      {step && (
-        <Confirm
-          title={t("team.section.step_down")}
-          text={t("team.section.step_why")}
-          action={t("team.section.step_yes")}
-          onClose={() => setStep(null)}
-          run={async () => {
-            await api.setRole(step.uid, step.role);
-            refresh();
-            await qc.invalidateQueries({ queryKey: ["session"] });
-            await qc.invalidateQueries({ queryKey: ["crystals"] });
-          }}
-        />
-      )}
       <Removed api={api} gone={members.data.members.filter((m) => m.removed_at)} onMade={refresh} />
-      {naming && (
-        <MakeOwner
-          name={naming.member.name ?? naming.member.agent}
-          to={naming.to}
-          fresh={naming.fresh}
-          onClose={() => setNaming(null)}
-          run={(sign, password) => change(naming.member, sign ? { to: naming.to, password } : undefined)}
-        />
-      )}
-      {removing && (
-        <RemoveMember
-          api={invites.api}
-          member={removing}
-          members={members.data.members}
-          invites={invites}
-          refresh={() => members.refetch()}
-          onClose={() => setRemoving(null)}
-          onDone={refresh}
-        />
-      )}
+      <Leaving>
+        {adding ? (
+          <DeviceFor
+            api={invites.api}
+            member={adding}
+            tokens={byPerson.get(adding.uid) ?? []}
+            listed={tokens}
+            onMade={refresh}
+            onClose={() => setAdding(null)}
+          />
+        ) : step ? (
+          <Confirm
+            title={t("team.section.step_down")}
+            text={t("team.section.step_why")}
+            action={t("team.section.step_yes")}
+            onClose={() => setStep(null)}
+            run={async () => {
+              await api.setRole(step.uid, step.role);
+              refresh();
+              await qc.invalidateQueries({ queryKey: ["session"] });
+              await qc.invalidateQueries({ queryKey: ["crystals"] });
+            }}
+          />
+        ) : naming ? (
+          <MakeOwner
+            name={naming.member.name ?? naming.member.agent}
+            to={naming.to}
+            fresh={naming.fresh}
+            onClose={() => setNaming(null)}
+            run={(sign, password) => change(naming.member, sign ? { to: naming.to, password } : undefined)}
+          />
+        ) : removing ? (
+          <RemoveMember
+            api={invites.api}
+            member={removing}
+            members={members.data.members}
+            invites={invites}
+            refresh={() => members.refetch()}
+            onClose={() => setRemoving(null)}
+            onDone={refresh}
+          />
+        ) : null}
+      </Leaving>
     </section>
   );
 }
@@ -461,14 +462,16 @@ function DeviceLink({
             errorText(add.error, t("region.offline"))}
         </Fault>
       )}
-      {add.data && (
-        <LinkWindow
-          title={title}
-          made={add.data}
-          note={t(readmit ? "team.section.readmit_note" : "team.section.add_device_note")}
-          onClose={add.reset}
-        />
-      )}
+      <Leaving>
+        {add.data && (
+          <LinkWindow
+            title={title}
+            made={add.data}
+            note={t(readmit ? "team.section.readmit_note" : "team.section.add_device_note")}
+            onClose={add.reset}
+          />
+        )}
+      </Leaving>
     </>
   );
 }
@@ -478,7 +481,7 @@ function Removed({ api, gone, onMade }: { api: TeamApi; gone: TeamMember[]; onMa
   if (gone.length === 0) return null;
   return (
     <Group title={t("team.section.removed_members")}>
-      <ul className="setlist">
+      <MovingRows className="setlist" order={shortOrder(gone, (m) => m.uid)}>
         {gone.map((m) => (
           <Item
             key={m.uid}
@@ -488,7 +491,7 @@ function Removed({ api, gone, onMade }: { api: TeamApi; gone: TeamMember[]; onMa
             action={<DeviceLink api={api} member={m.uid} readmit onMade={onMade} />}
           />
         ))}
-      </ul>
+      </MovingRows>
     </Group>
   );
 }
@@ -600,7 +603,7 @@ function Devices({
   const names = new Map((members.data?.members ?? []).map((m) => [m.uid, m.name ?? m.agent]));
   const title = t(admin ? "team.section.devices" : "team.section.my_devices");
   const rows = (items: TeamToken[]) => (
-    <ul className="setlist">
+    <MovingRows className="setlist" order={shortOrder(items, (tk) => tk.id)}>
       {items.map((tk) => {
         const name = tokenName(tk);
         const owner = names.get(tk.person) ?? (admin ? tk.person.slice(0, 8) : null);
@@ -630,7 +633,7 @@ function Devices({
           />
         );
       })}
-    </ul>
+    </MovingRows>
   );
   return (
     <>
@@ -664,11 +667,13 @@ function Devices({
           )}
         </Group>
       </section>
-      {all && (
-        <Window title={t("team.section.all_devices")} onOpenChange={showAll}>
-          <Group>{rows(devices)}</Group>
-        </Window>
-      )}
+      <Leaving>
+        {all && (
+          <Window title={t("team.section.all_devices")} onOpenChange={showAll}>
+            <Group>{rows(devices)}</Group>
+          </Window>
+        )}
+      </Leaving>
       {invites.older ? (
         <ServerOlder />
       ) : (
@@ -692,23 +697,24 @@ function Devices({
           {tokens.isSuccess && (agents.length ? rows(agents) : <None>{t("team.section.agents_empty")}</None>)}
         </Group>
       )}
-      {creating && (
-        <AgentWindow api={invites.api} {...creating} onMade={refresh} onClose={() => create(null)} />
-      )}
-      {revoking && (
-        <RevokeDevice
-          api={api}
-          invites={invites}
-          token={revoking}
-          tokens={live.filter((tk) => tk.person === revoking.person)}
-          current={current}
-          title={t("team.section.revoke_title", { device: deviceName(revoking, t) })}
-          text={t(revoking.agent ? "team.section.revoke_agent" : "team.section.revoke_text")}
-          extra={revoking.id === current ? t("team.section.revoke_this") : undefined}
-          onClose={() => setRevoking(null)}
-          onDone={refresh}
-        />
-      )}
+      <Leaving>
+        {creating ? (
+          <AgentWindow api={invites.api} {...creating} onMade={refresh} onClose={() => create(null)} />
+        ) : revoking ? (
+          <RevokeDevice
+            api={api}
+            invites={invites}
+            token={revoking}
+            tokens={live.filter((tk) => tk.person === revoking.person)}
+            current={current}
+            title={t("team.section.revoke_title", { device: deviceName(revoking, t) })}
+            text={t(revoking.agent ? "team.section.revoke_agent" : "team.section.revoke_text")}
+            extra={revoking.id === current ? t("team.section.revoke_this") : undefined}
+            onClose={() => setRevoking(null)}
+            onDone={refresh}
+          />
+        ) : null}
+      </Leaving>
     </>
   );
 }
@@ -823,65 +829,67 @@ function Invitations({
           </Button>
         }
       >
-        {made ? (
-          <LinkWindow title={t("team.section.invite")} made={made} onClose={close} />
-        ) : open ? (
-          <Window title={t("team.section.invite")} busy={busy} onOpenChange={(show) => !show && close()}>
-            <Group>
-              <Row label={t("team.section.invite_role")}>
-                <Select
-                  line
-                  label={t("team.section.invite_role")}
-                  value={role}
-                  disabled={busy}
-                  onChange={(v) => setRole(v as TeamRole)}
-                >
-                  {roles.map((r) => (
-                    <option key={r} value={r}>
-                      {t(`team.section.invite_${r}`)}
-                    </option>
-                  ))}
-                </Select>
-              </Row>
-              {mine === "admin" && !!authors.data?.length && (
-                <Row label={t("team.section.who")}>
-                  <Select label={t("team.section.who")} value={who} onChange={setWho} disabled={busy}>
-                    <option value="">{t("team.section.new_person")}</option>
-                    {authors.data.map((a) => (
-                      <option key={a.uid} value={a.uid}>
-                        {t("team.section.author", { name: a.name ?? a.uid.slice(0, 8), count: a.records })}
+        <Leaving>
+          {made ? (
+            <LinkWindow title={t("team.section.invite")} made={made} onClose={close} />
+          ) : open ? (
+            <Window title={t("team.section.invite")} busy={busy} onOpenChange={(show) => !show && close()}>
+              <Group>
+                <Row label={t("team.section.invite_role")}>
+                  <Select
+                    line
+                    label={t("team.section.invite_role")}
+                    value={role}
+                    disabled={busy}
+                    onChange={(v) => setRole(v as TeamRole)}
+                  >
+                    {roles.map((r) => (
+                      <option key={r} value={r}>
+                        {t(`team.section.invite_${r}`)}
                       </option>
                     ))}
                   </Select>
                 </Row>
-              )}
-              <Row label={t("team.section.invite_days")}>
-                <Select
-                  line
-                  label={t("team.section.invite_days")}
-                  value={days}
-                  onChange={setDays}
-                  disabled={busy}
-                >
-                  {DAYS.map((d) => (
-                    <option key={d} value={String(d)}>
-                      {t("team.section.days", { count: d })}
-                    </option>
-                  ))}
-                </Select>
-              </Row>
-            </Group>
-            {failure && <Fault role="alert">{failure}</Fault>}
-            <WindowFoot>
-              <Button size="sm" variant="ghost" onPress={close} isDisabled={busy}>
-                {t("team.cancel")}
-              </Button>
-              <Button size="sm" isPending={busy} onPress={() => void invite()}>
-                {t("team.section.create_link")}
-              </Button>
-            </WindowFoot>
-          </Window>
-        ) : null}
+                {mine === "admin" && !!authors.data?.length && (
+                  <Row label={t("team.section.who")}>
+                    <Select label={t("team.section.who")} value={who} onChange={setWho} disabled={busy}>
+                      <option value="">{t("team.section.new_person")}</option>
+                      {authors.data.map((a) => (
+                        <option key={a.uid} value={a.uid}>
+                          {t("team.section.author", { name: a.name ?? a.uid.slice(0, 8), count: a.records })}
+                        </option>
+                      ))}
+                    </Select>
+                  </Row>
+                )}
+                <Row label={t("team.section.invite_days")}>
+                  <Select
+                    line
+                    label={t("team.section.invite_days")}
+                    value={days}
+                    onChange={setDays}
+                    disabled={busy}
+                  >
+                    {DAYS.map((d) => (
+                      <option key={d} value={String(d)}>
+                        {t("team.section.days", { count: d })}
+                      </option>
+                    ))}
+                  </Select>
+                </Row>
+              </Group>
+              {failure && <Fault role="alert">{failure}</Fault>}
+              <WindowFoot>
+                <Button size="sm" variant="ghost" onPress={close} isDisabled={busy}>
+                  {t("team.cancel")}
+                </Button>
+                <Button size="sm" isPending={busy} onPress={() => void invite()}>
+                  {t("team.section.create_link")}
+                </Button>
+              </WindowFoot>
+            </Window>
+          ) : null}
+        </Leaving>
         {list.isPending ? (
           <RegionState state="loading" />
         ) : list.isError ? (
@@ -891,7 +899,7 @@ function Invitations({
             <None>{t("team.section.none_unused")}</None>
           </div>
         ) : (
-          <ul className="setlist">
+          <MovingRows className="setlist" order={shortOrder(unused, (i) => i.id)}>
             {unused.map((i) =>
               waiting(i.id) || sending.has(i.id) ? (
                 <Item
@@ -926,7 +934,7 @@ function Invitations({
                 />
               ),
             )}
-          </ul>
+          </MovingRows>
         )}
         {mine === "admin" && invites.known && (
           <WhoInvites api={invites.api} place={place} passOn={invites.passOn} />
@@ -984,15 +992,17 @@ function Log({ api, place }: { api: TeamApi; place: TeamPlace }) {
         )}
         {entries.length > 5 && <PageRow label={t("team.section.all_log")} onOpen={() => setOpen(true)} />}
       </Group>
-      {open && (
-        <Window title={t("team.section.all_log")} onOpenChange={setOpen}>
-          {Array.from(days, ([day, items]) => (
-            <Group key={day} title={day} dense>
-              {rows(items)}
-            </Group>
-          ))}
-        </Window>
-      )}
+      <Leaving>
+        {open && (
+          <Window title={t("team.section.all_log")} onOpenChange={setOpen}>
+            {Array.from(days, ([day, items]) => (
+              <Group key={day} title={day} dense>
+                {rows(items)}
+              </Group>
+            ))}
+          </Window>
+        )}
+      </Leaving>
     </section>
   );
 }

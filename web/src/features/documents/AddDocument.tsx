@@ -6,6 +6,7 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
+import { Leaving } from "../../ui/Leaving";
 import { inDesktop, pickFiles } from "../../ui/pickFiles";
 import { keep, recalled } from "../../ui/remember";
 import { Window, WindowFoot } from "../../ui/Window";
@@ -140,66 +141,70 @@ export function AddDocument({ onImport, onFolder }: Props) {
           e.target.value = "";
         }}
       />
-      {dialog && (
-        <Window title={t("docs.page.title")} onOpenChange={(open) => !open && setDialog(undefined)}>
-          <Row
-            label={t(link ? "docs.page.id" : "docs.path")}
-            info={link && t("docs.page.id_info")}
-            fault={invalid ? t("docs.page.invalid") : add.error && errorText(add.error, t("region.offline"))}
-          >
-            <input
-              className="fld"
-              aria-label={t(link ? "docs.page.id" : "docs.path")}
-              placeholder={link ? "10.5555/…" : undefined}
-              value={path}
-              disabled={preview.isPending || add.isPending}
-              onChange={(e) => {
-                setPath(e.target.value);
-                preview.reset();
-                add.reset();
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !answer?.known) send();
-              }}
-            />
-          </Row>
-          {answer?.known && <p>{t("docs.page.known")}</p>}
-          {answer?.line && <p>{answer.line}</p>}
-          {answer?.bib?.status === "retracted" && <Fault>{t("docs.page.retracted")}</Fault>}
-          {preview.isSuccess && !answer?.line && (
-            <Row label={t("docs.page.nothing")} hint={t("docs.page.verify")} />
-          )}
-          {preview.error &&
-            !invalid &&
-            (offline ? (
-              <Row label={t("docs.page.offline")} hint={t("docs.page.network")} />
-            ) : (
-              <Fault role="alert">
-                {code === "lookup_busy"
-                  ? t("docs.page.busy")
-                  : errorText(preview.error, t("docs.page.read_failed"))}
-              </Fault>
-            ))}
-          <WindowFoot>
-            {answer?.known ? (
-              <Link {...recordPath(`atm:${answer.known}`)}>{t("docs.file.do.open")}</Link>
-            ) : (
-              <Button
-                size="sm"
-                isDisabled={!path.trim()}
-                isPending={preview.isPending || add.isPending}
-                onPress={send}
-              >
-                {!link || answer?.bib
-                  ? t("docs.do.add")
-                  : preview.error && !invalid
-                    ? t("docs.page.retry")
-                    : t("docs.file.do.find")}
-              </Button>
+      <Leaving>
+        {dialog && (
+          <Window title={t("docs.page.title")} onOpenChange={(open) => !open && setDialog(undefined)}>
+            <Row
+              label={t(link ? "docs.page.id" : "docs.path")}
+              info={link && t("docs.page.id_info")}
+              fault={
+                invalid ? t("docs.page.invalid") : add.error && errorText(add.error, t("region.offline"))
+              }
+            >
+              <input
+                className="fld"
+                aria-label={t(link ? "docs.page.id" : "docs.path")}
+                placeholder={link ? "10.5555/…" : undefined}
+                value={path}
+                disabled={preview.isPending || add.isPending}
+                onChange={(e) => {
+                  setPath(e.target.value);
+                  preview.reset();
+                  add.reset();
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !answer?.known) send();
+                }}
+              />
+            </Row>
+            {answer?.known && <p>{t("docs.page.known")}</p>}
+            {answer?.line && <p>{answer.line}</p>}
+            {answer?.bib?.status === "retracted" && <Fault>{t("docs.page.retracted")}</Fault>}
+            {preview.isSuccess && !answer?.line && (
+              <Row label={t("docs.page.nothing")} hint={t("docs.page.verify")} />
             )}
-          </WindowFoot>
-        </Window>
-      )}
+            {preview.error &&
+              !invalid &&
+              (offline ? (
+                <Row label={t("docs.page.offline")} hint={t("docs.page.network")} />
+              ) : (
+                <Fault role="alert">
+                  {code === "lookup_busy"
+                    ? t("docs.page.busy")
+                    : errorText(preview.error, t("docs.page.read_failed"))}
+                </Fault>
+              ))}
+            <WindowFoot>
+              {answer?.known ? (
+                <Link {...recordPath(`atm:${answer.known}`)}>{t("docs.file.do.open")}</Link>
+              ) : (
+                <Button
+                  size="sm"
+                  isDisabled={!path.trim()}
+                  isPending={preview.isPending || add.isPending}
+                  onPress={send}
+                >
+                  {!link || answer?.bib
+                    ? t("docs.do.add")
+                    : preview.error && !invalid
+                      ? t("docs.page.retry")
+                      : t("docs.file.do.find")}
+                </Button>
+              )}
+            </WindowFoot>
+          </Window>
+        )}
+      </Leaving>
     </>
   );
 }

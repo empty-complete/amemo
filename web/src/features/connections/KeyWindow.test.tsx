@@ -17,6 +17,7 @@ import {
   says,
   sentFromHere,
 } from "../../test/apps";
+import { holdLeaving } from "../../test/leaving";
 import { choose, selectTrigger } from "../../test/select";
 import { flushAll } from "../write/submitQueue";
 
@@ -40,7 +41,7 @@ const RIGHTS = { own: "service", cloud: "read", crystals: { [MAIN_CRYSTAL]: "ser
 test("a key is seen once: closing before a copy asks, and green comes with the first call", async () => {
   const user = userEvent.setup();
   const sent = sentFromHere();
-  const { reread } = await appsPage();
+  const { reread, client } = await appsPage();
   const typed = await form(user, "Zed");
   await user.click(within(typed).getByRole("button", { name: "Создать ключ" }));
   const made = await dialog("Zed");
@@ -63,8 +64,17 @@ test("a key is seen once: closing before a copy asks, and green comes with the f
   db.access.grants = [{ ...grant, last_used_at: new Date().toISOString() }];
   await reread();
   expect(await within(made).findByText("Подключено")).toBeInTheDocument();
+  const leave = holdLeaving();
   await user.click(within(made).getByRole("button", { name: "Готово" }));
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(made.closest(".modal-overlay")).toHaveAttribute("inert");
+  expect(made).toBeInTheDocument();
+  expect(made).toHaveTextContent("amk_");
+  await leave.done();
+  expect(made).not.toBeInTheDocument();
+  await waitFor(() => {
+    const held = client.getMutationCache().getAll();
+    expect(held.some((m) => JSON.stringify(m.state.data)?.includes("amk_"))).toBe(false);
+  });
   // the page never shows it again
   expect(document.body).not.toHaveTextContent("amk_");
 });

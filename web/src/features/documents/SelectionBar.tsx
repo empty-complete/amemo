@@ -6,6 +6,7 @@ import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
 import { Check } from "../../ui/Check";
 import { IconButton } from "../../ui/IconButton";
+import { Leaving, useStays } from "../../ui/Leaving";
 import { useReferenceWindow } from "../references/open";
 import { failed, remark, say } from "../write/submitQueue";
 import { useZoteroOn } from "../zotero/useZoteroOn";
@@ -140,8 +141,9 @@ export function SelectionBar({
     onError: error,
   });
   const label = t("docs.selected", { count: rows.length });
+  const here = useStays();
   return (
-    <section className="docs-select" aria-label={label}>
+    <section className={here ? "docs-select" : undefined} aria-label={label} hidden={!here}>
       {every && (
         <Check checked={every.on} disabled={every.busy} onChange={every.pick}>
           {label}
@@ -194,19 +196,20 @@ export function SelectionBar({
       />
       <IconButton icon="cross" label={t("docs.do.clear")} onPress={clear} />
       {list.window}
-      {dialog === "export" && (
-        <Suspense fallback={null}>
-          <Export
-            source={{ refs }}
-            count={refs.length}
-            left={left.length}
-            onClose={() => setDialog(undefined)}
-          />
-        </Suspense>
-      )}
-      {(dialog === "fill" || dialog === "send") && (
-        <CardAction cards={cards} action={dialog} close={() => setDialog(undefined)} done={done} />
-      )}
+      <Leaving>
+        {dialog === "export" ? (
+          <Suspense fallback={null}>
+            <Export
+              source={{ refs }}
+              count={refs.length}
+              left={left.length}
+              onClose={() => setDialog(undefined)}
+            />
+          </Suspense>
+        ) : dialog ? (
+          <CardAction cards={cards} action={dialog} close={() => setDialog(undefined)} done={done} />
+        ) : null}
+      </Leaving>
     </section>
   );
 }

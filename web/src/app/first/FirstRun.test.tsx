@@ -12,6 +12,7 @@ import { keyMock, SAMPLE_IDS } from "../../mocks/keys";
 import { server } from "../../mocks/node";
 import { noKey, peopleMock } from "../../mocks/people";
 import { sentFromHere } from "../../test/apps";
+import { holdLeaving } from "../../test/leaving";
 import { renderWithApp } from "../../test/render";
 import { FirstRun } from "./FirstRun";
 import { useFirstShown } from "./shown";
@@ -64,8 +65,11 @@ test("only the name is asked: «Готово» signs the card, «Дальше» 
   expect(press(step, "Сохранить ключ")).toBeInTheDocument();
   await user.click(press(step, "Обратная сторона"));
   expect(within(step).getByText("Подпись верна")).toBeInTheDocument();
+  const leave = holdLeaving();
   await user.click(press(step, "Дальше"));
   expect(await apps()).toBeInTheDocument();
+  expect(step).not.toBeInTheDocument();
+  await leave.done();
   // nothing else opens by itself over the second window
   expect(screen.getByText("ждёт")).toBeInTheDocument();
 });
@@ -83,8 +87,11 @@ test("«Где пользоваться amemo» is the list of the settings; clo
   expect(press(step, "Позже")).toBeInTheDocument();
   // what is connected here leaves the window open, and nothing is put off any more
   await user.click(press(step, "Подключить, Codex · lab"));
+  const leave = holdLeaving();
   await user.click(await within(step).findByRole("button", { name: "Готово" }));
   expect(await screen.findByText("свободно")).toBeInTheDocument();
+  expect(step.closest(".modal-overlay")).toHaveAttribute("inert");
+  await leave.done();
   await waitFor(() => expect(screen.queryByRole("dialog", APPS)).toBeNull());
   // an answer, not only «seen»: without one the service offers the step again after every update
   await waitFor(() => expect(sent).toContainEqual(["connections/wizard", { steps: { apps: "accepted" } }]));

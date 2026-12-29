@@ -12,6 +12,7 @@ import { ChipField, type ChipGroup } from "../../ui/ChipField";
 import { DayField } from "../../ui/DayField";
 import { isDay } from "../../ui/day";
 import { agentName } from "../../ui/format";
+import { Leaving } from "../../ui/Leaving";
 import { pickText } from "../../ui/lang";
 import { Select } from "../../ui/Select";
 import { Window, WindowFoot } from "../../ui/Window";
@@ -157,20 +158,22 @@ function useExport() {
           </Button>
         </Row>
       )}
-      {details && result && (
-        <Window title={t("transfer.omissions", { count: result.total })} onOpenChange={setDetails}>
-          <ul className="setlist">
-            {result.left.map((r) => (
-              <Item key={r.why + r.ref} name={r.label} state={t("transfer.why_" + r.why)} />
-            ))}
-          </ul>
-          <WindowFoot>
-            <Button size="sm" onPress={() => setDetails(false)}>
-              {t("window.close")}
-            </Button>
-          </WindowFoot>
-        </Window>
-      )}
+      <Leaving>
+        {details && result && (
+          <Window title={t("transfer.omissions", { count: result.total })} onOpenChange={setDetails}>
+            <ul className="setlist">
+              {result.left.map((r) => (
+                <Item key={r.why + r.ref} name={r.label} state={t("transfer.why_" + r.why)} />
+              ))}
+            </ul>
+            <WindowFoot>
+              <Button size="sm" onPress={() => setDetails(false)}>
+                {t("window.close")}
+              </Button>
+            </WindowFoot>
+          </Window>
+        )}
+      </Leaving>
     </>
   );
   return { busy, run, clear, status, error, stop: () => current.current?.abort() };

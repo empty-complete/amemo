@@ -23,6 +23,23 @@
   gap: var(--s-xs);
   justify-items: start;
 }
+.srcpanel__head .toggle-button[data-selected] {
+  background: none;
+}
+.srcpanel__head .srcpanel__mark {
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--toggle-button-bg-selected);
+  transition:
+    translate 420ms var(--sp-move),
+    width 420ms var(--sp-move),
+    height 420ms var(--sp-move);
+}
+.srcpanel__head .toggle-button:is([data-hovered], [data-pressed]) .srcpanel__mark {
+  background: var(--toggle-button-bg-selected-hover);
+}
 .srcpanel__file {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);

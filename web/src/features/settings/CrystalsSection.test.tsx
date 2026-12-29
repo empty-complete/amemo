@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { db, MAIN_CRYSTAL } from "../../mocks/db";
 import { connectTeam, TEAM } from "../../mocks/team";
+import { holdLeaving } from "../../test/leaving";
 import { renderWithApp } from "../../test/render";
 import { choose, selectTrigger } from "../../test/select";
 import { rememberTarget } from "../crystals/choice";
@@ -239,9 +240,13 @@ test("projects: an empty list has only the button; the form takes focus, Esc clo
   await user.click(open);
   const form = screen.getByRole("form", { name: "Папка для агентов" });
   expect(within(form).getByRole("textbox", { name: "Папка" })).toHaveFocus();
+  const leave = holdLeaving();
   await user.keyboard("{Escape}");
-  expect(screen.queryByRole("form", { name: "Папка для агентов" })).not.toBeInTheDocument();
-  await waitFor(() => expect(screen.getByRole("button", { name: "Добавить папку" })).toHaveFocus());
+  expect(form.closest(".modal-overlay")).toHaveAttribute("inert");
+  await waitFor(() => expect(open).toHaveFocus());
+  await leave.done();
+  expect(form).not.toBeInTheDocument();
+  expect(open).toHaveFocus();
 });
 
 test("projects: refusals in the person's language, and a stale project unbinds with a true sentence", async () => {

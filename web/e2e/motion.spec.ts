@@ -99,6 +99,78 @@ test("a window grows out of the press; with the effects off it only fades in", a
   expect(await moves(page)).toEqual([["opacity"], []]);
 });
 
+test("a settings page slides, the folder window leaves and the rows trade places", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("amemo.effects", "calm");
+    const kept = {
+      root: "/work/kept",
+      crystal: "0193b000-0000-7000-8000-000000000001",
+      crystal_name: "Основной",
+      state: "trusted",
+      requested_at: "2026-12-14T10:00:00Z",
+      decided_at: "2026-12-14T10:05:00Z",
+    };
+    sessionStorage.setItem("amemo.mock.db", JSON.stringify({ session: { local: true }, projects: [kept] }));
+  });
+  const speed = await open(page);
+  await opener(page).click();
+  const win = page.locator(".setwin");
+  await win.getByRole("button", { name: "Кристаллы", exact: true }).click();
+  await win.getByRole("button", { name: "Основной", exact: true }).click();
+  const folders = win.getByRole("button", { name: /^Папки/ });
+  await expect(folders).toBeVisible();
+  await expect.poll(() => plays(page, ".setview__page, .setwin")).toEqual([]);
+  await speed(0.01);
+  await folders.click();
+  await expect.poll(() => plays(page, ".setview__page")).toEqual(["opacity", "translate"]);
+  expect(await plays(page, ".setview__nav")).toEqual([]);
+  await speed(1);
+  await expect.poll(() => stand(page, ".setview__page")).toBe(true);
+
+  const items = win.getByRole("list", { name: "Проекты" }).getByRole("listitem");
+  const kept = items.filter({ hasText: "kept" });
+  const top = () => kept.evaluate((el) => Math.round(el.getBoundingClientRect().top));
+  const rows = ".crystals-set__projects li";
+  const first = await top();
+  const add = win.getByRole("button", { name: "Добавить", exact: true });
+  await add.click();
+  const dialog = page.getByRole("dialog", { name: "Папка для агентов" });
+  await dialog.getByRole("textbox", { name: "Папка" }).fill("/work/added");
+  await expect.poll(() => plays(page, ".modal")).toEqual([]);
+  await speed(0.01);
+  await dialog.getByRole("button", { name: "Привязать" }).click();
+  const leaving = page.locator(".modal-overlay[data-exiting]");
+  await expect(leaving).toHaveAttribute("inert", "");
+  await expect(leaving).toHaveCSS("pointer-events", "none");
+  await expect(add).toBeFocused();
+  await expect(items).toHaveCount(2);
+  await expect.poll(() => plays(page, rows)).toEqual(["opacity", "translate"]);
+  const adding = await top();
+  await speed(1);
+  await expect(leaving).toHaveCount(0);
+  await expect.poll(() => plays(page, rows)).toEqual([]);
+  const last = await top();
+  expect(last).toBeGreaterThan(adding);
+
+  await speed(0.01);
+  const added = items.filter({ hasText: "added" });
+  await added.getByRole("button", { name: "Отвязать" }).click();
+  await expect.poll(() => plays(page, rows)).toEqual(["translate"]);
+  expect(await top()).toBeGreaterThan(first);
+  await speed(1);
+  await expect.poll(top).toBe(first);
+
+  // With motion off even the slow clock holds nothing on the screen.
+  await page.evaluate(() => {
+    document.documentElement.dataset.move = "still";
+  });
+  await speed(0.01);
+  await add.click();
+  await dialog.getByRole("button", { name: "Закрыть" }).click();
+  await expect(win).toBeVisible();
+  await expect(page.locator(".modal:not(.setwin)")).toHaveCount(0);
+});
+
 test("a fold opens and closes by its height with what is in it", async ({ page }) => {
   const speed = await open(page);
   await page.goto("./base");

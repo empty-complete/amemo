@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
 import { lazy, type ReactNode, Suspense, useMemo, useState } from "react";
+import { SelectionIndicator } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { contentUrl, q } from "../../api/queries";
@@ -489,6 +490,7 @@ export function SourcePanel({
                 id={String(i)}
                 aria-label={t("source.which", { n: i + 1 })}
               >
+                <SelectionIndicator className="srcpanel__mark chosen-mark" />
                 {i > 0 && <ToggleButtonGroup.Separator />}
                 {i + 1}
               </ToggleButton>

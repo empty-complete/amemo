@@ -9,6 +9,7 @@ import { q } from "../../api/queries";
 import { crystalApi, refreshCrystals } from "../../api/queries/crystals";
 import { refreshTeam, remoteApi } from "../../api/queries/team";
 import { Icon } from "../../ui/icons";
+import { Leaving } from "../../ui/Leaving";
 import { RegionState } from "../../ui/RegionState";
 import { Select } from "../../ui/Select";
 import { Window, WindowFoot } from "../../ui/Window";
@@ -278,25 +279,25 @@ function Crystals({ page, go, become }: PageProps) {
               </Row>
             )}
           </Group>
-          {dialog === "merge" && (
-            <MergeDialog from={current} crystals={crystals} onClose={close} onMerged={done} />
-          )}
         </>
       )}
       {status && <None>{status}</None>}
-      {(dialog === "new" || dialog === "rename") && (
-        <Name crystals={crystals} current={current} close={close} />
-      )}
-      {dialog === "connect" && (
-        <Suspense fallback={null}>
-          <ConnectDialog
-            onClose={(message) => {
-              close();
-              if (message) say(message);
-            }}
-          />
-        </Suspense>
-      )}
+      <Leaving>
+        {dialog === "merge" && current && !remote ? (
+          <MergeDialog from={current} crystals={crystals} onClose={close} onMerged={done} />
+        ) : dialog === "new" || dialog === "rename" ? (
+          <Name crystals={crystals} current={current} close={close} />
+        ) : dialog === "connect" ? (
+          <Suspense fallback={null}>
+            <ConnectDialog
+              onClose={(message) => {
+                close();
+                if (message) say(message);
+              }}
+            />
+          </Suspense>
+        ) : null}
+      </Leaving>
     </>
   );
 }

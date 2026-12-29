@@ -4,6 +4,7 @@ import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { api } from "../../api/client";
 import { sampleNotice } from "../../mocks/catalystNotices";
 import { catalyst, catalystPage, rowOf } from "../../test/catalyst";
+import { holdLeaving } from "../../test/leaving";
 
 const press = (name: string | RegExp) => screen.findByRole("button", { name });
 /** «…» in the row of a sentence, and the deed in its menu. */
@@ -61,6 +62,22 @@ test("what he remembers can be corrected and forgotten, a lesson of his only for
   expect(lesson.getByText("Вернуть его не получится.")).toBeInTheDocument();
   await user.click(lesson.getByRole("button", { name: "Забыть" }));
   expect(await screen.findByText("Каталист ещё ничего не запомнил")).toBeInTheDocument();
+});
+
+test("the rule window leaves on Escape and gives the focus back to Add", async () => {
+  const user = userEvent.setup();
+  catalyst();
+  await catalystPage("memory/rules");
+  await screen.findByText("Правил пока нет");
+  const opener = await press("Добавить");
+  await user.click(opener);
+  const dialog = await screen.findByRole("dialog", { name: "Новое правило" });
+  const leave = holdLeaving();
+  await user.keyboard("{Escape}");
+  expect(dialog.closest(".modal-overlay")).toHaveAttribute("inert");
+  expect(opener).toHaveFocus();
+  await leave.done();
+  expect(dialog).not.toBeInTheDocument();
 });
 
 test("a rule is written by the person and taken away again", async () => {

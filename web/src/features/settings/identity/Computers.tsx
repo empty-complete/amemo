@@ -7,37 +7,42 @@ import { useTranslation } from "react-i18next";
 import { api, data } from "../../../api/client";
 import { dayText } from "../../../ui/format";
 import { Icon } from "../../../ui/icons";
+import { Leaving } from "../../../ui/Leaving";
+import { MovingRows, shortOrder } from "../../../ui/motion/RowsMove";
 import { Fault, Group, Item } from "../Row";
 import { AddComputer } from "./AddComputer";
 import { type Computer, type Identity, keyError, withWindow } from "./api";
 import { KeyDialog } from "./KeyDialog";
-import { RevokeComputer, type RevokeResult } from "./RevokeComputer";
+import type { RevokeResult } from "./RevokeComputer";
+
+export const computerName = (c: Computer) => c.label || c.key.slice(0, 4);
 
 export function Computers({
   me,
   onChange,
-  onNewKey,
+  onRevoke,
 }: {
   me: Identity;
   /** the Profile changed: read GET /identity again */
   onChange: () => void;
-  /** «Новый ключ» from the result of «Отозвать»; stolen — the key lay open on that computer */
-  onNewKey: (stolen: boolean) => void;
+  onRevoke: (computer: Computer) => void;
 }) {
   const { t, i18n } = useTranslation();
-  const [revoking, setRevoking] = useState<Computer | null>(null);
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState("");
   // «Да» with a saved key (locked): the password signs the statement, as in «Отозвать»
   const [asking, setAsking] = useState<Computer | null>(null);
   const [password, setPassword] = useState("");
+  const close = () => {
+    setPassword("");
+    setAsking(null);
+  };
   const rows = me.computers ?? [];
   if (!rows.length) return <AddComputer keyState={me.key?.state ?? "none"} />;
   const date = (at?: string | null) => {
     const d = at ? new Date(at) : null;
     return d && !Number.isNaN(d.getTime()) ? dayText(d, i18n.language) : "";
   };
-  const name = (c: Computer) => c.label || c.key.slice(0, 4);
   // the name is whatever that computer called itself: only the same code on both screens shows it is one's own
   const code = (c: Computer) => (
     <span className="keycomp__code">
@@ -62,7 +67,7 @@ export function Computers({
           }),
         ),
       );
-      setAsking(null);
+      close();
       onChange();
     } catch (e) {
       setFailure(keyError(e, t));
@@ -96,22 +101,26 @@ export function Computers({
   const since = (c: Computer) => {
     if (c.state === "revoked") return t("identity.revoked_at", { date: date(c.revoked) });
     if (c.state === "closed") return t("identity.closed");
-    if (c.waits_for) return t("identity.waits_for", { name: name(c), other: c.waits_for });
+    if (c.waits_for) return t("identity.waits_for", { name: computerName(c), other: c.waits_for });
     return c.since ? t("identity.since", { date: date(c.since) }) : undefined;
   };
   return (
     <Group short title={t("identity.computers")} action={<AddComputer keyState={me.key?.state ?? "none"} />}>
-      <ul className="setlist" aria-label={t("identity.computers")}>
+      <MovingRows
+        className="setlist"
+        aria-label={t("identity.computers")}
+        order={shortOrder(rows, (c) => c.key)}
+      >
         {rows.map((c) => (
           <Item
             key={c.key}
             mark={<Icon name="device" />}
             name={
               c.state === "ask"
-                ? t("identity.is_yours", { name: name(c) })
+                ? t("identity.is_yours", { name: computerName(c) })
                 : c.this
                   ? t("identity.this_device")
-                  : name(c)
+                  : computerName(c)
             }
             state={c.state === "ask" ? undefined : since(c)}
             done={c.this && !c.waits_for ? t("identity.here") : undefined}
@@ -121,7 +130,7 @@ export function Computers({
                   {t("identity.retry")}
                 </Button>
               ) : c.state === "other" || c.state === "closed" ? (
-                <Button size="sm" variant="outline" onPress={() => setRevoking(c)}>
+                <Button size="sm" variant="outline" onPress={() => onRevoke(c)}>
                   {t("identity.revoke")}
                 </Button>
               ) : null
@@ -130,7 +139,7 @@ export function Computers({
             {c.state === "ask" ? (
               <div className="keycomp__code">
                 {code(c)}
-                <Button size="sm" variant="ghost" onPress={() => setRevoking(c)}>
+                <Button size="sm" variant="ghost" onPress={() => onRevoke(c)}>
                   {t("identity.no")}
                 </Button>
                 <Button size="sm" isPending={busy === c.key} onPress={() => void yes(c)}>
@@ -148,64 +157,51 @@ export function Computers({
             ) : null}
           </Item>
         ))}
-      </ul>
+      </MovingRows>
       {failure && !asking && <Fault role="alert">{failure}</Fault>}
-      {asking && (
-        <KeyDialog
-          title={t("identity.is_yours", { name: name(asking) })}
-          guard={password ? t("identity.lose_text") : undefined}
-          busy={busy !== ""}
-          onClose={() => setAsking(null)}
-          actions={(cancel) => (
-            <>
-              <Button size="sm" variant="ghost" onPress={cancel} isDisabled={busy !== ""}>
-                {t("identity.cancel")}
-              </Button>
-              <Button
-                size="sm"
-                isPending={busy !== ""}
-                isDisabled={!password}
-                onPress={() => void yes(asking, password)}
-              >
-                {t("identity.allow")}
-              </Button>
-            </>
-          )}
-        >
-          {code(asking)}
-          <label>
-            <span className="settings__label">{t("identity.password")}</span>
-            <input
-              className="fld"
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              disabled={busy !== ""}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </label>
-          {failure && (
-            <p className="fielderr" role="alert">
-              {failure}
-            </p>
-          )}
-        </KeyDialog>
-      )}
-      {revoking && (
-        <RevokeComputer
-          computer={revoking}
-          name={name(revoking)}
-          keyState={me.key?.state ?? "none"}
-          onClose={() => {
-            setRevoking(null);
-            onChange();
-          }}
-          onNewKey={(stolen) => {
-            setRevoking(null);
-            onNewKey(stolen);
-          }}
-        />
-      )}
+      <Leaving>
+        {asking && (
+          <KeyDialog
+            title={t("identity.is_yours", { name: computerName(asking) })}
+            guard={password ? t("identity.lose_text") : undefined}
+            busy={busy !== ""}
+            onClose={close}
+            actions={(cancel) => (
+              <>
+                <Button size="sm" variant="ghost" onPress={cancel} isDisabled={busy !== ""}>
+                  {t("identity.cancel")}
+                </Button>
+                <Button
+                  size="sm"
+                  isPending={busy !== ""}
+                  isDisabled={!password}
+                  onPress={() => void yes(asking, password)}
+                >
+                  {t("identity.allow")}
+                </Button>
+              </>
+            )}
+          >
+            {code(asking)}
+            <label>
+              <span className="settings__label">{t("identity.password")}</span>
+              <input
+                className="fld"
+                type="password"
+                autoComplete="current-password"
+                value={password}
+                disabled={busy !== ""}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+            </label>
+            {failure && (
+              <p className="fielderr" role="alert">
+                {failure}
+              </p>
+            )}
+          </KeyDialog>
+        )}
+      </Leaving>
     </Group>
   );
 }

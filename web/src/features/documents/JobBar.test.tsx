@@ -3,6 +3,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { server } from "../../mocks/node";
+import { holdLeaving } from "../../test/leaving";
 import { renderWithApp } from "../../test/render";
 import { UndoToasts } from "../write/UndoToast";
 import { JobBar } from "./JobBar";
@@ -30,7 +31,15 @@ test("a finished look up of a set opens its answers from the bar and goes away b
     }),
   );
   await renderWithApp(<JobBar />);
-  expect(await screen.findByRole("button", { name: /Спрошено 300 из 300/ })).toBeInTheDocument();
+  const opener = await screen.findByRole("button", { name: /Спрошено 300 из 300/ });
+  await userEvent.click(opener);
+  const dialog = await screen.findByRole("dialog");
+  const leave = holdLeaving();
+  await userEvent.click(screen.getByRole("button", { name: "Закрыть" }));
+  expect(dialog.closest(".modal-overlay")).toHaveAttribute("inert");
+  expect(opener).toHaveFocus();
+  await leave.done();
+  expect(dialog).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Убрать" }));
   expect(asked).toContainEqual({ job: JOB, close: true });
 });

@@ -1,13 +1,15 @@
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Navigate } from "@tanstack/react-router";
-import { type DragEvent, lazy, Suspense, useRef, useState } from "react";
+import { type DragEvent, lazy, type ReactNode, Suspense, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { usePageMemory } from "../../app/tabs/memory";
 import { InfoTip } from "../../ui/InfoTip";
+import { Leaving, useStays } from "../../ui/Leaving";
 import { More } from "../../ui/More";
+import { MovingRows, shortOrder } from "../../ui/motion/RowsMove";
 import { RegionState } from "../../ui/RegionState";
 import { useReferenceWindow } from "../references/open";
 import { Fault } from "../settings/Row";
@@ -39,6 +41,15 @@ import "./documents.css";
 const Import = lazy(() => import("./Import"));
 const Export = lazy(() => import("./Export"));
 const AWAY = <Navigate to="/records" replace />;
+
+function Empty({ children }: { children: ReactNode }) {
+  const here = useStays();
+  return (
+    <div className={here ? "docs-empty" : undefined} hidden={!here}>
+      {children}
+    </div>
+  );
+}
 
 export function DocumentsPage() {
   const { t } = useTranslation();
@@ -113,6 +124,8 @@ export function DocumentsPage() {
     !rows.length &&
     !counts.removed &&
     !docs.isPlaceholderData;
+  const blank = docs.isSuccess && !rows.length && !docs.isPlaceholderData && (narrowed || !!counts.removed);
+  const fixed = words || search || docs.hasNextPage || docs.isPlaceholderData;
   const [over, setOver] = useState(false);
   // a .bib, .ris or .json dropped on the page opens «Импорт» (lit-27); other files are added as documents
   const [folder, setFolder] = useState<string>();
@@ -182,15 +195,19 @@ export function DocumentsPage() {
       {owner && !docs.error && !docs.isLoading && <Care care={care} show={setPicked} />}
       {refs.window}
       <Suspense fallback={null}>
-        {list && <Import initial={list} onClose={() => setList(null)} />}
-        {dialog === "export" && (
-          <Export
-            source={{ all: true }}
-            count={counts.all ?? rows.length}
-            onClose={() => setDialog(undefined)}
-          />
-        )}
-        {dialog === "retract" && <Retractions onClose={() => setDialog(undefined)} />}
+        <Leaving>
+          {list ? (
+            <Import initial={list} onClose={() => setList(null)} />
+          ) : dialog === "export" ? (
+            <Export
+              source={{ all: true }}
+              count={counts.all ?? rows.length}
+              onClose={() => setDialog(undefined)}
+            />
+          ) : dialog === "retract" ? (
+            <Retractions onClose={() => setDialog(undefined)} />
+          ) : null}
+        </Leaving>
       </Suspense>
       {over && (
         <div className="docs-drop">
@@ -205,23 +222,26 @@ export function DocumentsPage() {
         </Fault>
       ))}
       {dropped.error && <Fault role="alert">{errorText(dropped.error, t("chat.offline"))}</Fault>}
-      {selecting ? (
-        <SelectionBar
-          rows={[...chosen.values()]}
-          clear={clear}
-          every={{
-            on: !!pressed || loaded,
-            cut: !!pressed && (pressed.cut || pressed.rows.some((doc) => !chosen.has(doc.id))),
-            busy: every.isPending,
-            error: every.error,
-            pick: (on) => (on ? every.mutate({ filter, search }) : clear()),
-          }}
-          done={() => {
-            clear();
-            void askRowsAgain(client);
-          }}
-        />
-      ) : owner && !empty ? (
+      <Leaving>
+        {selecting && (
+          <SelectionBar
+            rows={[...chosen.values()]}
+            clear={clear}
+            every={{
+              on: !!pressed || loaded,
+              cut: !!pressed && (pressed.cut || pressed.rows.some((doc) => !chosen.has(doc.id))),
+              busy: every.isPending,
+              error: every.error,
+              pick: (on) => (on ? every.mutate({ filter, search }) : clear()),
+            }}
+            done={() => {
+              clear();
+              void askRowsAgain(client);
+            }}
+          />
+        )}
+      </Leaving>
+      {!selecting && owner && !empty && (
         <Filters
           counts={counts}
           filter={filter}
@@ -230,15 +250,18 @@ export function DocumentsPage() {
           onWords={setWords}
           onSearch={setSearch}
         />
-      ) : null}
+      )}
       {docs.error && <ReadFault error={docs.error} retry={() => void docs.refetch()} />}
       {docs.isLoading && <RegionState state="loading" />}
-      {empty ? (
-        <div className="docs-empty">
-          {t("docs.page.empty")}
-          <AddDocument onImport={setList} onFolder={setFolder} />
-        </div>
-      ) : docs.isSuccess && !rows.length && !docs.isPlaceholderData && (narrowed || !!counts.removed) ? (
+      <Leaving>
+        {empty && (
+          <Empty>
+            {t("docs.page.empty")}
+            <AddDocument onImport={setList} onFolder={setFolder} />
+          </Empty>
+        )}
+      </Leaving>
+      {blank && (
         <div className="docs-empty">
           {words ? t("docs.page.nothing") : t("docs.page.blank")}
           {!words && (
@@ -247,9 +270,9 @@ export function DocumentsPage() {
             </Button>
           )}
         </div>
-      ) : null}
+      )}
       {rows.length > 0 && (
-        <ul className="docs-list">
+        <MovingRows className="docs-list" order={fixed ? null : shortOrder(rows, (d) => d.id)}>
           {rows.map((doc) => (
             <DocumentRow
               key={doc.id}
@@ -262,7 +285,7 @@ export function DocumentsPage() {
               }
             />
           ))}
-        </ul>
+        </MovingRows>
       )}
       {docs.hasNextPage && (
         <Button

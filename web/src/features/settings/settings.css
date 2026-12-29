@@ -120,19 +120,6 @@
 .setview__sec[aria-current="page"] > :is(svg, .cr) {
   color: var(--foreground);
 }
-/* the mark of the open place slides to the new one (SelectionPill sets its place and size) */
-.setview__menu > .setview__mark {
-  position: absolute;
-  inset: 0 auto auto 0;
-  border-radius: var(--radius);
-  background: var(--select);
-  pointer-events: none;
-}
-.setview__menu > .setview__mark[data-ready] {
-  transition-property: transform, width, height;
-  transition-duration: 420ms;
-  transition-timing-function: var(--sp-move, var(--ease));
-}
 
 /* ---------- the sheet: the line of × and the open place under it ---------- */
 .set-message {
@@ -336,31 +323,6 @@
   height: 2.5rem;
   border-radius: var(--radius);
   background: var(--select);
-  animation: set-gray 120ms 300ms both;
-}
-
-/* another place comes from below, the page of a row from the right, the way back from the left; the old one goes at
-   once. «Уменьшить движение» снимает это общим правилом app.css */
-.setview__page[data-way] {
-  animation:
-    set-in 140ms var(--ease),
-    set-shift 300ms var(--sp-size, var(--ease));
-}
-.setview__page[data-way="deeper"] {
-  --set-from: 8px 0;
-}
-.setview__page[data-way="back"] {
-  --set-from: -8px 0;
-}
-@keyframes set-in {
-  from {
-    opacity: 0;
-  }
-}
-@keyframes set-shift {
-  from {
-    translate: var(--set-from, 0 8px);
-  }
 }
 
 /* ---------- parts of the places ---------- */
@@ -549,15 +511,6 @@
   }
   .setpage__acts > .button:not(.button--icon-only) {
     flex: 1 1 auto;
-  }
-  .setview__page[data-way="beside"] {
-    --set-from: 8px 0;
-  }
-  .setview[data-back] .setview__nav {
-    --set-from: -8px 0;
-    animation:
-      set-in 140ms var(--ease),
-      set-shift 300ms var(--sp-size, var(--ease));
   }
   /* a crystal row's actions (count, kinds, ontology, rename, merge) wrap instead of widening the section */
   .setview__body .cryrow__acts {

@@ -4,6 +4,7 @@ import { HttpResponse, http } from "msw";
 import { db } from "../../mocks/db";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
+import { holdLeaving } from "../../test/leaving";
 import { renderWithApp } from "../../test/render";
 import { rememberCrystal } from "../crystals/choice";
 import { settingsWindow } from "./store";
@@ -230,16 +231,21 @@ test("a name another tag has asks to merge into the tag the service names", asyn
   expect(dialog).not.toHaveTextContent("останется");
   expect(dialog).toHaveTextContent("Разделить обратно будет нельзя.");
   await waitFor(() => expect(within(dialog).getByRole("button", { name: "Отмена" })).toHaveFocus());
+  const leave = holdLeaving();
   await user.keyboard("{Escape}");
-  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  expect(dialog.closest(".modal-overlay")).toHaveAttribute("inert");
+  await waitFor(() => expect(field).toHaveFocus());
+  await leave.done();
+  expect(dialog).not.toBeInTheDocument();
   expect(screen.getByRole("textbox")).toHaveValue("научка");
   expect(db.records[0]?.tags).toEqual(["yfxer"]);
   // the edit stays open and takes the focus back
   await waitFor(() => expect(screen.getByRole("textbox")).toHaveFocus());
   await user.keyboard("{Enter}");
-  await user.click(
-    await within(await screen.findByRole("alertdialog")).findByRole("button", { name: /Объединить/ }),
-  );
+  const again = await screen.findByRole("alertdialog");
+  await user.click(within(again).getByRole("button", { name: /Объединить/ }));
+  await waitFor(() => expect(again.closest(".modal-overlay")).toHaveAttribute("inert"));
+  await leave.done();
   expect(await screen.findByRole("status")).toHaveTextContent("#yfxer → #Научка. Изменено записей: 1");
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(db.records[0]?.tags).toEqual(["Научка"]);

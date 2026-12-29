@@ -7,6 +7,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { refreshTeam, remoteApi, stayed, teamQ } from "../../api/queries/team";
+import { Leaving } from "../../ui/Leaving";
 import { More } from "../../ui/More";
 import { MoveCrystalDialog } from "../crystals/MoveCrystalDialog";
 import { RecordMark, recordTip, separateReason } from "./marks";
@@ -109,17 +110,19 @@ export function RecordSyncBanner({
       <span role="status" className={status ? "recsync__status" : "sr-only"}>
         {status}
       </span>
-      {moving && (
-        <MoveCrystalDialog
-          records={[{ crystal }]}
-          count={1}
-          refs={[recordRef]}
-          onClose={() => {
-            setMoving(false);
-            refreshTeam(qc);
-          }}
-        />
-      )}
+      <Leaving>
+        {moving && (
+          <MoveCrystalDialog
+            records={[{ crystal }]}
+            count={1}
+            refs={[recordRef]}
+            onClose={() => {
+              setMoving(false);
+              refreshTeam(qc);
+            }}
+          />
+        )}
+      </Leaving>
     </div>
   );
 }

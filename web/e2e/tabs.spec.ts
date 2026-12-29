@@ -25,6 +25,8 @@ test.describe("the program", () => {
   });
 
   test("a narrow desktop window still opens records and folders beside the current tab", async ({ page }) => {
+    await page.goto("./#setup-lang=ru");
+    await expect(capture(page)).toBeVisible();
     await page.setViewportSize({ width: 660, height: 800 });
     await page.goto("./records");
     const beside = page.getByRole("menuitem", { name: "Открыть в новой вкладке" });

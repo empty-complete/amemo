@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { CatalystCrystal } from "../../ui/crystal/CatalystCrystal";
+import { MovingRows, shortOrder } from "../../ui/motion/RowsMove";
 import { ProviderMark, providerOfAgent } from "../../ui/ProviderMark";
 import { RegionState } from "../../ui/RegionState";
 import { Select } from "../../ui/Select";
@@ -52,7 +53,7 @@ export function CrystalAgents({ crystal }: { crystal: string }) {
       )}
       {!shown.length && <None>{t("rights.no_agents")}</None>}
       <Group short>
-        <ul className="setlist">
+        <MovingRows className="setlist" order={queryText ? null : shortOrder(shown, (a) => a.who)}>
           {shown.map((agent) => (
             <Item
               key={agent.who}
@@ -78,7 +79,7 @@ export function CrystalAgents({ crystal }: { crystal: string }) {
               }
             />
           ))}
-        </ul>
+        </MovingRows>
       </Group>
     </>
   );

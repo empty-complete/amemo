@@ -10,6 +10,8 @@ import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import { Icon } from "../../ui/icons";
+import { Leaving } from "../../ui/Leaving";
+import { RowsMove, shortOrder } from "../../ui/motion/RowsMove";
 import { remark } from "../write/submitQueue";
 import { jobUndo } from "./jobUndo";
 import { Lookup } from "./Lookup";
@@ -75,55 +77,63 @@ export function JobBar({ folder }: { folder?: string }) {
   // the last finished job that could not read some files says how many, until the next job
   const last = items.find((j) => j.kind !== "lookup" && j.state !== "running" && j.state !== "stopped");
   const missed = last && last.failed > 0 ? last : undefined;
-  if (!shown.length && !missed && !act.error && !opened) return null;
+  const bar = useRef<HTMLDivElement>(null);
+  const order = shortOrder(shown, (j) => j.id, Number(!!missed) + Number(!!(act.error ?? away.error)));
   const n = (v: number) => v.toLocaleString(i18n.language);
+  const rows =
+    shown.length || missed || act.error || opened ? (
+      <div ref={bar} className="job-bar" role="status" aria-live="polite">
+        {order !== null && <RowsMove list={bar} order={order} />}
+        {shown.map((j) => (
+          <div key={j.id} className="job-bar__row" data-state={j.state}>
+            {j.kind === "lookup" ? (
+              <Button size="sm" variant="ghost" onPress={() => setOpened(j.id)}>
+                <Icon name="search" />
+                {t("docs.lookup.asked", { done: n(j.done + j.failed), total: n(j.total ?? 0) })}
+              </Button>
+            ) : (
+              <span>
+                {j.kind === "folder" && (
+                  <>
+                    {j.folder ? t("docs.jobs.folder", { name: j.folder }) : t("docs.jobs.adding")}
+                    <progress value={j.total ? j.done + j.failed : undefined} max={j.total || undefined} />
+                  </>
+                )}
+                {t("docs.jobs.read", { done: n(j.done + j.failed), total: n(j.total ?? 0) })}
+              </span>
+            )}
+            {j.kind === "lookup" && j.state !== "running" ? (
+              <Button size="sm" variant="ghost" isPending={away.isPending} onPress={() => away.mutate(j.id)}>
+                <Icon name="cross" />
+                {t("docs.do.remove")}
+              </Button>
+            ) : j.state === "running" ? (
+              <Button size="sm" variant="ghost" onPress={() => act.mutate({ id: j.id, to: "stop" })}>
+                <Icon name="pause" />
+                {t("docs.care.stop")}
+              </Button>
+            ) : (
+              <Button size="sm" variant="secondary" onPress={() => act.mutate({ id: j.id, to: "continue" })}>
+                <Icon name="refresh" />
+                {t("docs.jobs.do.continue")}
+              </Button>
+            )}
+          </div>
+        ))}
+        {missed && (
+          <div className="job-bar__row" data-state={missed.state}>
+            <span>{t("docs.jobs.failed", { count: missed.failed })}</span>
+          </div>
+        )}
+        {(act.error ?? away.error) && (
+          <p role="alert">{errorText(act.error ?? away.error, t("chat.offline"))}</p>
+        )}
+      </div>
+    ) : null;
   return (
-    <div className="job-bar" role="status" aria-live="polite">
-      {shown.map((j) => (
-        <div key={j.id} className="job-bar__row" data-state={j.state}>
-          {j.kind === "lookup" ? (
-            <Button size="sm" variant="ghost" onPress={() => setOpened(j.id)}>
-              <Icon name="search" />
-              {t("docs.lookup.asked", { done: n(j.done + j.failed), total: n(j.total ?? 0) })}
-            </Button>
-          ) : (
-            <span>
-              {j.kind === "folder" && (
-                <>
-                  {j.folder ? t("docs.jobs.folder", { name: j.folder }) : t("docs.jobs.adding")}
-                  <progress value={j.total ? j.done + j.failed : undefined} max={j.total || undefined} />
-                </>
-              )}
-              {t("docs.jobs.read", { done: n(j.done + j.failed), total: n(j.total ?? 0) })}
-            </span>
-          )}
-          {j.kind === "lookup" && j.state !== "running" ? (
-            <Button size="sm" variant="ghost" isPending={away.isPending} onPress={() => away.mutate(j.id)}>
-              <Icon name="cross" />
-              {t("docs.do.remove")}
-            </Button>
-          ) : j.state === "running" ? (
-            <Button size="sm" variant="ghost" onPress={() => act.mutate({ id: j.id, to: "stop" })}>
-              <Icon name="pause" />
-              {t("docs.care.stop")}
-            </Button>
-          ) : (
-            <Button size="sm" variant="secondary" onPress={() => act.mutate({ id: j.id, to: "continue" })}>
-              <Icon name="refresh" />
-              {t("docs.jobs.do.continue")}
-            </Button>
-          )}
-        </div>
-      ))}
-      {missed && (
-        <div className="job-bar__row" data-state={missed.state}>
-          <span>{t("docs.jobs.failed", { count: missed.failed })}</span>
-        </div>
-      )}
-      {(act.error ?? away.error) && (
-        <p role="alert">{errorText(act.error ?? away.error, t("chat.offline"))}</p>
-      )}
-      {opened && <Lookup cards={[]} job={opened} onClose={() => setOpened(null)} />}
-    </div>
+    <>
+      {rows}
+      <Leaving>{opened && <Lookup cards={[]} job={opened} onClose={() => setOpened(null)} />}</Leaving>
+    </>
   );
 }

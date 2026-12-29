@@ -21,6 +21,7 @@ export function StateLine({ said, again }: { said: Said; again?: boolean }) {
     <span
       className="sessline"
       data-warn={warn || undefined}
+      data-asks={(presses && presses.length > 1) || undefined}
       role={again || stands ? undefined : warn ? "alert" : "status"}
     >
       {why ? (

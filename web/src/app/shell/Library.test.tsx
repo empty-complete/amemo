@@ -180,7 +180,7 @@ test("новая папка — правой кнопкой по пустому 
   await user.click(await screen.findByRole("menuitem", { name: "Новая папка" }));
   const input = screen.getByRole<HTMLInputElement>("textbox", { name: "Имя новой папки" });
   await user.type(input, "Архив{Enter}");
-  expect(await screen.findByRole("alert")).toHaveTextContent("Такая папка уже есть.");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Такая папка уже есть");
   expect(input).toHaveFocus();
   expect([input.selectionStart, input.selectionEnd]).toEqual([0, "Архив".length]);
   await user.click(document.body);

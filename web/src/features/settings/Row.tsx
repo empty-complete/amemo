@@ -312,7 +312,7 @@ export const None = ({ children }: { children: ReactNode }) => (
 
 /** The place of a control that is still read: the label is there at once, nothing jumps when the control comes. */
 export const Gray = ({ of }: { of?: "line" | "switch" | "text" }) => (
-  <span className="setgray" data-of={of} aria-hidden="true" />
+  <span className="setgray waits" data-of={of} aria-hidden="true" />
 );
 
 /** Rows of a list that is still read: two lines each. */

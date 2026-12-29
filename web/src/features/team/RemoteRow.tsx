@@ -9,6 +9,7 @@ import { ApiError, errorText } from "../../api/errors";
 import { refreshTeam, remoteApi, stayed, teamQ } from "../../api/queries/team";
 import { desktop, openLink } from "../../ui/desktop";
 import { Icon } from "../../ui/icons";
+import { Leaving } from "../../ui/Leaving";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { recordPath } from "../records/RecordLinks";
 import { useSetsRights } from "../rights/rights";
@@ -69,18 +70,20 @@ export function SignIn({ crystal, say }: { crystal: Crystal; say: (text: string)
       <Button size="sm" variant="outline" isPending={busy} onPress={() => void login()}>
         {t("storage.login")}
       </Button>
-      {dialog && (
-        <Suspense fallback={null}>
-          <ConnectDialog
-            login={crystal}
-            refused
-            onClose={(message) => {
-              show(false);
-              if (message) say(message);
-            }}
-          />
-        </Suspense>
-      )}
+      <Leaving>
+        {dialog && (
+          <Suspense fallback={null}>
+            <ConnectDialog
+              login={crystal}
+              refused
+              onClose={(message) => {
+                show(false);
+                if (message) say(message);
+              }}
+            />
+          </Suspense>
+        )}
+      </Leaving>
     </>
   );
 }
@@ -399,42 +402,42 @@ export function RemoteRow({
         )}
       </Group>
       <Suspense fallback={null}>
-        {leaving && (
-          <LeaveDialog
-            crystal={crystal}
-            action={leaving}
-            crystals={crystals}
-            onClose={() => setLeaving(null)}
-            onDone={(text) => {
-              setLeaving(null);
-              if (leaving === "disconnect") onDisconnected(text);
-              else onStatus(text);
-            }}
-          />
-        )}
-        {going && (
-          <ConnectDialog
-            offered={going}
-            moved
-            brief={state === "off"}
-            onClose={(text) => {
-              setGoing(null);
-              if (text) {
-                setFailure("");
-                onStatus(text);
-              }
-            }}
-          />
-        )}
-        {reconnecting && (
-          <ConnectDialog
-            login={crystal}
-            onClose={(text) => {
-              setReconnecting(false);
-              if (text) onStatus(text);
-            }}
-          />
-        )}
+        <Leaving>
+          {leaving ? (
+            <LeaveDialog
+              crystal={crystal}
+              action={leaving}
+              crystals={crystals}
+              onClose={() => setLeaving(null)}
+              onDone={(text) => {
+                setLeaving(null);
+                if (leaving === "disconnect") onDisconnected(text);
+                else onStatus(text);
+              }}
+            />
+          ) : going ? (
+            <ConnectDialog
+              offered={going}
+              moved
+              brief={state === "off"}
+              onClose={(text) => {
+                setGoing(null);
+                if (text) {
+                  setFailure("");
+                  onStatus(text);
+                }
+              }}
+            />
+          ) : reconnecting ? (
+            <ConnectDialog
+              login={crystal}
+              onClose={(text) => {
+                setReconnecting(false);
+                if (text) onStatus(text);
+              }}
+            />
+          ) : null}
+        </Leaving>
       </Suspense>
     </div>
   );

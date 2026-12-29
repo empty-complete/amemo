@@ -1,11 +1,14 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { db, MAIN_CRYSTAL } from "../../mocks/db";
 import { rightsMock } from "../../mocks/rights";
 import { connectTeam, TEAM } from "../../mocks/team";
+import { accessKey } from "../../test/apps";
+import { watchPlays } from "../../test/played";
 import { renderWithApp } from "../../test/render";
 import { choose, selectTrigger } from "../../test/select";
 import { SettingsView } from "../settings/SettingsView";
+import { CrystalAgents } from "./CrystalAgents";
 
 const { state } = rightsMock;
 
@@ -49,6 +52,21 @@ test("«Агенты» of a crystal: every agent stands there, and the right of 
   expect(selectTrigger("Claude", dialog)).toHaveTextContent("Читать и писать");
   await user.click(within(dialog).getByRole("button", { name: "Основной" }));
   expect(await screen.findByText("4 из 5")).toBeInTheDocument();
+});
+
+test("a new app key appears by opacity alone under reduced motion", async () => {
+  const { client } = await renderWithApp(<CrystalAgents crystal={MAIN_CRYSTAL} />);
+  await screen.findByText("Остальные");
+  const measure = vi.spyOn(Element.prototype, "getBoundingClientRect");
+  measure.mockReturnValue(new DOMRect(0, 0, 80, 40));
+  const played = watchPlays("fade");
+  db.access.grants = [accessKey(1, "Zed")];
+  await act(() => client.invalidateQueries());
+  const row = (await screen.findByText("Zed")).closest("li");
+  const entry = played.find(({ el }) => el === row);
+  expect(entry?.from.opacity).toBe(0);
+  expect(entry?.from.translate).toBeUndefined();
+  measure.mockRestore();
 });
 
 test("a cloud crystal: Catalyst writes where he is let, and what its server gives is said once", async () => {

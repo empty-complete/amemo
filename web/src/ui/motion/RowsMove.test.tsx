@@ -1,7 +1,7 @@
 import { render } from "@testing-library/react";
 import { useRef } from "react";
 import { watchPlays } from "../../test/played";
-import { RowsMove } from "./RowsMove";
+import { MovingRows, RowsMove, shortOrder } from "./RowsMove";
 
 function Chips({ names }: { names: string[] }) {
   const line = useRef<HTMLDivElement>(null);
@@ -30,4 +30,27 @@ test("the chips after the one that went slide along their line", () => {
     ["трос", "60px 0px"],
   ]);
   spy.mockRestore();
+});
+
+test("a long list is never measured, even when it becomes short again", () => {
+  const row = (n: number) => {
+    const ids = Array.from({ length: n }, (_, i) => String(i));
+    return (
+      <MovingRows order={shortOrder(ids, (id) => id)}>
+        {ids.map((id) => (
+          <li key={id}>{id}</li>
+        ))}
+      </MovingRows>
+    );
+  };
+  const measure = vi.spyOn(Element.prototype, "getBoundingClientRect");
+  expect(shortOrder(Array<string>(10).fill("a"), (id) => id, 1)).toBeNull();
+  const { rerender } = render(row(10));
+  rerender(row(11));
+  rerender(row(12));
+  rerender(row(10));
+  expect(measure).not.toHaveBeenCalled();
+  rerender(row(9));
+  expect(measure).toHaveBeenCalled();
+  measure.mockRestore();
 });

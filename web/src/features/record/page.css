@@ -336,7 +336,9 @@ html[data-keyboard] .shell > .keeper-status {
 .rec[data-room="wide"] .rec__meta[data-tells] > .meta__place + .meta__need {
   max-width: calc(100% - 4rem);
 }
-.rec[data-room="narrow"] :is(.rec__meta[data-tells], .rec__meta[data-tells] > .meta__need) {
+/* a question keeps its words whole; what is only told stays in its line, and no letter of the text moves for it */
+.rec[data-room="narrow"] .rec__meta[data-tells]:has(.sessline[data-asks]),
+.rec[data-room="narrow"] .rec__meta[data-tells] > .meta__need:has(.sessline[data-asks]) {
   flex-wrap: wrap;
 }
 .rec__meta a,

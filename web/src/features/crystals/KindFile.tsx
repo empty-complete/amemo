@@ -7,6 +7,7 @@ import { saveFile } from "../../api/auth";
 import { errorText } from "../../api/errors";
 import { ontology } from "../../api/queries/ontology";
 import { FileButton } from "../../ui/FileButton";
+import { Leaving } from "../../ui/Leaving";
 import { Window, WindowFoot } from "../../ui/Window";
 import { Fault, GrayRows, Group, None, Row } from "../settings/Row";
 import { OntologyImpact, verdict } from "./OntologyImpact";
@@ -121,28 +122,31 @@ export default function KindFile({ id }: { id: string }) {
           ))}
         </Group>
       )}
-      {ready && <OntologyWizard id={id} readyOnly onApplied={changed} close={() => setReady(false)} />}
-      {proposal && (
-        <Window
-          title={t("storage.confirm_kinds")}
-          busy={apply.isPending}
-          onOpenChange={(v) => !v && cancel()}
-        >
-          {plan.variables && "file" in plan.variables && <None>{plan.variables.file.name}</None>}
-          <OntologyImpact preview={proposal} />
-          {apply.error && <Fault role="alert">{errorText(apply.error, t("region.offline"))}</Fault>}
-          <WindowFoot>
-            <Button size="sm" variant="ghost" isDisabled={apply.isPending} onPress={cancel}>
-              {t("ontology.cancel")}
-            </Button>
-            {token && change !== "nothing" && change !== "blocked" && (
-              <Button size="sm" isPending={apply.isPending} onPress={() => apply.mutate(token)}>
-                {t("storage.replace")}
+      <Leaving>
+        {ready ? (
+          <OntologyWizard id={id} readyOnly onApplied={changed} close={() => setReady(false)} />
+        ) : proposal ? (
+          <Window
+            title={t("storage.confirm_kinds")}
+            busy={apply.isPending}
+            onOpenChange={(v) => !v && cancel()}
+          >
+            {plan.variables && "file" in plan.variables && <None>{plan.variables.file.name}</None>}
+            <OntologyImpact preview={proposal} />
+            {apply.error && <Fault role="alert">{errorText(apply.error, t("region.offline"))}</Fault>}
+            <WindowFoot>
+              <Button size="sm" variant="ghost" isDisabled={apply.isPending} onPress={cancel}>
+                {t("ontology.cancel")}
               </Button>
-            )}
-          </WindowFoot>
-        </Window>
-      )}
+              {token && change !== "nothing" && change !== "blocked" && (
+                <Button size="sm" isPending={apply.isPending} onPress={() => apply.mutate(token)}>
+                  {t("storage.replace")}
+                </Button>
+              )}
+            </WindowFoot>
+          </Window>
+        ) : null}
+      </Leaving>
     </>
   );
 }

@@ -14,6 +14,7 @@ import type { TeamPlace } from "../../api/queries/teamSection";
 import { Check } from "../../ui/Check";
 import { Cure } from "../../ui/Cure";
 import { formatDate } from "../../ui/format";
+import { MovingRows, shortOrder } from "../../ui/motion/RowsMove";
 import { PassFace } from "../people/lazy";
 import { Fault, Group, Item, Row, Switch } from "../settings/Row";
 import { Confirm } from "./Confirm";
@@ -145,7 +146,7 @@ export function MyInvited({ members, me }: { members: TeamMember[]; me: string |
   return (
     <section className="teamsec__part" aria-label={t("team.section.my_invited")}>
       <Group title={t("team.section.my_invited")}>
-        <ul className="setlist">
+        <MovingRows className="setlist" order={shortOrder(mine, (m) => m.uid)}>
           {mine.map((m) => (
             <Item
               key={m.uid}
@@ -162,7 +163,7 @@ export function MyInvited({ members, me }: { members: TeamMember[]; me: string |
               }
             />
           ))}
-        </ul>
+        </MovingRows>
       </Group>
     </section>
   );
