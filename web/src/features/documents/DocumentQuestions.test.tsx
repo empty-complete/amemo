@@ -183,10 +183,17 @@ test.each([
   [409, "review_closed", "Уже решено."],
   [503, "db_unavailable", "База недоступна."],
 ] as const)("a refused answer shows its reason after closing (%i)", async (status, code, why) => {
-  server.use(http.post("*/api/v1/review/items/:id/resolve", () => problem(status, "Refused", "", code)));
+  const answers: unknown[] = [];
+  server.use(
+    http.post("*/api/v1/review/items/:id/resolve", async ({ request }) => {
+      answers.push(await request.json());
+      return problem(status, "Refused", "", code);
+    }),
+  );
   await changedQuestion(true);
   await userEvent.click(await screen.findByRole("button", { name: "Оставить" }));
   await userEvent.click(screen.getByRole("button", { name: "Готово" }));
   act(flushAll);
   expect(await screen.findByRole("alert")).toHaveTextContent(why);
+  expect(answers).toEqual([{ outcome: "confirmed", shown_files: [{ object: b, version: 3 }] }]);
 });

@@ -293,6 +293,9 @@ function Quotes({ view }: { view: View }) {
     setAnswer({ id, text: toast });
   };
   const resolve = (keep: boolean) => {
+    const files = new Map<string, number>();
+    for (const q of quotes) files.set(q.object, q.version);
+    const shown_files = Array.from(files, ([object, version]) => ({ object, version }));
     const text = t(keep ? "docs.pair.left" : "docs.pair.removed");
     const id = enqueue({
       label: text,
@@ -306,7 +309,7 @@ function Quotes({ view }: { view: View }) {
         data(
           await api.POST("/review/items/{id}/resolve", {
             params: { path: { id: item.id } },
-            body: { outcome: keep ? "confirmed" : "refuted" },
+            body: { outcome: keep ? "confirmed" : "refuted", shown_files },
             keepalive,
           }),
         );
