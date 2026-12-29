@@ -301,7 +301,17 @@ test("an answer the screens do not know shows one short line, not the text of th
 test("the comparison also names tags listed only in the outgoing text", async () => {
   server.use(
     http.post("/api/v1/records/:ref/versions/send/preview", () =>
-      HttpResponse.json({ crystal: LAB, changes: [], new_tags: ["снег"], files: [], mentions: [] }),
+      HttpResponse.json({
+        crystal: LAB,
+        digest: "sha256:3f1c",
+        body: {},
+        changes: [],
+        new_tags: ["снег"],
+        files: [],
+        mentions: [],
+        mentions_total: 0,
+        blocked: null,
+      }),
     ),
   );
   await renderWithApp(<SendVersion recordRef={VERSIONED} crystal={LAB} head={R.mine3} onClose={() => {}} />);

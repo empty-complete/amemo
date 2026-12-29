@@ -1,5 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
+import views from "../../mocks/fixtures/records-b.json";
 import { samples } from "../../mocks/needSamples";
 import { needsMock } from "../../mocks/needs";
 import { server } from "../../mocks/node";
@@ -8,6 +9,8 @@ import { fieldDiff } from "../review/diff";
 import { type Need, recordOf, versionOf } from "./kinds";
 import Question from "./Question";
 import { lightQuestion } from "./record";
+
+const view = views["atm:0193b7c2-5e1a-7d40-9f2e-00000000000b"];
 
 afterEach(() => {
   vi.useRealTimers();
@@ -18,9 +21,12 @@ test("above its record an edit names the changed field once, beside the differen
   needsMock.show("edit");
   const row = needsMock.rows[0] as Need;
   row.values = { fields: ["label"], value: null };
+  const ref = recordOf(row);
   server.use(
-    http.get("/api/v1/review/items/:id", () =>
+    http.get("/api/v1/review/items/:id", ({ params }) =>
       HttpResponse.json({
+        item: { id: params.id, ref, reason: "edit", state: "queued", created_at: view.recorded_at },
+        record: { ...view, ref },
         current: { payload: { label: { ru: "Было" } } },
         proposed: { payload: { label: { ru: "Стало" } } },
       }),

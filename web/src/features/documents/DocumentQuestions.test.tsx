@@ -103,7 +103,9 @@ test("a missing card does not block the next pair", async () => {
     http.get("*/api/v1/documents/:id", ({ params }) =>
       params.id === a ? problem(404, "Gone", "", "not_found") : card(String(params.id), String(params.id), 0),
     ),
-    http.post("*/api/v1/duplicates/distinct", () => HttpResponse.json({ id: b })),
+    http.post("*/api/v1/duplicates/distinct", async ({ request }) =>
+      HttpResponse.json({ ...((await request.json()) as object), reason: "" }, { status: 201 }),
+    ),
   );
   await renderWithApp(
     <>

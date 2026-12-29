@@ -9,9 +9,31 @@ test("the retraction count is followed by a link for each work", async () => {
   const ids = ["0193b7c2-5e1a-7d40-9f2e-000000000001", "0193b7c2-5e1a-7d40-9f2e-000000000002"];
   server.use(
     http.post("*/api/v1/documents/retractions/check", () =>
-      HttpResponse.json({ checked: 50, retracted: ids }),
+      HttpResponse.json({
+        checked: 50,
+        retracted: ids,
+        written: 2,
+        proposals: 0,
+        source: "https://api.crossref.org",
+        fetched: "2026-12-28T09:00:00+00:00",
+      }),
     ),
-    http.get("*/api/v1/documents/:id", ({ params }) => HttpResponse.json({ label: String(params.id) })),
+    http.get("*/api/v1/documents/:id", ({ params }) =>
+      HttpResponse.json({
+        id: params.id,
+        card: params.id,
+        revision: params.id,
+        label: params.id,
+        records: 1,
+        files: [],
+        type: "book",
+        status: "checked",
+        bib: {},
+        bib_by: {},
+        bib_en: null,
+        proposals: 0,
+      }),
+    ),
   );
   await renderWithApp(<Retractions onClose={() => {}} />);
   await userEvent.click(await screen.findByRole("button", { name: "Проверить" }));

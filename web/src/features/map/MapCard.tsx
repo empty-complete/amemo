@@ -151,9 +151,8 @@ function MapLinks({
           return (
             <li key={key}>
               <button type="button" onClick={() => onFollow(other.id)} aria-describedby={noteId}>
-                <span className="sr-only">{t(`record.${direction}`)} · </span>
-                <span className="muted mapcard__meta">{label}</span>
-                <span>{other.label}</span>
+                <span className="sr-only">{t(`record.${direction}`)} ·</span>{" "}
+                <span className="muted mapcard__meta">{label}</span> <span>{other.label}</span>
               </button>
               {note && (
                 <p id={noteId} className="mapcard__meta">
