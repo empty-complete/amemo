@@ -72,7 +72,7 @@ export function words(t: TFunction, e: Entry, lang: string, app: boolean) {
       case 1:
         return t("statusbar.cannot_change");
       case 2:
-        return t(`team.state.${r?.state}`, { defaultValue: "" });
+        return t([`statusbar.why.${r?.state}`, `team.state.${r?.state}`], { defaultValue: "" });
       case 3:
         return t("statusbar.old_version");
       case 4:

@@ -797,6 +797,7 @@ test("the reason for a stopped exchange does not repeat its heading", () => {
       const t = i18n.getFixedT(lang);
       const row = words(t, { order: 2, id: "sample", crystal }, lang, false);
       expect(row.head).toContain(t("statusbar.stopped"));
+      expect(t(`team.state.${state}`).toLowerCase()).toContain(t("statusbar.stopped"));
       expect(row.sentence).toBeTruthy();
       expect(row.sentence.toLowerCase()).not.toContain(t("statusbar.stopped"));
     }

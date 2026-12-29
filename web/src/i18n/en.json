@@ -1936,13 +1936,13 @@
       "partial": "The copy is incomplete.",
       "offline": "No connection to the server. Records go when it is back.",
       "revoked": "Access revoked.",
-      "other_server": "Another server is at this address. The copy is safe.",
-      "history_changed": "The server was restored from a backup. The records here are safe.",
-      "format_newer": "The server is newer than this amemo.",
+      "other_server": "Another server is at this address. Exchange stopped; the copy is kept.",
+      "history_changed": "The server was restored from a backup. Exchange stopped; the copy is kept.",
+      "format_newer": "The server is newer than this amemo. The exchange stopped.",
       "conflict": "The server answered with an error.",
       "detached": "The crystal is disconnected. The copy is kept.",
       "off": "In brief.",
-      "ontology_changed": "The kinds on the server changed, and something here is not sent."
+      "ontology_changed": "The server's record kinds changed while changes are unsent here. Exchange stopped."
     },
     "do": {
       "parked_one": "{{count}} document of the server is set aside.",
