@@ -37,6 +37,12 @@
     content: "";
   }
 }
+/* what came out of a run breaks in the middle, not before its last word */
+@container settings (max-width: 29.99rem) {
+  .catalyst__log .setitem__name > :is(span:first-child, .setreach) {
+    text-wrap: balance;
+  }
+}
 /* where it has no room beside the name and the list it takes the line under them */
 @container settings (max-width: 37.99rem) {
   .settings__row[data-value]:has(> .setvalue > .catalyst__whole):has(> .settings__ctl) {

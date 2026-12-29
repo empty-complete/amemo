@@ -243,6 +243,14 @@ test("two buttons under a page opened by a link are of one width on a phone", ()
   expect(pair?.body).toContain("min-width: max-content");
 });
 
+test("a result in the log of Catalyst breaks in the middle on a phone, also as a button", () => {
+  const line = rules.find((r) => r.name.startsWith(".catalyst__log "));
+  expect(line?.name).toMatch(/:is\(span:first-child, \.setreach\)$/);
+  expect(line?.body).toContain("text-wrap: balance");
+  const log = files("keeper/Log.tsx").map(({ text }) => text);
+  expect(log[0]).toContain('className="setlist catalyst__log"');
+});
+
 test("multiline fields keep the space reserved by their form", () => {
   const height = (name: string) => rules.find((r) => r.name === name)?.body;
   expect(height('.cat-ui textarea.fld:not([rows="1"])')).toContain("min-height: 4.5rem");
