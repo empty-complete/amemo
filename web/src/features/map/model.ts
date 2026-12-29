@@ -139,6 +139,8 @@ export interface LabelItem {
   id: string;
   keep?: boolean;
   selected?: boolean;
+  /** Before the minimum painted size enlarges a dot at overview zoom. */
+  rawRadius?: number;
   x: number;
   y: number;
   r: number;
@@ -179,7 +181,7 @@ export function placeLabels(
   const small = nodeRadius(1);
   const discs = obstacles.map((s) => ({
     id: s.id,
-    minor: s.r <= small && !named.has(s.id),
+    minor: (s.rawRadius ?? s.r) <= small && !named.has(s.id),
     x: s.x - s.r - 1,
     y: s.y - s.r - 1,
     w: 2 * s.r + 2,

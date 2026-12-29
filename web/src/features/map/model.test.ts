@@ -12,6 +12,7 @@ import {
   placeLabels,
   visibleLabels,
 } from "./model";
+import { paintRadius } from "./paint";
 
 const E3 = "atm:0193b7c2-5e1a-7d40-9f2e-000000000003";
 const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
@@ -187,6 +188,10 @@ test("a hub may cover one small unnamed dot, only a selection keeps its name in 
   const dot = { id: "dot", x: 24, y: 8, r: 2, w: 10, h: 12 };
   const pair = [dot, { ...dot, id: "extra", x: 40 }];
   expect(placeLabels([hub], 2, [dot], bounds).get("hub")?.side).toBe("right");
+  const rawRadius = nodeRadius(1);
+  const enlarged = { ...dot, rawRadius, r: paintRadius(rawRadius, 0.3) };
+  expect(placeLabels([hub], 2, [enlarged], bounds).get("hub")?.side).toBe("right");
+  expect(placeLabels([hub, dot], 2, [enlarged], bounds).get("hub")).toBeNull();
   expect(placeLabels([hub], 2, pair, bounds).get("hub")).toBeNull();
   expect(placeLabels([hub], 2, [{ ...dot, r: 5 }], bounds).get("hub")).toBeNull();
   expect(placeLabels([hub, dot], 2, [dot], bounds).get("hub")).toBeNull();

@@ -542,7 +542,7 @@ function layoutLabels(
     if (x == null || y == null || p.hidden?.has(id)) continue;
     const radius = paintRadius(r, scale);
     if (x + radius < x0 || x - radius > x1 || y + radius < y0 || y - radius > y1) continue;
-    obstacles.push({ id, x, y, r: radius, w: 0, h: 0 });
+    obstacles.push({ id, x, y, r: radius, rawRadius: r, w: 0, h: 0 });
   }
   const placed = placeLabels(items, 3 / scale, obstacles, bounds, closeZoom ? 32 / scale : 0);
   const labels: LabelOffset[] = [];
