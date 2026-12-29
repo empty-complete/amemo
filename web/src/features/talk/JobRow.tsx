@@ -31,7 +31,7 @@ export function JobRow({
 }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
-  const { person, thread } = useTools();
+  const { person, thread, off } = useTools();
   const refresh = () => void qc.invalidateQueries({ queryKey: jobsKey(person, thread) });
   const sorry = (error: unknown) => remark(errorText(error, t("region.offline")), true);
   const runs = GOING.includes(job.job.state) && !asks(job.job);
@@ -56,8 +56,8 @@ export function JobRow({
           </Suspense>
         </div>
       ) : (
-        // the last one is told by himself, under the talk
-        !last && (
+        // the last one he tells himself, and it is stopped at the field; without a program there is neither
+        (!last || off) && (
           <Bubble row={row} menu={false} muted>
             <Says
               act={

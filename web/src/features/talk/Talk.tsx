@@ -217,6 +217,7 @@ export function Talk({
       profile,
       thread,
       free,
+      off,
       again: (row) => now.current.again(row),
       put: (turn) => now.current.put(turn),
       menu: (row, mine, place) => setMenu({ row, mine, place }),
@@ -225,7 +226,7 @@ export function Talk({
       reveal: (el) => show.current?.(el),
       field: () => now.current.cursor(),
     }),
-    [person, scope, profile, thread, free, spokenOf],
+    [person, scope, profile, thread, free, off, spokenOf],
   );
 
   const answer = last?.kind === "turn" && !last.turn.withheld ? last.turn : null;
