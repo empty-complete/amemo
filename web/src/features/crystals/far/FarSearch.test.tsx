@@ -60,8 +60,8 @@ test("offline crystals have no count and a result opens the far record from a se
 
 test("far results name known kinds in the current language and hide unknown codes", async () => {
   const items = [
-    { wire: "a", label: "Керамика", kind: "knife_type" },
-    { wire: "b", label: "Сталь", kind: "unknown_kind" },
+    { wire: "0190a4b2-7c3d-7e5f-8a9b-0c1d2e3f4a5d", label: "Керамика", kind: "knife_type" },
+    { wire: "0190a4b2-7c3d-7e5f-8a9b-0c1d2e3f4a5e", label: "Сталь", kind: "unknown_kind" },
   ];
   server.use(
     http.get("*/api/v1/search/far", () => HttpResponse.json({ crystals: [{ ...crystal, topics: [] }] })),

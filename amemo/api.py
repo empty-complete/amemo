@@ -5409,12 +5409,14 @@ def migration_start(conn: psycopg.Connection, runs, state: Path, *, agent: str, 
                              local_owner=local_owner)
     target = _migration_target(conn, agent=agent, can_write=can_write, name=name, crystal=crystal)
     existing = target.pop("existing")
-    previous = 0
+    previous: int | None = 0
     if before is not None:
         existing = bool(before.get("existing"))
         if (before["state"] in ("interrupted", "failed") and before["crystal"]["id"] == target["id"]
                 and before["source"] == read.kind):
-            previous = before["progress"].get("brought", 0)
+            previous = before["progress"].get("brought")
+            if not existing and before["state"] == "failed":  # часть пачки могла записаться до ошибки
+                previous = None
         if overwrite is None:
             overwrite = bool(before.get("overwrite"))
         if replace_other is None:
