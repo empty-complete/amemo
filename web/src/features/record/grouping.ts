@@ -82,6 +82,12 @@ const RELATED = new Set(["see_also", "related", "same_as"]);
 const HIDDEN = new Set(["merged_into"]);
 const AWAY = new Set(["deprecated", "rejected"]);
 
+/** A link worth a row: not to a record that is joined or put away. */
+export const usable = ({ rel, other }: LinkView) =>
+  !HIDDEN.has(rel) && !other.merged && !AWAY.has(other.status ?? "");
+/** The other record took the place of this one. */
+export const replaces = ({ rel, direction }: LinkView) => rel === "supersedes" && direction === "in";
+
 const bare = (ref: string) => ref.replace(/^(atm|ent):/, "");
 
 /** The tags on two rows at least, the most frequent first, without those of the record itself. */
@@ -145,11 +151,9 @@ export function groups(found: Found, words: Words): Shape {
     to.rows.push(row);
     if (row.kind && !to.kinds.includes(row.kind)) to.kinds.push(row.kind);
   };
-  const usable = found.links
-    .filter((l) => !HIDDEN.has(l.rel) && !l.other.merged && !AWAY.has(l.other.status ?? ""))
-    .map((l) => ({ link: l, incoming: l.direction === "in" }));
+  const ties = found.links.filter(usable).map((l) => ({ link: l, incoming: l.direction === "in" }));
   // the order of the lines decides where a record with two links stands
-  const rank = ({ link, incoming }: (typeof usable)[number]) =>
+  const rank = ({ link, incoming }: (typeof ties)[number]) =>
     incoming && ["part_of", "about"].includes(link.rel) && DOCUMENTS.has(link.other.kind ?? "")
       ? 0
       : incoming && link.rel === "part_of"
@@ -158,7 +162,7 @@ export function groups(found: Found, words: Words): Shape {
           ? 3
           : 2;
   for (const step of [0, 1, 2, 3])
-    for (const one of usable) {
+    for (const one of ties) {
       if (rank(one) !== step || seen.has(bare(one.link.other.ref))) continue;
       const { link, incoming } = one;
       const kind = link.other.kind ?? link.other.entity_class ?? "";
@@ -200,6 +204,16 @@ export function groups(found: Found, words: Words): Shape {
   const total = all.reduce((n, one) => n + one.count, 0);
   const cut = all.length > LINES ? FIRST : all.length;
   return { total, few: total <= FEW, lines: all.slice(0, cut), rest: all.slice(cut) };
+}
+
+/** The lines without the record that the grey line has named: what replaced this one. */
+export function unsaid(lines: readonly Line[], told: string | undefined): readonly Line[] {
+  if (!told) return lines;
+  return lines.flatMap((line) => {
+    const rows = line.rows.filter((r) => r.ref !== told || !r.link || !replaces(r.link));
+    const count = line.count - line.rows.length + rows.length;
+    return count ? [{ ...line, rows, count }] : [];
+  });
 }
 
 /** Parts by name, numbers as numbers; everything else the newest first, of one day by name. */

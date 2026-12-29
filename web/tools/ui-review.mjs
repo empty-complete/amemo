@@ -5150,7 +5150,8 @@ const scenes = {
     await open(page, "/ui/");
     const made = await teamWorkRecords(page);
     await open(page, `/ui/atom/${encodeURIComponent(made.original)}`);
-    const next = page.locator(".facts__row--links").filter({ hasText: t("page.rel_in.supersedes") });
+    // the grey line names what took its place, the links do not say it again
+    const next = page.locator(".rec__meta .meta__need a");
     await next.waitFor();
     await shot(page, "67-superseded", { next: await box(next) });
   },

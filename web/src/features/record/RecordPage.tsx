@@ -230,12 +230,14 @@ function Note({
     offline: team.change === "needs_server" ? { since: team.remote?.synced_at ?? null } : null,
     answers: rights.canAnswer && !!links && !editing && !answerOf(links),
     brings: rights.canBring,
+    links,
   };
   const need = stuck ? null : needOf(view, now);
   // Catalyst offers titles only for one's own records, and nothing is offered over a text that is not saved yet
   const offer = useTitleOffer(ref, may && !!session?.owner && !rights.serverPage && !team.remote);
   const answer = () => void navigate({ to: "/new", search: { kind: "decision", answers: ref } as never });
   const said = stuck && !editing ? null : writing.said;
+  const told = !said && need?.is === "replaced" ? need.by.ref : undefined;
   const { takeHome } = writing;
   const home = {
     word: t("session.own"),
@@ -366,6 +368,7 @@ function Note({
           values={values.refs}
           canTie={may}
           typed={step ? null : typed}
+          told={told}
         />
       )}
     </>

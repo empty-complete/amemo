@@ -53,6 +53,7 @@
     "away": "Put away {{date}}",
     "bring": "Bring back",
     "joined": "Merged with",
+    "replaced": "Replaced by {{name}}",
     "separate": "Separate",
     "read_only": "read only",
     "answer": "Answer",

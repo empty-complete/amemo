@@ -1,4 +1,5 @@
 import type { components } from "../../api/schema";
+import type { LinkView } from "./grouping";
 import { needOf, otherText } from "./need";
 
 type S = components["schemas"];
@@ -36,6 +37,20 @@ test("a joined record says where it went, and nothing else", () => {
   const into = { ref: "atm:2", label: "Опора 4" };
   const view = record({ merge: { into, merged: [] } as never, away_at: "2026-12-20T10:00:00Z" });
   expect(needOf(view, quiet)).toEqual({ is: "joined", into });
+});
+
+test("a replaced record names what took its place; a draft that only would replace it is not named", () => {
+  const by = { ref: "atm:2", label: "Анкер заменили бетонным основанием" };
+  const link = (other: object, direction = "in") =>
+    ({ id: "l", rel: "supersedes", direction, other }) as LinkView;
+  const links = [
+    link({ ref: "atm:3", label: "Раньше" }, "out"),
+    link({ ...by, status: "rejected" }),
+    link(by),
+  ];
+  expect(needOf(record({ status: "superseded" }), { ...quiet, links })).toEqual({ is: "replaced", by });
+  expect(needOf(record({ status: "verified" }), { ...quiet, links })).toBeNull();
+  expect(needOf(record({ status: "superseded" }), quiet)).toBeNull();
 });
 
 test("a signature that waits for the server is not a fault", () => {

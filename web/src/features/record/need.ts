@@ -2,6 +2,7 @@
 // typed text and the exchange that failed come first; the page draws those itself.
 import type { components } from "../../api/schema";
 import { otherKin } from "../versions/kin";
+import { type LinkView, replaces, usable } from "./grouping";
 
 type S = components["schemas"];
 type View = S["RecordView"];
@@ -9,6 +10,7 @@ type View = S["RecordView"];
 export type Need =
   | { is: "away"; at: string; back: boolean }
   | { is: "joined"; into: S["MergeView"] }
+  | { is: "replaced"; by: S["LinkedRecord"] }
   | { is: "signature" }
   | { is: "offline"; since: string | null }
   | { is: "proposal"; who: S["VersionPerson"]; at: string }
@@ -26,11 +28,16 @@ export function needOf(
     answers: boolean;
     /** This person may bring back a record that is put away. */
     brings: boolean;
+    /** Its links, once they are here: one of them names what took its place. */
+    links?: readonly LinkView[];
   },
 ): Need | null {
   const into = view.merge?.into;
   // a record out of use says what became of it, before anything about its text
   if (into) return { is: "joined", into };
+  // a draft that would replace it has not done so yet: that one is only a link
+  const by = view.status === "superseded" && now.links?.find((l) => replaces(l) && usable(l))?.other;
+  if (by) return { is: "replaced", by };
   if (view.away_at) return { is: "away", at: view.away_at, back: now.brings };
   const { check } = view;
   if (check?.mark === "unconfirmed" && WRONG.has(check.why)) return { is: "signature" };

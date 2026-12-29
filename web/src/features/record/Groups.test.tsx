@@ -3,6 +3,7 @@
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import views from "../../mocks/fixtures/records-b.json";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { flushAll, resetQueue } from "../write/submitQueue";
@@ -269,6 +270,28 @@ test("связь убирают из «⋯» её строки, без вопр�
   await user.click(await screen.findByRole("button", { name: "Вернуть" }));
   await waitFor(() => expect(screen.queryByText("Связано с")).toBeNull());
   expect(calls).toEqual(["withdraw l-1", "submit", "restore v-1", "withdraw l-2"]);
+});
+
+test("чем заменена запись, говорит серая строка, а среди связей этого больше нет", async () => {
+  const link = (rel: string, ref: string, label: string) => ({
+    id: ref,
+    rel,
+    direction: "in",
+    other: { ref, label, kind: "note" },
+    note: null,
+    confidence: null,
+  });
+  const next = "Анкер заменили бетонным основанием";
+  server.use(
+    http.get("/api/v1/records/:ref", () => HttpResponse.json({ ...views[A3], status: "superseded" })),
+    http.get("/api/v1/records/:ref/links", () =>
+      HttpResponse.json([link("supersedes", QUESTION, next), link("answers", TERM, "Анкер держит")]),
+    ),
+  );
+  await page(A3);
+  expect(await screen.findByRole("link", { name: "Анкер держит" })).toBeInTheDocument();
+  expect(document.querySelector(".rec__meta")).toHaveTextContent(`Заменена на «${next}»`);
+  expect(screen.getAllByRole("link", { name: next })).toHaveLength(1);
 });
 
 test("связь, которая есть на сервере, здесь не убирают: ни строки, ни молчаливого отказа", async () => {

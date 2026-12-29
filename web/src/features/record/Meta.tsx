@@ -118,6 +118,16 @@ function NeedWords({ need, onVersions }: { need: Need; onVersions: (at?: string)
           {t("page.joined")} «<Link {...recordPath(need.into.ref)}>{need.into.label || need.into.ref}</Link>»
         </span>
       );
+    case "replaced": {
+      const [before, after] = t("page.replaced", { name: "\n" }).split("\n");
+      return (
+        <span>
+          {before}
+          <Link {...recordPath(need.by.ref)}>{need.by.label}</Link>
+          {after}
+        </span>
+      );
+    }
     case "signature":
       return go(t("page.signature"));
     case "proposal":
