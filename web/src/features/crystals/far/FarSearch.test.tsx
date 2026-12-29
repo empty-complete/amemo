@@ -30,3 +30,29 @@ test("only a click sends the words and an empty answer leaves the other actions"
   expect(screen.queryByRole("button", { name: "Искать в чужих кристаллах" })).toBeNull();
   expect(screen.getByRole("button", { name: "Новая запись" })).toBeInTheDocument();
 });
+
+test("offline crystals have no count and a result opens the far record from a search row", async () => {
+  const away = { id: "0190a4b2-7c3d-7e5f-8a9b-0c1d2e3f4a5c", name: "Ветер" };
+  const wire = "0190a4b2-7c3d-7e5f-8a9b-0c1d2e3f4a5d";
+  server.use(
+    http.get("*/api/v1/search/far", () =>
+      HttpResponse.json({ crystals: [crystal, away].map((c) => ({ ...c, topics: [] })) }),
+    ),
+    http.post("*/api/v1/search/far", () =>
+      HttpResponse.json({
+        q: "ножи",
+        groups: [
+          { crystal, state: "fresh", items: [{ wire, label: "Керамика", snippet: "Острые ножи" }] },
+          { crystal: away, state: "no_connection", items: [] },
+        ],
+      }),
+    ),
+  );
+  await renderWithApp(<FarSearch q="ножи" />);
+  await userEvent.click(await screen.findByRole("button", { name: "Искать в чужих кристаллах" }));
+  expect(await screen.findByRole("heading", { name: "Кристалл «Ветер» · нет связи" })).toBeVisible();
+  expect(screen.getByRole("region", { name: "Ветер" })).not.toHaveTextContent("0");
+  const link = screen.getByRole("link", { name: /Керамика/ });
+  expect(link).toHaveAttribute("href", `/far/${crystal.id}/${wire}`);
+  expect(link.querySelector(".rowgrid__snippet b")).toHaveTextContent("ножи");
+});

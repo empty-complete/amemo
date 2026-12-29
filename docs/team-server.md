@@ -764,7 +764,7 @@ If a local copy already exists, leave it on when joining and turn it off on the 
 - An opened record is kept on the member's computer as a page (at most 200 a crystal, 1.5 MiB each, the oldest goes).
   A page is not a record: it is in no search, map, hint, chat or backup, and it is removed when the crystal is kept in
   full again or disconnected.
-- «Своя версия» takes the text of a page into a personal crystal. Links to records that are not on the computer and
+- “Save to mine” takes the text of a page into a personal crystal. Links to records that are not on the computer and
   sources whose files are not there are named before anything is written.
 - When the server cannot be reached, the kept pages and «Недавние» are still read; everything else says «Нет связи».
 

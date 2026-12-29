@@ -1,5 +1,5 @@
 // A record of a crystal kept in brief (net-9, spec «Кристаллы», «Кратко»): read only, from the server, its page
-// kept here. The strip says where the text comes from; «Своя версия» takes it into a personal crystal and names
+// kept here. The strip says where the text comes from; «Сохранить у себя» takes it into a personal crystal and names
 // first what cannot go with it.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -294,11 +294,11 @@ export function FarRecord({ crystal, wire }: { crystal: string; wire: string }) 
               ) : leftOut ? (
                 <div className="far__leftout" role="alertdialog" aria-label={t("far.own")}>
                   <p>{t("far.left_out", leftOut)}</p>
-                  <Button size="sm" isPending={busy} onPress={() => void take(true)}>
-                    {t("far.own")}
-                  </Button>
-                  <Button size="sm" variant="ghost" onPress={() => setLeftOut(null)}>
+                  <Button size="sm" variant="ghost" isDisabled={busy} onPress={() => setLeftOut(null)}>
                     {t("far.cancel")}
+                  </Button>
+                  <Button size="sm" isPending={busy} onPress={() => void take(true)}>
+                    {t("far.save")}
                   </Button>
                 </div>
               ) : asking ? (
