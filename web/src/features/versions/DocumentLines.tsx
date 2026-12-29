@@ -1,7 +1,6 @@
-// The lines «Документы» of the summary of a cloud crystal (lit-32, literature 10.9): cards changed by a machine never
-// ask one by one. «Документы: 300 изменено» with «Отправить» sends them in one request, «Документы: 12 новее» with
-// «Обновить» takes the cloud fields into my cards, «Нужно посмотреть: 3» counts the cards both sides changed in one
-// field. Nothing when every card is the same.
+// Document cards in the crystal summary (lit-32, literature 10.9). «Отправить» on «Изменены у вас: 300»
+// sends all edits in one request. «Обновить» on «Новее в кристалле: 12» takes cloud fields into my cards.
+// «Нужно посмотреть: 3» counts cards where both sides changed the same field. Equal cards have no line.
 import { Button } from "@heroui/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
