@@ -5,6 +5,7 @@ import * as auth from "../../api/auth";
 import { q } from "../../api/queries";
 import { db, MAIN_CRYSTAL } from "../../mocks/db";
 import { server } from "../../mocks/node";
+import { holdLeaving } from "../../test/leaving";
 import { renderWithApp } from "../../test/render";
 import { choose, selectTrigger } from "../../test/select";
 import ExportPage from "./ExportPage";
@@ -45,11 +46,18 @@ test("export counts records, includes private ones by choice and names omissions
   await waitFor(() => expect(saved).toHaveBeenCalledOnce());
   expect(body).toMatchObject({ selection: { include_private: true }, with_files: false, leave_out: true });
   await user.click(await screen.findByRole("button", { name: "Показать" }));
-  expect(screen.getByRole("dialog", { name: "Не вошли: 4" })).toBeVisible();
+  const dialog = screen.getByRole("dialog", { name: "Не вошли: 4" });
+  expect(dialog).toBeVisible();
   expect(screen.getByText("Другая версия той же записи")).toBeVisible();
   expect(screen.getByText("lab.pdf")).toBeInTheDocument();
   expect(screen.getByText("Пример")).toBeInTheDocument();
   expect(screen.getByText("Ссылается на отклонённую запись")).toBeInTheDocument();
+  const leave = holdLeaving();
+  await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement));
+  await user.keyboard("{Escape}");
+  expect(dialog.closest(".modal-overlay")).toHaveAttribute("inert");
+  await leave.done();
+  expect(dialog).not.toBeInTheDocument();
   saved.mockRestore();
 });
 
