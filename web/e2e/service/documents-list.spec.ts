@@ -42,6 +42,13 @@ test("documents of any kind in one list: search, a link without a file, «Соз
   await expandCare(page);
   const top = page.locator(".docs-task", { hasText: "без карточки" });
   await expect(top).toBeVisible();
-  await top.getByRole("button", { name: "Создать" }).click();
+  const create = top.getByRole("button", { name: "Создать" });
+  const add = page.getByRole("button", { name: "Добавить", exact: true });
+  await expect(create).toHaveCSS("width", "168px");
+  await expect(add).toHaveCSS("width", "168px");
+  expect((await create.boundingBox())?.x).toBe((await add.boundingBox())?.x);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(top.locator(".docs-task__label")).toHaveCSS("white-space", "nowrap");
+  await create.click();
   await expect(top).toHaveCount(0);
 });

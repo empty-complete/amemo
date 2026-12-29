@@ -8,7 +8,7 @@ import { Radios } from "../../ui/Radios";
 import { RegionState } from "../../ui/RegionState";
 import { styleName } from "../references/StyleSelect";
 import { styleGroups, typeset } from "../references/styleGroups";
-import { Fault, Group, Row } from "../settings/Row";
+import { Fault, Group } from "../settings/Row";
 import { remark, say } from "../write/submitQueue";
 import { AddStyle } from "./AddStyle";
 import "../references/i18n/load";
@@ -92,9 +92,7 @@ export default function StylesSection() {
         }
       </Radios>
       <Group>
-        <Row label={t("styles.file")} info={t("styles.file_info")}>
-          <AddStyle disabled={change.isPending} onAdded={added} />
-        </Row>
+        <AddStyle disabled={change.isPending} onAdded={added} />
       </Group>
       {change.error && <Fault role="alert">{errorText(change.error, t("region.offline"))}</Fault>}
       <a className="styles-credit" href="https://citationstyles.org/" target="_blank" rel="noreferrer">

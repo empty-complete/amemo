@@ -52,7 +52,7 @@ export async function addByPath(page: Page, file: string) {
   await dialog.getByLabel("Путь").fill(file);
   await dialog.getByRole("button", { name: "Добавить" }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(page.getByText("Добавлено 1 документ").first()).toBeVisible();
+  await expect(page.getByText("Добавлен 1 документ").first()).toBeVisible();
 }
 
 export async function expandCare(page: Page) {

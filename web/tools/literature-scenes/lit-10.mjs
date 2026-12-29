@@ -27,7 +27,7 @@ export default ({ t, open, shot, find }) => ({
       (route) => route.fulfill({ json: {} }),
     );
     await source.getByRole("button", { name: t("docs.file.do.keep") }).click();
-    await source.getByText(t("docs.file.kept")).waitFor();
+    await source.getByText(t("docs.file.saved")).waitFor();
     await shot(page, "lit10-copy-kept");
   },
   async "lit10-backup-notice"(page) {

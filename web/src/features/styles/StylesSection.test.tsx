@@ -94,4 +94,6 @@ test.each(["example", "", "  "])("an invalid style shows its error under the fil
   expect(submitted).toHaveBeenCalledTimes(text.trim() ? 1 : 0);
   expect(error).toHaveClass("fielderr");
   expect(error.previousElementSibling).toHaveTextContent("example.csl");
+  const row = screen.getByRole("button", { name: "Выбрать" }).closest(".settings__row");
+  expect(row?.nextElementSibling).toContainElement(error);
 });

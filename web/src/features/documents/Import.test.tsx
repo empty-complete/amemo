@@ -26,6 +26,20 @@ function OpenImport() {
 
 afterEach(() => resetQueue());
 
+test("an empty import cannot add a stale count of new cards", async () => {
+  server.use(
+    http.post("*/api/v1/references/import/inspect", () =>
+      HttpResponse.json({ ...preview, entries: 0, new: 38 }),
+    ),
+  );
+  const close = vi.fn();
+  await renderWithApp(<Import initial={file} onClose={close} />);
+  expect(await screen.findByText("Списка в нём нет")).toBeVisible();
+  expect(screen.queryByRole("button", { name: /Добавить/ })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Готово" }));
+  expect(close).toHaveBeenCalledOnce();
+});
+
 test.each([5, 3])("one press adds cards and links %i of five files, with one undo", async (linked) => {
   const calls: string[] = [];
   server.use(
@@ -47,6 +61,7 @@ test.each([5, 3])("one press adds cards and links %i of five files, with one und
   );
   await renderWithApp(<OpenImport />);
   expect(await screen.findByText("12 · файлов 5")).toBeVisible();
+  expect(screen.getByText(file.name).closest(".setgroup__rows")).toHaveAttribute("data-dense");
   expect(calls).toEqual([]);
   await userEvent.click(screen.getByRole("button", { name: "Добавить 12" }));
   if (linked < 5) expect(await screen.findByText("Файлов привязано: 3 из 5")).toBeVisible();

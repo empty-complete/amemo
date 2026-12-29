@@ -20,14 +20,14 @@ export function FindFiles({
   version,
   card,
   gone,
-  started,
+  partly,
   begin,
 }: {
   id: string;
   version: number;
   card?: string;
   gone: boolean;
-  started: boolean;
+  partly?: boolean;
   begin: () => void;
 }) {
   const { t } = useTranslation();
@@ -91,6 +91,14 @@ export function FindFiles({
     (asking === "locate" ? locate : find).mutate({ paths: [path.trim()] });
   };
   const other = locate.error instanceof ApiError && locate.error.code === "other_file";
+  if (other && card)
+    return (
+      <div className="file-block__find">
+        <div className="file-block__do">
+          <AnotherFile card={card} known={locate.variables} />
+        </div>
+      </div>
+    );
   const err = (other ? null : locate.error) ?? find.error ?? accept.error;
   const got = find.data;
   const offers = accept.isSuccess ? [] : (got?.other ?? []);
@@ -118,12 +126,18 @@ export function FindFiles({
     <div className="file-block__find">
       {gone && (
         <div className="file-missing">
-          <span>{t("docs.file.missing")}</span>
+          {other ? <span role="alert">{t("docs.file.other")}</span> : <span>{t("docs.file.missing")}</span>}
           <button type="button" className="smallbtn" onClick={() => void run("locate")} disabled={busy}>
             {t("docs.file.choose")}
           </button>
+          {asking !== "find" && !offers.length && (
+            <button type="button" className="smallbtn" onClick={() => void run("find")} disabled={busy}>
+              {t("docs.file.do.find")}
+            </button>
+          )}
         </div>
       )}
+      {!other && partly && <span className="muted">{t("error.partly")}</span>}
       {asking && (
         <form className="docs-add__path" onSubmit={submit}>
           <label>
@@ -140,13 +154,6 @@ export function FindFiles({
             {t(asking === "locate" ? "docs.file.do.locate" : "docs.file.do.find")}
           </Button>
         </form>
-      )}
-      {gone && started && asking !== "find" && !offers.length && (
-        <div>
-          <button type="button" className="smallbtn" onClick={() => void run("find")} disabled={busy}>
-            {t("docs.file.do.find")}
-          </button>
-        </div>
       )}
       {!offers.length && got?.total != null && (
         <p role="status">{t("docs.find.found", { found: got.found ?? 0, total: got.total })}</p>
@@ -182,12 +189,6 @@ export function FindFiles({
         <p role="status">{t("docs.added", { count: accept.data.added })}</p>
       )}
       <QuotesFound quotes={accept.data?.quotes} />
-      {other && (
-        <div className="file-block__do">
-          <p role="alert">{t("docs.file.other")}</p>
-          {card && <AnotherFile card={card} known={locate.variables} />}
-        </div>
-      )}
       {oldApp && <p role="status">{t("docs.old_app")}</p>}
       {err && <p role="alert">{errorText(err, t("chat.offline"))}</p>}
     </div>

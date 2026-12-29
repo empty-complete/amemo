@@ -29,7 +29,8 @@ test("П8.20: the window opens on «LaTeX · .bib», then on the last program; p
   URL.revokeObjectURL = () => {};
   const user = userEvent.setup();
   const first = await renderWithApp(<Export count={1} source={{ refs: ["atm:1"] }} onClose={() => {}} />);
-  await screen.findByRole("dialog");
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog.querySelector(".setgroup__rows")).toHaveAttribute("data-dense");
   expect(selectTrigger("Для чего")).toHaveTextContent("LaTeX · .bib");
   expect(screen.getByRole("switch", { name: "Пути к файлам" })).not.toBeChecked();
   await choose(user, "Для чего", "Zotero · .json");

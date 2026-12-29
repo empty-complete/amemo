@@ -31,14 +31,14 @@ export function MissingFile({
             version={version}
             card={card}
             gone={gone}
-            started={begun}
+            partly={partly}
             begin={() => setBegun(true)}
           />
         </Suspense>
       ) : (
         gone && <span className="muted">{t("docs.file.missing")}</span>
       )}
-      {partly && <span className="muted">{t("error.partly")}</span>}
+      {!may && partly && <span className="muted">{t("error.partly")}</span>}
     </>
   );
 }

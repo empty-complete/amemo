@@ -255,8 +255,8 @@ test("П6.38: «Хранить копию» stands beside «Только в фа
   );
   expect(await screen.findByText("Только в файле")).toBeInTheDocument();
   await userEvent.click(await screen.findByRole("button", { name: "Хранить копию" }));
-  const keptLine = await screen.findByText("Копия сохранена.");
-  expect(keptLine.closest(".srcpanel__state")).toContainElement(screen.getByText("Только в файле"));
+  expect(await screen.findByText("Копия сохранена")).toBeVisible();
+  expect(screen.queryByText("Только в файле")).toBeNull();
   expect(kept).toEqual([`${MANUAL}/1`]);
   expect(screen.queryByRole("button", { name: "Хранить копию" })).toBeNull();
 });

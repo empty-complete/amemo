@@ -62,11 +62,13 @@ test("a document is read, written in place and takes proposals; its DOI opens on
     encoding: "utf8",
   });
   await page.reload();
-  const proposals = page.getByRole("list", { name: "Предложение" }).getByRole("listitem");
+  const proposals = page.locator("dl.facts > .facts__row[data-proposal]");
   await expect(proposals).toHaveCount(4);
   await proposals.filter({ hasText: "Стройиздат" }).getByRole("button", { name: "Нет" }).click();
   await expect(proposals).toHaveCount(3);
-  const year = page.locator(".facts__row").filter({ has: page.getByText("Год", { exact: true }) });
+  const year = page.locator(".facts__row:not([data-proposal])").filter({
+    has: page.getByText("Год", { exact: true }),
+  });
   await expect(year).toHaveCount(0);
   await proposals.filter({ hasText: "2019" }).getByRole("button", { name: "Принять", exact: true }).click();
   await expect(year).toContainText("2019");

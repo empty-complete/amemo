@@ -71,8 +71,16 @@ test("the card with more records stays by default and the title receives focus a
       return HttpResponse.json({ ...merge, id: b, changeset_id: a, moved: [], auto: false }, { status: 201 });
     }),
   );
-  await renderWithApp(<DocumentQuestions kind="duplicates" close={() => {}} />);
+  await renderWithApp(
+    <>
+      <DocumentQuestions kind="duplicates" close={() => {}} />
+      <UndoToasts />
+    </>,
+  );
   const radios = await screen.findAllByRole("radio");
+  expect(screen.getAllByText("Оставить эту")).toHaveLength(2);
+  expect(radios[0]).toHaveAccessibleName("Оставить эту · A");
+  expect(screen.queryByText(/1 из 1/)).toBeNull();
   expect(screen.queryByRole("rowheader", { name: "Год" })).toBeNull();
   expect(screen.getByText("Ветров").closest("tr")).toHaveTextContent("—");
   expect(screen.getAllByRole("rowheader")).toHaveLength(3);
@@ -82,6 +90,7 @@ test("the card with more records stays by default and the title receives focus a
   expect(radios[0]).toBeChecked();
   await user.click(screen.getByRole("button", { name: "Объединить" }));
   await waitFor(() => expect(screen.getByText("Повторов больше нет")).toHaveFocus());
+  expect(screen.getByText("Объединено")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Готово" })).toHaveClass("button--outline");
   expect(answers).toEqual([{ survivor: item.ref, retired: `atm:${b}`, choices: {}, review_item: item.id }]);
 });
@@ -94,10 +103,19 @@ test("a missing card does not block the next pair", async () => {
     http.get("*/api/v1/documents/:id", ({ params }) =>
       params.id === a ? problem(404, "Gone", "", "not_found") : card(String(params.id), String(params.id), 0),
     ),
+    http.post("*/api/v1/duplicates/distinct", () => HttpResponse.json({ id: b })),
   );
-  await renderWithApp(<DocumentQuestions kind="duplicates" close={() => {}} />);
+  await renderWithApp(
+    <>
+      <DocumentQuestions kind="duplicates" close={() => {}} />
+      <UndoToasts />
+    </>,
+  );
   expect(await screen.findByText(c)).toBeInTheDocument();
+  expect(screen.getByText("2 из 2")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Объединить" })).toBeEnabled();
+  await userEvent.click(screen.getByRole("button", { name: "Оставить обе" }));
+  expect(await screen.findByText("Остались обе")).toBeInTheDocument();
 });
 
 function Closable() {

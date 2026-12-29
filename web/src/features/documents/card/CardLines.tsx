@@ -1,9 +1,8 @@
-// What a document has besides its record, in lines of one height under its files (atoms/FINAL 3.7): no file here, a file
-// that still lies in Zotero, and what a program or a registry proposes for the bibliography.
+// The file still in Zotero, the empty file field and the proposals for the bibliography (atoms/FINAL 3.7).
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { components } from "../../../api/schema";
-import { Icon } from "../../../ui/icons";
+import { FactRow } from "../../record/Facts";
 import { Failed } from "../../record/Failed";
 import { ZoteroLink } from "../../zotero/ZoteroLink";
 import { ZoteroFile } from "../ZoteroFile";
@@ -32,19 +31,21 @@ export default function CardLines({ view, may }: { view: View; may: boolean }) {
     for (const key of [["record", view.ref], cardKey(id), ["documents"], ["highlights", id]])
       void client.invalidateQueries({ queryKey: key });
   };
+  const file = none && (zotero || may) && (
+    <FactRow name={t("docs.file.title")}>
+      {zotero && <ZoteroLink place={zotero} />}
+      {zotero?.trash && <span className="muted">{t("zotero.trash")}</span>}
+      {may && <AnotherFile card={id} line />}
+    </FactRow>
+  );
   return (
     <>
       {unread && <ZoteroFile card={id} place={zotero ?? null} may={may} onRead={onRead} />}
-      {none && (zotero || may) && (
-        <p className="rec__from card-line">
-          <Icon name="file" size={14} />
-          <span className="muted">{t("docs.card.no_file")}</span>
-          {zotero && <ZoteroLink place={zotero} />}
-          {zotero?.trash && <span className="muted">{t("zotero.trash")}</span>}
-          {may && <AnotherFile card={id} line />}
-        </p>
+      {may ? (
+        <Proposals card={id} code={typeOf(bib ?? {}, types.data ?? [])} file={file} />
+      ) : (
+        file && <dl className="facts">{file}</dl>
       )}
-      {may && <Proposals card={id} code={typeOf(bib ?? {}, types.data ?? [])} />}
     </>
   );
 }

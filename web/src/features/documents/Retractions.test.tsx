@@ -5,6 +5,20 @@ import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { Retractions } from "./Retractions";
 
+test("the retraction count is followed by a link for each work", async () => {
+  const ids = ["0193b7c2-5e1a-7d40-9f2e-000000000001", "0193b7c2-5e1a-7d40-9f2e-000000000002"];
+  server.use(
+    http.post("*/api/v1/documents/retractions/check", () =>
+      HttpResponse.json({ checked: 50, retracted: ids }),
+    ),
+    http.get("*/api/v1/documents/:id", ({ params }) => HttpResponse.json({ label: String(params.id) })),
+  );
+  await renderWithApp(<Retractions onClose={() => {}} />);
+  await userEvent.click(await screen.findByRole("button", { name: "Проверить" }));
+  expect(await screen.findByText("Отозвано 2 из 50")).toBeVisible();
+  for (const id of ids) expect(await screen.findByRole("link", { name: id })).toBeVisible();
+});
+
 test("retry compares locally and does not send the DOIs", async () => {
   const user = userEvent.setup();
   const bodies: unknown[] = [];

@@ -136,7 +136,7 @@ function Pair({
       const choices: Record<string, "survivor"> = {};
       for (const c of preview.conflicts ?? []) choices[c.field] = "survivor";
       const result = await mergeRecords({ survivor, retired, choices, review_item: item.id });
-      return { text: t(both ? "docs.pair.kept" : "docs.pair.merged"), undo: () => undoMerge(result.id) };
+      return { text: t("docs.pair.merged"), undo: () => undoMerge(result.id) };
     },
     onSuccess: ({ text, undo }) => {
       if (undo)
@@ -172,12 +172,12 @@ function Pair({
   ];
   const left = values(first.data);
   const right = values(second.data);
+  const progress = total > 1 ? t("docs.care.progress", { done: index, total }) : "";
+  const note = [progress, both && t("docs.pair.both")].filter(Boolean).join(" · ");
+  const choose = t("docs.pair.keep");
   return (
     <>
-      <p className="muted">
-        {t("docs.care.progress", { done: index, total })}
-        {both && ` · ${t("docs.pair.both")}`}
-      </p>
+      {note && <p className="muted">{note}</p>}
       <Radios row label={t("docs.pair.title")} value={survivor} onChange={(v) => setKeep(v)}>
         {(radio) => (
           <table className="docs-compare">
@@ -188,7 +188,8 @@ function Pair({
                   <th key={ref} scope="col">
                     {radio({
                       value: ref,
-                      label: t(survivor === ref ? "docs.pair.stays" : "docs.pair.joins"),
+                      label: choose,
+                      said: `${choose} · ${ref === a ? left[0] : right[0]}`,
                       disabled: answer.isPending,
                     })}
                   </th>

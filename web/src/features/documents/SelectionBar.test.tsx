@@ -43,6 +43,14 @@ test("a row gives one state, in order of urgency", () => {
   expect(rowState(row(3, { card: null, scan: true }))).toBe("scans");
 });
 
+test("the author can shorten independently of the year beside a retraction", async () => {
+  const doc = row(1, { author: "Александров", year: "2019", retracted: true, records: 8 });
+  await renderWithApp(<DocumentRow doc={doc} chosen={false} selecting={false} onChoose={() => {}} />);
+  expect(screen.getByText("Александров")).toHaveAttribute("data-tip");
+  expect(screen.getByText(", 2019")).toHaveClass("docs-row__year");
+  expect(screen.getByText("Отозвана")).toBeVisible();
+});
+
 test("a cited held row keeps a single record count", async () => {
   const doc = row(1, { state: "no_place", records: 14 });
   await renderWithApp(<DocumentRow doc={doc} chosen={false} selecting={false} onChoose={() => {}} />);
@@ -138,7 +146,7 @@ test("a cloud card stays and does not block removing another card", async () => 
   expect(cloud).toHaveAttribute("data-tip", "В облачном кристалле");
   expect(cloud).not.toHaveAttribute("title");
   await userEvent.click(screen.getByRole("button", { name: "Убрать из списка" }));
-  expect(await screen.findByText(/В облачном кристалле осталось 1/)).toBeInTheDocument();
+  expect(await screen.findByText(/В облачном кристалле осталось 1/)).toHaveTextContent("Убран 1 документ");
   expect(calls).toEqual([{ ids: [row(2).id] }]);
 });
 

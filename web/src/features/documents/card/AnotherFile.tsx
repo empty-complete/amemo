@@ -61,15 +61,11 @@ export function AnotherFile({
       else throw e;
     }
   };
-  if (add.data)
-    return (
-      <>
-        <p role="status">{t("docs.added", { count: add.data.added ? 1 : 0 })}</p>
-        <QuotesFound quotes={add.data.quotes} />
-      </>
-    );
+  if (add.data?.quotes) return <QuotesFound quotes={add.data.quotes} />;
+  if (add.data) return <p role="status">{t("docs.added", { count: add.data.added ? 1 : 0 })}</p>;
   return (
     <>
+      {known && <p role="alert">{t("docs.file.other")}</p>}
       {line ? (
         inDesktop() ? (
           <button

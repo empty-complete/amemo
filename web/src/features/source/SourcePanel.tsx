@@ -429,6 +429,7 @@ export function SourceState({ s, now, quiet }: { s: Source; now: Now; quiet?: bo
   const { own, last, here, gone, partly, changed } = now;
   const missing = gone || (!here && s.verdict === "no_file");
   const contradicted = now.match.found && (s.verdict === "not_found" || s.verdict === "by_locator");
+  const verdict = <VerdictText verdict={s.verdict} />;
   return (
     <>
       <MissingFile
@@ -447,11 +448,14 @@ export function SourceState({ s, now, quiet }: { s: Source; now: Now; quiet?: bo
       )}
       {!missing && !quiet && !contradicted && s.verdict !== "no_file" && (
         <div className="srcpanel__state">
-          <VerdictText verdict={s.verdict} />
-          {own && s.verdict === "no_text" && (
-            <Suspense fallback={null}>
-              <KeepCopy key={`${s.object}-${s.object_version}`} id={s.object} version={s.object_version} />
+          {own && s.verdict === "no_text" ? (
+            <Suspense fallback={verdict}>
+              <KeepCopy key={`${s.object}-${s.object_version}`} id={s.object} version={s.object_version}>
+                {verdict}
+              </KeepCopy>
             </Suspense>
+          ) : (
+            verdict
           )}
         </div>
       )}

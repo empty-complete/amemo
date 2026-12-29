@@ -82,7 +82,7 @@ export function CloudFile({ o, owner }: { o: ObjectView; owner: boolean }) {
           </Button>
         )}
         {cloud.may_take_back && owner && !asking && (
-          <Button size="sm" variant="ghost" onPress={() => setAsking(true)}>
+          <Button size="sm" variant="outline" onPress={() => setAsking(true)}>
             {t("docs_cloud.do.take_back")}
           </Button>
         )}
@@ -91,12 +91,12 @@ export function CloudFile({ o, owner }: { o: ObjectView; owner: boolean }) {
         <p className="cloud-file__ask">
           <span>{t("docs_cloud.copies")}</span>
           <span className="file-block__do">
-            <Button size="sm" variant="ghost" onPress={() => setAsking(false)}>
+            <Button size="sm" variant="outline" onPress={() => setAsking(false)}>
               {t("documents.cancel")}
             </Button>
             <Button
               size="sm"
-              variant="danger"
+              variant="outline"
               isDisabled={takeBack.isPending}
               onPress={() => takeBack.mutate()}
             >
@@ -116,7 +116,7 @@ export function CloudFile({ o, owner }: { o: ObjectView; owner: boolean }) {
           <span className="file-block__do">
             <Button
               size="sm"
-              variant="ghost"
+              variant="outline"
               isDisabled={settle.isPending}
               onPress={() => settle.mutate(false)}
             >
@@ -124,7 +124,7 @@ export function CloudFile({ o, owner }: { o: ObjectView; owner: boolean }) {
             </Button>
             <Button
               size="sm"
-              variant="ghost"
+              variant="outline"
               isDisabled={settle.isPending}
               onPress={() => settle.mutate(true)}
             >

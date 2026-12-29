@@ -1,9 +1,4 @@
-/* The lines of a document under its files (CardLines.tsx) have the height of a line of a source (.rec__from) */
-.card-lines {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
+/* A file that still lies in Zotero. */
 .card-line {
   gap: 0 var(--s-xs);
 }
@@ -11,11 +6,24 @@
   flex-shrink: 0;
   color: var(--muted);
 }
-.card-line__what {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+
+/* Keep the two actions together at the edge even when a value takes several lines. */
+.facts__row.card-proposal > dd {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--s-xs);
+  padding-block: 0;
+}
+.card-proposal__actions {
+  display: flex;
+}
+.rec[data-room="phone"] .facts__row.card-proposal > dd {
+  padding-block: 0;
+}
+.rec[data-room="phone"] .card-proposal__actions .iconbtn {
+  width: 2.75rem;
+  height: 2.75rem;
 }
 
 /* the names of a bibliography in writing (Names.tsx): one row for each person */

@@ -31,6 +31,22 @@ test("removing a document leaves the file and offers to return its row", async (
   await expect(row.locator(".docs-row__meta")).toHaveCSS("display", "flex");
   await expect(row.locator(".uicheck")).toHaveCSS("height", "44px");
   await chooseRow(page, name);
+  const clear = bar(page).getByRole("button", { name: "Снять выбор" });
+  await expect(clear).toBeVisible();
+  const top = await bar(page).locator(".uicheck").boundingBox();
+  const cross = await clear.boundingBox();
+  if (!top || !cross) throw new Error("Missing selection controls");
+  expect(cross.y).toBeLessThan(top.y + top.height);
+  expect(cross.x).toBeGreaterThan(top.x + top.width);
+  const dataTransfer = await page.evaluateHandle(() => {
+    const data = new DataTransfer();
+    data.items.add(new File(["example"], "sample.pdf"));
+    return data;
+  });
+  const docs = page.locator(".docs-page");
+  await docs.dispatchEvent("dragover", { dataTransfer });
+  await expect(docs.locator(".docs-drop")).toHaveCSS("z-index", "3");
+  await docs.dispatchEvent("dragleave", { dataTransfer });
   await bar(page).getByRole("button", { name: "Убрать из списка" }).click();
   await expect(docRow(page, name)).toHaveCount(0);
   await expect(docRow(page, `${name}.pdf`)).toHaveCount(0);

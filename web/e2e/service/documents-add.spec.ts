@@ -83,7 +83,7 @@ test("the desktop app adds by a ticket of its dialog and shows the file in its f
   await expect(page.getByLabel("Путь")).toHaveCount(0);
   await page.getByRole("button", { name: "Добавить" }).click();
   await page.getByRole("menuitem", { name: "Файлы…" }).click();
-  await expect(page.getByText("Добавлено 1 документ")).toBeVisible();
+  await expect(page.getByText("Добавлен 1 документ")).toBeVisible();
   await openDocument(page, "Calibration of sensor T-1");
   await openFile(page, "calibration.pdf");
   const block = page.getByRole("region", { name: "Файл", exact: true });

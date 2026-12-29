@@ -47,15 +47,22 @@ function mock(asked: { path: string; body: unknown }[]) {
 
 afterEach(resetQueue);
 
-test("each proposal is one line with the value it replaces and its origin; «Принять» sends it as it is", async () => {
+test("each field has a row, with one pair of buttons per proposal and the old value struck out", async () => {
   const asked: { path: string; body: unknown }[] = [];
   mock(asked);
   await renderWithApp(<Proposals card={CARD} code="book" />);
-  const [first, second] = (await screen.findAllByRole("listitem")) as [HTMLElement, HTMLElement];
-  expect(first).toHaveTextContent("Название: wind-2019 Wind loads, Год: 2019");
-  expect(within(first).getByText("wind-2019").tagName).toBe("DEL");
-  expect(within(first).getByText("Zotero")).toBeInTheDocument();
-  expect(second).toHaveTextContent("Издатель: Стройиздат");
+  const title = await screen.findByText("Название", { selector: "dt" });
+  expect(title.closest("dl")).toHaveClass("facts");
+  expect(title.nextElementSibling).toHaveTextContent("wind-2019 Wind loads");
+  expect(screen.getByText("wind-2019").tagName).toBe("DEL");
+  const year = screen.getByText("Год", { selector: "dt" });
+  expect(year.nextElementSibling).toHaveTextContent("2019 Zotero");
+  expect(screen.getByText("Zotero")).toHaveClass("muted");
+  const second = screen.getByText("Издатель", { selector: "dt" }).nextElementSibling as HTMLElement;
+  expect(second).toHaveTextContent("Стройиздат Агент");
+  expect(screen.getAllByRole("button", { name: "Принять" })).toHaveLength(2);
+  expect(within(second).getByRole("button", { name: "Принять" })).toHaveClass("iconbtn");
+  expect(within(second).getByRole("button", { name: "Нет" })).toHaveClass("iconbtn");
   // another value is typed in its field on the page
   expect(screen.queryByRole("button", { name: "Править" })).toBeNull();
   await userEvent.click(within(second).getByRole("button", { name: "Принять" }));
@@ -67,10 +74,12 @@ test("«Нет» closes one proposal; «Принять все» takes every open
   mock(asked);
   const user = userEvent.setup();
   await renderWithApp(<Proposals card={CARD} code="book" />);
-  const [first] = (await screen.findAllByRole("listitem")) as [HTMLElement];
-  await user.click(within(first).getByRole("button", { name: "Нет" }));
+  const first = await screen.findByText("Год", { selector: "dt" });
+  await user.click(within(first.nextElementSibling as HTMLElement).getByRole("button", { name: "Нет" }));
   expect(asked.at(-1)).toEqual({ path: "decline", body: { ids: [P1] } });
-  await user.click(screen.getByRole("button", { name: "Принять все" }));
+  const all = screen.getByRole("button", { name: "Принять все" });
+  expect(all.closest("dd")).toBeInTheDocument();
+  await user.click(all);
   expect(asked.at(-1)).toEqual({ path: "accept", body: { items: [{ id: P1 }, { id: P2 }] } });
 });
 
@@ -103,5 +112,7 @@ test("proposed tags are named before one takes them", async () => {
     ),
   );
   await renderWithApp(<Proposals card={CARD} code="book" />);
-  expect(await screen.findByRole("listitem")).toHaveTextContent("Теги: ветер, снег");
+  const tags = await screen.findByText("Теги", { selector: "dt" });
+  expect(tags.nextElementSibling).toHaveTextContent("ветер, снег");
+  expect(screen.queryByRole("button", { name: "Принять все" })).toBeNull();
 });
