@@ -22,7 +22,6 @@ import { GrayRows, Group, Item, PageRow, Row } from "../Row";
 import { kindPlace } from "../store";
 import { TagsSection } from "../TagsSection";
 import "../../kinds/i18n/load";
-import "../../palette/palette.css";
 
 const KindPage = lazy(() => import("../../kinds/KindPage").then((m) => ({ default: m.KindPage })));
 
@@ -158,11 +157,14 @@ function NewInField() {
           if (e.key === "Enter") save();
         }}
       />
-      <Popover className="palette" placement="bottom start">
-        <ListBox className="palette__list">
+      <Popover className="crymenu uisel__menu" placement="bottom start" offset={4}>
+        <ListBox className="crymenu__list">
           {paths.map((p) => (
-            <ListBoxItem key={p} id={p} textValue={p} className="palette__opt">
-              <span className="palette__label">{p}</span>
+            <ListBoxItem key={p} id={p} textValue={p} className="crymenu__item">
+              <span className="crymenu__name" data-tip="">
+                {p}
+              </span>
+              {p === newIn && <Icon name="tick" />}
             </ListBoxItem>
           ))}
         </ListBox>
