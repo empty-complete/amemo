@@ -208,7 +208,7 @@ export function ImportFlow() {
             </>
           )}
           <p className="status" data-tone={rep.ok ? "ok" : "bad"}>
-            <Icon name={rep.ok ? "check" : "cross"} />
+            <Icon name={rep.ok ? "check" : "fault"} />
             {rep.ok ? t("bundles.ok") : t("bundles.damaged", { list: (rep.damaged ?? []).join(", ") })}
           </p>
           {!done && !notes && (

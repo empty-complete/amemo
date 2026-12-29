@@ -238,6 +238,19 @@ describe("useSharedFields (spec-28 live-4)", () => {
     expect(sets()).toEqual([]);
   });
 
+  it("returning with a copy never sends back an older title or summary in the other language", async () => {
+    const label = { ru: "Мачта", en: "Mast" };
+    const summary = { ru: "Осмотр", en: "Inspection" };
+    const copied = { label, summary_plain: { ...summary, en: "Check" } };
+    const stored = { ...NOTE, label, summary_plain: summary };
+    const { latest, result, room, wait, sets } = form({ copied }, stored);
+    const value = { ...label, en: "Main mast" };
+    room("room.set", { ...boris, value });
+    expect(result.current.own(latest.current)).toMatchObject({ label: value, summary_plain: summary });
+    await wait(2000);
+    expect(sets()).toEqual([]);
+  });
+
   it("a typed value goes to the others after a pause, once", async () => {
     const { type, wait, sets } = form();
     type({ label: "Мач" });

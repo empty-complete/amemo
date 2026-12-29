@@ -93,8 +93,9 @@ STATE = """CASE
 
 # Записи, которые цитируют строку: текущие, в обороте, не сама карточка и не другие карточки; цитируют файл строки
 # или держат карточку (source.edition_id). {cited} — видимость записи (visibility.sql): скрытая не входит и в счёт.
-RECORDS = """(SELECT count(DISTINCT cr.atom_id) FROM source cs JOIN atom_current cr ON cr.id = cs.atom_revision_id
-  JOIN atom ca ON ca.id = cr.atom_id WHERE ca.status <> ALL(%(retired)s) AND ca.id IS DISTINCT FROM d.card AND {cited}
+RECORDS = """(SELECT count(DISTINCT cr.atom_id) FROM source cs JOIN atom_revision cr ON cr.id = cs.atom_revision_id
+  JOIN atom ca ON ca.id = cr.atom_id WHERE cr.id = """ + visibility.current_sql("cr.atom_id") + """
+  AND ca.status <> ALL(%(retired)s) AND ca.id IS DISTINCT FROM d.card AND {cited}
   AND NOT (ca.kind = 'document' AND cr.payload ? 'bib')
   AND ((d.object IS NOT NULL AND cs.object_id = d.object) OR (d.card IS NOT NULL AND (cs.edition_id = d.card
     OR cs.edition_id IN (SELECT ml.src_atom FROM link ml WHERE ml.rel = 'merged_into' AND ml.dst_atom = d.card

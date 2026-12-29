@@ -1275,11 +1275,13 @@ def _reply_object(reply):
 def _remember(conn, text, store, docs, owner, partition, basis):
     """The keeper's own note from a chat reply {"remember": …, "answer": …}; a refused or invalid note is not saved
     and the reply stays. basis — all he had read by then: what of it the note is about nobody can tell, so it only
-    stands beside the words of the person. Returns its source, or []."""
+    stands beside the words of the person. None: a record it needs went away while he answered."""
     try:
         with conn.transaction():
             note = memory.write(conn, store, docs, private.strip(text), owner=owner, partition=partition,
                                 purpose="profile", sources=basis, beside=True)
+    except memory.BasisUnavailable:
+        return None
     except (api.BadRequest, api.Conflict, api.CheckRejected, api.Forbidden):
         return []
     return [{"ref": note["ref"], "revision": note["revision"], "label": note["label"][:220],
@@ -1779,6 +1781,10 @@ def _keep_answer(conn, row, asking, activity, tail, answer, *, login, owner, slo
     with conn.transaction():
         if tail.remember is not None:
             sources = remember()
+            if sources is None:
+                sources = []
+                message = "Не удалось запомнить." if lang.current() == "ru" else "I couldn’t save this to memory."
+                answer += "\n\n" + message
         conn.execute("SELECT epoch FROM catalyst_policy_epoch WHERE owner=%s FOR SHARE", (owner,))
         found = _revision_ids(conn, sources) if memory_policy.scope(owner) else set()
         if check:

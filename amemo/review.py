@@ -389,6 +389,13 @@ def visible_item(alias="ri") -> str:
             f"AND {access.references_sql(alias + '.details')})")
 
 
+# «Документы»: пока одна из карточек убрана, пары нет ни в счёте, ни за кнопкой. «Вернуть» открывает её снова.
+CARD_PAIR = (
+    "rec.status <> ALL(%(retired)s) AND EXISTS (SELECT 1 FROM atom mate WHERE mate.id = "
+    "CASE WHEN ri.details->>'pair' ~ '^atm:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' "
+    "THEN substr(ri.details->>'pair', 5)::uuid END AND mate.status <> ALL(%(retired)s))")
+
+
 def lane_sql(ri: str = "ri", *, copies: bool = False) -> str:
     """SQL-выражение: дорожка открытого пункта ri (строка review_item) — person, catalyst или quiet.
 

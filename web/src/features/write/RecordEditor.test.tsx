@@ -1181,6 +1181,25 @@ test.each([
   shared.leave();
 });
 
+test("the other language of a kept copy stays out of the room and the draft taken out of it", async () => {
+  const body = { ru: "до общего", en: "Leak" };
+  const copied = { body, label: { ru: "Мачта", en: "Mast" } };
+  const joined = { said: [], was: [], texts: body };
+  const initial = { ...emptyDraft(), label: "Мачта", body: body.ru, copied, joined };
+  const onAlone = vi.fn();
+  const { shared, title } = await besideBoris({}, { initial, onAlone }, { body: { en: "Leak at the seam" } });
+  await userEvent.setup().type(title, " М-2");
+  expect(loadDraft("beside-boris")?.session?.state).toBe("shared");
+  expect(loadDraft("beside-boris")?.copied).toBeUndefined();
+  act(() => shared.end("closed"));
+  await waitFor(() => expect(onAlone).toHaveBeenCalledTimes(1));
+  const left = loadDraft("beside-boris");
+  expect(left).toMatchObject({ revision: 5, label: "Мачта М-2", body: "общий #отвес" });
+  expect(left?.copied).toBeUndefined();
+  expect(left?.joined?.texts).toBeUndefined();
+  shared.leave();
+});
+
 test("the texts of a joining are left with what another changed in them", async () => {
   const joined = { said: [], was: [], texts: { ru: "до общего", en: "Leak" } };
   const initial = { ...emptyDraft(), label: "Мачта", body: "до общего", joined };
@@ -1445,6 +1464,35 @@ test("another saved without my title: it stays on the page until I choose", asyn
   await waitFor(() => expect(onCancel).toHaveBeenCalledTimes(1));
   expect(loadDraft("beside-boris")).toMatchObject({ label: "Мачта М-2", session: { state: "held" } });
   shared.leave();
+});
+
+test("a kind in the source without the waiting field names the link it cannot take", async () => {
+  const key = ownDraftKey("b1");
+  const asked = [{ key, label: "Опора", at: "values.about" }];
+  saveDraft(key, { ...emptyDraft(), label: "Опора" });
+  await renderWithApp(
+    <RecordEditor
+      draftKey="source-kind"
+      session={onPage().session}
+      onQueued={vi.fn()}
+      onCancel={vi.fn()}
+      initial={{ ...emptyDraft(), label: "Мачта", asked }}
+    />,
+  );
+  await screen.findByRole("textbox", { name: "Текст записи" });
+  toggleSource();
+  const source = await screen.findByLabelText("Исходник записи");
+  await waitFor(() => expect(source).toHaveTextContent("kind: note"));
+  const view = EditorView.findFromDOM(source);
+  if (!view) throw new Error("Missing editor");
+  const from = view.state.doc.toString().indexOf("note");
+  act(() => view.dispatch({ changes: { from, to: from + 4, insert: "artifact" }, userEvent: "input.type" }));
+  toggleSource();
+  await waitFor(() => expect(loadDraft("source-kind")?.kind).toBe("artifact"));
+  expect(loadDraft("source-kind")?.asked).toBeUndefined();
+  const { result } = renderHook(usePending);
+  expect(result.current.map((x) => x.toast)).toContain("Нет поля для связи с «Опора»");
+  expect(loadDraft(key)?.label).toBe("Опора");
 });
 
 test("a property the source does not show stays after it", async () => {

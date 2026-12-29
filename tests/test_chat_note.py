@@ -8,7 +8,7 @@ from datetime import datetime
 
 import pytest
 
-from amemo import api, authorship, merges, records, rights
+from amemo import api, authorship, lang, merges, records, rights
 from amemo.agents import chat, chat_grow, chat_note, memory
 from amemo.catalyst import memory_policy, scope
 from amemo.maintenance import executors
@@ -311,6 +311,22 @@ def test_a_record_of_an_earlier_answer_saved_meanwhile_costs_no_answer(connected
     with pytest.raises(chat.ChatError) as refused:
         talk(pg, closed, "Точно?", thread=thread)
     assert refused.value.code == "context_changed"
+
+
+@pytest.mark.usefixtures("connected")
+def test_a_record_put_away_while_he_answers_leaves_a_line_about_the_missing_note(pg):
+    ref = put(pg, "Трос")
+    memory_policy.set_consent(pg, OWNER, True, 0)
+
+    def away():
+        rights.forget(pg)
+        contextvars.Context().run(api.records_away, pg, [ref], agent=OWNER)
+        return json.dumps({"remember": "Отвечай короче.", "answer": "Хорошо."})
+
+    with lang.using("ru"):
+        turn = respond(pg, away, "Запомни: отвечай короче", [ref], [])
+    assert turn["answer"] == "Хорошо.\n\nНе удалось запомнить." and turn["sources"] == []
+    assert opened(pg, turn["thread"])["turns"][-1]["answer"] == turn["answer"]
 
 
 def test_what_he_was_told_to_remember_outlives_the_texts_of_the_open_record(connected, pg, monkeypatch):  # noqa: F811

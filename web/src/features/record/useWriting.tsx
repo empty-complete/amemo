@@ -21,6 +21,7 @@ import { SHOWN, useTogether } from "../live/Together";
 import type { Settle } from "../versions/kept";
 import type { JoinAim } from "../versions/useJoin";
 import { readRecord } from "../write/afterOwnSaves";
+import { missingFields } from "../write/asked";
 import {
   authorOf,
   draftKey,
@@ -36,6 +37,7 @@ import {
 } from "../write/drafts";
 import { endText, type From, landText, type Page, showPage } from "../write/land";
 import {
+  askedForKind,
   type Draft,
   draftTexts,
   type FieldIssues,
@@ -43,13 +45,14 @@ import {
   toProposal,
   typedSlots,
   upgraded,
+  withoutCopy,
 } from "../write/proposal";
 import { hasPrivate } from "../write/quickDrafts";
 import { type Ending, type NotWritten, RecordEditor, type RecordEditorProps } from "../write/RecordEditor";
 import type { Parts } from "../write/RecordForm";
 import { rest, rested, rouse, wake } from "../write/rest";
 import { asideOf, asRead, type Lost, setAside, takeUp, touch, typedOver } from "../write/session";
-import { failed, hush, landing, landSaves, packetOf, say, takeBack } from "../write/submitQueue";
+import { failed, hush, landing, landSaves, packetOf, remark, say, takeBack } from "../write/submitQueue";
 import { within } from "../write/within";
 import { takeCorrection, takeOwn } from "./arrival";
 import { copyText } from "./copyText";
@@ -355,7 +358,8 @@ export function useWriting(
       const typed = typedDraft();
       const payload = oneText((from?.payload ?? saved.payload) as Record<string, unknown>);
       if (!typed) return payload;
-      return { ...payload, kind: typed.kind, body: draftTexts(typed, payload, bodySlot as Lang) };
+      const body = draftTexts(withoutCopy(typed), payload, bodySlot as Lang);
+      return { ...payload, kind: typed.kind, body };
     },
     // the typed text is in the shared one: a draft that says nothing more than the record goes, or the next opening
     // of the editor would ask to merge it
@@ -366,7 +370,7 @@ export function useWriting(
         ...fromPayload((from?.payload ?? saved.payload) as never, tpl, view.target),
         revision: from?.n ?? view.revision,
       };
-      const next = { ...left, body, session: undefined };
+      const next = { ...withoutCopy(left), body, session: undefined };
       if (JSON.stringify(next) === JSON.stringify(opened)) dropDraft(editKey);
       else saveDraft(editKey, { ...next, session: touch(left.session, typist(), "shared") });
     },
@@ -411,7 +415,7 @@ export function useWriting(
     // the service has no text of a record that is gone: the fields its form does not show are those read last
     const was = read ?? { ...revisionOf(saved), id: "" };
     const base = was.payload;
-    whole.current = typed && (await wholeOf(qc, typed, base));
+    whole.current = typed && (await wholeOf(qc, typed, templates.data, base));
     const payload = whole.current ? typedOver(whole.current, base, formOf) : base;
     return { payload, base: was.id || null };
   };
@@ -459,9 +463,14 @@ export function useWriting(
     }
     // «Черновики» knows by its base that the choices are those of this very text
     const its = touch(text.session, typist(joining.base), "apart");
-    const former: Draft = { ...text, session: its };
+    // A draft left in the source still names its waiting fields by the form it was opened with.
+    const before = loadDraft(editKey) ?? text;
+    const former: Draft =
+      before.kind !== text.kind && before.asked?.length
+        ? { ...before, session: { ...its, source: before.session?.source } }
+        : { ...text, session: its };
     const kind = String(payload.kind ?? payload.entity_class ?? text.kind);
-    saveDraft(editKey, {
+    const joined: Draft = {
       ...fromPayload(
         payload as never,
         formOf(kind),
@@ -476,12 +485,14 @@ export function useWriting(
       ties: text.ties,
       untied: text.untied,
       facts: text.facts,
-      asked: text.asked,
+      asked: askedForKind(before, formOf(before.kind), formOf(kind)),
       pasted: text.pasted,
       revision: now.revision,
       // it goes over the text of now: no other one stands in its place any more
       session: { ...touch(its, typist(revisionOf(now))), replaced: undefined },
-    });
+    };
+    missingFields(text, joined, remark);
+    saveDraft(editKey, joined);
     // what stands in <private>…</private> is not in the joined text: the typed one keeps it, aside
     if (hasPrivate(joining.payload))
       saveDraft(asideOf(editKey, its.id), { ...former, kept: { as: "private", at: Date.now() } });

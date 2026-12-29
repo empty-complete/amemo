@@ -14,7 +14,7 @@ def page(conn, *, states, reason, who, doc, about, query, limit, cursor, owner, 
     2026-12-15, раздел 2). Пятый элемент ответа — число пунктов по причинам при тех же фильтрах (группы экрана)."""
     after = lookup._after(cursor)
     params = {"states": states, "open": list(review.OPEN), "reason": reason, "model": sorted(review.MODEL_REASONS),
-              "double": review.DOUBLE, "crystal": crystal, "folder": folder,
+              "double": review.DOUBLE, "retired": list(review.CLOSING_STATUSES), "crystal": crystal, "folder": folder,
               "doc": doc, "about": about, "query": query, "who": who, "owner": owner,
               "after": after[0] if after else None, "id": after[1] if after else None, "limit": limit + 1}
     totals, docs, abouts, reasons, ids = conn.execute("""
@@ -38,6 +38,9 @@ def page(conn, *, states, reason, who, doc, about, query, limit, cursor, owner, 
                 ORDER BY s.position LIMIT 1
             ) src ON true
             WHERE ri.state = ANY(%(states)s) AND (%(reason)s::text IS NULL OR ri.reason=%(reason)s)
+              AND (ri.reason <> %(double)s OR ri.state <> ALL(%(open)s)
+                   OR coalesce(ar.payload->>'kind', '') NOT IN ('document', 'edition')
+                   OR (""" + review.CARD_PAIR + """))
               AND (%(crystal)s::uuid IS NULL OR rec.crystal = %(crystal)s)
               AND (%(folder)s::text IS NULL OR rec.folder = %(folder)s
                    OR starts_with(rec.folder, %(folder)s || '/'))
