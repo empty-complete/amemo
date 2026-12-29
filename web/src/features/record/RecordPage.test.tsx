@@ -221,7 +221,7 @@ test.each(["page", "sheet"])("«Взять эту цитату» меняет с
   const take = await screen.findByRole("button", { name: "Взять эту цитату" });
   const mark = () => document.querySelector(sheet ? "td[data-cited]" : ".textfrag mark");
   expect(mark()).toHaveTextContent(sheet ? "97" : near);
-  expect(take.previousElementSibling).toHaveTextContent(near);
+  expect(take.closest(".srcpage")?.querySelector("blockquote")).toBeNull();
   await user.click(take);
   const quote = () => document.querySelector(".rec__quote");
   expect(quote()).toHaveTextContent(near);

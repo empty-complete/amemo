@@ -477,6 +477,12 @@
   font-size: 0.875rem;
   color: var(--muted);
 }
+.cloud-file .file-block__do {
+  gap: var(--s-xs);
+}
+.cloud-file :is(.cloud-file__ask, .cloud-file__taken) .file-block__do {
+  margin-inline-start: auto;
+}
 
 /* lit-9: «Указать», «Найти» and the actions under «Ещё» */
 .file-block__find {

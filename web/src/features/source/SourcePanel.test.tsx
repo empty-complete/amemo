@@ -157,6 +157,21 @@ test("a missing quote has a short verdict", async () => {
   expect(screen.getByText("Цитаты нет")).toBeInTheDocument();
 });
 
+test.each(["not_found", "by_locator"] as const)("a marked passage supersedes %s once", async (verdict) => {
+  const quote = "Зимой здесь сильный ветер";
+  const s = source({ object_name: "Погода.txt", quote, verdict });
+  server.use(
+    http.get("/api/v1/objects/:id", () => HttpResponse.json(fileView("in_place"))),
+    http.get("/api/v1/objects/:id/versions/:n/text", () => HttpResponse.json({ pages: [quote] })),
+  );
+  const { container } = await renderWithApp(<SourcePanel sources={[s]} active={0} onActive={() => {}} />);
+  await waitFor(() => {
+    expect(container.querySelector(".textfrag mark")).toHaveTextContent(quote);
+    expect(screen.queryByText("Цитаты нет")).toBeNull();
+  });
+  expect(screen.getAllByText(quote)).toHaveLength(1);
+});
+
 test("a file without text reads «Только в файле», quietly", async () => {
   await renderWithApp(<VerdictText verdict="no_text" />);
   const state = screen.getByText("Только в файле");
@@ -177,7 +192,8 @@ test("П6.38: «Хранить копию» stands beside «Только в фа
   );
   expect(await screen.findByText("Только в файле")).toBeInTheDocument();
   await userEvent.click(await screen.findByRole("button", { name: "Хранить копию" }));
-  expect(await screen.findByText("Копия сохранена.")).toBeInTheDocument();
+  const keptLine = await screen.findByText("Копия сохранена.");
+  expect(keptLine.closest(".srcpanel__state")).toContainElement(screen.getByText("Только в файле"));
   expect(kept).toEqual([`${MANUAL}/1`]);
   expect(screen.queryByRole("button", { name: "Хранить копию" })).toBeNull();
 });
