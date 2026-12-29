@@ -319,11 +319,13 @@ that works on request can have a model of its own.
   A question goes on its way with the panel closed too. If it did not leave, **Try again** stands beside it.
 - **Connections and spending.** You set the order of the connections in Settings → Catalyst → **Usage** →
   **Connections and spending**. Jobs spend no money by an API key until you choose a sum there in **Jobs by key
-  per day**. This sum does not hold answers and background work: when Catalyst answers with a key, they are paid. When
-  a subscription reaches its limit, it asks whether to wait or to go on with the key, and names the price of a step.
-  Without a subscription, or when the key comes first in the order, jobs use the key without a question, within this
-  sum. A check of a crystal and a search on the web start only from your button: the spending limit stands in the
-  button, and the words that will leave are in sight before you press it.
+  per day**. Answers and background work have separate costs when Catalyst uses a key. At a subscription limit,
+  jobs wait for the next free try. You can choose a paid key instead. Catalyst shows the most the remaining steps
+  can cost when their prices are known. A changed key or a higher total needs your approval again.
+  After six retries without a known reset time, choose **Go on** to try again.
+  Without a subscription, or when the key comes first in the order, jobs use it within your daily budget.
+  Crystal checks and web searches start only when you press the button. You see the spending limit and the words
+  that will leave your computer before you press it.
 - **What it may do.** Settings → Catalyst → **Crystals** gives every crystal **Read and write**, **Read** or **No
   access**. By default Catalyst writes in your own crystals and only reads cloud ones. Only you can delete or
   publish. It remembers conclusions about you only if you turned on **Remember me** in **Memory**. By default what you

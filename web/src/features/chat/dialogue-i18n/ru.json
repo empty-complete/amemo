@@ -305,6 +305,7 @@
     "switch_provider_refused": "Нужен вход в {{program}}",
     "switch_provider_failed": "{{program}} не отвечает",
     "switch_runs_limit": "На сегодня хватит",
+    "switch_key_budget": "Не хватает бюджета на ключ API",
     "switch_amount_spent": "Утверждённой суммы не хватит",
     "switch_key_changed": "Подключения изменились",
     "records": "Записи изменились",

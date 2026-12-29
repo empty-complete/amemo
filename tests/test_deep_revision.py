@@ -262,7 +262,8 @@ def test_revoked_pages_disappear_from_both_sides_and_job_respects_budget(audit, 
     audit.client.put(API + "/settings", json={"cost": 0}).raise_for_status()
     assert not audit.tick()
     current = audit.client.get(REPORTS + "/" + offer["report"]).json()
-    assert current["state"] == "waiting_budget" and current["coverage"]["model"] == 0
+    assert current["state"] == "waiting_user" and current["coverage"]["model"] == 0
+    assert current["job"]["proposal"]["switch"] == "key_budget" and current["job"]["proposal"]["manual"]
     assert not audit.calls
     audit.client.put(API + "/settings", json={"cost": 100000}).raise_for_status()
     result = audit.finish(offer)

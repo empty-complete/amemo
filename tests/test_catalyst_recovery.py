@@ -40,6 +40,36 @@ def test_restart_fences_out_prior_worker_and_uncertain_submission(pg, paid, sent
     assert bool(jobs.claim(pg, reg, "base/person:ann", job, lambda: True)) is (not sent)
 
 
+def test_last_attempt_and_a_broken_job_do_not_block_the_next_job(pg, dsn, monkeypatch):
+    db.prepare(pg)
+    owner = "base/person:ann"
+    reg = registry(dispatch.Connection(cost=0, tokens=0, calls=0))
+
+    def make(key):
+        request = {**BODY, "client_key": key, "thread": key, "intent": "measure"}
+        return jobs.create(pg, reg, owner, request)["id"]
+
+    full = make("full")
+    ticket = jobs.claim(pg, reg, owner, full, lambda: True)
+    pg.execute("UPDATE catalyst_step SET attempt=1000,status='failed',reason='provider_limit' WHERE attempt_id=%s",
+               (ticket["attempt"],))
+    broken, ready = make("broken"), make("ready")
+    claim = jobs.claim
+    seen = []
+
+    def one(conn, registry, owner, job, live):
+        seen.append(str(job))
+        if str(job) == broken:
+            raise RuntimeError("bad job")
+        return claim(conn, registry, owner, job, live)
+
+    monkeypatch.setattr(jobs, "claim", one)
+    assert recovery.tick(lambda: db.connect(dsn), reg, owner, lambda: True)
+    assert seen == [full, broken, ready]
+    assert jobs.inspect(pg, reg, owner, full)["state"] == "failed"
+    assert jobs.inspect(pg, reg, owner, ready)["state"] == "completed"
+
+
 def test_broken_windows_registration_with_managed_cache_is_kept(tmp_path, monkeypatch):
     from subprocess import CompletedProcess
     from amemo.maintenance import schedule
@@ -195,7 +225,7 @@ def test_changed_input_plans_again_instead_of_pausing(pg, dsn):
         assert pg.execute("SELECT state,held,replans FROM catalyst_job WHERE id=%s", (other,)).fetchone() == (
             "queued", None, 0)
         assert jobs.claim(pg, reg, owner, other, lambda: True)["row"]["snapshot"]["inputs"] == seen
-    # a held job ends at its deadline like a waiting one
+    # A service hold still ends at its deadline.
     pg.execute("UPDATE catalyst_job SET deadline=now()-interval '1 day',retry_at=now() WHERE id=%s", (other,))
     assert jobs.claim(pg, reg, owner, other, lambda: True) is None
     assert pg.execute("SELECT state,ended FROM catalyst_job WHERE id=%s", (other,)).fetchone() == (

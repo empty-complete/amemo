@@ -107,6 +107,29 @@ test.each([
   expect(screen.getByRole("button", { name: PAY })).toBeVisible();
 });
 
+test("пока ждём подписку, отдельно видна причина нового предложения", async () => {
+  const p = { ...question, switch: "amount_spent" as const, waiting: "subscription" as const };
+  await renderWithApp(
+    <ResourceDecision job={job({ ...p, retry: at(22, 14, 30, 0) }, "waiting_budget")} refresh={() => {}} />,
+  );
+  expect(await screen.findByText("Продолжится в 14:30: лимит исчерпан")).toBeVisible();
+  expect(screen.getByText("Утверждённой суммы не хватит")).toBeVisible();
+  expect(screen.getByRole("button", { name: PAY })).toBeVisible();
+});
+
+test.each([
+  ["provider_limit", "Лимит подписки исчерпан"],
+  ["key_budget", "Не хватает бюджета на ключ API"],
+] as const)("после остановки попыток можно продолжить вручную, %s", async (reason, words) => {
+  const clients = reason === "key_budget" ? [] : question.clients;
+  const p = { ...question, switch: reason, manual: true, clients };
+  await renderWithApp(<ResourceDecision job={job(p)} refresh={() => {}} />);
+  expect(await screen.findByText(words)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Продолжить" })).toBeVisible();
+  expect(screen.getAllByRole("button")).toHaveLength(2);
+  expect(screen.queryByText("Сейчас продолжится")).toBeNull();
+});
+
 test("нет входа: «Войти» открывает настройки Каталиста, а задача ждёт и больше не спрашивает", async () => {
   const sent: unknown[] = [];
   server.use(

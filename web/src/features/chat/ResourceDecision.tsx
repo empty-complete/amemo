@@ -145,7 +145,8 @@ export function ResourceDecision({
     "replan_limit",
   ];
   const canResume =
-    held && held !== "connection_required" && (job.state === "paused" || job.state === "waiting_budget");
+    (p?.manual && !signIn) ||
+    (held && held !== "connection_required" && (job.state === "paused" || job.state === "waiting_budget"));
   const interrupted = p ? [] : job.steps.filter((step) => step.reason === "unconfirmed_dispatch");
   const refused = job.steps.filter((step) => step.reason && step.reason === p?.switch).at(-1);
   const refusedClient = refused?.connection.client ?? p?.signin_clients?.[0];
@@ -180,8 +181,9 @@ export function ResourceDecision({
   };
   const busy = decide.isPending || undefined;
   const outlined = { size: "sm", type: "button", variant: "outline", "aria-disabled": busy } as const;
-  const paid = !signIn && !!p?.clients.length && (!waiting || job.switch !== "paid");
+  const paid = !signIn && !p?.manual && !!p?.clients.length && (!waiting || job.switch !== "paid");
   const retry = waiting && resume && !signIn && !paid && !p?.late;
+  const renewed = waiting && (p?.switch === "amount_spent" || p?.switch === "key_changed");
   return (
     <fieldset ref={box} className="resource-decision" aria-label={title ?? t("dialogue.resource.question")}>
       {title && <p className="resource-decision__job">{title}</p>}
@@ -213,6 +215,7 @@ export function ResourceDecision({
       ) : (
         <p>{t("dialogue.resource.blocked")}</p>
       )}
+      {renewed && p && <p>{t(`dialogue.resource.switch_${p.switch}`)}</p>}
       <Acts>
         <Button {...outlined} onPress={() => send("cancel")}>
           {t("dialogue.resource.cancel")}
@@ -222,7 +225,7 @@ export function ResourceDecision({
             {...outlined}
             onPress={() => {
               if (decide.isPending) return;
-              if (signIn && !waiting) decide.mutate({ action: "wait", version: job.version });
+              if (signIn && !waiting && !p?.manual) decide.mutate({ action: "wait", version: job.version });
               settingsWindow.open("keeper");
             }}
           >
