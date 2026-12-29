@@ -5,7 +5,7 @@
 import { HttpResponse, http } from "msw";
 import type { components } from "../api/schema";
 import { crystalOf } from "./crystals";
-import { db, newId, sampleWriter } from "./db";
+import { db, newId, rememberEdit, sampleWriter } from "./db";
 
 type S = components["schemas"];
 export type VersionState = S["VersionState"];
@@ -317,6 +317,18 @@ function graph(ref: string, revision: string | null = null): S["VersionGraph"] {
     });
     const head = rev(view.revision);
     const versions: S["VersionLine"][] = [{ ...own, ref, crystal: crystalOf(ref), head }];
+    const edit = pendingEdit(ref);
+    if (edit) {
+      const { item, proposed } = edit;
+      nodes.push(
+        node(item.id, "mine", view.revision + 1, {
+          at: item.created_at,
+          who: { ...ME_PERSON, name: null, agent: proposed.agent },
+          parents: [head],
+          can: ["take"],
+        }),
+      );
+    }
     const other = m.news[ref];
     const remote = other && db.views[other.ref];
     if (other && remote) {
@@ -514,9 +526,21 @@ function graph(ref: string, revision: string | null = null): S["VersionGraph"] {
   };
 }
 
+function pendingEdit(ref: string) {
+  if (!db.show) return;
+  const item = db.reviewItems.find((i) => i.ref === ref && i.reason === "edit" && i.state === "queued");
+  const proposed = item && db.reviewViews[item.id]?.proposed;
+  if (item && proposed) return { item, proposed };
+}
+
+export function proposedText(ref: string, n: number) {
+  const view = db.views[ref];
+  if (view && n === view.revision + 1) return pendingEdit(ref)?.proposed.payload;
+}
+
 /** RecordView.version_count: the rows of «Версии» without the technical ones; revision — a record alone. */
 export function versionCount(ref: string, revision: number): number {
-  if (versionsMock.news[ref]) return revision + 1;
+  if (versionsMock.news[ref] || pendingEdit(ref)) return revision + 1;
   return recordVersions(ref) ? graph(ref).nodes.filter((n) => !n.technical).length : revision;
 }
 
@@ -533,7 +557,7 @@ const WORDS: Record<string, string> = {
 /** The text of GET /records/{ref}?revision=n; without n — the present one of that record. */
 export function versionPayload<T>(ref: string, n: number | null, payload: T): T {
   if (versionsMock.state === null || versionsMock.single) return payload;
-  const stored = n === null ? undefined : db.revisions[ref]?.[n];
+  const stored = n === null ? undefined : (proposedText(ref, n) ?? db.revisions[ref]?.[n]);
   if (db.show && stored) return stored as T;
   if (db.show && ref !== VERSIONED && ref !== CLOUD_REF) return payload;
   if (db.show && (ref === CLOUD_REF || (n && n < 3))) {
@@ -769,12 +793,22 @@ function applyVersion(ref: string, payload: unknown, merge: boolean) {
   const changeset = crypto.randomUUID();
   const revision = view.revision + 1;
   versionsMock.undo = { changeset, ref, revision, state: versionsMock.state };
-  db.revisions[ref] = { ...db.revisions[ref], [view.revision]: view.payload };
+  rememberEdit(ref, changeset);
   const at = earlier(0);
   const written = sampleWriter();
   Object.assign(view, written, { revision, payload, recorded_at: at });
   Object.assign(row, written, { label: view.payload.label.ru, recorded_at: at });
-  const event = { type: "revision", id: newId("task"), ref, at, ...written, revision, label: row.label, merge };
+  const event = {
+    type: "revision",
+    id: newId("task"),
+    ref,
+    at,
+    ...written,
+    revision,
+    label: row.label,
+    merge,
+    changeset,
+  };
   db.events.push(event as (typeof db.events)[number]);
   if (ref === VERSIONED) {
     const same = JSON.stringify(payload) === JSON.stringify(db.views[CLOUD_REF]?.payload);
@@ -832,7 +866,15 @@ export const handlersVersions = [
       const ref = String(params.ref);
       const p = point(String(body?.revision ?? R.lab3), ref);
       const payload = versionPayload(p.ref, p.n, db.views[p.ref]?.payload);
-      return applyVersion(ref, payload, false);
+      const edit = pendingEdit(ref);
+      const applied = applyVersion(ref, payload, false);
+      if (applied.ok && edit && edit.item.id === p.revision_id) {
+        edit.item.state = "done";
+        const view = db.views[ref];
+        if (view) view.open_items = view.open_items.filter((item) => item.id !== edit.item.id);
+        db.save();
+      }
+      return applied;
     }
     return refused("local") ?? HttpResponse.json(done(String(params.ref)));
   }),

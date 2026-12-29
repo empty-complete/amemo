@@ -222,6 +222,36 @@ test("a capture and an edit use submit and survive a new page in the same tab", 
   expect(db.views[VERSIONED]?.sources.length).toBeGreaterThan(0);
 });
 
+test("undo restores every tagged record and the mast note shows its pending edit and Catalyst tag", async () => {
+  prepareShow("sample");
+  const before = db.records.filter((row) => row.kind_or_class === "person");
+  const proposals = before.map(({ ref }) => ({
+    target: "atom",
+    record_id: ref.slice(4),
+    payload: { ...db.views[ref]?.payload, tags: ["обход"] },
+  }));
+  const tags = await call<{ changeset_id: string }>("submit", { proposals });
+  const undo = (id: string) => call<S["RevertResult"]>(`changesets/${id}/revert`, {});
+  const result = await undo(tags.changeset_id);
+  expect(result.restored).toEqual(before.map((r) => r.ref));
+  for (const { ref } of before) {
+    expect(db.views[ref]?.revision).toBe(1);
+    expect(db.records.find((r) => r.ref === ref)?.tags).not.toContain("обход");
+  }
+  const item = db.reviewItems.find((i) => i.reason === "edit");
+  const path = `records/${item?.ref}`;
+  const view = await call<S["RecordView"]>(path);
+  const graph = await call<S["VersionGraph"]>(`${path}/versions`);
+  expect(view.version_count).toBe(graph.nodes.length);
+  const edit = graph.nodes.find((n) => n.id === item?.id);
+  const proposed = await call<S["RecordView"]>(`${path}?revision=${edit?.n}`);
+  expect(proposed.payload).not.toEqual(view.payload);
+  await undo(view.catalyst?.changeset ?? "");
+  const restored = await call<S["RecordView"]>(path);
+  expect(restored.catalyst).toBeUndefined();
+  expect(restored.payload).toMatchObject({ tags: [] });
+});
+
 test("the paper, the reader and the file agree on the document", async () => {
   prepareShow("sample");
   const { items } = await call<S["DocumentRows"]>("documents");

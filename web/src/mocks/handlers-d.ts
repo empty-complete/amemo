@@ -3,7 +3,7 @@ import type { components, operations } from "../api/schema";
 import { normalize } from "../features/source/quote";
 import { tidied } from "../features/text/textForm";
 import { hasText, type LangString, pickText } from "../ui/lang";
-import { db, newId, sampleWriter } from "./db";
+import { db, newId, rememberEdit, sampleWriter } from "./db";
 import session from "./fixtures/session.json";
 import textManual from "./fixtures/text-manual.json";
 import vocabKind from "./fixtures/vocab-kind.json";
@@ -448,12 +448,15 @@ export const handlersD = [
         },
         { status: 422, headers: { "content-type": "application/problem+json" } },
       );
-    const records = write(body.proposals, body.links ?? [], body.crystal);
-    const answer = { changeset_id: newId("task"), complete: true, records, queued: [], report: {} };
-    if (db.show && records.length === 1 && records[0]?.created) {
-      const event = db.events.at(-1);
-      if (event) event.changeset = answer.changeset_id;
+    const start = db.events.length;
+    const changeset = db.show ? newId("task") : undefined;
+    if (changeset) {
+      for (const p of body.proposals) if (p.record_id) rememberEdit(p.record_id, changeset);
     }
+    const records = write(body.proposals, body.links ?? [], body.crystal);
+    const changeset_id = changeset ?? newId("task");
+    const answer = { changeset_id, complete: true, records, queued: [], report: {} };
+    if (changeset) for (const e of db.events.slice(start)) e.changeset = changeset;
     if (body.client_key) db.answered[body.client_key] = answer;
     db.save();
     return HttpResponse.json(answer);

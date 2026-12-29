@@ -6,7 +6,7 @@ import { cloudMock } from "./access";
 import { autobackupMock } from "./autobackup";
 import { careMock } from "./care";
 import { resetConnections, SAMPLES } from "./connections";
-import { db, MAIN_CRYSTAL, openSample, sampleWriter } from "./db";
+import { db, MAIN_CRYSTAL, openSample, rememberEdit, sampleWriter } from "./db";
 import { bibliography, documentRows, type Row } from "./documents";
 import roles from "./fixtures/graph-roles-map.json";
 import type { CatalystScene } from "./handlers-chat";
@@ -344,9 +344,37 @@ function records({ refs, pair }: ReturnType<typeof news>) {
     item.created_at = db.views[item.ref]?.recorded_at ?? ago(24);
     if (item.closed_at) item.closed_at = ago(3);
   }
-  notesMock.put(meteo("1e"), {
-    catalyst: { changeset: id(983), at: ago(1), acts: [{ do: "tag", label: "метео" }], left: [] },
-  });
+  const check = meteo("1e");
+  const note = db.views[check];
+  const summary = db.records.find((row) => row.ref === check);
+  const item = db.reviewItems.find((one) => one.ref === check && one.reason === "edit");
+  if (note && summary && item) {
+    const changeset = id(983);
+    const at = ago(1);
+    const body = note.payload;
+    const review = db.reviewViews[item.id];
+    if (review?.proposed) {
+      review.proposed.payload.body.ru = "Проверить все три хомута и растяжки. Записать, что нашли.";
+      Object.assign(review, { current: { revision: 2, payload: body } });
+    }
+    Object.assign(note, { open_items: [item], payload: { ...body, tags: [] } });
+    summary.tags = [];
+    rememberEdit(check, changeset);
+    summary.tags = ["метео"];
+    summary.recorded_at = at;
+    Object.assign(note, { revision: 2, recorded_at: at, payload: { ...body, tags: summary.tags } });
+    notesMock.put(check, { catalyst: { changeset, at, acts: [{ do: "tag", label: "метео" }], left: [] } });
+    db.events.push({
+      type: "revision",
+      id: id(984),
+      at,
+      ref: check,
+      label: summary.label,
+      ...sampleWriter(),
+      changeset,
+      revision: 2,
+    } as (typeof db.events)[number]);
+  }
   const put = (ref: string, label: string, text: string, kind: string, crystal: string, about = [road]) => {
     const folder = crystal === MAIN.id ? CABLE : undefined;
     writeSample(
@@ -563,7 +591,7 @@ const scene: CatalystScene = {
 export function prepareShow(mode: Mode) {
   const restored = openSample(mode);
   if (!restored) {
-    db.show = { mode, wizard: mode === "first" };
+    db.show = { mode, wizard: mode === "first", edits: {} };
     db.session.local = true;
     db.person = { ...MARIA };
     if (mode === "first") noKey();

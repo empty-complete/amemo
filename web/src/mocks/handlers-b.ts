@@ -3,7 +3,7 @@ import type { components } from "../api/schema";
 import { programOf } from "../ui/format";
 import { type LangString, pickText } from "../ui/lang";
 import { byCrystal, crystalOf, unknownCrystal } from "./crystals";
-import { db, newId, retireSample } from "./db";
+import { db, newId, restoreEdit, retireSample } from "./db";
 import { problem as refusal } from "./documents";
 import changes from "./fixtures/changes.json";
 import history from "./fixtures/history-a3.json";
@@ -12,11 +12,13 @@ import sheet from "./fixtures/sheet-v2.json";
 import similar from "./fixtures/similar-a3.json";
 import textManual from "./fixtures/text-manual.json";
 import { filterSummaries, mockAuthor, ofAuthors, ofProjects, writtenSince } from "./handlers";
+import { ANSWERED, notesMock } from "./notes";
 import {
   CLOUD_REF,
   cloudCrystal,
   inVersionsRow,
   otherVersion,
+  proposedText,
   recordVersions,
   VERSIONED,
   versionCount,
@@ -274,7 +276,7 @@ export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
         version_count: count,
         ...(versions ? { versions: { ...versions, count } } : {}),
       });
-    const old = db.revisions[ref]?.[n];
+    const old = proposedText(ref, n) ?? db.revisions[ref]?.[n];
     return old
       ? HttpResponse.json({ ...v, crystal, version_count: count, revision: n, payload: old })
       : problem(404, `Ревизии ${n} нет`, undefined, "not_found");
@@ -373,20 +375,31 @@ export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
   http.post("/api/v1/changesets/:id/revert", async ({ params }) => {
     await delay(50);
     if (db.show) {
-      const event = db.events.find((e) => e.changeset === params.id);
-      if (!event || !retireSample(event.ref)) return refusal(409, "changed_since");
-      event.reverted_by = newId("task");
-      db.save();
-      return HttpResponse.json({
-        changeset_id: event.reverted_by,
-        reverted: String(params.id),
-        retired: [event.ref],
+      const reverted = String(params.id);
+      const events = db.events.filter((e) => e.changeset === reverted);
+      const result: components["schemas"]["RevertResult"] = {
+        changeset_id: newId("task"),
+        reverted,
+        retired: [],
         restored: [],
         declined: [],
         skipped: [],
         links: 0,
-        undoable: true,
-      });
+      };
+      if (reverted === ANSWERED) result.restored = notesMock.undo();
+      for (const event of events) {
+        const { ref } = event;
+        if (event.revision === 1 && retireSample(ref)) {
+          result.retired.push(ref);
+          event.reverted_by = result.changeset_id;
+        } else if (restoreEdit(ref, reverted)) result.restored.push(ref);
+        else result.skipped.push({ ref, why: "changed_later" });
+      }
+      if (reverted !== ANSWERED && !result.retired.length && !result.restored.length)
+        return refusal(409, "changed_since");
+      result.undoable = !!result.retired.length && !result.restored.length;
+      db.save();
+      return HttpResponse.json(result);
     }
     return HttpResponse.json({
       changeset_id: "0193b7c2-5e1a-7d40-9f2e-0000000000c5",
@@ -402,9 +415,10 @@ export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
   http.post("/api/v1/changesets/:id/revert/undo", async ({ params }) => {
     await delay(50);
     if (db.show) {
-      const event = db.events.find((e) => e.reverted_by === params.id);
-      if (!event || !retireSample(event.ref, true)) return refusal(409, "changed_since");
-      return HttpResponse.json({ undone: 1, links: 0, skipped: [] });
+      const events = db.events.filter((e) => e.reverted_by === params.id);
+      const undone = events.filter((event) => retireSample(event.ref, true)).length;
+      if (!undone) return refusal(409, "changed_since");
+      return HttpResponse.json({ undone, links: 0, skipped: [] });
     }
     return HttpResponse.json({ undone: 2, links: 0, skipped: [] });
   }),

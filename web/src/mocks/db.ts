@@ -36,6 +36,13 @@ type Template = (typeof templatesFx)[number];
 type Event = (typeof changesFx.events)[number] & Record<string, unknown> & Credit;
 type GNode = (typeof graphFx.nodes)[number];
 type GEdge = (typeof graphFx.edges)[number];
+type SampleState = {
+  mode: "sample" | "first";
+  wizard: boolean;
+  card?: Own;
+  gone?: string[];
+  edits: Record<string, Record<string, { row: Summary; view: View }>>;
+};
 export interface Task {
   id: string;
   kind: "parse";
@@ -62,7 +69,7 @@ function folderPaths(): string[] {
 
 function fresh() {
   return {
-    show: null as { mode: "sample" | "first"; wizard: boolean; card?: Own; gone?: string[] } | null,
+    show: null as SampleState | null,
     records: clone(recordsFx.items) as Summary[],
     away: {} as Record<string, { before: string; at: string }>,
     busy: [] as string[],
@@ -149,7 +156,10 @@ export function sampleWriter(agent = db.person.agent, by: components["schemas"][
 export function openSample(mode: "sample" | "first") {
   const saved = stored(`${KEY}.${mode}`);
   db.reset();
-  if (saved?.show?.mode === mode) Object.assign(db, saved);
+  if (saved?.show?.mode === mode) {
+    saved.show.edits ??= {};
+    Object.assign(db, saved);
+  }
   return !!db.show;
 }
 
@@ -162,6 +172,26 @@ db.save = () => {
     // хранилище недоступно — состояние до перезагрузки
   }
 };
+
+/** Keep the status, credit and list fields that are outside the previous payload. */
+export function rememberEdit(ref: string, changeset: string) {
+  const view = db.views[ref];
+  const row = db.records.find((r) => r.ref === ref);
+  if (!db.show || !view || !row) return;
+  const edits = (db.show.edits[changeset] ??= {});
+  edits[ref] = clone({ view, row });
+  db.revisions[ref] = { ...db.revisions[ref], [view.revision]: view.payload };
+}
+
+export function restoreEdit(ref: string, changeset: string) {
+  const before = db.show?.edits[changeset]?.[ref];
+  const current = db.views[ref];
+  if (!before || !current || current.revision !== before.view.revision + 1) return false;
+  db.views[ref] = before.view;
+  db.records = db.records.map((r) => (r.ref === ref ? before.row : r));
+  db.events = db.events.filter((e) => e.ref !== ref || e.changeset !== changeset);
+  return true;
+}
 
 /** Undo a new thought, only while the person has not changed it since. */
 export function retireSample(ref: string, back = false) {
