@@ -134,7 +134,7 @@ export function Background({ go, back }: Pick<PageProps, "go" | "back">) {
           fault={faultOf("when")}
           set={(when) => set("when", { when: when as MaintenanceStatus["when"] })}
         />
-        <Now status={s} worker={worker} power={power} back={back} />
+        <Now status={s} worker={worker} power={power} apart={apart} back={back} />
         <PageRow
           label={t("settings.keeper.log")}
           to="keeper/background/log"
@@ -252,11 +252,13 @@ function Now({
   status: s,
   worker,
   power,
+  apart,
   back,
 }: {
   status?: MaintenanceStatus;
   worker?: Provider;
   power: Power;
+  apart: boolean;
   back: () => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -290,6 +292,7 @@ function Now({
 
   const { linker } = s?.executors ?? {};
   const { state, reason } = connections.data?.activity ?? {};
+  const off = power.state === "off" || (power.state === "none" && power.switchedOff);
   // An own model can answer alone. The row above already offers the choice of a background worker.
   const unassigned = power.state === "on" && linker?.reason === "agent_not_connected";
   const missing = linker?.reason === "executor_missing";
@@ -304,6 +307,12 @@ function Now({
 
   const now = (): Said => {
     if (!s) return {};
+    if (off)
+      return {
+        now: true,
+        value: t("keeper.idle"),
+        act: button(t("keeper.turn_on"), () => run("now", power.turnOn), power.pending),
+      };
     if (running) {
       const role = s.runs.find((r) => r.state === "running")?.role ?? "running";
       const { total, seen: n } = (progress?.running && progress) || {};
@@ -329,12 +338,6 @@ function Now({
         act: button(t("keeper.stop"), leave),
       };
     if (power.state === "reading") return {};
-    if (!missing && power.state === "off")
-      return {
-        now: true,
-        value: t("keeper.idle"),
-        act: button(t("keeper.turn_on"), () => run("now", power.turnOn), power.pending),
-      };
     if (assigned && out) {
       const since = standsSince(passes.data);
       const why = [
@@ -388,7 +391,7 @@ function Now({
       ) : (
         t("keeper.background.never")
       ),
-      act: missing ? button(t("keeper.background.choose"), back) : assigned && runButton(),
+      act: missing && !apart ? button(t("keeper.background.choose"), back) : assigned && runButton(),
     };
   };
   const said = now();
@@ -405,7 +408,7 @@ function Now({
         {said.act ?? <Gray />}
       </Row>
       <Leaving>
-        {asks && !missing && (
+        {asks && !off && !missing && (
           <Confirm
             calm
             title={t("keeper.background.spend")}
