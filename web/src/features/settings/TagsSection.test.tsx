@@ -109,7 +109,9 @@ test("«Переименовать» is there only for the person of the app on 
   tagged(["метрология"]);
   const { router } = await renderWithApp(<Page />);
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("button", { name: "Ещё, #метрология" }));
+  const more = await screen.findByRole("button", { name: "Ещё, #метрология" });
+  await waitFor(() => expect(more).toBeEnabled());
+  await user.click(more);
   expect(await screen.findAllByRole("menuitem")).toHaveLength(1);
   await user.click(screen.getByRole("menuitem", { name: "Показать записи" }));
   await waitFor(() => expect(router.state.location.pathname).toBe("/records"));
@@ -132,9 +134,7 @@ test("rename window: Esc cancels and keeps Settings open, the same name sends no
   expect(field).toHaveValue("метрология");
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("textbox")).toBeNull();
-  await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Ещё, #метрология" })).toHaveFocus(),
-  );
+  await waitFor(() => expect(screen.getByRole("button", { name: "Ещё, #метрология" })).toHaveFocus());
   await choose(user, "метрология");
   await user.keyboard("{Enter}");
   expect(screen.queryByRole("textbox")).toBeNull();
@@ -142,7 +142,7 @@ test("rename window: Esc cancels and keeps Settings open, the same name sends no
   server.events.removeAllListeners("request:start");
 });
 
-test("a name the editor would not read as a tag is said under the field; an existing tag passes", async () => {
+test("an invalid new name shows an error under the field, an existing tag passes", async () => {
   asLocalPerson();
   tagged(["метрология"], ["проект/кампус"]);
   const user = userEvent.setup();
@@ -384,6 +384,10 @@ test("a new case of a tag with a slash is checked as a new name, as the service 
   await user.type(field, "проект/кампус");
   expect(screen.queryByRole("alert")).toBeNull();
   expect(screen.getByRole("button", { name: "Сохранить" })).toBeEnabled();
+  await user.clear(field);
+  await user.type(field, "кампус{Enter}");
+  expect(await screen.findByRole("status")).toHaveTextContent("#проект/кампус теперь #кампус");
+  expect(screen.queryByRole("button", { name: "Вернуть" })).toBeNull();
 });
 
 test("a target that changed meanwhile is asked again in the same window", async () => {
@@ -406,9 +410,7 @@ test("a target that changed meanwhile is asked again in the same window", async 
   await user.type(screen.getByRole("textbox"), "научка{Enter}");
   const dialog = await screen.findByRole("alertdialog");
   await user.click(within(dialog).getByRole("button", { name: /Объединить/ }));
-  await waitFor(() =>
-    expect(screen.getByRole("alertdialog")).toHaveTextContent("#НАУЧКА"),
-  );
+  await waitFor(() => expect(screen.getByRole("alertdialog")).toHaveTextContent("#НАУЧКА"));
   expect(bodies).toEqual([
     { from: "yfxer", to: "научка", merge: false },
     { from: "yfxer", to: "Научка", merge: true },

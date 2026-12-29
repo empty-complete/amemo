@@ -79,7 +79,13 @@ export function TagMergeDialog({
         <Button size="sm" variant="ghost" autoFocus onPress={onCancel} isDisabled={busy}>
           {t("crystals.cancel")}
         </Button>
-        <Button size="sm" variant="danger" isDisabled={!into} isPending={busy} onPress={() => onConfirm(into)}>
+        <Button
+          size="sm"
+          variant="danger"
+          isDisabled={!into}
+          isPending={busy}
+          onPress={() => onConfirm(into)}
+        >
           {t("tags.merge_do")}
         </Button>
       </WindowFoot>

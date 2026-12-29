@@ -99,7 +99,9 @@ export function TagsSection() {
     setFailure("");
     setQuery("");
     setPartial(done.skipped.length ? done : null);
-    const reversible = !undo && done.changed > 0 && !done.merged && !done.skipped.length;
+    // An imported name with spaces or a slash cannot be written back as a new tag.
+    const writable = done.from.length <= MAX_NAME && NAME.test(done.from);
+    const reversible = !undo && writable && done.changed > 0 && !done.merged && !done.skipped.length;
     announce({
       text: done.changed ? t("tags.done", done) : t("tags.none_changed", done),
       button: reversible ? t("storage.undo") : undefined,
@@ -289,6 +291,9 @@ export function TagsSection() {
                 readOnly={busy}
                 aria-busy={busy || undefined}
                 onFocus={(e) => e.currentTarget.select()}
+                onKeyDown={(e) => {
+                  if (busy && e.key === "Escape") e.stopPropagation();
+                }}
                 value={edit.name}
                 onChange={(e) => {
                   setFailure("");

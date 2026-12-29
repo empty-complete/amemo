@@ -40,6 +40,16 @@ async function card(page: Page, tag: string, folder: string) {
   return ref;
 }
 
+async function selectCard(page: Page) {
+  await page.getByRole("button", { name: "Выбрать записи" }).click();
+  await page.getByRole("checkbox").first().click();
+  await page
+    .getByRole("toolbar", { name: "Выбранные записи" })
+    .getByRole("button", { name: "Ещё", exact: true })
+    .click();
+  await page.getByRole("menuitem", { name: "Список литературы…" }).click();
+}
+
 async function seesTheLine(page: Page) {
   const dialog = page.getByRole("dialog", { name: "Список литературы" });
   await expect(dialog.getByText(/^\[1\] J\.D\. Watson, Molecular structure/)).toBeVisible();
@@ -55,13 +65,7 @@ test("П8.30: the list from records, from a folder and from a tag", async ({ pag
 
   // a card is no row of the library (literature 5.7): the list shows it under the kind «Документ»
   await page.goto(`./records?folder=${encodeURIComponent(folder)}&kind=document`);
-  await page.getByRole("button", { name: "Выбрать записи" }).click();
-  await page.getByRole("checkbox").first().click();
-  await page
-    .getByRole("toolbar", { name: "Выбранные записи" })
-    .getByRole("button", { name: "Ещё", exact: true })
-    .click();
-  await page.getByRole("menuitem", { name: "Список литературы…" }).click();
+  await selectCard(page);
   const dialog = await seesTheLine(page);
   const more = dialog.locator(".modal__foot").getByRole("button", { name: "Ещё" });
   await expect(more).toBeVisible();
@@ -87,12 +91,11 @@ test("П8.30: the list from records, from a folder and from a tag", async ({ pag
   await tags.getByRole("button", { name: `Ещё, #${tag}` }).click();
   await page.getByRole("menuitem", { name: "Показать записи" }).click();
   await expect(page).toHaveURL((url) => url.searchParams.get("tag")?.includes(tag) === true);
-  await page.getByRole("button", { name: "Выбрать записи" }).click();
-  await page.getByRole("checkbox").first().click();
-  await page
-    .getByRole("toolbar", { name: "Выбранные записи" })
-    .getByRole("button", { name: "Ещё", exact: true })
-    .click();
-  await page.getByRole("menuitem", { name: "Список литературы…" }).click();
+  // As in the folder, the list only includes document cards under their kind.
+  await page.getByRole("main").getByRole("button", { name: "Фильтры" }).click();
+  await page.getByRole("option", { name: "Вид", exact: true }).click();
+  await page.getByRole("option", { name: "Документ", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await selectCard(page);
   await seesTheLine(page);
 });

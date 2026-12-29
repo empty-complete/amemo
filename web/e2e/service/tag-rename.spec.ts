@@ -53,9 +53,7 @@ test("a tag is renamed in the record and the map filter, and a name that exists 
   await expect(dialog).toContainText(`Объединить #${ccc}`);
   await expect(dialog).toContainText(`#${bbb}`);
   await dialog.getByRole("button", { name: "Объединить" }).click();
-  await expect(page.locator(".set-message")).toContainText(
-    `#${ccc} теперь #${bbb}`,
-  );
+  await expect(page.locator(".set-message")).toContainText(`#${ccc} теперь #${bbb}`);
   expect((await payload(page, first)).tags).toEqual([bbb]);
   expect((await payload(page, second)).tags).toEqual([bbb]);
 });
