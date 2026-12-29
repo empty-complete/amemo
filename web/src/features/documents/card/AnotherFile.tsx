@@ -7,6 +7,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../../api/client";
 import { errorText, LocalError } from "../../../api/errors";
+import type { operations } from "../../../api/schema";
 import { FileButton } from "../../../ui/FileButton";
 import { Icon } from "../../../ui/icons";
 import { inDesktop, OldApp, pickFiles } from "../../../ui/pickFiles";
@@ -16,14 +17,25 @@ import { QuotesFound } from "../QuotesFound";
 import "../i18n/load";
 
 type Chosen = { ticket: string } | { paths: string[] };
+export type Attachment = operations["documentFile"]["responses"][200]["content"]["application/json"];
+
+export function AttachmentResult({ result }: { result: Attachment }) {
+  const { t } = useTranslation();
+  if (result.quotes) return <QuotesFound quotes={result.quotes} />;
+  return <p role="status">{t("docs.added", { count: result.added ? 1 : 0 })}</p>;
+}
 
 export function AnotherFile({
   card,
   known,
+  onChoose,
+  onAdded,
   line = false,
 }: {
   card: string;
   known?: Chosen;
+  onChoose?: () => void;
+  onAdded?: (result: Attachment) => void;
   /** In a line of the page: «Выбрать», a word without a frame. */
   line?: boolean;
 }) {
@@ -44,6 +56,7 @@ export function AnotherFile({
       await landOwnSaves(`atm:${card}`);
       return data(await api.POST("/documents/{id}/files", { params: { path: { id: card } }, body }));
     },
+    onSuccess: (result) => onAdded?.(result),
     onError: () => setGiven(undefined),
     // the card has a new revision, and the spare card of the file may have joined it
     onSettled: () => {
@@ -61,11 +74,15 @@ export function AnotherFile({
       else throw e;
     }
   };
-  if (add.data?.quotes) return <QuotesFound quotes={add.data.quotes} />;
-  if (add.data) return <p role="status">{t("docs.added", { count: add.data.added ? 1 : 0 })}</p>;
+  if (add.data) return <AttachmentResult result={add.data} />;
   return (
     <>
       {known && <p role="alert">{t("docs.file.other")}</p>}
+      {onChoose && (
+        <button type="button" className="smallbtn" disabled={add.isPending} onClick={onChoose}>
+          {t("docs.file.choose")}
+        </button>
+      )}
       {line ? (
         inDesktop() ? (
           <button
