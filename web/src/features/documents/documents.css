@@ -68,6 +68,13 @@
 .docs-add__plus {
   display: none;
 }
+@container (width > 26rem) {
+  .docs-page__head > .pillbtn,
+  .docs-task > .button {
+    width: 10.5rem;
+    justify-content: center;
+  }
+}
 @container (max-width: 26rem) {
   .docs-page__head .docs-add__plus {
     display: flex;
@@ -111,16 +118,21 @@
   padding-inline-start: 0;
 }
 .docs-task {
+  flex-wrap: wrap;
+  justify-content: flex-end;
   min-height: 3.5rem;
   border-bottom: 1px solid var(--separator);
+  padding-block: var(--s-xs);
+  padding-inline-end: calc(2rem + var(--s-xs));
+}
+/* Reserve the menu column even when the button moves to the next line. */
+.docs-task > .iconbtn {
+  margin-inline-end: calc(-2rem - var(--s-xs));
 }
 .docs-task__label {
   display: inline-flex;
   align-items: center;
   max-width: 100%;
-}
-.docs-care:has(.docs-task > .iconbtn) .docs-task:not(:has(> .iconbtn)) {
-  padding-inline-end: calc(2rem + var(--s-xs));
 }
 .docs-task > span:first-child,
 .docs-row__name,
@@ -182,11 +194,22 @@
 .docs-offer > span {
   white-space: nowrap;
 }
+@container (max-width: 41.99rem) {
+  .docs-task:has(> .button + .button) > span:first-child {
+    flex-basis: 100%;
+  }
+}
 @container (max-width: 26rem) {
+  .docs-task > span:first-child {
+    flex-basis: max-content;
+    max-width: 100%;
+  }
+  .docs-task__label {
+    white-space: nowrap;
+  }
   .docs-task:has(.docs-offer) {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto auto;
-    padding-block: var(--s-xs);
   }
   .docs-task:has(.docs-offer) > span {
     display: contents;
