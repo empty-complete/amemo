@@ -441,10 +441,22 @@ body:has(.talk) .undo-stack__talk {
   --field-height: 2.5rem;
 }
 .rec[data-room="phone"] .facts--edit .refs {
+  position: relative;
   padding: 5px;
 }
 .rec[data-room="phone"] .facts--edit .refs > .pill {
+  z-index: 1;
   min-height: 1.75rem;
+}
+/* The empty input covers the space around the chips until it gets focus by tap or Tab. */
+.rec[data-room="phone"] .facts--edit .refs:has(> .pill):has(.fld--inline[value=""]:not(:focus))
+  > :is(.suggest__wrap, .refs__box, .fld--inline) {
+  position: absolute;
+  inset: 0;
+}
+.rec[data-room="phone"] .facts--edit .refs:has(> .pill) .fld--inline[value=""]:not(:focus) {
+  width: 100%;
+  height: 100%;
 }
 .rec[data-room="phone"] .facts--edit .refs :is(.suggest__wrap, .refs__box, .fld--inline) {
   min-width: 2rem;

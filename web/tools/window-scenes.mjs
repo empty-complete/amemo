@@ -488,7 +488,7 @@ export default ({ t, open, openMenu, shot, box, find, json, phone, team }) => {
       await program(page);
       await open(page, "/ui/new?kind=note");
       await page.getByRole("textbox", { name: t("edit.title"), exact: true }).fill("Сверили показания В-2");
-      await page.getByPlaceholder(t("edit.add_record")).first().fill(name);
+      await page.locator(".refs[data-about]").getByPlaceholder(t("edit.add")).fill(name);
       const last = page.getByRole("option", { name: t("asked.new", { name }), exact: true });
       await last.waitFor();
       await shot(page, "147-new-object", { list: await box(page.locator(".palette__list")) });

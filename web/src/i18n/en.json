@@ -411,9 +411,6 @@
     },
     "source_view": "Record source",
     "restored": "restore of version {{n}}",
-    "hint": {
-      "label": "Name the thought as a claim someone could argue with"
-    },
     "no_answer": "The edit is still being saved."
   },
   "source": {
