@@ -195,9 +195,10 @@ def the_job(client, pg):
 def answer_offer(client, pg, action):
     state = client.app.state
     job, row = the_job(client, pg)
+    # every press has a key of its own, also the same answer given again
     return jobs.action(pg, state.catalyst_registry, state.catalyst_owner, job,
-                       {"action_key": action, "expected_version": row["version"], "action": action,
-                        "proposal_id": row["proposal"]["id"]})
+                       {"action_key": f"{action}-{row['version']}", "expected_version": row["version"],
+                        "action": action, "proposal_id": row["proposal"]["id"]})
 
 
 def keyed(client, pg, cost=1000):
