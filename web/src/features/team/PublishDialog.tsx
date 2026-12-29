@@ -14,7 +14,7 @@ import { landOwnSaves } from "../write/afterOwnSaves";
 import { Outgoing } from "./Outgoing";
 import { PublishDocuments } from "./PublishDocuments";
 import { PublishFiles } from "./PublishFiles";
-import { PublishThere, thereOf } from "./PublishThere";
+import { PublishThere, thereOf, useVersions } from "./PublishThere";
 import { publishTargets, useCrystalList } from "./state";
 import "./i18n/load";
 import "./team-dialogs.css";
@@ -65,6 +65,10 @@ export function PublishDialog({
   const going = refs.filter((r) => !heldRefs.has(r));
   const outgoing = p?.outgoing ?? [];
   const hasOutgoing = outgoing.length > 0 && going.length > 0;
+  // the record is there and nothing else leaves: to send its version is all there is to do
+  const version = hasOutgoing || there.length !== 1 ? undefined : there[0];
+  const toVersions = useVersions(onClose);
+  const ticks = !!p?.server_files;
   const homeLinks = p?.home_links ?? [];
   const chain = p?.chain ?? [];
   const records = [...(p?.records ?? []), ...chain];
@@ -149,7 +153,17 @@ export function PublishDialog({
               <span>{t("team.publish.seen", { crystal: crystal?.name ?? "" })}</span>
             </p>
           )}
-          <Outgoing items={outgoing.filter((o) => !o.document)} records={records} />
+          {outgoing.length > 0 && (
+            <div>
+              <Outgoing items={outgoing.filter((o) => !o.document)} records={records} ticks={ticks} />
+              <PublishDocuments
+                documents={p.documents ?? []}
+                server={p.server_cards}
+                items={outgoing.filter((o) => o.document)}
+                ticks={ticks}
+              />
+            </div>
+          )}
           {homeLinks.length > 0 && (
             <>
               <p className="teamdlg__note">{t("team.publish.home_links", { count: homeLinks.length })}</p>
@@ -164,21 +178,16 @@ export function PublishDialog({
             </>
           )}
           <PublishFiles
-            shown={!!p.server_files}
+            shown={ticks}
             items={outgoing}
             busy={busy || seen.isFetching}
             onChange={(digests, on) =>
               setSend((was) => ({ ...was, ...Object.fromEntries(digests.map((d) => [d, on])) }))
             }
           />
-          <PublishDocuments
-            documents={p.documents ?? []}
-            server={p.server_cards}
-            items={outgoing.filter((o) => o.document)}
-          />
         </div>
       ) : null}
-      <PublishThere items={there} cards={cards} primary={!hasOutgoing} busy={busy} onLeave={onClose} />
+      <PublishThere items={there} cards={cards} alone={!!version} busy={busy} onVersions={toVersions} />
       {hasOutgoing && p?.mark && marking && (
         <Check checked={mark} disabled={busy} onChange={setMark}>
           {t("team.publish.mark", { crystal: marked.join(", ") })}
@@ -196,8 +205,13 @@ export function PublishDialog({
           </p>
         )}
         <Button size="sm" variant="ghost" onPress={onClose} isDisabled={busy}>
-          {t(p && !hasOutgoing ? "window.close" : "team.cancel")}
+          {t(p && !hasOutgoing && !version ? "window.close" : "team.cancel")}
         </Button>
+        {version && (
+          <Button size="sm" isDisabled={busy} onPress={() => toVersions(version.ref)}>
+            {t("team.publish.send_version")}
+          </Button>
+        )}
         {hasOutgoing && (
           <Button size="sm" isPending={busy} isDisabled={!ready} onPress={() => void publish()}>
             {t("team.publish.do")}

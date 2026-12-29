@@ -1,11 +1,11 @@
-// What leaves for the server, record by record, exactly as the publish preview built it (amemo.outgoing): the text,
-// fields that stay home, why a record may not leave, new tags, files with their addresses, links with their note and
-// qualifiers, personal records the text names. The person sends the digest of this list and nothing else.
+// What leaves for the server, a row for a record as the publish preview built it (amemo.outgoing). Under the name stand
+// only the things the page of the record does not say: why it may not leave, new tags, files with their addresses,
+// links with their note and qualifiers, personal records the text names. The person sends the digest of this list and
+// nothing else.
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
-import { Fold } from "../../ui/Fold";
 import { Icon } from "../../ui/icons";
 import { type LangString, pickText } from "../../ui/lang";
 import { kindLabel } from "../records/RecordLinks";
@@ -43,10 +43,13 @@ export function OutgoingFile({ f, className }: { f: OutFile; className: string }
   );
 }
 
-/** A file whose bytes stay home has only its tick below the list. */
-export function OutgoingFiles({ files }: { files: OutFile[] }) {
+/** A file with a tick of its own (PublishFiles) has only that row. */
+export const ticked = (f: OutFile) => !!f.digests?.length;
+
+/** The files that leave without a question: pages, letters and, on an older server, every file. */
+export function OutgoingFiles({ files, ticks }: { files: OutFile[]; ticks: boolean }) {
   const { t } = useTranslation();
-  const leaving = files.filter((f) => f.send !== false);
+  const leaving = files.filter((f) => f.send !== false && !(ticks && ticked(f)));
   if (!leaving.length) return null;
   return (
     <div className="teamout__list">
@@ -99,7 +102,16 @@ export function OutgoingRefusal({ reasons }: { reasons: Out["refused"] }) {
   );
 }
 
-export function Outgoing({ items, records }: { items: Out[]; records: { ref: string; label: string }[] }) {
+export function Outgoing({
+  items,
+  records,
+  ticks,
+}: {
+  items: Out[];
+  records: { ref: string; label: string }[];
+  /** The files have ticks of their own under the list. */
+  ticks: boolean;
+}) {
   const { t, i18n } = useTranslation();
   if (!items.length) return null;
   const names = new Map(records.map((r) => [r.ref, r.label]));
@@ -114,20 +126,12 @@ export function Outgoing({ items, records }: { items: Out[]; records: { ref: str
           <li key={o.record} className="teamout__item" data-refused={o.refused.length > 0 || undefined}>
             <span className="teamout__name">{label}</span>
             <OutgoingRefusal reasons={o.refused} />
-            <Fold summary={t("team.publish.out.text")} className="teamout__fold">
-              <OutgoingFields body={body} />
-            </Fold>
-            {o.removed.length > 0 && (
-              <p className="teamdlg__note">
-                {t("team.publish.out.removed", { fields: removedWords(o.removed, t) })}
-              </p>
-            )}
             {o.new_tags.length > 0 && (
               <p className="teamdlg__note">
                 {t("team.publish.out.new_tags", { tags: o.new_tags.map((x) => `#${x}`).join(", ") })}
               </p>
             )}
-            <OutgoingFiles files={o.files} />
+            <OutgoingFiles files={o.files} ticks={ticks} />
             {o.links.length > 0 && (
               <div className="teamout__list">
                 <span className="teamdlg__note">{t("team.publish.out.links")}</span>
@@ -164,13 +168,4 @@ export function Outgoing({ items, records }: { items: Out[]; records: { ref: str
       })}
     </ul>
   );
-}
-
-/** The fields that stay home, in words: the import and origin details are one phrase, the own folder one word, other
- *  paths by their last name. */
-function removedWords(paths: string[], t: (k: string) => string): string {
-  const origin = paths.some((p) => p.startsWith("provenance."));
-  const word = (p: string) => (p === "folder" ? t("team.publish.out.folder") : (p.split(".").pop() ?? p));
-  const rest = paths.filter((p) => !p.startsWith("provenance.")).map(word);
-  return [...(origin ? [t("team.publish.out.origin")] : []), ...rest].join(", ");
 }

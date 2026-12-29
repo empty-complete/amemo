@@ -3234,7 +3234,7 @@ const scenes = {
     await file.waitFor();
     await shot(page, "44-team-publish-chain");
     await file.click();
-    await dialog.getByText(t("team.publish.out.files")).waitFor();
+    await dialog.getByTestId("publish-files").getByRole("checkbox", { checked: true }).waitFor();
     await shot(page, "44-team-publish-hand");
     // A failed preview after a file choice leaves nothing to send until the retry.
     await page.route(

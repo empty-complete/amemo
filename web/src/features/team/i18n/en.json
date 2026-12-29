@@ -63,8 +63,6 @@
       "done_other": "{{count}} records published. They go with the next exchange.",
       "out": {
         "title": "What leaves",
-        "text": "The text as it leaves",
-        "removed": "Stay with you: {{fields}}",
         "new_tags": "Tags new to the crystal: {{tags}}",
         "files": "Files that leave:",
         "links": "Links that leave:",
@@ -80,10 +78,9 @@
           "no_record": "The record is gone."
         },
         "mentions_more_few": "And {{count}} more.",
-        "mentions_more_many": "And {{count}} more.",
-        "origin": "where the record came from on import",
-        "folder": "folder"
-      }
+        "mentions_more_many": "And {{count}} more."
+      },
+      "send_file": "Send the file"
     },
     "section": {
       "members": "Members",
@@ -295,8 +292,7 @@
         "send": "Send",
         "update": "Update",
         "show": "Show"
-      },
-      "files": "Files"
+      }
     },
     "ids": {
       "title": "New number",

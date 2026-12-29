@@ -774,10 +774,30 @@ test("publish: a version already there has just one primary action and opens its
   expect(await screen.findByText("Уже есть в кристалле")).toBeVisible();
   expect(screen.getAllByText("Погрешность")).toHaveLength(1);
   expect(screen.queryByRole("button", { name: "Опубликовать" })).toBeNull();
+  // one row at the bottom of the window: «Отмена» and the only thing to do here
   const version = screen.getByRole("button", { name: "Отправить версию" });
   expect(version).toHaveClass("button--primary");
+  expect(version.parentElement).toHaveClass("modal__foot");
+  expect(version.previousElementSibling).toHaveTextContent(/^Отмена$/);
   await user.click(version);
   await waitFor(() => expect(router.state.location.search).toMatchObject({ view: "versions" }));
+});
+
+test("publish: of two versions already there each has its button in its row", async () => {
+  connectTeam();
+  const there = [
+    { ref: A3, label: "Погрешность" },
+    { ref: OTHER, label: "Мачта" },
+  ];
+  server.use(
+    http.post("/api/v1/crystals/:id/publish/preview", () =>
+      problemWithExtra(409, "version_there", { there }),
+    ),
+  );
+  await renderWithApp(<PublishDialog refs={[A3, OTHER]} label="Погрешность" onClose={() => {}} />);
+  const list = await screen.findByRole("list", { name: ru.team.publish.there });
+  expect(within(list).getAllByRole("button", { name: "Отправить версию" })).toHaveLength(2);
+  expect(document.querySelectorAll(".modal__foot button")).toHaveLength(1);
 });
 
 test("publish: a matching card without a paired version only offers Close", async () => {
@@ -895,10 +915,12 @@ test("publish: a changed text needs a new press with the latest digest, files an
     }),
   );
   await renderWithApp(<PublishDialog refs={[A3, OTHER]} label="Погрешность" onClose={() => {}} />);
-  const photo = await screen.findByRole("checkbox", { name: "Отправить вид.png" });
+  const photo = await screen.findByRole("checkbox", { name: "Отправить файл вид.png" });
   expect(photo).toBeChecked();
-  const file = screen.getByRole("checkbox", { name: "Отправить лист.pdf" });
+  const file = screen.getByRole("checkbox", { name: "Отправить файл лист.pdf" });
   expect(file).not.toBeChecked();
+  // a file has one row, also while it goes
+  expect(screen.getByText(/вид\.png/)).toBeVisible();
   expect(screen.getByText("Справочник")).toBeVisible();
   const mark = screen.getByRole("checkbox", { name: /Лаборатория/ });
   expect(mark).toBeChecked();
@@ -947,9 +969,9 @@ test("publish: the confirmation lists exactly what leaves, then the digest of it
   await renderWithApp(<PublishDialog refs={[A3]} label="Погрешность" onClose={() => {}} />);
   const dialog = await screen.findByRole("dialog");
   const out = await within(dialog).findByRole("list", { name: ru.team.publish.out.title });
-  expect(
-    within(out).getByText("Останутся у вас: откуда запись пришла при переносе, папка"),
-  ).toBeInTheDocument();
+  // a plain row: the text itself is on the page of the record, nothing here folds out
+  expect(within(out).queryByRole("button")).toBeNull();
+  expect(within(out).queryByText(/Ветер 7/)).toBeNull();
   expect(within(out).getByText("Новые для кристалла теги: #мачта")).toBeInTheDocument();
   expect(within(out).getByText(/паспорт\.pdf/)).toHaveTextContent("https://example.org/passport");
   expect(within(out).getByText(/Площадка/)).toHaveTextContent("после бури");

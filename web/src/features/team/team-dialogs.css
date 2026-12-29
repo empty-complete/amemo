@@ -79,10 +79,8 @@
   gap: 2px;
   max-height: min(220px, 34dvh);
   margin: 0;
-  padding: var(--s-xs) var(--s-sm);
+  padding: 0;
   overflow-y: auto;
-  border: 1px solid var(--separator);
-  border-radius: var(--radius);
   list-style: none;
   color: var(--foreground);
   font-size: var(--t-label);
@@ -189,22 +187,26 @@
   border: 0;
 }
 
-/* What leaves for the server, record by record (the publish window) */
+/* What leaves for the server, a plain row for each record (the publish window) */
 .teamout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--s-md);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 .teamout__item {
   display: grid;
-  overflow-wrap: anywhere;
+  align-content: center;
   gap: var(--s-2xs);
-  padding: var(--s-xs) var(--s-sm);
-  border-radius: var(--radius);
-  background: var(--surface-secondary);
+  min-height: 2.5rem;
+  padding: var(--s-xs) 0;
+  overflow-wrap: anywhere;
+}
+/* the cited cards go on as rows of the same list */
+.teamout__item + .teamout__item,
+.teamout + .teamdlg__docs .teamout__item:first-child {
+  border-top: 1px solid var(--separator);
 }
 .teamout__name {
   font-size: var(--t-label);
@@ -212,9 +214,10 @@
   overflow-wrap: anywhere;
 }
 .teamout__list ul {
-  margin: var(--s-2xs) 0 0;
-  padding-left: var(--s-md);
+  margin: 0;
+  padding: 0;
   font-size: var(--t-label);
+  list-style: none;
 }
 .teamout__url {
   color: var(--muted);
