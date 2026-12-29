@@ -105,8 +105,8 @@ function Thought({
 }) {
   const { i18n } = useTranslation();
   const family = useFamily();
-  const payload = useQuery(q.record(record)).data?.payload;
-  const kind = String(payload?.kind ?? "note");
+  const payload = useQuery(q.record(record)).data?.payload as { kind?: string } | undefined;
+  const kind = payload?.kind ?? "note";
   const line = firstLine(payload, i18n.language);
   const mark = recordMark(kind, family(kind));
   return (
