@@ -37,8 +37,8 @@ export function scrollWithin(el: HTMLElement | null) {
 }
 
 /** Внутри абзаца слово может делиться на несколько узлов. Пробел добавляем только между абзацами. */
-export function markQuote(root: HTMLElement, quote: string): HTMLElement | null {
-  if (!quote.trim()) return null;
+export function markQuote(root: HTMLElement, quote: string | string[]): HTMLElement | null {
+  if (!quote.length) return null;
   const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
   const nodes: Text[] = [];
   const spans: string[] = [];

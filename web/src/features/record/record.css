@@ -1,28 +1,4 @@
 /* The text of a record wherever it stands, and what the pages of a file, of a new record and of «Проверка» share */
-.note {
-  overflow: auto;
-  scrollbar-gutter: stable;
-  padding: var(--s-lg) var(--s-xl) var(--s-xl);
-}
-.note > * {
-  max-width: 760px;
-  margin-inline: auto;
-}
-.crumbs {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.crumbs a {
-  color: var(--muted);
-  text-decoration: none;
-}
-.crumbs a:hover {
-  color: var(--foreground);
-  text-decoration: underline;
-}
 h1.title {
   font-size: var(--t-title);
   letter-spacing: -0.015em;
@@ -568,21 +544,10 @@ summary.callout__head::after {
 .prose :is(li, blockquote) > :last-child {
   margin-bottom: 0;
 }
-/* the last line of a text has no gap of its own: what stands under it on a page keeps one */
-.note > .prose + .widget {
-  margin-top: var(--s-lg);
-}
 .widget > .prose:not(:last-child) {
   margin-bottom: var(--s-sm);
 }
 
-.widgets {
-  display: grid;
-  /* no wider than the page: a wide table and a long line of code scroll in their own box */
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--s-lg);
-  margin-top: var(--s-xl);
-}
 /* the name of a part. A heading of a text shown in it (a Markdown file) keeps the look of .prose */
 .widget h2:not(:where(.prose *)) {
   display: flex;
@@ -667,10 +632,6 @@ summary.callout__head::after {
 }
 
 @media (max-width: 64rem) {
-  .note {
-    overflow: visible;
-    padding: var(--s-md);
-  }
   .prop {
     grid-template-columns: 7.5rem minmax(0, 1fr);
   }

@@ -45,7 +45,7 @@ test("a person adds a file by its path and allows agents to read it from «⋯»
   const updated = page.waitForResponse(
     (r) => r.url().endsWith("/agents") && r.request().method() === "PUT" && r.ok(),
   );
-  await agents.click();
+  await page.getByRole("menuitem", { name: "Для агентов" }).click();
   await updated;
   await expect(async () => {
     if (await agents.isVisible()) await page.keyboard.press("Escape");

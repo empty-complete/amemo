@@ -56,7 +56,12 @@ test("«Ещё файл» takes the first whole local card, even with several lo
   const joined: string[] = [];
   server.use(
     http.post("*/api/v1/documents/add", () =>
-      HttpResponse.json({ added: [{ id: view("copy").id, version: 1 }] }),
+      HttpResponse.json({
+        added: [
+          { id: view("copy").id, version: 1, name: "b.pdf", created: true, changing: false, pages: null },
+        ],
+        refused: [],
+      }),
     ),
     http.post("*/api/v1/documents/:id/files", ({ params }) => {
       joined.push(String(params.id));

@@ -58,9 +58,9 @@ function Sheet({ id, version, name, cited, anchor, whenMarked, onPick }: Props &
   const start = parseRange(s.data.range.split(":")[0] ?? "A1") ?? { r1: 1, c1: 1 };
   const ranges = cited.filter((c) => c.sheet === name).map((c) => parseRange(c.range));
   const width = Math.max(...s.data.rows.map((r) => r.length), 1);
-  // Сверка знает лист, но не всегда диапазон. Ищем слова в показанных ячейках этого листа.
+  // Сверка ищет слова на всём листе, даже если у цитаты был диапазон.
   const cells =
-    anchor && ranges.length && !ranges.some(Boolean)
+    anchor && ranges.length
       ? findQuote(
           s.data.rows.flatMap((row) => Array.from({ length: width }, (_, i) => String(row[i] ?? ""))),
           anchor,
@@ -68,7 +68,7 @@ function Sheet({ id, version, name, cited, anchor, whenMarked, onPick }: Props &
       : null;
   const hit = (r: number, c: number) => {
     const i = (r - start.r1) * width + c - start.c1;
-    if (cells) return i >= cells.start.span && i <= cells.end.span;
+    if (anchor) return !!cells && i >= cells.start.span && i <= cells.end.span;
     return ranges.some((box) => box && r >= box.r1 && r <= box.r2 && c >= box.c1 && c <= box.c2);
   };
   let marked = false;

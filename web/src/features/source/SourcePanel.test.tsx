@@ -79,8 +79,8 @@ test("a file that came after the check is opened and downloaded, whatever that c
   expect(screen.getAllByText("В-2 завышает влажность при обмерзании")).toHaveLength(1);
 });
 
-test("the nearest words open on the page found by the check, ahead of the saved page", async () => {
-  const s = source({ verdict: "fuzzy", page: 5, anchor: "Слова на другой странице" });
+test.each(["fuzzy", "moved"] as const)("the check opens the page it found (%s)", async (verdict) => {
+  const s = source({ verdict, page: 5, anchor: "Слова на другой странице" });
   await renderWithApp(<SourcePage source={s} onTake={vi.fn()} />);
   expect(await screen.findByText("Страница PDF")).toHaveAttribute("data-page", "5");
 });
@@ -93,7 +93,7 @@ test.each(["B4:C4", ""])("a replacement is offered only on the marked sheet (%s)
     object_name: "Замеры.xlsx",
     verdict: "fuzzy",
     page: 2,
-    anchor: "99 88",
+    anchor: "97 87",
     selectors: [
       { type: "sheet", value: "В-2" },
       ...(range ? [{ type: "range", value: range }] : []),
@@ -102,12 +102,30 @@ test.each(["B4:C4", ""])("a replacement is offered only on the marked sheet (%s)
   const take = vi.fn();
   await renderWithApp(<SourcePage source={s} onTake={take} />);
   const button = await screen.findByRole("button", { name: "Взять эту цитату" });
-  expect(document.querySelectorAll("td[data-cited]")).toHaveLength(2);
+  expect([...document.querySelectorAll("td[data-cited]")].map((c) => c.textContent)).toEqual(["97", "87"]);
   await userEvent.click(button);
-  expect(take).toHaveBeenCalledWith(s);
+  expect(take).toHaveBeenCalledWith(s, "В-2");
   await userEvent.click(screen.getByRole("tab", { name: "Т-1" }));
   await screen.findByRole("table", { name: "Лист Т-1" });
   expect(screen.queryByRole("button", { name: "Взять эту цитату" })).toBeNull();
+});
+
+test("a moved quote opens its new sheet without marking its old range", async () => {
+  const s = source({
+    object: "0193b7c2-5e1a-7d40-9f2e-0000000000a2",
+    object_name: "Замеры.xlsx",
+    object_version: 2,
+    verdict: "moved",
+    page: 2,
+    quote: "97 87",
+    selectors: [
+      { type: "sheet", value: "Т-1" },
+      { type: "range", value: "B4:C4" },
+    ] as unknown as Source["selectors"],
+  });
+  await renderWithApp(<SourcePage source={s} />);
+  const table = await screen.findByRole("table", { name: "Лист В-2" });
+  expect(table.querySelector("td[data-cited]")).toHaveTextContent("97");
 });
 
 test("a missing quote has a short verdict", async () => {

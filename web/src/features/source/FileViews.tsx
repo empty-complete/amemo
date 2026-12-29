@@ -73,7 +73,16 @@ export function MarkdownView({
       setSelectable(box.current.textContent?.trim() ? src : "");
       end = reachWide(box.current);
       const root = box.current;
-      const first = pieces.map((piece) => markQuote(root, writtenWords(piece))).find(Boolean);
+      const first = pieces
+        .map((piece, i) => {
+          const words = writtenWords(piece);
+          // Служба сводит строки в одну: знаки списков, заголовков и таблиц остаются между словами.
+          const plain = words
+            .replaceAll("|", " ")
+            .replace(/(?:^|\s)(?:[-+*]|#{1,6}|>+|\d+[.)]|:?-{3,}:?)(?=\s|$)/g, " ");
+          return markQuote(root, [words, quotes[i] ?? "", plain]);
+        })
+        .find(Boolean);
       // цитата в свёрнутой выноске раскрывает её
       for (const fold of box.current.querySelectorAll("details"))
         if (fold.querySelector(".docx__quote")) fold.open = true;

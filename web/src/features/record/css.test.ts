@@ -38,7 +38,6 @@ test("название части и слова окна не задают ви�
 
 test("сетка, в которой стоит текст, не шире своей страницы", () => {
   for (const [f, name] of [
-    ["record/record.css", ".widgets"],
     ["crystals/far/far.css", ".far"],
     ["review/review.css", ".ritem"],
   ] as const) {

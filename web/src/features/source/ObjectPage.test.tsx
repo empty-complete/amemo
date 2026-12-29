@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { db } from "../../mocks/db";
 import objects from "../../mocks/fixtures/objects-b.json";
+import views from "../../mocks/fixtures/records-b.json";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { MarkdownView, SelectQuote } from "./FileViews";
@@ -42,13 +43,23 @@ test("цитата Markdown с разметкой в конце отмечена
   const quote = `${lead}\n\n- **Опора** и \`трос\`\n- [Замеры](https://example.org)`;
   const pages = [`${lead} Другой абзац.\n\n${quote}`];
   server.use(http.get("/api/v1/objects/:id/versions/:n/text", () => HttpResponse.json({ pages })));
-  await renderWithApp(<MarkdownView id={MANUAL} version={1} quotes={[quote]} whenMarked="Взять" />);
+  const anchor = quote.replace(/\s+/g, " ");
+  await renderWithApp(<MarkdownView id={MANUAL} version={1} quotes={[anchor]} whenMarked="Взять" />);
   expect(await screen.findByText("Взять")).toBeVisible();
   expect(document.querySelector(".mdfile p:first-child mark")).toBeNull();
   expect(document.querySelector(".mdfile p mark")).toHaveTextContent(lead);
   expect(document.querySelector(".mdfile strong mark")).toHaveTextContent("Опора");
   expect(document.querySelector(".mdfile code mark")).toHaveTextContent("трос");
   expect(document.querySelector(".mdfile a mark")).toHaveTextContent("Замеры");
+});
+
+test("в блоке кода Markdown цитата сохраняет подчёркивания", async () => {
+  const quote = "def __init__(self)";
+  const pages = [`~~~\n${quote}:\n~~~`];
+  server.use(http.get("/api/v1/objects/:id/versions/:n/text", () => HttpResponse.json({ pages })));
+  await renderWithApp(<MarkdownView id={MANUAL} version={1} quotes={[quote]} whenMarked="Взять" />);
+  expect(await screen.findByText("Взять")).toBeVisible();
+  expect(document.querySelector(".mdfile pre mark")).toHaveTextContent(quote);
 });
 
 test("в цитате из файла Markdown нет слова, которое нарисовала выноска", async () => {
@@ -98,6 +109,22 @@ test("источник-таблица: лист с цитируемым диап
   expect(cited).toHaveLength(12);
   expect(cited[0]).toHaveTextContent("99");
   expect(table.closest(".sheet")?.querySelector("p")).toBeNull();
+});
+
+test("старый диапазон не отмечается, когда предложенных слов на листе нет", async () => {
+  await renderWithApp(
+    <SheetPreview
+      id={SHEET}
+      version={2}
+      sheets={["В-2"]}
+      cited={[{ sheet: "В-2", range: "B4:C4" }]}
+      anchor="Другой замер"
+      whenMarked="Взять"
+    />,
+  );
+  const table = await screen.findByRole("table", { name: "Лист В-2" });
+  expect(table.querySelector("td[data-cited]")).toBeNull();
+  expect(screen.queryByText("Взять")).toBeNull();
 });
 
 test("один лист без вкладки", async () => {
@@ -161,6 +188,7 @@ test("нет объекта — ошибка словами", async () => {
 
 test("the file uses its own document rows and tags, without a path, id or fingerprint", async () => {
   const id = "atm:0193b7c2-5e1a-7d40-9f2e-000000000011";
+  const record = views["atm:0193b7c2-5e1a-7d40-9f2e-00000000000b"];
   const label = "Ветер";
   const cards = [{ id, label, part: null, short: label }];
   const payload = {
@@ -171,7 +199,9 @@ test("the file uses its own document rows and tags, without a path, id or finger
   };
   server.use(
     http.get("/api/v1/objects/:id", () => HttpResponse.json({ ...objects[MANUAL], cards })),
-    http.get("/api/v1/records/:ref", () => HttpResponse.json({ ref: id, payload })),
+    http.get("/api/v1/records/:ref", ({ params }) => {
+      if (params.ref === id) return HttpResponse.json({ ...record, ref: id, payload, sources: [] });
+    }),
   );
   await renderWithApp(<ObjectPage objectId={MANUAL} />, `/object/${MANUAL}`);
   const article = await screen.findByRole("article", { name: label });
