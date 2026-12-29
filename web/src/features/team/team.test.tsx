@@ -39,6 +39,7 @@ import { TeamSection } from "./TeamSection";
 const S = ru.team.state;
 const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
 const OTHER = "atm:0193b7c2-5e1a-7d40-9f2e-000000000016";
+const THIRD = "atm:0193b7c2-5e1a-7d40-9f2e-000000000017";
 
 const teamRow = () =>
   waitFor(() => {
@@ -93,7 +94,7 @@ const CASES: [LinkState, Record<string, unknown>, RegExp | null][] = [
       parked_reasons: [{ reason: "a reference outside the crystal", count: 2 }],
       lost: 1,
     },
-    /2 документа сервера отложено: a reference outside the crystal.*1 версии нет на сервере/,
+    /2 документа сервера отложено\. .*1 версии нет на сервере.*Подробнее.*a reference outside the crystal/,
   ],
   ["offline", { state: "offline", unsent: 1 }, /Нет связи/],
   ["revoked", { state: "revoked" }, /Вход закончился/],
@@ -103,7 +104,7 @@ const CASES: [LinkState, Record<string, unknown>, RegExp | null][] = [
   [
     "conflict",
     { state: "conflict", error: "the base differs" },
-    /ошибкой\. Не проходит — напишите администратору/,
+    /ошибкой\. Не проходит — напишите администратору\..*Подробнее.*the base differs/,
   ],
   ["detached", { state: "detached", sync: false }, /Не подключён.*Войти/],
   ["ontology_changed", { state: "ontology_changed", unsent: 1 }, /Примите виды сервера/],
@@ -392,19 +393,28 @@ test("a crystal connected already is said before joining", async () => {
   expect(within(dialog).queryByRole("button", { name: ru.team.connect_do })).toBeNull();
 });
 
-test("opening a refusal from New shows just the refused records and the reason", async () => {
+test("opening a refusal from New shows just the refused records, in our words", async () => {
   connectTeam({ rejected: 1 });
   team.records = [
     { ref: A3, label: "Замер ветра", state: "unsent", reason: null, item: null },
     { ref: OTHER, label: "Отчёт за ноябрь", state: "rejected", reason: "kind unknown", item: null },
+    {
+      ref: THIRD,
+      label: "Иней на мачте",
+      state: "rejected",
+      reason: "refers to a personal record",
+      issues: [{ code: "personal_reference", message: "refers to a personal record" }],
+      item: null,
+    },
   ];
   settingsWindow.open(refusedOf(TEAM));
   onTestFinished(() => settingsWindow.close());
   await renderWithApp(<SettingsView initial={`storage/c-${TEAM}`} />);
   const row = await teamRow();
   expect(await within(row).findByRole("button", { name: "Отчёт за ноябрь" })).toBeVisible();
-  expect(row).toHaveTextContent("kind unknown");
-  expect(row).not.toHaveTextContent("Замер ветра");
+  expect(row).toHaveTextContent("Отчёт за ноябрьСервер не принял запись.");
+  expect(row).toHaveTextContent("Иней на мачтеОна ссылается на личную запись.");
+  expect(row).not.toHaveTextContent(/kind unknown|personal record|Замер ветра/);
 });
 
 // --- turning synchronisation off and disconnecting ---
@@ -570,7 +580,28 @@ test("what «Отправить» sent is not counted again by the question of d
 
 // --- records ---
 
-test("a rejected record shows the reason and Fix, with resend and move under More", async () => {
+// a code we know is told in our words alone; the text of the server stands behind «Подробнее» where we have none, or
+// where it names the field
+test.each([
+  ["kind_not_allowed", "Сервер не принял запись. Вид не разрешён в этом кристалле. Выберите другой.", false],
+  ["schema", "Сервер не принял запись. Не по правилам вида.", true],
+  ["brand_new", "Сервер не принял запись.", true],
+])("a refusal by the code %s: the sentence and the text of the server", async (code, sentence, more) => {
+  connectTeam();
+  db.placement[A3] = TEAM;
+  const issues = [{ code, message: "the kind field is unknown" }];
+  const reason = "the kind field is unknown";
+  team.records = [{ ref: A3, label: "x", state: "rejected", reason, issues, item: null }];
+  await renderWithApp(<RecordPage recordRef={A3} />, `/atom/${A3}`);
+  expect(await screen.findByText(sentence)).toBeVisible();
+  if (!more) return expect(screen.queryByText(reason)).toBeNull();
+  const fold = screen.getByRole("button", { name: "Подробнее" });
+  expect(fold).toHaveAttribute("aria-expanded", "false");
+  await userEvent.click(fold);
+  expect(screen.getByText(reason)).toBeVisible();
+});
+
+test("a rejected record has Fix, with resend and move under More", async () => {
   const user = userEvent.setup();
   connectTeam();
   db.placement[A3] = TEAM;
@@ -580,9 +611,6 @@ test("a rejected record shows the reason and Fix, with resend and move under Mor
   expect(sentence).toBeVisible();
   const banner = sentence.closest<HTMLElement>(".recsync");
   if (!banner) throw new Error("no sync banner");
-  const reason = within(banner).getByText("the kind is unknown");
-  expect(reason).toBeVisible();
-  expect(sentence.closest("p")?.nextElementSibling).toBe(reason);
   expect(banner.querySelector('.roundsign[data-tone="error"]')).toBeInTheDocument();
   expect(within(banner).getByRole("button", { name: "Исправить" })).toHaveClass("button--primary");
   expect(within(banner).queryByRole("button", { name: "Отправить снова" })).toBeNull();

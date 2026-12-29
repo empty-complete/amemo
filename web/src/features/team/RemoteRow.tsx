@@ -16,14 +16,14 @@ import { useSetsRights } from "../rights/rights";
 import { AgentRow, FolderRow, KindsRow, RecordsRow } from "../settings/CrystalRows";
 import { PageHead } from "../settings/PageHead";
 import { crystalPage, type PageProps } from "../settings/places";
-import { Fault, Group, PageRow, Row, Switch } from "../settings/Row";
+import { Fault, Group, Item, PageRow, Row, Switch } from "../settings/Row";
 import { refusedOf, settingsWindow, useSettingsWindow } from "../settings/store";
 import { CrystalSummary } from "../versions/lazy";
 import { ConnectDialog, MovedLook } from "./lazy";
-import { StateIcon, TeamMark } from "./marks";
+import { refusal, StateIcon, TeamMark } from "./marks";
 import { RawDetails } from "./RawDetails";
 import { type Crystal, linkState, STOPPED } from "./state";
-import { accessKey, loginHint, nextStep, teamError } from "./words";
+import { accessKey, loginHint, nextStep, rawOf, teamError } from "./words";
 import "../settings/i18n/load";
 import "./i18n/load";
 import "./team.css";
@@ -292,29 +292,27 @@ export function RemoteRow({
       {refused && (
         <div className="teamsec__part" data-need={crystal.id} tabIndex={-1}>
           {records.isError && <p role="alert">{t("region.offline")}</p>}
-          {records.data?.records
-            .filter((r) => r.state === "rejected")
-            .map((r) => (
-              <div key={r.ref} className="teamrow">
-                <button
-                  type="button"
-                  className="linkbtn"
-                  onClick={() => {
+          <ul className="setlist">
+            {records.data?.records
+              .filter((r) => r.state === "rejected")
+              .map((r) => (
+                <Item
+                  key={r.ref}
+                  name={r.label || r.ref}
+                  fault={refusal(t, r).words || t("team.record.rejected_plain")}
+                  onOpen={() => {
                     settingsWindow.close();
                     void navigate(recordPath(r.ref));
                   }}
-                >
-                  {r.label || r.ref}
-                </button>
-                <span className="teamrow__meta">{r.reason}</span>
-              </div>
-            ))}
+                />
+              ))}
+          </ul>
         </div>
       )}
       {MORE.includes(state) && (
         <div className="teamrow__do" data-state={state}>
           <p>{line}</p>
-          {state === "conflict" && <RawDetails text={remote.error} />}
+          <RawDetails text={rawOf(state, remote)} />
           {person && state === "partial" && remote.lost > 0 && (
             <Button
               size="sm"

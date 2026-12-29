@@ -1159,6 +1159,14 @@ async function lostRight(page, room, refusal) {
   await page.waitForTimeout(300);
 }
 
+/** What a server says about a record it did not take: its own text, and the code the screen has words for. */
+const REFUSED = {
+  reason: "the kind field: «Обход» is not a kind of the team crystal",
+  issues: [
+    { code: "schema", message: "the kind field: «Обход» is not a kind of the team crystal" },
+    { code: "kind_not_allowed", message: "the kind is not allowed here" },
+  ],
+};
 async function fakeTeam(
   page,
   { states, records = [], teamRefs = [], publish = false, passOn = false, chain = false },
@@ -1236,7 +1244,7 @@ async function fakeTeam(
           ref: r.ref,
           label: "",
           state: r.state,
-          reason: r.state === "rejected" ? "the kind field: «Обход» is not a kind of the team crystal" : null,
+          ...(r.state === "rejected" ? REFUSED : { reason: null }),
           item: r.item ?? null,
         })),
       }),

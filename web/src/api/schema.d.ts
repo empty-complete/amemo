@@ -11671,6 +11671,11 @@ export interface components {
              * @description diverged: the open divergence item (GET /review/items/{id})
              */
             item: string | null;
+            /** @description rejected: what reason joins, each with its code: a screen says a code it knows in its own words */
+            issues?: {
+                code: string;
+                message: string;
+            }[];
         };
         PublishPreview: {
             name: string;

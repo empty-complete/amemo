@@ -20,16 +20,14 @@ export function stateText(t: T, state: LinkState): string {
   return (t as TFunction)(`team.state.${state}`);
 }
 
-/** What the person can do in a state (one or two sentences), or nothing. */
+/** What the person can do in a state (one or two sentences), or nothing. The text of the server is not among them: it
+ * stands behind «Подробнее» (rawOf). */
 export function nextStep(t: T, state: LinkState, r: Remote): string[] {
   const tt = t as TFunction;
   switch (state) {
     case "partial": {
       const out: string[] = [];
-      if (r.parked > 0) {
-        const reason = r.parked_reasons[0]?.reason ?? r.error ?? "";
-        out.push(tt("team.do.parked", { count: r.parked, reason }), tt("team.do.parked_retry"));
-      }
+      if (r.parked > 0) out.push(tt("team.do.parked", { count: r.parked }), tt("team.do.parked_retry"));
       if (r.lost > 0) out.push(tt("team.do.lost", { count: r.lost }));
       return out;
     }
@@ -41,11 +39,7 @@ export function nextStep(t: T, state: LinkState, r: Remote): string[] {
     case "format_newer":
       return [tt("team.do.format_newer")];
     case "conflict":
-      return [
-        r.error && readable(r.error)
-          ? tt("team.do.conflict", { error: r.error })
-          : tt("team.do.conflict_plain"),
-      ];
+      return [tt("team.do.conflict")];
     case "detached":
       return [tt("team.do.detached")];
     case "ontology_changed":
@@ -55,7 +49,14 @@ export function nextStep(t: T, state: LinkState, r: Remote): string[] {
   }
 }
 
-/** A reason in another language stands on its own line or behind «Подробнее» (RawDetails). */
+/** What the server or the exchange wrote itself about a state, for «Подробнее»: an answer with an error, documents set
+ * aside. */
+export function rawOf(state: LinkState, r: Remote): string {
+  if (state === "conflict") return r.error ?? "";
+  return state === "partial" ? r.parked_reasons.map((p) => p.reason).join("\n") : "";
+}
+
+/** The text is in the language of the screen. */
 export const readable = (text: string) => !i18n.language.startsWith("ru") || russian(text);
 
 const TEAM_CODES = [

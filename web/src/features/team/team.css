@@ -115,12 +115,6 @@
   flex-wrap: wrap;
   gap: var(--s-2xs);
 }
-.recsync__reason {
-  margin: 0;
-  white-space: pre-line;
-  overflow-wrap: anywhere;
-}
-.recsync__reason,
 .recsync__status {
   color: var(--ink-2);
   font-size: var(--t-meta);
@@ -174,11 +168,12 @@
   color: var(--muted);
   font-size: var(--t-meta);
 }
-.teamrow__do .uifold__trigger {
+:is(.teamrow__do, .recsync) .uifold__trigger {
   font-size: var(--t-meta);
 }
 .teamraw .uifold__panel span {
   display: block;
+  white-space: pre-line;
   overflow-wrap: anywhere;
 }
 /* fields with their names (Outgoing.tsx): in the dialogs and on the page of the versions, which loads no dialog */

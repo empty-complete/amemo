@@ -11767,6 +11767,7 @@ components:
         state: { type: string, enum: [unsent, sent, rejected, diverged, lost, file_left] }
         reason: { type: [string, "null"], description: "rejected: the server's reason; file_left: the names of the files that could not be read and did not go" }
         item: { type: [string, "null"], format: uuid, description: "diverged: the open divergence item (GET /review/items/{id})" }
+        issues: { type: array, items: { type: object, required: [code, message], properties: { code: { type: string }, message: { type: string } } }, description: "rejected: what reason joins, each with its code: a screen says a code it knows in its own words" }
 
     PublishPreview:
       type: object
