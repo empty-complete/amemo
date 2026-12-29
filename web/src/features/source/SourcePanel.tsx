@@ -111,6 +111,7 @@ function Viewer({
   looking,
   at,
   onOpen,
+  onSwap,
   whenMarked,
 }: {
   s: Source;
@@ -119,6 +120,8 @@ function Viewer({
   looking: boolean;
   at?: string;
   onOpen?: OpenDocument;
+  /** The page gives way to its text, or the text to the page: what was found in the first is no longer seen. */
+  onSwap: () => void;
   whenMarked?: MarkedAction;
 }) {
   const { t } = useTranslation();
@@ -156,7 +159,10 @@ function Viewer({
           variant="ghost"
           className="srcpanel__as-text"
           aria-pressed={asText}
-          onPress={() => setAsText((v) => !v)}
+          onPress={() => {
+            onSwap();
+            setAsText((v) => !v);
+          }}
         >
           <Icon name="text" />
           {t("source.page_text")}
@@ -385,7 +391,8 @@ function Marked({ address, set }: { address: string; set: (value: string) => voi
 function useMatch(address: string) {
   const [found, setFound] = useState<string>();
   if (found && found !== address) setFound(undefined);
-  return { address, found: found === address, mark: <Marked address={address} set={setFound} /> };
+  const forget = () => setFound(undefined);
+  return { address, found: found === address, forget, mark: <Marked address={address} set={setFound} /> };
 }
 
 /** A source and its file as it is now: who reads, whether the file is here, the text around the quote. */
@@ -499,6 +506,7 @@ export function SourceSight({
             looking={looking}
             at={now.at}
             onOpen={onOpen}
+            onSwap={match.forget}
           />
         )}
         {other && s.quote && (

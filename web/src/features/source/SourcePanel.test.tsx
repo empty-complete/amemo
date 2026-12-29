@@ -428,6 +428,21 @@ test("6.6: a file changed at its place reads «Файл изменился», it
   expect(screen.queryByText("Скачать")).toBeNull();
 });
 
+test("6.6: the quote of a changed file is back once the text of its page is closed", async () => {
+  const { default: userEvent } = await import("@testing-library/user-event");
+  const user = userEvent.setup();
+  const words = "В-2 завышает влажность при обмерзании";
+  changedFile(404);
+  server.use(http.get("/api/v1/objects/:id/versions/:n/text", () => HttpResponse.json({ pages: [words] })));
+  await renderWithApp(<SourcePanel sources={[source({})]} active={0} onActive={() => {}} />);
+  await screen.findByText("Файл изменился");
+  const button = screen.getByRole("button", { name: "Текст страницы" });
+  await user.click(button);
+  await waitFor(() => expect(document.querySelector(".srcpanel__view mark")).toHaveTextContent(words));
+  await user.click(button);
+  expect(screen.getByText(words)).toBeVisible();
+});
+
 test("6.6: a file saved again with the same text shows its page", async () => {
   changedFile(200);
   await renderWithApp(<SourcePanel sources={[source({})]} active={0} onActive={() => {}} />);
