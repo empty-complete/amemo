@@ -470,6 +470,20 @@ const summaryOf = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+test.each([
+  { newer: 0, line: "Записаны отдельно: 3" },
+  { newer: 2, line: "Отличаются: 2" },
+])("the closed line excludes equal pairs with $newer newer records", async ({ newer, line }) => {
+  const counts = { same: 0, newer, mine_newer: 0, sets_only: 0, look: 0, kept: 0, equal: 3 };
+  const summary = summaryOf({ shared: newer, counts });
+  server.use(http.get("/api/v1/crystals/:id/versions", () => HttpResponse.json(summary)));
+  await renderWithApp(<CrystalSummary crystal={LAB} />);
+  expect(await screen.findByText(line)).toBeVisible();
+  await openRows();
+  expect(screen.getByText(V.summary.equal)).toBeVisible();
+  expect(screen.getByRole("button", { name: V.summary.pair })).toBeVisible();
+});
+
 test("a finished bulk run is read from the summary: its state, the skipped and one «Отменить»", async () => {
   const user = userEvent.setup();
   let undone: unknown = null;

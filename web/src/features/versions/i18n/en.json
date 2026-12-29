@@ -180,6 +180,7 @@
       "unsent_few": "Not accepted: {{count}}.",
       "unsent_many": "Not accepted: {{count}}.",
       "different": "Different: {{count}}",
+      "apart": "Recorded separately: {{count}}",
       "failed": "Stopped by an error. Done stays: {{count}}."
     },
     "error": {

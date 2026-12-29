@@ -175,7 +175,8 @@ function Summary({ crystal, onLeave }: Place) {
   // no failure under that good news
   if (s.isError || !d) return null;
   const c = d.counts;
-  const differ = c.newer + c.mine_newer + c.sets_only + c.look + c.equal + c.kept;
+  const differ = c.newer + c.mine_newer + c.sets_only + c.look + c.kept;
+  const canOpen = differ > 0 || c.equal > 0;
   // the lines «Документы» (lit-32): cards are counted apart from records and never asked about one by one
   const docs = d.documents ? d.documents.changed + d.documents.newer + d.documents.look : 0;
   if (!d.shared && !c.equal) return null;
@@ -262,15 +263,17 @@ function Summary({ crystal, onLeave }: Place) {
   );
   const line = differ
     ? t("versions.summary.different", { count: differ })
-    : !docs && t("versions.summary.line_quiet");
+    : c.equal
+      ? t("versions.summary.apart", { count: c.equal })
+      : !docs && t("versions.summary.line_quiet");
   const shared =
     d.shared > 0 &&
-    (differ || docs ? t("versions.summary.shared", { count: d.shared }) : t("versions.summary.all_same"));
+    (canOpen || docs ? t("versions.summary.shared", { count: d.shared }) : t("versions.summary.all_same"));
 
   return (
     <>
       <Row label={t("versions.title")} hint={open ? shared : line}>
-        {!open && differ > 0 && (
+        {!open && canOpen && (
           <Button size="sm" variant="outline" onPress={() => setOpen(true)}>
             {t("versions.summary.open")}
           </Button>

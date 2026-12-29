@@ -180,6 +180,7 @@
       "unsent_many": "Не приняты: {{count}}.",
       "unsent_other": "Не приняты: {{count}}.",
       "different": "Отличаются: {{count}}",
+      "apart": "Записаны отдельно: {{count}}",
       "failed": "Прервано ошибкой. Сделанное осталось: {{count}}."
     },
     "error": {
