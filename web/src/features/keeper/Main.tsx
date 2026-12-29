@@ -342,7 +342,13 @@ export function Main({ go, anchor }: Pick<PageProps, "go" | "anchor">) {
         },
       };
     }
-    if (refused) return { is: "fault", words: t("keeper.key_refused"), tone: "bad" };
+    if (refused)
+      return {
+        is: "fault",
+        words: t("keeper.key_refused"),
+        tone: "bad",
+        act: { word: t("keeper.key.new"), run: () => setAsks("key") },
+      };
     if (mine && (full || (wrong && reason === "usage_limit"))) {
       const reset = full && resetText(t, i18n.language, full.resets_at);
       return {

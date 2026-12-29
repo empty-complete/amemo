@@ -236,6 +236,22 @@ test("taking back another provider's key restores the previous agent before remo
   expect(line()).toBeNull();
 });
 
+test("a refused key offers the same new key window beside the fault", async () => {
+  const user = userEvent.setup();
+  catalyst({
+    pass: { profile: "claude-code:claude-opus-5-5", state: "background_error", reason: "auth_required" },
+  });
+  await api.POST("/chat/providers/{provider}/accounts", {
+    params: { path: { provider: "claude" } },
+    body: { label: "Рабочий", key: "sk-ant-test-key-1234" },
+  });
+  await catalystPage();
+  const fault = rowOf(await screen.findByText("Ключ не подошёл"));
+  await user.click(within(fault).getByRole("button", { name: "Новый ключ" }));
+  const dialog = await screen.findByRole("dialog", { name: "Новый ключ" });
+  expect(within(dialog).getByLabelText("Ключ модели")).toHaveValue("");
+});
+
 test("a key is deleted after a question, and he goes back to the sign-in", async () => {
   const user = userEvent.setup();
   catalyst();
