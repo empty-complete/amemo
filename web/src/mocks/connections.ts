@@ -130,6 +130,29 @@ resetConnections();
 /** The page «Приложения» in its states: spread one into resetConnections(...SAMPLES.waiting()). */
 export const SAMPLES = {
   usual: (): [Partial<Connections>, Around] => [{}, {}],
+  show: (wizard_due: boolean): [Partial<Connections>, Around] => {
+    const checked_at = new Date().toISOString();
+    const programs = rows().map((r): Row => {
+      if (r.id === "claude-code") return { ...r, last_seen: checked_at };
+      if (r.id !== "codex") return r;
+      return {
+        ...base,
+        id: r.id,
+        name: r.name,
+        kind: r.kind,
+        installed: true,
+        state: "not_connected",
+        actions: ["connect"],
+      };
+    });
+    const distro = {
+      name: "Debian",
+      inside: ["claude-code"],
+      looked: true,
+      seen: { "claude-code": checked_at },
+    };
+    return [{ programs, checked_at, wizard_due }, { distros: [distro] }];
+  },
   /** Nothing is found: only the sites stay. */
   empty: (): [Partial<Connections>, Around] => [
     {
@@ -547,6 +570,10 @@ export const handlersConnections = [
   }),
   http.post("/api/v1/connections/wizard", () => {
     st = { ...st, wizard_due: false };
+    if (db.show) {
+      db.show.wizard = false;
+      db.save();
+    }
     return HttpResponse.json({ wizard_due: false });
   }),
 ];

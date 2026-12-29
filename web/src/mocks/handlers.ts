@@ -102,7 +102,8 @@ const SAME: Record<string, string[]> = { ai: ["agents", "keeper"], memory: ["kee
 /** Original-author class of a sample record, as the service gives it. */
 export function mockAuthor(agent: string | undefined): Author {
   if (isKeeper(agent)) return "keeper";
-  if (agent === OTHER_PERSON) return "person";
+  if (agent === OTHER_PERSON || (db.show && agent?.startsWith("person:") && agent !== db.person.agent))
+    return "person";
   return agent?.startsWith("person:") ? "owner" : agent?.startsWith("model:") ? "agent" : "unknown";
 }
 
@@ -158,7 +159,12 @@ const vocabs: Record<string, unknown[]> = {
 /** Обработчики контракта v1 на образцах (метеостанция МС-1). Особые запросы: «ошибка» — 503, «без смысла» — смысловой канал выключен. */
 export const handlers = [
   http.get("/api/v1/session", () =>
-    HttpResponse.json({ ...session, ...db.session, person: { uid: db.person.uid, name: db.person.name } }),
+    HttpResponse.json({
+      ...session,
+      ...db.session,
+      ...(db.show ? { agent: db.person.agent, amem_version: "0.1.0a20" } : {}),
+      person: { uid: db.person.uid, name: db.person.name },
+    }),
   ),
   // the person of this service: their name signs their records (amemo identity)
   ...keyHandlers,
@@ -215,8 +221,10 @@ export const handlers = [
       (row) => row.kind === "signin" && (row.values as { id?: string }).id === params.id,
     );
     if (!row) return problem(404, "gone");
-    if (body.decision === "approve")
+    if (body.decision === "approve") {
+      if (db.show) needsMock.gone.add(row.key);
       return HttpResponse.json({ id: params.id, decision: "approved", confirm: "K7M-2QX" });
+    }
     needsMock.gone.add(row.key);
     return HttpResponse.json({ id: params.id, decision: "denied" });
   }),
@@ -322,15 +330,18 @@ export const handlers = [
     const kinds = url.searchParams.getAll("kind");
     if (q === "ошибка") return problem(503, "Служба недоступна", "База не отвечает");
     // выбор объекта (@объект, «о чём»): ищем по всем атомам видов-объектов базы, а не по образцам выдачи
-    if (url.searchParams.get("target") === "entity") {
+    const entities = url.searchParams.get("target") === "entity";
+    if (db.show || entities) {
       const w = q === "*" ? "" : q.toLowerCase();
-      const hits = db.records
+      const rows = db.show ? filterSummaries(byScope(db.records, url), url) : db.records;
+      const hits = byCrystal(rows, db.show ? url.searchParams.getAll("crystal") : [])
         .filter(live)
-        .filter((r) => isObjectKind(r.kind_or_class) && r.label.toLowerCase().includes(w))
+        .filter((r) => (!entities || isObjectKind(r.kind_or_class)) && r.label.toLowerCase().includes(w))
         .slice(0, Number(url.searchParams.get("limit") ?? 10))
         .map((r, i) => ({
           ref: r.ref,
-          revision: 1,
+          revision: db.show ? (db.views[r.ref]?.revision ?? 1) : 1,
+          ...(db.show ? { crystal: r.crystal } : {}),
           label: r.label,
           snippet: "",
           status: r.status,

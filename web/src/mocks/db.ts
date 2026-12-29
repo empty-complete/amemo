@@ -11,6 +11,7 @@ import viewsFx from "./fixtures/records-b.json";
 import reviewItemsFx from "./fixtures/review-items.json";
 import reviewViewsFx from "./fixtures/review-views.json";
 import templatesFx from "./fixtures/templates.json";
+import type { Own } from "./people";
 
 const clone = <T>(x: T): T => structuredClone(x);
 
@@ -60,9 +61,11 @@ function folderPaths(): string[] {
 
 function fresh() {
   return {
+    show: null as { mode: "sample" | "first"; wizard: boolean; card?: Own; gone?: string[] } | null,
     records: clone(recordsFx.items) as Summary[],
     away: {} as Record<string, { before: string; at: string }>,
     busy: [] as string[],
+    liveDrafts: {} as Record<string, components["schemas"]["LiveDraft"]>,
     views: clone(viewsFx) as Record<string, View>,
     card: clone(cardFx) as Card,
     objects: clone(objectsFx) as Record<string, Obj>,
@@ -122,9 +125,9 @@ function fresh() {
 }
 
 const KEY = "amemo.mock.db";
-const stored = () => {
+const stored = (key = KEY) => {
   try {
-    const v = typeof sessionStorage === "undefined" ? null : sessionStorage.getItem(KEY);
+    const v = typeof sessionStorage === "undefined" ? null : sessionStorage.getItem(key);
     return v ? (JSON.parse(v) as ReturnType<typeof fresh>) : null;
   } catch {
     return null;
@@ -134,15 +137,43 @@ const stored = () => {
 /** В браузере состояние моков живёт в sessionStorage вкладки: переход по адресу его не теряет. */
 export const db = { ...fresh(), ...(stored() ?? {}), reset() {}, save() {} };
 db.reset = () => Object.assign(db, fresh());
+
+/** Keep the walkthrough and the first launch separate from each other and from ordinary browser tests. */
+export function openSample(mode: "sample" | "first") {
+  const saved = stored(`${KEY}.${mode}`);
+  db.reset();
+  if (saved?.show?.mode === mode) Object.assign(db, saved);
+  return !!db.show;
+}
+
 db.save = () => {
   try {
     if (typeof sessionStorage === "undefined") return;
     const { reset: _r, save: _s, ...data } = db;
-    sessionStorage.setItem(KEY, JSON.stringify(data));
+    sessionStorage.setItem(db.show ? `${KEY}.${db.show.mode}` : KEY, JSON.stringify(data));
   } catch {
     // хранилище недоступно — состояние до перезагрузки
   }
 };
+
+/** Undo a new thought, only while the person has not changed it since. */
+export function retireSample(ref: string, back = false) {
+  const view = db.views[ref];
+  const row = db.records.find((r) => r.ref === ref);
+  if (!view || !row || view.revision !== 1 || !!db.away[ref] !== back) return false;
+  if (back) {
+    view.status = row.status = db.away[ref]?.before ?? "verified";
+    delete db.away[ref];
+    Reflect.deleteProperty(view, "away_at");
+  } else {
+    const at = new Date().toISOString();
+    db.away[ref] = { before: row.status, at };
+    view.status = row.status = "deprecated";
+    Object.assign(view, { away_at: at });
+  }
+  db.save();
+  return true;
+}
 
 let n = 0;
 /** Короткий уникальный ref в стиле UUIDv7 образца. */
