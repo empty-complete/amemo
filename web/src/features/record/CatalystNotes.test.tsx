@@ -282,14 +282,14 @@ test("«Перепроверить» of the menu sends one's own text that waits
   });
   await press(user, "Ещё");
   await press(user, "Перепроверить", "menuitem");
-  expect(await screen.findByText("Каталист выключен")).toBeInTheDocument();
+  expect(await screen.findByText("Каталист перепроверит, когда его включат")).toBeInTheDocument();
   expect(went).toEqual(["text", "look"]);
 });
 
 test("a pending check without an account says so and can still be cancelled", async () => {
   server.use(...chatHandlers(undefined, { signedOut: ["claude", "openai"] }));
   await open({ marks: [{ id: id(4), kind: "again", state: "open" }] });
-  expect(await screen.findByText("Каталист не подключён")).toBeVisible();
+  expect(await screen.findByText("Каталист перепроверит, когда подключится")).toBeVisible();
   expect(screen.getByRole("button", { name: "Не нужно" })).toBeVisible();
   expect(screen.queryByText("Каталист перепроверит")).toBeNull();
 });
