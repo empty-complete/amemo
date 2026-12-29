@@ -53,12 +53,13 @@ const E3 = "atm:0193b7c2-5e1a-7d40-9f2e-000000000003";
 const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
 
 test("the legend shares a row with the tools and names only cut crystals in hints", async () => {
+  const id = (n: number) => `0193b7c2-5e1a-7d40-9f2e-0000000000d${n}`;
   const plan = crystalShapes(
-    Array.from({ length: 9 }, (_, i) => ({ id: String(i), name: `Площадка ${i}`, main: !i })),
+    Array.from({ length: 9 }, (_, i) => ({ id: id(i), name: `Площадка ${i}`, main: !i })),
   );
-  const crystal = { id: "8", name: "Площадка 8" };
+  const crystal = { id: id(8), name: "Площадка 8" };
   const nodes = big.nodes.slice(0, 2).map((node) => ({ ...node, crystal }));
-  const graph = { nodes, edges: [], total: nodes.length, truncated: false };
+  const graph = { ref: null, nodes, edges: [], total: nodes.length, truncated: false };
   server.use(http.get("/api/v1/graph", () => HttpResponse.json(graph)));
   await renderWithApp(<MemoryMap height={440} plan={plan} />);
   const legend = await screen.findByRole("list", { name: "Кристаллы на карте" });

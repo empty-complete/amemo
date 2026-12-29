@@ -1163,9 +1163,9 @@ def test_a_stale_role_assignment_does_not_stop_a_deep_revision_or_a_running_step
     pg.execute("UPDATE catalyst_settings SET policy=policy || jsonb_build_object('roles', %s::jsonb)",
                (json.dumps(stale),))
     choices = [asdict(c) for c in tariffs.candidates(pg)]
-    before = passes.method(registry, resources.settings(pg, owner), choices)
+    before = passes.method(pg, owner, registry, resources.settings(pg, owner), choices)
     client.put("/api/v1/catalyst/settings", json={"cost": 2000}).raise_for_status()
-    assert passes.method(registry, resources.settings(pg, owner), choices) == before
+    assert passes.method(pg, owner, registry, resources.settings(pg, owner), choices) == before
     pg.execute("UPDATE catalyst_settings SET policy=policy || jsonb_build_object('roles', %s::jsonb)",
                (json.dumps(stale),))
     revision, = pg.execute("SELECT revision FROM catalyst_settings").fetchone()

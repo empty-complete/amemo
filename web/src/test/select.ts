@@ -11,9 +11,9 @@ export function selectTrigger(label: string, scope?: HTMLElement): HTMLElement {
   return q.getByRole("button", { name: new RegExp(`(^|\\s)${esc(label)}$`) });
 }
 
-/** Opens the select named label and picks the entry named option. */
+/** Opens the select named label (as soon as it is there) and picks the entry named option. */
 export async function choose(user: UserEvent, label: string, option: string | RegExp, scope?: HTMLElement) {
-  await user.click(selectTrigger(label, scope));
+  await user.click(await waitFor(() => selectTrigger(label, scope)));
   await user.click(await screen.findByRole("option", { name: option }));
 }
 
