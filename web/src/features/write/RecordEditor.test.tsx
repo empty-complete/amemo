@@ -1433,7 +1433,7 @@ test("a letter typed after another wrote the text stays on the page, over the ne
   boris.shared.leave();
 });
 
-test("another wrote the text without the own title: it stays on the page until the choice is made", async () => {
+test("another saved without my title: it stays on the page until I choose", async () => {
   const user = userEvent.setup();
   const { shared, title, room, onCancel } = await besideBoris();
   await user.type(title, " М-2");
