@@ -78,6 +78,7 @@ export function KeyWindow({
   const nothing = !draft?.crystals.some((c) => c.effective !== "deny");
 
   const make = useMutation({
+    gcTime: 0,
     mutationFn: async () => {
       if (!draft) return null;
       if (outside && !addressReady(cloud)) {

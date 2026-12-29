@@ -38,9 +38,10 @@ const StayContext = createContext<Stay | null>(null);
 export function Leaving({ children }: { children: ReactNode }) {
   const outer = useContext(StayContext);
   const here = !!children;
-  const last = useHeld(children, here);
   const windows = useRef(0);
   const [state, setState] = useState({ here, gone: !here, turn: 0 });
+  // Once the last window has gone, release its props too: they may hold a one-time link.
+  const last = useHeld(children, here || state.gone);
   if (state.here !== here)
     // nothing on the screen (the dialog is still loading, or shows no window): nothing to wait for
     setState(here ? { here, gone: false, turn: state.turn + 1 } : { ...state, here, gone: !windows.current });
