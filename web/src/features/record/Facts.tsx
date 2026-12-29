@@ -12,6 +12,7 @@ import { dayOf } from "../../ui/day";
 import { formatDate, formatValue, type ValueLike } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { type LangString, pickText, useText } from "../../ui/lang";
+import { drawTitle } from "../../ui/textMarks";
 import { recordPath } from "../records/RecordLinks";
 import { Words } from "../review/DiffFields";
 import { type Op, words } from "../versions/changes";
@@ -177,7 +178,7 @@ function Things({
 /** The values of a thing: five at once, each leads to the record it stands in. */
 export function ValueRows({
   rows,
-  draw = (r) => r.value,
+  draw = (r) => drawTitle(r.value),
   onOpen,
 }: {
   rows: readonly Row[];
@@ -200,7 +201,7 @@ export function ValueRows({
                 {...recordPath(r.ref)}
                 onClick={(e) => !(e.ctrlKey || e.metaKey || e.shiftKey) && r.ref && onOpen?.(r.ref)}
               >
-                {r.value}
+                {drawTitle(r.value)}
               </Link>
             ) : (
               <span>{draw(r)}</span>
@@ -232,7 +233,7 @@ export function Facts({
   const p = payloadOf(view);
   const was = payloadOf(base);
   const before = useValues(base ?? view, false);
-  const old = base ? new Map(before.rows.map((r) => [r.name, r.value])) : undefined;
+  const old = base ? new Map(before.rows.map((r) => [r.name, drawTitle(r.value)])) : undefined;
   const rows = [
     ...values.rows,
     // a value that went, in its own row
@@ -246,9 +247,10 @@ export function Facts({
     <>
       <ValueRows
         rows={rows}
-        draw={(r) => (
-          <Change was={lost(r) ? r.value : old && (old.get(r.name) ?? "")} now={lost(r) ? "" : r.value} />
-        )}
+        draw={(r) => {
+          const said = drawTitle(r.value);
+          return <Change was={lost(r) ? said : old && (old.get(r.name) ?? "")} now={lost(r) ? "" : said} />;
+        }}
       />
       {p?.kind === "document" && (p.bib || was?.bib) && (
         <Suspense fallback={null}>
@@ -271,7 +273,7 @@ export function Facts({
             was={was && (was.tags ?? [])}
             now={p?.tags}
             draw={(tag) => (
-              <Link to="/records" search={{ tag: [tag] } as never}>
+              <Link className="facts__tag" to="/records" search={{ tag: [tag] } as never}>
                 #{tag}
               </Link>
             )}

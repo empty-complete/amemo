@@ -283,12 +283,14 @@ body:has(.talk) .undo-stack__talk {
   font: inherit;
   line-height: inherit;
 }
+/* as wide as its words: the condition after it stays where it was read. An empty value has its placeholder */
 .rec__value > input {
   max-width: 100%;
-  min-width: 6rem;
+  min-width: 1ch;
   field-sizing: content;
 }
 .rec__value > input.rec__condition {
+  min-width: 6rem;
   color: var(--muted);
   font-size: var(--t-text);
   line-height: var(--t-text-line);
@@ -386,11 +388,14 @@ body:has(.talk) .undo-stack__talk {
 .rec .unfold .facts + .facts {
   margin-top: 0;
 }
-.facts--source {
+/* the quote and its source stand where they were read. The margins of the first quote and of its place fold there,
+   and the form keeps them apart */
+.editor .rec__source:first-child > .rec__quote,
+.rec .rec__source > .facts--source {
   margin-top: 0;
 }
-.rec__quote ~ .facts--source {
-  margin-top: 0.5rem;
+.rec .rec__quote ~ .facts--source {
+  margin-top: 0.25rem;
 }
 .srcfld {
   position: relative;
@@ -450,6 +455,7 @@ body:has(.talk) .undo-stack__talk {
 }
 .rec[data-room="phone"] .facts--source .facts__row > dt {
   grid-column: 2;
+  padding-block: 0;
 }
 .rec[data-room="phone"] .facts--source .facts__row > dt > span {
   position: absolute;

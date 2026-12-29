@@ -147,7 +147,8 @@ test("значения вещи — строками с записью кажд�
   expect(within(row).getByRole("link")).toHaveAttribute("href", expect.stringContaining("00000000001d"));
   expect(within(row).getByRole("link")).toHaveTextContent("0…100 %");
   const both = screen.getAllByText("Погрешность").map((x) => x.nextElementSibling?.textContent);
-  expect(both.join("; ")).toMatch(/^±2.%; до 12.%$/);
+  // a number and its sign stay in one line
+  expect(both).toEqual(["±2\u00a0%", "до 12\u00a0%"]);
   expect(screen.getByText("Шифр").nextElementSibling).toHaveTextContent("В-2");
   // what is not known, or is asked, says nothing here
   expect(screen.queryByText("Рабочая температура")).toBeNull();

@@ -15,6 +15,7 @@ import { PersonName, Writer } from "../../ui/Author";
 import { isAmemo } from "../../ui/format";
 import { Tip } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
+import { drawTitle } from "../../ui/textMarks";
 import { useCrystal } from "../crystals/choice";
 import { usePeopleOn } from "../people/store";
 import { recordPath } from "../records/RecordLinks";
@@ -115,7 +116,8 @@ function NeedWords({ need, onVersions }: { need: Need; onVersions: (at?: string)
     case "joined":
       return (
         <span className="meta__ink">
-          {t("page.joined")} «<Link {...recordPath(need.into.ref)}>{need.into.label || need.into.ref}</Link>»
+          {t("page.joined")} «
+          <Link {...recordPath(need.into.ref)}>{drawTitle(need.into.label || need.into.ref)}</Link>»
         </span>
       );
     case "replaced": {
@@ -123,7 +125,7 @@ function NeedWords({ need, onVersions }: { need: Need; onVersions: (at?: string)
       return (
         <span>
           {before}
-          <Link {...recordPath(need.by.ref)}>{need.by.label}</Link>
+          <Link {...recordPath(need.by.ref)}>{drawTitle(need.by.label)}</Link>
           {after}
         </span>
       );
@@ -205,7 +207,7 @@ export function Meta({
     ),
     thing && (
       <Link key="thing" {...recordPath(thing.ref)}>
-        {thing.label}
+        {drawTitle(thing.label)}
       </Link>
     ),
   ].filter((x) => !!x);

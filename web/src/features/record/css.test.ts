@@ -79,9 +79,17 @@ test("короткое сообщение без кнопки и названи�
 test("у ответа на голосовую правку две одинаковые кнопки, у правки нет рамки", () => {
   const css = src("record/voice/voice.css");
   expect(css).toContain(
-    ".voice > :is(.smallbtn, .pillbtn) {\n  height: 2rem;\n  padding-inline: var(--s-md);",
+    ".voice > :is(.smallbtn, .pillbtn) {\n  height: 2rem;\n  padding-inline: var(--s-md);\n  min-width: 7rem;",
   );
   expect(css).toContain(".voice-preview [data-at] {\n  outline: none;");
+});
+
+test("правка значения не сдвигает условие и источник, у меток нет черты ссылки", () => {
+  const css = src("write/write.css");
+  expect(css).toMatch(/\.rec__value > input \{[^}]*min-width: 1ch;[^}]*field-sizing: content;/);
+  expect(css).toContain(".rec .rec__source > .facts--source {\n  margin-top: 0;");
+  expect(src("record/page.css")).toContain(".facts .facts__tag:not(:hover) {\n  text-decoration-line: none;");
+  expect(src("record/Facts.tsx")).toContain('className="facts__tag"');
 });
 
 test("на телефоне видна стрелка кристалла, «Вернуть» высотой 44, без подсказки клавиш", () => {

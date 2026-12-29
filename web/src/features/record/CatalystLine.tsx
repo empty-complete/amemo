@@ -94,7 +94,7 @@ export function CatalystLine({
           <Around text={t("notes.person", { name: SLOT })}>
             <Person person={{ ref: a.ref ?? "", label: a.label }} onOther={onOther} onNobody={onNobody} />
           </Around>
-          {a.sure === false && `, ${t("notes.unsure")}`}
+          {a.sure === false && ` ${t("notes.unsure")}`}
         </Fragment>,
       ]);
     if (kind === "title") return [[kind, t("notes.title")]];
