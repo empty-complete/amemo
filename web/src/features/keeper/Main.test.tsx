@@ -205,6 +205,35 @@ test("a new key: a wrong one is said in the window, no word is lost, and it can 
   expect(sent[1]?.[0]).toMatch(/^DELETE \/chat\/providers\/claude\/accounts\//);
 });
 
+test("taking back another provider's key restores the previous agent before removing the key", async () => {
+  const user = userEvent.setup();
+  const sent = catalyst({ signedOut: ["openai"] });
+  const before = { slot: "linker", profile: "claude-code:claude-sonnet-5-5", effort: "high" } as const;
+  await api.PUT("/chat/agents", { body: before });
+  sent.length = 0;
+  await catalystPage();
+  await waitFor(() => expect(selectTrigger("Модель")).toHaveTextContent("Sonnet 5.5"));
+  await choose(user, "Отвечает", "OpenAI");
+  expect(await screen.findByText("Не подключён")).toBeInTheDocument();
+  await choose(user, "Аккаунт", "Добавить ключ…");
+  const dialog = within(await screen.findByRole("dialog", { name: "Новый ключ" }));
+  await user.type(dialog.getByLabelText("Ключ модели"), "sk-test-key-1234");
+  await user.click(dialog.getByRole("button", { name: "Сохранить" }));
+  await waitFor(() => expect(selectTrigger("Модель")).toHaveTextContent("GPT-6.2-Sol"));
+  expect(sent[1]).toEqual([
+    "PUT /chat/agents",
+    { slot: "linker", profile: "codex:gpt-6.2-sol", effort: null },
+  ]);
+  await user.click(await screen.findByRole("button", { name: "Вернуть" }));
+  await waitFor(() => expect(sent).toHaveLength(5));
+  expect(sent[2]).toEqual(["PUT /chat/agents", before]);
+  expect(sent[3]).toEqual(["PUT /chat/providers/openai/accounts", { active: "system" }]);
+  expect(sent[4]?.[0]).toMatch(/^DELETE \/chat\/providers\/openai\/accounts\//);
+  await waitFor(() => expect(selectTrigger("Отвечает")).toHaveTextContent("Claude"));
+  expect(selectTrigger("Модель")).toHaveTextContent("Sonnet 5.5");
+  expect(line()).toBeNull();
+});
+
 test("a key is deleted after a question, and he goes back to the sign-in", async () => {
   const user = userEvent.setup();
   catalyst();

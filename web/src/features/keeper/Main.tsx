@@ -152,7 +152,15 @@ export function Main({ go, anchor }: Pick<PageProps, "go" | "anchor">) {
   const taken = (now: Provider | undefined) => {
     setMended(true);
     if (signedOut(save.error)) save.reset();
-    if (now && !mine && usable(now)) save.mutate({ provider: now });
+    if (!now || mine || !usable(now)) return;
+    save.mutate({ provider: now });
+    if (!keeper) return;
+    // The same mutation scope puts Undo after the switch, even when it is still being checked.
+    return async () => {
+      await save.mutateAsync(keeper);
+      setPicked(undefined);
+      setMended(mended);
+    };
   };
   const elsewhere = useAway(provider, taken);
   const { away } = elsewhere;

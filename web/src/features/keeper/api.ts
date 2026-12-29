@@ -5,7 +5,7 @@ import { api, data } from "../../api/client";
 import { LocalError } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { i18n } from "../../app/i18n";
-import { useConnections } from "../chat/api";
+import { type Agent, profileOf, useConnections } from "../chat/api";
 import { MAINTENANCE_KEY } from "../maintenance/api";
 
 export type Provider = components["schemas"]["AgentProvider"];
@@ -64,10 +64,13 @@ export function useAgent(slot: "linker" | "reviewer") {
   const { key } = useConnections();
   return useMutation({
     scope: { id: "chat-agents" },
-    mutationFn: async (to: { provider: Provider; model?: string; effort?: string | null }) => {
-      const model = to.model ?? firstOf((await qc.fetchQuery(modelsQuery(to.provider))).models);
-      if (!model) throw new LocalError(i18n.t("maintenance.reason.models_unavailable"));
-      const profile = `${to.provider.client}:${model}`;
+    mutationFn: async (to: Agent | { provider: Provider; model?: string; effort?: string | null }) => {
+      let profile: string;
+      if ("provider" in to) {
+        const model = to.model ?? firstOf((await qc.fetchQuery(modelsQuery(to.provider))).models);
+        if (!model) throw new LocalError(i18n.t("maintenance.reason.models_unavailable"));
+        profile = `${to.provider.client}:${model}`;
+      } else profile = profileOf(to);
       return data(await api.PUT("/chat/agents", { body: { slot, profile, effort: to.effort ?? null } }));
     },
     onSuccess: (now) => {
