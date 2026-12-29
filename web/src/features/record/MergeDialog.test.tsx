@@ -9,13 +9,13 @@ import { MergeDialog } from "./MergeDialog";
 const OLDER = "atm:019a0000-0000-7000-8000-000000000001";
 const NEWER = "atm:019a0000-0000-7000-8000-000000000002";
 
-const record = (kind: string) =>
+const record = (kind: string, words = "") =>
   http.get("/api/v1/records/:ref", ({ params }) =>
     HttpResponse.json({
       ref: String(params.ref),
       target: "atom",
       revision: 1,
-      payload: { kind, label: { ru: "Анкер" } },
+      payload: { kind, label: { ru: "Анкер" }, body: { ru: words } },
       status: "draft",
       review_state: "none",
       recorded_at: "2026-12-20T10:00:00Z",
@@ -149,10 +149,10 @@ test("nothing is typed over a proposal that has not come yet", async () => {
   await waitFor(() => expect(text).toHaveValue("Держит 5 кН."));
 });
 
-test("the older record has focus and namesakes from the same day differ by code", async () => {
+test.each(["", "Стена"])("same name, day and first words (%s): different codes", async (words) => {
   const user = userEvent.setup();
   server.use(
-    record("project"),
+    record("project", words),
     http.get("/api/v1/merges/preview", ({ request }) => {
       const survivor = new URL(request.url).searchParams.get("survivor");
       const values: Record<string, string> = { [OLDER]: "Фасад", [NEWER]: "Кровля" };
@@ -182,6 +182,7 @@ test("the older record has focus and namesakes from the same day differ by code"
   expect(first).toHaveAttribute("value", OLDER);
   expect(first).toHaveFocus();
   expect(which.querySelector(".merge__when")).toBeNull();
+  if (words) await waitFor(() => expect(within(which).getAllByText(words)).toHaveLength(2));
   expect(first?.closest("label")).toHaveTextContent(OLDER.slice(-7));
   expect(second?.closest("label")).toHaveTextContent(NEWER.slice(-7));
   await user.click(await screen.findByRole("radio", { name: /Кровля/ }));

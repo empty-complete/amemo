@@ -2,10 +2,11 @@
 // предложенный службой, его можно править. Старшая всегда стоит первой, откуда бы ни открыли окно, и строки не меняются
 // местами при выборе.
 import { Button } from "@heroui/react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
+import { q } from "../../api/queries";
 import {
   createdAt,
   dup,
@@ -15,7 +16,7 @@ import {
   older,
   refreshAfterMerge,
 } from "../../api/queries/duplicates";
-import { FirstLine } from "../../ui/FirstLine";
+import { firstLine } from "../../ui/FirstLine";
 import { Radios } from "../../ui/Radios";
 import { Window, WindowFoot } from "../../ui/Window";
 import { shortDate } from "../versions/words";
@@ -96,6 +97,9 @@ export function MergeDialog({
   const twins = current.label === other.label;
   const dates = pair.map((r) => shortDate(createdAt(r.ref), i18n.language));
   const showDates = dates.every(Boolean) && dates[0] !== dates[1];
+  const records = useQueries({ queries: pair.map((r) => q.record(r.ref)) });
+  const starts = records.map((r) => firstLine(r.data?.payload, i18n.language));
+  const showCodes = twins && !showDates && starts[0] === starts[1];
   const survivor = keep ?? pair[0]?.ref ?? "";
   const retired = pair.find((r) => r.ref !== survivor)?.ref ?? "";
   const preview = useQuery(dup.preview(survivor, retired));
@@ -199,7 +203,12 @@ export function MergeDialog({
             label: r.label,
             detail: (
               <>
-                <FirstLine recordRef={r.ref} fallback={twins ? r.ref.slice(-7) : ""} />
+                {starts[i] && (
+                  <span className="firstline" data-tip="">
+                    {starts[i]}
+                  </span>
+                )}
+                {showCodes && <span className="muted">{r.ref.slice(-7)}</span>}
                 {showDates && <span className="muted merge__when">{dates[i]}</span>}
               </>
             ),
