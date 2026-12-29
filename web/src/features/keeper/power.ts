@@ -21,18 +21,22 @@ export function useKeeper(list: boolean, picked?: string) {
   const { query, owner } = connections;
   const keeper = keeperOf(query.data);
   const missing = !!query.data && !keeper;
-  const listed = useProviders(owner && (list || missing));
+  const readAccounts = list || missing;
+  const listed = useProviders(owner && readAccounts);
   const providers = listed.data?.providers;
   const his = keeper && providerOf(providers, keeper.client);
   const provider = providers?.find((p) => p.id === picked) ?? (keeper ? his : firstOf(providers));
   // Older services give the switch only in the settings. The connected talk reads the cache alone.
   const legacy = !!query.data && query.data.catalyst_enabled === undefined;
-  const { query: spending, save: spend } = useSpending(legacy && (list || missing));
+  const { query: spending, save: spend } = useSpending(legacy && readAccounts);
   const enabled = query.data?.catalyst_enabled ?? spending.data?.enabled;
   const save = useAgent("linker");
   const state = (): Power["state"] => {
     if (!query.data || (missing && (listed.isPending || (legacy && spending.isPending)))) return "reading";
-    if (provider ? !usable(provider) : !keeper) return "none";
+    // A disabled query can still hold accounts from before the latest agent check.
+    if (readAccounts) {
+      if (provider ? !usable(provider) : !keeper) return "none";
+    } else if (!keeper?.available) return "none";
     return !keeper || enabled === false ? "off" : "on";
   };
   const power: Power = {

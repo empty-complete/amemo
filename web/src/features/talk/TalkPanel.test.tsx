@@ -666,6 +666,18 @@ test("the switch in a connected talk works without reading accounts or replacing
   expect(state?.agents[0]?.model).toBe("claude-opus-5-5");
 });
 
+test("an available agent restores the field despite an earlier signed-out account", async () => {
+  const out = { signedOut: ["claude", "openai"] };
+  const { panel, client } = await start(undefined, ...chatHandlers(undefined, out));
+  await panel.findByText("Не подключён");
+  // Only the agents are read again after signing in outside the panel.
+  const body = { slot: "linker" as const, profile: "claude-code:claude-opus-5-5" };
+  const { data } = await api.PUT("/chat/agents", { body });
+  expect(data?.agents[0]?.available).toBe(true);
+  await client.invalidateQueries({ queryKey: ["chat-agents"] });
+  expect(await fieldOf(panel)).toBeVisible();
+});
+
 test("without an account there is one word and one button to the settings", async () => {
   const out = { signedOut: ["claude", "openai"] };
   const { panel, user } = await start(undefined, ...chatHandlers(undefined, out));
