@@ -112,6 +112,26 @@ test("first launch signs a card, then the apps step stays passed across reloads"
   expect(await call("identity")).toMatchObject({ card_step: "passed" });
 });
 
+test("a sign-in waits for its code, becomes a grant and can be undone from news", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  prepareShow("sample");
+  const asks = () => call<{ requests: S["CloudSignIn"][] }>("cloud-access/requests");
+  const grants = () => call<{ grants: S["CloudGrant"][] }>("cloud-access/grants");
+  const id = (await asks()).requests[0]?.id;
+  await call(`cloud-access/requests/${id}`, { decision: "approve" });
+  expect((await asks()).requests).toMatchObject([{ id, approved: true }]);
+  await vi.advanceTimersByTimeAsync(2500);
+  const grant = (await grants()).grants.find((g) => g.request_id === id);
+  expect(grant).toBeDefined();
+  expect((await asks()).requests).toHaveLength(0);
+  expect((await call<S["Needs"]>("needs")).items.some((item) => item.kind === "signin")).toBe(false);
+  const url = `${location.origin}/api/v1/cloud-access/grants/${grant?.id}`;
+  const revoke = await fetch(url, { method: "DELETE" });
+  expect(revoke.status).toBe(204);
+  expect((await grants()).grants.some((g) => g.request_id === id)).toBe(false);
+  expect((await asks()).requests).toMatchObject([{ id, approved: false }]);
+});
+
 test("news names records that open, including one pair, and an answer can be undone", async () => {
   prepareShow("sample");
   const { items } = await call<S["Needs"]>("needs");

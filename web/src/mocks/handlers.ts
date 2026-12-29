@@ -196,6 +196,7 @@ export const handlers = [
     const requests = needsMock.rows.flatMap((row) => {
       if (row.kind !== "signin" || needsMock.gone.has(row.key)) return [];
       const value = row.values as NonNullable<components["schemas"]["NeedValues"]["signin"]>;
+      if (db.show && cloudMock.asks().some((r) => r.id === value.id)) return [];
       return [
         {
           id: value.id,
@@ -222,7 +223,28 @@ export const handlers = [
     );
     if (!row) return problem(404, "gone");
     if (body.decision === "approve") {
-      if (db.show) needsMock.gone.add(row.key);
+      if (db.show) {
+        const sample = db.show;
+        const value = row.values as NonNullable<components["schemas"]["NeedValues"]["signin"]>;
+        if (!cloudMock.now().enabled) return refusal(409, "address_closed");
+        cloudMock.window();
+        const ask = cloudMock.ask({
+          id: value.id,
+          client_name: row.who?.client ?? "Claude",
+          redirect_host: value.host,
+          name_unverified: value.unverified,
+          expires_at: value.until,
+        });
+        const approved = cloudMock.decide(ask.id, body);
+        setTimeout(() => {
+          if (db.show !== sample || !cloudMock.asks().some((r) => r.id === ask.id && r.approved)) return;
+          cloudMock.typed(ask.id);
+          needsMock.gone.add(row.key);
+          sample.gone = [...needsMock.gone];
+          db.save();
+        }, 2400);
+        return HttpResponse.json(approved);
+      }
       return HttpResponse.json({ id: params.id, decision: "approved", confirm: "K7M-2QX" });
     }
     needsMock.gone.add(row.key);
