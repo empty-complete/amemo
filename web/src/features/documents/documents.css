@@ -134,10 +134,43 @@
   color: var(--muted);
   overflow-wrap: anywhere;
 }
-.docs-task progress {
-  margin-inline: var(--s-xs);
-  max-width: 35%;
-  accent-color: var(--press);
+.docs-progress {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.docs-progress progress {
+  appearance: none;
+  width: 10rem;
+  min-width: 0;
+  height: 0.5rem;
+  border: 0;
+  border-radius: 0.25rem;
+  background: var(--surface-tertiary);
+}
+.docs-progress progress::-webkit-progress-bar {
+  border-radius: inherit;
+  background: var(--surface-tertiary);
+}
+.docs-progress progress::-webkit-progress-value {
+  border-radius: inherit;
+  background: var(--press);
+}
+.docs-progress progress::-moz-progress-bar {
+  border-radius: inherit;
+  background: var(--press);
+}
+@container (max-width: 26rem) {
+  .docs-progress {
+    display: grid;
+    width: 100%;
+    padding-block: var(--s-xs);
+  }
+  .docs-progress progress {
+    width: 100%;
+  }
 }
 .docs-task button {
   flex-shrink: 0;

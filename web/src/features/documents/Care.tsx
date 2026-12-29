@@ -170,9 +170,13 @@ export function Care({
       ) : null}
       {other.map((job) => (
         <div className="docs-task" key={job.id} role="status">
-          <span>
+          <span className="docs-progress">
             {t(`docs.care.${job.kind}`)}
-            <progress value={job.total ? job.done : undefined} max={job.total || undefined} />
+            <progress
+              aria-label={t(`docs.care.${job.kind}`)}
+              value={job.total ? job.done : undefined}
+              max={job.total || undefined}
+            />
             {job.total ? t("docs.care.progress", { done: job.done, total: job.total }) : job.done}
           </span>
           {button(t("docs.care.stop"), () => care.stop(job.id))}

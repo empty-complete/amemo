@@ -51,6 +51,8 @@ test("«Папка» is one job: «Остановить» finishes the folder wi
   await page.getByRole("button", { name: "Добавить" }).click();
   await page.getByRole("menuitem", { name: "Папку…" }).click();
   const bar = page.locator(".job-bar");
+  await expect(bar.getByRole("progressbar")).toHaveCSS("appearance", "none");
+  await expect(bar.getByRole("progressbar")).toHaveCSS("height", "8px");
   await expect(bar).toContainText(/[1-9]\d* из /);
   await bar.getByRole("button", { name: "Остановить" }).click();
   await expect(bar).toHaveCount(0);

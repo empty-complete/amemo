@@ -94,11 +94,15 @@ export function JobBar({ folder, children }: Props) {
                 {t("docs.lookup.asked", { done: n(j.done + j.failed), total: n(j.total ?? 0) })}
               </Button>
             ) : (
-              <span>
+              <span className="docs-progress">
                 {j.kind === "folder" && (
                   <>
                     {j.folder ? t("docs.jobs.folder", { name: j.folder }) : t("docs.jobs.adding")}
-                    <progress value={j.total ? j.done + j.failed : undefined} max={j.total || undefined} />
+                    <progress
+                      aria-label={t("docs.jobs.adding")}
+                      value={j.total ? j.done + j.failed : undefined}
+                      max={j.total || undefined}
+                    />
                   </>
                 )}
                 {t("docs.jobs.read", { done: n(j.done + j.failed), total: n(j.total ?? 0) })}
