@@ -19,7 +19,16 @@ import { authHeaders } from "../../api/auth";
 import { IconButton } from "../../ui/IconButton";
 
 import { markRange, scrollWithin } from "./mark";
-import { addPage, type Layout, MIN_READ, type PageSize, pageInView, pageScale, pdfFit } from "./pdfFit";
+import {
+  addPage,
+  type Layout,
+  MIN_READ,
+  type PageSize,
+  pageInView,
+  pageScale,
+  pdfFit,
+  quoteLeft,
+} from "./pdfFit";
 import { findQuote } from "./quote";
 import { type Picked, picked, Selection } from "./Selection";
 import "../record/i18n/load";
@@ -43,7 +52,15 @@ const open = (url: string) => {
 const KEEP = 1600;
 
 type Mark = (found: HTMLElement | null | undefined) => void;
-type Position = { n: number; top: number; height: number; scroll: number; viewport: number; size?: PageSize };
+type Position = {
+  n: number;
+  top: number;
+  left: number;
+  height: number;
+  scroll: number;
+  viewport: number;
+  size?: PageSize;
+};
 
 /** Одна страница: место нужной высоты сразу, холст и слой текста — когда страница рядом с видимой областью. */
 function Sheet({
@@ -224,6 +241,7 @@ export default function PdfPage({
   const [base, setBase] = useState<{ w: number; h: number } | null>(null);
   const [layout, setLayout] = useState<Layout>({ widest: 0, sizes: new Map() });
   const position = useRef<Position | null>(null);
+  const quoteX = useRef<number | undefined>(undefined);
   const [width, setWidth] = useState(0);
   const [state, setState] = useState<"loading" | "ok" | "missing" | "error">("loading");
   const [selectable, setSelectable] = useState<Set<number>>(() => new Set());
@@ -255,6 +273,7 @@ export default function PdfPage({
     setSelectable(new Set());
     opened.current = false;
     position.current = null;
+    quoteX.current = undefined;
     setLayout({ widest: 0, sizes: new Map() });
     setDoc(null);
     open(url)
@@ -289,7 +308,7 @@ export default function PdfPage({
   const room = Math.max(1, width - 16) * (zoom ? 1.5 : 1);
   const paper = base?.w ?? 1;
   const panel = !!onOpen;
-  const scale = pageScale(layout, current, paper, room, panel);
+  const scale = pageScale(layout, current, paper, room, panel, initial);
   const onSize = useCallback(
     (n: number, size: PageSize) => {
       setLayout((seen) => addPage(seen, n, size, paper));
@@ -309,7 +328,7 @@ export default function PdfPage({
     const el = view.current;
     const sheet = el?.querySelector<HTMLElement>(`[data-page="${current}"]`);
     if (!el || !sheet) return;
-    const { offsetTop: top, offsetHeight: height } = sheet;
+    const { offsetTop: top, offsetLeft: left, offsetHeight: height } = sheet;
     // При смене масштаба сохраняем место в середине окна.
     const prev = position.current;
     if (prev?.n === current && prev.height && (top !== prev.top || height !== prev.height)) {
@@ -318,12 +337,23 @@ export default function PdfPage({
       el.scrollTop = top + middle * height - el.clientHeight / 2;
     }
     const size = layout.sizes.get(current);
-    position.current = { n: current, top, height, scroll: el.scrollTop, viewport: el.clientHeight, size };
-    if (size && !zoom && (!panel || prev?.size !== size || prev?.height !== height)) {
+    position.current = {
+      n: current,
+      top,
+      left,
+      height,
+      scroll: el.scrollTop,
+      viewport: el.clientHeight,
+      size,
+    };
+    const moved = !prev || prev.size !== size || prev.height !== height || prev.left !== left;
+    if (moved && current === target && (panel || zoom) && quoteX.current !== undefined) {
+      el.scrollLeft = quoteLeft(sheet, quoteX.current);
+    } else if (size && !zoom && (!panel || moved)) {
       const gap = Math.max(0, (el.clientWidth - size.read * scale) / 2);
-      el.scrollLeft = sheet.offsetLeft + size.left * scale - gap;
+      el.scrollLeft = left + size.left * scale - gap;
     }
-  }, [current, layout, scale, zoom, panel]);
+  }, [current, layout, scale, zoom, panel, target]);
 
   const onText = useCallback((n: number, hasText: boolean) => {
     setSelectable((seen) => {
@@ -343,9 +373,13 @@ export default function PdfPage({
       opened.current = true;
       scrollWithin(found);
       if (position.current && view.current) position.current.scroll = view.current.scrollTop;
-      if ((zoom || panel) && view.current)
-        view.current.scrollLeft +=
-          found.getBoundingClientRect().left - view.current.getBoundingClientRect().left - 24;
+      const sheet = found.closest<HTMLElement>("[data-page]");
+      if (sheet && view.current) {
+        const rect = sheet.getBoundingClientRect();
+        if (!rect.width) return;
+        quoteX.current = (found.getBoundingClientRect().left - rect.left) / rect.width;
+        if (zoom || panel) view.current.scrollLeft = quoteLeft(sheet, quoteX.current);
+      }
     },
     [quotes.length, zoom, picker, panel],
   );
@@ -494,7 +528,7 @@ export default function PdfPage({
                 key={n}
                 doc={doc}
                 n={n}
-                scale={pageScale(layout, n, paper, room, panel)}
+                scale={pageScale(layout, n, paper, room, panel, initial)}
                 drawWidth={room / MIN_READ}
                 panel={panel}
                 size={layout.sizes.get(n) ?? base}

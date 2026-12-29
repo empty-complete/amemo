@@ -1,4 +1,4 @@
-import { addPage, pageInView, pageScale, pdfFit } from "./pdfFit";
+import { addPage, pageInView, pageScale, pdfFit, quoteLeft } from "./pdfFit";
 
 const line = (x: number, width: number) => ({ str: "строка", width, transform: [12, 0, 0, 12, x, 40] });
 
@@ -20,6 +20,28 @@ test("панель даёт основному тексту 11 пикселей,
   expect(pageScale(layout, 1, page.w, 300)).toBe(11 / 10);
   expect(pageScale(layout, 1, page.w, 800)).toBe(800 / 520);
   expect(pageScale(layout, 1, page.w, 300, false)).toBe(300 / 520);
+});
+
+test("мелкий текст соседней страницы не увеличивает масштаб страницы цитаты", () => {
+  const page = (height: number) => ({ w: 600, h: 800, ...pdfFit(600, [{ ...line(60, 480), height }]) });
+  const empty = { widest: 0, sizes: new Map() };
+  const first = addPage(empty, 4, page(10), 600);
+  const next = addPage(first, 5, page(5), 600);
+  expect(pageScale(first, 4, 600, 350, true, 4)).toBe(1.1);
+  expect(pageScale(next, 4, 600, 350, true, 4)).toBe(1.1);
+  expect(pageScale(next, 5, 600, 350, true, 4)).toBe(1.1);
+  const earlier = addPage(empty, 5, page(5), 600);
+  expect(pageScale(earlier, 4, 600, 350, true, 4)).toBe(350 / 480);
+  expect(pageScale(addPage(earlier, 4, page(10), 600), 4, 600, 350, true, 4)).toBe(1.1);
+});
+
+test("после смены масштаба цитата справа остаётся у края окна", () => {
+  const sheet = document.createElement("div");
+  Object.defineProperty(sheet, "offsetLeft", { value: 8 });
+  Object.defineProperty(sheet, "offsetWidth", { configurable: true, value: 600 });
+  expect(quoteLeft(sheet, 0.75)).toBe(434);
+  Object.defineProperty(sheet, "offsetWidth", { value: 800 });
+  expect(quoteLeft(sheet, 0.75)).toBe(584);
 });
 
 test("короткий заголовок не обрезает следующую страницу, а возврат не меняет масштаб", () => {
