@@ -153,7 +153,9 @@ test("«Один человек с…» joins two rows, «Разделить» p
   const user = userEvent.setup();
   await renderWithApp(<PersonPage />);
   act(() => personPage.open(SECOND));
-  await user.click(await screen.findByRole("button", { name: ru.people.one }));
+  const join = await screen.findByRole("button", { name: ru.people.one });
+  expect(join).toHaveClass("button--outline");
+  await user.click(join);
   await user.click(await screen.findByRole("menuitem", { name: "Анна Петрова" }));
   expect(await screen.findByRole("button", { name: ru.people.separate })).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: ru.people.separate }));
