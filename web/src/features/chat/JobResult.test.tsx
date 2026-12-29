@@ -507,7 +507,8 @@ test("ответ одной модели называет каждый файл,
   };
   // biome-ignore lint/suspicious/noExplicitAny: the history job is assembled by hand for this test
   await renderWithApp(<Result job={job as any} thread="t" refresh={() => {}} />);
-  expect(await screen.findByText("Отчёт.pdf · Прочитано страниц: 12 из 80")).toBeInTheDocument();
+  const pages = await screen.findByText(/Отчёт.pdf · Прочитано страниц/);
+  expect(pages.textContent).toBe("Отчёт.pdf · Прочитано страниц: 12\u00a0из\u00a080");
   expect(screen.getByText("Записка.md · Страницы прочитаны не целиком")).toBeInTheDocument();
   expect(screen.getByText("Скан.pdf · В файле нет текста")).toBeInTheDocument();
   expect(screen.queryByText(/Полный\.txt/)).toBeNull();
@@ -704,7 +705,7 @@ test("отчёт сравнивают с другими проверками р�
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: "Подробнее" }));
   expect(screen.getByRole("button", { name: /Сравнить с проверкой$/ })).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Удалить отчёт" }));
-  await user.click(screen.getByRole("button", { name: "Удалить этот отчёт" }));
+  await user.click(screen.getByRole("button", { name: "Удалить проверку" }));
+  await user.click(screen.getByRole("button", { name: "Удалить проверку" }));
   await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
 });

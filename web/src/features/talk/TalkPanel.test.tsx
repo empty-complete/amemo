@@ -320,7 +320,8 @@ test("a file that cannot go stays in the field with its reason, the others leave
   expect(asked).toHaveTextContent("замеры.txt");
   expect(asked).not.toHaveTextContent("прибор.bin");
   expect(await panel.findByText(REPLY)).toBeInTheDocument();
-  expect(await panel.findByText("замеры.txt · Прочитано страниц: 12 из 80")).toBeVisible();
+  const pages = await panel.findByText(/замеры.txt · Прочитано страниц/);
+  expect(pages.textContent).toBe("замеры.txt · Прочитано страниц: 12\u00a0из\u00a080");
   expect(asks).toEqual([[file.id]]);
   expect(panel.getByText("Такой файл не читается")).toBeInTheDocument();
 });
