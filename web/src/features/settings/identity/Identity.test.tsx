@@ -254,7 +254,11 @@ test("«Ввести ключ» by words: the own-key line, no «Провери�
   // the file mode is open from the start: its own button opens the picker, the tab only switches
   expect(within(dialog).getByRole("button", { name: "Выбрать файл" })).toBeInTheDocument();
   expect(within(dialog).queryByRole("button", { name: /Проверить|Готово/ })).not.toBeInTheDocument();
+  const mark = dialog.querySelector(".keydlg__tabs .chosen-mark");
+  expect(mark).not.toHaveAttribute("hidden");
   await user.click(within(dialog).getByRole("button", { name: "12 слов" }));
+  expect(dialog.querySelector(".chosen-mark")).toBe(mark);
+  expect(dialog.querySelector('[aria-pressed="true"]')).toHaveAttribute("data-pill-key", "words");
   const field = within(dialog).getByRole("textbox", { name: "12 слов" });
   await user.type(field, "abandon кот");
   await user.tab();

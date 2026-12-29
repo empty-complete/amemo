@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import { api, data } from "../../../api/client";
 import { ApiError } from "../../../api/errors";
 import { remoteApi } from "../../../api/queries/team";
+import { SelectionPill } from "../../../ui/amorph/SelectionPill";
 import {
   type Identity,
   isStale,
@@ -225,7 +226,11 @@ export function EnterKey({
   const line = found ? foundLine(found, t) : "";
   const losing = unsaved && !!found && found.case !== "before";
   // the link was taken: what it brought is read even when the window is closed by «Отмена» or a press outside
-  const close = joining.taken ? () => onDone(null, "") : onClose;
+  const close = () => {
+    clearTimeout(timer.current);
+    if (joining.taken) onDone(null, "");
+    else onClose();
+  };
   const tabs = link ? (["link", "file", "words"] as const) : (["file", "words"] as const);
   return (
     <KeyDialog
@@ -280,9 +285,11 @@ export function EnterKey({
     >
       {!link && <p className="muted">{t("identity.only_own", { count: personal })}</p>}
       <div className="keydlg__tabs">
+        <SelectionPill className="chosen-mark" selected={mode} among={tabs.join(" ")} />
         {tabs.map((tab) => (
           <Button
             key={tab}
+            data-pill-key={tab}
             size="sm"
             variant={mode === tab ? "primary" : "ghost"}
             aria-pressed={mode === tab}

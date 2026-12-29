@@ -8,6 +8,7 @@ import { db } from "../../../mocks/db";
 import session from "../../../mocks/fixtures/session.json";
 import { keyMock, SAMPLE_IDS } from "../../../mocks/keys";
 import { server } from "../../../mocks/node";
+import { holdLeaving } from "../../../test/leaving";
 import { renderWithApp } from "../../../test/render";
 import { SettingsView } from "../SettingsView";
 
@@ -208,10 +209,15 @@ test("«Отозвать» of a key never saved: «Ключ был открыт�
   expect(dialog.querySelector("input[type=password]")).toBeNull();
   await user.click(within(dialog).getByRole("button", { name: "Отозвать" }));
   expect(await within(dialog).findByText("Ключ был открыт")).toBeInTheDocument();
+  const leave = holdLeaving();
   await user.click(within(dialog).getByRole("button", { name: "Новый ключ" }));
   dialog = await screen.findByRole("dialog", { name: "Новый ключ" });
+  expect(screen.getAllByRole("dialog")).toHaveLength(1);
   expect(within(dialog).getByRole("checkbox", { name: "Прежний украден" })).toBeChecked();
   await user.click(within(dialog).getByRole("button", { name: "Новый ключ" }));
   await screen.findByText(/раньше:/);
+  expect(dialog.closest(".modal-overlay")).toHaveAttribute("inert");
+  await leave.done();
+  expect(dialog).not.toBeInTheDocument();
   expect(keyMock.sent.at(-1)).toEqual({ path: "new", body: expect.objectContaining({ stolen: true }) });
 });

@@ -11,12 +11,22 @@ import { q } from "../../../api/queries";
 import { Cure } from "../../../ui/Cure";
 import { dayText } from "../../../ui/format";
 import { Icon } from "../../../ui/icons";
+import { Leaving } from "../../../ui/Leaving";
 import { useCopy } from "../../../ui/useCopy";
 import { Row } from "../Row";
-import { IDENTITY, isStale, type KeyState, keyError, type Identity as Shown, withDoor } from "./api";
-import { Computers } from "./Computers";
+import {
+  type Computer,
+  IDENTITY,
+  isStale,
+  type KeyState,
+  keyError,
+  type Identity as Shown,
+  withDoor,
+} from "./api";
+import { computerName, Computers } from "./Computers";
 import { DoorCode, EnterKey, SaveKey } from "./KeyWindows";
 import { NewKey } from "./NewKey";
+import { RevokeComputer } from "./RevokeComputer";
 import { Words } from "./Words";
 import "./i18n/load";
 import "./identity.css";
@@ -72,6 +82,7 @@ export function Identity({ onMake, children }: { onMake: () => void; children: R
   });
   const copy = useCopy(t("identity.copy_failed"));
   const [open, setOpen] = useState<Open>(null);
+  const [revoking, setRevoking] = useState<Computer | null>(null);
   const [stolen, setStolen] = useState(false);
   const [note, setNote] = useState("");
   const settle = (next: Shown | null, line: string) => {
@@ -246,39 +257,52 @@ export function Identity({ onMake, children }: { onMake: () => void; children: R
       <Computers
         me={me.data}
         onChange={() => void qc.invalidateQueries({ queryKey: IDENTITY })}
-        onNewKey={(was) => {
-          setStolen(was);
-          setOpen("new");
-        }}
+        onRevoke={setRevoking}
       />
       <DoorCode />
-      {open === "save" && (
-        <SaveKey shown={shown} locked={state === "locked"} onClose={() => setOpen(null)} onSaved={settle} />
-      )}
-      {open === "words" && <Words onClose={() => setOpen(null)} />}
-      {open === "enter" && (
-        <EnterKey
-          personal={me.data.personal ?? 0}
-          hasKey={!!shown}
-          unsaved={state === "open"}
-          onClose={() => setOpen(null)}
-          onDone={settle}
-        />
-      )}
-      {open === "new" && (
-        <NewKey
-          stolen={stolen}
-          unsaved={state === "open"}
-          onClose={() => {
-            setStolen(false);
-            setOpen(null);
-          }}
-          onDone={(next) => {
-            setStolen(false);
-            settle(next, "");
-          }}
-        />
-      )}
+      <Leaving>
+        {revoking ? (
+          <RevokeComputer
+            computer={revoking}
+            name={computerName(revoking)}
+            keyState={state}
+            onClose={() => {
+              setRevoking(null);
+              void qc.invalidateQueries({ queryKey: IDENTITY });
+            }}
+            onNewKey={(was) => {
+              setRevoking(null);
+              setStolen(was);
+              setOpen("new");
+            }}
+          />
+        ) : open === "save" ? (
+          <SaveKey shown={shown} locked={state === "locked"} onClose={() => setOpen(null)} onSaved={settle} />
+        ) : open === "words" ? (
+          <Words onClose={() => setOpen(null)} />
+        ) : open === "enter" ? (
+          <EnterKey
+            personal={me.data.personal ?? 0}
+            hasKey={!!shown}
+            unsaved={state === "open"}
+            onClose={() => setOpen(null)}
+            onDone={settle}
+          />
+        ) : open === "new" ? (
+          <NewKey
+            stolen={stolen}
+            unsaved={state === "open"}
+            onClose={() => {
+              setStolen(false);
+              setOpen(null);
+            }}
+            onDone={(next) => {
+              setStolen(false);
+              settle(next, "");
+            }}
+          />
+        ) : null}
+      </Leaving>
     </>
   );
 }
