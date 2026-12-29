@@ -123,8 +123,6 @@
   min-height: 3.5rem;
   border-bottom: 1px solid var(--separator);
   padding-block: var(--s-xs);
-}
-.docs-task:has(> .iconbtn) {
   padding-inline-end: calc(2rem + var(--s-xs));
 }
 /* Reserve the menu column even when the button moves to the next line. */
@@ -205,6 +203,9 @@
   }
 }
 @container (max-width: 26rem) {
+  .docs-task:not(:has(> .iconbtn)) {
+    padding-inline-end: 0;
+  }
   .docs-task > span:first-child {
     flex-basis: max-content;
     max-width: 100%;
