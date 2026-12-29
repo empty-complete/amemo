@@ -493,7 +493,7 @@ def configure(conn, slot, spec, env, effort=None, background=False):
 
 
 def _profile(conn, slot, expected, env):
-    agents, _, _ = _panel_agents(conn, env, runs.state(conn))
+    agents, *_ = _panel_agents(conn, env, runs.state(conn))
     current = next((a for a in agents if a["slot"] == slot and a["connected"]), None)
     if current is None:
         raise ChatError(409, "agent_not_connected", "connect an agent in Settings")

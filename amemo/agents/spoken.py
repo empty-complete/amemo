@@ -283,7 +283,7 @@ def turn(conn, ref, body, *, owner, cancel, env=None) -> dict:
         raise chat.ChatError(404, "not_found", "no such record") from None
     _permitted(conn, owner, record)
     env = accounts.effective(conn, os.environ if env is None else env)
-    agents, _ = chat._panel_agents(conn, env, runs.state(conn))
+    agents, *_ = chat._panel_agents(conn, env, runs.state(conn))
     panel = agents[0]
     client, model = panel["client"], panel["model"]
     agent = chat._profile(conn, panel["slot"], f"{client}:{model}", env)
