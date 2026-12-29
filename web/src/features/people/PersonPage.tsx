@@ -98,7 +98,7 @@ function Label({ page }: { page: Page }) {
   );
 }
 
-/** «Один человек с…»: a short list of the other people here to choose from. */
+/** «Объединить с…»: a short list of the other people here to choose from. */
 function SameAs({ page, onDone }: { page: Page; onDone: () => void }) {
   const { t } = useTranslation();
   const list = useQuery(people.list());

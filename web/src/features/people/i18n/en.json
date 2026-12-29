@@ -11,7 +11,7 @@
     "similar": "Similar name: {{name}} · {{crystal}} · since {{date}}",
     "different": "Different people",
     "same_address": "Same address: {{name}} · {{crystal}}",
-    "one": "Same person as…",
+    "one": "Merge with…",
     "separate": "Separate",
     "remove": "Hide here",
     "removed": "Removed",

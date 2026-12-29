@@ -35,6 +35,9 @@
   margin: 0;
 }
 .people__id {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2xs);
   font-family: var(--mono, ui-monospace, monospace);
   font-size: 0.9em;
   overflow-wrap: anywhere;

@@ -159,7 +159,7 @@ Try again in Profile.").
 | похожее имя | «Похожее имя: Анна · Лаборатория · с 3 марта» · «Разные люди» | "Similar name: Anna · Laboratory · since 3 March" · "Different people" |
 | тот же адрес в «Чем занимаетесь» | «Тот же адрес: Анна · Лаборатория» | "Same address: Anna · Laboratory" |
 | администратору: у двух участников его кристалла один id | «Тот же номер: Анна (2)» | "Same number: Anna (2)" |
-| меню | «Один человек с…», «Скрыть у себя»; администратору «Убрать с сервера»; на своей прежней Pass Card «Мой прежний номер» | "Same person as…", "Hide here", "Remove from server", "My old number" |
+| меню | «Объединить с…», «Скрыть у себя»; администратору «Убрать с сервера»; на своей прежней Pass Card «Мой прежний номер» | "Merge with…", "Hide here", "Remove from server", "My old number" |
 | убран | «Убран» · «Вернуть» | "Removed" · "Return" |
 
 Слова чужой карточки — простой текст. Нажимаются только «Сайт» и «Связь» и только с https или почтой, без нажатия
@@ -902,7 +902,7 @@ Pass Card в запросе и ответе: `{"signed": "…", "sig": "…", "p
 ## Части
 
 1. **«Люди» без Pass Card** (шаг 2а). Раздел, страница человека, нажатие на имя, «Имя у меня», номера и «Похожее имя»,
-   «Убрать» и «Вернуть», «Один человек с…» и «Разделить», `people.shown`, `PersonName`, вся миграция.
+   «Убрать» и «Вернуть», «Объединить с…» и «Разделить», `people.shown`, `PersonName`, вся миграция.
    Файлы: `amemo/people.py` (новый), `amemo/sql/0064_people.sql`, `amemo/sync_schema.py`, `amemo/backup.py`,
    `amemo/identity.py` (`_view`, `rename`, `adopt`), `amemo/service/http_people.py` (новый),
    `amemo/service/access.py`, `amemo/service/http-v1.openapi.yaml` и его копия `docs/api/http-v1.openapi.yaml`,

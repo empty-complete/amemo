@@ -178,7 +178,7 @@ def test_the_similar_name_line_stands_at_the_one_who_took_the_name_too():
 
 
 def test_remove_and_back_on_the_page_of_the_earlier_of_two_joined(kb):
-    """people-repairs-3: после «Один человек с…» страница раннего называет позднего, «Убрать» и «Вернуть» на ней
+    """people-repairs-3: после «Объединить с…» страница раннего называет позднего, «Убрать» и «Вернуть» на ней
     меняют общую строку."""
     early, late = _people(kb, "Анна", "Анна")
     people.one(kb, early, late)

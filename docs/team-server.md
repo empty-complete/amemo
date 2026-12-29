@@ -229,7 +229,7 @@ docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo 
 - One amemo has one person id. A computer already connected to a cloud crystal under its own id keeps it: a link of
   «Добавить компьютер» (Add a computer) and an invitation made for another id are refused there («Другой номер», another
   number) before a code is used, and nothing changes. Make an ordinary invitation and connect with it: that computer joins
-  as one more member, and the others can join the two rows in «Люди» with «Один человек с…». To have one id on both
+  as one more member, and the others can join the two rows in «Люди» with «Объединить с…». To have one id on both
   computers, paste the link before the second one is connected anywhere. Do not enter the key file of the first
   computer on such a computer: its id would become a former id of the second one, while the first still uses it.
 
@@ -316,7 +316,7 @@ Each member's own amemo has Settings → Profile → «Люди» ("People"): th
 computer («Общие кристаллы: Лаборатория»), each with a number when names are equal («Анна (2)», in the order they appeared
 here). The search reads the name, «Имя у меня» and «Чем занимаетесь» of all of them; the command «Люди» opens the page.
 A press on an author's name opens the person's page. «Имя у меня» gives a person one's own name for them, «Убрать» hides
-them from the list and «Вернуть» brings them back, «Один человек с…» joins two rows and «Разделить» parts them. All of
+them from the list and «Вернуть» brings them back, «Объединить с…» joins two rows and «Разделить» parts them. All of
 it stays on that computer: records, the names at them and signatures do not change, nothing goes to the server, and
 models, tokens of agents and the server page never see these names or numbers. Text written by an agent carries a small
 «агент» bubble at the person's name; its tooltip is only the model and its effort, for example «Opus 5.6 XHigh».
@@ -371,7 +371,7 @@ Every member's amemo checks each signature again over its own copy (`signatures`
 or one that names another author, says «Подпись не подходит» ("The signature does not match") in the grey line of the
 record and at the row of that version, whatever the reason. New id requests appear in **New**. The settings show the
 full id for comparison before the administrator decides. The page of a person says «Подписано записей 40 из 52» ("Signed records 40 of 52"): their
-texts in this computer's cloud crystals since their id is known here. «Один человек с…» between a person and the card
+texts in this computer's cloud crystals since their id is known here. «Объединить с…» between a person and the card
 of another id accepts that id here, so its signatures under that person carry no mark; «Разделить» takes it back. Both
 stay on that computer.
 

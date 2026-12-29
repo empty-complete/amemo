@@ -149,7 +149,7 @@ test("the own page names you and says that the card is not shown; a failed answe
   expect(screen.getByText(ru.people.card_gone)).toBeInTheDocument();
 });
 
-test("«Один человек с…» joins two rows, «Разделить» parts them", async () => {
+test("«Объединить с…» joins two rows, «Разделить» parts them", async () => {
   const user = userEvent.setup();
   await renderWithApp(<PersonPage />);
   act(() => personPage.open(SECOND));
