@@ -180,6 +180,10 @@ export function inLibrary(row: { ref: string; status: string }, query?: URLSearc
   return db.views[row.ref]?.agent !== "model:keeper";
 }
 
+/** A document stands under «Документы»: neither the lists of records nor their counts have its card. */
+export const card = (row: { ref: string; kind_or_class: string }) =>
+  row.kind_or_class === "document" && "bib" in (db.views[row.ref]?.payload ?? {});
+
 /** The record, its current text and the change feed name the same writer. */
 export function sampleWriter(agent = db.person.agent, by: components["schemas"]["PersonRef"] = db.person) {
   const person = agent.startsWith("person:") ? { uid: by.uid, name: by.name } : undefined;

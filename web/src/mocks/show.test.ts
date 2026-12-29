@@ -240,6 +240,9 @@ test("the library, map and list count the same records, with Catalyst in its own
   expect(notes.items.every((r) => db.placement[r.ref] === memory?.id)).toBe(true);
   expect(await call("folders?author=memory")).toMatchObject({ total: notes.total });
   const all = await list("");
+  expect(all.items.length).toBe(all.total);
+  // the card of a document is in none of the three
+  expect(db.records.some((r) => r.kind_or_class === "document")).toBe(true);
   expect(await call("folders?author=library")).toMatchObject({ total: all.total });
   const map = await call<S["GraphResult"]>("graph?limit=all");
   expect(new Set(map.nodes.map((n) => n.ref))).toEqual(new Set(all.items.map((r) => r.ref)));

@@ -1,6 +1,6 @@
 import { delay, HttpResponse, http } from "msw";
 import { byCrystal } from "./crystals";
-import { db, graphEdges, inLibrary } from "./db";
+import { card, db, graphEdges, inLibrary } from "./db";
 import graphA3 from "./fixtures/graph-a3.json";
 import baseFx from "./fixtures/graph-base.json";
 import big from "./fixtures/graph-big.json";
@@ -30,7 +30,12 @@ const baseNow = (query?: URLSearchParams) => ({
       const row = db.records.find((r) => r.ref === node.ref);
       return row ? { ...node, label: row.label, kind_or_class: row.kind_or_class, status: row.status } : node;
     })
-    .filter((node) => !db.show || !query || inLibrary(node, query)),
+    .filter(
+      (node) =>
+        !db.show ||
+        !query ||
+        (inLibrary(node, query) && (query.getAll("kind").includes("document") || !card(node))),
+    ),
   edges: graphEdges(),
   total: baseFx.total + db.graph.nodes.length,
 });

@@ -1,7 +1,7 @@
 // Crystals in the mocks (spec 2026-12-13-amemo-crystals-design): list, create, rename, move, merge, the crystal
 // filter of reading requests, and migrations from Obsidian, Notion or Evernote with a run that can be stopped.
 import { HttpResponse, http } from "msw";
-import { db, live, MAIN_CRYSTAL, newId } from "./db";
+import { card, db, live, MAIN_CRYSTAL, newId } from "./db";
 
 const problem = (status: number, code: string, detail: string) =>
   HttpResponse.json(
@@ -31,7 +31,9 @@ export function unknownCrystal(url: URL) {
   return id ? problem(404, "crystal_not_found", `no crystal ${id}`) : undefined;
 }
 const countAtoms = (id: string) =>
-  db.records.filter((r) => r.target === "atom" && crystalIdOf(r.ref) === id && (!db.show || live(r))).length;
+  db.records.filter(
+    (r) => r.target === "atom" && crystalIdOf(r.ref) === id && (!db.show || (live(r) && !card(r))),
+  ).length;
 const view = (c: (typeof db.crystals)[number]) => ({
   id: c.id,
   name: c.name,

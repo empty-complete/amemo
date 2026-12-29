@@ -3,7 +3,7 @@ import type { components } from "../api/schema";
 import { isKeeper, programOf } from "../ui/format";
 import { accessHandlers, cloudMock, type Decision } from "./access";
 import { byCrystal, crystalIdOf, crystalOf, unknownCrystal } from "./crystals";
-import { db, folderTree, graphEdges, inLibrary, live, MAIN_CRYSTAL } from "./db";
+import { card, db, folderTree, graphEdges, inLibrary, live, MAIN_CRYSTAL } from "./db";
 import { problem as refusal } from "./documents";
 import base from "./fixtures/base.json";
 import search from "./fixtures/search.json";
@@ -22,9 +22,6 @@ import { placeOf, textOf, wordsOf } from "./place";
 import { rightsMock } from "./rights";
 import { tagCounts } from "./tags";
 import { otherVersion } from "./versions";
-
-const card = (r: { kind_or_class: string; ref: string }) =>
-  r.kind_or_class === "document" && "bib" in (db.views[r.ref]?.payload ?? {});
 
 const problem = (status: number, title: string, detail?: string) =>
   HttpResponse.json(
@@ -167,7 +164,7 @@ function folders(url: URL) {
   const holds = (path: string, r: (typeof db.records)[number]) =>
     r.folder === path || !!r.folder?.startsWith(`${path}/`);
   const tree = folderTree(
-    (r) => inCrystal(r) && scoped.has(r.ref) && (!db.show || inLibrary(r, url.searchParams)),
+    (r) => inCrystal(r) && scoped.has(r.ref) && (!db.show || (inLibrary(r, url.searchParams) && !card(r))),
     (path) =>
       db.records.some((r) => inCrystal(r) && holds(path, r)) ||
       (main && !db.records.some((r) => holds(path, r))),
