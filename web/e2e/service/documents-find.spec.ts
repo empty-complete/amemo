@@ -47,7 +47,7 @@ test("a moved file: «Указать» refuses another file, «Найти» bind
   await expect(block.getByText("Это другой файл.")).toBeVisible();
   // the same press goes on: that file joins the card as another file of the same work
   await block.getByRole("button", { name: "Ещё файл" }).click();
-  await expect(block.getByText("Добавлено: 1")).toBeVisible();
+  await expect(block.getByText("Файл добавлен")).toBeVisible();
   await expect(block.getByText("Это другой файл.")).toHaveCount(0);
 
   // The other file is attached, but the original is still missing.

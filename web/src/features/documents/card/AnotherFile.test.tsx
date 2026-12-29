@@ -12,7 +12,7 @@ import { waitingSave } from "../../../test/waitingSave";
 import { resetQueue } from "../../write/submitQueue";
 import { FileBlock } from "../FileBlock";
 import ru from "../i18n/ru.json";
-import { AnotherFile } from "./AnotherFile";
+import { AnotherFile, AttachmentResult } from "./AnotherFile";
 import CardLines from "./CardLines";
 
 type S = components["schemas"];
@@ -170,14 +170,20 @@ test("«Это другой файл.»: «Ещё файл» adds that very file
   expect(within(line).getByRole("button", { name: ru.docs.file.choose })).toBeVisible();
   expect(screen.queryByRole("button", { name: ru.docs.file.do.find })).toBeNull();
   await user.click(within(line).getByRole("button", { name: ANOTHER }));
-  expect(await screen.findByText("Цитаты: 5 из 6")).toBeInTheDocument();
-  expect(screen.getByText(ru.docs.file.missing)).toBeVisible();
+  const result = await screen.findByText("Файл добавлен. Цитаты: 5 из 6");
+  expect(result.previousElementSibling).toHaveTextContent(ru.docs.file.missing);
   expect(screen.getByRole("button", { name: ru.docs.file.choose })).toBeVisible();
   expect(screen.getByRole("button", { name: ru.docs.file.do.find })).toBeVisible();
   expect(screen.queryByText("Добавлено: 1")).toBeNull();
   expect(screen.queryByText(ru.docs.file.other)).toBeNull();
   expect(screen.queryByRole("button", { name: ANOTHER })).toBeNull();
   expect(sent).toEqual([{ paths: ["/home/me/ветер.pdf"] }, { object: FILE, version: 1 }]);
+});
+
+test("a file already on the card shows only the count", async () => {
+  await renderWithApp(<AttachmentResult result={{ added: false, quotes: { found: 5, total: 6 } }} />);
+  expect(await screen.findByText("Цитаты: 5 из 6")).toBeVisible();
+  expect(screen.queryByText(/Файл добавлен/)).toBeNull();
 });
 
 test("in the app the ticket of «Указать» serves «Ещё файл»; an old one opens the dialog again", async () => {
@@ -195,7 +201,7 @@ test("in the app the ticket of «Указать» serves «Ещё файл»; an
   expect(await within(line).findByText("Выбор устарел. Выберите снова.")).toBeInTheDocument();
   expect(invoke).toHaveBeenCalledTimes(1);
   await user.click(within(line).getByRole("button", { name: ANOTHER }));
-  expect(await screen.findByText("Добавлено: 1")).toBeInTheDocument();
+  expect(await screen.findByText(ru.docs.find.added)).toBeInTheDocument();
   expect(screen.queryByText(/Цитаты/)).toBeNull();
   expect(screen.getByRole("button", { name: ru.docs.file.do.find })).toBeVisible();
   expect(invoke).toHaveBeenLastCalledWith("pick_documents", { kind: "file" });
