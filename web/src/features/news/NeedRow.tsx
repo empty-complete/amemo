@@ -32,8 +32,10 @@ import {
   type Need,
   outcome,
   type Place,
+  recordOf,
   together,
   values,
+  versionOf,
   when,
 } from "./kinds";
 import { More, Word } from "./parts";
@@ -240,14 +242,12 @@ export function NeedRow({ row, visit, id, inside, atRecord }: RowProps) {
     if (!open && el.offsetHeight) el.style.minHeight = `${el.offsetHeight}px`;
   };
   const path = (one: Need) => {
-    const ref = one.refs[one.kind === "answered" ? 1 : 0]?.ref ?? "";
     const search = { fromNews: id, question: one.key };
     if (kind === "two_values") return { to: "/news/$key" as const, params: { key: one.key }, search };
     if (kind === "file") return { to: "/documents" as const, search };
-    const refused = one.kind === "declined" ? needId(one) : undefined;
-    const version = one.kind === "versions" ? values(one, "versions").version : refused;
+    const version = versionOf(one);
     return {
-      ...recordPath(ref),
+      ...recordPath(recordOf(one)),
       search: { ...search, view: version ? ("versions" as const) : undefined, at: version },
     };
   };

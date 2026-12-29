@@ -5,6 +5,7 @@ import { drawTitle } from "../../ui/textMarks";
 import { sentence } from "../kinds/shown";
 import { backupFault, lastCopy } from "../settings/backup/words";
 import { shownId } from "../settings/identity/api";
+import { needId } from "./state";
 import "./i18n/load";
 
 export type S = components["schemas"];
@@ -27,6 +28,11 @@ type Target = "record" | "values" | "documents" | "team" | "autobackup";
 
 export const values = <K extends Kind>(row: Need, _kind: K) => row.values as NonNullable<S["NeedValues"][K]>;
 export const titleOf = (row: Need, n = 0) => row.refs[n]?.title || row.refs[n]?.ref || "";
+export const recordOf = (row: Need) => row.refs[row.kind === "answered" ? 1 : 0]?.ref ?? "";
+export function versionOf(row: Need) {
+  if (row.kind === "versions") return values(row, "versions").version;
+  if (row.kind === "declined") return needId(row);
+}
 export const groupOf = (row: Need) => row.items.length > 0;
 /** An edit of Catalyst that merges two records: the second one is named beside the first. */
 export const joins = (row: Need) => row.kind === "edit" && !groupOf(row) && row.refs.length > 1;
