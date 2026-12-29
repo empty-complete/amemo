@@ -1,5 +1,5 @@
 // The window «Список» against the real service (literature 8.4, lit-23b; П8.30): one card, reached from the record
-// selection bar, from the menu of its folder and from the row of its tag in Settings → Atoms → Tags.
+// selection bar, from the menu of its folder and from the records shown by its tag in Settings → Atoms → Tags.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { openPlace } from "../settings";
@@ -84,6 +84,15 @@ test("П8.30: the list from records, from a folder and from a tag", async ({ pag
 
   const tags = await openPlace(page, "atoms/tags");
   await tags.getByRole("searchbox", { name: "Найти тег" }).fill(tag);
-  await tags.getByRole("button", { name: `Список литературы: #${tag}` }).click();
+  await tags.getByRole("button", { name: `Ещё, #${tag}` }).click();
+  await page.getByRole("menuitem", { name: "Показать записи" }).click();
+  await expect(page).toHaveURL((url) => url.searchParams.get("tag")?.includes(tag) === true);
+  await page.getByRole("button", { name: "Выбрать записи" }).click();
+  await page.getByRole("checkbox").first().click();
+  await page
+    .getByRole("toolbar", { name: "Выбранные записи" })
+    .getByRole("button", { name: "Ещё", exact: true })
+    .click();
+  await page.getByRole("menuitem", { name: "Список литературы…" }).click();
   await seesTheLine(page);
 });

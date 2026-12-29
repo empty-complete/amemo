@@ -4453,7 +4453,7 @@ const scenes = {
     await atWidths(page, phone, (s) => shot(page, "49-news-code" + s));
   },
   // 50. «Настройки → Теги» (спецификация 2026-12-21-amemo-tag-management-design): список, поиск, «ничего не нашлось»,
-  // правка в строке, неподходящее имя, окно объединения, итог со строками причин, пустой список, подсказка значка.
+  // окно правки, неподходящее имя, окно объединения, итог со строками причин, пустой список, подсказка значка.
   async "50-tag-settings"(page) {
     await tagMocks(page, () => TAG_LIST);
     await openPlace(page, "atoms/tags");
@@ -4469,40 +4469,18 @@ const scenes = {
     await region.getByText(t("settings.none")).waitFor();
     await shot(page, "50-tags-no-match");
     await search.fill("");
-    const rename = region.getByRole("button", { name: t("tags.rename").replace("{{tag}}", "yfxer") });
-    if (!phone) {
-      const list = region.getByRole("button", { name: `${t("refs.do.list")}: #yfxer`, exact: true });
-      // the tip from the keyboard, as in scene 31: a key press, then the focus on the icon of the list
-      // the tip can close again while the list settles: focus once more until it holds still for the shot
-      const tip = page.locator(".icontip");
-      let place = null;
-      for (let i = 0; i < 4 && !place; i++) {
-        await page.keyboard.press("Shift");
-        await list.blur();
-        await list.focus();
-        place = await tip
-          .waitFor({ timeout: 3000 })
-          .then(() => tip.boundingBox({ timeout: 2000 }))
-          .catch(() => null);
-      }
-      if (!place) throw new Error("the tip of the list did not stay open");
-      await shot(page, "50-tags-tip", {
-        tip: {
-          x: Math.round(place.x * 10) / 10,
-          y: Math.round(place.y * 10) / 10,
-          width: place.width,
-          height: place.height,
-        },
-      });
-    }
-    await rename.click();
-    // the pointer leaves the row: the tip of the cross in it would cover the error line
-    await page.mouse.move(0, 0);
-    await page.locator(".icontip").waitFor({ state: "detached" });
-    const field = region.getByRole("textbox");
+    const more = region.getByRole("button", { name: `${t("record.more")}, #yfxer`, exact: true });
+    await more.click();
+    const menu = page.getByRole("menu");
+    await menu.waitFor();
+    await shot(page, "50-tags-tip", { menu: await box(menu) });
+    await menu.getByRole("menuitem", { name: t("crystals.rename") }).click();
+    const edit = page.getByRole("dialog", { name: t("tags.rename").replace("{{tag}}", "yfxer") });
+    const field = edit.getByRole("textbox");
+    await field.waitFor();
     await shot(page, "50-tags-rename", { field: await box(field) });
     await field.fill("два слова");
-    await region.getByRole("alert").waitFor();
+    await edit.getByRole("alert").waitFor();
     await shot(page, "50-tags-invalid", { field: await box(field) });
     await field.fill("Научка");
     await field.press("Enter");
@@ -4511,7 +4489,7 @@ const scenes = {
     await page.waitForTimeout(300);
     await shot(page, "50-tags-merge-dialog", { dialog: await box(dialog) });
     await dialog.getByRole("button", { name: t("tags.merge_do") }).click();
-    const status = region.getByRole("status");
+    const status = region.getByRole("alert");
     await status.waitFor();
     // the list read again after the merge: #yfxer keeps the 3 records that were not changed
     await rows

@@ -1,14 +1,16 @@
-// Confirm a tag merge (spec 2026-12-21-amemo-tag-management-design): the service named the tag that already has the
-// typed name (409 tag_exists, target, with the records it changes and leaves); the person confirms exactly that
-// target. One line of what happens, one warning.
+// A choice of another tag, or the exact target returned by the service after a name collision.
 import { Button } from "@heroui/react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Icon } from "../../ui/icons";
+import { Select } from "../../ui/Select";
+import { SelectFind } from "../../ui/SelectFind";
 import { Window, WindowFoot } from "../../ui/Window";
 import "../crystals/crystals.css";
 
 export function TagMergeDialog({
   from,
+  choices,
   change,
   stay,
   target,
@@ -19,29 +21,51 @@ export function TagMergeDialog({
 }: {
   from: string;
   /** Records the merge rewrites, and records that keep from (a cloud crystal, an edit awaiting a decision). */
-  change: number;
-  stay: number;
+  change?: number;
+  stay?: number;
+  choices: string[];
   /** The tag the service named: its exact spelling goes back with merge true. */
-  target: string;
+  target?: string;
   busy: boolean;
   failure: string;
   onCancel: () => void;
-  onConfirm: () => void;
+  onConfirm: (tag: string) => void;
 }) {
   const { t } = useTranslation();
+  const [choice, setChoice] = useState("");
+  const into = target ?? (choices.includes(choice) ? choice : "");
   return (
     <Window
-      title={t("tags.merge_title", { from, to: target })}
+      title={t("tags.merge_title", { from })}
       role="alertdialog"
-      describedBy="tagmerge-text"
+      describedBy={target ? "tagmerge-text tagmerge-warn" : "tagmerge-warn"}
       busy={busy}
       onOpenChange={(open) => !open && onCancel()}
     >
-      <p id="tagmerge-text" className="crymerge__text">
-        {t("tags.merge_text", { from, to: target, count: change })}
-        {stay > 0 && ` ${t("tags.merge_stay", { from, count: stay })}`}
-      </p>
-      <p className="crymerge__warn">
+      {target ? (
+        <p id="tagmerge-text" className="crymerge__text">
+          {t("tags.merge_text", { from, to: target, count: change })}
+          {!!stay && ` ${t("tags.merge_stay", { from, count: stay })}`}
+        </p>
+      ) : (
+        <Select
+          label={t("tags.merge_with")}
+          value={into}
+          onChange={setChoice}
+          disabled={busy}
+          around={(list) => <SelectFind label={t("tags.search")}>{list}</SelectFind>}
+        >
+          <option value="" disabled>
+            {t("tags.merge_with")}
+          </option>
+          {choices.map((tag) => (
+            <option key={tag} value={tag}>
+              #{tag}
+            </option>
+          ))}
+        </Select>
+      )}
+      <p id="tagmerge-warn" className="crymerge__warn">
         <Icon name="warn" />
         <span>{t("tags.merge_warn")}</span>
       </p>
@@ -55,8 +79,7 @@ export function TagMergeDialog({
         <Button size="sm" variant="ghost" autoFocus onPress={onCancel} isDisabled={busy}>
           {t("crystals.cancel")}
         </Button>
-        <Button size="sm" isPending={busy} onPress={onConfirm}>
-          <Icon name="merge" />
+        <Button size="sm" variant="danger" isDisabled={!into} isPending={busy} onPress={() => onConfirm(into)}>
           {t("tags.merge_do")}
         </Button>
       </WindowFoot>

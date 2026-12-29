@@ -567,16 +567,8 @@
   display: grid;
   gap: var(--s-2xs);
 }
-.tags-set__skip,
-.tags-set__note {
-  margin: 0;
-  padding-left: calc(16px + var(--s-xs));
-  color: var(--ink-2);
-  font-size: var(--t-meta);
-  line-height: 18px;
-}
 .tags-set__skip {
-  justify-self: start;
+  color: inherit;
   text-decoration: underline;
   text-underline-offset: 2px;
 }
