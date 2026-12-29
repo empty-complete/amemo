@@ -9427,7 +9427,7 @@ export interface components {
             /** @description The upper bound for all remaining steps in US cents, if known */
             total_cost?: number | null;
             /**
-             * @description subscription — automatic at a limit or chosen by the owner; retry — a temporary failure is tried again by itself; budget — the agreed key goes on when its sum for the day opens (switch key_budget, no clients)
+             * @description subscription — automatic at a limit or chosen by the owner; retry — a temporary failure is tried again by itself; budget — a key's sum for the day is spent: when it opens the agreed key goes on, another one is asked about (switch key_budget, no clients)
              * @enum {string}
              */
             waiting?: "subscription" | "retry" | "budget";

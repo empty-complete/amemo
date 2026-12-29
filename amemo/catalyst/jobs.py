@@ -615,7 +615,7 @@ def _wait(conn, row, proposal, *, runs_at=None, budget_at=None):
     exhausted = not resets and row["waits"] >= 6
     proposal = {k: v for k, v in proposal.items() if k != "signed_in"}      # a new wait can be woken again
     if budget_at and (proposal.get("waiting") == "budget" or exhausted or budget_at <= retry):
-        # The key is agreed already: the wait names it to nobody, so the answer given for it stays as it is.
+        # The day of the key is closed: the wait names no key, so an answer given for one stays as it is.
         # Checking the rolling budget does not lift a refusal of the subscription.
         change(conn, row["id"], "waiting_budget",
                {"id": str(uuid7()), "step": proposal["step"], "switch": "key_budget", "clients": [], "cost": None,
@@ -740,7 +740,7 @@ def _pick(conn, row, name, definition, policy, prior=(), strict=False):
                 and all(c.client in adapters.PROVIDERS for c in options)):
             independent = "independent_review"      # only a paid key is left for the check
     refused, reasons, soon, offer = _free(conn, row, name), [], None, None
-    runs_at = budget_at = None
+    runs_at = budget_at = opens_at = None
     for candidate in options:
         paid = candidate.client in adapters.PROVIDERS
         if not paid and (out := refused.get((candidate.id, candidate.client, candidate.model, candidate.effort))):
@@ -759,6 +759,8 @@ def _pick(conn, row, name, definition, policy, prior=(), strict=False):
         if state != "ready":
             if opens and (not paid or _consented(row, definition, policy, candidate, every)):
                 budget_at = min(budget_at or opens, opens)
+            elif opens:
+                opens_at = min(opens_at or opens, opens)
             continue
         if not paid or _consented(row, definition, policy, candidate, every):
             return candidate, "ready", None
@@ -772,6 +774,7 @@ def _pick(conn, row, name, definition, policy, prior=(), strict=False):
                                    or lost)
     # One rule for a step that cannot start:
     #   rolling limits       -> the earliest free or already approved paid try
+    #   the day of a key     -> its opening, also of one the person has not agreed to: it is offered then
     #   new price or sum     -> renew only the paid offer alongside that wait
     #   no possible reset    -> a question, with no expiry
     #   no named reset       -> at most six automatic waits, then the same question
@@ -785,6 +788,8 @@ def _pick(conn, row, name, definition, policy, prior=(), strict=False):
     if limit:
         return None, "waiting_budget", {"switch": reason, "waiting": "subscription", "ready": bool(offer),
                                         "runs_at": runs_at, "budget_at": budget_at}
+    if not budget_at and not reasons and not offer:
+        budget_at = opens_at
     if budget_at:
         return None, "waiting_budget", {"waiting": "budget", "budget_at": budget_at}
     login = {}

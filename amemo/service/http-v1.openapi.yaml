@@ -9606,7 +9606,8 @@ components:
           enum: [subscription, retry, budget]
           description: >-
             subscription — automatic at a limit or chosen by the owner; retry — a temporary failure is tried again by
-            itself; budget — the agreed key goes on when its sum for the day opens (switch key_budget, no clients)
+            itself; budget — a key's sum for the day is spent: when it opens the agreed key goes on, another one is
+            asked about (switch key_budget, no clients)
         retry:
           type: integer
           minimum: 0

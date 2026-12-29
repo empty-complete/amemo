@@ -112,6 +112,7 @@ const FREE = "Claude Code или Codex";
 const LIMIT = "Продолжится в 14:30: лимит исчерпан";
 const SILENT = `Продолжится в 14:30: ${FREE} не отвечает`;
 const SIGN = `Повторит в 14:30: нужен вход в ${FREE}`;
+const BUDGET = "На ключ API сегодня нет бюджета. Поднять: «Каталист → Расходы».";
 const LETTER: Record<string, string> = { Остановить: "S", Войти: "L", Продолжить: "R" };
 test.each([
   // it waits by itself, and the time is known
@@ -144,7 +145,7 @@ test.each([
   ["independent_review", NO, { manual: true }, "Ответ не проверен: нужна вторая модель", "SR"],
   ["runs_limit", KEY, { manual: true }, "На сегодня хватит", "SP"],
   ["runs_limit", NO, { manual: true }, "На сегодня хватит", "S"],
-  ["key_budget", NO, { manual: true }, "Не хватает бюджета на ключ API", "SR"],
+  ["key_budget", NO, { manual: true }, BUDGET, "S"],
   // the answer of a paid step did not come: it is never sent again
   [null, NO, {}, "Оплата могла пройти", "S"],
 ] as const)("у ожидания всегда есть выход: %s %j %j", async (reason, clients, more, words, buttons) => {

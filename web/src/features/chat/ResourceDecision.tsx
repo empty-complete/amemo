@@ -10,7 +10,7 @@ import { PROVIDERS_KEY } from "../keeper/api";
 import { settingsWindow } from "../settings/store";
 import { Acts } from "./Card";
 import "./ResourceDecision.css";
-import { asks, type DialogueJob, heldText, waitKind, when } from "./jobState";
+import { asks, budgetText, type DialogueJob, heldText, waitKind, when } from "./jobState";
 
 type Action = "confirm" | "wait" | "resume" | "cancel";
 
@@ -37,6 +37,8 @@ function focusOn(target: Element | null | undefined) {
 const PROGRAMS: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex" };
 // another try of these can end otherwise; for the others only a key or a number helps
 const TRIED = ["provider_limit", "provider_refused", "provider_failed", "provider_timeout"];
+// asked before any try: only another number or another connection helps
+const COUNTED = ["runs_limit", "key_budget"];
 
 /** Stop first, then the ways forward, the paid one last: ResourceDecision.test.tsx has a table of every state.
  *  A report without a paid option can retry its subscription at once. */
@@ -155,6 +157,7 @@ export function ResourceDecision({
         : t("dialogue.resource.switch_late_unknown");
     const clock = Math.max(now, Date.now());
     const ahead = !!waiting && !!p.retry && p.retry * 1000 > clock;
+    if (!waiting && p.switch === "key_budget") return budgetText(t, job.intent);
     if (!waiting || (signIn && !ahead)) return t(`dialogue.resource.switch_${p.switch}`, { program });
     if (!p.retry || !ahead) return t("dialogue.resource.waiting_soon");
     // a passing failure is tried again by itself, whatever stood in the way
@@ -183,7 +186,7 @@ export function ResourceDecision({
       : resume && job.state === "waiting_budget"
     : waiting
       ? signIn || (resume && !paid && !p.late)
-      : connected || (p.manual ? p.switch !== "runs_limit" : !signIn && TRIED.includes(p.switch));
+      : connected || (p.manual ? !COUNTED.includes(p.switch) : !signIn && TRIED.includes(p.switch));
   const renewed = waiting && (p?.switch === "amount_spent" || p?.switch === "key_changed");
   return (
     <fieldset ref={box} className="resource-decision" aria-label={title ?? t("dialogue.resource.question")}>

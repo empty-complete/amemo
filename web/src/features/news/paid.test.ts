@@ -87,6 +87,7 @@ test.each([
   expect(outcome(row, visit.answers[row.key]?.action ?? null, i18n.t, "ru")).toBe("Остановлено");
 });
 
+const BUDGET = "На ключ API сегодня нет бюджета. Поднять: «Каталист → Расходы».";
 // Every question of a job that waits (WAYS in tests/test_catalyst_connections.py): the reason, the time of its
 // own next try, a ready key; then the words and the buttons.
 test.each<[string, number | null, boolean, string, string[]]>([
@@ -99,7 +100,7 @@ test.each<[string, number | null, boolean, string, string[]]>([
   ["runs_limit", 1, true, "На сегодня хватит. Продолжить за деньги?", ["Подождать", "Продолжить"]],
   ["runs_limit", null, true, "На сегодня хватит. Продолжить за деньги?", ["Остановить", "Продолжить"]],
   ["runs_limit", null, false, "На сегодня хватит", ["Остановить"]],
-  ["key_budget", null, false, "Не хватает бюджета на ключ API. Продолжить?", ["Остановить", "Продолжить"]],
+  ["key_budget", null, false, BUDGET, ["Остановить"]],
   ["lost", null, false, "Ответ потерян, оплата могла пройти", ["Остановить"]],
   // held by the service, which tries it each minute
   ["replan_limit", null, false, "Записи изменились. Продолжить?", ["Остановить", "Продолжить"]],

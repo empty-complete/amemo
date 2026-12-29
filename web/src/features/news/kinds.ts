@@ -2,7 +2,7 @@ import type { TFunction } from "i18next";
 import type { components } from "../../api/schema";
 import { agentName, dayText, formatTime, formatValue, usd } from "../../ui/format";
 import { drawTitle } from "../../ui/textMarks";
-import { heldText } from "../chat/jobState";
+import { budgetText, heldText } from "../chat/jobState";
 import { sentence } from "../kinds/shown";
 import { backupFault, lastCopy } from "../settings/backup/words";
 import { shownId } from "../settings/identity/api";
@@ -34,7 +34,7 @@ export const groupOf = (row: Need) => row.items.length > 0;
 export const joins = (row: Need) => row.kind === "edit" && !groupOf(row) && row.refs.length > 1;
 // time can help these, another press the ones after them; for the rest only a change of what they name does
 const TIMED = ["provider_limit", "provider_refused", "provider_failed", "provider_timeout"];
-const AGAIN = ["independent_review", "amount_spent", "key_changed", "key_budget", "replan_limit"];
+const AGAIN = ["independent_review", "amount_spent", "key_changed", "replan_limit"];
 /** What the buttons of a job that waits do: the left one spends nothing, the right one lets it go on. A wait
  *  is offered only where time can help, and going on only where it does not bring the same question back. */
 export function waysOf({ reason, retry, clients }: NonNullable<S["NeedValues"]["paid"]>) {
@@ -214,8 +214,10 @@ export function describeNeed(row: Need, t: TFunction, lang: string, inside = fal
       const price = v.total_cost == null ? "news.priceStep" : "news.price";
       const ways = waysOf(v);
       const why =
-        t(`news.why.${v.reason}`, { name: who || word("programs"), defaultValue: "" }) ||
-        heldText(t, v.reason);
+        v.reason === "key_budget"
+          ? budgetText(t, v.intent)
+          : t(`news.why.${v.reason}`, { name: who || word("programs"), defaultValue: "" }) ||
+            heldText(t, v.reason);
       question =
         ways.right === "confirm"
           ? t("news.forMoney", { why })

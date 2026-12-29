@@ -54,6 +54,11 @@ export function heldText(t: T, code: string) {
   return text.replace(/^([^.]+)\.$/, "$1");
 }
 
+/** No key has a sum left: the words name where it is set. A search in the web has a ceiling of its own, agreed at
+ *  its start. */
+export const budgetText = (t: T, intent?: string) =>
+  t(intent === "research" ? "dialogue.resource.switch_key_budget" : "dialogue.codes.key_budget");
+
 /** What a wait is for, by its cause: amemo's runs, a sign-in, a client that does not answer, the sum of a key
  *  for the day, or the subscription's limit. */
 export function waitKind(cause?: string | null) {

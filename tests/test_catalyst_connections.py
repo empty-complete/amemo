@@ -230,7 +230,7 @@ def news(client, pg):
 #   the same after «wait», «paid»                      no   S L R       –            the same
 #   a client after «wait»    failed, timeout           yes  S P         –            its time
 #   the same after «wait», «paid»                      no   S           –            the same
-#   the agreed key's day     key_budget                –    S           –            its time, a greater sum
+#   the day of a key         key_budget                –    S           –            its time, a greater sum
 #   0.1.0a19: the same with no question kept           –    S           –            its time (a minute)
 #   0.1.0a19: a limit later than the deadline (late)        as a limit               its time (the deadline)
 # ASKING, only an answer or the named change moves it (state waiting_user)
@@ -249,7 +249,7 @@ def news(client, pg):
 #   the same                                           no   S R         S R          –
 #   no runs a day at all     runs_limit                yes  S P         S P          that number, connections
 #   the same                                           no   S           S            the same
-#   no key can be paid       key_budget                no   S R         S R          a greater sum, connections
+#   no key can be paid       key_budget                no   S           S            a greater sum, connections
 #   the paid answer is lost  no question               –    S           S            –
 #   0.1.0a19: a limit as a question                         as six tries over        the next tick (a new wait)
 # A check of a crystal (its report) has R beside S in every wait that names no ready key: the sign-in is tried now.
@@ -334,6 +334,19 @@ def test_a_job_that_waits_always_has_a_way_on(compare, pg, monkeypatch):
                 if op == "wait":
                     assert ahead and not {"manual", "signed_in"} & now.keys() and not news(client, pg), case
                     assert kept == "waiting_budget" or waits == 1, case
+
+
+@pytest.mark.parametrize("opens", [1_800_000_000, None])
+def test_the_closed_day_of_a_key_nobody_agreed_to_is_waited_for(monkeypatch, opens):
+    """Its opening brings the question that names the key. A question comes at once only when no time can help."""
+    monkeypatch.setattr(jobs, "_free", lambda *_: {})
+    monkeypatch.setattr(resources, "admission", lambda *_, **__: ("waiting_budget", opens))
+    definition = SimpleNamespace(role="analyst", connections=[Connection("key", "codex-api", "gpt-5.4")])
+    row = {"id": "job", "owner": "me", "intent": "compare", "switch": "ask", "offered": True, "limits": {},
+           "reset_at": None}
+    assert jobs._pick(None, row, "read", definition, {"order": [], "roles": {}}) == (
+        (None, "waiting_budget", {"waiting": "budget", "budget_at": opens}) if opens else
+        (None, "waiting_user", {"switch": "key_budget", "ready": False, "manual": True}))
 
 
 def test_price_of_the_unfinished_steps(monkeypatch):

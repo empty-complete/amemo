@@ -99,7 +99,6 @@
       "independent_review": "Only a key can do this check",
       "amount_spent": "The agreed sum won’t cover the next step",
       "key_changed": "The key or the prices have changed",
-      "key_budget": "The API key budget is too low",
       "lost": "The answer was lost, you may be charged"
     },
     "price": "up to {{price}}",
