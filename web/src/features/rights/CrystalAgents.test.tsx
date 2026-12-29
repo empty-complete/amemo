@@ -27,7 +27,7 @@ test("«Агенты» of a crystal: every agent stands there, and the right of 
       key_tail: null,
       outside: true,
       outdated: false,
-      created_at: "2026-12-27T10:00:00+00:00",
+      created_at: new Date(new Date().getFullYear(), 11, 27, 12).toISOString(),
       last_used_at: null,
     },
   ];
@@ -63,9 +63,11 @@ test("a new app key appears by opacity alone under reduced motion", async () => 
   const measure = vi.spyOn(Element.prototype, "getBoundingClientRect");
   measure.mockReturnValue(new DOMRect(0, 0, 80, 40));
   const played = watchPlays("fade");
-  db.access.grants = [accessKey(1, "Zed")];
+  const lastYear = new Date().getFullYear() - 1;
+  db.access.grants = [{ ...accessKey(1, "Zed"), created_at: new Date(lastYear, 11, 27, 12).toISOString() }];
   await act(() => client.invalidateQueries());
   const row = (await screen.findByText("Zed")).closest("li");
+  expect(row).toHaveTextContent(`Ключ · с 27 декабря ${lastYear}`);
   expect(row?.querySelector(".apps__letter")).toHaveTextContent("Z");
   const entry = played.find(({ el }) => el === row);
   expect(entry?.from.opacity).toBe(0);

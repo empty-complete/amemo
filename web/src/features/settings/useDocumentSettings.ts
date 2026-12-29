@@ -31,19 +31,16 @@ export function useDocumentSettings() {
   // «Скачать» модель поиска (G25b): только по нажатию; служба качает в фоне и отдаёт, сколько уже скачано
   const download = useMutation({
     mutationFn: async () => data(await api.POST("/settings/documents/model")),
-    onSuccess: (fresh) => qc.setQueryData(KEY, fresh),
+    onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
   });
   return { view, save, download };
 }
 
-/** У папки и языков своё ожидание, но ответы с полным набором настроек приходят по порядку. */
+/** Папка, выключатель и языки не ждут друг друга. В позднем ответе соседние настройки могут устареть. */
 export function useDocumentSave() {
   const qc = useQueryClient();
   return useMutation({
-    scope: { id: "settings-documents" },
     mutationFn: async (body: Change) => data(await api.PUT("/settings/documents", { body: body as never })),
-    onSuccess: (fresh) => qc.setQueryData(KEY, fresh),
-    // отказ (например, язык не скачался) — строка показывает то, что действует на самом деле (D6)
-    onError: () => void qc.invalidateQueries({ queryKey: KEY }),
+    onSettled: () => qc.invalidateQueries({ queryKey: KEY }),
   });
 }

@@ -12,6 +12,7 @@ import { More } from "../../ui/More";
 import { MovingRows, shortOrder } from "../../ui/motion/RowsMove";
 import { RegionState } from "../../ui/RegionState";
 import { Window, WindowFoot } from "../../ui/Window";
+import { Guard, useLoss } from "../connections/Guard";
 import { rememberCrystal } from "../crystals/choice";
 import { knownSpelling } from "../write/tagPool";
 import { announce } from "./Message";
@@ -93,15 +94,17 @@ export function TagsSection() {
     setFailure("");
     focus(tag);
   };
+  const loss = useLoss(!!name && name !== edit?.tag, close);
   const finish = (done: TagRenameResult, undo: boolean) => {
     setMerge(null);
     setEdit(null);
     setFailure("");
     setQuery("");
-    setPartial(done.skipped.length ? done : null);
+    const losses = done.skipped.length > 0 || done.links_retired > 0;
+    setPartial(losses ? done : null);
     // An imported name with spaces or a slash cannot be written back as a new tag.
     const writable = done.from.length <= MAX_NAME && NAME.test(done.from);
-    const reversible = !undo && writable && done.changed > 0 && !done.merged && !done.skipped.length;
+    const reversible = !undo && writable && done.changed > 0 && !done.merged && !losses;
     announce({
       text: done.changed ? t("tags.done", done) : t("tags.none_changed", done),
       button: reversible ? t("storage.undo") : undefined,
@@ -164,19 +167,25 @@ export function TagsSection() {
     if (name === edit.tag) return close();
     void send(edit.tag, name, false);
   };
-  const actions = (tag: string) => {
-    const show = {
-      id: "show",
-      label: t("tags.show"),
+  const actions = (tag: string, records: number, documents: number) => {
+    const show = (cards: boolean) => ({
+      id: cards ? "documents" : "show",
+      label: t(cards ? "tags.show_documents" : "tags.show"),
       run: () => {
         rememberCrystal(null);
         settingsWindow.close();
-        void router.navigate({ to: "/records", search: { tag: [tag] } });
+        void router.navigate({
+          to: "/records",
+          search: { tag: [tag], kind: cards ? ["document"] : undefined },
+        });
       },
-    };
-    if (!editable) return [show];
+    });
+    const links = [];
+    if (records) links.push(show(false));
+    if (documents) links.push(show(true));
+    if (!editable) return links;
     return [
-      show,
+      ...links,
       {
         id: "rename",
         label: t("crystals.rename"),
@@ -211,6 +220,9 @@ export function TagsSection() {
           )}
           {partial && (
             <div className="tags-set__outcome" role="alert">
+              {partial.links_retired > 0 && (
+                <Fault>{t("tags.links", { count: partial.links_retired })}</Fault>
+              )}
               {partial.skipped.map((s) => (
                 <Fault key={`${s.why}-${s.crystal_id ?? ""}`}>
                   <Link
@@ -252,21 +264,30 @@ export function TagsSection() {
           aria-label={t("tags.title")}
           order={needle ? null : shortOrder(found, (x) => x.tag)}
         >
-          {found.slice(0, SHOWN).map((x) => (
-            <Item
-              key={x.tag}
-              place={x.tag}
-              name={`#${x.tag}`}
-              state={t("records.count", { count: x.count })}
-              menu={
-                <More
-                  label={`${t("record.more")}, #${x.tag}`}
-                  disabled={busy || session.isPending}
-                  deeds={actions(x.tag)}
-                />
-              }
-            />
-          ))}
+          {found.slice(0, SHOWN).map(({ tag, count, documents = 0 }) => {
+            const records = count - documents;
+            const state = [
+              records && t("records.count", { count: records }),
+              documents && t("tags.documents", { count: documents }),
+            ]
+              .filter(Boolean)
+              .join(", ");
+            return (
+              <Item
+                key={tag}
+                place={tag}
+                name={`#${tag}`}
+                state={state}
+                menu={
+                  <More
+                    label={`${t("record.more")}, #${tag}`}
+                    disabled={busy || session.isPending}
+                    deeds={actions(tag, records, documents)}
+                  />
+                }
+              />
+            );
+          })}
         </MovingRows>
       )}
       {found.length > SHOWN && (
@@ -274,44 +295,62 @@ export function TagsSection() {
       )}
       <Leaving>
         {edit && (
-          <Window title={t("tags.rename", edit)} busy={busy} onOpenChange={(open) => !open && close()}>
+          <Window title={t("tags.rename", edit)} busy={busy} onOpenChange={(open) => !open && loss.close()}>
             <form
               onSubmit={(event) => {
                 event.preventDefault();
-                save();
+                if (!loss.asking) save();
               }}
             >
-              <input
-                ref={field}
-                className="fld"
-                aria-label={t("tags.new_name", { tag: edit.tag })}
-                aria-invalid={error ? true : undefined}
-                aria-describedby={error ? "tag-name-error" : undefined}
-                maxLength={MAX_NAME}
-                readOnly={busy}
-                aria-busy={busy || undefined}
-                onFocus={(e) => e.currentTarget.select()}
-                onKeyDown={(e) => {
-                  if (busy && e.key === "Escape") e.stopPropagation();
-                }}
-                value={edit.name}
-                onChange={(e) => {
-                  setFailure("");
-                  setEdit({ ...edit, name: e.target.value });
-                }}
-              />
-              {error && !merge && (
-                <div id="tag-name-error">
-                  <Fault role="alert">{error}</Fault>
-                </div>
-              )}
+              <div className="setdraft" inert={loss.asking}>
+                <input
+                  ref={field}
+                  className="fld"
+                  aria-label={t("tags.new_name", { tag: edit.tag })}
+                  aria-invalid={error ? true : undefined}
+                  aria-describedby={error ? "tag-name-error" : undefined}
+                  maxLength={MAX_NAME}
+                  readOnly={busy}
+                  aria-busy={busy || undefined}
+                  onFocus={(e) => e.currentTarget.select()}
+                  onKeyDown={(e) => {
+                    if (busy && e.key === "Escape") e.stopPropagation();
+                  }}
+                  value={edit.name}
+                  onChange={(e) => {
+                    setFailure("");
+                    setEdit({ ...edit, name: e.target.value });
+                  }}
+                />
+                {error && !merge && (
+                  <div id="tag-name-error">
+                    <Fault role="alert">{error}</Fault>
+                  </div>
+                )}
+              </div>
               <WindowFoot>
-                <Button size="sm" variant="ghost" isDisabled={busy} onPress={close}>
-                  {t("crystals.cancel")}
-                </Button>
-                <Button type="submit" size="sm" isPending={busy} isDisabled={!busy && !canSave}>
-                  {t("crystals.save")}
-                </Button>
+                {loss.asking ? (
+                  <Guard
+                    text={t("storage.lose_text")}
+                    back={() => {
+                      loss.back();
+                      requestAnimationFrame(() => field.current?.focus());
+                    }}
+                    onClose={() => {
+                      loss.back();
+                      close();
+                    }}
+                  />
+                ) : (
+                  <>
+                    <Button size="sm" variant="ghost" isDisabled={busy} onPress={loss.close}>
+                      {t("crystals.cancel")}
+                    </Button>
+                    <Button type="submit" size="sm" isPending={busy} isDisabled={!busy && !canSave}>
+                      {t("crystals.save")}
+                    </Button>
+                  </>
+                )}
               </WindowFoot>
             </form>
           </Window>
@@ -330,7 +369,7 @@ export function TagsSection() {
               if (edit) requestAnimationFrame(() => field.current?.focus());
               else focus(merge.from);
             }}
-            onConfirm={(target) => void send(merge.from, target, true)}
+            onConfirm={(target) => void send(merge.from, target, !!merge.target)}
           />
         )}
       </Leaving>

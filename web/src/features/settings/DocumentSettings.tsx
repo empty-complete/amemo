@@ -34,6 +34,7 @@ export function DocumentSettings({ scans }: { scans?: boolean }) {
   const langName = (code: string) => ocrLanguageName(code, i18n.language);
   const { view, save } = useDocumentSettings();
   const folder = useDocumentSave();
+  const sw = useDocumentSave();
   const [path, setPath] = useState("");
   const picker = useFolderPicker();
   const shown = view.data?.docs.path ?? "";
@@ -77,30 +78,34 @@ export function DocumentSettings({ scans }: { scans?: boolean }) {
       },
     );
   };
-  const error = save.error && errorText(save.error, t("region.offline"));
-  const change = save.variables;
+  const chosen = folder.isPending ? folder.variables.docs : shown;
   const folderError =
     folder.error instanceof ApiError && folder.error.code === "not_a_folder"
       ? t("docset.docs_not_found", { path: folder.variables?.docs })
       : folder.error && errorText(folder.error, t("region.offline"));
   const native = picker.available && !picker.failed && !v.docs.locked;
   const { ocr } = v;
-  const on = ocr.mode !== "none" || (save.isPending && change?.ocr === "tesseract");
+  const on = sw.isPending ? sw.variables.ocr !== "none" : ocr.mode !== "none";
+  // При включении служба сама скачивает недостающие языки. Выбор языка — отдельный запрос.
+  const starting = sw.variables?.ocr === "tesseract" && (sw.isPending || sw.isError);
+  const packs = starting && !save.isPending ? sw : save;
+  const change = packs.variables;
   const ticked = ocr.languages.filter((l) => ocr.installed.includes(l));
   const asked = change?.ocr_languages ?? (change?.ocr === "tesseract" ? ocr.languages : []);
   const missing = asked.filter((l) => !ocr.installed.includes(l));
-  const picked = save.isPending && asked.length ? asked : ticked;
+  const downloading = packs.isPending && missing.length > 0;
+  const picked = packs.isPending && asked.length ? asked : ticked;
   const options = [...new Set([...ocr.choices, ...picked])].map((id) => ({
     id,
     text: langName(id),
-    chip: save.isPending && missing.includes(id) ? t("docset.fetching", { langs: langName(id) }) : undefined,
+    chip: downloading && missing.includes(id) ? t("docset.fetching", { langs: langName(id) }) : undefined,
   }));
   return (
     <>
       <Row
         label={t("docset.docs")}
         info={t("docset.docs_info")}
-        value={native && shown ? <span className="docs-path">{shown}</span> : undefined}
+        value={native && chosen ? <span className="docs-path">{chosen}</span> : undefined}
         fault={folderError || (shown && !v.docs.exists && t("docset.docs_missing"))}
         why={shown && !v.docs.exists && t("docset.docs_why")}
         hint={v.docs.locked && t("docset.env")}
@@ -141,21 +146,21 @@ export function DocumentSettings({ scans }: { scans?: boolean }) {
         label={t("docset.ocr")}
         info={t("docset.ocr_info")}
         hint={ocr.locked && t("docset.env")}
-        fault={change?.ocr && !missing.length && error}
+        fault={sw.error && !(starting && missing.length) && errorText(sw.error, t("region.offline"))}
       >
         <Switch
           label={t("docset.ocr")}
           checked={on}
-          disabled={ocr.locked || (save.isPending && !missing.length)}
-          onChange={(active) => save.mutate({ ocr: active ? "tesseract" : "none" })}
+          disabled={ocr.locked || (sw.isPending && !downloading)}
+          onChange={(active) => sw.mutate({ ocr: active ? "tesseract" : "none" })}
         />
       </Row>
-      {on && (
+      {(on || downloading) && (
         <Row
           label={t("docset.ocr_langs")}
           info={!picked.length && t("docset.ocr_no_language")}
           tone="warning"
-          fault={change?.ocr_languages && !missing.length && error}
+          fault={save.error && !missing.length && errorText(save.error, t("region.offline"))}
         >
           <ChipField
             label={t("docset.ocr_langs")}
@@ -163,15 +168,15 @@ export function DocumentSettings({ scans }: { scans?: boolean }) {
             value={picked}
             onChange={(next) => save.mutate({ ocr_languages: next })}
             allLabel={t("docset.ocr_pick")}
-            disabled={ocr.locked || save.isPending}
+            disabled={ocr.locked || packs.isPending}
             required
           />
         </Row>
       )}
-      {save.isError &&
+      {packs.isError &&
         missing.map((id) => (
           <Row key={id} label={langName(id)} fault={t("docset.failed")} why={t("docset.why_failed")}>
-            <Button size="sm" variant="outline" onPress={() => change && save.mutate(change)}>
+            <Button size="sm" variant="outline" onPress={() => change && packs.mutate(change)}>
               {t("docset.retry")}
             </Button>
           </Row>

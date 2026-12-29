@@ -26,6 +26,9 @@ import { otherVersion } from "./versions";
 
 const live = (r: { status: string }) => !["deprecated", "superseded", "rejected"].includes(r.status);
 
+const card = (r: { kind_or_class: string; ref: string }) =>
+  r.kind_or_class === "document" && "bib" in (db.views[r.ref]?.payload ?? {});
+
 const problem = (status: number, title: string, detail?: string) =>
   HttpResponse.json(
     { type: "about:blank", title, status, detail },
@@ -76,6 +79,7 @@ export function filterSummaries<
   else if (folder) items = items.filter((r) => r.folder === folder || r.folder?.startsWith(`${folder}/`));
   if (status.length) items = items.filter((r) => status.includes(r.status));
   if (kind.length) items = items.filter((r) => kind.includes(r.kind_or_class));
+  if (url.pathname.endsWith("/records") && !kind.includes("document")) items = items.filter((r) => !card(r));
   if (tags.length) items = items.filter((r) => tags.every((t) => r.tags?.includes(t)));
   return items.filter(ofProjects(url.searchParams.getAll("project").filter(Boolean)));
 }
@@ -380,12 +384,15 @@ export const handlers = [
   // order=recent — сначала теги новых записей (новые записи стоят в начале db.records)
   http.get("/api/v1/tags", ({ request }) => {
     const url = new URL(request.url);
-    const counts = tagCounts();
+    const counts = tagCounts(db.records.filter(live));
     if (url.searchParams.get("all") === "true") {
       if (["q", "limit", "order"].some((k) => url.searchParams.has(k)))
         return problem(400, "bad_request", "all: q, limit and order are not passed with all=true");
+      const cards = tagCounts(db.records.filter((r) => live(r) && card(r)));
       return HttpResponse.json(
-        [...counts].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([tag, count]) => ({ tag, count })),
+        [...counts]
+          .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+          .map(([tag, count]) => ({ tag, count, documents: cards.get(tag) })),
       );
     }
     const q = (url.searchParams.get("q") ?? "").replace(/^#/, "").toLowerCase();

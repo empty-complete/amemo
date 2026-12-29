@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { CatalystCrystal } from "../../ui/crystal/CatalystCrystal";
+import { dayText } from "../../ui/format";
 import { MovingRows, shortOrder } from "../../ui/motion/RowsMove";
 import { ProviderMark } from "../../ui/ProviderMark";
 import { RegionState } from "../../ui/RegionState";
@@ -34,14 +35,11 @@ export function CrystalAgents({ crystal }: { crystal: string }) {
   const { server } = page.crystal;
   const label = ({ kind, name }: RightsAgent) =>
     name ?? t(kind === "catalyst" ? "keeper.title" : "rights.others");
-  const day = new Intl.DateTimeFormat(i18n.language.startsWith("en") ? "en-GB" : "ru", {
-    day: "numeric",
-    month: "long",
-  });
+  const lang = i18n.language.startsWith("en") ? "en-GB" : "ru";
   const place = ({ kind, since }: RightsAgent) =>
     kind === "catalyst" || kind === "other"
       ? undefined
-      : t(`rights.kind_${kind}`, { day: since && day.format(new Date(since)) });
+      : t(`rights.kind_${kind}`, { day: since && dayText(since, lang) });
   const mark = (agent: RightsAgent) => {
     if (agent.kind === "catalyst") return <CatalystCrystal state="idle" size={32} decorative />;
     if (agent.kind === "other") return <ProviderMark id={agent.who} />;

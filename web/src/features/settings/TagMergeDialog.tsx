@@ -1,11 +1,12 @@
 // A choice of another tag, or the exact target returned by the service after a name collision.
 import { Button } from "@heroui/react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Icon } from "../../ui/icons";
 import { Select } from "../../ui/Select";
 import { SelectFind } from "../../ui/SelectFind";
 import { Window, WindowFoot } from "../../ui/Window";
+import { Guard, useLoss } from "../connections/Guard";
 import "../crystals/crystals.css";
 
 export function TagMergeDialog({
@@ -33,6 +34,14 @@ export function TagMergeDialog({
 }) {
   const { t } = useTranslation();
   const [choice, setChoice] = useState("");
+  // A collision during Rename takes the person back to the same draft. A menu choice would be lost.
+  const loss = useLoss(!!choice, onCancel);
+  const cancel = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!target || busy || loss.asking) return;
+    const frame = requestAnimationFrame(() => cancel.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [target, busy, loss.asking]);
   const into = target ?? (choices.includes(choice) ? choice : "");
   return (
     <Window
@@ -40,7 +49,7 @@ export function TagMergeDialog({
       role="alertdialog"
       describedBy={target ? "tagmerge-text tagmerge-warn" : "tagmerge-warn"}
       busy={busy}
-      onOpenChange={(open) => !open && onCancel()}
+      onOpenChange={(open) => !open && loss.close()}
     >
       {target ? (
         <p id="tagmerge-text" className="crymerge__text">
@@ -52,7 +61,7 @@ export function TagMergeDialog({
           label={t("tags.merge_with")}
           value={into}
           onChange={setChoice}
-          disabled={busy}
+          disabled={busy || loss.asking}
           around={(list) => <SelectFind label={t("tags.search")}>{list}</SelectFind>}
         >
           <option value="" disabled>
@@ -75,19 +84,24 @@ export function TagMergeDialog({
         </p>
       )}
       <WindowFoot>
-        {/* the safe choice takes the focus in a confirmation that cannot be undone */}
-        <Button size="sm" variant="ghost" autoFocus onPress={onCancel} isDisabled={busy}>
-          {t("crystals.cancel")}
-        </Button>
-        <Button
-          size="sm"
-          variant="danger"
-          isDisabled={!into}
-          isPending={busy}
-          onPress={() => onConfirm(into)}
-        >
-          {t("tags.merge_do")}
-        </Button>
+        {loss.asking ? (
+          <Guard text={t("apps.own.lose_choice")} back={loss.back} onClose={onCancel} />
+        ) : (
+          <>
+            <Button size="sm" variant="ghost" ref={cancel} onPress={loss.close} isDisabled={busy}>
+              {t("crystals.cancel")}
+            </Button>
+            <Button
+              size="sm"
+              variant={target ? "danger" : "primary"}
+              isDisabled={!into}
+              isPending={busy}
+              onPress={() => onConfirm(into)}
+            >
+              {t(target ? "tags.merge_do" : "crystals.save")}
+            </Button>
+          </>
+        )}
       </WindowFoot>
     </Window>
   );

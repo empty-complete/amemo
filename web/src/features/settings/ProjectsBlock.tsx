@@ -5,7 +5,7 @@
 // кристалла удаляется, доверие снимается).
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
@@ -222,6 +222,10 @@ function BindForm({
   const [path, setPath] = useState("");
   const loss = useLoss(!!path, onCancel);
   const picker = useFolderPicker();
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (picker.failed) field.current?.focus();
+  }, [picker.failed]);
   const bind = useMutation({
     mutationFn: projectApi.bind,
     onSuccess: (r) => onDone(t("crystals.project_bound", { name: r.crystal_name })),
@@ -265,6 +269,7 @@ function BindForm({
             {typed ? (
               <>
                 <input
+                  ref={field}
                   className="fld"
                   aria-label={t("storage.folder_label")}
                   aria-invalid={!!problem}

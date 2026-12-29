@@ -118,6 +118,29 @@ test("«Переименовать» is there only for the person of the app on 
   expect(router.state.location.search).toMatchObject({ tag: ["метрология"] });
 });
 
+test("tag rows split cards from records and open the matching list", async () => {
+  tagged(["зима"], ["зима"]);
+  const card = db.records.find((r) => r.kind_or_class === "document");
+  if (!card) throw new Error("Missing sample document");
+  card.tags = ["зима", "отчёт"];
+  db.views[card.ref] = { payload: { kind: "document", bib: { type: "report" } } } as never;
+  const user = userEvent.setup();
+  const { router } = await renderWithApp(<Page />);
+  expect(await screen.findByText("2 записи, 1 документ")).toBeVisible();
+  expect(screen.getByText("1 документ")).toBeVisible();
+  const mixed = screen.getByRole("button", { name: "Ещё, #зима" });
+  await waitFor(() => expect(mixed).toBeEnabled());
+  await user.click(mixed);
+  expect(await screen.findByRole("menuitem", { name: "Показать записи" })).toBeVisible();
+  expect(screen.getByRole("menuitem", { name: "Показать документы" })).toBeVisible();
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByRole("button", { name: "Ещё, #отчёт" }));
+  expect(await screen.findAllByRole("menuitem")).toHaveLength(1);
+  await user.click(screen.getByRole("menuitem", { name: "Показать документы" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/records"));
+  expect(router.state.location.search).toMatchObject({ tag: ["отчёт"], kind: ["document"] });
+});
+
 test("rename window: Esc cancels and keeps Settings open, the same name sends nothing", async () => {
   asLocalPerson();
   tagged(["метрология"]);
@@ -140,6 +163,27 @@ test("rename window: Esc cancels and keeps Settings open, the same name sends no
   expect(screen.queryByRole("textbox")).toBeNull();
   expect(sent).not.toHaveBeenCalled();
   server.events.removeAllListeners("request:start");
+});
+
+test("closing a changed tag asks first and Back keeps the typed name", async () => {
+  asLocalPerson();
+  tagged(["метрология"]);
+  const user = userEvent.setup();
+  await renderWithApp(<Page />);
+  await choose(user, "метрология");
+  const field = screen.getByRole("textbox");
+  await user.clear(field);
+  await user.type(field, "metrology");
+  await user.click(screen.getByRole("button", { name: "Закрыть" }));
+  expect(screen.getByText("Набранное пропадёт.").closest(".modal__foot")).toBeTruthy();
+  expect(field).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Назад" }));
+  expect(field).toHaveValue("metrology");
+  await waitFor(() => expect(field).toHaveFocus());
+  await user.click(screen.getByRole("button", { name: "Отмена" }));
+  await user.click(screen.getByText("Закрыть"));
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(db.records[0]?.tags).toEqual(["метрология"]);
 });
 
 test("an invalid new name shows an error under the field, an existing tag passes", async () => {
@@ -179,6 +223,24 @@ test("Enter renames: the line of what changed, the search cleared, the focus on 
   expect(await screen.findByRole("status")).toHaveTextContent("#metrology теперь #метрология");
 });
 
+test("retiring links is reported and prevents Undo even when every record changed", async () => {
+  asLocalPerson();
+  tagged(["метрология"]);
+  server.use(
+    http.post("*/api/v1/tags/rename", () =>
+      answer({ from: "метрология", to: "metrology", links_retired: 2 }),
+    ),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<Page />);
+  await choose(user, "метрология");
+  await user.clear(screen.getByRole("textbox"));
+  await user.type(screen.getByRole("textbox"), "metrology{Enter}");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Снято связей Каталиста с этим тегом: 2.");
+  expect(screen.getByRole("status")).toHaveTextContent("#метрология теперь #metrology");
+  expect(screen.queryByRole("button", { name: "Вернуть" })).toBeNull();
+});
+
 test("partial changes link to the records that kept the tag and cannot be undone", async () => {
   asLocalPerson();
   tagged(["метрология"]);
@@ -202,6 +264,7 @@ test("partial changes link to the records that kept the tag and cannot be undone
   await choose(user, "метрология");
   await user.type(screen.getByRole("textbox"), "x{Enter}");
   const status = await screen.findByRole("alert");
+  expect(status).toHaveTextContent("Снято связей Каталиста с этим тегом: 2.");
   const pending = within(status).getByRole("link", {
     name: "Ждут вашего решения в «Новом», тег остался: 3",
   });
@@ -311,7 +374,7 @@ test("a merge into a tag with a space asks to rename that tag first", async () =
   expect(db.records[0]?.tags).toEqual(["yfxer"]);
 });
 
-test("Esc on the edit buttons cancels the edit only, and does nothing while the rename runs", async () => {
+test("Esc asks about the changed tag only and does nothing while the rename runs", async () => {
   asLocalPerson();
   tagged(["метрология"]);
   let release = () => {};
@@ -338,7 +401,8 @@ test("Esc on the edit buttons cancels the edit only, and does nothing while the 
   expect(screen.getByRole("button", { name: "Отмена" })).toHaveFocus();
   // the first Esc may only close the tooltip of the focused button
   await user.keyboard("{Escape}");
-  if (screen.queryByRole("textbox")) await user.keyboard("{Escape}");
+  if (!screen.queryByText("Набранное пропадёт.")) await user.keyboard("{Escape}");
+  await user.click(screen.getByText("Закрыть"));
   expect(screen.queryByRole("textbox")).toBeNull();
   expect(escaped).not.toHaveBeenCalled();
   await choose(user, "метрология");
@@ -359,12 +423,18 @@ test("Merge with offers only other tags and waits for explicit confirmation", as
   await renderWithApp(<Page />);
   await choose(user, "лето", "Объединить с…");
   const dialog = await screen.findByRole("alertdialog", { name: "Объединить #лето" });
-  const confirm = within(dialog).getByRole("button", { name: "Объединить" });
-  expect(confirm).toBeDisabled();
+  expect(within(dialog).getByRole("button", { name: "Сохранить" })).toBeDisabled();
+  expect(within(dialog).queryByRole("button", { name: "Объединить" })).toBeNull();
   await user.click(within(dialog).getByRole("button", { name: /Объединить с/ }));
   await user.click(await screen.findByRole("option", { name: "#сезон" }));
+  await user.click(within(dialog).getByRole("button", { name: "Отмена" }));
+  expect(within(dialog).getByText("Выбор пропадёт.")).toBeVisible();
+  await user.click(within(dialog).getByRole("button", { name: "Назад" }));
+  await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
+  expect(await within(dialog).findByText("1 запись получит #сезон.")).toBeVisible();
   expect(db.records[0]?.tags).toEqual(["лето"]);
-  await user.click(confirm);
+  await waitFor(() => expect(within(dialog).getByRole("button", { name: "Отмена" })).toHaveFocus());
+  await user.click(within(dialog).getByRole("button", { name: "Объединить" }));
   expect(await screen.findByRole("status")).toHaveTextContent("#лето теперь #сезон");
   expect(screen.queryByRole("button", { name: "Вернуть" })).toBeNull();
 });
