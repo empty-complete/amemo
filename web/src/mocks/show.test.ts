@@ -401,6 +401,9 @@ test("a file becomes a card, takes missing fields and exports only the chosen do
     body: "Измерения",
   });
   const { added } = (await response.json()) as S["DocumentAdded"];
+  const content = `objects/${added[0]?.id}/versions/1/content`;
+  const bytes = await fetch(`${location.origin}/api/v1/${content}`);
+  expect(await bytes.text()).toBe("Измерения");
   const card = added[0]?.card;
   const cards = [card];
   const doc = `documents/${card}`;
@@ -424,6 +427,11 @@ test("a file becomes a card, takes missing fields and exports only the chosen do
   const records = [VERSIONED];
   await call("zotero/send", { records, files: "none" });
   expect(await call("zotero/send/files", { records, files: "linked" })).toMatchObject({ files: 1 });
+  prepareShow("sample");
+  expect(await call(doc)).toMatchObject({
+    files: [{ state: "not_found" }],
+    bib: { publisher: "Метеоприбор" },
+  });
 });
 
 test("the paper, the reader and the file agree on the document", async () => {

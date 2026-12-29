@@ -161,7 +161,12 @@ const stored = (key = KEY) => {
 
 /** В браузере состояние моков живёт в sessionStorage вкладки: переход по адресу его не теряет. */
 export const db = { ...fresh(), ...(stored() ?? {}), reset() {}, save() {} };
-db.reset = () => Object.assign(db, fresh());
+/** Bytes selected in this tab stay in memory and never enter session storage. */
+export const uploads = new Map<string, ArrayBuffer>();
+db.reset = () => {
+  uploads.clear();
+  Object.assign(db, fresh());
+};
 
 export const graphEdges = () => (db.show ? db.graph.edges : [...graphFx.edges, ...db.graph.edges]);
 export const edgeId = ({ src, rel, dst }: GEdge) => `${src}~${rel}~${dst}`;

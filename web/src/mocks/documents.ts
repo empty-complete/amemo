@@ -201,6 +201,8 @@ export function bibliography(r: Row) {
 }
 
 function card(r: Row): S["DocumentCard"] {
+  const path =
+    db.show && r.object ? db.objects[r.object]?.logical_paths[0] : `D:\\Документы\\${r.name ?? r.label}`;
   return {
     id: r.id,
     card: r.card ?? r.id,
@@ -225,7 +227,7 @@ function card(r: Row): S["DocumentCard"] {
               pages: r.pages,
               digest: null,
               state: r.state,
-              ...(r.state === "no_place" ? {} : { path: `D:\\Документы\\${r.name ?? r.label}` }),
+              ...(r.state === "no_place" || !path ? {} : { path }),
               ...(r.name === "scan_0042.pdf" ? { scan: true } : {}),
             },
           ]

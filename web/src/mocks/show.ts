@@ -548,7 +548,15 @@ function documents(restored: boolean) {
     return row;
   });
   documentRows.set(db.show?.documents ?? rows);
-  for (const row of documentRows.listed) row.records = citedBy(row.id).length;
+  for (const row of documentRows.listed) {
+    row.records = citedBy(row.id).length;
+    const file = row.object && db.objects[row.object];
+    if (!restored || !file || file.logical_paths.length) continue;
+    // Dropped files had bytes in memory only. Keep the card without promising a copy.
+    const version = file.versions.find((v) => v.n === row.version);
+    if (version) version.state = "not_found";
+    row.state = "not_found";
+  }
   for (const request of careMock.requests) request.asked = ago(2);
   Object.assign(careMock, { trash: 0, duplicates: 0, scans: 0, changed: 0 });
   documentSettings.docs = { path: "D:\\Документы", exists: true, locked: false };

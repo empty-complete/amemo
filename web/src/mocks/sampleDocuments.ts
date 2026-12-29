@@ -1,12 +1,11 @@
 // Documents in the walkthrough never read a local path or send anything to a registry.
 import { HttpResponse, http } from "msw";
 import type { components } from "../api/schema";
-import { db, newId } from "./db";
+import { db, newId, uploads } from "./db";
 import { bibliography, documentRows, problem, type Row, selected } from "./documents";
 import { writeSample } from "./handlers-d";
 
 type S = components["schemas"];
-const uploads = new Map<string, ArrayBuffer>();
 const searches = new Map<string, S["LookupResults"]>();
 
 function setPlace(id: string, n: number, state: "in_place" | "copy") {
@@ -172,14 +171,6 @@ export const handlersSampleDocuments = [
   http.delete("/api/v1/objects/:id/versions/:n/copy", ({ params }) => {
     if (db.show) return setPlace(String(params.id), Number(params.n), "in_place");
   }),
-  http.get("/api/v1/objects/:id/versions/:n/content", ({ params }) => {
-    if (!db.show) return;
-    const id = String(params.id);
-    const data = uploads.get(id);
-    const file = db.objects[id];
-    if (file && data && params.n === "1")
-      return HttpResponse.arrayBuffer(data.slice(0), { headers: { "content-type": file.media_type } });
-  }),
   http.post("/api/v1/documents/add", async ({ request }) => {
     if (!db.show) return;
     const name = new URL(request.url).searchParams.get("name");
@@ -211,7 +202,7 @@ export const handlersSampleDocuments = [
     for (const row of lost) {
       const file = row.object && db.objects[row.object];
       if (!file || !file.logical_paths.some((path) => path.startsWith(`${paths[0]}\\`))) continue;
-      const version = file.versions.at(-1);
+      const version = file.versions.find((v) => v.n === row.version);
       if (version) version.state = "in_place";
       row.state = "in_place";
       found++;

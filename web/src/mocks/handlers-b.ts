@@ -3,7 +3,7 @@ import type { components } from "../api/schema";
 import { programOf } from "../ui/format";
 import { type LangString, pickText } from "../ui/lang";
 import { byCrystal, crystalOf, unknownCrystal } from "./crystals";
-import { db, edgeId, newId, restoreEdit, retireSample } from "./db";
+import { db, edgeId, newId, restoreEdit, retireSample, uploads } from "./db";
 import { problem as refusal } from "./documents";
 import changes from "./fixtures/changes.json";
 import history from "./fixtures/history-a3.json";
@@ -364,6 +364,11 @@ export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
     return new HttpResponse(null, { status: !version || version.state === "not_found" ? 404 : 200 });
   }),
   http.get("/api/v1/objects/:id/versions/:n/content", async ({ params }) => {
+    const id = String(params.id);
+    const data = db.show && uploads.get(id);
+    const file = db.objects[id];
+    if (file && data && params.n === "1")
+      return HttpResponse.arrayBuffer(data.slice(0), { headers: { "content-type": file.media_type } });
     if (params.id !== MANUAL) return problem(415, "Нет превью в браузере");
     return HttpResponse.arrayBuffer(await pdf(), { headers: { "content-type": "application/pdf" } });
   }),
