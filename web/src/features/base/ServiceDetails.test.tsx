@@ -63,6 +63,7 @@ test("one backup heading, one file choice and the number of files left out", asy
   await openDetails();
   expect(await screen.findByText("Файлов вне бэкапа: 3")).toBeVisible();
   expect(screen.getAllByText("Бэкапы")).toHaveLength(1);
+  expect(screen.getByRole("group", { name: "Бэкапы" })).toHaveTextContent("Файлов вне бэкапа: 3");
   expect(screen.getByRole("checkbox", { name: "С файлами" })).not.toBeChecked();
   expect(screen.queryByRole("button", { name: "С файлами" })).toBeNull();
   expect(screen.getByRole("button", { name: "Сделать бэкап" })).toBeVisible();

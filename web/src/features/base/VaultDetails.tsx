@@ -50,7 +50,7 @@ export function VaultDetails() {
   const missing = t("basepage.unavailable");
   return (
     <div className="vault-details__body">
-      <Group label={t("basepage.backups")} dense>
+      <Group dense>
         <BackupFiles />
         {backups.data ? (
           backups.data.length ? (
