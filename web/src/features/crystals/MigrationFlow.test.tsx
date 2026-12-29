@@ -137,6 +137,7 @@ test("preview with the service's numbers, the name of the new crystal, the run a
   await user.click(screen.getByRole("button", { name: "Подробно" }));
   expect(screen.getByText("2 заметки не пройдут проверку и останутся в Obsidian")).toBeVisible();
   expect(screen.getByText("Холсты .canvas")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Перенести" }).parentElement).toHaveClass("modal__foot");
   // the documents of the vault are not copied, so the vault must stay
   expect(screen.getByText(/На месте: 31/)).toBeInTheDocument();
   expect(screen.getByLabelText("Имя нового кристалла")).toHaveValue("Vault");
@@ -275,6 +276,7 @@ test("again into an existing crystal: changed and edited notes are listed, own e
     const line = (name: string) => within(changes).getByText(name).closest(".migr__line") as HTMLElement;
     expect(within(changes).getByText("Заметки 8, связей 4")).toBeVisible();
     expect(within(changes).getByText("Новых 3, изменённых 5")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Перенести" }).parentElement).toHaveClass("modal__foot");
     expect(line("Нет в источнике")).toHaveTextContent("2");
     expect(within(changes).getByText("Проекты/Мачта.md")).toBeInTheDocument();
     expect(within(changes).getByText("Проекты/Растяжки.md")).toBeInTheDocument();

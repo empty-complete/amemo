@@ -614,13 +614,13 @@ function NewStep({
         <CloudNotes items={(preview.cloud_list ?? []) as Skip[]} />
       </Fold>
       <form
-        className="migr__foot"
+        className="migr__form"
         onSubmit={(e) => {
           e.preventDefault();
           start();
         }}
       >
-        {where}
+        <div className="migr__target">{where}</div>
         <Field label={t("migrate.name")} wrong={wrong}>
           {(input) => (
             <input
@@ -635,9 +635,11 @@ function NewStep({
             />
           )}
         </Field>
-        <Button type="submit" size="sm" isDisabled={!atoms && !elsewhere}>
-          {atoms || elsewhere ? t("migrate.start") : t("migrate.into_nothing")}
-        </Button>
+        <WindowFoot>
+          <Button type="submit" size="sm" isDisabled={!atoms && !elsewhere}>
+            {atoms || elsewhere ? t("migrate.start") : t("migrate.into_nothing")}
+          </Button>
+        </WindowFoot>
       </form>
     </>
   );
@@ -820,7 +822,7 @@ function IntoStep({
           </section>
         )
       )}
-      <div className="migr__foot">
+      <div className="migr__target">
         {where}
         <div className="uifield">
           <span aria-hidden="true">{t("migrate.into_crystal")}</span>
@@ -841,6 +843,8 @@ function IntoStep({
             ))}
           </Select>
         </div>
+      </div>
+      <WindowFoot>
         <Button
           size="sm"
           isDisabled={!into || against.isFetching || (!work && !into.links)}
@@ -848,7 +852,7 @@ function IntoStep({
         >
           {label}
         </Button>
-      </div>
+      </WindowFoot>
     </>
   );
 }
@@ -1080,7 +1084,7 @@ function RunStep({
           <Warning key={w} text={serviceText(t, w)} all={[]} />
         ))}
       </Fold>
-      <div className="migr__foot">
+      <WindowFoot>
         <Button
           size="sm"
           onPress={() => {
@@ -1092,7 +1096,7 @@ function RunStep({
         >
           {t("migrate.open")}
         </Button>
-      </div>
+      </WindowFoot>
     </div>
   );
 }
