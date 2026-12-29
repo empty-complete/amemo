@@ -43,7 +43,7 @@ const open = (url: string) => {
 const KEEP = 1600;
 
 type Mark = (found: HTMLElement | null | undefined) => void;
-type Position = { n: number; top: number; height: number; scroll: number; viewport: number };
+type Position = { n: number; top: number; height: number; scroll: number; viewport: number; size?: PageSize };
 
 /** Одна страница: место нужной высоты сразу, холст и слой текста — когда страница рядом с видимой областью. */
 function Sheet({
@@ -51,6 +51,7 @@ function Sheet({
   n,
   scale,
   drawWidth,
+  panel,
   size,
   onSize,
   root,
@@ -62,6 +63,7 @@ function Sheet({
   n: number;
   scale: number;
   drawWidth: number;
+  panel: boolean;
   size: { w: number; h: number };
   onSize: (n: number, size: PageSize) => void;
   root: HTMLElement | null;
@@ -103,7 +105,9 @@ function Sheet({
       // Рисуем с запасом на поля. Позже ширина текста меняет только масштаб готового слоя.
       const draw = drawWidth / v.width;
       const viewport = p.getViewport({ scale: draw });
-      const ratio = globalThis.devicePixelRatio || 1;
+      // Текст панели может быть шире окна. Даём холсту запас, не раздувая его из-за мелкого шрифта.
+      const extra = panel ? Math.min(2, Math.max(1, area.min / draw)) : 1;
+      const ratio = (globalThis.devicePixelRatio || 1) * extra;
       const canvas = document.createElement("canvas");
       canvas.width = Math.floor(viewport.width * ratio);
       canvas.height = Math.floor(viewport.height * ratio);
@@ -138,7 +142,7 @@ function Sheet({
       // далеко от видимой области холст освобождается, место под страницу остаётся
       el.replaceChildren();
     };
-  }, [near, doc, n, drawWidth, onSize, onText]);
+  }, [near, doc, n, drawWidth, panel, onSize, onText]);
 
   // Выделение меняет только разметку текста. Прокрутка не трогает ни текст, ни холст.
   const key = quotes.join("\n");
@@ -284,7 +288,8 @@ export default function PdfPage({
   const target = quotePage ?? initial;
   const room = Math.max(1, width - 16) * (zoom ? 1.5 : 1);
   const paper = base?.w ?? 1;
-  const scale = pageScale(layout, current, paper, room);
+  const panel = !!onOpen;
+  const scale = pageScale(layout, current, paper, room, panel);
   const onSize = useCallback(
     (n: number, size: PageSize) => {
       setLayout((seen) => addPage(seen, n, size, paper));
@@ -312,13 +317,13 @@ export default function PdfPage({
       const middle = (prev.scroll + prev.viewport / 2 - prev.top) / prev.height;
       el.scrollTop = top + middle * height - el.clientHeight / 2;
     }
-    position.current = { n: current, top, height, scroll: el.scrollTop, viewport: el.clientHeight };
     const size = layout.sizes.get(current);
-    if (size && !zoom) {
-      const center = sheet.offsetLeft + (size.left + size.read / 2) * scale;
-      el.scrollLeft = center - el.clientWidth / 2;
+    position.current = { n: current, top, height, scroll: el.scrollTop, viewport: el.clientHeight, size };
+    if (size && !zoom && (!panel || prev?.size !== size || prev?.height !== height)) {
+      const gap = Math.max(0, (el.clientWidth - size.read * scale) / 2);
+      el.scrollLeft = sheet.offsetLeft + size.left * scale - gap;
     }
-  }, [current, layout, scale, zoom]);
+  }, [current, layout, scale, zoom, panel]);
 
   const onText = useCallback((n: number, hasText: boolean) => {
     setSelectable((seen) => {
@@ -338,11 +343,11 @@ export default function PdfPage({
       opened.current = true;
       scrollWithin(found);
       if (position.current && view.current) position.current.scroll = view.current.scrollTop;
-      if (zoom && view.current)
+      if ((zoom || panel) && view.current)
         view.current.scrollLeft +=
           found.getBoundingClientRect().left - view.current.getBoundingClientRect().left - 24;
     },
-    [quotes.length, zoom, picker],
+    [quotes.length, zoom, picker, panel],
   );
 
   const onScroll = () => {
@@ -489,8 +494,9 @@ export default function PdfPage({
                 key={n}
                 doc={doc}
                 n={n}
-                scale={pageScale(layout, n, paper, room)}
+                scale={pageScale(layout, n, paper, room, panel)}
                 drawWidth={room / MIN_READ}
+                panel={panel}
                 size={layout.sizes.get(n) ?? base}
                 onSize={onSize}
                 root={root}

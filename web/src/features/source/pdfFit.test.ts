@@ -1,11 +1,25 @@
 import { addPage, pageInView, pageScale, pdfFit } from "./pdfFit";
 
-const line = (x: number, width: number) => ({ str: "строка", width, transform: [1, 0, 0, 1, x, 40] });
+const line = (x: number, width: number) => ({ str: "строка", width, transform: [12, 0, 0, 12, x, 40] });
 
 test("масштаб по ширине всех строк с учётом полей листа", () => {
-  expect(pdfFit(600, [line(110, 320), line(90, 410)], 10)).toEqual({ read: 450, left: 60, measured: true });
-  expect(pdfFit(600, [line(240, 20)])).toEqual({ read: 450, left: 25, measured: true });
-  expect(pdfFit(600, [])).toEqual({ read: 600, left: 0, measured: false });
+  const text = { read: 450, measured: true, min: 11 / 12 };
+  expect(pdfFit(600, [line(110, 320), line(90, 410)], 10)).toEqual({ ...text, left: 60 });
+  expect(pdfFit(600, [line(240, 20)])).toEqual({ ...text, left: 25 });
+  expect(pdfFit(600, [])).toEqual({ read: 600, left: 0, measured: false, min: 0 });
+});
+
+test("панель даёт основному тексту 11 пикселей, не считая заголовок и сноски за весь текст", () => {
+  const items = [
+    { ...line(10, 30), height: 12 },
+    { ...line(10, 260), height: 5, str: "Строка основного текста" },
+    { ...line(10, 10), height: 2 },
+  ];
+  const page = { w: 600, h: 800, ...pdfFit(600, items, 0, 2) };
+  const layout = addPage({ widest: 0, sizes: new Map() }, 1, page, page.w);
+  expect(pageScale(layout, 1, page.w, 300)).toBe(11 / 10);
+  expect(pageScale(layout, 1, page.w, 800)).toBe(800 / 520);
+  expect(pageScale(layout, 1, page.w, 300, false)).toBe(300 / 520);
 });
 
 test("короткий заголовок не обрезает следующую страницу, а возврат не меняет масштаб", () => {
@@ -30,7 +44,7 @@ test("широкая таблица и скан не уменьшают текс
   const layout = addPage(addPage(first, 2, table, page.w), 3, scan, page.w);
   expect(pageScale(layout, 1, page.w, 464)).toBe(pageScale(first, 1, page.w, 464));
   expect(pageScale(layout, 1, page.w, 464)).toBe(464 / 480);
-  expect(pageScale(layout, 2, page.w, 464)).toBe(464 / 1050);
+  expect(pageScale(layout, 2, page.w, 464)).toBe(11 / 12);
   expect(pageScale(layout, 3, page.w, 464)).toBe(464 / 600);
 });
 
