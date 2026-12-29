@@ -85,27 +85,64 @@ def site():
         server.server_close()
 
 
+def found(*asked):
+    """What the check says of the model; the rest of its answer has a test of its own."""
+    out = own_model.check(*asked)
+    return {"result": out["result"], "models": out["models"]}
+
+
 def test_check_asks_only_for_search_and_never_relies_on_the_list(site, caplog, monkeypatch):
     s = site()
     monkeypatch.setenv("HTTP_PROXY", "http://localhost:1")
     monkeypatch.setenv("NO_PROXY", "")
     url = s.url.replace("127.0.0.1", "localhost") + "/"
-    assert own_model.check(url, KEY, NAME) == {"result": "answers", "models": [NAME]}
+    assert found(url, KEY, NAME) == {"result": "answers", "models": [NAME]}
     auth = "Bearer " + KEY
     assert s.calls == [("/api/v1/models", auth, None),
                        ("/api/v1/chat/completions", auth, {"stream": False, "model": NAME,
                                                            "messages": [{"role": "user", "content": own_model.PROBE}]})]
     s.list_status = 403
     s.reply = reply('```json\n{"search": "rain"}\n```')
-    assert own_model.check(url, "", NAME) == {"result": "answers", "models": []}
+    assert found(url, "", NAME) == {"result": "answers", "models": []}
     assert [c[1] for c in s.calls[-2:]] == [None, None]
     for status, text, code in ((200, "I do not know", "no_search"), (200, '{"search":""}', "no_search"),
                                (502, KEY, "silent"), (401, KEY, "key_refused"), (403, KEY, "key_refused"),
                                (404, KEY, "no_model"), (200, KEY, "no_search")):
         s.status, s.reply = status, reply(text)
-        assert own_model.check(url, KEY, NAME) == {"result": code, "models": []}
+        assert found(url, KEY, NAME) == {"result": code, "models": []}
     assert KEY not in caplog.text
     assert KEY not in repr(own_model.Model(url, KEY, NAME))
+
+
+def test_without_a_name_the_first_model_of_this_computer_is_tried_and_sizes_are_told(site, monkeypatch):
+    s = site()
+    rows = [{"id": "nomic-embed-text"}, {"id": NAME}, {"id": "phi-4-mini"}]
+    s.models = {"data": rows, "models": [{"name": NAME, "size": 9_300_000_000}, {"name": "phi-4-mini", "size": "2 GB"},
+                                         {"name": "gone", "size": 1}, None]}
+    names = [m["id"] for m in rows]
+    out = own_model.check(s.url, "", "")
+    assert out.pop("seconds") > 0
+    assert out == {"result": "answers", "models": names, "sizes": {}, "name": NAME}
+    assert [c[0] for c in s.calls] == ["/api/v1/models", "/api/v1/chat/completions"]
+    assert s.calls[-1][2]["model"] == NAME
+    monkeypatch.setitem(own_model.SIZES, s.server_port, own_model.SIZES[11434])
+    s.calls.clear()
+    assert own_model.check(s.url, "", "phi-4-mini")["sizes"] == {NAME: 9_300_000_000}
+    assert [c[0] for c in s.calls] == ["/api/v1/models", "/api/tags", "/api/v1/chat/completions"]
+    # nothing to try: only the list was asked for
+    for status, models, result in ((200, {"data": [{"id": "nomic-embed-text"}]}, "no_model"), (200, {}, "no_model"),
+                                   (401, {}, "key_refused"), (404, {}, "silent")):
+        s.list_status, s.models = status, models
+        s.calls.clear()
+        out = own_model.check(s.url, "", "")
+        assert (out["result"], out["name"], out["seconds"]) == (result, "", None)
+        assert not [c for c in s.calls if c[2]]
+    # neither the list nor the answers are there: the address is wrong, not the name
+    s.status = 404
+    assert own_model.check(s.url, "", NAME)["result"] == "silent"
+    with pytest.raises(chat.ChatError) as err:
+        own_model.check("https://models.example/v1", "", "")
+    assert err.value.code == "own_name_invalid"
 
 
 def test_missing_model_messages_are_recognized_but_never_repeated(site, caplog):
@@ -115,7 +152,7 @@ def test_missing_model_messages_are_recognized_but_never_repeated(site, caplog):
                                     (400, "MODEL x NOT FOUND", "no_model"),
                                     (422, "Invalid request", "silent")):
         s.status, s.reply = status, {"error": {"code": status, "message": f"{message} ({KEY})"}}
-        assert own_model.check(s.url, KEY, NAME) == {"result": result, "models": [NAME]}
+        assert found(s.url, KEY, NAME) == {"result": result, "models": [NAME]}
         with pytest.raises(chat.ChatError) as err:
             own_model.answer(own_model.Model(s.url, KEY, NAME), "hello")
         assert err.value.code == "own_" + result
@@ -193,7 +230,7 @@ def test_broken_empty_oversized_and_redirected_answers_never_repeat_the_key(site
         assert err.value.code == "own_silent" and KEY not in str(err.value)
     s.redirect = other.url.replace("127.0.0.1", "localhost")
     s.status = s.list_status = 307
-    assert own_model.check(s.url, KEY, NAME) == {"result": "silent", "models": []}
+    assert found(s.url, KEY, NAME) == {"result": "silent", "models": []}
     assert not other.calls and KEY not in caplog.text
 
 

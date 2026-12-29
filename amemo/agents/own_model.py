@@ -9,7 +9,7 @@ import http.client
 import json
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import timezone
 from threading import Lock
 from urllib.parse import urlsplit
@@ -26,6 +26,8 @@ ANSWER_BYTES = 1 << 20
 LIST_BYTES = 4 << 20
 PROBE = 'Return only a JSON object for a note lookup about rain, in this form: {"search":"rain"}.'
 WORKS = ("answers", "no_search")
+# Ollama and LM Studio by their usual ports: their own list says what a model takes, the common one does not.
+SIZES = {11434: ("/api/tags", "name", "size"), 1234: ("/api/v1/models", "key", "size_bytes")}
 
 
 @dataclass(frozen=True)
@@ -39,8 +41,6 @@ class Model:
         if (not isinstance(self.key, str) or len(self.key) > accounts.KEY_MAX
                 or not re.fullmatch(r"[!-~]*", self.key)):
             raise chat.ChatError(400, "own_key_invalid", "the model key must be a token")
-        if not _name(self.name, self.key):
-            raise chat.ChatError(400, "own_name_invalid", "enter the model name")
         if (not isinstance(self.address, str) or len(self.address) > 2048 or not self.address.isprintable()
                 or any(c in self.address for c in ("?", "#", "\\", " "))
                 or _contains_key(self.address, self.key)):
@@ -58,14 +58,21 @@ class Model:
             raise chat.ChatError(400, "bad_address", "enter the model address") from None
         if parts.scheme == "http" and host not in remote.LOOPBACK:
             raise chat.ChatError(400, "not_https", "use https outside this computer")
+        # without a name an address of this computer can only be checked: see _found
+        if not _name(self.name, self.key) and not (self.name == "" and self.here):
+            raise chat.ChatError(400, "own_name_invalid", "enter the model name")
 
     @property
     def host(self):
         return (urlsplit(self.address).hostname or "").encode("idna").decode("ascii").lower()
 
     @property
+    def here(self):
+        return self.host in remote.LOOPBACK
+
+    @property
     def timeout(self):
-        return HERE if self.host in remote.LOOPBACK else OUTSIDE
+        return HERE if self.here else OUTSIDE
 
 
 def _contains_key(value, key):
@@ -78,18 +85,18 @@ def _name(value, key):
             and value == value.strip() and not _contains_key(value, key))
 
 
-def _request(model, end, *, prompt=None, cancel=None):
+def _request(model, end, *, path=None, prompt=None, cancel=None):
     """Only a status and parsed data. Even a bad HTTP status line or a diagnostic may repeat the key."""
     parts = urlsplit(model.address)
     port = parts.port or (443 if parts.scheme == "https" else 80)
-    path = remote.request_path(parts).rstrip("/")
+    base = remote.request_path(parts).rstrip("/")
     headers = {"Accept": "application/json"}
     if model.key:
         headers["Authorization"] = "Bearer " + model.key
     if prompt is None:
-        method, path, body, limit = "GET", path + "/models", None, LIST_BYTES
+        method, path, body, limit = "GET", path or base + "/models", None, LIST_BYTES
     else:
-        method, path, limit = "POST", path + "/chat/completions", ANSWER_BYTES
+        method, path, limit = "POST", base + "/chat/completions", ANSWER_BYTES
         headers["Content-Type"] = "application/json"
         body = json.dumps({"model": model.name, "stream": False,
                            "messages": [{"role": "user", "content": prompt}]}).encode()
@@ -187,26 +194,57 @@ def answer(model, prompt, cancel=None):
     return _ask(model, prompt, time.monotonic() + model.timeout, cancel)
 
 
+def _sizes(model, names, end):
+    """Bytes on the disk by model name, for the list of the window. A nicety: without an answer there are none."""
+    port = urlsplit(model.address).port
+    if not names or not model.here or port not in SIZES:
+        return {}
+    path, name, size = SIZES[port]
+    rows = _request(model, end, path=path)[1].get("models")
+    return {row[name]: row[size] for row in (rows if isinstance(rows, list) else [])
+            if isinstance(row, dict) and row.get(name) in names and type(row.get(size)) is int and row[size] > 0}
+
+
+def _found(status, names):
+    """The model to try when the person named none, or why there is none to try."""
+    if status in (401, 403):
+        return "", "key_refused"
+    if status != 200:
+        return "", "silent"
+    # a model that only turns texts into vectors stands in the same list and cannot answer
+    return next((n for n in names if "embed" not in n.lower()), ""), "no_model"
+
+
 def check(address, key, name):
     """The list is a convenience, never evidence for or against the requested model."""
     model = Model(address, key, name)
     end = time.monotonic() + model.timeout
-    status, data = _request(model, min(end, time.monotonic() + LIST_TIMEOUT))
+    listed = min(end, time.monotonic() + LIST_TIMEOUT)
+    status, data = _request(model, listed)
     offered = data.get("data") if status == 200 else None
     models = [m["id"] for m in offered if isinstance(m, dict) and _name(m.get("id"), key)] \
         if isinstance(offered, list) else []
+    out = {"result": None, "models": models, "sizes": _sizes(model, models, listed), "name": name, "seconds": None}
+    if not name:
+        out["name"], out["result"] = _found(status, models)
+        if not out["name"]:
+            return out
+        model = replace(model, name=out["name"])
+    began = time.monotonic()
     try:
         reply = _ask(model, PROBE, end)
     except chat.ChatError as exc:
         if exc.code not in ("own_key_refused", "own_no_model", "own_silent"):
             raise
         result = exc.code.removeprefix("own_")
-    else:
-        reply, _ = chat.split_theme(reply)
-        choice = chat._reply_object(chat.split_followups(reply)[0])
-        query = choice.get("search") if isinstance(choice, dict) else None
-        result = "answers" if isinstance(query, str) and query.strip() else "no_search"
-    return {"result": result, "models": models}
+        # no list and no answers under this address: a part of it is missing, not the model
+        return {**out, "result": "silent" if result == "no_model" and status == 404 else result}
+    seconds = max(round(time.monotonic() - began, 1), 0.1)
+    reply, _ = chat.split_theme(reply)
+    choice = chat._reply_object(chat.split_followups(reply)[0])
+    query = choice.get("search") if isinstance(choice, dict) else None
+    result = "answers" if isinstance(query, str) and query.strip() else "no_search"
+    return {**out, "result": result, "seconds": seconds}
 
 
 def read(conn):
@@ -264,7 +302,7 @@ class Checks:
         when = spending.now()
         with self.lock:
             if self.pending is ticket and out["result"] in WORKS:
-                self.proof = (_fingerprint(model), out["result"], when)
+                self.proof = (_fingerprint(replace(model, name=out["name"])), out["result"], when)
         return {**out, "checked_at": when.isoformat()}
 
     def save(self, conn, body):

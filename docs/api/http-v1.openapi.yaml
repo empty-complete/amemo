@@ -13537,7 +13537,7 @@ components:
       required: [address, name]
       properties:
         address: { type: string, maxLength: 2048, description: "Base URL including the path. HTTP is allowed only on localhost, 127.0.0.1 and ::1." }
-        name: { type: string, minLength: 1, maxLength: 156 }
+        name: { type: string, maxLength: 156, description: "Empty only for a check of an address on this computer: the first model of its list is tried." }
         key: { type: string, writeOnly: true, maxLength: 400, description: "Omit to reuse the saved key at the identical address only. An empty string clears it." }
     OwnModel:
       type: object
@@ -13563,6 +13563,9 @@ components:
       properties:
         result: { type: string, enum: [answers, no_search, silent, key_refused, no_model] }
         models: { type: array, items: { type: string }, description: "Names offered by this address for this check only." }
+        sizes: { type: object, additionalProperties: { type: integer }, description: "Bytes on the disk by name, where Ollama or LM Studio on this computer tell them." }
+        name: { type: string, description: "The model that was tried, empty when there was none." }
+        seconds: { type: [number, "null"], description: "How long the model took to answer, null without an answer." }
         checked_at: { type: string, format: date-time }
     ChatAgents:
       type: object
