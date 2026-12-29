@@ -154,6 +154,30 @@ test("every place keeps the grid: one right edge, two widths of a control, reada
   for (const [width, ends] of edges) expect([...ends], `the right edges at ${width}`).toHaveLength(1);
 });
 
+test("the weekly limit on a phone puts the name above the value and the list", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await seed(page);
+  const sheet = await openPlace(page, "keeper/usage");
+  await loaded(sheet);
+  const layout = await sheet.locator(".setview__body").evaluate((body) => {
+    const row = body.appendChild(document.createElement("div"));
+    row.className = "settings__row";
+    row.dataset.value = "";
+    row.innerHTML = `
+      <span class="settings__label">Каталисту в неделю</span>
+      <span class="setvalue"><span class="catalyst__whole">Доля пока неизвестна</span></span>
+      <span class="settings__ctl"><button type="button" class="button">До 10 %</button></span>`;
+    const [name, value, list] = [...row.children].map((x) => x.getBoundingClientRect());
+    if (!name || !value || !list) return null;
+    return {
+      full: name.width === row.getBoundingClientRect().width,
+      below: list.top >= name.bottom && value.top >= name.bottom,
+      beside: value.right <= list.left && value.top < list.bottom && list.top < value.bottom,
+    };
+  });
+  expect(layout).toEqual({ full: true, below: true, beside: true });
+});
+
 test("both outline buttons keep their border in a window footer", async ({ page }) => {
   await seed(page);
   const sheet = await openPlace(page, "general");
