@@ -783,10 +783,7 @@ export default ({ base, t, open, shot, box, find, json, phone, versionRows, vers
       now.events.push(["answer", { yes: true, room: "room-1", key: "key-1", from: { name } }]);
       await says("agreed", t("live.with", { names: name }));
       now.refuses = { status: 409, code: "room_full" };
-      await line.getByText(t("live.alone"), { exact: true }).waitFor();
-      await line.locator(".infotip__btn").click();
-      await line.locator(".infotip__text").waitFor();
-      await says("alone", t("live.alone"));
+      await says("alone", t("live.full"));
       await show(page, ref);
       await write(page);
       await press(line, t("live.together"));

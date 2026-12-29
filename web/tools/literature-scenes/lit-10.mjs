@@ -37,7 +37,7 @@ export default ({ t, open, shot, find }) => ({
     );
     await open(page, "/ui/base");
     await page.getByRole("button", { name: t("basepage.backups"), exact: true }).click();
-    const notice = page.locator(".backup-files__notice");
+    const notice = page.locator(".backup-files");
     await notice.waitFor({ timeout: 5000 });
     await notice.scrollIntoViewIfNeeded();
     await shot(page, "lit10-backup-notice");

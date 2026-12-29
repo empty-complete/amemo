@@ -2835,6 +2835,17 @@ const scenes = {
     await page.waitForTimeout(300);
     await shot(page, "35-move-dialog-many", { dialog: await box(page.locator(".modal")) });
     await page.keyboard.press("Escape");
+    await page.locator(".modal").waitFor({ state: "detached" });
+    // the chosen records again: the window that saves them to a file
+    const save = bar.getByRole("button", { name: t("recordList.download") });
+    if (await save.isVisible()) await save.click();
+    else {
+      await more.click();
+      await page.getByRole("menuitem", { name: t("recordList.download") }).click();
+    }
+    const file = page.getByRole("dialog", { name: t("bundles.dialog") });
+    await file.waitFor();
+    await shot(page, "35-export-picked", { dialog: await box(file) });
   },
   // 36. переезд: выбор приложения и просмотр выгрузок Notion и Evernote по образцам tests/fixtures/notion-export и
   // tests/fixtures/evernote (папки по пути). Только просмотр: кристалл не создаётся.
@@ -2900,7 +2911,7 @@ const scenes = {
     const name = page.getByLabel(t("migrate.name"));
     await name.waitFor();
     await page.waitForTimeout(300);
-    const foot = page.locator(".migr__foot");
+    const foot = page.locator(".migr .modal__foot");
     await shot(page, "36-migration-preview", { foot: await box(foot) });
     const details = page.getByRole("button", { name: t("migrate.details") });
     await details.click();
@@ -2970,8 +2981,12 @@ const scenes = {
       await shot(page, "41-news-open" + suffix);
       await child.locator(".news-word").last().click();
       await child.locator("[role=alert]").waitFor();
-      await page.locator(".need[data-group] > .need-actions button").last().click();
-      await page.locator(".need[data-group] > .need-text [role=alert]").waitFor();
+      // the group says nothing of its own while the failed row under it does
+      const all = page.locator(".need[data-group] > .need-actions button").last();
+      await all.click();
+      await page.waitForTimeout(400);
+      await page.locator(".need[data-group] > .need-actions [aria-busy]").waitFor({ state: "detached" });
+      await child.locator("[role=alert]").waitFor();
       await shot(page, "41-news-failed" + suffix);
     });
   },
@@ -5534,12 +5549,12 @@ const scenes = {
     await page.getByLabel(t("migrate.name")).waitFor();
     // «В существующий» takes the crystal that already holds this vault (scene 36 moved it into «Заметки Obsidian»)
     // the row is what a person presses; React Aria's hidden input lies under it
-    await page.locator(".migr__foot .uicheck", { hasText: t("migrate.target_into") }).click();
+    await page.locator(".migr__target .uicheck", { hasText: t("migrate.target_into") }).click();
     const changes = page.getByRole("region", { name: t("migrate.into_title") });
     await changes.waitFor();
     await page.waitForTimeout(300);
     await shot(page, "74-migration-into-preview", { changes: await box(changes) });
-    await page.locator(".migr__foot > button").click();
+    await page.locator(".migr .modal__foot > button").click();
     await page.locator(".migr__done").waitFor({ timeout: 60_000 });
     await page.waitForTimeout(400);
     await shot(page, "74-migration-into-result");

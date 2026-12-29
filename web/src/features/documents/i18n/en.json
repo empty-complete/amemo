@@ -247,12 +247,10 @@
     "backup": {
       "do": {
         "with_files": "With files",
-        "make": "Back up",
-        "ok": "Got it"
+        "make": "Back up"
       },
       "outside": "Files outside the backup: {{count}}",
-      "text": "The backup holds document text.",
-      "notice": "Backup without files: {{count}}."
+      "text": "The backup holds document text."
     },
     "export": {
       "latex": "LaTeX · .bib",
