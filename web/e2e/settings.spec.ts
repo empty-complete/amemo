@@ -72,9 +72,14 @@ const offGrid = (sheet: Locator, finished: boolean) =>
       if (!strict) continue;
       const least = row.closest("[data-dense]") ? 40 : 56;
       if (box(row).height < least - 0.5) say(row, `${box(row).height} high`);
-      // on a phone a list of short names keeps its buttons beside them: with a wide font a name takes two lines
+      // On a phone a name may wrap, but no part of it may be clipped.
+      if (phone) {
+        for (const x of all(row, ".setitem__name > :first-child, .setitem__note"))
+          if (x.scrollWidth > x.clientWidth) say(x, "name or note cut short");
+      }
       const most = (x: Element) => (phone && x.closest("[data-short]") && !x.matches(".button") ? 2 : 1);
-      for (const x of all(row, ".settings__label:not([data-lines]), .setitem__name > :first-child, .button"))
+      const names = phone ? "" : ", .setitem__name > :first-child";
+      for (const x of all(row, `.settings__label:not([data-lines]), .button${names}`))
         if (lines(x) > most(x)) say(x, `${lines(x)} lines`);
       // the last cell of a list touches the edge; a control does, and so does every line it takes on a phone
       const cells = all(row, ".setitem__act, .setitem__menu").map(box);
@@ -126,7 +131,7 @@ const sizes = (isMobile: boolean) =>
         { width: 1024, height: 768 },
       ];
 
-test("every place keeps the grid: one right edge, two widths of a control, a name on one line", async ({
+test("every place keeps the grid: one right edge, two widths of a control, readable names", async ({
   page,
   isMobile,
 }) => {
@@ -213,6 +218,8 @@ test("a key has its letter mark before the Apps page loads", async ({ page }) =>
     return { lineHeight, fontSize };
   });
   expect(style.lineHeight).toBe(style.fontSize);
+  const apps = await openPlace(page, "apps");
+  await expect(apps.locator('.apps [data-place^="key:"] .setitem__note').first()).toBeVisible();
 });
 
 test("speech and library progress bars have the theme and height of the search bar", async ({ page }) => {
@@ -248,7 +255,11 @@ test("a column stays where it is when a row, a button or the last «…» goes",
       ul.innerHTML = ["one", "two"]
         .map(
           (name) => `<li class="setitem">
-            <span class="setitem__text"><span class="setitem__name"><span>${name}</span></span></span>
+            <span class="setitem__text">
+              <span class="setitem__name">
+                <span>${name}</span><span class="setitem__note">you</span><span class="infotip"></span>
+              </span>
+            </span>
             <span class="setitem__act"><button type="button" class="button">Open</button></span>
             <span class="setitem__menu">
               <button type="button" class="button button--icon-only" aria-haspopup="menu"></button>
@@ -260,6 +271,12 @@ test("a column stays where it is when a row, a button or the last «…» goes",
       return ul;
     });
     await expect(sheet.locator(".setview__page")).toHaveAttribute("data-tail", "");
+    const gap = await list.evaluate((ul) => {
+      const note = ul.querySelector(".setitem__note");
+      const name = note?.previousElementSibling;
+      return note && name && note.getBoundingClientRect().left - name.getBoundingClientRect().right;
+    });
+    expect(gap).toBeCloseTo(4);
     /** The right ends of the controls of the page and of the buttons of the list. */
     const ends = () =>
       sheet.evaluate((el) =>

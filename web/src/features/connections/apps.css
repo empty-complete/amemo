@@ -302,7 +302,7 @@
     width: 8.5rem;
     min-width: 0;
   }
-  /* where it is goes under the name; the place of a key and the day beside a right give way */
+  /* Where it is goes under the name. The day beside a right gives way. */
   .apps .setitem__name {
     flex-wrap: wrap;
   }
@@ -313,7 +313,6 @@
   .apps__os::before {
     content: none;
   }
-  .apps .setitem__note:has(> .apps__os--at),
   .apps__when {
     display: none;
   }
