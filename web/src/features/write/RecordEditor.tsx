@@ -46,7 +46,7 @@ import {
   untouched,
   withStart,
 } from "./drafts";
-import { type Asking, FieldRow, RowLook } from "./fields";
+import { type Asking, FieldRow } from "./fields";
 import { HAND } from "./hands";
 import { KindPicker } from "./KindPicker";
 import { endText, type From, landText, tellHeld } from "./land";
@@ -1128,7 +1128,6 @@ export function RecordEditor(p: RecordEditorProps) {
     <KindPicker
       crystal={p.crystal}
       value={d.kind}
-      field
       onConfigure={p.onConfigure}
       kinds={p.recordId ? undefined : offered}
       onChange={(nt: Template) => {
@@ -1332,13 +1331,11 @@ export function RecordEditor(p: RecordEditorProps) {
               />
             </Suspense>
             {!p.recordId && !lost && (
-              <RowLook.Provider value="page">
-                <dl className="facts facts--edit">
-                  <FieldRow p={{}} name={t("record.p_kind")} icon="stack">
-                    {kindField}
-                  </FieldRow>
-                </dl>
-              </RowLook.Provider>
+              <dl className="facts facts--edit">
+                <FieldRow p={{}} name={t("record.p_kind")}>
+                  {kindField}
+                </FieldRow>
+              </dl>
             )}
           </>
         ) : (

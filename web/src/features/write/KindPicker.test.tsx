@@ -9,9 +9,9 @@ afterEach(() => vi.restoreAllMocks());
 async function open(value: string) {
   const user = userEvent.setup();
   await renderWithApp(<KindPicker value={value} onChange={() => {}} />);
-  const pill = await screen.findByRole("button", { name: /^Вид: / });
-  expect(pill).toHaveClass("pill", "kind");
-  await user.click(pill);
+  const field = await screen.findByRole("button", { name: /^Вид: / });
+  expect(field).toHaveClass("fld", "kindbtn");
+  await user.click(field);
   const list = within(await screen.findByRole("dialog", { name: "Вид" }));
   await list.findByRole("button", { name: "Заметка" });
   return { user, list };

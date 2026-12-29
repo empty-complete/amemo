@@ -12,7 +12,7 @@ import { HeldBy } from "../live/HeldBy";
 import { conditionOf, type Value } from "../record/Facts";
 import { QUOTED, Quote, sourceName } from "../record/Sources";
 import { useDocumentNames } from "../source/documentNames";
-import { FieldRow, type FieldsOf, FormRow, Gist, OwnRows, RowLook } from "./fields";
+import { FieldRow, type FieldsOf, FormRow, Gist, OwnRows } from "./fields";
 import {
   type Draft,
   type DraftSource,
@@ -247,17 +247,17 @@ export function RecordForm({
   );
   const showSummary = fresh && (began.summary || (lost && !!draft.summary.trim()));
   const summary = (
-    <FieldRow p={rowsOf} name={t("record.p_summary")} icon="text" keys={["summary_plain"]}>
+    <FieldRow p={rowsOf} name={t("record.p_summary")} keys={["summary_plain"]}>
       <Gist p={rowsOf} />
     </FieldRow>
   );
   const kindRow = (
-    <FieldRow p={{}} name={t("record.p_kind")} icon="stack">
+    <FieldRow p={{}} name={t("record.p_kind")}>
       {kind}
     </FieldRow>
   );
   return (
-    <RowLook.Provider value="page">
+    <>
       {main && <MainValue p={p} f={main} />}
       {!fresh && began.lead && (
         <div className="rec__lead" data-field="summary_plain" inert={waitsFor(p, "summary_plain")}>
@@ -281,7 +281,6 @@ export function RecordForm({
                       {!i && addSource}
                     </>
                   }
-                  icon="file"
                   keys={["sources"]}
                 >
                   <SourceField
@@ -328,7 +327,7 @@ export function RecordForm({
             <FormRow key={f.key} p={p} f={f} name={name} />
           ))}
           {!draft.sources.length && (
-            <FieldRow p={p} name={sourceWord} icon="file" keys={["sources"]} error={issues?.sources[0]}>
+            <FieldRow p={p} name={sourceWord} keys={["sources"]} error={issues?.sources[0]}>
               <button
                 type="button"
                 className="fld srcfld__go"
@@ -360,6 +359,6 @@ export function RecordForm({
         </button>
       )}
       {parts.links}
-    </RowLook.Provider>
+    </>
   );
 }

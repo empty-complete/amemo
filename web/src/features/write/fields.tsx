@@ -1,7 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   type ComponentProps,
-  createContext,
   type KeyboardEvent,
   type ReactNode,
   useContext,
@@ -16,7 +15,7 @@ import { q } from "../../api/queries";
 import { DayField } from "../../ui/DayField";
 import { FirstLine, twins } from "../../ui/FirstLine";
 import { unitLabel } from "../../ui/format";
-import { Icon, type IconName } from "../../ui/icons";
+import { Icon } from "../../ui/icons";
 import { type LangString, langOf, pickText, useText } from "../../ui/lang";
 import type { RoomPerson } from "../live/collab";
 import { HeldBy } from "../live/HeldBy";
@@ -36,17 +35,6 @@ import "../record/record.css";
 import "./i18n/load";
 import "./write.css";
 import { Select } from "../../ui/Select";
-
-const ICON: Record<FormField["type"], IconName> = {
-  object: "link",
-  record: "link",
-  quantity: "ruler",
-  date: "calendar",
-  period: "calendar",
-  choice: "stack",
-  tags: "tag",
-  text: "dash",
-};
 
 /** A pick closes the list. Nothing stays selected in the field, so React Aria would keep the list open under the
  *  pointer, and the next Tab would take the option the pointer happens to lie on. */
@@ -597,14 +585,10 @@ export interface FieldsOf {
   shut?: boolean;
 }
 
-/** page: the rows «word – field» of a stored record, in the grid of the page it is read on (record/Facts.tsx). */
-export const RowLook = createContext<"form" | "page">("form");
-
 /** A row of the form: its word and its field. keys: the fields of the record it writes into. */
 export function FieldRow({
   p,
   name,
-  icon,
   keys = [],
   error,
   need,
@@ -612,7 +596,6 @@ export function FieldRow({
 }: {
   p: Pick<FieldsOf, "holder" | "shut">;
   name: ReactNode;
-  icon: IconName;
   keys?: string[];
   error?: string;
   /** The kind asks for it, and it stands empty. */
@@ -620,41 +603,23 @@ export function FieldRow({
   children: ReactNode;
 }) {
   const { t } = useTranslation();
-  const page = useContext(RowLook) === "page";
   const held = keys.map((key) => p.holder?.(key)).find(Boolean) ?? null;
   const waits = (keys.length > 0 && p.shut) || !!held || undefined;
-  const marks = { "data-field": keys[0], "data-invalid": error ? true : undefined };
-  const field = (
-    <>
-      {children}
-      {need && !error && <span className="need">{t("card.need")}</span>}
-      {error && (
-        <span className="fielderr" role="alert">
-          {error}
-        </span>
-      )}
-    </>
-  );
-  if (page)
-    return (
-      <div className="facts__row" {...marks}>
-        <dt>
-          {typeof name === "string" ? <span>{name}</span> : name}
-          <HeldBy person={held} />
-        </dt>
-        <dd inert={waits}>{field}</dd>
-      </div>
-    );
   return (
-    <div className="prop" {...marks}>
-      <span className="k">
-        <Icon name={icon} size={14} />
-        <span>{name}</span>
-      </span>
-      <span className="v" inert={waits}>
-        {field}
-      </span>
-      <HeldBy person={held} />
+    <div className="facts__row" data-field={keys[0]} data-invalid={error ? true : undefined}>
+      <dt>
+        {typeof name === "string" ? <span>{name}</span> : name}
+        <HeldBy person={held} />
+      </dt>
+      <dd inert={waits}>
+        {children}
+        {need && !error && <span className="need">{t("card.need")}</span>}
+        {error && (
+          <span className="fielderr" role="alert">
+            {error}
+          </span>
+        )}
+      </dd>
     </div>
   );
 }
@@ -691,7 +656,6 @@ export function FormRow({ p, f, name }: { p: FieldsOf; f: FormField; name?: stri
     <FieldRow
       p={p}
       name={word ?? capital(label, lang)}
-      icon={ICON[f.type]}
       keys={storedKeys(f)}
       error={p.issues[f.key]}
       need={!!f.required && empty}
@@ -759,7 +723,6 @@ export function OwnRows({ p, addable = true }: { p: FieldsOf; addable?: boolean 
             key={f.key}
             p={{}}
             name={capital(pickText(f.label, lang), lang)}
-            icon="link"
             need={!!f.required && !v.length && !asking?.waits.length}
           >
             <RefField
@@ -774,13 +737,7 @@ export function OwnRows({ p, addable = true }: { p: FieldsOf; addable?: boolean 
         );
       })}
       {own.map((x) => (
-        <FieldRow
-          key={JSON.stringify(x.was ?? x.property)}
-          p={p}
-          name={x.label}
-          icon="dash"
-          keys={["qualifiers"]}
-        >
+        <FieldRow key={JSON.stringify(x.was ?? x.property)} p={p} name={x.label} keys={["qualifiers"]}>
           <input
             className="fld"
             aria-label={x.label}
@@ -806,7 +763,7 @@ export function OwnRows({ p, addable = true }: { p: FieldsOf; addable?: boolean 
         </FieldRow>
       ))}
       {adding && (
-        <FieldRow p={{}} name="" icon="plus">
+        <FieldRow p={{}} name="">
           <input
             className="fld"
             // biome-ignore lint/a11y/noAutofocus: поле появилось по нажатию «+ Свойство» — фокус ожидаем
