@@ -506,6 +506,29 @@
 .docs-compare tr[data-diff] td {
   font-weight: 600;
 }
+@media (max-width: 40rem) {
+  .docs-compare,
+  .docs-compare thead,
+  .docs-compare tbody {
+    display: block;
+  }
+  .docs-compare tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .docs-compare thead th:first-child {
+    display: none;
+  }
+  .docs-compare tbody th:first-child {
+    grid-column: 1 / -1;
+    width: auto;
+    border: 0;
+    padding-bottom: 0;
+  }
+  .docs-compare td {
+    padding-top: var(--s-2xs);
+  }
+}
 .docs-question {
   display: grid;
   gap: var(--s-xs);

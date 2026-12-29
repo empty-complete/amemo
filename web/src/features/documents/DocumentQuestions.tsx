@@ -197,13 +197,16 @@ function Pair({
               </tr>
             </thead>
             <tbody>
-              {["name", "authors", "year", "file", "records"].map((key, i) => (
-                <tr key={key} data-diff={left[i] !== right[i] || undefined}>
-                  <th scope="row">{t(`docs.pair.${key}`)}</th>
-                  <td>{left[i] || "—"}</td>
-                  <td>{right[i] || "—"}</td>
-                </tr>
-              ))}
+              {["name", "authors", "year", "file", "records"].map((key, i) => {
+                if (!left[i] && !right[i]) return null;
+                return (
+                  <tr key={key} data-diff={left[i] !== right[i] || undefined}>
+                    <th scope="row">{t(`docs.pair.${key}`)}</th>
+                    <td>{left[i] || "—"}</td>
+                    <td>{right[i] || "—"}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         )}
