@@ -385,6 +385,7 @@ test("доступность формы: поиск записи — combobox с
   );
   await renderWithApp(<Deviation />, "/new");
   const was = await screen.findByRole("combobox", { name: "Было" });
+  expect(screen.getByLabelText("К чему относится")).toHaveAttribute("placeholder", "Найти запись");
   await user.type(was, "Анкер");
   expect(await screen.findByRole("listbox")).toBeInTheDocument();
   expect(was).toHaveAttribute("aria-expanded", "true");

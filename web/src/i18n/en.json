@@ -782,7 +782,7 @@
   "pick": {
     "title": "Source",
     "search": "Find a file by name, title or author",
-    "upload": "Upload a file",
+    "upload": "Add a file",
     "prev": "Previous page",
     "next": "Next page",
     "select_hint": "Select the quote on the page and it goes into the field below.",
@@ -1589,7 +1589,7 @@
       "model_unattested": "Both models must come from Claude Code or OpenAI with an API key.",
       "model_unpinned": "Choose a model from the provider's list.",
       "executor_unsupported": "Choose a program from the list in the Catalyst settings.",
-      "executor_missing": "The program was not found. Install it or choose another.",
+      "executor_missing": "The program is not installed. Choose another.",
       "reviewer_unavailable": "The check did not run. Proposals wait.",
       "model_unavailable": "The model was unavailable. Catalyst will try again.",
       "timeout": "The program took too long and was stopped.",
@@ -2096,7 +2096,7 @@
       "decided": "Decided",
       "decided_help": "What was done instead",
       "about": "Concerns",
-      "about_search": "Find a node or a record",
+      "about_search": "Find a record",
       "missing": {
         "was": "Say what happened",
         "failed": "Say what is wrong",
