@@ -12,23 +12,33 @@ vi.mock("./uploadObject", () => ({ uploadObject: vi.fn() }));
 vi.mock("../source/PdfPage", () => ({
   default: ({
     page,
+    quotePage,
     url,
     onSelectText,
     onPage,
   }: {
     page: number;
+    quotePage: number;
     url: string;
-    onSelectText?: (s: string, n: number) => void;
+    onSelectText?: (s: string, n: number, spans: string[]) => void;
     onPage?: (n: number) => void;
   }) => (
     <>
-      <button type="button" data-url={url} onClick={() => onSelectText?.("Первая цитата", page)}>
+      <button
+        type="button"
+        data-url={url}
+        data-quote-page={quotePage}
+        onClick={() => onSelectText?.("Первая цитата", page, ["Первая цитата.", "Другие слова"])}
+      >
         выделить на странице {page}
       </button>
       <button type="button" onClick={() => onPage?.(2)}>
         Следующая страница
       </button>
-      <button type="button" onClick={() => onSelectText?.("Погрешность ±2 % в диапазоне от 10 до 90 %", 2)}>
+      <button
+        type="button"
+        onClick={() => onSelectText?.("Погрешность ±2 % в диапазоне от 10 до 90 %", 2, [])}
+      >
         выделить на странице 2
       </button>
     </>
@@ -64,19 +74,40 @@ test("PDF: найти файл, выделить цитату на страни�
   );
 });
 
-test.each([false, true])("страница выделения сохраняется до ручной замены цитаты (%s)", async (replace) => {
+test.each([
+  ["Первая цитата", "1"],
+  ["Первая цитата.", "1"],
+  ["Первая цитата!", "2"],
+  ["Другие слова", "2"],
+])("после прокрутки выделение и небольшая правка на той же странице: %s", async (quote, page) => {
   const user = userEvent.setup();
   const pick = vi.fn();
   await renderWithApp(<SourcePicker open onClose={() => {}} onPick={pick} />);
   await user.click(await screen.findByRole("button", { name: /Руководство_МС-1.pdf/ }));
-  await user.click(await screen.findByRole("button", { name: "выделить на странице 1" }));
+  const select = await screen.findByRole("button", { name: "выделить на странице 1" });
+  await user.click(select);
   await user.click(screen.getByRole("button", { name: "Следующая страница" }));
-  const quote = replace ? "Другие слова" : "Первая цитата";
   const field = screen.getByRole("textbox", { name: "Цитата" });
-  if (replace) fireEvent.change(field, { target: { value: quote } });
+  if (quote !== "Первая цитата") fireEvent.change(field, { target: { value: quote } });
+  expect(select).toHaveAttribute("data-quote-page", page);
   await user.click(screen.getByRole("button", { name: "Добавить" }));
   expect(pick).toHaveBeenCalledWith(
-    expect.objectContaining({ selectors: [{ type: "page", value: replace ? "2" : "1" }], quote }),
+    expect.objectContaining({ selectors: [{ type: "page", value: page }], quote }),
+  );
+});
+
+test("введённая вручную цитата следует за счётчиком страниц", async () => {
+  const user = userEvent.setup();
+  const pick = vi.fn();
+  await renderWithApp(<SourcePicker open onClose={() => {}} onPick={pick} />);
+  await user.click(await screen.findByRole("button", { name: /Руководство_МС-1.pdf/ }));
+  const select = await screen.findByRole("button", { name: "выделить на странице 1" });
+  await user.type(screen.getByRole("textbox", { name: "Цитата" }), "Вторая цитата");
+  await user.click(screen.getByRole("button", { name: "Следующая страница" }));
+  expect(select).toHaveAttribute("data-quote-page", "2");
+  await user.click(screen.getByRole("button", { name: "Добавить" }));
+  expect(pick).toHaveBeenCalledWith(
+    expect.objectContaining({ selectors: [{ type: "page", value: "2" }], quote: "Вторая цитата" }),
   );
 });
 

@@ -14,6 +14,7 @@ import { fileVersion } from "../documents/fileVersion";
 import { useLook } from "../documents/useLook";
 import { MarkdownView, SelectQuote, SlidesView } from "../source/FileViews";
 import { fileKind, useSheetNames } from "../source/kind";
+import { findQuote, normalize } from "../source/quote";
 import { SheetPreview } from "../source/SheetPreview";
 import { fileType } from "../source/SourcePanel";
 import { TextFragment } from "../source/TextFragment";
@@ -24,6 +25,19 @@ import "../documents/i18n/load";
 const PdfPage = lazy(() => import("../source/PdfPage"));
 const DocxView = lazy(() => import("../source/DocxView"));
 type Obj = components["schemas"]["ObjectView"];
+
+/** При небольшой правке узнаём выделение по общему началу и концу. */
+function smallEdit(before: string, after: string) {
+  const a = normalize(before);
+  const b = normalize(after);
+  const length = Math.min(a.length, b.length);
+  let start = 0;
+  let end = 0;
+  while (start < length && a[start] === b[start]) start++;
+  while (start + end < length && a.at(-1 - end) === b.at(-1 - end)) end++;
+  const total = Math.max(a.length, b.length);
+  return start + end > 0 && total - start - end <= Math.max(1, total / 4);
+}
 
 /** Bbox протяжкой по картинке: доли ширины и высоты, как селектор amemo. */
 function BoxPick({ src, alt, onPick }: { src: string; alt: string; onPick: (b: string) => void }) {
@@ -93,6 +107,7 @@ export function SourcePicker({
   const [prefix, setPrefix] = useState("");
   const [suffix, setSuffix] = useState("");
   const [quote, setQuote] = useState("");
+  const selection = useRef<{ text: string; spans: string[] } | null>(null);
   const [place, setPlace] = useState<{ type: string; value: string }[]>([]);
   const [type, setType] = useState<ObjectType | undefined>(undefined);
   const list = useInfiniteQuery({ ...q.objectPages(text, type), enabled: open && !chosen });
@@ -121,6 +136,7 @@ export function SourcePicker({
     setPrefix("");
     setSuffix("");
     setQuote("");
+    selection.current = null;
     setPlace([]);
     setPage(1);
     setSlide(1);
@@ -137,15 +153,26 @@ export function SourcePicker({
     version === latest ? obj?.sheets : undefined,
   );
   const hint = <p className="muted pick__hint">{t("pick.select_hint")}</p>;
-  const pdfQuote = (text: string, n: number) => {
+  const pdfQuote = (text: string, n: number, spans: string[]) => {
+    // При прокрутке дальний лист освобождается. Для правки храним только текст листа выделения.
+    selection.current = { text, spans };
     setQuote(text);
-    setPlace(text ? [{ type: "page", value: String(n) }] : []);
+    setPlace([{ type: "page", value: String(n) }]);
   };
+  const changeQuote = (text: string) => {
+    setQuote(text);
+    const picked = selection.current;
+    if (picked && (!smallEdit(picked.text, text) || !findQuote(picked.spans, text))) {
+      selection.current = null;
+      setPlace([]);
+    }
+  };
+  const quotePage = Number(place[0]?.value) || page;
   const done = () => {
     if (!obj || !version) return;
     const selectors =
       kind === "pdf"
-        ? [{ type: "page", value: (quote && place[0]?.value) || String(page) }]
+        ? [{ type: "page", value: String(quotePage) }]
         : kind === "slides"
           ? [{ type: "slide", value: String(slide) }]
           : place;
@@ -297,7 +324,7 @@ export function SourcePicker({
                   hint={hint}
                   url={contentUrl(obj.id, version.n)}
                   page={1}
-                  quotePage={Number(place[0]?.value) || undefined}
+                  quotePage={quotePage}
                   onPage={setPage}
                   quotes={quote ? [quote] : []}
                   onSelectText={pdfQuote}
@@ -424,10 +451,7 @@ export function SourcePicker({
                 className="fld"
                 rows={2}
                 value={quote}
-                onChange={(e) => {
-                  if (kind === "pdf") pdfQuote(e.target.value, page);
-                  else setQuote(e.target.value);
-                }}
+                onChange={(e) => changeQuote(e.target.value)}
               />
             </label>
           )}
