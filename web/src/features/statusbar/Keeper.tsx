@@ -12,9 +12,10 @@ import type { CrystalState } from "../../ui/crystal/state";
 import { useCatalystCrystalState } from "../../ui/crystal/useCatalystCrystalState";
 import { dayText, modelTitle } from "../../ui/format";
 import { providerOfAgent } from "../../ui/ProviderMark";
-import { clientName, keeperOf, profileOf, useConnections } from "../chat/api";
+import { clientName, profileOf } from "../chat/api";
 import { askPanel, ownerKey, retryQuestion, seenJob, useResult } from "../chat/results";
-import { providerOf, useAccounts, useModels, useNotices, useProviders, useRefresh } from "../keeper/api";
+import { providerOf, useAccounts, useModels, useNotices, useRefresh } from "../keeper/api";
+import { type Power, useKeeper } from "../keeper/power";
 import {
   heldOf,
   passRequest,
@@ -101,15 +102,19 @@ function keeperProblem(input: {
   signingIn: boolean;
   account?: string;
   disconnected: boolean;
+  power: Power["state"];
 }) {
   if (input.offline) return "offline";
   if (input.failed) return "failed";
+  if (input.power === "reading") return null;
+  if (input.power === "off") return "off";
   if (input.state === "background_error" && input.pass) return null;
   if (input.auth) {
     if (input.signingIn) return "signin";
     const signedIn = input.account === "signed_in" || input.account === "api_key";
     return input.checked && signedIn ? "failed" : "signin";
   }
+  if (input.power === "none") return "disconnected";
   if (input.state === "error" || input.state === "background_error") return "failed";
   return input.disconnected ? "disconnected" : null;
 }
@@ -126,18 +131,18 @@ export function Keeper({
   onChat: () => void;
 }) {
   const { t } = useTranslation();
-  const { query, session, owner, busy: asking } = useConnections();
+  const open = place.open === "keeper";
+  const { connections, keeper, listed: accounts, power } = useKeeper(open);
+  const { query, session, owner, busy: asking } = connections;
   const person = ownerKey(session.data?.base, session.data?.agent);
   const result = useResult(person);
-  const open = place.open === "keeper";
-  const keeper = keeperOf(query.data);
   const agent = keeper ?? query.data?.agents.find((a) => a.slot === "linker");
   const pass = usePass();
   const activity = query.data?.activity;
   // The own model answers in the panel only; a refusal of a pass belongs to the agent that does the pass.
   const passes = ["background_error", "organizing", "reviewing", "reading"].includes(activity?.state ?? "");
   const client = (passes && pass.m?.executors.linker.client) || agent?.client || "";
-  const providers = useProviders(open && owner).data?.providers;
+  const providers = accounts.data?.providers;
   const provider = providerOf(providers, client);
   const id = provider?.id ?? providerOfAgent(`model:${client}`) ?? client;
   const name = provider?.name ?? clientName(client);
@@ -156,7 +161,7 @@ export function Keeper({
     query.fetchStatus === "paused" ||
     (error instanceof ApiError && error.status === 0);
   const reason = reasonBase(activity?.reason || agent?.reason || "");
-  const disconnected = !keeper || activity?.state === "offline" || activity?.state === "disconnected";
+  const disconnected = activity?.state === "offline" || activity?.state === "disconnected";
   const auth = reason === "auth_required";
   const account = provider?.account.state;
   const refusal = auth ? JSON.stringify([person, client, activity?.state, activity?.thread]) : null;
@@ -176,7 +181,8 @@ export function Keeper({
     checked: checked === refusal,
     signingIn: !!finish,
     account,
-    disconnected: !query.isPending && disconnected,
+    disconnected,
+    power: power.state,
   });
   const current = limits.shown.find((p) => p.provider === id && p.state !== "unavailable");
   const top = current && fullest(current);
@@ -224,6 +230,7 @@ export function Keeper({
       if (reason.includes("timeout")) return t("statusbar.timeout", { name });
       return t(`maintenance.reason.${reason}`, { defaultValue: t("statusbar.failed") });
     }
+    if (problem === "off") return t("keeper.idle");
     if (problem) return t(`statusbar.${problem}`);
     if (result) return t("statusbar.ready", { title: result.title });
     if (crystal.state === "listening" || crystal.state === "answering")
@@ -260,7 +267,8 @@ export function Keeper({
     setPending(true);
     setFailed(false);
     try {
-      if (problem === "signin") {
+      if (problem === "off") await power.turnOn();
+      else if (problem === "signin") {
         setFinish(await login.mutateAsync(id));
         await refreshProviders();
       } else if (error || offline) {
@@ -286,7 +294,7 @@ export function Keeper({
     }
   };
   const signedOut = problem === "signin" || problem === "disconnected";
-  const showLimits = owner && !signedOut && !query.isPending;
+  const showLimits = owner && !signedOut && power.state === "on";
   const available = showLimits && limits.shown.length > 0;
   const { open: part, show } = place;
   useLayoutEffect(() => {
@@ -300,9 +308,11 @@ export function Keeper({
   // the message itself waits in the panel, so the window leads there and nowhere else: only his work can be stopped,
   // and what the person has stopped can be started
   const waits = !problem && !working && !paused && !!(result || notice || held);
-  const label = hint ? t("statusbar.catalyst_tip", { state: hint }) : title;
+  const label = problem === "off" ? text : hint ? t("statusbar.catalyst_tip", { state: hint }) : title;
   const usage = place.phone && available && part === "usage";
   const deed = signedOut ? "sign_in" : "retry";
+  const muted = problem === "disconnected" || problem === "off";
+  const reading = !problem && power.state === "reading";
   // blue — a thing is ready or he has something to say, yellow — he needs the person or a limit is near, a ring — seen
   // and not opened, not answered
   const dot = ((): Dot | null => {
@@ -325,7 +335,7 @@ export function Keeper({
         name={usage ? t("statusbar.limits") : title}
         label={label}
         tip={label}
-        tone={problem ? (problem === "disconnected" ? "muted" : "warn") : undefined}
+        tone={problem ? (muted ? "muted" : "warn") : undefined}
         item={
           <>
             <span className="sbar__figure" data-problem={problem ?? undefined}>
@@ -360,12 +370,12 @@ export function Keeper({
               )}
               {failed && <p role="alert">{t("statusbar.again")}</p>}
               <div className="small__buttons">
-                {!problem && (
+                {!problem && !reading && (
                   <Button size="sm" variant="primary" onPress={panel}>
                     {t(result || waits ? "statusbar.open" : "statusbar.ask")}
                   </Button>
                 )}
-                {!waits && (
+                {!waits && !reading && (
                   <Button
                     size="sm"
                     variant="outline"
@@ -373,7 +383,9 @@ export function Keeper({
                     isDisabled={!problem && !running && (busy || high || pass.running || !!pass.line)}
                     onPress={act}
                   >
-                    {t(`statusbar.${problem ? deed : running ? "pause" : "run"}`)}
+                    {problem === "off"
+                      ? t("keeper.turn_on")
+                      : t(`statusbar.${problem ? deed : running ? "pause" : "run"}`)}
                   </Button>
                 )}
               </div>

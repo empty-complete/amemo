@@ -123,7 +123,14 @@ export function useOpening(cancel: () => void, own: () => void) {
   const [pressed, setPressed] = useState(() => addressPending(s));
   const [wanted, want] = useState<number | null>(null);
   const [opened, setOpened] = useState<string | null>(null);
-  const start = useMutation({ mutationFn: startCloud, onSuccess: put, onError: () => want(null) });
+  const start = useMutation({
+    mutationFn: startCloud,
+    onSuccess: (answer) => {
+      put(answer);
+      setPressed(true);
+    },
+    onError: () => want(null),
+  });
 
   const url = page?.url;
   const at = page?.step;
@@ -137,8 +144,8 @@ export function useOpening(cancel: () => void, own: () => void) {
   }, [wanted, url, at]);
 
   const go = () => {
-    setPressed(true);
     if (page) {
+      setPressed(true);
       setOpened(page.url);
       openPage(page.url);
       return;
@@ -147,9 +154,11 @@ export function useOpening(cancel: () => void, own: () => void) {
     start.mutate();
   };
 
-  const policy = s && (pressed || s.enabled) ? policyPage(s) : null;
+  // Only [Try again] on the refusal itself keeps that step while the helper starts.
+  const retrying = start.isPending && wanted === null;
+  const policy = s && (pressed || s.enabled) && (!start.isPending || retrying) ? policyPage(s) : null;
   const shut = pressed && !start.isPending && (s?.state === "off" || s?.state === "error");
-  const forbidden = !!policy && (policy.only || s?.state === "off" || s?.state === "error");
+  const forbidden = !!policy && (policy.only || shut || retrying);
   const bad = start.error
     ? errorText(start.error, t("region.offline"))
     : forbidden
@@ -190,7 +199,6 @@ export function useOpening(cancel: () => void, own: () => void) {
           variant="outline"
           isPending={start.isPending}
           onPress={() => {
-            setPressed(true);
             want(null);
             start.mutate();
           }}

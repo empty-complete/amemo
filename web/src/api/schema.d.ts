@@ -14005,6 +14005,8 @@ export interface components {
             /** @description The question in work, in whichever window it was asked; null when nothing is asked */
             asking?: components["schemas"]["ChatQuestion"] | null;
             enabled: boolean;
+            /** @description Whether Catalyst accepts new jobs, independent of background work */
+            catalyst_enabled?: boolean;
             paused: boolean;
             independent_review: boolean;
             agents: (components["schemas"]["MaintenanceExecutor"] & {

@@ -211,7 +211,7 @@ export function chatHandlers(sample?: Talk, scene: CatalystScene = {}) {
       activity = { state: pass.state, reason: pass.reason ?? null };
     }
     if (asking?.stage) activity = { state: asking.stage, reason: null };
-    return { ...state, agents: rows, asking, activity };
+    return { ...state, agents: rows, asking, activity, catalyst_enabled: resourceSettings.enabled };
   };
   const path = "/api/v1/chat/conversations/:slot";
   const list = () => ({

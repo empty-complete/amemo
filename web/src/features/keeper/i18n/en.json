@@ -18,8 +18,6 @@
     "no_answer": "The last answer did not arrive",
     "late": "{{name}} did not answer in time.",
     "kept": "The question is kept in the panel.",
-    "idle": "Catalyst is off",
-    "turn_on": "Turn on",
     "model_failed": "The model “{{model}}” did not start",
     "not_started": "The model did not start",
     "retry": "Try again",

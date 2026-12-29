@@ -1098,8 +1098,10 @@ def test_switch_off_stops_new_jobs_and_lets_running_ones_finish(compare, pg, mon
     assert pg.execute("SELECT state FROM catalyst_job").fetchone()[0] in ("completed", "partial")
     denied = client.post(URL, json={**body, "client_key": "after-switch"})
     assert denied.status_code == 409 and denied.json()["code"] == "catalyst_off"
+    assert client.get("/api/v1/chat/agents").json()["catalyst_enabled"] is False
     assert client.put("/api/v1/catalyst/settings", json={"enabled": "no"}).status_code == 400
     client.put("/api/v1/catalyst/settings", json={"enabled": True}).raise_for_status()
+    assert client.get("/api/v1/chat/agents").json()["catalyst_enabled"] is True
     assert client.post(URL, json={**body, "client_key": "after-switch"}).status_code == 200
 
 

@@ -43,7 +43,19 @@ export function Computers({
     return d && !Number.isNaN(d.getTime()) ? dayText(d, i18n.language) : "";
   };
   // the name is whatever that computer called itself: only the same code on both screens shows it is one's own
-  const question = (c: Computer) => t("identity.is_yours", { name: computerName(c), code: c.shown });
+  const question = (c: Computer) => {
+    const clean = computerName(c)
+      .replace(/[\p{Quotation_Mark}\p{Cf}]/gu, "")
+      .replace(/[\s\p{Cc}]+/gu, " ")
+      .trim();
+    const chars = Array.from(clean || c.key.slice(0, 4));
+    const name = chars.length > 40 ? `${chars.slice(0, 39).join("")}…` : chars.join("");
+    return (
+      <>
+        {t("identity.is_yours", { name })} <code dir="ltr">{c.shown}</code>?
+      </>
+    );
+  };
   const yes = async (c: Computer, pass?: string) => {
     if (pass === undefined && me.key?.state === "locked") {
       setPassword("");

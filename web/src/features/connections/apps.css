@@ -112,6 +112,12 @@
 }
 
 /* ---------- the windows ---------- */
+/* The quiet link is a third button, so window.css cannot see the pair. */
+.appwin .modal__foot:has(> .apps__link) > .button {
+  flex: var(--foot-button, 0 0 auto);
+  min-width: var(--foot-least, 10.5rem);
+  max-width: 100%;
+}
 /* what is said or offered beside them stands at the left */
 .appwin .modal__foot > :is(.apps__live, .apps__link, .setfault, p) {
   margin-inline-end: auto;

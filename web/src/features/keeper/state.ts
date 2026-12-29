@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, data } from "../../api/client";
 import type { components } from "../../api/schema";
-import { useConnections } from "../chat/api";
+import { type Connections, useConnections } from "../chat/api";
 import "../chat/dialogue-i18n/CatalystTexts";
 
 type Schemas = components["schemas"];
@@ -18,14 +18,14 @@ export type Spent = Schemas["CatalystUsage"];
 export type Pass = Schemas["MaintenancePass"];
 
 /** The choices the service keeps for answers, connections and money: GET and PUT /catalyst/settings. */
-export function useSpending() {
+export function useSpending(read = true) {
   const qc = useQueryClient();
-  const { scope, owner } = useConnections();
+  const { scope, owner, key: agents } = useConnections();
   const key = ["catalyst-resources", ...scope];
   const query = useQuery({
     queryKey: key,
     queryFn: async () => data(await api.GET("/catalyst/settings")),
-    enabled: owner,
+    enabled: read && owner,
     retry: false,
   });
   const save = useMutation({
@@ -35,6 +35,8 @@ export function useSpending() {
       data(await api.PUT("/catalyst/settings", { body })),
     onSuccess: (now, sent) => {
       qc.setQueryData(key, now);
+      if (sent.enabled !== undefined)
+        qc.setQueryData<Connections>(agents, (old) => old && { ...old, catalyst_enabled: now.enabled });
       if (sent.followups === undefined) return;
       void qc.invalidateQueries({ queryKey: ["owner-chat"] });
       void qc.invalidateQueries({ queryKey: ["dialogue-history"] });
