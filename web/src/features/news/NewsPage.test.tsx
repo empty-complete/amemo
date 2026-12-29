@@ -200,6 +200,10 @@ test("granting access needs a second press and the code is only in the question"
   const dialog = await screen.findByRole("dialog", { name: "Доступ для Claude" });
   const allow = within(dialog).getByRole("button", { name: "Разрешить" });
   await waitFor(() => expect(allow).toBeEnabled());
+  expect(allow).toHaveClass("button--primary");
+  expect(within(dialog).getByRole("button", { name: "Отклонить" })).toHaveClass("button--ghost");
+  expect(dialog).toHaveTextContent("Свои");
+  expect(dialog).toHaveTextContent("Облачные");
   expect(screen.queryByText("K7M-2QX")).toBeNull();
   await user.click(allow);
   expect(await screen.findByText("K7M-2QX")).toBeVisible();

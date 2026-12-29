@@ -417,6 +417,22 @@ html[data-w="slim"] .news-over:has(+ .rec) {
   white-space: normal;
 }
 
+/* Each right and its crystals share one row beside the choice. */
+.news-access .settings__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  row-gap: 0;
+  min-height: var(--set-h);
+  padding-block: 0;
+}
+.news-access .settings__ctl {
+  grid-area: 1 / 2 / 3 / 3;
+}
+.news-access .settings__hint {
+  margin: 0;
+  padding: 0;
+}
+
 /* Source beside the sheet. */
 .main__in:has(.news-document) {
   max-width: none;
