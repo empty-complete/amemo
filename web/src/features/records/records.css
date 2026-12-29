@@ -276,6 +276,9 @@
   order: 3;
   gap: var(--s-xs);
 }
+.record-list > .recfilters:first-child {
+  padding-top: var(--sheet-inset, 0);
+}
 .record-list .recfilters:empty {
   display: none;
 }
