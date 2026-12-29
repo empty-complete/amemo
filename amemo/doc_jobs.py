@@ -356,7 +356,7 @@ def undo(conn, store, job_id, *, agent: str) -> dict:
                     "SELECT 1 FROM atom a JOIN atom_current r ON r.atom_id = a.id WHERE a.id = %s AND r.id = %s "
                     "AND a.status <> 'verified' AND a.status <> ALL(%s)", (key, revision, document_list.RETIRED))
                 if not current.fetchone():
-                    raise JobError("card changed", "revision_conflict")
+                    raise JobError("card changed", "changed_since")
                 ids.append(card)
             if kind == "folder":
                 try:

@@ -153,7 +153,7 @@ def test_spoken_refusals_and_usage_have_words_in_both_languages():
     for lang in ("ru", "en"):
         assert {"agent_not_connected", "agent_changed", "runs_limit", "usage_limit", "private_text", "spoken_too_long",
                 "catalyst_denied", "record_read_only", "not_found", "stopped"} <= set(_texts(lang))
-        assert "purpose_spoken" in _texts(lang, "features/keeper/i18n", "keeper")
+        assert "spoken" in _texts(lang, "features/keeper/i18n", "keeper.usage.of")
 
 
 def test_refusals_are_complete_sentences_without_service_detail():
