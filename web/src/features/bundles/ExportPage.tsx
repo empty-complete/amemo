@@ -291,9 +291,7 @@ export default function ExportPage() {
           )}
           <Row label={t("transfer.purpose")}>
             <Select label={t("transfer.purpose")} value={as} onChange={(v) => set({ as: v })}>
-              <option value="amemo" className="brand">
-                amemo
-              </option>
+              <option value="amemo">amemo</option>
               <option value="obsidian">Obsidian</option>
               <option value="read">{t("transfer.read")}</option>
             </Select>

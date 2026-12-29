@@ -39,7 +39,9 @@ test("export counts records, includes private ones by choice and names omissions
   );
   await renderWithApp(<ExportPage />);
   expect(await screen.findByRole("button", { name: "Выгрузить 3" })).toBeEnabled();
-  expect(selectTrigger("Для чего").querySelector(".brand")).toHaveTextContent("amemo");
+  expect(selectTrigger("Для чего")).toHaveTextContent("amemo");
+  expect(selectTrigger("Для чего").querySelector(".brand")).toBeNull();
+  expect(screen.getByText("Не войдут: 1 устаревшая, 1 личная")).toBeVisible();
   expect(body).toBeUndefined();
   await user.click(screen.getByRole("button", { name: "Взять и их" }));
   await user.click(await screen.findByRole("button", { name: "Выгрузить 5" }));
@@ -148,9 +150,11 @@ test("a repeat import offers Done and a failed trial never offers Add", async ()
   const drop = screen.getByRole("region", { name: "Перетащите файл сюда" });
   fireEvent.drop(drop, { dataTransfer: { files: [file] } });
   await screen.findByText("Уже есть все записи: 3");
+  expect(screen.queryByText("Новых")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Готово" }));
   await pick();
   await screen.findByText("Не всё прошло проверку");
+  expect(screen.queryByText("Уже есть")).toBeNull();
   expect(screen.queryByRole("button", { name: /^Добавить/ })).toBeNull();
   expect(requests).toBe(2);
 });
@@ -193,7 +197,7 @@ test("choosing a file and changing its destination run trials only, Add writes t
     client.setQueryData(q.crystals().queryKey, all);
   });
   await user.click(await screen.findByRole("button", { name: "Добавить 5" }));
-  expect(await screen.findByText("Новых записей в «Работа»: 4")).toBeInTheDocument();
+  expect(await screen.findByText("Добавлено 4 записи в кристалл «Работа»")).toBeInTheDocument();
   expect(screen.getByText("Предложены как правки")).toBeVisible();
   expect(sent.at(-1)).toEqual([work, false]);
 });

@@ -172,7 +172,9 @@ function Preview({ file, choose, reset }: { file: File; choose: (file?: File) =>
   const records = added + changes + pending;
   const known = trial.data && !blocked && !records && !plan.other && !plan.skipped && same > 0;
   const done = put.data;
+  const result = counts(done?.result);
   const warnings = trial.data?.warnings ?? [];
+  const addedLine = done && t("transfer.added", { count: result.added, name: done.crystal.name });
   const fresh = done ? (done.result.warnings ?? []).filter((w) => !warnings.includes(w)) : warnings;
   const notes = bundleWarnings(t, fresh);
   return (
@@ -180,7 +182,7 @@ function Preview({ file, choose, reset }: { file: File; choose: (file?: File) =>
       {done ? (
         <Group>
           <div className="bdone">
-            <Row long label={t("transfer.added", { n: counts(done.result).added, name: done.crystal.name })}>
+            <Row long label={result.added ? addedLine : done.crystal.name}>
               <Link
                 to="/records"
                 search={{ crystal: done.crystal.id } as never}
@@ -190,9 +192,9 @@ function Preview({ file, choose, reset }: { file: File; choose: (file?: File) =>
               </Link>
             </Row>
           </div>
-          {!!counts(done.result).pending && (
-            <Row label={t("transfer.pending")} value={counts(done.result).pending} />
-          )}
+          {!!result.changes && <Row label={t("transfer.changed")} value={result.changes} />}
+          {!!result.pending && <Row label={t("transfer.pending")} value={result.pending} />}
+          {!!result.skipped && <Row label={t("transfer.skipped")} value={result.skipped} />}
           <Row label={t("transfer.another")}>
             <Pick choose={choose} />
           </Row>
@@ -217,7 +219,7 @@ function Preview({ file, choose, reset }: { file: File; choose: (file?: File) =>
           ) : source && migration.data ? (
             <Row
               label={{ obsidian: "Obsidian", evernote: "Evernote", notion: "Notion" }[source]}
-              value={migration.data.counts.notes}
+              value={migration.data.counts.notes || undefined}
             >
               <Button size="sm" onPress={() => setMoving(true)}>
                 {t("transfer.move")}
@@ -225,8 +227,8 @@ function Preview({ file, choose, reset }: { file: File; choose: (file?: File) =>
             </Row>
           ) : trial.data ? (
             <>
-              <Row label={t("transfer.new")} value={added} />
-              <Row label={t("transfer.same")} value={same} />
+              {!!added && <Row label={t("transfer.new")} value={added} />}
+              {!!same && <Row label={t("transfer.same")} value={same} />}
               {!!changes && <Row label={t("transfer.changed")} value={changes} />}
               {!!pending && <Row label={t("transfer.pending")} value={pending} />}
               {!records && !!plan.other && <Row label={t("transfer.other_items")} value={plan.other} />}
