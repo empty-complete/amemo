@@ -237,24 +237,28 @@ test.each<[string, Partial<typeof versionsMock>, string, string[], string[]]>([
   expect(writes()).toEqual([]);
 });
 
-test("a failed version has no take action in the line or menu until retry succeeds", async () => {
-  versionsMock.state = "newer";
+test.each([R.lab3, R.proposal])("a failed version %s hides writes until retry succeeds", async (id) => {
+  const proposal = id === R.proposal;
+  versionsMock.state = proposal ? "suggested_other" : "newer";
   let refuse = true;
   server.use(
     http.get("/api/v1/records/:ref", ({ request }) => {
       if (refuse && new URL(request.url).searchParams.has("revision")) return HttpResponse.error();
     }),
   );
-  await open(`?view=versions&at=${R.lab3}`);
+  await open(`?view=versions&at=${id}`);
   await screen.findByText(P.text_failed);
   expect(screen.queryByRole("button", { name: take })).toBeNull();
-  await press(say(V.menu_of, { code: R.lab3.slice(-7) }));
+  expect(screen.queryByRole("button", { name: accept })).toBeNull();
+  if (proposal) expect(screen.getByRole("button", { name: decline })).toBeVisible();
+  await press(say(V.menu_of, { code: id.slice(-7) }));
   await screen.findByRole("menuitem", { name: LINK });
   expect(screen.queryByRole("menuitem", { name: take })).toBeNull();
+  expect(screen.queryByRole("menuitem", { name: accept })).toBeNull();
   await userEvent.keyboard("{Escape}");
   refuse = false;
   await press("Повторить");
-  expect(await screen.findByRole("button", { name: take })).toBeVisible();
+  expect(await screen.findByRole("button", { name: proposal ? accept : take })).toBeVisible();
 });
 
 test("a text is taken over the true head, a revision of the program, and both ways back work", async () => {
