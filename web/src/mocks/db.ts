@@ -150,6 +150,15 @@ db.reset = () => Object.assign(db, fresh());
 export const graphEdges = () => (db.show ? db.graph.edges : [...graphFx.edges, ...db.graph.edges]);
 export const edgeId = ({ src, rel, dst }: GEdge) => `${src}~${rel}~${dst}`;
 
+export const live = (r: { status: string }) => !["deprecated", "superseded", "rejected"].includes(r.status);
+
+/** Catalyst's own notes have their own branch in the library. */
+export function inLibrary(row: { ref: string; status: string }, query?: URLSearchParams) {
+  if (!query?.has("status") && !live(row)) return false;
+  if (query?.has("author") || query?.has("writer") || query?.has("crystal")) return true;
+  return db.views[row.ref]?.agent !== "model:keeper";
+}
+
 /** The record, its current text and the change feed name the same writer. */
 export function sampleWriter(agent = db.person.agent, by: components["schemas"]["PersonRef"] = db.person) {
   const person = agent.startsWith("person:") ? { uid: by.uid, name: by.name } : undefined;
@@ -232,9 +241,7 @@ export function folderTree(
   /** Folders of the tree (one crystal's tree); the parents of a kept folder stay. */
   kept: (path: string) => boolean = () => true,
 ) {
-  const records = db.records.filter(
-    (r) => counted(r) && !["superseded", "deprecated", "rejected"].includes(r.status),
-  );
+  const records = db.records.filter((r) => counted(r) && live(r));
   const count = (p: string) => records.filter((r) => r.folder === p || r.folder?.startsWith(`${p}/`)).length;
   type F = { path: string; name: string; count: number; children: F[] };
   const roots: F[] = [];

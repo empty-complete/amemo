@@ -1,6 +1,6 @@
 import { HttpResponse, http } from "msw";
 import type { components } from "../api/schema";
-import { db } from "./db";
+import { db, inLibrary } from "./db";
 import backups from "./fixtures/backups.json";
 import baseFx from "./fixtures/base.json";
 import objectsFx from "./fixtures/objects-b.json";
@@ -329,7 +329,7 @@ export const handlersE = [
       ...baseFx,
       ...(db.show ? { amem_version: "0.1.0a20" } : {}),
       counts: {
-        atoms: db.records.length,
+        atoms: db.show ? db.records.filter((row) => inLibrary(row)).length : db.records.length,
         entities: 0,
         objects: Object.keys(db.objects).length,
         links:

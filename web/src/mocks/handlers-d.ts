@@ -454,7 +454,8 @@ export const handlersD = [
     if (changeset) {
       for (const p of body.proposals) if (p.record_id) rememberEdit(p.record_id, changeset);
     }
-    const records = write(body.proposals, body.links ?? [], body.crystal);
+    const inbox = db.show && db.crystals.find((c) => c.purpose === "inbox" && !c.retired);
+    const records = write(body.proposals, body.links ?? [], body.crystal ?? inbox?.id);
     const changeset_id = changeset ?? newId("task");
     const answer = { changeset_id, complete: true, records, queued: [], report: {} };
     if (changeset) for (const e of db.events.slice(start)) e.changeset = changeset;

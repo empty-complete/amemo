@@ -1,7 +1,7 @@
 // Crystals in the mocks (spec 2026-12-13-amemo-crystals-design): list, create, rename, move, merge, the crystal
 // filter of reading requests, and migrations from Obsidian, Notion or Evernote with a run that can be stopped.
 import { HttpResponse, http } from "msw";
-import { db, MAIN_CRYSTAL, newId } from "./db";
+import { db, live, MAIN_CRYSTAL, newId } from "./db";
 
 const problem = (status: number, code: string, detail: string) =>
   HttpResponse.json(
@@ -35,7 +35,8 @@ const view = (c: (typeof db.crystals)[number]) => ({
   name: c.name,
   main: c.main,
   ...(c.purpose ? { purpose: c.purpose } : {}),
-  atoms: db.records.filter((r) => r.target === "atom" && crystalIdOf(r.ref) === c.id).length,
+  atoms: db.records.filter((r) => r.target === "atom" && crystalIdOf(r.ref) === c.id && (!db.show || live(r)))
+    .length,
   created_at: c.created_at,
   ...(c.remote !== undefined ? { remote: c.remote } : {}),
 });

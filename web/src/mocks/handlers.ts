@@ -3,7 +3,7 @@ import type { components } from "../api/schema";
 import { isKeeper, programOf } from "../ui/format";
 import { accessHandlers, cloudMock, type Decision } from "./access";
 import { byCrystal, crystalIdOf, crystalOf, unknownCrystal } from "./crystals";
-import { db, folderTree, graphEdges, MAIN_CRYSTAL } from "./db";
+import { db, folderTree, graphEdges, inLibrary, live, MAIN_CRYSTAL } from "./db";
 import { problem as refusal } from "./documents";
 import base from "./fixtures/base.json";
 import search from "./fixtures/search.json";
@@ -22,8 +22,6 @@ import { placeOf, textOf, wordsOf } from "./place";
 import { rightsMock } from "./rights";
 import { tagCounts } from "./tags";
 import { otherVersion } from "./versions";
-
-const live = (r: { status: string }) => !["deprecated", "superseded", "rejected"].includes(r.status);
 
 const problem = (status: number, title: string, detail?: string) =>
   HttpResponse.json(
@@ -69,6 +67,7 @@ export function filterSummaries<
   // устаревший target=entity (до 0.3.0) — атомы видов семьи object
   const target = url.searchParams.get("target");
   let items = target === "entity" ? list.filter((r) => isObjectKind(r.kind_or_class)) : list;
+  if (db.show) items = items.filter((r) => inLibrary(r, url.searchParams));
   if (folder === "-") items = items.filter((r) => !r.folder);
   else if (folder && url.searchParams.get("nested") === "false")
     items = items.filter((r) => r.folder === folder);
@@ -164,12 +163,14 @@ function folders(url: URL) {
   const holds = (path: string, r: (typeof db.records)[number]) =>
     r.folder === path || !!r.folder?.startsWith(`${path}/`);
   const tree = folderTree(
-    (r) => inCrystal(r) && scoped.has(r.ref),
+    (r) => inCrystal(r) && scoped.has(r.ref) && (!db.show || inLibrary(r, url.searchParams)),
     (path) =>
       db.records.some((r) => inCrystal(r) && holds(path, r)) ||
       (main && !db.records.some((r) => holds(path, r))),
   );
-  const keeper = db.records.filter((r) => inCrystal(r) && mockAuthor(r.agent) === "keeper").length;
+  const keeper = db.records.filter(
+    (r) => inCrystal(r) && mockAuthor(r.agent) === "keeper" && (!db.show || live(r)),
+  ).length;
   return { ...tree, keeper };
 }
 

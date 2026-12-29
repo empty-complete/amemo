@@ -182,6 +182,24 @@ test("news names records that open, including one pair, and an answer can be und
   expect(needsMock.gone.has(key)).toBe(false);
 });
 
+test("the library, map and list count the same records, with Catalyst in its own crystal", async () => {
+  prepareShow("sample");
+  const { crystals } = await call<{ crystals: S["Crystal"][] }>("crystals");
+  const memory = crystals.find((c) => c.purpose === "catalyst");
+  const list = (query: string) =>
+    call<{ total: number; items: { ref: string }[] }>(`records?limit=200${query}`);
+  const notes = await list("&author=memory");
+  expect(notes.total).toBe(3);
+  expect(memory?.atoms).toBe(notes.total);
+  expect(notes.items.every((r) => db.placement[r.ref] === memory?.id)).toBe(true);
+  expect(await call("folders?author=memory")).toMatchObject({ total: notes.total });
+  const all = await list("");
+  expect(await call("folders?author=library")).toMatchObject({ total: all.total });
+  const map = await call<S["GraphResult"]>("graph?limit=all");
+  expect(new Set(map.nodes.map((n) => n.ref))).toEqual(new Set(all.items.map((r) => r.ref)));
+  expect(map.total).toBe(all.total);
+});
+
 test("a capture and an edit use submit and survive a new page in the same tab", async () => {
   prepareShow("sample");
   const crystal = db.crystals.find((c) => c.purpose === "inbox")?.id;
@@ -189,7 +207,13 @@ test("a capture and an edit use submit and survive a new page in the same tab", 
     target: "atom",
     payload: { kind: "note", label: { ru }, body: { ru }, summary_plain: { ru } },
   });
-  const written = await call<{ changeset_id: string }>("submit", { crystal, proposals: [proposal("Обход")] });
+  const count = async () => {
+    const { crystals } = await call<{ crystals: S["Crystal"][] }>("crystals");
+    return crystals.find((c) => c.id === crystal)?.atoms ?? 0;
+  };
+  const before = await count();
+  const written = await call<{ changeset_id: string }>("submit", { proposals: [proposal("Обход")] });
+  expect(await count()).toBe(before + 1);
   const ref = db.records[0]?.ref ?? "";
   expect(db.placement[ref]).toBe(crystal);
   const out = await call<{ changeset_id: string; retired: string[] }>(
@@ -218,12 +242,12 @@ test("a capture and an edit use submit and survive a new page in the same tab", 
   );
   expect(diff.changes[0]).toMatchObject({ from: "Обход", to: "Обход мачты" });
   const map = await call<{ nodes: { ref: string }[]; edges: unknown[] }>("graph?limit=all");
-  expect(new Set(map.nodes.map((n) => n.ref))).toEqual(new Set(db.records.map((r) => r.ref)));
+  expect(map.nodes.some((n) => n.ref === ref)).toBe(true);
   expect(map.edges.length).toBeGreaterThan(15);
   expect(db.views[VERSIONED]?.sources.length).toBeGreaterThan(0);
 });
 
-test("undo restores every tagged record and the mast note shows its pending edit and Catalyst tag", async () => {
+test("undo restores tags and the mast note shows its pending edit and Catalyst tag", async () => {
   prepareShow("sample");
   const before = db.records.filter((row) => row.kind_or_class === "person");
   const proposals = before.map(({ ref }) => ({
