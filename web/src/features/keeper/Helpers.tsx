@@ -99,7 +99,7 @@ export function Helpers({ go }: Pick<PageProps, "go">) {
       </Group>
       <Sites />
       <Leaving>
-        {making && (
+        {making ? (
           <NewHelper
             create={async (helper) => {
               await change.mutateAsync({ action: "role", data: { role: helper } });
@@ -109,8 +109,7 @@ export function Helpers({ go }: Pick<PageProps, "go">) {
             busy={change.isPending}
             onClose={() => setMaking(false)}
           />
-        )}
-        {taken !== undefined && team && (
+        ) : taken !== undefined && team ? (
           <Confirm
             calm
             title={t("keeper.team.replace_ask")}
@@ -124,7 +123,7 @@ export function Helpers({ go }: Pick<PageProps, "go">) {
               say("catalyst", t("keeper.team.replaced"), t("keeper.undo"), () => put(before));
             }}
           />
-        )}
+        ) : null}
       </Leaving>
     </>
   );

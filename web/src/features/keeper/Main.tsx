@@ -414,14 +414,13 @@ export function Main({ go, anchor }: Pick<PageProps, "go" | "anchor">) {
       </Group>
       <Ways go={go} provider={key ? undefined : provider?.id} />
       <Leaving>
-        {asks === "key" && provider && (
+        {asks === "key" && provider ? (
           <KeyWindow
             provider={provider}
             onClose={() => setAsks(undefined)}
             onAdded={(all) => taken(all.find((p) => p.id === provider.id))}
           />
-        )}
-        {asks === "drop" && provider && key && (
+        ) : asks === "drop" && provider && key ? (
           <Confirm
             title={t("keeper.key.drop_ask", { name: key.label ?? "" })}
             text={t("keeper.key.drop_text")}
@@ -433,7 +432,7 @@ export function Main({ go, anchor }: Pick<PageProps, "go" | "anchor">) {
               remark(t("keeper.key.dropped"));
             }}
           />
-        )}
+        ) : null}
       </Leaving>
     </>
   );

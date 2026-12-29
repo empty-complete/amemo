@@ -170,8 +170,9 @@ export function Sentences({ of }: { of: Sheet }) {
         </>
       )}
       <Leaving>
-        {typed && <TextWindow of={of} kept={typed.kept} save={save} onClose={() => setTyped(undefined)} />}
-        {gone && (
+        {typed ? (
+          <TextWindow of={of} kept={typed.kept} save={save} onClose={() => setTyped(undefined)} />
+        ) : gone ? (
           <Confirm
             title={t(rules ? "keeper.memory.remove_ask" : "keeper.memory.forget_ask")}
             text={t(
@@ -189,7 +190,7 @@ export function Sentences({ of }: { of: Sheet }) {
               remark(t(`keeper.memory.${done}`));
             }}
           />
-        )}
+        ) : null}
       </Leaving>
     </>
   );
