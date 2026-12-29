@@ -7,10 +7,10 @@ from test_catalyst_resources import registry
 
 
 def test_restart_is_not_approval():
-    assert recovery.resume("waiting_user", True, True, False) == "waiting_user"
-    assert recovery.resume("interrupted", True, False, False) == "paused"
-    assert recovery.resume("interrupted", True, True, True) == "waiting_user"
-    assert recovery.resume("interrupted", True, True, False) == "queued"
+    assert recovery.resume("waiting_user", True, False) == "waiting_user"
+    assert recovery.resume("interrupted", False, False) == "paused"
+    assert recovery.resume("interrupted", True, True) == "waiting_user"
+    assert recovery.resume("interrupted", True, False) == "queued"
 
 
 @pytest.mark.parametrize(("paid", "sent"), [(False, False), (True, False), (True, True)])
@@ -31,7 +31,7 @@ def test_restart_fences_out_prior_worker_and_uncertain_submission(pg, paid, sent
     assert jobs.claim(pg, reg, "base/person:ann", job, lambda: True) is None
     pg.execute("UPDATE catalyst_step SET lease_until=now(),uncertain=%s,dispatched=%s WHERE attempt_id=%s",
                (sent, sent, old["attempt"]))
-    recovery.expired(pg, reg, "base/person:ann", lambda: True)
+    recovery.expired(pg, reg, "base/person:ann")
     assert jobs.inspect(pg, reg, "base/person:ann", job)["state"] == ("waiting_user" if sent else "queued")
     with pg.transaction(), pytest.raises(jobs.Refused, match="attempt_expired"):
         jobs.fenced(pg, reg, old, lambda: True)

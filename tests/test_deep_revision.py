@@ -280,6 +280,23 @@ def test_revoked_pages_disappear_from_both_sides_and_job_respects_budget(audit, 
     assert audit.client.get(DIALOGUE + "/threads/" + receipt["thread"]).json()["items"] == []
 
 
+def test_a_check_the_service_holds_says_why_and_goes_on_when_the_settings_are_back(audit, pg):
+    offer = audit.preview([note(pg, "Only page")])
+    audit.start(offer)
+    settings, report = API + "/settings", REPORTS + "/" + offer["report"]
+    mode = audit.client.get(settings).json()["mode"]
+    audit.client.put(settings, json={"mode": "economy"}).raise_for_status()
+    assert not audit.tick() and not audit.calls
+    job = audit.client.get(report).json()["job"]
+    assert (job["state"], job["held"], job["proposal"]) == ("paused", "method_changed", None)
+    # it is tried again each minute, as every job the service holds; the consent covers the same check only
+    assert pg.execute("SELECT retry_at>now() FROM catalyst_job").fetchone() == (True,)
+    audit.client.put(settings, json={"mode": mode}).raise_for_status()
+    pg.execute("UPDATE catalyst_job SET retry_at=now()")
+    assert not audit.tick()     # the first try only puts it back in the queue
+    assert audit.finish(offer)["state"] == "completed"
+
+
 def test_private_replacement_after_snapshot_and_incomplete_page_do_not_count_as_resolution(audit, pg):
     a, b = note(pg, "First"), note(pg, "Second")
     offer = audit.preview()

@@ -457,13 +457,14 @@ def end(conn, job, reason):
     change(conn, job, "partial" if completed.fetchone() else "failed")
 
 
-def hold(conn, row, code):
-    """The service, not the person, pauses the job: it keeps why and tries again in a minute (a deep revision
-    waits for the person as before)."""
+def hold(conn, registry, row, code):
+    """The service, not the person, pauses the job: it keeps why and tries again in a minute."""
+    if row["replans"] >= MAX_REPLANS:
+        code = "replan_limit"
+    elif code == "scope_changed" and in_scope(conn, registry, row):
+        code = "input_changed"      # its crystals are still open to it: only what it reads is other now
     change(conn, row["id"], "paused")
-    if row["intent"] != "deep_revision":
-        conn.execute("UPDATE catalyst_job SET held=%s,retry_at=now()+interval '1 minute' WHERE id=%s",
-                     ("replan_limit" if row["replans"] >= MAX_REPLANS else code, row["id"]))
+    conn.execute("UPDATE catalyst_job SET held=%s,retry_at=now()+interval '1 minute' WHERE id=%s", (code, row["id"]))
 
 
 def change(conn, job, state, proposal=None):
@@ -923,7 +924,7 @@ def claim(conn, registry, owner, job, live):
                 end(conn, job, exc.code)
                 return None
             conn.execute("UPDATE catalyst_step SET status='interrupted' WHERE job=%s AND status='running'", (job,))
-            hold(conn, row, exc.code)
+            hold(conn, registry, row, exc.code)
             return None
         plan = row["plan"]
         if row["intent"] == "deep_revision":
@@ -1312,7 +1313,7 @@ def execute(connect, registry, ticket, live):
                             change(conn, row["id"], "queued")
                             return
                         # it cannot plan now (no connection, a chosen fragment changed): it waits with its answer
-                        hold(conn, curr, reason)
+                        hold(conn, registry, curr, reason)
                         return
                     if reason == "browser_policy_changed":
                         conn.execute("UPDATE catalyst_job SET ended=%s WHERE id=%s", (reason, row["id"]))

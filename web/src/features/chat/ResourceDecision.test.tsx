@@ -316,10 +316,19 @@ test("время на открытой странице идёт: прошедш
   expect(screen.getByText("Сейчас продолжится")).toBeInTheDocument();
 });
 
+// the service tries these again itself, each minute: a press could only be refused
 test.each([
   ["selection_changed", "Записи изменились"],
   ["settings_changed", "Подключения изменились"],
-])("задачу держит сервис: продолжить без предложения, отказ остаётся на карточке (%s)", async (held, why) => {
+  ["role_unavailable", "Этот помощник выключен или удалён"],
+  ["file_input_limit", "Первые страницы не помещаются в запрос"],
+])("задачу держит сервис: видны причина и остановка (%s)", async (held, why) => {
+  await renderWithApp(<ResourceDecision job={job(null, "paused", { held })} refresh={() => {}} />);
+  expect(await screen.findByText(why)).toBeVisible();
+  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Остановить"]);
+});
+
+test("записи менялись слишком часто: продолжить без предложения, отказ остаётся на карточке", async () => {
   const sent: unknown[] = [];
   server.use(
     http.post("*/api/v1/catalyst/jobs/:id/actions", async ({ request }) => {
@@ -327,20 +336,13 @@ test.each([
       return problem(409, "selection_changed");
     }),
   );
+  const held = "replan_limit";
   await renderWithApp(<ResourceDecision job={job(null, "paused", { held })} refresh={() => {}} />);
-  expect(await screen.findByText(why)).toBeVisible();
+  expect(await screen.findByText("Записи изменились")).toBeVisible();
   expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Остановить", "Продолжить"]);
   await userEvent.click(screen.getByRole("button", { name: "Продолжить" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(/Выделенный текст изменился/);
   expect(sent).toEqual([{ action: "resume", action_key: expect.any(String), expected_version: 4 }]);
-});
-
-test("первые страницы перестали помещаться: видны причина и остановка", async () => {
-  await renderWithApp(
-    <ResourceDecision job={job(null, "queued", { held: "file_input_limit" })} refresh={() => {}} />,
-  );
-  expect(await screen.findByText("Первые страницы не помещаются в запрос")).toBeInTheDocument();
-  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Остановить"]);
 });
 
 test("пауза, которую поставил человек, вопроса не показывает", async () => {

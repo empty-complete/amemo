@@ -9,9 +9,8 @@ import { dayText, usd } from "../../ui/format";
 import { PROVIDERS_KEY } from "../keeper/api";
 import { settingsWindow } from "../settings/store";
 import { Acts } from "./Card";
-import "./file-i18n/FileTexts";
 import "./ResourceDecision.css";
-import { asks, type DialogueJob, waitKind, when } from "./jobState";
+import { asks, type DialogueJob, heldText, waitKind, when } from "./jobState";
 
 type Action = "confirm" | "wait" | "resume" | "cancel";
 
@@ -140,13 +139,6 @@ export function ResourceDecision({
   if (!asks(job)) return null;
   const waiting = p?.waiting && job.state === "waiting_budget" ? p.waiting : null;
   const held = p ? null : (job.held ?? null);
-  const records = [
-    "selection_changed",
-    "graph_changed",
-    "finding_unavailable",
-    "input_changed",
-    "replan_limit",
-  ];
   const interrupted = p ? [] : job.steps.filter((step) => step.reason === "unconfirmed_dispatch");
   const refused = job.steps.filter((step) => step.reason && step.reason === p?.switch).at(-1);
   const refusedClient = refused?.connection.client ?? p?.signin_clients?.[0];
@@ -184,9 +176,10 @@ export function ResourceDecision({
   const outlined = { size: "sm", type: "button", variant: "outline", "aria-disabled": busy } as const;
   // the key is offered wherever the question names it, unless it was agreed already or the sign-in is back
   const paid = !connected && !!p?.clients.length && (!waiting || job.switch !== "paid");
+  // the service itself tries a job it holds, each minute: a press adds only a new count of its plans
   const canResume = !p
     ? held
-      ? held !== "connection_required" && (job.state === "paused" || job.state === "waiting_budget")
+      ? held === "replan_limit" && (job.state === "paused" || job.state === "waiting_budget")
       : resume && job.state === "waiting_budget"
     : waiting
       ? signIn || (resume && !paid && !p.late)
@@ -197,18 +190,8 @@ export function ResourceDecision({
       {title && <p className="resource-decision__job">{title}</p>}
       {p ? (
         <p>{said()}</p>
-      ) : held === "file_input_limit" ? (
-        <p>{t("chat.file.file_input_limit")}</p>
       ) : held ? (
-        <p>
-          {t(
-            noModel
-              ? "dialogue.resource.blocked"
-              : records.includes(held)
-                ? "dialogue.resource.records"
-                : "dialogue.resource.switch_key_changed",
-          )}
-        </p>
+        <p>{heldText(t, held)}</p>
       ) : job.state === "queued" ? (
         <p>{t("dialogue.no_session")}</p>
       ) : job.state === "waiting_budget" ? (

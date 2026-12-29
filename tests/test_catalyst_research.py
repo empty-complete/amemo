@@ -276,7 +276,7 @@ def test_closing_the_app_while_both_lanes_run_keeps_the_job(case, pg, monkeypatc
     reg, owner, connect = state.catalyst_registry, state.catalyst_owner, state.pool.connection
     lanes = {}
     with connect() as conn:
-        recovery.expired(conn, reg, owner, lambda: True)
+        recovery.expired(conn, reg, owner)
         for _ in range(2):
             ticket = jobs.claim(conn, reg, owner, job, lambda: True)
             lanes[ticket["spec"]["key"]] = ticket

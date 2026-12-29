@@ -34,6 +34,26 @@ export function asks(job: DialogueJob) {
   return job.state === "waiting_budget";
 }
 
+const HELD: Record<string, string> = {
+  connection_required: "blocked",
+  settings_changed: "switch_key_changed",
+  plan_changed: "switch_key_changed",
+  selection_changed: "records",
+  graph_changed: "records",
+  finding_unavailable: "records",
+  input_changed: "records",
+  replan_limit: "records",
+};
+
+/** Why the service holds a job, in one sentence. */
+export function heldText(t: T, code: string) {
+  const word = HELD[code];
+  if (word) return t(`dialogue.resource.${word}`);
+  const text = t(`dialogue.codes.${code}`, { defaultValue: t("dialogue.resource.switch_key_changed") });
+  // one sentence stands without its dot, as the other words of the card
+  return text.replace(/^([^.]+)\.$/, "$1");
+}
+
 /** What a wait is for, by its cause: amemo's runs, a sign-in, a client that does not answer, the sum of a key
  *  for the day, or the subscription's limit. */
 export function waitKind(cause?: string | null) {
