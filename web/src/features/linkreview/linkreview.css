@@ -9,9 +9,12 @@
 .lev p {
   margin: 0;
 }
-.lev__reason summary {
-  list-style: none;
-  cursor: pointer;
+.lev__reason .uifold__trigger {
+  color: inherit;
+  font: inherit;
+}
+.lev__reason .uifold__chev {
+  display: none;
 }
 .lev__quote {
   margin: 0;

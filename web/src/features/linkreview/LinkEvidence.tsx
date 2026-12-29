@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { Author } from "../../ui/Author";
+import { Fold } from "../../ui/Fold";
 import { dayText } from "../../ui/format";
 import { pickText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
@@ -17,10 +18,9 @@ function Reason({ text }: { text: string }) {
   const at = text.search(/(?<=\p{L}{4}[.!?…])\s+(?=[«“"(]?\p{Lu})/u);
   if (at < 0) return <p>{text}</p>;
   return (
-    <details className="lev__reason">
-      <summary>{text.slice(0, at)}</summary>
+    <Fold className="lev__reason" summary={text.slice(0, at)}>
       <p>{text.slice(at).trimStart()}</p>
-    </details>
+    </Fold>
   );
 }
 
