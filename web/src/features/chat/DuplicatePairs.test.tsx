@@ -32,11 +32,13 @@ test("пара из ответа Каталиста: обе записи и дв
   const card = screen.getByRole("region", { name: "Пальчиковский В.В. · Пальчиковский В.В." });
   expect(card.querySelector(".chatdup__date")).toBeNull();
   expect(within(card).queryByText(/Одно название/)).toBeNull();
-  expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Разные", "Объединить"]);
+  const actions = within(card).getAllByRole("button");
+  expect(actions.map((b) => b.textContent)).toEqual(["Разные", "Объединить"]);
+  for (const button of actions) expect(button).toHaveClass("button--outline");
   // «Новое» с той же парой ссылкой не открывается: оба дела здесь
   expect(screen.getAllByRole("link")).toHaveLength(2);
   await user.click(screen.getByRole("button", { name: "Разные" }));
-  expect(await screen.findByText("Запомнено: это разные записи.")).toBeInTheDocument();
+  expect(await screen.findByRole("status")).toHaveTextContent(/^Разные$/);
   expect(sent).toEqual([{ a: A, b: B, review_item: ITEM }]);
 });
 
@@ -80,7 +82,7 @@ test("a decided pair shows its outcome, with no actions, and a model's guess is 
     />,
   );
   expect(await screen.findByText("Записи объединены.")).toBeInTheDocument();
-  expect(screen.getByText("Запомнено: это разные записи.")).toBeInTheDocument();
+  expect(screen.getByText("Разные", { selector: "[role=status] span" })).toBeInTheDocument();
   expect(screen.queryByText(/Отец и сын/)).toBeNull();
   expect(screen.getAllByRole("button", { name: "Объединить" })).toHaveLength(1);
 });
@@ -134,10 +136,10 @@ test("a card follows the server again after a merge is undone while the chat sta
   const user = userEvent.setup();
   await renderWithApp(<Panel />);
   await user.click(await screen.findByRole("button", { name: "Разные" }));
-  expect(await screen.findByText("Запомнено: это разные записи.")).toBeInTheDocument();
+  expect(await screen.findByRole("status")).toHaveTextContent(/^Разные$/);
   await user.click(screen.getByRole("button", { name: "server" })); // история перечитана: разные
-  expect(screen.getByText("Запомнено: это разные записи.")).toBeInTheDocument();
+  expect(screen.getByText("Разные", { selector: "[role=status] span" })).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "server" })); // отметку сняли на странице записи
   expect(await screen.findByRole("button", { name: "Разные" })).toBeInTheDocument();
-  expect(screen.queryByText("Запомнено: это разные записи.")).toBeNull();
+  expect(screen.queryByRole("status")).toBeNull();
 });
