@@ -10,11 +10,6 @@
   font-size: var(--t-meta) !important;
   line-height: 18px;
 }
-.teamdlg__id {
-  font-family: var(--mono);
-  overflow-wrap: anywhere;
-  user-select: text;
-}
 .teamdlg__record {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -84,10 +79,8 @@
   gap: 2px;
   max-height: min(220px, 34dvh);
   margin: 0;
-  padding: var(--s-xs) var(--s-sm);
+  padding: 0;
   overflow-y: auto;
-  border: 1px solid var(--separator);
-  border-radius: var(--radius);
   list-style: none;
   color: var(--foreground);
   font-size: var(--t-label);
@@ -115,72 +108,75 @@
   font-size: var(--t-meta);
   line-height: 18px;
 }
-.teamsec__list {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
+@container settings (max-width: 29.99rem) {
+  /* a phone keeps a row on one floor: the name has the room, a role is as wide as its word */
+  .teamsec {
+    --set-btn: 9rem;
+  }
+  .teamsec .setlist .setitem__act > .uisel {
+    width: auto;
+    min-width: 6.75rem;
+  }
+  /* the number stays between its name and the switch */
+  .teamsec .teamsec__cards .settings__row[data-value]:has(> .settings__ctl) {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+  .teamsec .teamsec__cards .settings__row[data-value]:has(> .settings__ctl) > .setvalue {
+    grid-area: 1 / 2;
+  }
+  .teamsec .teamsec__cards .settings__row[data-value]:has(> .settings__ctl) > .settings__ctl {
+    grid-area: 1 / 3;
+  }
+}
+/* who asks to be let in, whose number is new: the name and the number are never cut for the buttons beside them */
+.teamask :is(.setitem__name > span:first-child, .setitem__sub) {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.teamask .setitem__act > .button:not(.button--icon-only) {
+  width: auto;
+  min-width: 7rem;
+}
+.teamask__role {
+  width: var(--set-btn);
+  text-align: center;
+}
+.teamask__said {
   margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.teamrow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s-sm);
-  min-width: 0;
-  min-height: 40px;
-  border-bottom: 1px solid var(--separator);
-}
-.teamrow__main {
-  display: flex;
-  flex: 1;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 var(--s-xs);
-  min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--foreground);
   font-size: var(--t-label);
   line-height: 20px;
 }
-.teamrow__meta {
-  color: var(--muted);
-  font-size: var(--t-meta);
-  white-space: nowrap;
+@container settings (max-width: 29.99rem) {
+  /* what is known of the person stands over the answers, and the role has a line of its own */
+  .teamask .setitem__more {
+    order: 0;
+  }
+  .teamask .setitem__act {
+    flex-wrap: wrap;
+  }
+  .teamask .setitem__act > :is(.uisel, .teamask__role) {
+    flex: 1 0 100%;
+  }
+  .teamask__role {
+    text-align: start;
+  }
 }
-.teamrow__meta.teamdlg__id {
-  flex-basis: 100%;
-  white-space: normal;
+/* what is shown once: the whole of it, in the look of a field; one press marks it */
+.teammade.fld {
+  height: auto;
+  padding: var(--s-xs);
+  background: var(--quiet);
 }
 .teammade__value {
-  flex: 1;
-  min-width: 0;
   overflow-wrap: anywhere;
   color: var(--foreground);
   font-size: var(--t-meta);
   line-height: 18px;
-}
-@media (max-width: 40rem) {
-  .teamrow {
-    flex-wrap: wrap;
-    padding: var(--s-2xs) 0;
-  }
-  /* the name keeps its words whole: a role that does not fit beside it goes to the next line */
-  .teamrow__main {
-    flex-basis: 12.5rem;
-  }
-  .teamrow__meta {
-    white-space: normal;
-  }
+  user-select: all;
 }
 
-/* the «i» beside a refusal: the longer reason in its title («Сервер уже знает ваш id.») */
-.teamdlg__info {
-  display: inline-flex;
-  margin-inline-start: var(--s-2xs);
-  vertical-align: middle;
-  color: var(--muted);
-  cursor: help;
-}
 /* «Закрыть прежние» with one box per computer */
 .teamsec__close {
   display: flex;
@@ -191,22 +187,26 @@
   border: 0;
 }
 
-/* What leaves for the server, record by record (the publish window) */
+/* What leaves for the server, a plain row for each record (the publish window) */
 .teamout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--s-md);
   margin: 0;
   padding: 0;
   list-style: none;
 }
 .teamout__item {
   display: grid;
-  overflow-wrap: anywhere;
+  align-content: center;
   gap: var(--s-2xs);
-  padding: var(--s-xs) var(--s-sm);
-  border-radius: var(--radius);
-  background: var(--surface-secondary);
+  min-height: 2.5rem;
+  padding: var(--s-xs) 0;
+  overflow-wrap: anywhere;
+}
+/* the cited cards go on as rows of the same list */
+.teamout__item + .teamout__item,
+.teamout + .teamdlg__docs .teamout__item:first-child {
+  border-top: 1px solid var(--separator);
 }
 .teamout__name {
   font-size: var(--t-label);
@@ -214,9 +214,10 @@
   overflow-wrap: anywhere;
 }
 .teamout__list ul {
-  margin: var(--s-2xs) 0 0;
-  padding-left: var(--s-md);
+  margin: 0;
+  padding: 0;
   font-size: var(--t-label);
+  list-style: none;
 }
 .teamout__url {
   color: var(--muted);
@@ -225,6 +226,27 @@
 .teamdlg__lines {
   display: grid;
   gap: 4px;
+}
+.teamdlg__lines > li {
+  display: flex;
+  gap: var(--s-xs);
+  min-width: 0;
+  font-size: var(--t-label);
+  line-height: 20px;
+}
+.teamdlg__lines > li > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--muted);
+}
+.teamdlg__lines > li > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* a question that is a step of its own: it takes the focus, so the reader hears it */
+.teamdlg__question {
+  margin: 0;
+  outline: none;
 }
 
 /* publish (net-2): records whose version the crystal holds already, each with «Отправить версию» */

@@ -1,8 +1,8 @@
 // Заявки на доступ (net-14; spec «Доступ», «Заявки»). AskForm — «Имя», «Сообщение», «Попросить» under the page of a
-// pasted crystal link in «Подключить кристалл». MyAsks — the own requests in Settings, Crystals: «ждёт ответа» ·
-// «Отозвать», «вас приняли» · «Подключить», «отказ» and «заявка закрыта» · «Убрать». TeamAsks — «Заявки: N» of an
-// administrator in «Команда»: who, by which link, the message as plain text (addresses in it are not links), the role,
-// «Впустить» · «Отклонить».
+// pasted crystal link in «Подключить кристалл». MyAsks — the own requests in Settings, Crystals: «Ждёт ответа» ·
+// «Отозвать», «Вас приняли» · «Подключить», «Отказ» and «Заявка закрыта» · «Убрать». TeamAsks — «Ждёт вас» of an
+// administrator in «Команда»: who asks to be let in, the message as plain text (addresses in it are not links), the
+// role, «Отклонить» · «Впустить»; by which link — behind the sign.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -13,6 +13,7 @@ import { refreshTeam } from "../../api/queries/team";
 import type { TeamPlace } from "../../api/queries/teamSection";
 import type { components } from "../../api/schema";
 import { dayText } from "../../ui/format";
+import { Icon } from "../../ui/icons";
 import { Leaving } from "../../ui/Leaving";
 import { Select } from "../../ui/Select";
 import { told } from "../news/state";
@@ -21,7 +22,6 @@ import { useProfileName } from "../settings/profile";
 import { Fault, Group, Item, Row } from "../settings/Row";
 import { Confirm } from "./Confirm";
 import { roleName, teamError } from "./words";
-import "../news/i18n/load";
 import "../settings/i18n/load";
 import "./i18n/load";
 import "./team-dialogs.css";
@@ -123,10 +123,10 @@ export function AskForm({
 }
 
 const STATE = {
-  waiting: "team.ask.waiting",
-  yes: "team.ask.accepted",
-  no: "team.ask.declined",
-  closed: "team.ask.closed",
+  waiting: "team.ask.page.waiting",
+  yes: "team.ask.page.accepted",
+  no: "team.ask.page.declined",
+  closed: "team.ask.page.closed",
 };
 
 /** The own requests, from the own service: it asks the server of a waiting one only when its time came (every 5
@@ -187,7 +187,7 @@ function useAskActions() {
                 : "team.error.identity_taken",
           ),
         );
-      // the key changed since the request: its code admits nobody else, and the row says «заявка закрыта»
+      // the key changed since the request: its code admits nobody else, and the row says «Заявка закрыта»
       else if (code === "proof_invalid" && e instanceof ApiError && e.extra.reason === "other_id")
         setFailure(t("team.error.proof_other"));
       else setFailure(teamError(e, t) || errorText(e, t("region.offline")));
@@ -200,64 +200,71 @@ function useAskActions() {
   return { act, busy, failure, question };
 }
 
-/** The own requests; nothing when there are none. */
+/** The own requests, rows of the group «Ждёт вас» of the settings; nothing when there are none. */
 export function MyAsks() {
   const { t } = useTranslation();
   const list = useMyAsks();
   const { act, busy, failure, question } = useAskActions();
   if (!list.data?.length) return null;
   return (
-    <section className="teamsec__part" aria-label={t("team.ask.do")}>
-      <ul className="teamsec__list">
+    <>
+      <ul className="setlist" aria-label={t("team.ask.do")}>
         {list.data.map((a) => (
-          <li key={a.id} className="teamsec__item teamrow">
-            <span className="teamrow__main">{t(STATE[a.state], { crystal: a.name ?? a.url })}</span>
-            <span className="cryrow__acts">
-              {a.state === "yes" && (
-                <Button size="sm" isPending={busy === a.id} onPress={() => void act(a, true)}>
-                  {t("team.connect_do")}
+          <Item
+            key={a.id}
+            mark={<Icon name="cloud" />}
+            name={a.name ?? a.url}
+            state={t(STATE[a.state])}
+            action={
+              <>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  isDisabled={busy === a.id}
+                  onPress={() => void act(a, false)}
+                >
+                  {a.state === "waiting" ? t("team.ask.withdraw") : t("team.ask.drop")}
                 </Button>
-              )}
-              <Button size="sm" variant="ghost" isDisabled={busy === a.id} onPress={() => void act(a, false)}>
-                {a.state === "waiting" ? t("team.ask.withdraw") : t("team.ask.drop")}
-              </Button>
-            </span>
+                {a.state === "yes" && question?.id !== a.id && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    isPending={busy === a.id}
+                    onPress={() => void act(a, true)}
+                  >
+                    {t("team.connect_do")}
+                  </Button>
+                )}
+              </>
+            }
+          >
             {question?.id === a.id && (
-              <span className="teamrow__main">
-                {t("team.rebuilt_question", question)}
-                <span className="cryrow__acts">
-                  <Button size="sm" onPress={() => void act(a, true, true)}>
-                    {t("team.yes")}
-                  </Button>
-                  <Button size="sm" variant="ghost" onPress={() => void act(a, true, false)}>
-                    {t("team.no")}
-                  </Button>
-                </span>
-              </span>
+              <Row label={t("team.rebuilt_question", question)} long>
+                <Button size="sm" variant="outline" onPress={() => void act(a, true, false)}>
+                  {t("team.no")}
+                </Button>
+                <Button size="sm" variant="outline" onPress={() => void act(a, true, true)}>
+                  {t("team.yes")}
+                </Button>
+              </Row>
             )}
-          </li>
+          </Item>
         ))}
       </ul>
-      {failure && (
-        <p className="crymerge__error" role="alert">
-          {failure}
-        </p>
-      )}
-    </section>
+      {failure && <Fault role="alert">{failure}</Fault>}
+    </>
   );
 }
 
-/** The block «Попросить» of a neighbour (spec «Доступ», «Соседи»): not asked — «Попросить»; waiting — «ждёт ответа»;
+/** The block «Попросить» of a neighbour (spec «Доступ», «Соседи»): not asked — «Попросить»; waiting — «Ждёт ответа»;
  * accepted — «Подключить»; connected — «Открыть» (the page shows it). The request goes straight to the neighbour's
  * server, only by the click under its address. */
 export function NeighbourAsk({
   crystal,
-  name,
   link,
   via,
 }: {
   crystal: string;
-  name: string;
   link: string;
   via: string;
 }) {
@@ -269,7 +276,7 @@ export function NeighbourAsk({
   if (mine)
     return (
       <span className="cryrow__acts">
-        <span>{t(STATE[mine.state], { crystal: mine.name ?? name })}</span>
+        <span>{t(STATE[mine.state])}</span>
         {mine.state === "yes" ? (
           <Button size="sm" isPending={busy === mine.id} onPress={() => void act(mine, true)}>
             {t("team.connect_do")}
@@ -289,11 +296,11 @@ export function NeighbourAsk({
         {question?.id === mine.id && (
           <>
             <span>{t("team.rebuilt_question", question)}</span>
-            <Button size="sm" onPress={() => void act(mine, true, true)}>
-              {t("team.yes")}
-            </Button>
-            <Button size="sm" variant="ghost" onPress={() => void act(mine, true, false)}>
+            <Button size="sm" variant="outline" onPress={() => void act(mine, true, false)}>
               {t("team.no")}
+            </Button>
+            <Button size="sm" variant="outline" onPress={() => void act(mine, true, true)}>
+              {t("team.yes")}
             </Button>
           </>
         )}
@@ -348,7 +355,7 @@ function asksApi(place: TeamPlace) {
   };
 }
 
-/** «Заявки: N» of an administrator; only when there are some (an older server answers 404: nothing is shown). */
+/** The requests of an administrator; only when there are some (an older server answers 404: nothing is shown). */
 export function TeamAsks({ place }: { place: TeamPlace }) {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
@@ -357,20 +364,42 @@ export function TeamAsks({ place }: { place: TeamPlace }) {
   const list = useQuery({ queryKey: key, queryFn: a.list, retry: false });
   const [roles, setRoles] = useState<Record<string, string>>({});
   const [failure, setFailure] = useState("");
-  // «Это автор» and «Вернуть» open a window with the full id to check by voice; only its button answers
+  // «Это автор» and «Вернуть» open a window with the numbers to check by voice; only its button answers
   const [sure, setSure] = useState<TeamAsk | null>(null);
   const day = (at: string) => dayText(at, i18n.language);
   // a signature proves the uid, never the name typed beside it: the row then has the name the server holds
   const held = (ask: TeamAsk) => (ask.proven && ask.known_name) || ask.name;
-  // the server names what it knows of the uid; without a signature of its accepted id it is only claimed
-  const who = (ask: TeamAsk) =>
-    ask.known === "removed"
-      ? ask.proven
-        ? t("team.asks.removed", { name: held(ask), date: day(ask.removed_at ?? ask.created_at) })
-        : `${t("team.asks.calls", { name: ask.name })} · ${t("team.asks.removed", { name: "", date: day(ask.removed_at ?? ask.created_at) }).replace(/^ · /, "")}`
-      : ask.known === "author" && ask.proven
-        ? t("team.asks.author", { name: held(ask), count: ask.records ?? 0 })
-        : t("team.asks.calls", { name: ask.name });
+  // what the server knows of the person, and what they only say of themselves
+  const facts = (ask: TeamAsk) =>
+    [
+      ask.known === "author" && !ask.proven && t("team.asks.claims", { count: ask.records ?? 0 }),
+      ask.known === "removed" && t("team.asks.closed", { date: day(ask.removed_at ?? ask.created_at) }),
+      (ask.proven ? held(ask) !== ask.name : ask.known === "removed") &&
+        t("team.asks.calls", { name: ask.name }),
+    ].filter((line): line is string => typeof line === "string");
+  // where the request came from, behind the sign: the name in a request nobody signed is only typed
+  const origin = (ask: TeamAsk) =>
+    [
+      !ask.known && t("team.asks.calls", { name: ask.name }),
+      ask.link
+        ? t("team.asks.by_link", { label: ask.link })
+        : ask.invited_at && t("team.asks.by_invite", { date: day(ask.invited_at) }),
+      ask.no_address && t("team.asks.no_addresses"),
+    ]
+      .filter(Boolean)
+      .join("\n");
+  const waits = (ask: TeamAsk) =>
+    ask.known === "author" && ask.proven
+      ? `${t("team.asks.waits")} · ${t("team.asks.author", { count: ask.records ?? 0 })}`
+      : t("team.asks.waits");
+  // the number that signed the request over the one accepted here; the same number stands once
+  const numbers = (ask: TeamAsk) => {
+    const both = [
+      { word: "team.asks.number_asks", id: ask.person_id },
+      { word: "team.asks.number_was", id: ask.accepted_id === ask.person_id ? null : ask.accepted_id },
+    ].filter((n) => n.id);
+    return both.length ? both : [{ word: "team.asks.number", id: ask.uid ?? "" }];
+  };
   // the role chosen in the row; a held invitation keeps its own one, which the server names (ask.role)
   const chosen = (ask: TeamAsk) => roles[ask.id] ?? "reader";
   // an author proven by the signature is accepted at once; a claimed one and a removed one — in the window
@@ -393,64 +422,50 @@ export function TeamAsks({ place }: { place: TeamPlace }) {
     <section className="teamsec__part" aria-label={t("team.asks.title", { count: list.data.length })}>
       <Group title={t("storage.waiting")}>
         {list.data.map((ask) => (
-          <ul key={ask.id} className="setlist teamsec__item" data-need={ask.id} tabIndex={-1}>
+          <ul key={ask.id} className="setlist teamask" data-need={ask.id} tabIndex={-1}>
             <Item
-              name={who(ask)}
-              state={t("team.asks.waits")}
+              name={held(ask)}
+              info={origin(ask) || undefined}
+              state={waits(ask)}
               action={
                 <>
-                  <Button size="sm" variant="ghost" onPress={() => void answer(ask, false)}>
+                  {ask.role ? (
+                    <span className="teamask__role">{roleName(t, ask.role)}</span>
+                  ) : (
+                    <Select
+                      label={t("team.asks.role", { role: roleName(t, chosen(ask)) })}
+                      value={chosen(ask)}
+                      onChange={(v) => setRoles((r) => ({ ...r, [ask.id]: v }))}
+                    >
+                      {ROLES.map((r) => (
+                        <option key={r} value={r}>
+                          {roleName(t, r)}
+                        </option>
+                      ))}
+                    </Select>
+                  )}
+                  <Button size="sm" variant="outline" onPress={() => void answer(ask, false)}>
                     {t("team.asks.decline")}
                   </Button>
-                  <Button size="sm" onPress={() => (direct(ask) ? void answer(ask, true) : setSure(ask))}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onPress={() => (direct(ask) ? void answer(ask, true) : setSure(ask))}
+                  >
                     {direct(ask) ? t("team.asks.accept") : asWord(ask)}
                   </Button>
                 </>
               }
             >
-              <div className="teamrow__main">
-                <span className="teamrow__meta">
-                  {ask.link
-                    ? t("team.asks.by_link", { label: ask.link })
-                    : ask.invited_at
-                      ? t("team.asks.by_invite", { date: day(ask.invited_at) })
-                      : day(ask.created_at)}
-                  {ask.no_address && <> · {t("team.asks.no_addresses")}</>}
-                </span>
-                {held(ask) !== ask.name && (
-                  <span className="teamrow__meta">{t("team.asks.calls", { name: ask.name })}</span>
-                )}
-                {ask.known === "author" && !ask.proven && (
-                  <span className="teamrow__meta">{t("team.asks.claims", { count: ask.records ?? 0 })}</span>
-                )}
-                {ask.person_id && (
-                  <span className="teamrow__meta teamdlg__id">
-                    {t("news.asks")} · {shownId(ask.person_id) || ask.person_id}
-                  </span>
-                )}
-                {ask.known && (
-                  <span className="teamrow__meta teamdlg__id">
-                    {t("news.author", { records: t("news.records", { count: ask.records ?? 0 }) })}
-                    {" · "}
-                    {shownId(ask.accepted_id) || ask.accepted_id || t("news.noId")}
-                  </span>
-                )}
-                {ask.note && <span className="teamrow__meta">{ask.note}</span>}
-              </div>
-              {!ask.role && (
-                <Row label={t("team.section.invite_role")}>
-                  <Select
-                    label={t("team.asks.role", { role: roleName(t, chosen(ask)) })}
-                    value={chosen(ask)}
-                    onChange={(v) => setRoles((r) => ({ ...r, [ask.id]: v }))}
-                  >
-                    {ROLES.map((r) => (
-                      <option key={r} value={r}>
-                        {roleName(t, r)}
-                      </option>
-                    ))}
-                  </Select>
-                </Row>
+              {(facts(ask).length > 0 || ask.note) && (
+                <>
+                  {facts(ask).map((line) => (
+                    <p key={line} className="teamdlg__note">
+                      {line}
+                    </p>
+                  ))}
+                  {ask.note && <p className="teamask__said">{ask.note}</p>}
+                </>
               )}
             </Item>
           </ul>
@@ -466,8 +481,10 @@ export function TeamAsks({ place }: { place: TeamPlace }) {
         {section && sure && (
           <Confirm
             title={asWord(sure)}
-            text={`${who(sure)} · ${roleName(t, sure.role ?? chosen(sure))}`}
+            text={`${held(sure)} · ${roleName(t, sure.role ?? chosen(sure))}`}
+            extra={facts(sure).join(" · ")}
             action={asWord(sure)}
+            calm
             onClose={() => setSure(null)}
             run={async () => {
               try {
@@ -478,7 +495,11 @@ export function TeamAsks({ place }: { place: TeamPlace }) {
               }
             }}
           >
-            <p className="teamdlg__note teamdlg__id">{t("team.asks.uid", { id: sure.uid ?? "" })}</p>
+            <Group dense>
+              {numbers(sure).map(({ word, id }) => (
+                <Row key={word} label={t(word)} value={shownId(id) || id} />
+              ))}
+            </Group>
           </Confirm>
         )}
       </Leaving>

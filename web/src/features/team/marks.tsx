@@ -1,7 +1,9 @@
 // Small marks of team crystals: the state of the exchange as one icon with its sentence in the tooltip, and the state
 // of a record (not sent, waits for the server, not accepted, divergence, not on the server) as an icon and a word.
+// A refusal is told in our words by the code of the server; its own text stands behind «Подробнее».
 import { Focusable } from "react-aria-components";
 import { useTranslation } from "react-i18next";
+import { TAIL } from "../../api/issues";
 import type { SyncRecord } from "../../api/queries/team";
 import { Tip } from "../../ui/IconButton";
 import { Sign } from "../../ui/InfoTip";
@@ -35,22 +37,6 @@ export function StateIcon({ state }: { state: LinkState }) {
   );
 }
 
-/** The team mark next to the crystal name: the server address in the tooltip. */
-export function TeamMark({ url }: { url: string }) {
-  const { t } = useTranslation();
-  const text = t("team.mark", { url });
-  return (
-    <Tip text={text} placement="top">
-      <Focusable>
-        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: focusable only to open the tooltip from the keyboard */}
-        <span role="img" tabIndex={0} aria-label={text} className="teammark">
-          <Icon name="team" />
-        </span>
-      </Focusable>
-    </Tip>
-  );
-}
-
 const RECORD: Record<SyncRecord["state"], [IconName | "fault", "wait" | "bad"]> = {
   unsent: ["upload", "wait"],
   sent: ["clock", "wait"],
@@ -60,17 +46,31 @@ const RECORD: Record<SyncRecord["state"], [IconName | "fault", "wait" | "bad"]> 
   file_left: ["file", "wait"],
 };
 
-/** The server's words stand below the sentence when they are in another language. */
-export function separateReason(rec: SyncRecord) {
-  return rec.state === "rejected" && rec.reason && !readable(rec.reason) ? rec.reason : null;
+type T = (k: string, o?: Record<string, unknown>) => string;
+
+/** What is wrong by the code of the server: the exchange has codes of its own, the others are those of the check. */
+const codeWords = (t: T, code: string) =>
+  t(`team.refused.${code}`, { defaultValue: "" }) || t(`issue.code.${code}`, { defaultValue: "" });
+
+/** Why the server refused a record. words — our sentences for the codes we know; raw — what it wrote itself, where we
+ * have no words for its code or its text names the very field or file. */
+export function refusal(t: T, rec: SyncRecord): { words: string; raw: string } {
+  const words = new Set<string>();
+  const raw = new Set<string>();
+  for (const { code, message } of rec.issues ?? [{ code: "", message: rec.reason ?? "" }]) {
+    // the rule of a form is a sentence of its author, in the language of the reader
+    const rule = ["template", "ucum"].includes(code) && !!message && readable(message);
+    const own = rule ? message : code && codeWords(t, code);
+    if (own) words.add(/[.!?]$/.test(own) ? own : `${own}.`);
+    if (message && !rule && (!own || TAIL.has(code))) raw.add(message);
+  }
+  return { words: [...words].join(" "), raw: [...raw].join("\n") };
 }
 
 /** The tooltip sentence of a record state. */
-export function recordTip(t: (k: string, o?: Record<string, unknown>) => string, rec: SyncRecord): string {
-  if (rec.state === "rejected") {
-    if (separateReason(rec)) return t("team.record.rejected_plain");
-    return t("team.record.rejected_tip", { reason: rec.reason || t("team.record.rejected_no_reason") });
-  }
+export function recordTip(t: T, rec: SyncRecord): string {
+  if (rec.state === "rejected")
+    return [t("team.record.rejected_plain"), refusal(t, rec).words].filter(Boolean).join(" ");
   if (rec.state === "lost") return t("team.record.server_missing");
   if (rec.state === "file_left") return t("team.record.file_left_tip", { files: rec.reason ?? "" });
   return t(`team.record.${rec.state}_tip`);

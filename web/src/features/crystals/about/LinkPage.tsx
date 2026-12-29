@@ -46,10 +46,10 @@ export function AboutLinkPage() {
   if (!page) return <LinkWait />;
 
   const link = `${window.location.origin}/about#${code}`;
-  /** Quiet while the request waits or another button is primary. */
+  /** Quiet, with a border, while the request waits or another button is primary. */
   const openApp = (quiet = false) => (
     <a
-      className={quiet ? buttonVariants({ size: "sm", variant: "ghost" }) : "pillbtn"}
+      className={quiet ? buttonVariants({ size: "sm", variant: "outline" }) : "pillbtn"}
       href={`${OWN_SERVICE}/ui/#open=${encodeURIComponent(link)}`}
       target="_blank"
       rel="noreferrer"
@@ -184,7 +184,7 @@ function AskHere({ link, openApp }: { link: string; openApp: (quiet?: boolean) =
           {(state === "no" || state === "closed") && (
             <Button
               size="sm"
-              variant="ghost"
+              variant="outline"
               onPress={() => {
                 keep(key, null);
                 setCode(null);
@@ -206,7 +206,7 @@ function AskHere({ link, openApp }: { link: string; openApp: (quiet?: boolean) =
   if (!open)
     return (
       <div className="signin__foot">
-        <Button size="sm" variant="ghost" isDisabled={!key} onPress={() => setOpen(true)}>
+        <Button size="sm" variant="outline" isDisabled={!key} onPress={() => setOpen(true)}>
           {t("team.ask.here")}
         </Button>
         {openApp()}

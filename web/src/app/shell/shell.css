@@ -600,6 +600,20 @@ html:where([data-w="slim"]) .agent-chat-panel {
   text-wrap: balance;
   overflow-wrap: anywhere;
 }
+/* «⋯» at the right of the title, as in a window */
+.signin__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s-xs);
+}
+.signin__head > .title {
+  min-width: 0;
+}
+.signin__head > .iconbtn {
+  flex: none;
+  margin: -2px -8px -2px 0;
+}
 .signin__box p {
   margin: 0;
 }
@@ -616,6 +630,9 @@ html:where([data-w="slim"]) .agent-chat-panel {
   align-items: center;
   justify-content: flex-end;
   gap: var(--s-xs);
+}
+.signin__foot > [role="status"] {
+  margin-inline-end: auto;
 }
 /* an editor with unsaved text is open: the sign-in waits in a corner and leaves the editor usable */
 .signin--aside {
@@ -660,6 +677,24 @@ html:where([data-w="slim"]) .agent-chat-panel {
   }
   .signin__box :is(.button, .pillbtn) {
     min-height: 2.75rem;
+  }
+  /* two buttons share the row equally, as in a window; each has a border, or one would be two pixels narrower */
+  .signin__foot:has(> :nth-child(2)) > :is(.button, .pillbtn) {
+    flex: 1 1 0;
+    justify-content: center;
+    min-width: max-content;
+    padding-inline: var(--s-xs);
+  }
+  .signin__foot:has(> :nth-child(2)) > :is(.button, .pillbtn):not(.button--outline) {
+    border: 1px solid transparent;
+  }
+  .signin__foot > [role="status"] {
+    flex: 1 0 100%;
+  }
+  .signin__head > .iconbtn {
+    width: 2.75rem;
+    height: 2.75rem;
+    margin: -8px -14px -8px 0;
   }
   .signin__drafts .iconbtn {
     flex-shrink: 0;

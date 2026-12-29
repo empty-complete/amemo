@@ -2621,7 +2621,7 @@ def remote_disconnect(conn: psycopg.Connection, crystal_id, *, agent: str) -> di
     _person_crystals(agent, "disconnects a cloud crystal")
     gone = _remote_of(conn, crystal_id)
     out = remote.remove(conn, gone.name)
-    far.forget(conn, gone.crystal)                       # «Открытые страницы удалятся.»
+    far.forget(conn, gone.crystal)                       # страницы для чтения; сами записи остаются на сервере
     return out
 
 

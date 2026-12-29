@@ -5,7 +5,7 @@
 import type { TeamMember } from "../../api/queries/team";
 
 export const CHAIN_DAYS = 7;
-/** Names behind the «i»; then «и ещё N». */
+/** Names under the box; then «и ещё N». */
 export const CHAIN_NAMES = 5;
 
 export function chainOf(members: TeamMember[], uid: string, now: number = Date.now()): TeamMember[] {

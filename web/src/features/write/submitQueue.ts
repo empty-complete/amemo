@@ -114,6 +114,7 @@ function clock(ms: number, over: () => void): () => void {
     timer = setTimeout(step, Math.min(STEP_MS, left));
   };
   const step = () => {
+    if (typeof document === "undefined") return; // the page is gone: a test that ended before its line
     const now = Date.now();
     if (document.visibilityState === "hidden" || !stands()) left -= Math.max(now - since, STEP_MS);
     since = now;

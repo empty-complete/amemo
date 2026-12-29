@@ -20,17 +20,27 @@ export function useLoss(lose: boolean, leave: () => void) {
   };
 }
 
-/** What goes with the window, and the two ways: the safe one takes the focus. */
-export function Guard({ text, back, onClose }: { text: string; back: () => void; onClose: () => void }) {
+/** What goes with the window, and the two ways: the safe one takes the focus. size — that of the buttons it stands for. */
+export function Guard({
+  text,
+  back,
+  onClose,
+  size,
+}: {
+  text: string;
+  back: () => void;
+  onClose: () => void;
+  size?: "sm";
+}) {
   const { t } = useTranslation();
   return (
     <>
       <p role="alert">{text}</p>
-      <Button autoFocus variant="outline" onPress={back}>
-        {t("apps.own.back")}
+      <Button autoFocus size={size} variant="outline" onPress={back}>
+        {t("nav.back")}
       </Button>
-      <Button variant="outline" onPress={onClose}>
-        {t("apps.key.close")}
+      <Button size={size} variant="outline" onPress={onClose}>
+        {t("window.close")}
       </Button>
     </>
   );

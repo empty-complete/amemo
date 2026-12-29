@@ -6100,7 +6100,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Members of the cloud crystal with their roles and live token counts, removed ones too. An administrator sees everyone; a member who is not one sees themselves and the people they invited («Мои приглашённые»). The person (not a model) */
+        /** Members of the cloud crystal with their roles and live token counts, removed ones too. An administrator sees everyone; a member who is not one sees themselves and the people they invited. The person (not a model) */
         get: operations["listTeamMembers"];
         put?: never;
         post?: never;
@@ -11675,6 +11675,11 @@ export interface components {
              * @description diverged: the open divergence item (GET /review/items/{id})
              */
             item: string | null;
+            /** @description rejected: what reason joins, each with its code: a screen says a code it knows in its own words */
+            issues?: {
+                code: string;
+                message: string;
+            }[];
         };
         PublishPreview: {
             name: string;
@@ -12547,7 +12552,7 @@ export interface components {
             label: string;
             media_type: string | null;
         };
-        /** @description net-11: the one mark at the name of the author; absent — none (a right signature shows nothing). unconfirmed — «Автор не подтверждён»; new_id — «Новый id · date». The text is shown either way */
+        /** @description net-11: the one mark at the name of the author; absent — none (a right signature shows nothing). unconfirmed — «Автор не подтверждён»; new_id — «Новый номер · date». The text is shown either way */
         AuthorCheck: {
             /** @enum {string} */
             mark: "unconfirmed" | "new_id";

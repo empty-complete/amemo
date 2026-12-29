@@ -42,7 +42,8 @@ test("администратор: выключить вид с записями 
   await exclude(user, "Решение");
   const ask = await screen.findByRole("alertdialog");
   expect(ask).toHaveTextContent("Записи вида останутся, новых не будет.");
-  await user.click(within(ask).getByRole("button", { name: "Выключить" }));
+  expect(ask).toHaveAccessibleName("Не принимать «Решение»?");
+  await user.click(within(ask).getByRole("button", { name: "Не принимать" }));
   await waitFor(() => expect(teamWorkMock.state.puts).toHaveLength(2));
   expect(teamWorkMock.state.puts[1]?.allowed).not.toContain("decision");
 });

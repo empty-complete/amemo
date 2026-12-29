@@ -101,6 +101,7 @@ export function KindsRow({ crystal, editable }: { crystal: Crystal; editable: bo
             value={excluded.map((o) => o.id)}
             loading={kinds.isPending || vocab.isPending}
             disabled={busy || !kinds.data || !vocab.data}
+            lines={1}
             onChange={(next) => {
               const added = next.find((id) => allowed.has(id));
               const removed = excluded.find((o) => !next.includes(o.id));

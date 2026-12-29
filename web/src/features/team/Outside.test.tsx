@@ -1,4 +1,4 @@
-// «Чужие Pass Card: N» (net-13): an administrator sees the count and the switch; it says PUT {brought}.
+// «Чужие Pass Card» (net-13): an administrator sees the number and the switch; it says PUT {brought}.
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
@@ -7,7 +7,7 @@ import { ME, TEAM } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
 import { TeamSection } from "./TeamSection";
 
-test("an administrator sees «Чужие Pass Card: N» and turns them off", async () => {
+test("an administrator sees the number of «Чужие Pass Card» as a value and turns them off", async () => {
   const user = userEvent.setup();
   let state = { brought: true, count: 1240 };
   let asked: unknown = null;
@@ -20,8 +20,9 @@ test("an administrator sees «Чужие Pass Card: N» and turns them off", asy
     }),
   );
   await renderWithApp(<TeamSection place={{ kind: "remote", crystal: TEAM }} teamRole="admin" me={ME} />);
-  const sw = await screen.findByRole("switch", { name: /^Чужие Pass Card: 1\s?240$/ });
+  const sw = await screen.findByRole("switch", { name: "Чужие Pass Card" });
   expect(sw).toBeChecked();
+  expect(screen.getByText(/^1\s?240$/)).toBeVisible();
   await user.click(sw);
   await waitFor(() => expect(asked).toEqual({ brought: false }));
   await waitFor(() => expect(sw).not.toBeChecked());

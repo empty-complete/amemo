@@ -453,12 +453,12 @@ export default ({
           }),
       );
       await openStorage(page);
-      const row = page.locator("[data-unfinished]");
+      const row = page.locator(".setitem").filter({ hasText: t("team.unfinished") });
       await row.waitFor();
       await row.scrollIntoViewIfNeeded();
       await shot(page, "crystals-unfinished");
-      const mine = page.getByRole("region", { name: t("team.ask.do"), exact: true });
-      await mine.getByText(t("team.ask.closed", { crystal: "Экспедиция" })).waitFor();
+      const mine = page.getByRole("list", { name: t("team.ask.do"), exact: true });
+      await mine.getByText(t("team.ask.page.closed"), { exact: true }).waitFor();
       await mine.scrollIntoViewIfNeeded();
       await shot(page, "crystals-asks");
     },
@@ -538,8 +538,13 @@ export default ({
       await asks.waitFor();
       await asks.scrollIntoViewIfNeeded();
       await shot(page, "team-asks");
-      await asks.getByRole("button", { name: t("team.asks.readmit"), exact: true }).click();
       const sure = page.getByRole("alertdialog");
+      await asks.getByRole("button", { name: t("team.asks.is_author"), exact: true }).click();
+      await sure.waitFor();
+      await shot(page, "team-asks-author");
+      await sure.getByRole("button", { name: t("team.cancel"), exact: true }).click();
+      await sure.waitFor({ state: "detached" });
+      await asks.getByRole("button", { name: t("team.asks.readmit"), exact: true }).click();
       await sure.waitFor();
       await shot(page, "team-asks-readmit");
       await sure.getByRole("button", { name: t("team.cancel"), exact: true }).click();

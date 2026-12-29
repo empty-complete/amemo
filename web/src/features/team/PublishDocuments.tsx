@@ -1,4 +1,4 @@
-// Cited cards leave as copies. Name each one and only the files whose bytes go with it.
+// Cited cards leave as copies: a row for each one, after the records.
 import { useTranslation } from "react-i18next";
 import type { components } from "../../api/schema";
 import { type LangString, pickText } from "../../ui/lang";
@@ -12,10 +12,13 @@ export function PublishDocuments({
   documents,
   server,
   items,
+  ticks,
 }: {
   documents: Doc[];
   server?: boolean | null;
   items: Out[];
+  /** The files have ticks of their own under the list. */
+  ticks: boolean;
 }) {
   const { t, i18n } = useTranslation();
   if (!items.length) return null;
@@ -29,7 +32,7 @@ export function PublishDocuments({
             <li key={item.record} className="teamout__item">
               <span className="teamout__name">{names.get(item.record) || title || item.record}</span>
               <OutgoingRefusal reasons={item.refused} />
-              <OutgoingFiles files={item.files} />
+              <OutgoingFiles files={item.files} ticks={ticks} />
             </li>
           );
         })}

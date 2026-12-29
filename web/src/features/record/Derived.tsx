@@ -8,10 +8,11 @@ import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { formatDate } from "../../ui/format";
+import { Guard, useLoss } from "../connections/Guard";
 import { recordPath } from "../records/RecordLinks";
-import { DiscardText } from "../settings/DiscardText";
 import { failed, remark, say } from "../write/submitQueue";
 import { requestKey, segments } from "./segments";
+import "../settings/i18n/load";
 import "./derived.css";
 import { Check } from "../../ui/Check";
 import { Fold } from "../../ui/Fold";
@@ -158,7 +159,6 @@ function SplitDialog({ view, onClose, onDone }: { view: Derived; onClose: () => 
   const undo = useUndoSplit(view.ref);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [discard, ask] = useState(false);
   const [salt] = useState(() => crypto.randomUUID());
   const parts = segs.flatMap((s, i) => (out.has(i) ? [] : [{ ...s, i, text: texts[i] ?? s.quote }]));
   const body = parts.map(({ start, end, text, quote }) => ({
@@ -168,7 +168,7 @@ function SplitDialog({ view, onClose, onDone }: { view: Derived; onClose: () => 
   }));
   const begun = out.size > 0 || parts.some((p) => p.text !== p.quote);
   const incomplete = parts.length < 2 || parts.some((p) => !p.text.trim());
-  const close = () => (begun ? ask(!discard) : onClose());
+  const guard = useLoss(begun, onClose);
   const run = async () => {
     setBusy(true);
     setError("");
@@ -191,55 +191,58 @@ function SplitDialog({ view, onClose, onDone }: { view: Derived; onClose: () => 
     }
   };
   return (
-    <Window title={t("derived.split_title")} busy={busy} onOpenChange={(o) => !o && close()}>
-      {discard && <DiscardText back={() => ask(false)} close={onClose} />}
-      <div className="setdraft" hidden={discard}>
-        {segs.length < 2 ? (
-          <p>{t("derived.one_thought")}</p>
+    <Window title={t("derived.split_title")} busy={busy} onOpenChange={(o) => !o && guard.close()}>
+      {segs.length < 2 ? (
+        <p>{t("derived.one_thought")}</p>
+      ) : (
+        <ol className="derived__edit">
+          {parts.map((p, at) => (
+            <li key={p.start} className="derived__part">
+              <label className="derived__field">
+                <span>{t("derived.part_n", { n: at + 1 })}</span>
+                <textarea
+                  className="fld"
+                  rows={1}
+                  value={p.text}
+                  disabled={busy}
+                  onChange={(e) => {
+                    setTexts({ ...texts, [p.i]: e.target.value });
+                    setError("");
+                  }}
+                />
+              </label>
+              {parts.length > 2 && (
+                <IconButton
+                  icon="cross"
+                  label={t("derived.drop_part", { n: at + 1 })}
+                  isDisabled={busy}
+                  onPress={() => {
+                    setOut(new Set([...out, p.i]));
+                    setError("");
+                  }}
+                />
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
+      <span role="status" aria-live="polite" className={error ? "derived__error" : "sr-only"}>
+        {error}
+      </span>
+      <WindowFoot>
+        {guard.asking ? (
+          <Guard size="sm" text={t("storage.lose_text")} back={guard.back} onClose={onClose} />
         ) : (
-          <ol className="derived__edit">
-            {parts.map((p, at) => (
-              <li key={p.start} className="derived__part">
-                <label className="derived__field">
-                  <span>{t("derived.part_n", { n: at + 1 })}</span>
-                  <textarea
-                    className="fld"
-                    rows={1}
-                    value={p.text}
-                    disabled={busy}
-                    onChange={(e) => {
-                      setTexts({ ...texts, [p.i]: e.target.value });
-                      setError("");
-                    }}
-                  />
-                </label>
-                {parts.length > 2 && (
-                  <IconButton
-                    icon="cross"
-                    label={t("derived.drop_part", { n: at + 1 })}
-                    isDisabled={busy}
-                    onPress={() => {
-                      setOut(new Set([...out, p.i]));
-                      setError("");
-                    }}
-                  />
-                )}
-              </li>
-            ))}
-          </ol>
+          <>
+            <Button size="sm" variant="ghost" isDisabled={busy} onPress={guard.close}>
+              {t("edit.cancel")}
+            </Button>
+            <Button size="sm" isPending={busy} isDisabled={incomplete} onPress={run}>
+              {t("derived.apply")}
+            </Button>
+          </>
         )}
-        <span role="status" aria-live="polite" className={error ? "derived__error" : "sr-only"}>
-          {error}
-        </span>
-        <WindowFoot>
-          <Button size="sm" variant="ghost" isDisabled={busy} onPress={close}>
-            {t("edit.cancel")}
-          </Button>
-          <Button size="sm" isPending={busy} isDisabled={incomplete} onPress={run}>
-            {t("derived.apply")}
-          </Button>
-        </WindowFoot>
-      </div>
+      </WindowFoot>
     </Window>
   );
 }

@@ -62,7 +62,7 @@ test("net-11: one mark at the name, and none for a right signature", () => {
   expect(bad.container.querySelectorAll(".author__check")).toHaveLength(1);
   expect(bad.container.textContent).toBe("Автор не подтверждён");
   const fresh = render(<AuthorCheck check={{ mark: "new_id", why: "waiting", date: "2026-12-24" }} />);
-  expect(fresh.container.textContent).toMatch(/^Новый id · 24 декабря/);
+  expect(fresh.container.textContent).toMatch(/^Новый номер · 24 декабря/);
   const right = render(<AuthorCheck check={undefined} />);
   expect(right.container.querySelector(".author__check")).toBeNull();
 });

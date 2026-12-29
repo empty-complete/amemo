@@ -179,7 +179,7 @@ export function CreditAuthor({
   );
 }
 
-/** net-11: the one mark at the name — «Автор не подтверждён» or «Новый id · 24 декабря»; a right signature shows
+/** net-11: the one mark at the name — «Автор не подтверждён» or «Новый номер · 24 декабря»; a right signature shows
  * nothing. The reason is in «Версии». */
 export function AuthorCheck({ check }: { check: components["schemas"]["AuthorCheck"] | undefined | null }) {
   const { t, i18n } = useTranslation();

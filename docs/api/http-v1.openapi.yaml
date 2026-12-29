@@ -6355,7 +6355,7 @@ paths:
     get:
       tags: [team]
       operationId: listTeamMembers
-      summary: "Members of the cloud crystal with their roles and live token counts, removed ones too. An administrator sees everyone; a member who is not one sees themselves and the people they invited («Мои приглашённые»). The person (not a model)"
+      summary: "Members of the cloud crystal with their roles and live token counts, removed ones too. An administrator sees everyone; a member who is not one sees themselves and the people they invited. The person (not a model)"
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamMemberList" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -11781,6 +11781,7 @@ components:
         state: { type: string, enum: [unsent, sent, rejected, diverged, lost, file_left] }
         reason: { type: [string, "null"], description: "rejected: the server's reason; file_left: the names of the files that could not be read and did not go" }
         item: { type: [string, "null"], format: uuid, description: "diverged: the open divergence item (GET /review/items/{id})" }
+        issues: { type: array, items: { type: object, required: [code, message], properties: { code: { type: string }, message: { type: string } } }, description: "rejected: what reason joins, each with its code: a screen says a code it knows in its own words" }
 
     PublishPreview:
       type: object
@@ -12323,7 +12324,7 @@ components:
     AuthorCheck:
       type: object
       required: [mark, why, date]
-      description: "net-11: the one mark at the name of the author; absent — none (a right signature shows nothing). unconfirmed — «Автор не подтверждён»; new_id — «Новый id · date». The text is shown either way"
+      description: "net-11: the one mark at the name of the author; absent — none (a right signature shows nothing). unconfirmed — «Автор не подтверждён»; new_id — «Новый номер · date». The text is shown either way"
       properties:
         mark: { type: string, enum: [unconfirmed, new_id] }
         why: { type: string, enum: [bad, other_id, revoked, not_yours, waiting] }

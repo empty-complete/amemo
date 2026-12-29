@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { auth } from "../../api/auth";
@@ -97,7 +97,7 @@ test("страница сама спрашивает предпросмотр: �
   expect(
     await screen.findByText(ru.join.crystal.replace("{{crystal}}", JOINED.crystal.name)),
   ).toBeInTheDocument();
-  expect(screen.getByText(ru.join.role.replace("{{role}}", ru.join.roles.member))).toBeInTheDocument();
+  expect(screen.getByText("Вы читаете и пишете")).toBeInTheDocument();
   const open = screen.getByRole("link", { name: ru.join.open_app });
   const link = `${window.location.origin}/join#${CODE}`;
   expect(open).toHaveAttribute("href", `${OWN_SERVICE}/ui/#open=${encodeURIComponent(link)}`);
@@ -109,7 +109,11 @@ test("страница сама спрашивает предпросмотр: �
   await user.click(await screen.findByRole("menuitem", { name: ru.join.copy_link }));
   expect(await screen.findByRole("status")).toHaveTextContent(ru.signin.copied);
   expect(await navigator.clipboard.readText()).toBe(link);
-  expect(screen.getByRole("button", { name: ru.join.here })).toBeInTheDocument();
+  // a pair in the foot: one with a border, one filled; «⋯» stands at the title and takes no place beside them
+  const here = screen.getByRole("button", { name: ru.join.here });
+  expect(here).toHaveClass("button--outline");
+  expect(within(here.parentElement as HTMLElement).getAllByRole("button")).toEqual([here]);
+  expect(open).toHaveClass("pillbtn");
   expect(seen).toHaveLength(1);
   expect(seen[0]).toMatchObject({ code: CODE });
   expect(seen[0]).not.toHaveProperty("uid");

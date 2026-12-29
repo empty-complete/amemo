@@ -341,6 +341,6 @@ test("the role is a word of the team section, not a code", async () => {
   server.use(http.get(`/api/v1/crystals/${ID}/about`, () => HttpResponse.json(page("admin"))));
   server.use(http.get(`/api/v1/crystals/${ID}/about/links`, () => HttpResponse.json([])));
   await renderWithApp(<About crystal={ID} />);
-  expect(await screen.findByText(/^администратор$/i)).toBeInTheDocument();
+  expect(await screen.findByText("Администратор")).toBeInTheDocument();
   expect(screen.queryByText("admin")).toBeNull();
 });

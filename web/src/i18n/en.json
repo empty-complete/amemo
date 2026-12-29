@@ -1185,7 +1185,7 @@
       "key_needed": "The private key is needed.",
       "no_card": "Show your Pass Card first.",
       "no_crystal": "No cloud crystal.",
-      "barred": "This id was declined here.",
+      "barred": "This number was refused here.",
       "bad_answer": "There is no amemo server at this address.",
       "client_too_old": "Update amemo.",
       "server_too_old": "Update the server.",
@@ -1327,7 +1327,7 @@
       "format_newer": "The server is newer. Update amemo.",
       "history_changed": "The history on the server changed.",
       "identity_mismatch": "The invitation is for another person.",
-      "identity_taken": "This id is already here.",
+      "identity_taken": "This number is already here.",
       "in_flight": "Sending is still running. Wait a moment.",
       "invitation_invalid": "The invitation is not valid.",
       "last_admin": "The last administrator stays.",
@@ -1490,7 +1490,7 @@
       "already_undone": "Already undone.",
       "changed_since": "Not undone: it has changed since.",
       "not_admin": "Only an administrator can be the owner.",
-      "identity_remote": "A cloud crystal knows you under another id.",
+      "identity_remote": "A cloud crystal knows you under another number.",
       "agent_not_connected": "Catalyst is not connected.",
       "agent_changed": "The connection changed.",
       "runs_limit": "No runs left for today.",
@@ -1718,12 +1718,11 @@
     "no_code": "Incomplete link",
     "no_code_text": "Copy all of it.",
     "done": "You are in “{{crystal}}”",
-    "role": "Role: {{role}}",
     "open": "Open",
     "roles": {
-      "reader": "reader",
-      "member": "member",
-      "admin": "administrator"
+      "reader": "You only read",
+      "member": "You read and write",
+      "admin": "You are an admin"
     },
     "crystal": "Crystal “{{crystal}}”",
     "open_app": "Open in amemo",
@@ -1947,18 +1946,17 @@
     "clear_sources_other": "{{count}} sources"
   },
   "team": {
-    "details": "Details",
+    "details": "More",
     "error": {
       "needs_connection": "No connection to the server. Try again later.",
       "access_revoked": "The server does not accept this device: access is revoked.",
       "forbidden": "Your role does not allow this.",
       "crystal_taken": "The server claims this crystal. Nothing was sent. Tell the administrator."
     },
-    "mark": "Cloud crystal at {{url}}",
     "roles": {
-      "reader": "reader",
-      "member": "member",
-      "admin": "administrator"
+      "reader": "Reader",
+      "member": "Member",
+      "admin": "Admin"
     },
     "state": {
       "in_sync": "Everything is sent and received.",
@@ -1977,10 +1975,10 @@
       "ontology_changed": "The server's record kinds changed while changes are unsent here. Exchange stopped."
     },
     "do": {
-      "parked_one": "{{count}} document of the server is set aside: {{reason}}.",
-      "parked_few": "{{count}} documents of the server are set aside: {{reason}}.",
-      "parked_many": "{{count}} documents of the server are set aside: {{reason}}.",
-      "parked_other": "{{count}} documents of the server are set aside: {{reason}}.",
+      "parked_one": "{{count}} document of the server is set aside.",
+      "parked_few": "{{count}} documents of the server are set aside.",
+      "parked_many": "{{count}} documents of the server are set aside.",
+      "parked_other": "{{count}} documents of the server are set aside.",
       "parked_retry": "The exchange tries them again with each new page.",
       "lost_one": "{{count}} version is not on the server. It is kept here.",
       "lost_few": "{{count}} versions are not on the server. They are kept here.",
@@ -1992,8 +1990,7 @@
       "revoked": "Ask for a new invitation.",
       "reconnect": "Connect again with a new invitation. The copy is kept.",
       "format_newer": "Update amemo: Settings → General → Version.",
-      "conflict": "Reason: {{error}}. If it stays, write to the administrator.",
-      "conflict_plain": "If it stays, write to the administrator.",
+      "conflict": "If it stays, write to the administrator.",
       "detached": "To continue the exchange, connect the crystal again.",
       "ontology_changed": "Take the server's record kinds to send changes.",
       "adopt_ontology": "Take the server's kinds",
@@ -2019,9 +2016,7 @@
       "sent": "Waits for the server",
       "sent_tip": "The record is sent. The server has not answered yet.",
       "rejected": "Not accepted",
-      "rejected_tip": "The server did not accept the record: {{reason}}",
       "rejected_plain": "The server did not accept the record.",
-      "rejected_no_reason": "no reason given",
       "diverged": "Divergence",
       "diverged_tip": "Changed here and on the server. Choose the text.",
       "lost": "Not on the server",
@@ -2039,7 +2034,7 @@
       "title": "Team",
       "last_admin": "The last administrator. Make another one first."
     },
-    "unfinished": "The connection is not finished. Nothing was sent.",
+    "unfinished": "Connection not finished",
     "finish": "Finish",
     "not_connected": "Not connected",
     "connect_do": "Connect",
@@ -2116,9 +2111,9 @@
       }
     },
     "kinds": {
-      "confirm_title": "Turn off the kind «{{kind}}»?",
+      "confirm_title": "Do not accept {{kind}}?",
       "confirm_text": "Records of this kind stay; no new ones.",
-      "confirm_yes": "Turn off",
+      "confirm_yes": "Do not accept",
       "cancel": "Cancel",
       "failed": "The list is not saved. {{why}}",
       "last_one": "Keep at least one kind.",
@@ -2153,7 +2148,7 @@
   },
   "author": {
     "unconfirmed": "Author not confirmed",
-    "new_id": "New id · {{date}}"
+    "new_id": "New number · {{date}}"
   },
   "text": {
     "task_done": "Done",

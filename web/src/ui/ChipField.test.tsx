@@ -217,6 +217,16 @@ describe("more than three lines of chips", () => {
     expect(rest).not.toBeInTheDocument();
   });
 
+  test("a field of one line keeps the rest of them behind «Ещё N»", async () => {
+    const { rerender } = render(<Field start={start} lines={1} />);
+    const rest = await screen.findByRole("button", { name: /^Ещё/ });
+    expect(chips().length).toBeLessThan(4);
+    expect(rest).toHaveAccessibleName(`Ещё ${start.length - chips().length}`);
+    room = 1000;
+    rerender(<Field key="wide" start={start} lines={1} />);
+    expect(chips()).toHaveLength(start.length);
+  });
+
   test("a chip that gets its name later and a narrower field are measured again", async () => {
     const waiting = groups.map((g) => ({ ...g, options: g.options.map((o) => ({ ...o, text: "…" })) }));
     const { rerender } = render(<Field start={start} groups={waiting} />);

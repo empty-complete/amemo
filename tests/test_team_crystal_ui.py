@@ -150,6 +150,19 @@ def test_record_states_name_unsent_rejected_and_diverged_records(local, two):
     assert [(r["ref"], r["state"]) for r in rows] == [(unsent, "diverged")] and rows[0]["item"]
 
 
+def test_a_refusal_names_the_code_of_each_issue_and_leaves_warnings_out():
+    from amemo import sync
+
+    kind = {"severity": "violation", "code": "kind_not_allowed", "message": "the kind is not allowed here"}
+    report = {"issues": [{"severity": "warning", "code": "label_long", "message": "a long label"}, kind, kind,
+                         {"severity": "violation", "code": "refused"}]}
+    assert sync.refusal(report) == {
+        "reason": "the kind is not allowed here; refused",
+        "issues": [{"code": "kind_not_allowed", "message": "the kind is not allowed here"},
+                   {"code": "refused", "message": ""}]}
+    assert sync.refusal(None) == {"reason": None, "issues": []}
+
+
 def test_the_publish_preview_names_the_personal_records_a_record_refers_to(local, two):
     a = two["a"]
     target = a.write(doc("Цель"), crystal=None)["records"][0]["ref"]

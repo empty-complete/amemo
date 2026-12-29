@@ -14,12 +14,10 @@ import type { TeamPlace } from "../../api/queries/teamSection";
 import { Check } from "../../ui/Check";
 import { Cure } from "../../ui/Cure";
 import { formatDate } from "../../ui/format";
-import { MovingRows, shortOrder } from "../../ui/motion/RowsMove";
-import { PassFace } from "../people/lazy";
-import { Fault, Group, Item, Row, Switch } from "../settings/Row";
+import { Fault, Group, Row, Switch } from "../settings/Row";
 import { Confirm } from "./Confirm";
 import { CHAIN_NAMES, chainOf } from "./chain";
-import { roleName, teamError } from "./words";
+import { teamError } from "./words";
 import "./i18n/load";
 
 const settingsKey = (place: TeamPlace) => [
@@ -138,37 +136,6 @@ export function rolesUpTo(role: TeamRole | null): TeamRole[] {
   return role ? all.slice(0, all.indexOf(role) + 1) : [];
 }
 
-/** «Мои приглашённые»: a member who is not an administrator sees the people they invited (GET /team/members). */
-export function MyInvited({ members, me }: { members: TeamMember[]; me: string | null }) {
-  const { t, i18n } = useTranslation();
-  const mine = members.filter((m) => m.uid !== me && m.invited_by === me);
-  if (mine.length === 0) return null;
-  return (
-    <section className="teamsec__part" aria-label={t("team.section.my_invited")}>
-      <Group title={t("team.section.my_invited")}>
-        <MovingRows className="setlist" order={shortOrder(mine, (m) => m.uid)}>
-          {mine.map((m) => (
-            <Item
-              key={m.uid}
-              mark={<PassFace id={m.id} />}
-              name={m.name ?? m.agent}
-              state={
-                <>
-                  {roleName(t, m.role)} ·{" "}
-                  {t("team.section.joined", { date: formatDate(m.joined_at, i18n.language) })}
-                  {m.removed_at && (
-                    <> · {t("team.section.removed", { date: formatDate(m.removed_at, i18n.language) })}</>
-                  )}
-                </>
-              }
-            />
-          ))}
-        </MovingRows>
-      </Group>
-    </section>
-  );
-}
-
 /** «приглашение: Борис» after a member's date. */
 export function InvitedBy({ member }: { member: TeamMember }) {
   const { t } = useTranslation();
@@ -176,7 +143,7 @@ export function InvitedBy({ member }: { member: TeamMember }) {
   return <> · {t("team.section.invited_by", { name: member.invited_by_name })}</>;
 }
 
-/** «Исключить Бориса?» with the box «… за 7 дней: 12», on by default, and their names; no such people — no box. */
+/** «Исключить «Борис»?» with the box «… за 7 дней: 12» and their names: the others stay unless it is ticked. */
 export function RemoveMember({
   api,
   member,
@@ -209,7 +176,7 @@ export function RemoveMember({
     };
   }, []);
   const chain = invites.known ? chainOf(members, member.uid) : [];
-  const [withChain, setWithChain] = useState(true);
+  const [withChain, setWithChain] = useState(false);
   const name = member.name ?? member.agent;
   const names = chain.slice(0, CHAIN_NAMES).map((m) => m.name ?? m.agent);
   const more = chain.length - names.length;

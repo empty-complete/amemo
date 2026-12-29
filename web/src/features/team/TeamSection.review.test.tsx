@@ -186,10 +186,10 @@ test("«Вошли за 7 дней» counts the members fetched when the window 
   });
   await user.click(menu);
   await user.click(await screen.findByRole("menuitem", { name: W.remove }));
-  const dialog = await screen.findByRole("alertdialog", { name: "Исключить участника?" });
+  const dialog = await screen.findByRole("alertdialog", { name: "Исключить «Борис»?" });
   expect(
     await within(dialog).findByRole("checkbox", { name: "Исключить и вошедших по приглашению за 7 дней: 1" }),
-  ).toBeChecked();
+  ).not.toBeChecked();
 });
 
 async function agentButton(user: ReturnType<typeof userEvent.setup>) {
@@ -248,6 +248,6 @@ test("one choice — one token for an agent: a second choice while the first run
   const issue = await agentButton(user);
   await user.dblClick(issue);
   const token = await screen.findByText("amt_mock-token-for-ai");
-  expect(token.closest('[role="dialog"]')).toHaveTextContent(W.access_key);
+  expect(token.closest('[role="dialog"]')).toHaveTextContent(W.token_once);
   expect(made).toBe(1);
 });

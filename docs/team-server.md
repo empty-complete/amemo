@@ -287,12 +287,12 @@ role not above their own. Author invitations, «Вернуть» and devices of 
   invitations: the sixth gets `429 too_many` with `Retry-After`, and the code stays valid for later.
 - An invitation works only while its maker may still give it: switching «Приглашать могут все» off
   expires the unused invitations of members, and an invitation for a role above the maker's present role stops.
-- Such a member sees only «Приглашения» with their own links and «Мои приглашённые» ("People I invited"); `GET
-  /api/v1/team/members` gives them themselves and the people they invited. Administrators see «приглашение: Борис»
+- Such a member sees «Приглашения» with their own links and, under «Участники» ("Members"), themselves and the people
+  they invited: `GET /api/v1/team/members` names no others to them. Administrators see «приглашение: Борис»
   ("invited by Boris") at every member, and a point «Новый участник: Вера» ("New member: Vera") in the status bar of
   their own amemo when someone joins by a member's invitation.
 - «Исключить» ("Remove") offers «Исключить и вошедших по приглашению за 7 дней: N» ("Also remove those who joined
-  through them within 7 days: N"), on by default: it also removes everyone who joined through that person, down the
+  through them within 7 days: N"), off as the window opens: with it goes everyone who joined through that person, down the
   chain, within the last 7 days, in one transaction
   (`DELETE /api/v1/team/members/{uid}?chain=1`). Administrators are not removed, and the chain stops at them. People
   who joined earlier stay.
@@ -347,7 +347,7 @@ and cards are not in search, MCP or the Catalyst.
 Cards may also travel between crystals, but only after a member presses «Включить» under «Люди»: once a day that
 member's amemo brings up to 50 cards it has held for a week to each of its servers. On the server they lie on that
 member's shelf (200 cards, 50 new a day, 2 000 on the server; the oldest goes first); an id of a member here is never
-brought by others. Servers never talk to each other. An administrator sees «Чужие Pass Card: N» and switches them off
+brought by others. Servers never talk to each other. An administrator sees the number of «Чужие Pass Card» and switches them off
 with `PUT /api/v1/team/people {brought: false}`, which removes the brought cards (access log `people_brought`). At home
 they stand under «Нет общих записей» until the person meets them; «Очистить» removes them, and «Получать» off reads
 no new ones (the switch stands under «Люди» while a server with cards is connected). A person who lost the key names the old id on
@@ -669,8 +669,8 @@ key: the window shows the id of the new owner, and the key signs the change (see
 A person from outside asks only through a crystal link: they paste it into «Подключить кристалл» (Connect a crystal),
 see the crystal's page and press «Попросить» (Ask) with a name and an optional message. Their amemo makes the
 invitation code itself and sends only its hash (`POST /api/v1/asks` without a sign-in). An administrator sees
-it in «Новое» (New) and under «Ждёт вас» (Waiting for you) in «Команда» (`GET /api/v1/team/asks`) with the name, the
-message and the label of the link, and answers «Впустить» with a role (reader by default) or «Отклонить»
+it in «Новое» (New) and under «Ждёт вас» (Waits for you) in «Команда» (`GET /api/v1/team/asks`) with the name and the
+message (the label of the link is behind the sign beside the name), and answers «Впустить» with a role (reader by default) or «Отклонить»
 (`POST /api/v1/team/asks/{id}`). Accepting turns the hash into an ordinary invitation for 30 days; the asker's amemo learns the answer by itself (`POST
 /api/v1/asks/look`, every five minutes the first day, then hourly) and joins with the code it kept. «Отозвать»
 withdraws a request (`POST /api/v1/asks/withdraw`). Closing a link closes its waiting requests. An answer given
@@ -678,10 +678,11 @@ through `/api/v1/needs` can be taken back, an accepted one until the person has 
 
 The asker's amemo signs the request with the person's own key, for this server, this crystal and this link, valid for
 five minutes. When the id of the key is accepted here for a person the server knows, the row says so without «Называет
-себя» (Calls themselves): «Анна · автор 128 записей» with «Впустить», or «Анна · доступ закрыт 3 декабря» with
+себя» (Calls themselves): «Просит впустить · автор 128 записей» with «Впустить», or «Доступ закрыт 3 декабря» with
 «Вернуть». An active member hears «Вы уже здесь» (You are here already). The code of such a request then lets in only
 the same id. A request signed by an id that is not accepted here names only an author: «Называет себя автором 128
-записей» with «Это автор». Any other request is «Называет себя: Анна».
+записей» with «Это автор»; the window of that answer shows the number in the request over the earlier one. Any other
+request has the words «Называет себя: Анна» behind the sign.
 
 Limits: 5 new requests a day from one address (IPv6 per /48), 20 waiting per link (a new one pushes out the oldest),
 100 waiting per crystal; beyond that the asker sees «Заявки не принимаются» (Requests are not accepted). A wrong or
@@ -733,12 +734,12 @@ by themselves, and one crystal link brings everybody back:
    `POST /api/v1/about/links`), then sends it to all members.
 2. A member pastes the link into the window that «Перейти» or «Подключить кристалл» opens and presses «Попросить».
 3. An administrator answers under «Ждёт вас». A person whose records the bundle holds stands there as «Называет себя автором
-   128 записей», because the bundle alone proves nothing about them: compare the id in the window and press «Это
+   128 записей», because the bundle alone proves nothing about them: compare the numbers in the window and press «Это
    автор». Anybody else gets «Принять». The amemo of an author without a personal key, and a server without its public
    address (`AMEMO_PUBLIC_URL`), cannot sign or check the request: then it is «Принять» first and «Это автор» after the
    member's «Подключить».
-4. The member presses «Подключить» and answers «Это кристалл «…», созданный заново?» (Is this the same crystal, made
-   again?). After the yes the new copy comes from the server, and the old one stays readable with everything in it.
+4. The member presses «Подключить» and answers «Это кристалл «…», созданный заново?» (Is this …, made
+   anew?). After the yes the new copy comes from the server, and the old one stays readable with everything in it.
 
 One record that two servers hold (one bundle on both, or a record published into a second crystal with the mark
 «Отметка: есть и в кристалле …») is one row in a member's amemo while the texts are equal; different texts show both

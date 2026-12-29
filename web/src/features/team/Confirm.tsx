@@ -4,8 +4,9 @@ import { type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { Window, WindowFoot } from "../../ui/Window";
-import { DiscardText } from "../settings/DiscardText";
+import { Guard, useLoss } from "../connections/Guard";
 import { teamError } from "./words";
+import "../settings/i18n/load";
 import "./i18n/load";
 import "./team-dialogs.css";
 
@@ -32,6 +33,7 @@ export function Confirm({
   run: () => Promise<unknown>;
   /** false — the action waits (fresh data for the dialog is on its way). */
   ready?: boolean;
+  /** Something is typed in it: closing asks first. */
   dirty?: boolean;
   /** Nothing goes for good: the confirm button is not red. */
   calm?: boolean;
@@ -40,8 +42,7 @@ export function Confirm({
   const ids = useId();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
-  const [discard, ask] = useState(false);
-  const close = () => (dirty ? ask(!discard) : onClose());
+  const guard = useLoss(dirty, onClose);
   const go = async () => {
     setBusy(true);
     setFailure("");
@@ -57,39 +58,42 @@ export function Confirm({
     <Window
       title={title}
       role="alertdialog"
-      describedBy={discard || !text ? undefined : `${ids}-text`}
+      describedBy={text ? `${ids}-text` : undefined}
       busy={busy}
-      onOpenChange={(open) => !open && close()}
+      onOpenChange={(open) => !open && guard.close()}
     >
-      {discard && <DiscardText back={() => ask(false)} close={onClose} />}
-      <div className="setdraft" hidden={discard}>
-        {text && (
-          <p id={`${ids}-text`} className="teamdlg__muted">
-            {text}
-          </p>
+      {text && (
+        <p id={`${ids}-text`} className="teamdlg__muted">
+          {text}
+        </p>
+      )}
+      {extra && <p className="teamdlg__note">{extra}</p>}
+      {children}
+      {failure && (
+        <p className="crymerge__error" role="alert">
+          {failure}
+        </p>
+      )}
+      <WindowFoot>
+        {guard.asking ? (
+          <Guard size="sm" text={t("storage.lose_text")} back={guard.back} onClose={onClose} />
+        ) : (
+          <>
+            <Button size="sm" variant="ghost" onPress={guard.close} isDisabled={busy}>
+              {t("team.cancel")}
+            </Button>
+            <Button
+              size="sm"
+              variant={calm ? "primary" : "danger"}
+              isPending={busy || !ready}
+              isDisabled={!ready}
+              onPress={() => void go()}
+            >
+              {action}
+            </Button>
+          </>
         )}
-        {extra && <p className="teamdlg__note">{extra}</p>}
-        {children}
-        {failure && (
-          <p className="crymerge__error" role="alert">
-            {failure}
-          </p>
-        )}
-        <WindowFoot>
-          <Button size="sm" variant="ghost" onPress={close} isDisabled={busy}>
-            {t("team.cancel")}
-          </Button>
-          <Button
-            size="sm"
-            variant={calm ? "primary" : "danger"}
-            isPending={busy || !ready}
-            isDisabled={!ready}
-            onPress={() => void go()}
-          >
-            {action}
-          </Button>
-        </WindowFoot>
-      </div>
+      </WindowFoot>
     </Window>
   );
 }

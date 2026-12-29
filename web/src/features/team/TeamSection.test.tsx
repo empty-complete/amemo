@@ -76,9 +76,15 @@ test("member portraits, search over twenty people and confirmation before self-d
   await waitFor(() => expect(team.members[0]?.role).toBe("member"));
 });
 
+/** What the server names to a member who is not an administrator. */
+const only = (uid: string) => {
+  team.members = team.members.filter((m) => m.uid === uid || m.invited_by === uid);
+};
+
 test("a member at «Приглашают: все» sees their own invitations and the people they invited", async () => {
   team.passOn = true;
   gleb(day(1));
+  only(BORIS);
   team.invitations = [
     {
       id: "0193b7c2-0000-7000-8000-00000000e002",
@@ -93,11 +99,13 @@ test("a member at «Приглашают: все» sees their own invitations an
   ];
   connectTeam();
   await renderWithApp(<TeamSection place={{ kind: "remote", crystal: TEAM }} teamRole="member" me={BORIS} />);
-  const invited = await screen.findByRole("region", { name: W.my_invited });
-  expect(within(invited).getByText("Глеб")).toBeInTheDocument();
-  expect(within(invited).queryByText("Анна")).not.toBeInTheDocument();
-  expect(screen.queryByRole("region", { name: W.members })).not.toBeInTheDocument();
-  const invitations = screen.getByRole("region", { name: W.invitations });
+  const members = await screen.findByRole("region", { name: W.members });
+  // the role is a word, nothing here changes it
+  expect(within(members).getByText("Глеб").closest("li")).toHaveTextContent(/приглашение: Борис.*Читатель$/);
+  expect(within(members).getByText("Борис").closest("li")).toHaveTextContent(/с 5 декабря.*Участник$/);
+  expect(within(members).getAllByRole("button")).toHaveLength(1);
+  expect(within(members).getByRole("button", { description: W.members_admin_only })).toBeVisible();
+  const invitations = await screen.findByRole("region", { name: W.invitations });
   // a role not above one's own: a member gives reader or member, never administrator
   await userEvent.click(within(invitations).getByRole("button", { name: W.invite }));
   const dialog = await screen.findByRole("dialog", { name: W.invite });
@@ -107,32 +115,53 @@ test("a member at «Приглашают: все» sees their own invitations an
   await userEvent.keyboard("{Escape}");
   await userEvent.click(within(dialog).getByRole("button", { name: dialogs.team.cancel }));
   expect(await within(invitations).findAllByRole("button", { name: W.invite_menu })).toHaveLength(1);
-  expect(screen.queryByText(W.members_admin_only)).not.toBeInTheDocument();
   expect(screen.queryByRole("switch", { name: W.who_invites })).not.toBeInTheDocument();
 });
 
-test("at «Приглашают: администраторы» a member sees what they saw before", async () => {
+test("at «Приглашают: администраторы» a member sees themselves and their devices", async () => {
   connectTeam();
+  only(BORIS);
   await renderWithApp(<TeamSection place={{ kind: "remote", crystal: TEAM }} teamRole="member" me={BORIS} />);
-  const mark = screen.getByRole("button", { description: W.members_admin_only });
+  const mark = await screen.findByRole("button", { description: W.members_admin_only });
   expect(mark).toHaveAttribute("aria-expanded", "false");
   expect(screen.getByText(W.members_admin_only)).toHaveAttribute("role", "tooltip");
   expect(screen.queryByRole("region", { name: W.invitations })).not.toBeInTheDocument();
   expect(await screen.findByRole("region", { name: W.my_devices })).toBeInTheDocument();
 });
 
-test("a member with a keyed computer sees the Profile link without an empty device notice", async () => {
+test("a member sees all of their devices, the one with a key too", async () => {
   connectTeam();
   team.tokens = [{ ...team.tokens[0], key: SAMPLE_IDS.made }];
   await renderWithApp(<TeamSection place={{ kind: "remote", crystal: TEAM }} teamRole="member" me={ME} />);
   await screen.findByText(W.agents_empty);
   const mine = within(screen.getByRole("region", { name: W.my_devices }));
-  expect(mine.getByRole("button", { name: W.computers_there })).toBeVisible();
+  expect(await mine.findByText("ноутбук")).toBeVisible();
   expect(mine.queryByText(W.devices_empty)).toBeNull();
-  expect(mine.queryByText("ноутбук")).toBeNull();
 });
 
-test("removal: the box «Вошли за 7 дней» is on and takes those people too", async () => {
+test("days without the year, «Вы здесь» in the place of the time", async () => {
+  connectTeam({ role: "admin" });
+  const now = new Date();
+  const soon = new Date(now.getTime() + 7 * 86_400_000);
+  Object.assign(team.members[0] ?? {}, { joined_at: now.toISOString() });
+  Object.assign(team.members[1] ?? {}, { joined_at: "2025-12-05T10:00:00Z" });
+  Object.assign(team.invitations[0] ?? {}, { expires_at: soon.toISOString() });
+  Object.assign(team.tokens[0] ?? {}, { current: true });
+  await admin();
+  const members = await screen.findByRole("region", { name: W.members });
+  const words = (at: Date) => at.toLocaleDateString("ru", { day: "numeric", month: "long" });
+  expect(await within(members).findByText(`с ${words(now)}`)).toBeVisible();
+  expect(within(members).getByText(/^с 5 декабря 2025/)).toBeVisible();
+  expect(await screen.findByText(`До ${words(soon)}`)).toBeVisible();
+  const row = (await screen.findByText(W.here)).closest("li");
+  expect(row?.querySelector("time")).toBeNull();
+  expect(row).toHaveTextContent(/^ноутбукВы здесьАннаОтозвать$/);
+});
+
+test.each([
+  ["off as the window opens: the others stay", false],
+  ["on: they go too", true],
+])("removal: the box «Вошли за 7 дней», %s", async (_name, ticked) => {
   const user = userEvent.setup();
   gleb(day(1));
   connectTeam({ role: "admin" });
@@ -140,15 +169,17 @@ test("removal: the box «Вошли за 7 дней» is on and takes those peop
   const members = await screen.findByRole("region", { name: W.members });
   expect(await within(members).findByText(/приглашение: Борис/)).toBeInTheDocument();
   await memberAction(user, members, W.remove);
-  const dialog = await screen.findByRole("alertdialog", { name: "Исключить участника?" });
+  const dialog = await screen.findByRole("alertdialog", { name: "Исключить «Борис»?" });
   const box = within(dialog).getByRole("checkbox", {
     name: "Исключить и вошедших по приглашению за 7 дней: 1",
   });
-  expect(box).toBeChecked();
+  expect(box).not.toBeChecked();
   // who goes too stands in the window, not in a hint
   expect(within(dialog).getByText("Глеб").closest('[role="tooltip"]')).toBeNull();
+  if (ticked) await user.click(box);
   await user.click(within(dialog).getByRole("button", { name: W.remove }));
-  await waitFor(() => expect(team.members.find((m) => m.uid === GLEB)?.removed_at).toBeTruthy());
+  await waitFor(() => expect(team.members.find((m) => m.uid === BORIS)?.removed_at).toBeTruthy());
+  expect(!!team.members.find((m) => m.uid === GLEB)?.removed_at).toBe(ticked);
 });
 
 test("removal: nobody joined within 7 days — no box", async () => {
@@ -158,7 +189,7 @@ test("removal: nobody joined within 7 days — no box", async () => {
   await admin();
   const members = await screen.findByRole("region", { name: W.members });
   await memberAction(user, members, W.remove);
-  const dialog = await screen.findByRole("alertdialog", { name: "Исключить участника?" });
+  const dialog = await screen.findByRole("alertdialog", { name: "Исключить «Борис»?" });
   expect(within(dialog).queryByRole("checkbox")).not.toBeInTheDocument();
   await user.click(within(dialog).getByRole("button", { name: W.remove }));
   await waitFor(() => expect(team.members.find((m) => m.uid === BORIS)?.removed_at).toBeTruthy());
@@ -188,12 +219,18 @@ test("agent access protects the name and the key until the key itself is copied"
   expect(issue).toBeDisabled();
   await user.type(screen.getByRole("textbox", { name: W.agent_name }), "Weather");
   await user.keyboard("{Escape}");
+  expect(screen.getByText("Набранное пропадёт.").closest(".modal__foot")).not.toBeNull();
+  expect(screen.getByDisplayValue("Weather")).toBeVisible();
   await user.click(await screen.findByRole("button", { name: "Назад" }));
-  expect(screen.getByDisplayValue("Weather")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: W.create_key })).toBeEnabled();
   await user.click(screen.getByRole("button", { name: W.create_key }));
   const key = await screen.findByText("amt_mock-token-for-ai");
   const shown = within(key.closest('[role="dialog"]') as HTMLElement);
   expect(shown.getByText("https://team.example.org/mcp")).toBeVisible();
+  // the key stands whole, and only copying it is filled
+  expect(key.closest(".fld")).not.toBeNull();
+  expect(shown.getByRole("button", { name: W.copy })).toHaveClass("button--primary");
+  expect(shown.getByRole("button", { name: W.finish })).toHaveClass("button--outline");
   await user.click(shown.getByRole("button", { name: W.copy_address }));
   await shown.findByText(W.address_copied);
   await user.click(shown.getByRole("button", { name: W.finish }));
@@ -203,9 +240,7 @@ test("agent access protects the name and the key until the key itself is copied"
   await shown.findByText(W.copied);
   const leave = holdLeaving();
   await user.click(shown.getByRole("button", { name: W.finish }));
-  // the row of the key was drawn anew after the question
-  const last = screen.getByText("amt_mock-token-for-ai");
-  expect(last.closest(".modal-overlay")).toHaveAttribute("inert");
+  expect(key.closest(".modal-overlay")).toHaveAttribute("inert");
   await leave.done();
   expect(document.body).not.toHaveTextContent("amt_mock-token-for-ai");
   await user.click(create);

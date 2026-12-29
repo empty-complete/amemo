@@ -4925,6 +4925,18 @@ def plan(conn: psycopg.Connection, name: str, action: str) -> dict:
             if action == "disable" else 0}
 
 
+def refusal(report: dict | None) -> dict:
+    """Why a record was refused, from the report of its unit: reason — the texts of the issues in one line; issues —
+    the same ones with their codes, by which a screen says them in its own words. Warnings count only when the report
+    has nothing else."""
+    issues = [i for i in (report or {}).get("issues") or [] if isinstance(i, dict)]
+    issues = [i for i in issues if i.get("severity") in (None, "violation", "error")] or issues
+    told = dict.fromkeys((str(i.get("code") or ""), str(i.get("message") or "")) for i in issues)
+    text = "; ".join(dict.fromkeys(message or code for code, message in told))
+    return {"reason": text[:2000] or None,
+            "issues": [{"code": code, "message": message[:500]} for code, message in list(told)[:20]]}
+
+
 def record_states(conn: psycopg.Connection, crystal) -> list[dict]:
     """Записи подключённого кристалла не в обычном состоянии, для пометок в списках и на странице записи:
     unsent — сервер её не знает (sent — ушла, ответа нет); rejected — сервер отказал, с причиной из отчёта;
@@ -4941,11 +4953,7 @@ def record_states(conn: psycopg.Connection, crystal) -> list[dict]:
             "a.id = ANY(o.records) ORDER BY o.created_at DESC LIMIT 1) FROM atom a WHERE a.crystal = %(c)s AND NOT "
             "EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = a.id)", {"r": remote.id, "c": remote.crystal}):
         if state == "rejected":
-            issues = [i for i in (reason or {}).get("issues") or [] if isinstance(i, dict)]
-            text = "; ".join(dict.fromkeys(str(i.get("message") or i.get("code") or "") for i in issues if
-                                           i.get("severity") in (None, "violation", "error")) or
-                             dict.fromkeys(str(i.get("message") or i.get("code") or "") for i in issues))
-            out[atom_id] = {"state": "rejected", "reason": text[:2000] or None}
+            out[atom_id] = {"state": "rejected", **refusal(reason)}
         else:
             out[atom_id] = {"state": "sent" if state == "sent" else "unsent", "reason": None}
     for atom_id, item in conn.execute(

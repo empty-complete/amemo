@@ -16,14 +16,14 @@ import { useSetsRights } from "../rights/rights";
 import { AgentRow, FolderRow, KindsRow, RecordsRow } from "../settings/CrystalRows";
 import { PageHead } from "../settings/PageHead";
 import { crystalPage, type PageProps } from "../settings/places";
-import { Fault, Group, PageRow, Row, Switch } from "../settings/Row";
+import { Fault, Group, Item, PageRow, Row, Switch } from "../settings/Row";
 import { refusedOf, settingsWindow, useSettingsWindow } from "../settings/store";
 import { CrystalSummary } from "../versions/lazy";
 import { ConnectDialog, MovedLook } from "./lazy";
-import { StateIcon, TeamMark } from "./marks";
+import { refusal, StateIcon } from "./marks";
 import { RawDetails } from "./RawDetails";
 import { type Crystal, linkState, STOPPED } from "./state";
-import { accessKey, loginHint, nextStep, teamError } from "./words";
+import { accessKey, loginHint, nextStep, rawOf, teamError } from "./words";
 import "../settings/i18n/load";
 import "./i18n/load";
 import "./team.css";
@@ -32,6 +32,9 @@ const MORE = ["conflict", "partial", "ontology_changed", "other_server", "histor
 
 /** The team server's own interface: the service serves it under /ui/ next to the API. */
 export const serverPage = (url: string) => new URL("ui/", url.endsWith("/") ? url : `${url}/`).href;
+
+/** The address as people read it: without the protocol and the last slash. */
+const hostOf = (url: string) => url.replace(/^https?:\/\//, "").replace(/\/$/, "");
 
 /** The next step after this refusal of the login by key is a link from the administrator: the key is not taken there, or
  * the server is another one than the key signed for (made again from a bundle, it has a new crystal id). A wrong clock
@@ -147,6 +150,8 @@ export function RemoteRow({
     }
   };
   const needsLogin = state === "revoked" || state === "detached";
+  // while the exchange runs there is nothing to connect again
+  const again = stopped && !needsLogin;
   const line = [t(`team.state.${state}`), ...steps].join(" ");
 
   const run = async (body: Parameters<typeof remoteApi.sync>[1], done: string) => {
@@ -178,7 +183,7 @@ export function RemoteRow({
   return (
     <div data-team-crystal={crystal.id}>
       <PageHead lead={lead}>
-        {person && (
+        {person && (onRename || again) && (
           <Dropdown>
             <Button isIconOnly size="sm" variant="ghost" aria-label={t("team.menu", { name: crystal.name })}>
               <Icon name="more" />
@@ -195,7 +200,7 @@ export function RemoteRow({
                     <Label>{t("crystals.rename")}</Label>
                   </Dropdown.Item>
                 )}
-                {!needsLogin && (
+                {again && (
                   <Dropdown.Item id="reconnect" textValue={t("team.reconnect")}>
                     <Label>{t("team.reconnect")}</Label>
                   </Dropdown.Item>
@@ -292,29 +297,27 @@ export function RemoteRow({
       {refused && (
         <div className="teamsec__part" data-need={crystal.id} tabIndex={-1}>
           {records.isError && <p role="alert">{t("region.offline")}</p>}
-          {records.data?.records
-            .filter((r) => r.state === "rejected")
-            .map((r) => (
-              <div key={r.ref} className="teamrow">
-                <button
-                  type="button"
-                  className="linkbtn"
-                  onClick={() => {
+          <ul className="setlist">
+            {records.data?.records
+              .filter((r) => r.state === "rejected")
+              .map((r) => (
+                <Item
+                  key={r.ref}
+                  name={r.label || r.ref}
+                  fault={refusal(t, r).words || t("team.record.rejected_plain")}
+                  onOpen={() => {
                     settingsWindow.close();
                     void navigate(recordPath(r.ref));
                   }}
-                >
-                  {r.label || r.ref}
-                </button>
-                <span className="teamrow__meta">{r.reason}</span>
-              </div>
-            ))}
+                />
+              ))}
+          </ul>
         </div>
       )}
       {MORE.includes(state) && (
         <div className="teamrow__do" data-state={state}>
           <p>{line}</p>
-          {state === "conflict" && <RawDetails text={remote.error} />}
+          <RawDetails text={rawOf(state, remote)} />
           {person && state === "partial" && remote.lost > 0 && (
             <Button
               size="sm"
@@ -363,7 +366,7 @@ export function RemoteRow({
             settingsWindow.close();
           }}
         />
-        <Row label={t("team.open_server")} value={<TeamMark url={remote.url} />}>
+        <Row label={t("team.open_server")} value={hostOf(remote.url)}>
           {desktop() ? (
             <Button
               isIconOnly
@@ -392,7 +395,13 @@ export function RemoteRow({
         </Row>
         {person && state !== "detached" && (
           <Row label={t("storage.disconnect")}>
-            <Button size="sm" variant="danger" isDisabled={busy} onPress={() => onLeave("disconnect")}>
+            <Button
+              size="sm"
+              variant="outline"
+              className="teambad"
+              isDisabled={busy}
+              onPress={() => onLeave("disconnect")}
+            >
               {t("team.disconnect")}
             </Button>
           </Row>

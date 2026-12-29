@@ -1,5 +1,6 @@
 // «Компьютеры» in Settings, Profile (net-6; spec 2026-12-24-amemo-person-keys-design, «Строка «Компьютеры»»): one row
 // per computer key — this one, the others with «Отозвать», a new one with its code and revoked ones.
+// «Мои устройства» of a cloud crystal name only what opens that crystal.
 import { Button } from "@heroui/react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";

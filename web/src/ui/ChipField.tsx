@@ -85,6 +85,7 @@ export function ChipField({
   none,
   disabled,
   required,
+  lines = LINES,
 }: {
   /** The accessible name of the field. */
   label: string;
@@ -109,6 +110,8 @@ export function ChipField({
   disabled?: boolean;
   /** The last choice cannot be taken away. */
   required?: boolean;
+  /** One line in a row of settings; the chips that do not fit wait behind «Ещё N». */
+  lines?: number;
 }) {
   const { t, i18n } = useTranslation();
   const { contains } = useFilter({ sensitivity: "base" });
@@ -183,7 +186,7 @@ export function ChipField({
     if (fresh.length) add(fresh);
   };
 
-  // three lines of chips, then «Ещё N»: measured with the chips in the page, for every width, choice and name
+  // some lines of chips, then «Ещё N»: measured with the chips in the page, for every width, choice and name
   const [width, setWidth] = useState(0);
   const [full, setFull] = useState(false);
   const [fold, setFold] = useState({ key: "", fit: 0 });
@@ -193,16 +196,16 @@ export function ChipField({
   const measure = useRef<() => boolean>(() => false);
   measure.current = () => {
     const chips = Array.from(list.current?.children ?? []) as HTMLElement[];
-    const lines = [...new Set(chips.map((c) => c.offsetTop))].sort((a, b) => a - b);
-    const last = lines[LINES - 1];
-    if (full || last === undefined || lines.length <= LINES) return false;
+    const tops = [...new Set(chips.map((c) => c.offsetTop))].sort((a, b) => a - b);
+    const last = tops[lines - 1];
+    if (full || last === undefined || tops.length <= lines) return false;
     setFold({ key, fit: Math.max(1, chips.filter((c) => c.offsetTop <= last).length - 1) });
     return true;
   };
   useLayoutEffect(() => {
     if (!box.current || !list.current || !ghosts.current) return;
     return watchChips(box.current, list.current, ghosts.current, {
-      // at once: a frame with a fourth line is never painted
+      // at once: a frame with a line too many is never painted
       fold: () => flushSync(() => measure.current()),
       width: setWidth,
     });
@@ -247,6 +250,7 @@ export function ChipField({
       ref={box}
       role="presentation"
       className="chipfield"
+      data-one={lines === 1 || undefined}
       isDisabled={disabled}
       onPointerDownCapture={(e) => {
         touch.current = e.pointerType === "touch";

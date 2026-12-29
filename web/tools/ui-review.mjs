@@ -1159,6 +1159,14 @@ async function lostRight(page, room, refusal) {
   await page.waitForTimeout(300);
 }
 
+/** What a server says about a record it did not take: its own text, and the code the screen has words for. */
+const REFUSED = {
+  reason: "the kind field: «Обход» is not a kind of the team crystal",
+  issues: [
+    { code: "schema", message: "the kind field: «Обход» is not a kind of the team crystal" },
+    { code: "kind_not_allowed", message: "the kind is not allowed here" },
+  ],
+};
 async function fakeTeam(
   page,
   { states, records = [], teamRefs = [], publish = false, passOn = false, chain = false },
@@ -1236,7 +1244,7 @@ async function fakeTeam(
           ref: r.ref,
           label: "",
           state: r.state,
-          reason: r.state === "rejected" ? "the kind field: «Обход» is not a kind of the team crystal" : null,
+          ...(r.state === "rejected" ? REFUSED : { reason: null }),
           item: r.item ?? null,
         })),
       }),
@@ -1504,7 +1512,14 @@ async function fakeTeam(
       const u = new URL(route.request().url());
       const what = u.pathname.split("/team/")[1];
       const method = route.request().method();
-      if (what === "members") return json(route, { members });
+      // a member who is not an administrator is told of themselves and of those they invited
+      const mine = states[0] && states[0].role !== "admin";
+      if (what === "members")
+        return json(route, {
+          members: mine
+            ? [{ ...members[0], role: states[0].role }, ...members.filter((m) => m.invited_by === ME_UID)]
+            : members,
+        });
       if (what === "settings")
         return json(route, {
           pass_on: method === "PUT" ? route.request().postDataJSON().pass_on : passOn,
@@ -2971,7 +2986,7 @@ const scenes = {
     await dialog.getByText(t("team.everywhere")).waitFor();
     await shot(page, "40-team-connect-everywhere");
     await dialog.getByRole("button", { name: t("team.connect_do"), exact: true }).click();
-    // the window has another title from here on: «Кристалл «…» подключён»
+    // the window keeps its title until every record is here, then says «Кристалл «…» подключён»
     await page.getByRole("dialog").locator(".teamdlg__progress").waitFor();
     await shot(page, "40-team-connect-receiving");
     await page
@@ -3049,7 +3064,7 @@ const scenes = {
       rebuilt: { crystal: teamId(3), name: "Метеостанция", url: TEAM_URL, by: "address", matched: 27 },
     };
     await follow(invite);
-    await dialog.getByRole("radiogroup").waitFor();
+    await press("team.yes").waitFor();
     await shot(page, "40-team-connect-rebuilt");
     await leave();
     more = {};
@@ -3125,20 +3140,22 @@ const scenes = {
     await row.waitFor();
     await row.getByRole("switch", { name: t("team.local_copy") }).click();
     const dialog = page.getByRole("dialog");
-    await dialog.getByText(t("team.off_removed")).waitFor();
+    const send = dialog.getByRole("button", { name: t("team.off_send"), exact: true });
+    await send.waitFor();
     await shot(page, "42-team-off-confirm");
     // the server took none of them
-    await dialog.getByRole("button", { name: t("team.off_send") }).click();
+    await send.click();
     await dialog.getByRole("alert").waitFor();
     await shot(page, "42-team-off-not-sent");
     await dialog.getByRole("button", { name: t("team.cancel") }).click();
-    // own records go home first: a question of its own, then the one of disconnecting
     await row.getByRole("button", { name: t("team.disconnect"), exact: true }).click();
-    await dialog.getByText(t("team.off_removed")).waitFor();
-    await shot(page, "42-team-home-first");
-    await dialog.getByRole("button", { name: t("team.home_stay") }).click();
-    await dialog.getByText(t("team.disconnect_own")).waitFor();
+    await send.click();
+    await dialog.getByRole("alert").waitFor();
     await shot(page, "42-team-disconnect-confirm");
+    // the own records stay with the person: one tick in the same window
+    await dialog.getByRole("checkbox").click();
+    await dialog.getByText(t("team.disconnect_rest")).waitFor();
+    await shot(page, "42-team-home-first");
   },
   async "43-team-records"(page) {
     const ref = await find("Проверить крепление мачты");
@@ -3181,7 +3198,7 @@ const scenes = {
     await file.waitFor();
     await shot(page, "44-team-publish-chain");
     await file.click();
-    await dialog.getByText(t("team.publish.out.files")).waitFor();
+    await dialog.getByTestId("publish-files").getByRole("checkbox", { checked: true }).waitFor();
     await shot(page, "44-team-publish-hand");
     // A failed preview after a file choice leaves nothing to send until the retry.
     await page.route(
@@ -3795,8 +3812,8 @@ const scenes = {
     const row = await openCloud(page);
     await row.getByRole("button", { name: t("storage.members") }).click();
     await page
-      .locator(".teamsec")
-      .getByRole("button", { name: t("team.section.computers_there") })
+      .getByRole("region", { name: t("team.section.members") })
+      .getByText(t("team.roles.reader"))
       .waitFor();
     await page.waitForTimeout(400);
     await shot(page, "47-team-member-devices");
@@ -3882,7 +3899,7 @@ const scenes = {
     await page.waitForTimeout(300);
     await shot(page, "90-team-ai-token");
   },
-  // 91. «Исключить Бориса?» с галочкой «Вошли за 7 дней: 2» и именами под ней
+  // 91. «Исключить «Борис Ким»?»: галочка «Вошли за 7 дней: 2» снята, имена под ней видны сразу
   async "91-team-remove"(page) {
     await fakeTeam(page, { states: [{ state: "in_sync", role: "admin" }], passOn: true, chain: true });
     const row = await openCloud(page);
@@ -4402,12 +4419,17 @@ const scenes = {
     await page.route("**/api/v1/crystals/*/team/asks", (route) => json(route, { asks: [ask] }));
     await open(page, "/ui/news");
     await page.locator(".need-actions button").click();
-    const ids = page.locator(".teamsec__item[data-need] .teamdlg__id");
-    await ids.nth(1).waitFor();
+    const asks = page.locator(".teamask[data-need]");
+    await asks.waitFor();
     await atWidths(page, phone, async (s) => {
-      await ids.first().scrollIntoViewIfNeeded();
+      await asks.scrollIntoViewIfNeeded();
       await shot(page, "49-news-known" + s);
     });
+    // the two numbers to compare by voice stand in the window of the answer, one under the other
+    await asks.getByRole("button", { name: t("team.asks.is_author"), exact: true }).click();
+    const sure = page.getByRole("alertdialog");
+    await sure.getByText(t("team.asks.number_was"), { exact: true }).waitFor();
+    await atWidths(page, phone, (s) => shot(page, "49-news-known-sure" + s));
   },
   async "49-news-access"(page) {
     const { rows } = await newsScene(page, "signin");
@@ -5656,7 +5678,7 @@ const scenes = {
     await page.waitForTimeout(400);
     await shot(page, "108-person-card-back");
   },
-  // 109. Команда облачного кристалла, администратор: «Чужие Pass Card: 1 240» с переключателем
+  // 109. Команда облачного кристалла, администратор: «Чужие Pass Card», число и переключатель
   async "109-team-outside-cards"(page) {
     await fakeTeam(page, { states: [{ state: "in_sync", role: "admin" }], passOn: true, chain: true });
     let brought = true;
@@ -5669,7 +5691,7 @@ const scenes = {
     );
     const row = await openCloud(page);
     await row.getByRole("button", { name: t("storage.members") }).click();
-    const sw = page.locator(".teamsec").getByRole("switch", { name: /^Чужие Pass Card: / });
+    const sw = page.locator(".teamsec").getByRole("switch", { name: t("team.section.cards_outside") });
     await sw.waitFor();
     await sw.scrollIntoViewIfNeeded();
     await page.waitForTimeout(300);

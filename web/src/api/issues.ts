@@ -3,7 +3,7 @@ import { i18n } from "../app/i18n";
 type IssueLike = { code?: string; message?: string; severity?: string };
 
 /** Коды, у которых после «: » в тексте службы стоят данные (числа, путь, цитата) — их оставляем как есть. */
-const TAIL = new Set([
+export const TAIL = new Set([
   "schema",
   "record_error",
   "source_unresolved",

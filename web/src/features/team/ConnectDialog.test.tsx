@@ -89,15 +89,16 @@ test("the invitation says what I can do and the number of records before joining
   expect(sent).toEqual([]);
 });
 
-test("вставленная ссылка проверяется сразу; на её месте — кристалл, сервер, роль, «Имя» и две кнопки", async () => {
+test("ссылка проверяется сразу; на её месте — кристалл, право, сервер, «Имя» и две кнопки", async () => {
   const asked: string[] = [];
   serve(SEEN, asked);
   await renderWithApp(<ConnectDialog onClose={() => {}} />);
   await paste(LINK);
   expect(await screen.findByText("Лаборатория")).toBeInTheDocument();
   expect(asked).toEqual(["c0de"]);
+  // the right is said once: beside the address there is no role
   expect(screen.getByText(ru.team.read_write)).toBeInTheDocument();
-  expect(screen.getByText(`team.example.org · ${ru.team.roles.member}`)).toBeInTheDocument();
+  expect(screen.getByText("team.example.org")).toBeInTheDocument();
   expect(screen.queryByLabelText(ru.team.link)).toBeNull();
   expect(screen.getByLabelText(ru.team.name)).toHaveValue("anna");
   expect(screen.getByLabelText(ru.team.name)).toHaveFocus();
@@ -360,15 +361,15 @@ test("ссылка внутри сообщения берётся; без код
   expect(asked).toEqual(["c0de"]);
 });
 
-test("кнопка не мертва: чего не хватает, сказано под полем, и никуда не идёт", async () => {
+test("пустое поле — «Продолжить» серая; чего не хватает, сказано под полем", async () => {
   const asked: string[] = [];
   const sent: Record<string, unknown>[] = [];
   serve(SEEN, asked, sent);
   await renderWithApp(<ConnectDialog onClose={() => {}} />);
-  const go = await screen.findByRole("button", { name: ru.team.connect_do });
-  await userEvent.click(go);
-  expect(screen.getByLabelText(ru.team.link)).toHaveAccessibleDescription(ru.team.error.no_link);
+  const go = await screen.findByRole("button", { name: ru.team.go_on });
+  expect(go).toBeDisabled();
   await userEvent.type(screen.getByLabelText(ru.team.link), "team.example.org");
+  expect(go).toBeEnabled();
   await userEvent.click(go);
   expect(screen.getByLabelText(ru.team.code)).toHaveAccessibleDescription(ru.team.error.no_code);
   expect(asked).toEqual([]);
@@ -391,14 +392,21 @@ test("отказ, которому поможет только другая сс
 });
 
 test("пока записи идут, есть только ×; потом «Открыть кристалл» показывает его записи", async () => {
+  const team = { id: TEAM, name: TEAM_NAME };
+  server.use(
+    http.post("/api/v1/remotes/preview", () =>
+      HttpResponse.json({ ...SEEN, crystal: team, record_count: 27 }),
+    ),
+  );
   const { router } = await renderWithApp(<ConnectDialog onClose={() => {}} />);
   await paste("https://team.example.org/join#m3f9a1c0e5b7d2a4c");
   await userEvent.click(await screen.findByRole("button", { name: ru.team.connect_do }));
-  const done = await screen.findByRole("dialog", {
-    name: ru.team.connected.replace("{{name}}", TEAM_NAME),
-  });
-  expect(within(done).getAllByRole("button")).toHaveLength(1);
-  const open = await within(done).findByRole("button", { name: ru.team.open_crystal }, { timeout: 4000 });
+  // it is not connected yet: the window keeps its title and says how far it is
+  expect(await screen.findByText(/^\d+ из 27$/)).toBeInTheDocument();
+  const reading = screen.getByRole("dialog", { name: ru.team.connect_title });
+  expect(within(reading).getAllByRole("button")).toHaveLength(1);
+  const open = await screen.findByRole("button", { name: ru.team.open_crystal }, { timeout: 4000 });
+  const done = screen.getByRole("dialog", { name: ru.team.connected.replace("{{name}}", TEAM_NAME) });
   expect(within(done).getByRole("status")).toHaveTextContent(/^Получен/);
   await userEvent.click(open);
   await waitFor(() => expect(router.state.location.pathname).toBe("/records"));
@@ -460,7 +468,6 @@ test("поздний ответ на прежнюю ссылку не замен
 
 test.each([
   [problem(500, "connect_failed"), ru.team.error.connect_failed],
-  [problem(409, "rebuilt_question"), ru.team.error.rebuilt_question],
   [problem(502, "http_502"), ru.team.error.unreachable],
   [problem(409, "identity_remote"), ru.team.error.identity_remote],
   [problem(400, "bad_request"), ru.team.error.bad_name],
@@ -513,7 +520,8 @@ test("ссылка на кристалл …/about#… показывает ег
   const back = within(dialog).getByRole("button", { name: "Назад" });
   expect(back).toHaveFocus();
   expect(screen.getAllByRole("dialog")).toHaveLength(1);
-  expect(screen.getByDisplayValue("О погоде")).not.toBeVisible();
+  // the question stands in the foot: what is typed is seen all the time
+  expect(screen.getByDisplayValue("О погоде")).toBeVisible();
   await userEvent.click(back);
   expect(screen.getByDisplayValue("О погоде")).toBeVisible();
   expect(screen.queryByLabelText(ru.team.code)).not.toBeInTheDocument();
@@ -607,6 +615,54 @@ test("закрытая ссылка на кристалл — «Ссылка з�
   expect(await screen.findByRole("alert")).toHaveTextContent("Ссылка закрыта");
 });
 
+const REBUILT = {
+  crystal: "01938a4c-0000-7000-8000-000000000004",
+  name: "Работа",
+  url: SEEN.url,
+  by: "address",
+  matched: 27,
+};
+
+test.each([
+  [ru.team.yes, true],
+  [ru.team.no, false],
+])("«созданный заново?» — отдельный шаг: до «%s» нет ни имени, ни «Подключить»", async (answer, rebuilt) => {
+  const sent: Record<string, unknown>[] = [];
+  serve({ ...SEEN, rebuilt: REBUILT }, [], sent);
+  await renderWithApp(<ConnectDialog onClose={() => {}} />);
+  await paste(LINK);
+  const asked = await screen.findByText("Это кристалл «Работа», созданный заново?");
+  // no answer is chosen beforehand: the question has the focus
+  expect(asked).toHaveFocus();
+  expect(screen.queryByRole("radiogroup")).toBeNull();
+  expect(screen.queryByLabelText(ru.team.name)).toBeNull();
+  expect(screen.queryByRole("button", { name: ru.team.connect_do })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: answer }));
+  await userEvent.click(await screen.findByRole("button", { name: ru.team.connect_do }));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]).toMatchObject({ code: "c0de", rebuilt });
+});
+
+test("служба спросила «созданный заново?» только при подключении — вопрос тот же", async () => {
+  const sent: Record<string, unknown>[] = [];
+  serve();
+  server.use(
+    http.post("/api/v1/remotes", async ({ request }) => {
+      sent.push((await request.json()) as Record<string, unknown>);
+      return problem(409, "rebuilt_question", { name: "Работа" });
+    }),
+  );
+  await renderWithApp(<ConnectDialog onClose={() => {}} />);
+  await paste(LINK);
+  await userEvent.click(await screen.findByRole("button", { name: ru.team.connect_do }));
+  expect(await screen.findByText("Это кристалл «Работа», созданный заново?")).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: ru.team.yes }));
+  await userEvent.click(await screen.findByRole("button", { name: ru.team.connect_do }));
+  await waitFor(() => expect(sent).toHaveLength(2));
+  expect(sent[1]).toMatchObject({ rebuilt: true });
+});
+
 test("ссылка второго компьютера: «Анна · кристаллов: 2», «Подключить» — строка на кристалл (net-10)", async () => {
   const sent: unknown[] = [];
   server.use(
@@ -627,12 +683,13 @@ test("ссылка второго компьютера: «Анна · крист
   expect(await screen.findByText("Анна · кристаллов: 2")).toBeInTheDocument();
   expect(sent).toEqual([]);
   await userEvent.click(screen.getByRole("button", { name: ru.team.connect_do }));
-  expect(await screen.findByText("Лаборатория: подключён")).toBeInTheDocument();
-  expect(screen.getByText("Кухня: нет связи")).toBeInTheDocument();
+  expect(await screen.findByText("Нет связи: Кухня")).toBeInTheDocument();
+  expect(screen.getByText("Лаборатория")).toBeInTheDocument();
+  expect(screen.getByRole("dialog", { name: ru.team.connect_title })).toBeInTheDocument();
   expect(sent).toEqual([{ link }]);
 });
 
-test("этот amemo уже под другим id на том сервере: «другой id» и одна строка что делать, а не «доступ закрыт»", async () => {
+test("amemo под другим номером на том сервере: сказано, что делать, а не «доступ закрыт»", async () => {
   server.use(
     http.post("/api/v1/remotes/pair", () =>
       HttpResponse.json({
@@ -647,9 +704,9 @@ test("этот amemo уже под другим id на том сервере: �
   await renderWithApp(<ConnectDialog onClose={() => {}} />);
   await paste(secondLink());
   await userEvent.click(await screen.findByRole("button", { name: ru.team.connect_do }));
-  expect(await screen.findByText("Лаборатория: другой id")).toBeInTheDocument();
-  expect(screen.getByText("Кухня: другой id")).toBeInTheDocument();
-  expect(screen.getAllByText(ru.team.error.identity_remote)).toHaveLength(1);
+  expect(await screen.findByText("Другой номер: Лаборатория")).toBeInTheDocument();
+  expect(screen.getByText("Другой номер: Кухня")).toBeInTheDocument();
+  expect(screen.getByLabelText(ru.team.link)).toHaveAccessibleDescription(ru.team.error.identity_remote);
   expect(screen.queryByText(ru.team.pair.new_link)).not.toBeInTheDocument();
 });
 
@@ -678,11 +735,12 @@ test("«ждёт первого компьютера» — «Повторить�
   await renderWithApp(<ConnectDialog onClose={() => {}} />);
   await paste(link);
   await userEvent.click(await screen.findByRole("button", { name: ru.team.connect_do }));
-  expect(await screen.findByText("Кухня: ждёт первого компьютера")).toBeInTheDocument();
+  expect(await screen.findByText("Ждёт первого компьютера: Кухня")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Закрыть" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: ru.team.cancel })).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: ru.team.retry }));
-  expect(await screen.findByText("Кухня: подключён")).toBeInTheDocument();
+  expect(await screen.findByRole("dialog", { name: "Кристаллы подключены" })).toBeInTheDocument();
+  expect(screen.getByText("Кухня")).toBeInTheDocument();
   expect(sent).toEqual([{ link }, { link }]);
   expect(screen.queryByRole("button", { name: ru.team.retry })).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Закрыть" })).toBeInTheDocument();
@@ -696,7 +754,7 @@ test.each([
   await renderWithApp(<ConnectDialog onClose={() => {}} />);
   await paste(secondLink());
   await userEvent.click(await screen.findByRole("button", { name: ru.team.connect_do }));
-  expect(await screen.findByText("Кухня: ждёт первого компьютера")).toBeInTheDocument();
+  expect(await screen.findByText("Ждёт первого компьютера: Кухня")).toBeInTheDocument();
   expect(screen.queryAllByRole("button", { name: ru.team.retry })).toHaveLength(again ? 1 : 0);
   expect(screen.queryAllByText(ru.team.pair.new_link)).toHaveLength(again ? 0 : 1);
 });
