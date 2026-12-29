@@ -242,10 +242,16 @@ for (const lang of ["ru", "en"] as const) {
 test("экран запуска: ошибка и «Повторить», пауза и «Продолжить»", async ({ page }) => {
   await open(page, "start=1&fail=start&fast=1", "light");
   await expect(page.getByRole("heading", { name: "amemo не запустился" })).toBeVisible();
-  await expect(page.getByRole("alert")).toContainText("PostgreSQL amemo не запустился");
+  await expect(page.getByText("Записи целы.")).toBeVisible();
+  const error = page.getByText("PostgreSQL amemo не запустился");
+  await expect(error).toBeHidden();
+  await page.getByText("Подробнее", { exact: true }).click();
+  await expect(error).toBeVisible();
+  await expect(error).toContainText("Журнал —");
+  await expect(error).toHaveCSS("user-select", "text");
   await page.getByRole("button", { name: "Повторить" }).click();
   await expect(page.getByRole("heading", { name: "amemo запускается" })).toBeVisible();
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(error).toHaveCount(0);
 
   await open(page, "lang=en&start=paused&fast=1", "dark");
   await expect(page.getByRole("heading", { name: "amemo is paused" })).toBeVisible();

@@ -142,7 +142,10 @@ test.each([
     await press("Next");
     await press("Install");
   }
-  expect(await screen.findByRole("alert")).toHaveTextContent(words);
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent(words);
+  expect(alert.previousElementSibling).toBe(screen.getByRole("button", { name: "Restore from a backup" }));
+  expect(alert.querySelector('.wz__mark[data-state="failed"]')).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "Where to keep the crystal" })).toBeVisible();
   await press("Next");
   await press("Next");

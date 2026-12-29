@@ -135,7 +135,8 @@
     },
     "failed": {
       "title": "amemo did not start",
-      "lead": "Your records are safe."
+      "lead": "Your records are safe.",
+      "details": "Details"
     },
     "paused": {
       "title": "amemo is paused",

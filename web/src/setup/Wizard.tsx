@@ -207,11 +207,6 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
             {t("data.backup", { at: moment(backup.at, lang) })}
           </p>
         )}
-        {refusal && (
-          <p className="wz__error" role="alert">
-            {t(`data.refusal.${refusal}`)}
-          </p>
-        )}
         <Button
           variant="outline"
           className="wz__link"
@@ -220,6 +215,12 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
         >
           {t(backup ? "data.noRestore" : "data.restore")}
         </Button>
+        {refusal && (
+          <p className="wz__backup wz__error" role="alert">
+            <StageMark state="failed" />
+            {t(`data.refusal.${refusal}`)}
+          </p>
+        )}
       </>
     );
   } else if (step === "docs") {

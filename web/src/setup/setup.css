@@ -342,6 +342,7 @@ li[data-state="done"] .wz__num-dot {
 .wz__mark {
   display: grid;
   place-items: center;
+  flex: none;
   width: 22px;
   height: 22px;
   border-radius: 999px;
@@ -542,6 +543,7 @@ li[data-state="done"] .wz__num-dot {
 /* экран запуска (мастер пройден): посередине окна, пока поднимаются база и служба */
 .st__main {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   flex: 1;
   min-height: 0;
@@ -564,9 +566,18 @@ li[data-state="done"] .wz__num-dot {
 .st__spin {
   display: inline-block;
 }
-.st__error {
-  white-space: pre-wrap;
+.st__details {
   width: 100%;
+}
+.st__details summary {
+  cursor: pointer;
+}
+.st__error {
+  margin: var(--s-xs) 0 0;
+  font-size: var(--t-meta);
+  user-select: text;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   padding: var(--s-sm) var(--s-md);
   border: 1px solid var(--separator);
   border-radius: var(--radius);
@@ -584,7 +595,7 @@ li[data-state="done"] .wz__num-dot {
 /* Offline drafts while amemo is stopped (OfflineDrafts.tsx) */
 .st__main:has(.st__drafts) {
   gap: var(--s-xl);
-  align-content: center;
+  align-content: safe center;
 }
 .st__drafts {
   gap: var(--s-sm);

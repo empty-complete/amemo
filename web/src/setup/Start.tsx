@@ -8,7 +8,7 @@ import { TitleBar } from "./Wizard";
 type State = "starting" | "failed" | "paused";
 
 /** Экран запуска (мастер уже пройден): пока приложение поднимает PostgreSQL и службу, затем окно само переходит в
- * веб-интерфейс amemo. Ошибка — текст и «Повторить»; пауза из значка в области уведомлений — «Продолжить». */
+ * веб-интерфейс amemo. При ошибке — «Подробнее» и «Повторить», при паузе из значка — «Продолжить». */
 export function Start({ bridge, defaults }: { bridge: Bridge; defaults: Defaults }) {
   const { t } = useTranslation();
   const [state, setState] = useState<State>("starting");
@@ -86,9 +86,10 @@ export function Start({ bridge, defaults }: { bridge: Bridge; defaults: Defaults
             <span className="wz__mark st__spin" data-state="running" aria-hidden="true" />
           )}
           {state === "failed" && error && (
-            <p className="wz__error st__error" role="alert">
-              {error}
-            </p>
+            <details className="st__details">
+              <summary>{t("start.failed.details")}</summary>
+              <p className="st__error">{error}</p>
+            </details>
           )}
           {state !== "starting" && (
             <div className="st__actions">
