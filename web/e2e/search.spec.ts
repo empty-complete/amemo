@@ -221,9 +221,15 @@ test("все отобранные — в папку одним запросом,
   await expect(bar).toContainText(`Выбрано ${n}`);
   await expect(selected).toHaveCount(n);
   await deed(bar, "Скачать");
+  await expect(dialog.getByRole("checkbox", { name: "Приложить файлы" })).not.toBeChecked();
+  await dialog.getByText("Приложить файлы").click();
   const request = page.waitForRequest((r) => r.url().endsWith("/bundles/export"));
   await dialog.getByRole("button", { name: "Собрать подборку" }).click();
-  expect((await request).postDataJSON()).toMatchObject({ format: "bundle", selection: { refs } });
+  expect((await request).postDataJSON()).toMatchObject({
+    format: "bundle",
+    selection: { refs },
+    with_files: true,
+  });
   await expect(dialog.getByRole("heading", { name: "Подборка собрана" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();

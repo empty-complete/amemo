@@ -35,7 +35,7 @@ export function pdfFit(width: number, items: Item[], origin = 0, unit = 1) {
 }
 
 export type PageSize = { w: number; h: number } & ReturnType<typeof pdfFit>;
-export type Layout = { widest: number; min?: number; sizes: Map<number, PageSize> };
+export type Layout = { widest: number; sizes: Map<number, PageSize> };
 
 /** Текст на листах одной ширины читаем в одном масштабе. Скан и другой формат подгоняем отдельно. */
 const common = (size: PageSize, paper: number) => size.measured && size.w === paper;
@@ -43,16 +43,21 @@ const common = (size: PageSize, paper: number) => size.measured && size.w === pa
 export function addPage(layout: Layout, n: number, size: PageSize, paper: number): Layout {
   if (layout.sizes.has(n)) return layout;
   const widest = common(size, paper) ? Math.max(layout.widest, size.read) : layout.widest;
-  const min = common(size, paper) ? Math.max(layout.min ?? 0, size.min) : layout.min;
-  return { widest, min, sizes: new Map(layout.sizes).set(n, size) };
+  return { widest, sizes: new Map(layout.sizes).set(n, size) };
 }
 
-export function pageScale(layout: Layout, n: number, paper: number, room: number, panel = true) {
+export function pageScale(layout: Layout, n: number, paper: number, room: number, panel = true, first = n) {
   const size = layout.sizes.get(n);
   const own = size && !common(size, paper);
   const read = own ? size.read : Math.max(layout.widest, paper * MIN_READ);
-  const min = own ? size.min : (layout.min ?? 0);
+  // Соседние листы могут загрузиться раньше страницы цитаты, но не задают размер букв.
+  const min = own ? size.min : (layout.sizes.get(first)?.min ?? 0);
   return Math.max(room / read, panel ? min : 0);
+}
+
+/** Начало цитаты в долях ширины листа не зависит от масштаба. */
+export function quoteLeft(sheet: HTMLElement, fraction: number) {
+  return sheet.offsetLeft + fraction * sheet.offsetWidth - 24;
 }
 
 /** Считаем от верха до постоянной линии в окне чтения. Кнопка под листом меняет высоту прокрутки. */

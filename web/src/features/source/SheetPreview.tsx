@@ -30,12 +30,15 @@ type Props = {
   version: number;
   cited: CitedRange[];
   anchor?: string;
+  /** Если слов нет, показать прежний диапазон, не считая цитату найденной. */
+  fallbackRange?: boolean;
   whenMarked?: ReactNode;
   /** Протяжка по ячейкам — диапазон для «+ Источник». */
   onPick?: (sheet: string, range: string) => void;
 };
 
-function Sheet({ id, version, name, cited, anchor, whenMarked, onPick }: Props & { name: string }) {
+function Sheet(props: Props & { name: string }) {
+  const { id, version, name, cited, anchor, fallbackRange, whenMarked, onPick } = props;
   const [drag, setDrag] = useState<{ r1: number; c1: number; r2: number; c2: number } | null>(null);
   const [down, setDown] = useState(false);
   const picked = (r: number, c: number) =>
@@ -68,7 +71,8 @@ function Sheet({ id, version, name, cited, anchor, whenMarked, onPick }: Props &
       : null;
   const hit = (r: number, c: number) => {
     const i = (r - start.r1) * width + c - start.c1;
-    if (anchor) return !!cells && i >= cells.start.span && i <= cells.end.span;
+    if (cells) return i >= cells.start.span && i <= cells.end.span;
+    if (anchor && !fallbackRange) return false;
     return ranges.some((box) => box && r >= box.r1 && r <= box.r2 && c >= box.c1 && c <= box.c2);
   };
   let marked = false;
@@ -138,7 +142,7 @@ function Sheet({ id, version, name, cited, anchor, whenMarked, onPick }: Props &
           </tbody>
         </table>
       </section>
-      {marked && whenMarked}
+      {marked && (!anchor || cells) && whenMarked}
     </div>
   );
 }

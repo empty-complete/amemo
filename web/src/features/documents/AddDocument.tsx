@@ -38,7 +38,9 @@ type Props = {
 };
 
 function detailsOf(bib: Bib) {
-  const by = names(bib.author ?? bib.editor).map(nameText).join(", ");
+  const by = names(bib.author ?? bib.editor)
+    .map(nameText)
+    .join(", ");
   const where = plainText(bib["container-title"] || bib.publisher);
   return [by, yearOf(bib), where].filter(Boolean).join(" · ");
 }

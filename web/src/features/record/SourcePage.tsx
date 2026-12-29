@@ -57,7 +57,8 @@ export function SourcePage({
   const navigate = useNavigate();
   const router = useRouter();
   const s = source ?? (file && asSource(file));
-  const seen = useSource(s);
+  const at = file && s ? attachmentUrl(s.object, file.object_version) : undefined;
+  const seen = useSource(s, { at });
   const documentName = useDocumentNames(s ? [s] : []);
   if (!s) return null;
   const now = file ? { ...seen, gone: false, changed: false, away: false } : seen;
@@ -73,7 +74,6 @@ export function SourcePage({
       <SourceSight
         s={s}
         now={now}
-        name={JSON.stringify([s.object, s.object_version, s.selectors, near])}
         whenMarked={(sheet) =>
           near &&
           onTake && (
@@ -84,7 +84,6 @@ export function SourcePage({
             </div>
           )
         }
-        at={file && attachmentUrl(s.object, file.object_version)}
         onOpen={open}
       />
       {file && onAsk && (

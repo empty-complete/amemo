@@ -258,11 +258,8 @@ export function DocumentsPage() {
           onSearch={setSearch}
         />
       )}
-      {docs.error && (
-        <ReadFault
-          error={docs.error}
-          retry={() => void (docs.isFetchNextPageError ? docs.fetchNextPage() : docs.refetch())}
-        />
+      {docs.error && !docs.isFetchNextPageError && (
+        <ReadFault error={docs.error} retry={() => void docs.refetch()} />
       )}
       {docs.isLoading && (
         <RegionState
@@ -310,6 +307,7 @@ export function DocumentsPage() {
           ))}
         </MovingRows>
       )}
+      {docs.isFetchNextPageError && <ReadFault error={docs.error} retry={() => void docs.fetchNextPage()} />}
       {docs.hasNextPage && !docs.isFetchNextPageError && (
         <Button
           size="sm"

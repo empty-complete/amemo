@@ -208,6 +208,8 @@ function SheetSource({ s, whenMarked }: { s: Source; whenMarked?: MarkedAction }
   const checked = s.verdict === "fuzzy" || s.verdict === "moved";
   const found = checked && s.page ? sheets[s.page - 1] : undefined;
   const name = found ?? (sheet || (sheets[0] ?? ""));
+  const missing = s.verdict === "not_found";
+  const anchor = s.verdict === "fuzzy" ? s.anchor : checked || missing || !range ? s.quote : undefined;
   return (
     <SheetPreview
       key={name}
@@ -215,8 +217,9 @@ function SheetSource({ s, whenMarked }: { s: Source; whenMarked?: MarkedAction }
       version={s.object_version}
       sheets={sheets}
       cited={[{ sheet: name, range: sheet && sheet !== name ? "" : range }]}
-      anchor={s.verdict === "fuzzy" ? s.anchor : checked || !range ? s.quote : undefined}
-      whenMarked={whenMarked?.(name)}
+      anchor={anchor}
+      fallbackRange={missing}
+      whenMarked={!s.quote || anchor ? whenMarked?.(name) : undefined}
     />
   );
 }
@@ -373,38 +376,52 @@ function webLink(s: Source): URL | undefined {
   return undefined;
 }
 
+/** A page turn or a redraw can unmount the highlight without changing what the viewer found. */
+function Marked({ address, set }: { address: string; set: (value: string) => void }) {
+  useLayoutEffect(() => set(address), [address, set]);
+  return null;
+}
+
+function useMatch(address: string) {
+  const [found, setFound] = useState<string>();
+  if (found && found !== address) setFound(undefined);
+  return { address, found: found === address, mark: <Marked address={address} set={setFound} /> };
+}
+
 /** A source and its file as it is now: who reads, whether the file is here, the text around the quote. */
-export function useSource(s: Source | undefined) {
+export function useSource(s: Source | undefined, { index, at }: { index?: number; at?: string } = {}) {
   const session = useQuery(q.session());
   const own = !!session.data?.owner && !session.data?.role;
   const file = useFile(s, own, session.isLoading);
-  const [marks, setMarks] = useState(0);
+  const away = file.gone || file.changed;
+  const address = JSON.stringify([
+    index,
+    s?.object,
+    s?.object_version,
+    s?.selectors,
+    s?.page,
+    s?.quote,
+    s?.verdict === "fuzzy" ? s.anchor : null,
+    at,
+    away || !file.here,
+  ]);
   return {
     own,
     ...file,
-    away: file.gone || file.changed,
+    away,
+    at,
     around: useAround(s, own),
-    marked: marks > 0,
-    setMarks,
+    match: useMatch(address),
   };
 }
 type Now = ReturnType<typeof useSource>;
-
-/** A viewer mounts this only while the matching lines are visible. A second file may show them too. */
-function Marked({ set }: { set: Now["setMarks"] }) {
-  useLayoutEffect(() => {
-    set((count) => count + 1);
-    return () => set((count) => count - 1);
-  }, [set]);
-  return null;
-}
 
 /** What is known about the file here and now. */
 export function SourceState({ s, now, quiet }: { s: Source; now: Now; quiet?: boolean }) {
   const { t } = useTranslation();
   const { own, last, here, gone, partly, changed } = now;
   const missing = gone || (!here && s.verdict === "no_file");
-  const contradicted = now.marked && (s.verdict === "not_found" || s.verdict === "by_locator");
+  const contradicted = now.match.found && (s.verdict === "not_found" || s.verdict === "by_locator");
   return (
     <>
       <MissingFile
@@ -443,21 +460,18 @@ export function SourceState({ s, now, quiet }: { s: Source; now: Now; quiet?: bo
 export function SourceSight({
   s,
   now,
-  name,
-  at,
   onOpen,
   whenMarked,
 }: {
   s: Source;
   now: Now;
-  name?: string;
-  /** The address of the file, when it is not that of the cited version. */
-  at?: string;
   onOpen?: OpenDocument;
   whenMarked?: MarkedAction;
 }) {
-  const { here, away, looking, around, marked } = now;
-  const mark = <Marked set={now.setMarks} />;
+  const { here, away, looking, around, match } = now;
+  const other = away || !here ? around?.other : undefined;
+  const alternative = useMatch(JSON.stringify([match.address, other?.object, other?.version]));
+  const marked = match.found || alternative.found;
   const near = onOpen && here && !away && s.verdict === "fuzzy" && s.anchor;
   const file = s.object_kind !== "web" && s.object_kind !== "message";
   // the quote with the text around it; with no page to look at it takes the place of the page, not a second one
@@ -472,23 +486,23 @@ export function SourceSight({
           !marked && quote
         ) : (
           <Viewer
-            key={name ?? s.object}
+            key={match.address}
             s={near ? { ...s, quote: near } : s}
             whenMarked={(sheet) => (
               <>
-                {mark}
+                {match.mark}
                 {near && whenMarked?.(sheet)}
               </>
             )}
             here={here}
             away={away}
             looking={looking}
-            at={at}
+            at={now.at}
             onOpen={onOpen}
           />
         )}
-        {(away || !here) && around?.other && s.quote && (
-          <OtherFile other={around.other} quote={s.quote} mark={mark} />
+        {other && s.quote && (
+          <OtherFile key={alternative.address} other={other} quote={s.quote} mark={alternative.mark} />
         )}
       </div>
       {here && !away && !onOpen && !marked && quote}
@@ -515,7 +529,7 @@ export function SourcePanel({
 }) {
   const { t, i18n } = useTranslation();
   const current = sources[Math.min(active, sources.length - 1)];
-  const now = useSource(current);
+  const now = useSource(current, { index: active });
   const name = useDocumentNames(current ? [current] : []);
   if (!sources.length) {
     return (
@@ -569,7 +583,7 @@ export function SourcePanel({
         </div>
         <SourceState s={s} now={now} />
       </header>
-      <SourceSight s={s} now={now} name={`${s.object}-${active}`} />
+      <SourceSight s={s} now={now} />
       <footer className="srcpanel__foot">
         <DocumentActions id={s.object} citedVersion={s.object_version} />
         <Link to="/object/$id" params={{ id: s.object }} className="navlink">

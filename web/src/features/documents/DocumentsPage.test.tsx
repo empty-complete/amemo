@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import { i18n } from "../../app/i18n";
 import session from "../../mocks/fixtures/session.json";
 import { problem } from "../../mocks/handlers-b";
 import { server } from "../../mocks/node";
@@ -257,7 +258,17 @@ test("the empty page has no care row, even after a check", async () => {
 test("a folder being read takes precedence over an earlier all clear", async () => {
   mock([], [ROW]);
   const result = { ...care([]), checked_at: "2026-12-26T10:00:00Z" };
-  const job = { id: ID, kind: "folder", state: "running", total: 3, done: 1, failed: 0 };
+  const job = {
+    id: ID,
+    kind: "folder",
+    state: "running",
+    total: 3,
+    done: 1,
+    failed: 0,
+    started_at: "2026-12-26T10:00:00Z",
+    stopped_at: null,
+    finished_at: null,
+  };
   server.use(
     http.get("/api/v1/documents/care", () => HttpResponse.json(result)),
     http.get("/api/v1/documents/jobs", () => HttpResponse.json({ items: [job] })),
@@ -276,16 +287,27 @@ test("losing the connection leaves the first page readable and retries the missi
       if (!new URL(request.url).searchParams.has("cursor"))
         return HttpResponse.json({ items: [ROW], cursor: "next", no_card: 0 });
       if (!next++) return HttpResponse.error();
-      return HttpResponse.json({ items: [{ ...ROW, id: ID, label: "Погода" }], cursor: null, no_card: 0 });
+      const second = { ...ROW, id: TICKET, card: TICKET, label: "Погода" };
+      return HttpResponse.json({ items: [second], cursor: null, no_card: 0 });
     }),
   );
-  await renderWithApp(<DocumentsPage />);
-  await userEvent.click(await screen.findByRole("button", { name: "Показать ещё 40" }));
-  expect(await screen.findByText("Нет связи с amemo")).toBeVisible();
-  expect(screen.getByText(ROW.label)).toBeVisible();
-  await userEvent.click(screen.getByRole("button", { name: "Повторить" }));
-  expect(await screen.findByText("Погода")).toBeVisible();
-  expect(screen.getByText(ROW.label)).toBeVisible();
+  const { container } = await renderWithApp(<DocumentsPage />);
+  const page = within(container);
+  await userEvent.click(await page.findByRole("button", { name: "Показать ещё 40" }));
+  const fault = await page.findByText("Нет связи с amemo");
+  expect(fault).toBeVisible();
+  const first = page.getByRole("link", { name: ROW.label });
+  expect(first).toBeVisible();
+  expect(container.querySelectorAll(".docs-row")).toHaveLength(1);
+  const retry = page.getByRole("button", { name: "Повторить" });
+  expect(first.compareDocumentPosition(fault)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(first.compareDocumentPosition(retry)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  await userEvent.click(retry);
+  expect(await page.findByRole("link", { name: "Погода" })).toBeVisible();
+  expect(page.getByRole("link", { name: ROW.label })).toBeVisible();
+  expect(container.querySelectorAll(".docs-row")).toHaveLength(2);
+  expect(page.queryByText("Нет связи с amemo")).toBeNull();
+  expect(next).toBe(2);
 });
 
 test("care folds after the first of three, excludes requests and focuses the safe choice", async () => {
@@ -306,6 +328,7 @@ test("care folds after the first of three, excludes requests and focuses the saf
   await renderWithApp(<DocumentsPage />);
   expect(await screen.findByText("2 файла не найдены")).toBeInTheDocument();
   expect(screen.queryByText("3 повтора")).toBeNull();
+  expect(i18n.t("docs.care.more", { count: 5, lng: "en" })).toBe("5 more");
   await user.click(screen.getByRole("button", { name: /Ещё 2 дела/ }));
   expect(screen.getByText("3 повтора")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Убрать" }));
@@ -374,7 +397,7 @@ test("shift selects a range and cited rows stay when the others are removed and 
     </>,
   );
   await user.click(await screen.findByRole("checkbox", { name: "1" }));
-  const all = screen.getByRole("checkbox", { name: "Выбрано 1" });
+  const all = screen.getByRole("checkbox", { name: "Выбран 1" });
   expect(all.closest(".uicheck")).toHaveAttribute("data-indeterminate");
   fireEvent.click(screen.getByRole("checkbox", { name: "3" }), { shiftKey: true });
   expect(all).toBeChecked();

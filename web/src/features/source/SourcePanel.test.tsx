@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import type { components } from "../../api/schema";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
@@ -9,9 +9,20 @@ import { SourcePanel, VerdictText } from "./SourcePanel";
 
 type Source = components["schemas"]["SourceView"];
 
-vi.mock("./PdfPage", () => ({
-  default: ({ page }: { page: number }) => <div data-page={page}>Страница PDF</div>,
-}));
+vi.mock("./PdfPage", () => ({ default: TestPdf }));
+
+function TestPdf({ page, whenMarked }: { page: number; whenMarked?: ReactNode }) {
+  const [marked, setMarked] = useState(false);
+  return (
+    <>
+      <div data-page={page}>Страница PDF</div>
+      <button type="button" onClick={() => setMarked(!marked)}>
+        {marked ? "Следующая страница" : "Подсветить"}
+      </button>
+      {marked && whenMarked}
+    </>
+  );
+}
 
 const MANUAL = "0193b7c2-5e1a-7d40-9f2e-0000000000a1";
 
@@ -134,6 +145,28 @@ test.each(["B4:C4", ""])("a replacement is offered only on the marked sheet (%s)
   expect(screen.queryByRole("button", { name: "Взять эту цитату" })).toBeNull();
 });
 
+test.each([
+  { quote: "Нет таких слов", cells: ["99", "88"], missing: true },
+  { quote: "97 87", cells: ["97", "87"], missing: false },
+])("only a matching quote clears the warning on a cited range: $quote", async ({ quote, cells, missing }) => {
+  const book = { ...fileView("copy"), sheets: ["В-2"] };
+  server.use(http.get("/api/v1/objects/:id", () => HttpResponse.json(book)));
+  const s = source({
+    object_name: "Замеры.xlsx",
+    verdict: "not_found",
+    quote,
+    selectors: [
+      { type: "sheet", value: "В-2" },
+      { type: "range", value: "B4:C4" },
+    ] as unknown as Source["selectors"],
+  });
+  await renderWithApp(<SourcePage source={s} />);
+  const table = await screen.findByRole("table", { name: "Лист В-2" });
+  expect([...table.querySelectorAll("td[data-cited]")].map((cell) => cell.textContent)).toEqual(cells);
+  if (missing) expect(screen.getByText("Цитаты нет")).toBeVisible();
+  else expect(screen.queryByText("Цитаты нет")).toBeNull();
+});
+
 test("a moved quote opens its new sheet without marking its old range", async () => {
   const s = source({
     object: "0193b7c2-5e1a-7d40-9f2e-0000000000a2",
@@ -170,6 +203,36 @@ test.each(["not_found", "by_locator"] as const)("a marked passage supersedes %s 
     expect(screen.queryByText("Цитаты нет")).toBeNull();
   });
   expect(screen.getAllByText(quote)).toHaveLength(1);
+});
+
+function ChangingQuote() {
+  const [quote, setQuote] = useState("Первый отрывок");
+  return (
+    <>
+      <button type="button" onClick={() => setQuote("Новый отрывок")}>
+        Сменить цитату
+      </button>
+      <SourcePanel sources={[source({ quote, verdict: "not_found" })]} active={0} onActive={() => {}} />
+    </>
+  );
+}
+
+test("turning a PDF page remembers a match until the quote changes", async () => {
+  const { default: userEvent } = await import("@testing-library/user-event");
+  server.use(http.get("/api/v1/objects/:id", () => HttpResponse.json(fileView("in_place"))));
+  await renderWithApp(<ChangingQuote />);
+  const mark = await screen.findByRole("button", { name: "Подсветить" });
+  expect(screen.getByText("Цитаты нет")).toBeVisible();
+  expect(screen.getByText("Первый отрывок")).toBeVisible();
+  await userEvent.click(mark);
+  expect(screen.queryByText("Цитаты нет")).toBeNull();
+  expect(screen.queryByText("Первый отрывок")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Следующая страница" }));
+  expect(screen.queryByText("Цитаты нет")).toBeNull();
+  expect(screen.queryByText("Первый отрывок")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Сменить цитату" }));
+  expect(screen.getByText("Цитаты нет")).toBeVisible();
+  expect(screen.getByText("Новый отрывок")).toBeVisible();
 });
 
 test("a file without text reads «Только в файле», quietly", async () => {
@@ -278,6 +341,7 @@ test("6.5: a lost file keeps the quote and the answer after «Найти»", asy
 });
 
 test("6.5: a quote of a lost file shows its page in another file of the same work", async () => {
+  const { default: userEvent } = await import("@testing-library/user-event");
   const other = { object: "0193b7c2-5e1a-7d40-9f2e-0000000000a2", version: 3, page: 4, name: "Скан.pdf" };
   server.use(
     http.get("/api/v1/objects/:id", () => HttpResponse.json(fileView("not_found"))),
@@ -289,6 +353,10 @@ test("6.5: a quote of a lost file shows its page in another file of the same wor
   expect(there.getByRole("link", { name: "Скан.pdf" })).toHaveAttribute("href", `/object/${other.object}`);
   expect(there.queryByText("стр. файла 4")).toBeNull();
   expect(await there.findByText("Страница PDF")).toBeInTheDocument();
+  expect(screen.getByText("В-2 завышает влажность при обмерзании")).toBeVisible();
+  await userEvent.click(there.getByRole("button", { name: "Подсветить" }));
+  await userEvent.click(there.getByRole("button", { name: "Следующая страница" }));
+  expect(screen.queryByText("В-2 завышает влажность при обмерзании")).toBeNull();
   // the file of the source is still lost, and the verdict is still about it
   expect(screen.getByText("Файл не найден")).toBeInTheDocument();
   expect(screen.getAllByText("Страница PDF")).toHaveLength(1);
