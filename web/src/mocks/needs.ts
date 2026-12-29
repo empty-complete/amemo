@@ -104,6 +104,7 @@ const worked = (): Thing[] =>
   );
 
 const fresh = () => ({
+  cloud: BUILD,
   state: "usual" as NeedsState,
   rows: [] as Need[],
   /** questions answered, put off or read, and things taken back from Catalyst */
@@ -184,11 +185,12 @@ function view(): S["Needs"] {
   const items = shown();
   const things = told().filter((t) => !QUIET.includes(t.group)).length;
   const { state } = needsMock;
-  const unread = teamWorkMock.state.news.get(BUILD.id)?.events.length ?? 0;
+  const { cloud } = needsMock;
+  const unread = teamWorkMock.state.news.get(cloud.id)?.events.length ?? 0;
   return {
     count: items.filter((row) => !row.late).length,
     items,
-    crystals: state === "crystal" ? [] : [{ ...BUILD, unread, offline: state === "offline" }],
+    crystals: state === "crystal" ? [] : [{ ...cloud, unread, offline: state === "offline" }],
     failed: state === "crystal" ? [BUILD] : [],
     done: { fresh: needsMock.doneSeen ? 0 : things, any: things > 0 },
   };

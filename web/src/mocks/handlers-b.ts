@@ -3,7 +3,7 @@ import type { components } from "../api/schema";
 import { programOf } from "../ui/format";
 import { type LangString, pickText } from "../ui/lang";
 import { byCrystal, crystalOf, unknownCrystal } from "./crystals";
-import { db } from "./db";
+import { db, edgeId, newId, restoreEdit, retireSample, uploads } from "./db";
 import { problem as refusal } from "./documents";
 import changes from "./fixtures/changes.json";
 import history from "./fixtures/history-a3.json";
@@ -12,12 +12,16 @@ import sheet from "./fixtures/sheet-v2.json";
 import similar from "./fixtures/similar-a3.json";
 import textManual from "./fixtures/text-manual.json";
 import { filterSummaries, mockAuthor, ofAuthors, ofProjects, writtenSince } from "./handlers";
+import { ANSWERED, notesMock } from "./notes";
+import { undoMerged } from "./sampleMerges";
 import {
   CLOUD_REF,
+  cloudCrystal,
   inVersionsRow,
-  LAB,
   otherVersion,
+  proposedText,
   recordVersions,
+  revertedVersion,
   VERSIONED,
   versionCount,
   versionPayload,
@@ -34,6 +38,12 @@ const MANUAL = "0193b7c2-5e1a-7d40-9f2e-0000000000a1";
 
 /** Keep each demo event's calendar day and wall-clock time relative to today in the viewer's time zone. */
 function freshEvents() {
+  if (db.show)
+    return db.events.map((e) => ({
+      ...e,
+      crystal: crystalOf(e.ref),
+      whole_batch: true,
+    })) as components["schemas"]["ChangeEvent"][];
   const dayMs = 86_400_000;
   const lastDay = Math.max(...changes.events.map((e) => Math.floor(Date.parse(e.at) / dayMs)));
   const today = new Date();
@@ -242,11 +252,12 @@ export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
     const versions = recordVersions(ref);
     // облачная запись образца — та же запись со своим текстом
     const cloud = ref === CLOUD_REF && !!versions;
-    const found = db.views[cloud ? VERSIONED : ref] ?? listed(ref);
+    const alias = cloud && !db.show;
+    const found = db.views[alias ? VERSIONED : ref] ?? listed(ref);
     if (!found) return problem(404, `Записи ${ref} нет`, undefined, "not_found");
     const asked = new URL(request.url).searchParams.get("revision");
-    const crystal = cloud ? LAB : crystalOf(ref);
-    const v = cloud
+    const crystal = cloud ? cloudCrystal() : crystalOf(ref);
+    const v = alias
       ? { ...found, ref, revision: 3, payload: versionPayload(ref, null, found.payload) }
       : found;
     // прежняя ревизия: её тело, остальное — записи (как у службы)
@@ -267,14 +278,14 @@ export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
         version_count: count,
         ...(versions ? { versions: { ...versions, count } } : {}),
       });
-    const old = db.revisions[ref]?.[n];
+    const old = proposedText(ref, n) ?? db.revisions[ref]?.[n];
     return old
       ? HttpResponse.json({ ...v, crystal, version_count: count, revision: n, payload: old })
       : problem(404, `Ревизии ${n} нет`, undefined, "not_found");
   }),
   http.get("/api/v1/records/:ref/history", ({ params }) =>
     HttpResponse.json(
-      params.ref === history.ref
+      !db.show && params.ref === history.ref
         ? history
         : {
             ref: params.ref,
@@ -302,9 +313,21 @@ export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
   }),
   // no better title waits for its owner
   http.get("/api/v1/enrichment/proposals", () => HttpResponse.json({ items: [] })),
-  http.get("/api/v1/records/:ref/links", ({ params }) =>
-    HttpResponse.json(params.ref === history.ref ? links : []),
-  ),
+  http.get("/api/v1/records/:ref/links", ({ params }) => {
+    if (!db.show) return HttpResponse.json(params.ref === history.ref ? links : []);
+    const rows = db.graph.edges.flatMap((edge) => {
+      const { src, dst, rel, confidence, note } = edge;
+      if (rel === "about" || (src !== params.ref && dst !== params.ref)) return [];
+      const direction = src === params.ref ? "out" : "in";
+      const ref = direction === "out" ? dst : src;
+      const row = db.records.find((r) => r.ref === ref);
+      if (!row) return [];
+      const { label, kind_or_class: kind, status, tags, value, merged } = row;
+      const other = { ref, label, kind, status, tags, value, merged };
+      return [{ id: edgeId(edge), direction, rel, other, confidence, note }];
+    });
+    return HttpResponse.json(rows);
+  }),
   http.get("/api/v1/similar", async () => {
     await delay(150);
     return HttpResponse.json(similar);
@@ -341,10 +364,17 @@ export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
     return new HttpResponse(null, { status: !version || version.state === "not_found" ? 404 : 200 });
   }),
   http.get("/api/v1/objects/:id/versions/:n/content", async ({ params }) => {
+    const id = String(params.id);
+    const data = db.show && uploads.get(id);
+    const file = db.objects[id];
+    if (file && data && params.n === "1")
+      return HttpResponse.arrayBuffer(data.slice(0), { headers: { "content-type": file.media_type } });
     if (params.id !== MANUAL) return problem(415, "Нет превью в браузере");
     return HttpResponse.arrayBuffer(await pdf(), { headers: { "content-type": "application/pdf" } });
   }),
   http.get("/api/v1/objects/:id/versions/:n/text", ({ params, request }) => {
+    if (db.show?.forgotten?.includes(String(params.id))) return HttpResponse.json({ pages: [] });
+    if (db.show && params.id !== MANUAL) return HttpResponse.json({ pages: [] });
     if (params.id !== MANUAL) return problem(404, "Текст версии не извлечён");
     const page = Number(new URL(request.url).searchParams.get("page") ?? 0);
     return HttpResponse.json(page ? { pages: [textManual.pages[page - 1] ?? ""] } : textManual);
@@ -352,10 +382,54 @@ export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
   http.get("/api/v1/objects/:id/versions/:n/sheet", ({ request }) => {
     const name = new URL(request.url).searchParams.get("name");
     if (name !== sheet.name) return HttpResponse.json({ name, range: "A1:A1", rows: [[null]] });
+    if (db.show) {
+      const rows = sheet.rows.map((row, i) => {
+        if (!i) return row;
+        const date = new Date(Date.now() - (sheet.rows.length - i) * 86_400_000);
+        return [date.toLocaleDateString("ru", { day: "2-digit", month: "2-digit" }), ...row.slice(1)];
+      });
+      return HttpResponse.json({ ...sheet, rows });
+    }
     return HttpResponse.json(sheet);
   }),
   http.post("/api/v1/changesets/:id/revert", async ({ params }) => {
     await delay(50);
+    if (db.show) {
+      const reverted = String(params.id);
+      const events = db.events.filter((e) => e.changeset === reverted);
+      const result: components["schemas"]["RevertResult"] = {
+        changeset_id: newId("task"),
+        reverted,
+        retired: [],
+        restored: [],
+        declined: [],
+        skipped: [],
+        links: 0,
+      };
+      if (reverted === ANSWERED) result.restored = notesMock.undo();
+      if (db.show.merges?.[reverted]) {
+        const undo = undoMerged(reverted);
+        if (!undo) return refusal(409, "merge_not_undoable", { why: "edited_later" });
+        result.restored = [undo.retired, undo.survivor];
+        result.links = undo.links;
+        result.changeset_id = undo.changeset_id;
+        return HttpResponse.json({ ...result, undoable: false });
+      }
+      for (const event of events) {
+        const { ref } = event;
+        if (event.revision === 1 && retireSample(ref)) {
+          result.retired.push(ref);
+          event.reverted_by = result.changeset_id;
+        } else if (restoreEdit(ref, reverted)) result.restored.push(ref);
+        else result.skipped.push({ ref, why: "changed_later" });
+      }
+      if (reverted !== ANSWERED && !result.retired.length && !result.restored.length)
+        return refusal(409, "changed_since");
+      result.undoable = !!result.retired.length && !result.restored.length;
+      if (result.restored.length) revertedVersion(reverted);
+      db.save();
+      return HttpResponse.json(result);
+    }
     return HttpResponse.json({
       changeset_id: "0193b7c2-5e1a-7d40-9f2e-0000000000c5",
       reverted: String(params.id),
@@ -367,8 +441,14 @@ export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
       undoable: true,
     });
   }),
-  http.post("/api/v1/changesets/:id/revert/undo", async () => {
+  http.post("/api/v1/changesets/:id/revert/undo", async ({ params }) => {
     await delay(50);
+    if (db.show) {
+      const events = db.events.filter((e) => e.reverted_by === params.id);
+      const undone = events.filter((event) => retireSample(event.ref, true)).length;
+      if (!undone) return refusal(409, "changed_since");
+      return HttpResponse.json({ undone, links: 0, skipped: [] });
+    }
     return HttpResponse.json({ undone: 2, links: 0, skipped: [] });
   }),
   http.get("/api/v1/changes", async ({ request }) => {

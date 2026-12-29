@@ -1,6 +1,6 @@
 import { delay, HttpResponse, http } from "msw";
 import { byCrystal } from "./crystals";
-import { db } from "./db";
+import { db, graphEdges, inLibrary } from "./db";
 import graphA3 from "./fixtures/graph-a3.json";
 import baseFx from "./fixtures/graph-base.json";
 import big from "./fixtures/graph-big.json";
@@ -22,10 +22,16 @@ function cut(g: typeof graphE3, depth: number) {
 }
 
 /** Обзор базы вместе с тем, что записано в этой сессии. */
-const baseNow = () => ({
+const baseNow = (query?: URLSearchParams) => ({
   ...baseFx,
-  nodes: [...baseFx.nodes, ...db.graph.nodes],
-  edges: [...baseFx.edges, ...db.graph.edges],
+  nodes: [...baseFx.nodes, ...db.graph.nodes]
+    .map((node) => {
+      if (!db.show) return node;
+      const row = db.records.find((r) => r.ref === node.ref);
+      return row ? { ...node, label: row.label, kind_or_class: row.kind_or_class, status: row.status } : node;
+    })
+    .filter((node) => !db.show || !query || inLibrary(node, query)),
+  edges: graphEdges(),
   total: baseFx.total + db.graph.nodes.length,
 });
 
@@ -79,7 +85,8 @@ export const handlersC = [
       const tags = url.searchParams.getAll("tag").filter(Boolean);
       const kinds = url.searchParams.getAll("kind").filter(Boolean);
       const folder = url.searchParams.get("folder");
-      const g = placeGraph(project === "big" ? big : baseNow(), url.searchParams.get("crystal"));
+      const graph = project === "big" ? big : baseNow(url.searchParams);
+      const g = placeGraph(graph, url.searchParams.get("crystal"));
       if (!tags.length && !kinds.length && !folder) return HttpResponse.json(limitOverview(g, limit));
       const rec = new Map(db.records.map((r) => [r.ref, r]));
       const inFolder = (f: string | null | undefined) =>
@@ -106,7 +113,7 @@ export const handlersC = [
       );
       return HttpResponse.json(limitOverview(g, limit, [...atoms, ...ents]));
     }
-    const g0 = around[ref];
+    const g0 = !db.show && around[ref];
     if (g0) {
       // записанное в этой сессии рядом с окрестностью — тоже на карте
       const inside = new Set(g0.nodes.map((n) => n.ref));

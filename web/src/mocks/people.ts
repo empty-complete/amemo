@@ -70,7 +70,7 @@ function sample(): Row[] {
   ];
 }
 
-type Own = {
+export type Own = {
   id: string | null;
   draft: { about?: string; site?: string; link?: string; where?: string[]; was?: string[] };
   card:
@@ -95,7 +95,12 @@ const LAB_REMOTE = "0193b000-0000-7000-8000-00000000c001";
 const KITCHEN_REMOTE = "0193b000-0000-7000-8000-00000000c002";
 /** A signature of the size of the real one: the pattern on the card is drawn from it. */
 const SAMPLE_SIG = MADE_ID.repeat(78).slice(0, 3312);
-const seal = () => ({ at: "2026-12-24", gone: false, sig: SAMPLE_SIG, verified: true });
+const seal = () => ({
+  at: db.show ? new Date().toISOString().slice(0, 10) : "2026-12-24",
+  gone: false,
+  sig: SAMPLE_SIG,
+  verified: true,
+});
 
 /** As after the first step: the key is here, the card is signed with the name alone and shown nowhere. */
 function own(): Own {
@@ -169,6 +174,7 @@ function sign(opener?: { password?: string }) {
   if (stop) return stop;
   if (db.key.state === "none") Object.assign(db.key, { state: "open", id: MADE_ID, saved: null });
   Object.assign(o, { id: db.key.id, card: { ...next, ...seal() }, revocable: true });
+  if (db.show) db.show.card = o;
   db.save();
   return null;
 }

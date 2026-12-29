@@ -7,12 +7,12 @@ name: ui-review
 # остался без ответа дольше 4 с (slow в scenes.json) или медиана GET-запроса страниц выше 2 с (request-times.json).
 # On a pull request that can change a screen: light desktop and dark phone. By hand (workflow_dispatch, once before a
 # tag): all four, joined into the artifact ui-review, and the live application on sample data (sample-app). By hand with
-# «scenes» (the beginnings of their names, by spaces): only these, all four sets, nothing else.
+# «scenes» (space-separated prefixes): only these, all four sets. «sample» builds only sample-app.
 on:
   workflow_dispatch:
     inputs:
       scenes:
-        description: Only the scenes whose names begin with these words (by spaces)
+        description: Scene prefixes separated by spaces, or sample to build only sample-app
         type: string
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -28,7 +28,9 @@ concurrency:
 
 jobs:
   shots:
-    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    if: >-
+      inputs.scenes != 'sample' &&
+      (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-latest
     timeout-minutes: 45       # a hang stops here; the job takes about 16 minutes with the scenes one after another
     strategy:
@@ -199,7 +201,7 @@ jobs:
   # the live application on sample data: every page and every motion can be tried without a service and a base. Unpack
   # it, `npx vite preview --outDir dist-mock --port 5174` in web/ (or any server of static files on this computer)
   sample-app:
-    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.scenes }}
+    if: ${{ github.event_name == 'workflow_dispatch' && (!inputs.scenes || inputs.scenes == 'sample') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

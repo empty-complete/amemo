@@ -28,6 +28,7 @@ The proxy never rewrites `Origin`: that would let any page write to the base thr
 
 `npm run build:mock` builds the app with mocks into `dist-mock`; `vite preview` serves it with the same
 Content-Security-Policy as the service.
+Open `/ui/?show` for the Russian sample or `/ui/?show=first` for first launch. The choice lasts for the tab.
 
 ## Checks
 

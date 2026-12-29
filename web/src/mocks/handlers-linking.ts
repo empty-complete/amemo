@@ -5,7 +5,7 @@ import type { MaintenanceProgress } from "../api/queries";
 import type { components } from "../api/schema";
 import type { MaintenanceChange } from "../features/maintenance/api";
 import synthetic from "../features/maintenance/synthetic.json";
-import { db } from "./db";
+import { db, edgeId, newId } from "./db";
 import { needsMock } from "./needs";
 
 const fresh = () => ({
@@ -60,9 +60,20 @@ const SAMPLE = {
     },
   ],
 };
-export const resetMaintenance = () => {
+export const resetMaintenance = (at?: string) => {
   state = fresh();
   pass = null;
+  lastPass = null;
+  if (!at) return;
+  const finished = Date.parse(at);
+  lastPass = { finished, links: 4 };
+  const start = new Date(finished - 5 * 60_000).toISOString();
+  state.checkpoint = start;
+  state.last_success = at;
+  Object.assign(state.last_run, { started_at: start, finished_at: at });
+  state.runs.forEach((run, i) => {
+    run.started_at = run.finished_at = i ? start : at;
+  });
 };
 
 // Обход в моках: после POST /maintenance/run «читает» записи образца по одной в 0,9 с и предлагает связь
@@ -196,5 +207,39 @@ export const handlersLinking = [
     const items = atom === SAMPLE.dst.ref ? [SAMPLE] : [];
     return HttpResponse.json({ items, total: items.length });
   }),
-  http.get("/api/v1/link-vetoes", () => HttpResponse.json({ items: [], total: 0 })),
+  http.post("/api/v1/links/:id/withdraw", async ({ params, request }) => {
+    if (!db.show) return;
+    const edge = db.graph.edges.find((e) => edgeId(e) === params.id);
+    const veto_id = newId("task");
+    if (!edge) return HttpResponse.json({ veto_id, retired_link_id: null, withdrawn: 0 });
+    const { reason } = (await request.json()) as { reason: string };
+    const { src, dst, rel } = edge;
+    db.show.vetoes ??= [];
+    db.show.vetoes.unshift({
+      veto_id,
+      src,
+      dst,
+      rel,
+      owner: db.person.agent,
+      reason,
+      created_at: new Date().toISOString(),
+      lifted_at: null,
+      lifted_by: null,
+    });
+    db.graph.edges = db.graph.edges.filter((e) => e !== edge);
+    db.save();
+    return HttpResponse.json({ veto_id, retired_link_id: params.id, withdrawn: 0 });
+  }),
+  http.get("/api/v1/link-vetoes", ({ request }) => {
+    const atom = new URL(request.url).searchParams.get("atom");
+    const items = (db.show?.vetoes ?? []).filter((v) => !atom || v.src === atom || v.dst === atom);
+    return HttpResponse.json({ items, total: items.length });
+  }),
+  http.post("/api/v1/link-vetoes/:id/restore", ({ params }) => {
+    if (!db.show) return;
+    const vetoes = db.show.vetoes ?? [];
+    db.show.vetoes = vetoes.filter((v) => v.veto_id !== params.id);
+    db.save();
+    return HttpResponse.json({ veto_id: params.id, restored: db.show.vetoes.length !== vetoes.length });
+  }),
 ];

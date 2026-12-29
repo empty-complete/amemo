@@ -3,7 +3,7 @@ import type { components, operations } from "../api/schema";
 import { normalize } from "../features/source/quote";
 import { tidied } from "../features/text/textForm";
 import { hasText, type LangString, pickText } from "../ui/lang";
-import { db, newId } from "./db";
+import { db, newId, rememberEdit, sampleWriter } from "./db";
 import session from "./fixtures/session.json";
 import textManual from "./fixtures/text-manual.json";
 import vocabKind from "./fixtures/vocab-kind.json";
@@ -32,7 +32,7 @@ type Payload = {
   scope?: { folder?: string };
 };
 type Proposal = { target: "atom" | "entity"; payload: Payload; record_id?: string | null };
-type LinkP = { src: string; dst: string; rel: string };
+type LinkP = { src: string; dst: string; rel: string; note?: Schemas["LinkView"]["note"] };
 type Issue = { code: string; severity: "violation"; message: string; path: string; ref: string };
 
 /** The text a new record begins with, as the service keeps it: no empty lines before it, no white space after it. */
@@ -206,8 +206,9 @@ function touchCard(p: Payload, ref: string) {
   field.atoms = [...((field.atoms as string[]) ?? []), ref];
 }
 
-function write(proposals: Proposal[], links: LinkP[]) {
+function write(proposals: Proposal[], links: LinkP[], crystal?: string, sampleRef?: string) {
   const now = new Date().toISOString();
+  const written = db.show ? sampleWriter() : { agent: session.agent };
   const temp = new Map<string, string>();
   const records = proposals.map((p) => {
     const kind = p.payload.kind ?? p.payload.entity_class ?? "note";
@@ -226,13 +227,19 @@ function write(proposals: Proposal[], links: LinkP[]) {
       v.sources = sourceViews(p.payload) as never;
       const s = db.records.find((r) => r.ref === p.record_id);
       if (s) Object.assign(s, { label, recorded_at: now, status, tags: p.payload.tags ?? [] });
+      if (s && db.show) {
+        const about = (p.payload.about ?? []).map((ref) => ({ ref, label: labelOf(ref) }));
+        Object.assign(s, written, { about, kind_or_class: kind });
+        Object.assign(v, written, { about });
+        db.records = [s, ...db.records.filter((row) => row !== s)];
+      }
       db.events.push({
         type: "revision",
         id: newId("task"),
         at: now,
         ref: p.record_id,
         label,
-        agent: session.agent,
+        ...written,
         revision: v.revision,
       } as never);
       return {
@@ -245,10 +252,12 @@ function write(proposals: Proposal[], links: LinkP[]) {
         review_state: "none",
       };
     }
-    const ref = newId("atm");
+    const ref = sampleRef ?? newId("atm");
+    if (crystal && db.show) db.placement[ref] = crystal;
     if (p.payload.ref) temp.set(String(p.payload.ref), ref);
     const about = (p.payload.about ?? []).map((r) => ({ ref: r, label: labelOf(r) }));
     const folder = p.payload.scope?.folder ?? null;
+    if (sampleRef) delete p.payload.scope;
     db.views[ref] = {
       ref,
       target: p.target,
@@ -257,7 +266,7 @@ function write(proposals: Proposal[], links: LinkP[]) {
       status: "verified",
       review_state: "none",
       recorded_at: now,
-      agent: session.agent,
+      ...written,
       folder,
       about,
       ancestors: [],
@@ -275,7 +284,7 @@ function write(proposals: Proposal[], links: LinkP[]) {
       about,
       tags: p.payload.tags ?? [],
       recorded_at: now,
-      agent: session.agent,
+      ...written,
     } as never);
     db.graph.nodes.push({
       ref,
@@ -294,7 +303,7 @@ function write(proposals: Proposal[], links: LinkP[]) {
       at: now,
       ref,
       label,
-      agent: session.agent,
+      ...written,
       revision: 1,
     } as never);
     touchCard(p.payload, ref);
@@ -312,9 +321,15 @@ function write(proposals: Proposal[], links: LinkP[]) {
   for (const l of links) {
     const src = temp.get(l.src) ?? l.src;
     const dst = temp.get(l.dst) ?? l.dst;
-    db.graph.edges.push({ src, dst, rel: l.rel, confidence: null } as never);
+    if (db.show && db.graph.edges.some((e) => e.src === src && e.dst === dst && e.rel === l.rel)) continue;
+    db.graph.edges.push({ src, dst, rel: l.rel, confidence: null, ...(db.show ? { note: l.note } : {}) });
   }
   return records;
+}
+
+/** Give a note of the walkthrough the same list row, graph node and history as a typed note. */
+export function writeSample(ref: string, payload: Payload, crystal?: string) {
+  write([{ target: "atom", payload }], [], crystal, ref);
 }
 
 /** Запись человека (часть D): /submit с правилами уровней 1–2 образца, шаблоны, объекты, задачи, папки. */
@@ -364,8 +379,22 @@ export const handlersD = [
       retrieval_id: null,
     });
   }),
-  // Unsaved shared texts of the own amemo (amemo/live_drafts.py): none in the demo.
-  http.get("/api/v1/live/drafts", () => HttpResponse.json({ drafts: [] })),
+  http.get("/api/v1/live/drafts", () => HttpResponse.json({ drafts: Object.values(db.liveDrafts) })),
+  http.get("/api/v1/live/drafts/:ref", ({ params }) =>
+    HttpResponse.json(db.liveDrafts[String(params.ref)] ?? { state: "none", payload: {} }),
+  ),
+  http.put("/api/v1/live/drafts/:ref", async ({ params, request }) => {
+    const ref = String(params.ref);
+    const draft = (await request.json()) as Schemas["LiveDraft"];
+    db.liveDrafts[ref] = { ...draft, ref };
+    db.save();
+    return HttpResponse.json({ ref, saved: "device" });
+  }),
+  http.delete("/api/v1/live/drafts/:ref", ({ params }) => {
+    delete db.liveDrafts[String(params.ref)];
+    db.save();
+    return new HttpResponse(null, { status: 204 });
+  }),
   // Drafts on the device (amemo/drafts.py): the mock keeps them in memory with the service's answers.
   http.get("/api/v1/drafts", () =>
     HttpResponse.json({
@@ -388,7 +417,12 @@ export const handlersD = [
     return new HttpResponse(null, { status: 204 });
   }),
   http.post("/api/v1/submit", async ({ request }) => {
-    const body = (await request.json()) as { proposals: Proposal[]; links?: LinkP[]; client_key?: string };
+    const body = (await request.json()) as {
+      proposals: Proposal[];
+      links?: LinkP[];
+      client_key?: string;
+      crystal?: string;
+    };
     writeLog.push("submit");
     db.submits += 1;
     const same = db.answered[body.client_key ?? ""];
@@ -415,8 +449,16 @@ export const handlersD = [
         },
         { status: 422, headers: { "content-type": "application/problem+json" } },
       );
-    const records = write(body.proposals, body.links ?? []);
-    const answer = { changeset_id: newId("task"), complete: true, records, queued: [], report: {} };
+    const start = db.events.length;
+    const changeset = db.show ? newId("task") : undefined;
+    if (changeset) {
+      for (const p of body.proposals) if (p.record_id) rememberEdit(p.record_id, changeset);
+    }
+    const inbox = db.show && db.crystals.find((c) => c.purpose === "inbox" && !c.retired);
+    const records = write(body.proposals, body.links ?? [], body.crystal ?? inbox?.id);
+    const changeset_id = changeset ?? newId("task");
+    const answer = { changeset_id, complete: true, records, queued: [], report: {} };
+    if (changeset) for (const e of db.events.slice(start)) e.changeset = changeset;
     if (body.client_key) db.answered[body.client_key] = answer;
     db.save();
     return HttpResponse.json(answer);

@@ -4,6 +4,8 @@
 // a failure of the next action, and the crystal summary. Every state the contract names can be served.
 import { HttpResponse, http } from "msw";
 import type { components } from "../api/schema";
+import { crystalOf } from "./crystals";
+import { db, newId, rememberEdit, restoreEdit, sampleWriter } from "./db";
 
 type S = components["schemas"];
 export type VersionState = S["VersionState"];
@@ -61,6 +63,9 @@ const PROGRAM: S["VersionPerson"] = {
 
 /** What the mock answers; tests change it, resetVersions() puts it back. */
 export const versionsMock = {
+  news: {} as Record<string, { ref: string; version: string }>,
+  sample: null as { cloud: typeof LAB; author: string; synced: string } | null,
+  undo: null as { changeset: string; ref: string; revision: number; state: VersionState | null } | null,
   /** null (the default in tests): the record has no other version (RecordView.versions absent); the browser
    * mocks start with "newer" */
   state: null as VersionState | null,
@@ -111,6 +116,13 @@ export const versionsMock = {
   /** what the actions received, newest last */
   calls: [] as { path: string; body: unknown }[],
 };
+export const cloudCrystal = () => versionsMock.sample?.cloud ?? LAB;
+const earlier = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+const who = (name: string): S["VersionPerson"] => ({ ...ME_PERSON, name });
+const ownerHead = () => {
+  const n = db.views[VERSIONED]?.revision ?? 3;
+  return db.show && n > 3 ? rev(100 + n) : R.mine3;
+};
 const initial = JSON.stringify(versionsMock);
 export function resetVersions() {
   Object.assign(versionsMock, JSON.parse(initial));
@@ -160,19 +172,24 @@ export function recordVersions(ref: string): S["RecordVersions"] | undefined {
     total: 2,
     other: {
       ref: ref === CLOUD_REF ? VERSIONED : CLOUD_REF,
-      crystal: ref === CLOUD_REF ? MINE : LAB,
+      crystal: ref === CLOUD_REF ? MINE : cloudCrystal(),
       state: m.state,
       // a suggestion: its author and time; head stays the main cloud text
       who: m.state === "suggested_mine" ? ME_PERSON : m.state === "suggested_other" ? PETR : ANNA,
       at: m.state.startsWith("suggested") ? "2026-12-22T10:00:00Z" : "2026-12-21T14:02:00Z",
       places: m.state === "apart_same" ? m.places : 0,
       kept: m.kept,
-      synced_at: "2026-12-23T09:00:00Z",
+      synced_at: m.sample?.synced ?? "2026-12-23T09:00:00Z",
       connection: m.connection,
       head: R.lab3,
       mine: ref === CLOUD_REF,
       proposal: m.state.startsWith("suggested") ? m.item : null,
       suggested: m.state.startsWith("suggested") ? R.proposal : null,
+      ...(m.sample && {
+        who: who(ref === CLOUD_REF ? db.person.name : m.sample.author),
+        at: db.views[ref === CLOUD_REF ? VERSIONED : CLOUD_REF]?.recorded_at ?? earlier(2),
+        head: ref === CLOUD_REF ? ownerHead() : R.lab3,
+      }),
       ...(m.state === "retired" && ref === VERSIONED ? m.retired : {}),
     },
     dot: m.dot || quiet,
@@ -198,7 +215,7 @@ export function otherVersion(ref: string): S["OtherVersion"] | undefined {
   const s = versionsMock.state;
   const mark = s ? MARK[s] : undefined;
   if (!mark || ref !== VERSIONED || versionsMock.kept) return undefined;
-  return { ref: CLOUD_REF, crystal: LAB, state: mark };
+  return { ref: CLOUD_REF, crystal: cloudCrystal(), state: mark };
 }
 
 /** GET /records?versions=…: does the sample record fall in this summary row. */
@@ -280,6 +297,74 @@ function graph(ref: string, revision: string | null = null): S["VersionGraph"] {
     can: [],
     retired: false,
   };
+  const view = db.views[ref];
+  if (m.sample && view && ref !== VERSIONED && ref !== CLOUD_REF) {
+    const nodes = Array.from({ length: view.revision }, (_, i) => {
+      const n = view.revision - i;
+      const event = db.events.find((e) => e.ref === ref && e.revision === n);
+      const agent = event?.agent ?? view.agent;
+      const person = event?.credit?.person ?? view.credit?.person;
+      const author = agent.startsWith("model:")
+        ? { ...ME_PERSON, name: null, agent }
+        : { ...who(person?.name ?? db.person.name), uid: person?.uid };
+      return node(rev(n), "mine", n, {
+        at: event?.at ?? view.recorded_at,
+        who: author,
+        current: i === 0,
+        parents: n > 1 ? [rev(n - 1)] : [],
+        can: i ? ["take"] : [],
+      });
+    });
+    const head = rev(view.revision);
+    const versions: S["VersionLine"][] = [{ ...own, ref, crystal: crystalOf(ref), head }];
+    const edit = pendingEdit(ref);
+    if (edit) {
+      const { item, proposed } = edit;
+      nodes.push(
+        node(item.id, "mine", view.revision + 1, {
+          at: item.created_at,
+          who: { ...ME_PERSON, name: null, agent: proposed.agent },
+          parents: [head],
+          can: ["take"],
+        }),
+      );
+    }
+    const other = m.news[ref];
+    const remote = other && db.views[other.ref];
+    if (other && remote) {
+      const author = remote.credit?.person;
+      nodes.push(
+        node(other.version, "lab", remote.revision, {
+          who: { ...who(author?.name ?? m.sample.author), uid: author?.uid },
+          at: remote.recorded_at,
+          current: true,
+          can: ["take", "merge"],
+        }),
+      );
+      versions.push({
+        ...own,
+        id: "lab",
+        ref: other.ref,
+        kind: "cloud",
+        crystal: m.sample.cloud,
+        head: other.version,
+        state: "apart_same",
+        connection: m.connection,
+        synced_at: m.sample.synced,
+        can: ["compare"],
+      });
+    }
+    const named = wanted(nodes, ref, revision);
+    return {
+      shown: named?.id ?? head,
+      versions,
+      nodes,
+      next: null,
+      shortened: false,
+      server: m.server,
+      wanted: named,
+    };
+  }
   if (m.single || m.state === null) {
     const nodes = [node(R.shared, "mine", 1, { current: true, event: { kind: "created" } })];
     const named = wanted(nodes, ref, revision);
@@ -297,13 +382,13 @@ function graph(ref: string, revision: string | null = null): S["VersionGraph"] {
     id: "lab",
     ref: CLOUD_REF,
     kind: "cloud",
-    crystal: LAB,
+    crystal: cloudCrystal(),
     who: null,
     other_device: false,
     head: R.lab3,
     state: m.state,
     base: m.state === "unknown" ? null : R.shared,
-    synced_at: "2026-12-23T09:00:00Z",
+    synced_at: m.sample?.synced ?? "2026-12-23T09:00:00Z",
     connection: m.connection,
     answer: m.kept
       ? { id: "0193b7c2-0000-7000-8000-0000000a0001", answer: "keep", at: "2026-12-22T08:00:00Z" }
@@ -352,6 +437,30 @@ function graph(ref: string, revision: string | null = null): S["VersionGraph"] {
       event: { kind: "created" },
     }),
   ];
+  if (m.sample) {
+    const current = db.views[VERSIONED]?.revision ?? 3;
+    for (const dot of nodes) {
+      dot.who = dot.line === "lab" ? who(m.sample.author) : who(db.person.name);
+      if (dot.id === R.mine2) dot.who = { ...ME_PERSON, name: null, agent: "model:claude-code" };
+      dot.at = earlier((3 - dot.n) * 48 + (dot.line === "lab" ? 2 : 1));
+      if (dot.id === R.mine3 && current > 3) Object.assign(dot, { current: false, can: ["take"] });
+    }
+    for (let n = 4; n <= current; n++) {
+      const event = db.events.find((e) => e.ref === VERSIONED && e.revision === n);
+      const merge = !!event?.merge;
+      const dot = node(rev(100 + n), "mine", n, {
+        who: who(db.person.name),
+        at: event?.at ?? earlier(0),
+        parents: merge ? [own.head, R.lab3] : [own.head],
+        merge,
+        current: n === current,
+        can: n === current ? [] : ["take"],
+      });
+      nodes.unshift(dot);
+      own.head = dot.id;
+    }
+    if (cloud.answer) cloud.answer.at = earlier(0);
+  }
   const newest = nodes[0];
   if (m.technical && newest) {
     own.head = R.service;
@@ -407,7 +516,7 @@ function graph(ref: string, revision: string | null = null): S["VersionGraph"] {
   }
   const named = wanted(nodes, ref, revision);
   return {
-    shown: named?.id ?? own.head,
+    shown: named?.id ?? (m.sample && ref === CLOUD_REF ? cloud.head : own.head),
     versions,
     nodes,
     next: null,
@@ -417,8 +526,21 @@ function graph(ref: string, revision: string | null = null): S["VersionGraph"] {
   };
 }
 
+function pendingEdit(ref: string) {
+  if (!db.show) return;
+  const item = db.reviewItems.find((i) => i.ref === ref && i.reason === "edit" && i.state === "queued");
+  const proposed = item && db.reviewViews[item.id]?.proposed;
+  if (item && proposed) return { item, proposed };
+}
+
+export function proposedText(ref: string, n: number) {
+  const view = db.views[ref];
+  if (view && n === view.revision + 1) return pendingEdit(ref)?.proposed.payload;
+}
+
 /** RecordView.version_count: the rows of «Версии» without the technical ones; revision — a record alone. */
 export function versionCount(ref: string, revision: number): number {
+  if (versionsMock.news[ref] || pendingEdit(ref)) return revision + 1;
   return recordVersions(ref) ? graph(ref).nodes.filter((n) => !n.technical).length : revision;
 }
 
@@ -435,6 +557,13 @@ const WORDS: Record<string, string> = {
 /** The text of GET /records/{ref}?revision=n; without n — the present one of that record. */
 export function versionPayload<T>(ref: string, n: number | null, payload: T): T {
   if (versionsMock.state === null || versionsMock.single) return payload;
+  const stored = n === null ? undefined : (proposedText(ref, n) ?? db.revisions[ref]?.[n]);
+  if (db.show && stored) return stored as T;
+  if (db.show && ref === CLOUD_REF && n === db.views[ref]?.revision) return payload;
+  if (db.show && ref !== VERSIONED && ref !== CLOUD_REF) return payload;
+  if (db.show && (ref === CLOUD_REF || (n && n < 3))) {
+    payload = (db.revisions[VERSIONED]?.[3] ?? db.views[VERSIONED]?.payload) as T;
+  }
   const { versions, nodes } = graph(ref);
   const lines = versions.filter((l) => l.ref === ref);
   const node =
@@ -445,7 +574,16 @@ export function versionPayload<T>(ref: string, n: number | null, payload: T): T 
   return words ? JSON.parse(JSON.stringify(payload).replace(PRESENT, words)) : payload;
 }
 
-const point = (id: string): S["VersionPoint"] => {
+const point = (id: string, ref = VERSIONED): S["VersionPoint"] => {
+  if (db.show) {
+    const { nodes, versions } = graph(ref);
+    const dot = nodes.find((x) => x.id === id);
+    const line = versions.find((x) => x.id === dot?.line);
+    if (dot && line?.ref) {
+      const name = line.kind === "own" ? "mine" : (line.crystal?.name ?? line.id);
+      return { revision_id: id, ref: line.ref, line: name, n: dot.n, who: dot.who, at: dot.at };
+    }
+  }
   const mine = [R.shared, R.mine2, R.mine3].includes(id);
   const n = { [R.shared]: 1, [R.mine2]: 2, [R.mine3]: 3, [R.lab2]: 2, [R.lab3]: 3 }[id] ?? 1;
   return {
@@ -501,8 +639,55 @@ export const ADDED: S["VersionPlace"] = {
   side: "other",
 };
 
-export function mergePreview(body: Record<string, unknown> | null = null): S["VersionMergePreview"] {
+function textAt(p: S["VersionPoint"]) {
+  const view = db.views[p.ref];
+  if (!view) return "";
+  const payload = versionPayload(p.ref, p.n, view.payload) as { body?: { ru?: string } };
+  return payload.body?.ru ?? "";
+}
+
+function changes(from: string, to: string): S["VersionChange"][] {
+  if (from === to) return [];
+  return [{ field: "body", slot: "ru", kind: "text", from, to, added: [], removed: [] }];
+}
+
+function samplePreview(chosen: S["VersionChoice"][], ref: string): S["VersionMergePreview"] {
+  const pair = versionsMock.news[ref];
+  const base = point(R.shared, ref);
+  const heads = pair
+    ? { mine: rev(db.views[ref]?.revision ?? 1), other: pair.version }
+    : { mine: ownerHead(), other: R.lab3 };
+  const mine = textAt(point(heads.mine, ref));
+  const other = textAt(point(heads.other, ref));
+  const choice = chosen.find((c) => c.id === "p1");
+  const texts = { mine, other, both: [mine, other].join("\n\n"), text: choice?.text ?? "" };
+  const ru = texts[choice?.take ?? "mine"];
+  const place = { ...ADDED, id: "p1", part: 1, base: textAt(base), mine, other };
+  delete place.side;
+  return {
+    base,
+    heads,
+    digest: "sha256:mock",
+    joined: 0,
+    places: [place],
+    texts: { "body.ru": [{ id: place.id }] },
+    result: {
+      payload: { ...db.views[ref]?.payload, body: { ru } },
+      changes: changes(mine, ru),
+      digest: resultDigest(chosen.length),
+      open: choice ? 0 : 1,
+    },
+    status: "needs_review",
+    exposes: versionsMock.exposes,
+  };
+}
+
+export function mergePreview(
+  body: Record<string, unknown> | null = null,
+  ref = VERSIONED,
+): S["VersionMergePreview"] {
   const m = versionsMock;
+  if (m.sample) return samplePreview(chosenOf(body), ref);
   // no shared past proven (state unknown): no base, every difference is a place
   const unproven = m.state === "unknown";
   const places: S["VersionPlace"][] =
@@ -601,22 +786,76 @@ const runOf = (
   pairing: action === "pair_equal" ? "0193b7c2-0000-7000-8000-0000000c5003" : null,
 });
 
+function saveVersions() {
+  const { state, undo } = versionsMock;
+  if (db.show) db.show.versions = { state, undo };
+}
+
+export function revertedVersion(changeset: string) {
+  const undo = versionsMock.undo;
+  if (!undo || undo.changeset !== changeset) return;
+  versionsMock.state = undo.state;
+  versionsMock.undo = null;
+  saveVersions();
+}
+
+/** A version taken or joined in the walkthrough becomes the same head in the reader, history and editor. */
+function applyVersion(ref: string, payload: unknown, merge: boolean) {
+  const view = db.views[ref];
+  const row = db.records.find((r) => r.ref === ref);
+  if (!row || !view || !payload) return problem(409, "version_moved");
+  const changeset = crypto.randomUUID();
+  const revision = view.revision + 1;
+  versionsMock.undo = { changeset, ref, revision, state: versionsMock.state };
+  rememberEdit(ref, changeset);
+  const at = earlier(0);
+  const written = sampleWriter();
+  Object.assign(view, written, { revision, payload, recorded_at: at });
+  Object.assign(row, written, { label: view.payload.label.ru, recorded_at: at });
+  const event = {
+    type: "revision",
+    id: newId("task"),
+    ref,
+    at,
+    ...written,
+    revision,
+    label: row.label,
+    merge,
+    changeset,
+  };
+  db.events.push(event as (typeof db.events)[number]);
+  if (ref === VERSIONED) {
+    const same = JSON.stringify(payload) === JSON.stringify(db.views[CLOUD_REF]?.payload);
+    versionsMock.state = same ? "same" : "mine_newer";
+  }
+  saveVersions();
+  db.save();
+  const revision_id = ref === VERSIONED ? ownerHead() : rev(revision);
+  return HttpResponse.json(done(ref, { revision, revision_id, changeset_id: changeset }));
+}
+
 const BASE = "/api/v1/records/:ref/versions";
 export const handlersVersions = [
   http.get(BASE, ({ params, request }) => {
     const asked = new URL(request.url).searchParams;
     return HttpResponse.json(graph(String(params.ref), asked.get("revision") ?? asked.get("at")));
   }),
-  http.get(`${BASE}/compare`, ({ request }) => {
+  http.get(`${BASE}/compare`, ({ params, request }) => {
     const url = new URL(request.url);
-    const from = url.searchParams.get("from") ?? R.mine3;
+    const from = url.searchParams.get("from") ?? ownerHead();
     const to = url.searchParams.get("to") ?? R.lab3;
+    if (db.show) {
+      const a = point(from, String(params.ref));
+      const b = point(to, String(params.ref));
+      const diff = changes(textAt(a), textAt(b));
+      return HttpResponse.json({ from: a, to: b, same: !diff.length, changes: diff });
+    }
     const same = versionsMock.state === "same" || from === to;
     return HttpResponse.json({ from: point(from), to: point(to), same, changes: same ? [] : CHANGES });
   }),
-  http.post(`${BASE}/merge/preview`, async ({ request }) => {
+  http.post(`${BASE}/merge/preview`, async ({ params, request }) => {
     const body = await record("merge/preview", request);
-    return refused("local") ?? HttpResponse.json(mergePreview(body));
+    return refused("local") ?? HttpResponse.json(mergePreview(body, String(params.ref)));
   }),
   http.post(`${BASE}/merge`, async ({ params, request }) => {
     const body = await record("merge", request);
@@ -630,10 +869,28 @@ export const handlersVersions = [
       choices.length < versionsMock.places
     )
       return problem(400, "choice_missing");
+    if (db.show) {
+      const ref = String(params.ref);
+      return applyVersion(ref, mergePreview(body, ref).result.payload, true);
+    }
     return HttpResponse.json(done(String(params.ref)));
   }),
   http.post(`${BASE}/take`, async ({ params, request }) => {
-    await record("take", request);
+    const body = await record("take", request);
+    if (db.show) {
+      const ref = String(params.ref);
+      const p = point(String(body?.revision ?? R.lab3), ref);
+      const payload = versionPayload(p.ref, p.n, db.views[p.ref]?.payload);
+      const edit = pendingEdit(ref);
+      const applied = applyVersion(ref, payload, false);
+      if (applied.ok && edit && edit.item.id === p.revision_id) {
+        edit.item.state = "done";
+        const view = db.views[ref];
+        if (view) view.open_items = view.open_items.filter((item) => item.id !== edit.item.id);
+        db.save();
+      }
+      return applied;
+    }
     return refused("local") ?? HttpResponse.json(done(String(params.ref)));
   }),
   http.post(`${BASE}/keep`, async ({ params, request }) => {
@@ -668,6 +925,24 @@ export const handlersVersions = [
             : m.server === "old"
               ? "old_server"
               : null;
+    if (m.sample) {
+      const body = db.views[VERSIONED]?.payload ?? {};
+      const diff = changes(textAt(point(R.lab3)), textAt(point(ownerHead())));
+      return HttpResponse.json({
+        crystal: m.sample.cloud,
+        digest: "sha256:3f1c",
+        body,
+        changes: diff,
+        new_tags: [],
+        files: [],
+        mentions: [],
+        mentions_total: 0,
+        blocked,
+        only_yours: 1,
+        parent_proven: true,
+        places: m.state === "apart_same" ? m.places : 0,
+      } satisfies S["VersionSendPreview"]);
+    }
     return (
       refused("local") ??
       HttpResponse.json({
@@ -772,11 +1047,24 @@ export const handlersVersions = [
     const s = versionsMock.summary;
     if (s.last?.changeset_id && body?.changeset === s.last.changeset_id) s.last = null;
     if (body?.answer) versionsMock.kept = false;
+    const undo = versionsMock.undo;
+    if (undo && body?.changeset === undo.changeset) {
+      if (!restoreEdit(undo.ref, undo.changeset)) return problem(409, "version_moved");
+      revertedVersion(undo.changeset);
+      db.save();
+    }
     return HttpResponse.json({ undone: 1, skipped: 0 });
   }),
   http.get("/api/v1/crystals/:id/versions", ({ params }) => {
-    if (params.id !== LAB.id) return problem(404, "crystal_not_found");
+    if (params.id !== cloudCrystal().id) return problem(404, "crystal_not_found");
     const s = versionsMock.summary;
+    if (versionsMock.sample) {
+      const { state, kept } = versionsMock;
+      s.counts.same = Number(state === "same");
+      s.counts.mine_newer = Number(state === "mine_newer");
+      s.counts.look = Number(state === "apart_same" && !kept);
+      s.counts.kept = Number(kept);
+    }
     const run = s.last;
     if (s.running && run) {
       s.done = Math.min(s.done + 10, run.total);
@@ -784,14 +1072,14 @@ export const handlersVersions = [
       if (s.done >= run.total) s.running = null;
     }
     return HttpResponse.json({
-      crystal: LAB,
+      crystal: cloudCrystal(),
       running: s.running,
       done: s.done,
       total: s.total,
       shared: s.shared,
       counts: s.counts,
       stamp: "stamp-1",
-      synced_at: "2026-12-23T09:00:00Z",
+      synced_at: versionsMock.sample?.synced ?? "2026-12-23T09:00:00Z",
       later: s.later,
       last: s.last,
       exposes: versionsMock.exposes,

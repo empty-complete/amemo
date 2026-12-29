@@ -3,10 +3,9 @@ import type { components } from "../api/schema";
 import { isKeeper, programOf } from "../ui/format";
 import { accessHandlers, cloudMock, type Decision } from "./access";
 import { byCrystal, crystalIdOf, crystalOf, unknownCrystal } from "./crystals";
-import { db, folderTree, MAIN_CRYSTAL } from "./db";
+import { db, folderTree, graphEdges, inLibrary, live, MAIN_CRYSTAL } from "./db";
 import { problem as refusal } from "./documents";
 import base from "./fixtures/base.json";
-import graph from "./fixtures/graph-base.json";
 import search from "./fixtures/search.json";
 import searchSemanticOff from "./fixtures/search-semantic-off.json";
 import session from "./fixtures/session.json";
@@ -19,12 +18,10 @@ import { keyHandlers } from "./keys";
 import { needsMock } from "./needs";
 import { isObjectKind } from "./objects";
 import { peopleHandlers } from "./people";
-import { placeOf, wordsOf } from "./place";
+import { placeOf, textOf, wordsOf } from "./place";
 import { rightsMock } from "./rights";
 import { tagCounts } from "./tags";
 import { otherVersion } from "./versions";
-
-const live = (r: { status: string }) => !["deprecated", "superseded", "rejected"].includes(r.status);
 
 const card = (r: { kind_or_class: string; ref: string }) =>
   r.kind_or_class === "document" && "bib" in (db.views[r.ref]?.payload ?? {});
@@ -40,7 +37,7 @@ const problem = (status: number, title: string, detail?: string) =>
 export function ofProjects(projects: readonly string[]): (r: { ref: string }) => boolean {
   if (!projects.length) return () => true;
   const tree = new Set(projects);
-  const links = [...graph.edges, ...db.graph.edges].filter((l) => l.rel === "part_of");
+  const links = graphEdges().filter((l) => l.rel === "part_of");
   let size = 0;
   while (size !== tree.size) {
     size = tree.size;
@@ -73,6 +70,7 @@ export function filterSummaries<
   // устаревший target=entity (до 0.3.0) — атомы видов семьи object
   const target = url.searchParams.get("target");
   let items = target === "entity" ? list.filter((r) => isObjectKind(r.kind_or_class)) : list;
+  if (db.show) items = items.filter((r) => inLibrary(r, url.searchParams));
   if (folder === "-") items = items.filter((r) => !r.folder);
   else if (folder && url.searchParams.get("nested") === "false")
     items = items.filter((r) => r.folder === folder);
@@ -106,7 +104,8 @@ const SAME: Record<string, string[]> = { ai: ["agents", "keeper"], memory: ["kee
 /** Original-author class of a sample record, as the service gives it. */
 export function mockAuthor(agent: string | undefined): Author {
   if (isKeeper(agent)) return "keeper";
-  if (agent === OTHER_PERSON) return "person";
+  if (agent === OTHER_PERSON || (db.show && agent?.startsWith("person:") && agent !== db.person.agent))
+    return "person";
   return agent?.startsWith("person:") ? "owner" : agent?.startsWith("model:") ? "agent" : "unknown";
 }
 
@@ -133,6 +132,31 @@ function byScope<T extends { ref: string }>(items: T[], url: URL): T[] {
   return items.filter((i) => holds(writer.has(i.ref) ? writer.get(i.ref) : "person:sample"));
 }
 
+/** The same results and order when the person opens the full list from the search window. */
+export function matchingRecords(q: string, url: URL) {
+  const text = q.toLowerCase();
+  const words = text.length > 1 ? wordsOf(text) : [];
+  const step = (title: string, ref: string) => {
+    const label = title.toLowerCase();
+    if (label === text) return 0;
+    if (label.startsWith(text)) return 1;
+    if (label.includes(text)) return 2;
+    const full = `${label} ${textOf(ref)}`;
+    return words.length && words.every((word) => full.search(word) >= 0) ? 3 : -1;
+  };
+  const holds = ofAuthors(url.searchParams.getAll("author"));
+  const rows = filterSummaries(db.records, url)
+    .filter(writtenSince(url))
+    .filter((r) => live(r) && holds(r.agent))
+    .map((r) => ({ ...r, step: step(r.label, r.ref) }))
+    .filter((r) => r.step >= 0)
+    .sort((a, b) => a.step - b.step || b.recorded_at.localeCompare(a.recorded_at));
+  return byCrystal(rows, url.searchParams.getAll("crystal")).map((r) => ({
+    ...r,
+    place: r.step === 3 ? placeOf(r.ref, r.label, words) : undefined,
+  }));
+}
+
 /** GET /folders like the service: one crystal's folders (empty ones stay with the main crystal), counts by author,
  * and Catalyst's own notes counted apart. */
 function folders(url: URL) {
@@ -143,12 +167,14 @@ function folders(url: URL) {
   const holds = (path: string, r: (typeof db.records)[number]) =>
     r.folder === path || !!r.folder?.startsWith(`${path}/`);
   const tree = folderTree(
-    (r) => inCrystal(r) && scoped.has(r.ref),
+    (r) => inCrystal(r) && scoped.has(r.ref) && (!db.show || inLibrary(r, url.searchParams)),
     (path) =>
       db.records.some((r) => inCrystal(r) && holds(path, r)) ||
       (main && !db.records.some((r) => holds(path, r))),
   );
-  const keeper = db.records.filter((r) => inCrystal(r) && mockAuthor(r.agent) === "keeper").length;
+  const keeper = db.records.filter(
+    (r) => inCrystal(r) && mockAuthor(r.agent) === "keeper" && (!db.show || live(r)),
+  ).length;
   return { ...tree, keeper };
 }
 
@@ -162,7 +188,12 @@ const vocabs: Record<string, unknown[]> = {
 /** Обработчики контракта v1 на образцах (метеостанция МС-1). Особые запросы: «ошибка» — 503, «без смысла» — смысловой канал выключен. */
 export const handlers = [
   http.get("/api/v1/session", () =>
-    HttpResponse.json({ ...session, ...db.session, person: { uid: db.person.uid, name: db.person.name } }),
+    HttpResponse.json({
+      ...session,
+      ...db.session,
+      ...(db.show ? { agent: db.person.agent, amem_version: "0.1.0a20" } : {}),
+      person: { uid: db.person.uid, name: db.person.name },
+    }),
   ),
   // the person of this service: their name signs their records (amemo identity)
   ...keyHandlers,
@@ -194,6 +225,7 @@ export const handlers = [
     const requests = needsMock.rows.flatMap((row) => {
       if (row.kind !== "signin" || needsMock.gone.has(row.key)) return [];
       const value = row.values as NonNullable<components["schemas"]["NeedValues"]["signin"]>;
+      if (db.show && cloudMock.asks().some((r) => r.id === value.id)) return [];
       return [
         {
           id: value.id,
@@ -219,8 +251,31 @@ export const handlers = [
       (row) => row.kind === "signin" && (row.values as { id?: string }).id === params.id,
     );
     if (!row) return problem(404, "gone");
-    if (body.decision === "approve")
+    if (body.decision === "approve") {
+      if (db.show) {
+        const sample = db.show;
+        const value = row.values as NonNullable<components["schemas"]["NeedValues"]["signin"]>;
+        if (!cloudMock.now().enabled) return refusal(409, "address_closed");
+        cloudMock.window();
+        const ask = cloudMock.ask({
+          id: value.id,
+          client_name: row.who?.client ?? "Claude",
+          redirect_host: value.host,
+          name_unverified: value.unverified,
+          expires_at: value.until,
+        });
+        const approved = cloudMock.decide(ask.id, body);
+        setTimeout(() => {
+          if (db.show !== sample || !cloudMock.asks().some((r) => r.id === ask.id && r.approved)) return;
+          cloudMock.typed(ask.id);
+          needsMock.gone.add(row.key);
+          sample.gone = [...needsMock.gone];
+          db.save();
+        }, 2400);
+        return HttpResponse.json(approved);
+      }
       return HttpResponse.json({ id: params.id, decision: "approved", confirm: "K7M-2QX" });
+    }
     needsMock.gone.add(row.key);
     return HttpResponse.json({ id: params.id, decision: "denied" });
   }),
@@ -326,6 +381,29 @@ export const handlers = [
     const kinds = url.searchParams.getAll("kind");
     if (q === "ошибка") return problem(503, "Служба недоступна", "База не отвечает");
     // выбор объекта (@объект, «о чём»): ищем по всем атомам видов-объектов базы, а не по образцам выдачи
+    if (db.show) {
+      const rows = matchingRecords(q === "*" ? "" : q.replace(/\s+/g, " "), url);
+      const items = rows.slice(0, Number(url.searchParams.get("limit") ?? 10)).map((r, i) => ({
+        ref: r.ref,
+        revision: db.views[r.ref]?.revision ?? 1,
+        crystal: r.crystal,
+        author: mockAuthor(r.agent),
+        label: r.label,
+        recorded_at: r.recorded_at,
+        place: r.place,
+        snippet: r.place?.text ?? textOf(r.ref).slice(0, 130),
+        value: r.value,
+        status: r.status,
+        merged: r.merged,
+        asks: r.asks,
+        review_state: db.views[r.ref]?.review_state ?? "none",
+        kind: r.kind_or_class,
+        score: 1 - i / 100,
+        matches: [],
+        other_version: otherVersion(r.ref),
+      }));
+      return HttpResponse.json({ ...search, items, candidate_count: rows.length });
+    }
     if (url.searchParams.get("target") === "entity") {
       const w = q === "*" ? "" : q.toLowerCase();
       const hits = db.records

@@ -4,6 +4,7 @@
 import { HttpResponse, http } from "msw";
 import type { components, operations } from "../api/schema";
 import { db, newId } from "./db";
+import { needsMock } from "./needs";
 import { type Given, rightsMock } from "./rights";
 
 type Grant = components["schemas"]["CloudGrant"];
@@ -122,6 +123,7 @@ export const cloudMock = {
     };
     rightsMock.state.given.set(`grant:${grant.id}`, given);
     db.access = { ...db.access, grants: [grant, ...db.access.grants] };
+    rightsMock.save();
   },
 };
 
@@ -212,6 +214,7 @@ export const accessHandlers = [
     };
     db.access = { grants: [grant, ...grants], restored: restored.filter((g) => g !== old) };
     rightsMock.state.given.set(`grant:${id}`, given);
+    rightsMock.save();
     db.save();
     const address = outside ? access.enabled && access.connector_url : "http://127.0.0.1:8767/mcp";
     const ready = { address: address || null, texts: address ? texts(address, key) : null };
@@ -230,6 +233,16 @@ export const accessHandlers = [
     const left = (list: Grant[]) => list.filter((g) => g.id !== params.id);
     if (left(grants).length + left(restored).length === grants.length + restored.length)
       return refused(404, "not_found");
+    if (db.show) {
+      const request = grants.find((g) => g.id === params.id)?.request_id;
+      const row = needsMock.rows.find(
+        (r) => r.kind === "signin" && (r.values as { id: string }).id === request,
+      );
+      if (row) needsMock.gone.delete(row.key);
+      db.show.gone = [...needsMock.gone];
+      rightsMock.state.given.delete(`grant:${params.id}`);
+      rightsMock.save();
+    }
     db.access = { grants: left(grants), restored: left(restored) };
     db.save();
     return new HttpResponse(null, { status: 204 });

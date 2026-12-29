@@ -5,7 +5,7 @@ import { type LangString, pickText, slotOf } from "../ui/lang";
 import { catalystNotices, type NoticeAnswer } from "./catalystNotices";
 import { catalystMemory, catalystTeam, helperChoices, type Remembered } from "./catalystTeam";
 import { catalystUsage, emptyUsage } from "./catalystUsage";
-import { db, MAIN_CRYSTAL } from "./db";
+import { db, MAIN_CRYSTAL, retireSample } from "./db";
 import graph from "./fixtures/graph-base.json";
 import type { Talk } from "./talk";
 
@@ -29,6 +29,8 @@ export interface CatalystScene {
   says?: Parameters<typeof catalystNotices>[0];
   helpers?: Parameters<typeof catalystTeam>[0];
   remembers?: Remembered;
+  replies?: { match?: RegExp; text: string; ref: string; followup: string }[];
+  write?: (offer: NonNullable<Turn["offer"]>) => void;
   /** The providers whose program is signed out. */
   signedOut?: string[];
 }
@@ -49,7 +51,7 @@ export function chatHandlers(sample?: Talk, scene: CatalystScene = {}) {
       name: "Claude",
       client: "claude-code",
       installed: true,
-      account: { state: "signed_in", label: "owner@example.com" },
+      account: { state: "signed_in", label: scene.replies ? "lunina@example.org" : "owner@example.com" },
       accounts: [system()],
       api_keys: true,
       login: "claude /login",
@@ -122,8 +124,18 @@ export function chatHandlers(sample?: Talk, scene: CatalystScene = {}) {
       ],
     },
   };
+  if (scene.replies) {
+    models.opencode = {
+      provider: "opencode",
+      client: "opencode",
+      stale: false,
+      models: [],
+      checked: null,
+      source: "cli",
+    };
+  }
   const state: Agents = {
-    enabled: false,
+    enabled: !!scene.replies,
     paused: false,
     independent_review: false,
     activity: { state: "disconnected", reason: null },
@@ -176,6 +188,8 @@ export function chatHandlers(sample?: Talk, scene: CatalystScene = {}) {
     return { ref, revision: view?.revision ?? 1, label, snippet: "" };
   };
   const inWork = () => threads.flatMap((x) => x.unanswered).find((q) => q.state === "working") ?? null;
+  let nextReply = 0;
+  let growing: { id: string; text: () => string; stop: () => void } | undefined;
   let saved: Own | null = scene.model ?? null;
   let secret: string | undefined;
   let checked: { input: Input; result: Own["result"]; at: string } | null = null;
@@ -300,6 +314,13 @@ export function chatHandlers(sample?: Talk, scene: CatalystScene = {}) {
       },
     ],
   };
+  const policy = crystalPolicy.crystals[0];
+  if (scene.replies && policy)
+    crystalPolicy.crystals = db.crystals.map(({ id, name }) => ({
+      ...policy,
+      crystal: id,
+      name,
+    }));
   return [
     http.post("/api/v1/chat/files", async ({ request }) => {
       const file = (await request.formData()).get("file");
@@ -479,7 +500,13 @@ export function chatHandlers(sample?: Talk, scene: CatalystScene = {}) {
       browserPolicy = { ...next, generation: browserPolicy.generation + 1 };
       return HttpResponse.json(browserPolicy);
     }),
-    http.get("*/api/v1/catalyst/jobs", () => HttpResponse.json({ jobs: [], active: 0 })),
+    http.get("*/api/v1/catalyst/jobs", () =>
+      HttpResponse.json({ jobs: [], active: 0, ...(scene.replies ? { session: true } : {}) }),
+    ),
+    http.get("*/api/v1/catalyst/jobs/:id", ({ params }) => {
+      const item = [...dialogues.values()].flat().find(({ job }) => job.id === params.id);
+      return item ? HttpResponse.json(item.job) : problem(404, "not_found");
+    }),
     http.get("*/api/v1/catalyst/settings", () => HttpResponse.json(resourceSettings)),
     http.put("*/api/v1/catalyst/settings", async ({ request }) => {
       const patch = (await request.json()) as components["schemas"]["CatalystSettingsUpdate"];
@@ -730,8 +757,13 @@ export function chatHandlers(sample?: Talk, scene: CatalystScene = {}) {
       }
       target.meta = { ...target.meta, updated_at: now };
       const offer = offerOf(message, body.folder);
+      const replies = scene.replies;
+      const reply =
+        !offer && replies?.length
+          ? (replies.find((r) => r.match?.test(message)) ?? replies[nextReply++ % replies.length])
+          : undefined;
       // the answer names every record the question was about
-      const sources = offer ? [] : seen.map(sourceOf);
+      const sources = offer ? [] : reply ? [sourceOf(reply.ref)] : seen.map(sourceOf);
       const links = sources.map(({ ref, label }) => ` [[${ref}|${label}]]`).join("");
       const turn: Turn = {
         id: client_key,
@@ -745,8 +777,38 @@ export function chatHandlers(sample?: Talk, scene: CatalystScene = {}) {
         sources,
         task: task ?? "ask",
         thread: target.meta.id,
-        followups: offer ? [] : ["Next? / Дальше?"],
+        followups: offer ? [] : [reply?.followup ?? "Next? / Дальше?"],
       };
+      if (reply) {
+        target.unanswered.push({
+          id: client_key,
+          thread: turn.thread,
+          question: message,
+          task: turn.task,
+          created_at: now,
+          state: "working",
+          stage: "answering",
+          reason: null,
+        });
+        // The talk asks for the visible part every 700 ms. Stop releases the same pending POST.
+        const words = reply.text.split(" ");
+        const start = Date.now();
+        const text = () => words.slice(0, 1 + Math.floor((Date.now() - start) / 700)).join(" ");
+        turn.answer = `${reply.text} [1]`;
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, 4200);
+          const stop = () => {
+            clearTimeout(timer);
+            Object.assign(turn, { cut: true, answer: text(), sources: [], followups: [] });
+            resolve();
+          };
+          growing = { id: client_key, text, stop };
+        });
+        growing = undefined;
+        turn.answered_at = new Date().toISOString();
+        target.unanswered = target.unanswered.filter((q) => q.id !== client_key);
+      }
+      if (offer?.state === "written") scene.write?.(offer);
       // a newer card puts aside the ones that still wait
       if (offer) for (const { offer: old } of target.turns) if (old?.state === "offered") old.state = "left";
       target.turns.push(turn);
@@ -758,10 +820,15 @@ export function chatHandlers(sample?: Talk, scene: CatalystScene = {}) {
       const { client_key } = (await request.json()) as { client_key: string };
       const asking = inWork();
       if (asking?.id !== client_key) return HttpResponse.json({ stopped: false });
+      if (growing?.id === client_key) growing.stop();
       Object.assign(asking, { state: "stopped", stage: null });
       return HttpResponse.json({ stopped: true });
     }),
     http.get(`${path}/turns/:id/events`, ({ params }) => {
+      if (scene.replies) {
+        const text = growing?.id === params.id ? growing?.text() : turnOf(params.id)?.answer;
+        return HttpResponse.json({ stage: "answering", text: text ?? "" });
+      }
       const asking = inWork();
       if (!asking || asking.id !== params.id) return problem(404, "no_turn");
       return HttpResponse.json({ stage: asking.stage ?? "working", text: "" });
@@ -783,6 +850,7 @@ export function chatHandlers(sample?: Talk, scene: CatalystScene = {}) {
         record: turn.offer?.record ?? `atm:${crypto.randomUUID()}`,
         state: "written",
       };
+      scene.write?.(turn.offer);
       return HttpResponse.json(turn);
     }),
     http.patch(`${path}/turns/:id/note`, async ({ params, request }) => {
@@ -790,6 +858,10 @@ export function chatHandlers(sample?: Talk, scene: CatalystScene = {}) {
       if (!turn) return problem(404, "no_turn");
       const { left } = (await request.json()) as { left: boolean };
       const { offer } = turn;
+      if (scene.write && !left && offer?.state === "written" && offer.record) {
+        if (!retireSample(offer.record)) return problem(409, "changed_since");
+        offer.record = null;
+      }
       if (offer && offer.state !== "gone" && !(left && offer.state === "written"))
         offer.state = left ? "left" : "offered";
       return HttpResponse.json(turn);

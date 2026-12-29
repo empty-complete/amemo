@@ -23,6 +23,9 @@ import { handlersNeeds, needsMock } from "./needs";
 import { handlersNotes } from "./notes";
 import { handlersPictures } from "./pictures";
 import { handlersRights } from "./rights";
+import { handlersSampleDocuments } from "./sampleDocuments";
+import { handlersSampleRoutes } from "./sampleRoutes";
+import { showMode, startShow } from "./show";
 import { handlersSpeech } from "./speech";
 import { handlersTags } from "./tags";
 import { sampleTalk } from "./talk";
@@ -33,15 +36,18 @@ import { handlersVersions, versionsMock } from "./versions";
 // the sample record shows a newer version in the cloud crystal «Лаборатория»
 versionsMock.state = "newer";
 
-const scene = new URLSearchParams(location.search).get("needs");
+const params = new URLSearchParams(location.search);
+const scene = params.get("needs");
 const state = [...SCENES, ...NEED_KINDS].find((s) => s === scene);
 if (state) {
   needsMock.show(state);
-  if (new URLSearchParams(location.search).has("refuse")) needsMock.refuse = "changed";
+  if (params.has("refuse")) needsMock.refuse = "changed";
 }
 
 // «?talk» in the address: a talk with Catalyst is there already, with one question in work
-const talk = new URLSearchParams(location.search).has("talk") ? sampleTalk() : undefined;
+const mode = showMode(params);
+const sample = mode && startShow(mode);
+const talk = sample ? sample.talk : params.has("talk") ? sampleTalk() : undefined;
 
 const pdf = async () => (await fetch(manualPdfUrl)).arrayBuffer();
 
@@ -63,13 +69,15 @@ export const worker = setupWorker(
   ...handlersRights,
   ...handlersTags,
   ...handlersFind,
-  ...chatHandlers(talk),
+  ...chatHandlers(talk, sample?.scene),
   ...handlersLinking,
   ...handlersE,
   ...handlersD,
   ...handlersDerived,
   ...handlersRoles,
   ...handlersC,
+  ...(sample ? handlersSampleDocuments : []),
   ...handlersB(pdf),
   ...handlers,
+  ...(sample ? handlersSampleRoutes : []),
 );
