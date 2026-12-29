@@ -10,6 +10,7 @@ import { ApiError, errorText, problemFromResponse } from "../../api/errors";
 import { type MigrationKind, migrationApi } from "../../api/queries/migrations";
 import type { components } from "../../api/schema";
 import { FileButton } from "../../ui/FileButton";
+import { agentName, formatDate } from "../../ui/format";
 import { Radios } from "../../ui/Radios";
 import { Select } from "../../ui/Select";
 import { sortCrystals, useCrystal } from "../crystals/choice";
@@ -23,7 +24,13 @@ const Migration = lazy(() => import("../crystals/MigrationFlow").then((m) => ({ 
 
 type Upload = {
   upload_id: string;
-  report: { ok: boolean; format: string; counts?: { notes?: number }; damaged?: string[] };
+  report: {
+    ok: boolean;
+    format: string;
+    agent?: string;
+    created_at?: string;
+    damaged?: string[];
+  };
 };
 type Imported = components["schemas"]["Imported"];
 // Bundles count actions, Markdown counts notes.
@@ -177,6 +184,17 @@ function Preview({ file, choose, reset }: { file: File; choose: (file?: File) =>
   const addedLine = done && t("transfer.added", { count: result.added, name: done.crystal.name });
   const fresh = done ? (done.result.warnings ?? []).filter((w) => !warnings.includes(w)) : warnings;
   const notes = bundleWarnings(t, fresh);
+  const damaged = report?.damaged?.length
+    ? t("transfer.damaged_parts", { list: report.damaged.join(", ") })
+    : t("transfer.damaged");
+  const origin = [
+    typeof report?.agent === "string" && agentName(report.agent, i18n.language),
+    report?.created_at && Number.isFinite(Date.parse(report.created_at))
+      ? formatDate(report.created_at, i18n.language, true)
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <div className="transfer">
       {done ? (
@@ -206,7 +224,9 @@ function Preview({ file, choose, reset }: { file: File; choose: (file?: File) =>
             value={file.name}
             fault={
               bad
-                ? t(format === "ontology" ? "bundles.ontology_template" : "transfer.damaged")
+                ? format === "ontology"
+                  ? t("bundles.ontology_template")
+                  : damaged
                 : check.error instanceof ApiError && check.error.status === 422
                   ? t("transfer.unsupported")
                   : undefined
@@ -219,7 +239,7 @@ function Preview({ file, choose, reset }: { file: File; choose: (file?: File) =>
           ) : source && migration.data ? (
             <Row
               label={{ obsidian: "Obsidian", evernote: "Evernote", notion: "Notion" }[source]}
-              value={migration.data.counts.notes || undefined}
+              value={migration.data.counts.atoms || undefined}
             >
               <Button size="sm" onPress={() => setMoving(true)}>
                 {t("transfer.move")}
@@ -239,21 +259,24 @@ function Preview({ file, choose, reset }: { file: File; choose: (file?: File) =>
             </>
           ) : null}
           {upload && !source && !bad && format !== "markdown" && (
-            <Row label={t("bundles.trust")}>
-              <Radios
-                label={t("bundles.trust")}
-                value={trust}
-                onChange={(v) => {
-                  put.reset();
-                  setTrust(v);
-                }}
-                options={(["keep", "review"] as const).map((v) => ({
-                  value: v,
-                  label: t(`bundles.trust_${v}`),
-                  disabled: put.isPending,
-                }))}
-              />
-            </Row>
+            <>
+              {origin && <None>{origin}</None>}
+              <Row label={t("bundles.trust")}>
+                <Radios
+                  label={t("bundles.trust")}
+                  value={trust}
+                  onChange={(v) => {
+                    put.reset();
+                    setTrust(v);
+                  }}
+                  options={(["keep", "review"] as const).map((v) => ({
+                    value: v,
+                    label: t(`bundles.trust_${v}`),
+                    disabled: put.isPending,
+                  }))}
+                />
+              </Row>
+            </>
           )}
           {upload && !source && !bad && (
             <Row label={t("transfer.into")} fault={target && !crystal && t("transfer.gone")}>

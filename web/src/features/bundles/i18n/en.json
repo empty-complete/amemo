@@ -73,6 +73,8 @@
     "private_many": "{{count}} private",
     "private_other": "{{count}} private",
     "added_many": "{{count}} records added to {{name}}",
-    "added_few": "{{count}} records added to {{name}}"
+    "added_few": "{{count}} records added to {{name}}",
+    "default_title": "Anthology",
+    "damaged_parts": "Damaged parts: {{list}}"
   }
 }

@@ -93,21 +93,29 @@ test("the project chip filters both the count and the file", async () => {
 test("Reading saves HTML alone or a single archive with the report and documents", async () => {
   const user = userEvent.setup();
   const saved = vi.spyOn(auth, "saveFile").mockResolvedValue(true);
+  const sent: unknown[] = [];
   server.use(
     http.post("/api/v1/bundles/count", () => HttpResponse.json({ records: 2, private: 0, outdated: 0 })),
-    http.post("/api/v1/bundles/export", () =>
-      HttpResponse.json({ id: "b2", summary: {}, download: "/archive", report: "/page" }),
-    ),
+    http.post("/api/v1/bundles/export", async ({ request }) => {
+      sent.push(await request.json());
+      return HttpResponse.json({ id: "b2", summary: {}, download: "/archive", report: "/page" });
+    }),
   );
   await renderWithApp(<ExportPage />);
+  expect(screen.queryByLabelText("Название отчёта")).toBeNull();
   await choose(user, "Для чего", "Чтение");
+  const title = screen.getByLabelText("Название отчёта");
+  expect(title).toHaveAttribute("placeholder", "Антология");
   expect(selectTrigger("Для чего").querySelector(".brand")).toBeNull();
   await user.click(await screen.findByRole("button", { name: "Выгрузить 2" }));
   await screen.findByText("Сохранено: amemo-b2.html");
+  expect(sent[0]).not.toHaveProperty("title");
+  await user.type(title, " Измерения ");
   await user.click(screen.getByRole("switch", { name: "Вместе с документами" }));
   await user.click(await screen.findByRole("button", { name: "Выгрузить 2" }));
   await screen.findByText("Сохранено: amemo-b2.zip");
   expect(saved.mock.calls.map(([url]) => url)).toEqual(["/page", "/archive"]);
+  expect(sent[1]).toMatchObject({ title: "Измерения", anthology: true });
   saved.mockRestore();
 });
 
