@@ -335,11 +335,7 @@
       "off": "Requests are not accepted",
       "old": "The server is older.",
       "member": "You are here already",
-      "waiting": "{{crystal}} · waiting",
       "withdraw": "Withdraw",
-      "accepted": "{{crystal}} · accepted",
-      "declined": "{{crystal}} · declined",
-      "closed": "{{crystal}} · request closed",
       "drop": "Remove",
       "to": "To: {{host}}",
       "here": "Ask here"

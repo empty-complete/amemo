@@ -110,38 +110,6 @@
   font-size: var(--t-meta);
   line-height: 18px;
 }
-.teamsec__list {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.teamrow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s-sm);
-  min-width: 0;
-  min-height: 40px;
-  border-bottom: 1px solid var(--separator);
-}
-.teamrow__main {
-  display: flex;
-  flex: 1;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 var(--s-xs);
-  min-width: 0;
-  color: var(--foreground);
-  font-size: var(--t-label);
-  line-height: 20px;
-}
-.teamrow__meta {
-  color: var(--muted);
-  font-size: var(--t-meta);
-  white-space: nowrap;
-}
 /* who asks to be let in, whose number is new: the name and the number are never cut for the buttons beside them */
 .teamask :is(.setitem__name > span:first-child, .setitem__sub) {
   overflow-wrap: anywhere;
@@ -189,19 +157,6 @@
   font-size: var(--t-meta);
   line-height: 18px;
   user-select: all;
-}
-@media (max-width: 40rem) {
-  .teamrow {
-    flex-wrap: wrap;
-    padding: var(--s-2xs) 0;
-  }
-  /* the name keeps its words whole: a role that does not fit beside it goes to the next line */
-  .teamrow__main {
-    flex-basis: 12.5rem;
-  }
-  .teamrow__meta {
-    white-space: normal;
-  }
 }
 
 /* «Закрыть прежние» with one box per computer */

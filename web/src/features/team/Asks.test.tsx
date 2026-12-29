@@ -108,10 +108,15 @@ test("own requests: waiting — «Отозвать», accepted — «Подкл�
     }),
   );
   await renderWithApp(<MyAsks />);
-  expect(await screen.findByText("Кухня · ждёт ответа")).toBeInTheDocument();
-  expect(screen.getByText("Дача · отказ")).toBeInTheDocument();
-  const yes = screen.getByText("Лаборатория · вас приняли").closest("li") as HTMLElement;
-  await userEvent.click(within(yes).getByRole("button", { name: ru.team.connect_do }));
+  const row = (name: string) => screen.getByText(name).closest("li") as HTMLElement;
+  expect(await screen.findByText(A.page.waiting)).toBeInTheDocument();
+  expect(row("Кухня")).toHaveTextContent(A.page.waiting);
+  expect(row("Дача")).toHaveTextContent(A.page.declined);
+  expect(row("Лаборатория")).toHaveTextContent(A.page.accepted);
+  expect(row("Кухня").querySelector(".setitem__mark svg")).not.toBeNull();
+  const connect = within(row("Лаборатория")).getByRole("button", { name: ru.team.connect_do });
+  expect(connect).toHaveClass("button--outline");
+  await userEvent.click(connect);
   await waitFor(() => expect(connected).toEqual(["0193b7c2-0000-7000-8000-00000000f002"]));
   expect(screen.getAllByRole("button", { name: A.drop })).toHaveLength(2);
   expect(screen.getByRole("button", { name: A.withdraw })).toBeInTheDocument();
@@ -168,7 +173,7 @@ test("«Подключить» refused for a known id: «Заявка ждёт �
   await renderWithApp(<MyAsks />);
   await userEvent.click(await screen.findByRole("button", { name: ru.team.connect_do }));
   expect(await screen.findByText(ru.team.error.identity_taken_asked)).toBeInTheDocument();
-  expect(await screen.findByText("Кухня · ждёт ответа")).toBeInTheDocument();
+  expect(await screen.findByText(A.page.waiting)).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: ru.team.connect_do })).not.toBeInTheDocument();
 });
 
@@ -189,7 +194,7 @@ test("«Подключить» after the key changed: the row is over, and the l
   await renderWithApp(<MyAsks />);
   await userEvent.click(await screen.findByRole("button", { name: ru.team.connect_do }));
   expect(await screen.findByText(ru.team.error.proof_other)).toBeInTheDocument();
-  expect(await screen.findByText("Кухня · заявка закрыта")).toBeInTheDocument();
+  expect(await screen.findByText(A.page.closed)).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: ru.team.connect_do })).not.toBeInTheDocument();
 });
 

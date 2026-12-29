@@ -1075,7 +1075,7 @@ test("on the team server itself the section talks to /team/*", async () => {
   await waitFor(() => expect(asked).toBe("/api/v1/team/tokens"));
 });
 
-test("an unfinished connection is listed with its reason and can be finished", async () => {
+test("an unfinished connection waits for the person: one row with its reason and «Завершить»", async () => {
   const user = userEvent.setup();
   let finished = "";
   server.use(
@@ -1109,13 +1109,13 @@ test("an unfinished connection is listed with its reason and can be finished", a
     }),
   );
   await renderWithApp(<SettingsView initial="storage" />);
-  const row = await waitFor(() => {
-    const el = document.querySelector('[data-unfinished="meteo"]');
-    if (!el) throw new Error("no unfinished row");
-    return el as HTMLElement;
-  });
-  expect(row).toHaveTextContent("Метеостанция");
-  expect(row).toHaveTextContent(main.team.unfinished);
+  const words = await screen.findByText(main.team.unfinished);
+  const row = words.closest("li") as HTMLElement;
+  expect(within(row).getByText("Метеостанция")).toBeInTheDocument();
+  expect(row.closest('[role="group"]')).toHaveAccessibleName("Ждёт вас");
+  // the reason of the program stands behind the sign, not in the row
+  const why = within(row).getByRole("tooltip", { hidden: true });
+  expect(why).toHaveTextContent("https://team.example.org the connection is not finished: busy");
   await user.click(within(row).getByRole("button", { name: main.team.finish }));
   await waitFor(() => expect(finished).toBe("meteo"));
 });

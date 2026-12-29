@@ -2073,7 +2073,7 @@
       "title": "Team",
       "last_admin": "The last administrator. Make another one first."
     },
-    "unfinished": "The connection is not finished. Nothing was sent.",
+    "unfinished": "Connection not finished",
     "finish": "Finish",
     "not_connected": "Not connected",
     "connect_do": "Connect",

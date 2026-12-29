@@ -1,5 +1,5 @@
 // A team connection whose crystal is not set up here yet: the invitation was accepted, setting the crystal up failed.
-// It is shown as a row with the reason and «Завершить», never left as a silent half state.
+// It is shown as a row of «Ждёт вас» with «Завершить», the reason is behind its sign: never a silent half state.
 import { Button } from "@heroui/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -7,9 +7,8 @@ import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { refreshTeam, remoteApi } from "../../api/queries/team";
 import { Icon } from "../../ui/icons";
-import { RawDetails } from "./RawDetails";
+import { Fault, Item } from "../settings/Row";
 import { teamError } from "./words";
-import "./team.css";
 
 export type Unfinished = { name: string; url: string; crystal_name: string | null; error: string | null };
 
@@ -31,31 +30,21 @@ export function UnfinishedRow({ item, person }: { item: Unfinished; person: bool
     }
   };
   return (
-    <li className="cryrow__item" data-unfinished={item.name}>
-      <div className="cryrow">
-        <span className="cryrow__main">
-          <Icon name="warn" className="teamunfinished__icon" />
-          <span className="cryrow__name" data-tip={item.crystal_name ? item.url : ""}>
-            {item.crystal_name || item.url}
-          </span>
-        </span>
-        {person && (
-          <span className="cryrow__acts">
-            <Button size="sm" variant="ghost" isPending={busy} onPress={() => void finish()}>
-              {t("team.finish")}
-            </Button>
-          </span>
-        )}
-      </div>
-      <div className="teamrow__do" data-state="conflict">
-        <p>{t("team.unfinished")}</p>
-        <RawDetails text={item.error} />
-      </div>
-      {failure && (
-        <p className="cryrow__error" role="alert">
-          {failure}
-        </p>
-      )}
-    </li>
+    <Item
+      place={item.name}
+      mark={<Icon name="cloud" />}
+      name={item.crystal_name || item.url}
+      fault={t("team.unfinished")}
+      why={[item.crystal_name && item.url, item.error].filter(Boolean).join("\n")}
+      action={
+        person && (
+          <Button size="sm" variant="outline" isPending={busy} onPress={() => void finish()}>
+            {t("team.finish")}
+          </Button>
+        )
+      }
+    >
+      {failure && <Fault role="alert">{failure}</Fault>}
+    </Item>
   );
 }

@@ -151,10 +151,6 @@
   }
 }
 
-.teamunfinished__icon {
-  color: var(--warning);
-}
-
 /* the server refused records (remote.rejected): attention, not only colour — the icon and the words say it */
 .teamrow__rejected {
   display: inline-flex;

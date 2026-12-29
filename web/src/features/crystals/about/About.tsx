@@ -312,7 +312,6 @@ function Neighbours({
               ) : (
                 <NeighbourAsk
                   crystal={n.crystal}
-                  name={n.name ?? hostOf(n.url)}
                   link={n.link}
                   via={crystal}
                 />

@@ -161,6 +161,13 @@ function Crystals({ page, go, become }: PageProps) {
             )}
           </PageHead>
           <Group title={t("storage.waiting")}>
+            {!!list.data.unfinished?.length && (
+              <ul className="setlist">
+                {list.data.unfinished.map((u) => (
+                  <UnfinishedRow key={u.name} item={u} person={person} />
+                ))}
+              </ul>
+            )}
             {canJoin && pending.length > 0 && (
               <ul className="setlist">
                 {pending.map((c) => (
@@ -168,13 +175,13 @@ function Crystals({ page, go, become }: PageProps) {
                 ))}
               </ul>
             )}
+            {canJoin && (
+              <Suspense fallback={null}>
+                <MyAsks />
+              </Suspense>
+            )}
             {person && !session?.role && <ProjectsBlock />}
           </Group>
-          {canJoin && (
-            <Suspense fallback={null}>
-              <MyAsks />
-            </Suspense>
-          )}
           <Group>
             <ul ref={rows} className="setlist" aria-label={t("crystals.list")}>
               {[...own, ...cloud].map((c) => {
@@ -213,9 +220,6 @@ function Crystals({ page, go, become }: PageProps) {
                   />
                 );
               })}
-              {list.data.unfinished?.map((u) => (
-                <UnfinishedRow key={u.name} item={u} person={person} />
-              ))}
             </ul>
             {canMove && crystals.length === 1 && !main?.atoms && (
               <Row label="Obsidian, Notion, Evernote" long>

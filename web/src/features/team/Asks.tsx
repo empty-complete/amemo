@@ -1,6 +1,6 @@
 // Заявки на доступ (net-14; spec «Доступ», «Заявки»). AskForm — «Имя», «Сообщение», «Попросить» under the page of a
-// pasted crystal link in «Подключить кристалл». MyAsks — the own requests in Settings, Crystals: «ждёт ответа» ·
-// «Отозвать», «вас приняли» · «Подключить», «отказ» and «заявка закрыта» · «Убрать». TeamAsks — «Ждёт вас» of an
+// pasted crystal link in «Подключить кристалл». MyAsks — the own requests in Settings, Crystals: «Ждёт ответа» ·
+// «Отозвать», «Вас приняли» · «Подключить», «Отказ» and «Заявка закрыта» · «Убрать». TeamAsks — «Ждёт вас» of an
 // administrator in «Команда»: who asks to be let in, the message as plain text (addresses in it are not links), the
 // role, «Отклонить» · «Впустить»; by which link — behind the sign.
 import { Button } from "@heroui/react";
@@ -13,6 +13,7 @@ import { refreshTeam } from "../../api/queries/team";
 import type { TeamPlace } from "../../api/queries/teamSection";
 import type { components } from "../../api/schema";
 import { dayText } from "../../ui/format";
+import { Icon } from "../../ui/icons";
 import { Leaving } from "../../ui/Leaving";
 import { Select } from "../../ui/Select";
 import { told } from "../news/state";
@@ -122,10 +123,10 @@ export function AskForm({
 }
 
 const STATE = {
-  waiting: "team.ask.waiting",
-  yes: "team.ask.accepted",
-  no: "team.ask.declined",
-  closed: "team.ask.closed",
+  waiting: "team.ask.page.waiting",
+  yes: "team.ask.page.accepted",
+  no: "team.ask.page.declined",
+  closed: "team.ask.page.closed",
 };
 
 /** The own requests, from the own service: it asks the server of a waiting one only when its time came (every 5
@@ -186,7 +187,7 @@ function useAskActions() {
                 : "team.error.identity_taken",
           ),
         );
-      // the key changed since the request: its code admits nobody else, and the row says «заявка закрыта»
+      // the key changed since the request: its code admits nobody else, and the row says «Заявка закрыта»
       else if (code === "proof_invalid" && e instanceof ApiError && e.extra.reason === "other_id")
         setFailure(t("team.error.proof_other"));
       else setFailure(teamError(e, t) || errorText(e, t("region.offline")));
@@ -199,64 +200,71 @@ function useAskActions() {
   return { act, busy, failure, question };
 }
 
-/** The own requests; nothing when there are none. */
+/** The own requests, rows of the group «Ждёт вас» of the settings; nothing when there are none. */
 export function MyAsks() {
   const { t } = useTranslation();
   const list = useMyAsks();
   const { act, busy, failure, question } = useAskActions();
   if (!list.data?.length) return null;
   return (
-    <section className="teamsec__part" aria-label={t("team.ask.do")}>
-      <ul className="teamsec__list">
+    <>
+      <ul className="setlist" aria-label={t("team.ask.do")}>
         {list.data.map((a) => (
-          <li key={a.id} className="teamsec__item teamrow">
-            <span className="teamrow__main">{t(STATE[a.state], { crystal: a.name ?? a.url })}</span>
-            <span className="cryrow__acts">
-              {a.state === "yes" && (
-                <Button size="sm" isPending={busy === a.id} onPress={() => void act(a, true)}>
-                  {t("team.connect_do")}
+          <Item
+            key={a.id}
+            mark={<Icon name="cloud" />}
+            name={a.name ?? a.url}
+            state={t(STATE[a.state])}
+            action={
+              <>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  isDisabled={busy === a.id}
+                  onPress={() => void act(a, false)}
+                >
+                  {a.state === "waiting" ? t("team.ask.withdraw") : t("team.ask.drop")}
                 </Button>
-              )}
-              <Button size="sm" variant="ghost" isDisabled={busy === a.id} onPress={() => void act(a, false)}>
-                {a.state === "waiting" ? t("team.ask.withdraw") : t("team.ask.drop")}
-              </Button>
-            </span>
+                {a.state === "yes" && question?.id !== a.id && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    isPending={busy === a.id}
+                    onPress={() => void act(a, true)}
+                  >
+                    {t("team.connect_do")}
+                  </Button>
+                )}
+              </>
+            }
+          >
             {question?.id === a.id && (
-              <span className="teamrow__main">
-                {t("team.rebuilt_question", question)}
-                <span className="cryrow__acts">
-                  <Button size="sm" onPress={() => void act(a, true, true)}>
-                    {t("team.yes")}
-                  </Button>
-                  <Button size="sm" variant="ghost" onPress={() => void act(a, true, false)}>
-                    {t("team.no")}
-                  </Button>
-                </span>
-              </span>
+              <Row label={t("team.rebuilt_question", question)} long>
+                <Button size="sm" variant="outline" onPress={() => void act(a, true, false)}>
+                  {t("team.no")}
+                </Button>
+                <Button size="sm" variant="outline" onPress={() => void act(a, true, true)}>
+                  {t("team.yes")}
+                </Button>
+              </Row>
             )}
-          </li>
+          </Item>
         ))}
       </ul>
-      {failure && (
-        <p className="crymerge__error" role="alert">
-          {failure}
-        </p>
-      )}
-    </section>
+      {failure && <Fault role="alert">{failure}</Fault>}
+    </>
   );
 }
 
-/** The block «Попросить» of a neighbour (spec «Доступ», «Соседи»): not asked — «Попросить»; waiting — «ждёт ответа»;
+/** The block «Попросить» of a neighbour (spec «Доступ», «Соседи»): not asked — «Попросить»; waiting — «Ждёт ответа»;
  * accepted — «Подключить»; connected — «Открыть» (the page shows it). The request goes straight to the neighbour's
  * server, only by the click under its address. */
 export function NeighbourAsk({
   crystal,
-  name,
   link,
   via,
 }: {
   crystal: string;
-  name: string;
   link: string;
   via: string;
 }) {
@@ -268,7 +276,7 @@ export function NeighbourAsk({
   if (mine)
     return (
       <span className="cryrow__acts">
-        <span>{t(STATE[mine.state], { crystal: mine.name ?? name })}</span>
+        <span>{t(STATE[mine.state])}</span>
         {mine.state === "yes" ? (
           <Button size="sm" isPending={busy === mine.id} onPress={() => void act(mine, true)}>
             {t("team.connect_do")}
@@ -288,11 +296,11 @@ export function NeighbourAsk({
         {question?.id === mine.id && (
           <>
             <span>{t("team.rebuilt_question", question)}</span>
-            <Button size="sm" onPress={() => void act(mine, true, true)}>
-              {t("team.yes")}
-            </Button>
-            <Button size="sm" variant="ghost" onPress={() => void act(mine, true, false)}>
+            <Button size="sm" variant="outline" onPress={() => void act(mine, true, false)}>
               {t("team.no")}
+            </Button>
+            <Button size="sm" variant="outline" onPress={() => void act(mine, true, true)}>
+              {t("team.yes")}
             </Button>
           </>
         )}
