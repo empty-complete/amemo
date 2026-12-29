@@ -42,7 +42,7 @@ test("the whole way: each page opens by its own press, the rest goes on by itsel
   expect(opened).toHaveBeenLastCalledWith(ALLOW, ...NEW_TAB);
   cloudMock.set({ state: "starting", action_url: null, detail: CHECKING });
   await reread();
-  await waitFor(() => expect(now(steps)).toContain("Получаем адрес, это до нескольких минут"));
+  await waitFor(() => expect(now(steps)).toContain("Получаем адрес. Это займёт несколько минут"));
 
   cloudMock.open();
   await reread();

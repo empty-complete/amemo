@@ -164,7 +164,7 @@
       "tailscale": "Tailscale address",
       "close": "Turn off the address",
       "copy": "Copy the MCP address",
-      "until": "waiting for a sign-in until {{time}}"
+      "until": "Waiting for a sign-in until {{time}}"
     },
     "ask": {
       "title": "Access for {{name}}",
@@ -188,7 +188,7 @@
       "allow": "Allow the public address",
       "allow_sub": "In Tailscale again",
       "allow_do": "Allow",
-      "getting": "Getting the address, up to a few minutes",
+      "getting": "Getting the address. This takes a few minutes",
       "no_address": "No address",
       "forbidden": "Tailscale does not allow public addresses",
       "forbidden_why": "Allow Funnel for this computer in the network rules. Then press {{again}}.",

@@ -250,19 +250,17 @@ function access(t: TFunction, p: Place, at: Around): View {
     };
   if (!given) return off;
   const menu: Entry[] = ["crystals", "off"];
-  const paste = {
-    info: t("apps.wait.moved", { name: nameOf(t, p) }),
-    tone: "warning" as const,
-    button: p.kind === "key" ? button(t, "connect", "address") : undefined,
-  };
   if (p.reason === "address_closed")
     return { state: t("apps.state.closed"), button: button(t, "open", "open"), menu };
   if (p.reason === "address_down") return { fault: t("apps.state.down"), why: t("apps.why.down"), menu };
-  if (p.reason === "address_changed")
-    return site
-      ? { state: t("apps.state.moved"), button: button(t, "connect", "site"), menu }
-      : { state: t("apps.state.moved"), ...paste, menu };
-  if (at.moved.has(p.id)) return { state: t("apps.state.moved"), ...paste, menu };
+  if (p.reason === "address_changed" || at.moved.has(p.id))
+    return {
+      state: t("apps.state.moved"),
+      info: t("apps.wait.moved", { name: nameOf(t, p) }),
+      tone: "warning",
+      button: site || p.kind === "key" ? button(t, "connect", site ? "site" : "address") : undefined,
+      menu,
+    };
   const odd = p.note === "unverified" && { info: t("apps.hint.unproved"), tone: "warning" as const };
   if (p.state === "connected") return { state: t("apps.state.connected"), ok: true, ...odd, menu };
   // let in, but nobody has come with it yet: nothing is lost with it, so nothing is asked
