@@ -3740,7 +3740,10 @@ const scenes = {
     const row = await openCloud(page);
     await row.locator(".vsum").waitFor();
     await shot(page, "65-versions-summary-line");
-    await row.locator(".vsum").getByRole("button", { name: t("versions.summary.open") }).click();
+    await row
+      .locator(".vsum")
+      .getByRole("button", { name: t("versions.summary.open") })
+      .click();
     await row.locator(".vsum__rows").waitFor();
     await shot(page, "65-versions-summary");
     await row.locator('[data-row="newer"]').getByRole("button").click();
@@ -5653,7 +5656,9 @@ const scenes = {
     await page.waitForTimeout(300);
     await shot(page, "108-person-card", { card: await box(card) });
     // the words of the card may be selected and stand over the middle of the button
-    await card.getByRole("button", { name: t("pcard.back"), exact: true }).click({ position: { x: 12, y: 12 } });
+    await card
+      .getByRole("button", { name: t("pcard.back"), exact: true })
+      .click({ position: { x: 12, y: 12 } });
     await page.waitForTimeout(400);
     await shot(page, "108-person-card-back");
   },
@@ -5832,7 +5837,9 @@ const scenes = {
     await card.waitFor();
     await page.waitForTimeout(300);
     await shot(page, "84-pass-card", { card: await box(card) });
-    await card.getByRole("button", { name: t("pcard.back"), exact: true }).click({ position: { x: 12, y: 12 } });
+    await card
+      .getByRole("button", { name: t("pcard.back"), exact: true })
+      .click({ position: { x: 12, y: 12 } });
     await page.waitForTimeout(400);
     await shot(page, "84-pass-card-back");
     await win.getByRole("button", { name: t("people.card.edit"), exact: true }).click();
