@@ -740,7 +740,7 @@ test.each([
   [2, "обмен остановлен", "exchange stopped", "warn", "warn", "Try again"],
   [3, "Обновление не установилось", "Update failed", "warn", "warn", "Try again"],
   [4, "нет связи, не отправлено 12", "no connection, 12 not sent", "warn", "cloudOff", "Try again"],
-  [5, "Приложения не видят amemo", "Apps cannot see amemo", "warn", "cloud", "Check"],
+  [5, "Адрес MCP не отвечает", "The MCP address does not answer", "warn", "cloud", "Check"],
   [6, "получено не всё", "not all received", "warn", "warn", "Try again"],
   [7, "нет связи", "no connection", "muted", "cloudOff", "Try again"],
   [8, "Перенос 43 %", "Moving 43 %", "ink-2", "upload", null],
@@ -831,7 +831,7 @@ test("Check answers in place, keeps focus after failure and hands it to Catalyst
     }),
   );
   const { bar: footer } = await bar();
-  const item = await within(footer).findByRole("button", { name: "Apps cannot see amemo" });
+  const item = await within(footer).findByRole("button", { name: "The MCP address does not answer" });
   await user.click(item);
   const check = await screen.findByRole("button", { name: "Check" });
   await user.click(check);
