@@ -159,21 +159,21 @@ test("a crystal kept in brief shows its page, not «Пока пусто», and t
     <RecordList folder={null} title="Все записи" onFilter={() => {}} />,
     `/records?crystal=${TEAM}`,
   );
-  expect(await screen.findByText("Записей: 412")).toBeInTheDocument();
+  expect(await screen.findByText("412")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "ножи · 38" })).toBeInTheDocument();
   await waitFor(() => expect(screen.queryByText(/Пока пусто/)).toBeNull());
   expect(screen.queryByText("0 записей")).toBeNull();
   await user.click(screen.getByRole("button", { name: new RegExp(TEAM_NAME) }));
   await user.click(within(await screen.findByRole("listbox")).getByRole("option", { name: "Все кристаллы" }));
   expect((await screen.findAllByText("Датчик температуры Т-1")).length).toBeGreaterThan(0);
-  expect(screen.queryByText("Записей: 412")).toBeNull();
+  expect(screen.queryByText("412")).toBeNull();
 });
 
 test("records of a crystal in brief that stayed on this computer are listed under its page", async () => {
   inBrief();
   db.placement[STATION] = TEAM;
   await renderWithApp(<RecordList folder={null} title="Все записи" />, `/records?crystal=${TEAM}`);
-  expect(await screen.findByText("Записей: 412")).toBeInTheDocument();
+  expect(await screen.findByText("412")).toBeInTheDocument();
   expect(await screen.findByRole("heading", { name: "На этом компьютере" })).toBeInTheDocument();
   expect(screen.getByText("1 запись")).toBeInTheDocument();
 });
@@ -185,5 +185,5 @@ test("a filter in a crystal in brief lists the records as usual", async () => {
     `/records?crystal=${TEAM}`,
   );
   expect(await screen.findByRole("heading", { name: "Все записи" })).toBeInTheDocument();
-  expect(screen.queryByText("Записей: 412")).toBeNull();
+  expect(screen.queryByText("412")).toBeNull();
 });

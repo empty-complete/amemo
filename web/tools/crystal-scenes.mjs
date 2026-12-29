@@ -247,7 +247,7 @@ export default ({
         .getByRole("button", { name: /^ветер/ })
         .click();
       await page
-        .locator(".about__topics")
+        .locator(".about .far__group")
         .getByRole("button", { name: t("far.more") })
         .waitFor();
       await shot(page, "far-topic");

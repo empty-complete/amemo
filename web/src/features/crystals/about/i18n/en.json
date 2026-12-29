@@ -10,7 +10,6 @@
     "look": "Look",
     "seen_by_all": "Neighbours · seen by all",
     "open": "Open",
-    "of": "of {{date}}",
     "refresh": "Refresh",
     "no_link": "No connection",
     "closed": "Access closed",
@@ -45,6 +44,9 @@
     "statement": "Signed address",
     "close_asks": "Requests by it: {{count}}",
     "keep": "Keep",
-    "done": "Done"
+    "done": "Done",
+    "owner_label": "Owner",
+    "record_count": "Records",
+    "updated": "Updated"
   }
 }
