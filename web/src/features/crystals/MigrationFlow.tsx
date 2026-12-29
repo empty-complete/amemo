@@ -511,9 +511,8 @@ function SourceFacts({ preview }: { preview: MigrationPreview }) {
   );
 }
 
-function Summary({ preview, left }: { preview: MigrationPreview; left: number }) {
+function Summary({ notes, links, left }: { notes: number; links: number; left: number }) {
   const { t, i18n } = useTranslation();
-  const { notes = 0, links = 0 } = preview.counts;
   return (
     <>
       <p>
@@ -525,6 +524,7 @@ function Summary({ preview, left }: { preview: MigrationPreview; left: number })
     </>
   );
 }
+
 function NewStep({
   app,
   preview,
@@ -569,9 +569,11 @@ function NewStep({
   return (
     <>
       <Summary
-        preview={preview}
+        notes={atoms}
+        links={c.links ?? 0}
         left={
           (c.rejected ?? 0) +
+          (c.same_elsewhere ?? 0) +
           stays.length +
           (preview.cloud_list?.length ?? 0) +
           (preview.away_list?.length ?? 0)
@@ -588,6 +590,7 @@ function NewStep({
         </>
       )}
       <Fold summary={t("migrate.details")}>
+        <Line name={t("migrate.notes")} value={n(c.notes)} />
         <Line name={t("migrate.folders")} value={n(c.folders)} />
         <SourceFacts preview={preview} />
         {(c.rejected ?? 0) > 0 && (
@@ -677,31 +680,24 @@ function IntoStep({
   const into = crystal ? against.data?.into : undefined;
   // notes of another vault are written either way: apart (new records) or in place of those
   const apart = replaceOther ? 0 : (into?.other ?? 0);
-  // changed counts the notes moved in the source too
-  const work =
-    (into?.new ?? 0) +
-    (into?.changed ?? 0) +
-    (into?.elsewhere ?? 0) +
-    (into?.other ?? 0) +
-    (overwrite ? (into?.edited ?? 0) : 0);
-  // the crystal does not hold this source yet: the run moves the notes (also those written apart)
-  // a first move only when everything to do is a new note (also those written apart)
-  const first = !!into && !into.known && !!work && work === into.new + apart;
-  // when their text is replaced, edited records of other crystals change there too
+  const added = (into?.new ?? 0) + apart;
+  // Only edits in this crystal count here. Changes to other crystals have their own line.
+  const edits = overwrite && into ? into.edited - into.edited_elsewhere_list.length : 0;
+  const revised = (into?.changed ?? 0) + (replaceOther ? (into?.other ?? 0) : 0) + edits;
   const changesElsewhere = [
     ...(into?.elsewhere_list ?? []),
     ...(overwrite ? (into?.edited_elsewhere_list ?? []) : []),
   ];
+  const work = added + revised + changesElsewhere.length;
+  const first = !!into && !into.known && !!work && work === added;
   // cloud notes are skipped before the check: listed once, under their own line
   const cloudPaths = new Set((into?.cloud_list ?? []).map((x) => x.path));
   const refused = crystal ? (against.data?.rejected ?? []).filter((r) => !cloudPaths.has(r.path)) : [];
   const label = into && !work && !into.links ? t("migrate.into_nothing") : t("migrate.start");
-  const totals = into
-    ? sum([
-        into.new + apart > 0 && t("migrate.new_n", { n: n(into.new + apart) }),
-        into.changed > 0 && t("migrate.changed_n", { n: n(into.changed) }),
-      ])
-    : "";
+  const totals = sum([
+    added > 0 && t("migrate.new_n", { n: n(added) }),
+    revised > 0 && t("migrate.changed_n", { n: n(revised) }),
+  ]);
   return (
     <>
       {!crystal ? null : against.isPending ? (
@@ -716,8 +712,16 @@ function IntoStep({
         into && (
           <section className="migr__changes" aria-label={t("migrate.into_title")}>
             <Summary
-              preview={against.data ?? preview}
-              left={refused.length + into.cloud + into.away + (overwrite ? 0 : into.edited)}
+              notes={added + revised}
+              links={into.links}
+              left={
+                refused.length +
+                into.cloud +
+                into.away +
+                into.retired +
+                into.same_elsewhere +
+                (overwrite ? 0 : into.edited)
+              }
             />
             {totals && <p>{totals}</p>}
             {changesElsewhere.length > 0 && (
@@ -761,12 +765,12 @@ function IntoStep({
             <Fold summary={t("migrate.details")}>
               {first && <p className="migr__muted migr__meta">{t("migrate.into_first_hint")}</p>}
               {into.foreign && !replaceOther && <Warning text={t("migrate.into_foreign")} all={[]} />}
-              <Line name={t("migrate.into_new")} value={n(into.new + apart)} quiet={!(into.new + apart)} />
+              <Line name={t("migrate.into_new")} value={n(added)} quiet={!added} />
               <Line
                 name={t("migrate.into_changed")}
-                hint={into.changed ? t("migrate.into_changed_hint") : undefined}
-                value={n(into.changed)}
-                quiet={!into.changed}
+                hint={revised ? t("migrate.into_changed_hint") : undefined}
+                value={n(revised)}
+                quiet={!revised}
               />
               {into.changed > 0 && (
                 <Warning
