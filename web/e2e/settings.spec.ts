@@ -67,8 +67,10 @@ const offGrid = (sheet: Locator, finished: boolean) =>
       if (!strict) continue;
       const least = row.closest("[data-dense]") ? 40 : 56;
       if (box(row).height < least - 0.5) say(row, `${box(row).height} high`);
+      // on a phone a list of short names keeps its buttons beside them: with a wide font a name takes two lines
+      const most = (x: Element) => (phone && x.closest("[data-short]") && !x.matches(".button") ? 2 : 1);
       for (const x of all(row, ".settings__label:not([data-lines]), .setitem__name > :first-child, .button"))
-        if (lines(x) > 1) say(x, `${lines(x)} lines`);
+        if (lines(x) > most(x)) say(x, `${lines(x)} lines`);
       // the last cell of a list touches the edge; a control does, and so does every line it takes on a phone
       for (const cell of all(row, ".setitem__menu"))
         if (box(cell).width && !near(box(cell).right, edge))
