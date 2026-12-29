@@ -99,8 +99,7 @@ test("the English list and page of a kind on a narrow screen: they fit, the kind
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.screenshot({ path: testInfo.outputPath("en-dark-desktop-kind.png") });
 
-  await place.getByRole("button", { name: "More", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
+  await place.getByRole("button", { name: "Delete kind", exact: true }).click();
   const question = page.getByRole("alertdialog", { name: "Delete the kind “Field reading”?" });
   await question.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(place.getByRole("button", { name: "Question", exact: true })).toBeVisible();
