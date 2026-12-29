@@ -291,6 +291,7 @@ function QuantityField({
       <Select
         className="unit"
         label={t("edit.unit")}
+        placeholder={t("edit.unit")}
         value={unit}
         onChange={(v) => onChange({ ...value, unit: v })}
       >
@@ -452,9 +453,10 @@ function WordsField({
 function ChoiceField({ f, value, onChange }: { f: FormField; value: string; onChange: (v: string) => void }) {
   const { i18n } = useTranslation();
   const vocab = useQuery({ ...q.vocab(f.scheme ?? "kind"), enabled: !!f.scheme });
+  const label = pickText(f.label, i18n.language);
   return (
-    <Select label={pickText(f.label, i18n.language)} value={value} onChange={(v) => onChange(v)}>
-      <option value="" />
+    <Select label={label} value={value} onChange={(v) => onChange(v)}>
+      <option value="">{label}</option>
       {vocab.data?.map((v) => (
         <option key={v.code} value={v.code}>
           {pickText(v.label, i18n.language)}
