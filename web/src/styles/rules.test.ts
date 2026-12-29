@@ -63,6 +63,20 @@ test("the names of the talks end above the opaque ground of «Rename» and «Del
   expect(ground?.body).toContain("background: var(--overlay)");
 });
 
+test("around the talk nothing touches: his card is as wide as the field, the map off the scrollbar", () => {
+  const of = (name: string) => rules.filter((r) => r.name === name).map((r) => r.body);
+  expect(of(".talk__foot")[0]).toContain("padding: var(--s-xs) 2rem 1rem 1rem");
+  // with a mouse, then under a finger, where the field has 16 on each side
+  const [mouse, finger] = of(".catalyst__note");
+  expect(mouse).toContain("margin: var(--s-md) 2rem 0 var(--s-md)");
+  expect(finger).toContain("margin-right: var(--s-md)");
+  expect(of(".talk__log:has(~ .tmap) .talk__list")[0]).toContain("padding-right: 2rem");
+  expect(of(".tmap__strip")[1]).toContain("padding-right: 8px");
+  // the buttons of a check end before its first finding begins
+  const report = of(".cat-report > :is(.resource-decision, .cat-acts) + .cat-finding")[0];
+  expect(report).toContain("margin-top: var(--s-sm)");
+});
+
 test("the app draws its own hints, including on links and buttons", () => {
   const native = /<(?:[a-z][\w-]*|Link|Button)\b(?:[^<>]|=>)*?\stitle\s*=|<title>/;
   const bad = files(".tsx").filter(({ text }) => native.test(text));
