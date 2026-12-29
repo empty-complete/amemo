@@ -216,6 +216,32 @@ def badge(conn, registry, owner, login):
     return {"count": count}
 
 
+def _edit_state(conn, principal, atom, batch, remote_undo):
+    """The last reversal of this batch still counts after unrelated edits, including tag renames."""
+    from .. import needs
+
+    batches = [batch, *(str(v) for v, in conn.execute(
+        "SELECT id FROM sync_outbox WHERE changeset=%s AND state='accepted'", (batch,)))]
+    reversals = [f"revert of {key}" for key in batches]
+    returns = [f"undo of the revert of {key}" for key in batches]
+    # The local journal also identifies a revert with a custom reason.
+    journal = conn.execute(
+        "SELECT undo->'rows'->0->'records',undone_at FROM need_answer WHERE person=%s AND key=%s "
+        "AND at>=now()-%s ORDER BY at DESC,id DESC LIMIT 1",
+        (api._reader(conn, principal), f"revert:{batch}", needs.KEPT)).fetchone()
+    steps = journal[0] if journal else []
+    local = next((s["text"][1] for s in steps if s["record"] == str(atom)), None)
+    last = conn.execute(
+        "SELECT c.reason,r.id::text,c.id::text,c.created_at>=now()-%s "
+        "FROM atom_revision r JOIN changeset c ON c.id=r.changeset_id "
+        "WHERE r.atom_id=%s AND (c.reason=ANY(%s) OR r.id=%s OR c.id=%s) ORDER BY r.n DESC LIMIT 1",
+        (needs.KEPT, atom, reversals + returns, local, remote_undo)).fetchone()
+    if not last or last[0] in returns:
+        return False, True
+    here = journal is not None and last[1] == local and journal[1] is None
+    return True, here or (last[2] == remote_undo and last[3])
+
+
 def saved(conn, row):
     """The latest visible write of each finding. Read the record again, including after a revert or a return."""
     if row["state"] not in ("completed", "partial"):
@@ -227,17 +253,19 @@ def saved(conn, row):
     with scope.operation(conn, principal, epoch=row["snapshot"]["epoch"]):
         rows = conn.execute(
             "SELECT DISTINCT ON (p.plan->'finding') p.plan->'finding',p.id,p.fingerprint,p.plan->>'mode',"
-            "a.id,c.name,coalesce(p.receipt->>'changeset',r.changeset_id::text),a.status,b.reason "
+            "a.id,c.name,coalesce(p.receipt->>'changeset',r.changeset_id::text),a.status,p.receipt->>'remote_undo' "
             "FROM catalyst_text_proposal p JOIN atom a ON a.id=(p.receipt->>'atom')::uuid "
             "JOIN crystal c ON c.id=a.crystal AND c.retired_at IS NULL "
-            "JOIN atom_current h ON h.atom_id=a.id JOIN changeset b ON b.id=h.changeset_id "
             "LEFT JOIN atom_revision r ON r.id=(p.receipt->>'revision')::uuid AND r.atom_id=a.id "
             "WHERE p.job=%s AND p.receipt IS NOT NULL AND " + visibility.sql("a") +
             " ORDER BY p.plan->'finding',p.id DESC", (row["id"],)).fetchall()
-    writes = [{"finding": index, "id": str(key), "fingerprint": fp, "mode": mode, "atom": str(atom), "name": name,
-               **({"changeset": batch} if batch else {}),
-               "gone": status in ("deprecated", "rejected") if mode == "create" else reason == f"revert of {batch}"}
-              for index, key, fp, mode, atom, name, batch, status, reason in rows]
+        writes = []
+        for index, key, fp, mode, atom, name, batch, status, remote_undo in rows:
+            gone, available = status in ("deprecated", "rejected"), True
+            if mode == "edit" and batch:
+                gone, available = _edit_state(conn, principal, atom, batch, remote_undo)
+            writes.append({"finding": index, "id": str(key), "fingerprint": fp, "mode": mode, "atom": str(atom),
+                           "name": name, "gone": gone, **({"changeset": batch} if batch and available else {})})
     return {"writes": writes} if writes else {}
 
 
@@ -471,7 +499,7 @@ def confirm(conn, registry, owner, login, job, body, store, docs):
                     _cloud(conn, target)           # a reader or a revoked member cannot return a cloud record
                     with rights.pressed(conn, [target]):
                         _return_record(conn, principal, receipt, store)
-                return receipt
+                return {k: v for k, v in receipt.items() if k != "remote_undo"}
         # Serialize normal record writers with the source recheck. A cloud record is written by its server, which looks
         # at the revision itself: a lock here would only stand in the way of the exchange
         ids = row["context"]["scope"]["atoms"]

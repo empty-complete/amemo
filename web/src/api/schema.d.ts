@@ -9435,7 +9435,7 @@ export interface components {
         CatalystJob: {
             /** Format: uuid */
             report?: string;
-            /** @description The latest visible save of each finding, including a reverted save */
+            /** @description The latest visible save of each finding. A cancelled edit omits changeset if undo is unavailable. */
             writes?: {
                 finding: number;
                 /** Format: uuid */

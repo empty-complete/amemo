@@ -59,7 +59,7 @@ function Sources({ items }: { items: Source[] }) {
   );
 }
 type Offer = components["schemas"]["DialogueOffer"];
-type Saved = NonNullable<DialogueJob["writes"]>[number] & { settled?: boolean };
+type Saved = NonNullable<DialogueJob["writes"]>[number];
 
 function FindingCard({
   job,
@@ -151,7 +151,7 @@ function FindingCard({
       }
       const r = data(await api.POST("/changesets/{id}/revert", { params, body: {} }));
       return r.retired.length || r.restored.length || r.declined.length
-        ? { gone: true, settled: saved?.mode === "edit" && !r.undoable }
+        ? { gone: true, ...(saved?.mode === "edit" && !r.undoable ? { changeset: undefined } : {}) }
         : null;
     },
     onSuccess: (next) => {
@@ -212,7 +212,7 @@ function FindingCard({
             )}
             {!saved.gone && <Icon name="tick" />}
           </span>
-          {saved.changeset && !saved.settled && (
+          {saved.changeset && (
             <IconButton
               className="tic"
               icon="undo"

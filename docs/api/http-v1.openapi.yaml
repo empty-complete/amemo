@@ -9619,7 +9619,7 @@ components:
         report: {type: string, format: uuid}
         writes:
           type: array
-          description: The latest visible save of each finding, including a reverted save
+          description: The latest visible save of each finding. A cancelled edit omits changeset if undo is unavailable.
           items:
             type: object
             additionalProperties: false

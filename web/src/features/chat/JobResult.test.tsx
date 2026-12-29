@@ -223,7 +223,8 @@ function revert(reverted: string, atom: string, ok: boolean): components["schema
   };
 }
 
-test.each([true, false])("отмена правки оставляет запись и ссылку на неё, успех %s", async (ok) => {
+test.each(["back", "settled", "refused"])("отмена правки сохраняет ссылку, %s", async (how) => {
+  const ok = how !== "refused";
   const write = {
     id: crypto.randomUUID(),
     fingerprint: "kept",
@@ -244,14 +245,24 @@ test.each([true, false])("отмена правки оставляет запи�
     steps: [{ ...reviewed, result }],
     writes: [write],
   };
-  const response = revert(write.changeset, write.atom, ok);
+  const response = { ...revert(write.changeset, write.atom, ok), undoable: how === "back" };
   server.use(http.post("/api/v1/changesets/:id/revert", () => HttpResponse.json(response)));
-  await renderWithApp(<Result job={job as Job} thread="t" refresh={() => {}} />);
+  const view = await renderWithApp(<Result job={job as Job} thread="t" refresh={() => {}} />);
   expect(await screen.findByText("Второе", { selector: "p" })).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "Отменить" }));
   if (ok) {
     expect(await screen.findByRole("link", { name: "Отменено" })).toBeVisible();
     expect(screen.queryByText("Убрано")).toBeNull();
+    if (how === "settled") {
+      expect(screen.queryByRole("button", { name: "Вернуть" })).toBeNull();
+      view.unmount();
+      const next = { ...job, writes: [{ ...write, gone: true, changeset: undefined }] };
+      await renderWithApp(<Result job={next as Job} thread="t" refresh={() => {}} />);
+      expect(await screen.findByRole("link", { name: "Отменено" })).toBeVisible();
+      expect(screen.queryByRole("button", { name: "Вернуть" })).toBeNull();
+    } else {
+      expect(screen.getByRole("button", { name: "Вернуть" })).toBeVisible();
+    }
   } else {
     expect(await screen.findByRole("alert")).toHaveTextContent(/^Запись уже изменена$/);
     expect(screen.getByRole("link", { name: "Записано в «Из разговора»" })).toBeVisible();

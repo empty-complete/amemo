@@ -516,6 +516,14 @@ def test_confirmed_edit_updates_only_the_selected_range_once(dialogue_run, pg):
     assert reverted.json()["restored"] == ["atm:" + source["atom"]]
     write, = client.get("/api/v1/catalyst/jobs/" + job).json()["writes"]
     assert write["mode"] == "edit" and write["gone"] and write["atom"] == source["atom"]
+    assert write["changeset"] == result["changeset"]
+    later = {"kind": "note", "label": {"en": "Later"}, "body": {"en": "Edited by hand"}}
+    records.commit(pg, [records.Item("atom", later, record_id=source["atom"])], agent="person:ann")
+    assert client.get("/api/v1/catalyst/jobs/" + job).json()["writes"] == [write]
+    # The history of the edit remains after the way back has expired.
+    pg.execute("DELETE FROM need_answer WHERE key=%s", ("revert:" + result["changeset"],))
+    write.pop("changeset")
+    assert client.get("/api/v1/catalyst/jobs/" + job).json()["writes"] == [write]
 
 
 @pytest.mark.parametrize("role", ["member", "reader"])
