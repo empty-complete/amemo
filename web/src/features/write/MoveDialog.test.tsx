@@ -118,6 +118,22 @@ test("letters keep the paths, announce only hits, and Enter first chooses betwee
   expect(move).toHaveBeenCalledWith("Проекты/Отчёты");
 });
 
+test("the list keeps its height while letters filter it, and takes that of its rows again after them", async () => {
+  many();
+  const high = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(240);
+  try {
+    const { user } = await start();
+    await screen.findByRole("searchbox");
+    const list = screen.getByRole("treegrid");
+    await user.keyboard("отч");
+    expect(list.style.getPropertyValue("--held")).toBe("240px");
+    await user.keyboard("{Escape}");
+    expect(list.style.getPropertyValue("--held")).toBe("0px");
+  } finally {
+    high.mockRestore();
+  }
+});
+
 test("↓ and ↑ join the field and the tree, letters find a single word, Esc clears then closes", async () => {
   many();
   const { user, button, move } = await start();

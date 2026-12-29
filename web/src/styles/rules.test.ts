@@ -161,6 +161,15 @@ test("short fields keep their toolbar or dialog height and take the touch height
   expect(body('[data-w="slim"] .talk__who')).toContain("--field-height: 2.75rem");
 });
 
+test("the folders to move to take the height of their rows, and a name in quotes stands close to its words", () => {
+  const sheet = rules.filter((r) => r.file === "features/write/move.css");
+  const lists = sheet.filter((r) => r.name === ".mv[data-many] .mv__tree").map((r) => r.body.trim());
+  expect(lists).toHaveLength(2);
+  for (const list of lists) expect(list).not.toMatch(/(?:^|;)\s*height:/);
+  expect(lists[0]).toMatch(/min-height: min\(var\(--held, 0px\)/);
+  expect(sheet.find((r) => r.name === ".mv__why")?.body).not.toContain("gap");
+});
+
 test("multiline fields keep the space reserved by their form", () => {
   const height = (name: string) => rules.find((r) => r.name === name)?.body;
   expect(height('.cat-ui textarea.fld:not([rows="1"])')).toContain("min-height: 4.5rem");
