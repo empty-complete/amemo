@@ -14,6 +14,15 @@ test("the old export address opens Reading in settings", async ({ page }) => {
 test("импорт из старой вкладки, проверка и переход к записям", async ({ page }) => {
   await page.goto("./bundles?tab=import");
   const win = page.locator(".setwin");
+  const drop = win.locator(".transfer__drop");
+  await expect(drop).toHaveCSS("margin-top", "24px");
+  await expect(drop.getByRole("button", { name: "Выбрать файл" })).toHaveCSS("width", "168px");
+  const offset = await drop.evaluate((el) => {
+    const frame = el.getBoundingClientRect();
+    const button = el.querySelector("button")?.getBoundingClientRect();
+    return button && Math.abs(button.left + button.right - frame.left - frame.right) / 2;
+  });
+  expect(offset).toBeLessThan(1);
   await win
     .locator('input[type="file"]')
     .setInputFiles({ name: "зима.zip", mimeType: "application/zip", buffer: Buffer.from("PK") });
