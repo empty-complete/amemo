@@ -65,10 +65,7 @@ test("a document is read, written in place and takes proposals; its DOI opens on
   const proposals = page.locator("dl.facts > [data-proposal]");
   await expect(proposals).toHaveCount(4);
   await expect(proposals.nth(1)).toHaveCSS("border-top-width", "1px");
-  await proposals
-    .filter({ hasText: "Стройиздат" })
-    .getByRole("button", { name: /^Нет: / })
-    .click();
+  await proposals.getByRole("button", { name: "Нет: Издатель" }).click();
   await expect(proposals).toHaveCount(3);
   const year = page.locator("dl.facts > .facts__row").filter({
     has: page.getByText("Год", { exact: true }),
@@ -84,7 +81,7 @@ test("a document is read, written in place and takes proposals; its DOI opens on
   if (!fields || !actions) throw new Error("Missing proposal controls");
   expect(actions.y).toBeGreaterThanOrEqual(fields.y + fields.height);
   expect(actions.x + actions.width).toBeCloseTo(fields.x + fields.width);
-  await accept.click();
+  await offered.getByRole("button", { name: "Принять: Год" }).click();
   if (size) await page.setViewportSize(size);
   await expect(year).toContainText("2019");
   await page.getByRole("button", { name: "Принять все" }).click();

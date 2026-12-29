@@ -35,8 +35,9 @@ const job = (total: number) => ({
   finished_at: new Date().toISOString(),
 });
 
-/** The search itself is answered here; the plan (no net) goes on to the service. */
-async function answerSearch(page: Page, sent: unknown[]) {
+/** The search itself is answered here; the plan (no net) goes on to the service. years — one answer for each: a single
+ * one is sure, of several the person takes one. */
+async function answerSearch(page: Page, sent: unknown[], years: number[]) {
   await page.route("**/api/v1/documents/lookup", async (route: Route) => {
     const body = route.request().postDataJSON() as { cards: string[]; search?: boolean };
     if (!body.search) return route.continue();
@@ -46,14 +47,12 @@ async function answerSearch(page: Page, sent: unknown[]) {
       label: { en: "Wind loads" },
       state: "found",
       to: "title",
-      candidates: [
-        {
-          csl: { title: "Wind loads on facades", DOI: `10.1234/${card.slice(0, 4)}` },
-          line: "Ivanov I. Wind loads on facades. 2019.",
-          score: 95,
-          sure: true,
-        },
-      ],
+      candidates: years.map((year) => ({
+        csl: { title: "Wind loads on facades", DOI: `10.1234/${card.slice(0, 4)}.${year}` },
+        line: `Ivanov I. Wind loads on facades. ${year}.`,
+        score: 95,
+        sure: years.length === 1,
+      })),
     }));
     return route.fulfill({ json: { job: job(body.cards.length), results } });
   });
@@ -61,7 +60,8 @@ async function answerSearch(page: Page, sent: unknown[]) {
 
 test("«В сети» names the recipient before «Искать», for one card and for a set", async ({ page }) => {
   const sent: unknown[] = [];
-  await answerSearch(page, sent);
+  const years = [2019];
+  await answerSearch(page, sent, years);
   await page.goto("./documents");
   const tag = randomUUID().slice(0, 6);
   const wind = `Wind loads ${tag}`;
@@ -92,9 +92,11 @@ test("«В сети» names the recipient before «Искать», for one card 
   await fill.getByRole("button", { name: "Отмена" }).click();
   expect(sent).toHaveLength(1);
 
-  await page.route("**/api/v1/documents/lookup/apply", (route) =>
-    route.fulfill({ json: { applied: 1, refused: [] } }),
-  );
+  const taken: unknown[] = [];
+  await page.route("**/api/v1/documents/lookup/apply", (route) => {
+    taken.push(route.request().postDataJSON().picks[0].candidate);
+    return route.fulfill({ json: { applied: 1, refused: [] } });
+  });
   await page.locator(".docs-select").getByRole("button", { name: "Снять выбор" }).click();
   await page.getByRole("link", { name: wind, exact: true }).click();
   await page.locator(".rec__tools").getByRole("button", { name: "Ещё", exact: true }).click();
@@ -102,6 +104,17 @@ test("«В сети» names the recipient before «Искать», for one card 
   await dialog.getByRole("button", { name: "Искать" }).click();
   await dialog.getByRole("button", { name: "Верно" }).click();
   await expect(dialog).toHaveCount(0);
+
+  // of two answers the person takes one
+  years.push(2020);
+  await page.locator(".rec__tools").getByRole("button", { name: "Ещё", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Найти в сети" }).click();
+  await dialog.getByRole("button", { name: "Искать" }).click();
+  const which = page.getByRole("dialog", { name: "Какая это работа?" });
+  await which.getByText("Ivanov I. Wind loads on facades. 2020.").click();
+  await which.getByRole("button", { name: "Принять" }).click();
+  await expect(which).toHaveCount(0);
+  expect(taken).toEqual([0, 1]);
 });
 
 test("«Отозванные» under «Ещё»: the line, then «Проверить», the count and the source", async ({ page }) => {
