@@ -263,15 +263,18 @@ function Rows({
     const { field, slot } = change;
     if (field === "tags" || (field === "label" && titleSlot && slot === titleSlot)) continue;
     if (repeatsTitle(change, p.result.changes)) continue;
+    let unseen = false;
     if (field === "body" || field === "description") {
-      // Before 0.1.0a20 only this comparison carries the words that came in without a question.
-      if (!p.texts) {
+      // Before 0.1.0a20 only this comparison carries the words that came in without a question: it stands alone, and
+      // beside the pieces to choose the text is only named. Without a common text every difference is a piece.
+      if (!p.texts && !p.places.length) {
         legacy.push(change);
         continue;
       }
       if (texts.some((x) => x.field === field && x.slot === slot)) continue;
+      unseen = !p.texts && !!p.base;
     }
-    if (p.places.some((x) => x.field === field && x.slot === slot)) continue;
+    if (!unseen && p.places.some((x) => x.field === field && x.slot === slot)) continue;
     const name = field.startsWith("bib")
       ? t("edit.source_card")
       : t(`review.field.${field}`, { defaultValue: t("versions.others_line") });

@@ -808,6 +808,9 @@ test("an older server still names the two parts of a deviation and the other lan
   const { failed, decided } = M.teamwork.deviation;
   for (const name of [failed, decided, `${failed} · EN`])
     expect(await screen.findByRole("radiogroup", { name })).toBeVisible();
+  // what it took of the text without a question is named in the line, not printed a second time under the choices
+  expect(document.querySelector(".join .diff")).toBeNull();
+  expect(screen.getByText(M.review.field.body)).toBeVisible();
 });
 
 test("a server of 0.1.0a19: the places stand by their names, a text of one's own only where it is taken", async () => {
