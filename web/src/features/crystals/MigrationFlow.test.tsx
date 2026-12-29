@@ -187,6 +187,7 @@ test("a vault without notes: nothing to start, other sources offered", async () 
   const user = await openFlow();
   await pick(user, "/home/sample/пусто");
   const empty = await screen.findByText("В ней нет заметок");
+  expect(empty.querySelector('.roundsign[data-tone="warning"]')).toBeInTheDocument();
   expect(empty.previousElementSibling).toHaveTextContent("Папка");
   expect(screen.getByRole("button", { name: "Другая папка" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Перенести" })).toBeDisabled();

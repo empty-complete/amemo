@@ -4,7 +4,7 @@
 // nothing else.
 import { useTranslation } from "react-i18next";
 import type { components } from "../../api/schema";
-import { Icon } from "../../ui/icons";
+import { Sign } from "../../ui/InfoTip";
 import { type LangString, pickText } from "../../ui/lang";
 import { readable } from "../review/diff";
 
@@ -66,7 +66,7 @@ export function OutgoingRefusal({ reasons }: { reasons: Out["refused"] }) {
   if (!reasons.length) return null;
   return (
     <p className="crymerge__warn">
-      <Icon name="warn" />
+      <Sign tone="warning" />
       <span>{reasons.map((r) => t(`team.publish.out.refused.${r}`)).join(" ")}</span>
     </p>
   );

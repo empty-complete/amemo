@@ -756,6 +756,7 @@ test("publish: the whole chain is named before the only press that sends it", as
     expect(within(list).getByText(title, { selector: ".teamout__name" })).toBeVisible();
   expect(within(dialog).queryByRole("radio")).toBeNull();
   expect(within(dialog).queryByRole("checkbox")).toBeNull();
+  expect(dialog.querySelector('.modal__lead .roundsign[data-tone="warning"]')).toBeInTheDocument();
   expect(within(dialog).getByText("Увидят все в «Метеостанция». Отозвать нельзя")).toBeVisible();
   expect(db.placement["atm:p3"]).not.toBe(TEAM);
   await user.click(within(dialog).getByRole("button", { name: "Опубликовать 3" }));

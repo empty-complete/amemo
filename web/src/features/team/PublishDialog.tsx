@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { refreshTeam, remoteApi, teamQ } from "../../api/queries/team";
 import { Check } from "../../ui/Check";
-import { Icon } from "../../ui/icons";
+import { Sign } from "../../ui/InfoTip";
 import { Select } from "../../ui/Select";
 import { Window, WindowFoot } from "../../ui/Window";
 import { Fault, Row } from "../settings/Row";
@@ -149,7 +149,7 @@ export function PublishDialog({
         <div className="teamdlg__confirm">
           {hasOutgoing && (
             <p id={`${ids}-text`} className="modal__lead">
-              <Icon name="warn" />
+              <Sign tone="warning" />
               <span>{t("team.publish.seen", { crystal: crystal?.name ?? "" })}</span>
             </p>
           )}

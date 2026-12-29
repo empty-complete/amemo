@@ -92,14 +92,10 @@
   gap: var(--s-xs);
   padding: var(--s-2xs) 0;
 }
-.migr__warn > svg,
 .migr__empty > svg,
 .migr__done > svg {
   flex-shrink: 0;
   margin-top: 2px;
-}
-.migr__warn > svg {
-  color: var(--warning);
 }
 .migr__warn > div {
   display: grid;

@@ -21,6 +21,7 @@ import { Field, type Wrong } from "../../ui/Field";
 import { Fold, Unfold } from "../../ui/Fold";
 import { formatSize } from "../../ui/format";
 import { Icon } from "../../ui/icons";
+import { Sign } from "../../ui/InfoTip";
 import { useFolderPicker } from "../../ui/pickFolder";
 import { Radios } from "../../ui/Radios";
 import { RegionState } from "../../ui/RegionState";
@@ -163,7 +164,7 @@ export function MigrationFlow({
   const other = empty && !picked?.zip;
   const emptyMessage = empty && (
     <div className="migr__warn" role="alert">
-      <Icon name="warn" />
+      <Sign tone="warning" />
       {t(picked?.zip ? "migrate.empty_zip" : "migrate.empty")}
     </div>
   );
@@ -362,7 +363,7 @@ function Warning({ text, example, all }: { text: string; example?: string; all: 
   const [open, setOpen] = useState(false);
   return (
     <div className="migr__warn">
-      <Icon name="warn" />
+      <Sign tone="warning" />
       <div>
         <p>{text}</p>
         {example && <p className="migr__muted migr__meta">{example}</p>}
@@ -955,7 +956,7 @@ function RunStep({
     return (
       <div className="migr__body" role={failed ? "alert" : undefined}>
         <div className="migr__done">
-          <Icon name="warn" />
+          <Sign tone="warning" />
           <strong>{t(failed ? "migrate.failed_in" : "migrate.stopped", { crystal })}</strong>
         </div>
         {m.progress.brought != null && <p>{t("migrate.brought", { count: m.progress.brought })}</p>}
