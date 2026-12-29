@@ -1,5 +1,6 @@
 import recs from "../../mocks/fixtures/records-b.json";
 import templates from "../../mocks/fixtures/templates.json";
+import { draftText } from "./drafts";
 import {
   type Draft,
   emptyDraft,
@@ -30,6 +31,26 @@ test.each([
   const draft = { ...fromPayload(base, T("note"), "atom", "ru"), label };
   const { proposal } = toProposal(draft, T("note"), { base, lang: "ru" });
   expect(proposal.payload.body).toEqual({ ru: expected, en: "Other" });
+});
+
+test("the short text that only repeated the title goes with it, in the edited language alone", () => {
+  const label = { ru: "Мачта", en: "Mast" };
+  const base = { kind: "note", label, summary_plain: { ru: "Мачта.", en: "Mast" }, body: { ru: "Отвес" } };
+  const opened = fromPayload(base, T("note"), "atom", "ru");
+  const gist = (d: Draft, over: Record<string, unknown> = base) =>
+    toProposal(d, T("note"), { recordId: "atm:x", base: over, lang: "ru" }).proposal.payload.summary_plain;
+  expect(gist({ ...opened, label: "Мачта М-2" })).toEqual({ ru: "Мачта М-2", en: "Mast" });
+  // a draft of an older amemo does not say that it repeated
+  expect(gist({ ...opened, label: "Мачта М-2", echo: undefined })).toEqual({ ru: "Мачта М-2", en: "Mast" });
+  expect(gist({ ...opened, body: "Отвес 2°" })).toEqual(base.summary_plain);
+  // one typed by hand stays, and so does one with words of its own
+  expect(gist({ ...opened, label: "Мачта М-2", summary: "Держит антенну" })).toMatchObject({
+    ru: "Держит антенну",
+  });
+  const own = { ...base, summary_plain: { ru: "Держит антенну" } };
+  const typed = { ...fromPayload(own, T("note"), "atom", "ru"), label: "Мачта М-2" };
+  expect(gist(typed, own)).toEqual(own.summary_plain);
+  expect(draftText(JSON.stringify({ ...opened, label: "Мачта М-2" })).text).toBe("# Мачта М-2\n\nОтвес");
 });
 
 test("заметка: заголовок, тело, о чём, слово автора", () => {

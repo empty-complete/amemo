@@ -104,6 +104,8 @@ export interface Draft {
   target: "atom" | "entity";
   label: string;
   summary: string;
+  /** The short text as it was opened, when it only repeated the title: while it stands so, it goes with the title. */
+  echo?: string;
   body: string;
   decided?: string; // «Решили» записанного отклонения (description)
   joined?: Joined; // «Решили» уже в тексте, даже если его затем стёрли: второй раз не добавляется
@@ -283,6 +285,22 @@ function putText(payload: Record<string, unknown>, key: string, value: string, l
   if (hasText(next)) payload[key] = next;
   else delete payload[key];
 }
+const echoes = (summary: string, echo: string | undefined) => echo !== undefined && summary === echo;
+/** The short text a person reads as one of its own: one that only repeated the title is not. */
+export const ownGist = ({ summary, echo }: Pick<Draft, "summary" | "echo">) =>
+  echoes(summary, echo) ? "" : summary;
+
+/** The short text as it is written. One that only repeated the title takes the new one, in the language that was
+ * edited: the old title would be read as a paragraph. It is not left empty: a record without it is refused
+ * (template has_label), and a server takes a shared text only as its room holds it. No page shows the title twice
+ * (summaryOf). */
+function gistOf(d: Draft, base: Record<string, unknown>, stored: Draft | null): string {
+  const slot = d.slots?.summary_plain ?? stored?.slots?.summary_plain;
+  if (!slot || !echoes(d.summary, d.echo ?? stored?.echo)) return d.summary;
+  const there = (base.summary_plain as LangString | undefined)?.[slot] ?? "";
+  return sameText(there, d.label) ? there : d.label;
+}
+
 /** Слоты полей черновика, с теми, что набраны в пустом поле: их слот — по буквам текста, как запишет его putText. */
 export function typedSlots(d: Draft, lang: string = i18n.language): Draft["slots"] {
   const texts = { label: d.label, summary_plain: d.summary, body: d.body, description: d.decided ?? "" };
@@ -543,7 +561,7 @@ export function toProposal(
   delete payload.entity_class;
   payload.kind = d.kind;
   putText(payload, "label", d.label, lang, d.slots?.label);
-  putText(payload, "summary_plain", d.summary, lang, d.slots?.summary_plain);
+  putText(payload, "summary_plain", gistOf(d, base, stored), lang, d.slots?.summary_plain);
   if (!textless || base.kind !== d.kind)
     putText(payload, "body", textless ? "" : d.body, lang, d.slots?.body);
   putDecided(payload, d, lang);
@@ -783,6 +801,8 @@ export function fromPayload(
       ] as const
     ).filter(([, v]) => v),
   ) as Draft["slots"];
+  const { label: titled, summary_plain: gist } = d.slots ?? {};
+  if (titled && titled === gist && d.summary.trim() && sameText(d.summary, d.label)) d.echo = d.summary;
   for (const f of fieldsOf(t)) {
     if (f.path.startsWith("content.values")) {
       const vals = ((p.content as { values?: Quantity[] } | undefined)?.values ?? []) as Quantity[];

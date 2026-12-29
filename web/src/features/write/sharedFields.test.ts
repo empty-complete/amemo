@@ -264,6 +264,19 @@ describe("useSharedFields (spec-28 live-4)", () => {
     expect(sets()).toHaveLength(1);
   });
 
+  it("the short text that only repeats the title goes with it, the old one never comes back", async () => {
+    const named = (ru: string) => ({ label: { ru }, summary_plain: { ru } });
+    const { result, latest, type, wait, sets } = form({}, { ...NOTE, ...named("Мачта") });
+    const both = (ru: string) => Object.entries(named(ru));
+    type({ label: "Мачта М-2" });
+    await wait(6000);
+    expect(sets()).toEqual(both("Мачта М-2"));
+    type({ label: "Мачта М-3" });
+    await wait(6000);
+    expect(sets()).toEqual([...both("Мачта М-2"), ...both("Мачта М-3")]);
+    expect(result.current.own(latest.current)).toMatchObject(named("Мачта М-3"));
+  });
+
   it("a day goes to the others once it is whole; what is no day stays here, and goes with an own save", async () => {
     const { result, latest, type, wait, sets } = form({}, { ...NOTE, valid_from: "2026-11-05" });
     const day = (valid_from: string) => type({ values: { ...latest.current.values, valid_from } });

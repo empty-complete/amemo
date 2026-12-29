@@ -24,6 +24,7 @@ import {
   type Draft,
   type FieldValue,
   type FormField,
+  ownGist,
   propertyCode,
   type Quantity,
   type Template,
@@ -633,11 +634,13 @@ export function Gist({ p, className = "" }: { p: Pick<FieldsOf, "draft" | "onCha
       aria-label={t("record.p_summary")}
       placeholder={t("edit.summary_ph")}
       rows={1}
-      value={p.draft.summary}
+      value={ownGist(p.draft)}
       onKeyDown={(e) => {
         if (e.key === "Enter" && !e.metaKey && !e.ctrlKey) e.preventDefault();
       }}
-      onChange={(e) => p.onChange({ ...p.draft, summary: e.target.value.replace(/\n+/g, " ") })}
+      onChange={(e) =>
+        p.onChange({ ...p.draft, summary: e.target.value.replace(/\n+/g, " "), echo: undefined })
+      }
     />
   );
 }

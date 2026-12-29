@@ -102,10 +102,12 @@ export function withField(d: Draft, key: string, payload: Payload, t: Template |
   if (key === "basis") next.basis = from.basis;
   if (key === "label") {
     next.label = from.label;
+    next.echo = from.echo;
     next.slots = { ...d.slots, label: from.slots?.label };
   }
   if (key === "summary_plain") {
     next.summary = from.summary;
+    next.echo = from.echo;
     next.slots = { ...d.slots, summary_plain: from.slots?.summary_plain };
   }
   if (key === "description" && from.decided !== undefined) {

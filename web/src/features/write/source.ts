@@ -2,7 +2,7 @@
 // goes, and by the page that shows it.
 import { langString } from "../../ui/lang";
 import { documentToRecord, KNOWN, recordToDocument } from "../record/doc";
-import { type Draft, propertyCode, withKind } from "./proposal";
+import { type Draft, ownGist, propertyCode, withKind } from "./proposal";
 
 /** The own properties the source view can show: one text each, under a name that is no key of the source itself. */
 const inSource = (extra: Draft["extra"]) => {
@@ -30,13 +30,14 @@ export function sourceOf(d: Draft, lang: string): string {
     null,
     d.sources.map(({ quote }) => ({ quote })),
     lang,
-    d,
+    { summary: ownGist(d), body: d.body },
   );
 }
 
 /** The draft with what is written in its source; throws when the head cannot be read. base: see withKind. */
 export function withSource(d: Draft, text: string, base?: Record<string, unknown>): Draft {
-  const r = documentToRecord(text, !!d.summary.trim(), d.sources.length > 0);
+  const gist = !!ownGist(d).trim();
+  const r = documentToRecord(text, gist, d.sources.length > 0);
   // a property the source does not show stays as it is: its absence there says nothing
   const shown = inSource(d.extra);
   const gone = shown.filter((x) => !(x.property in r.qualifiers));
@@ -50,7 +51,7 @@ export function withSource(d: Draft, text: string, base?: Record<string, unknown
   return {
     ...withKind({ ...d, body: r.body }, r.kind, base),
     label: r.label,
-    summary: r.summary_plain,
+    summary: gist ? r.summary_plain : d.summary,
     extra,
     removed: [...(d.removed ?? []), ...gone.map((x) => x.property)],
     values: { ...d.values, tags: r.tags },
