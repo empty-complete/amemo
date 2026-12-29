@@ -22,6 +22,7 @@ import { handlersNeeds } from "./needs";
 import { handlersNotes } from "./notes";
 import { handlersPictures } from "./pictures";
 import { handlersRights } from "./rights";
+import { handlersSampleDocuments } from "./sampleDocuments";
 import { handlersSpeech } from "./speech";
 import { handlersTags } from "./tags";
 import { handlersTeam } from "./team";
@@ -61,6 +62,7 @@ export const server = setupServer(
   ...handlersDerived,
   ...handlersRoles,
   ...handlersC,
+  ...handlersSampleDocuments,
   ...handlersB(pdf),
   ...handlers,
 );

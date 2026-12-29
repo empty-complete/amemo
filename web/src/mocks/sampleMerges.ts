@@ -65,18 +65,11 @@ export const handlersMerges = [
     const other = db.views[retired];
     const row = db.records.find((r) => r.ref === survivor);
     const old = db.records.find((r) => r.ref === retired);
-    if (
-      !one ||
-      !other ||
-      !row ||
-      !old ||
-      one === other ||
-      !live(row) ||
-      !live(old) ||
-      row.kind_or_class !== old.kind_or_class ||
-      crystalIdOf(survivor) !== crystalIdOf(retired)
-    )
-      return problem(409, "merge_conflict");
+    if (!one || !other || !row || !old) return problem(409, "merge_missing");
+    if (one === other) return problem(409, "merge_self");
+    if (!live(row) || !live(old)) return problem(409, "merge_retired");
+    if (row.kind_or_class !== old.kind_or_class) return problem(409, "merge_kind");
+    if (crystalIdOf(survivor) !== crystalIdOf(retired)) return problem(409, "merge_crystal");
     const id = newId("task");
     const changeset = newId("task");
     rememberEdit(survivor, changeset);
@@ -113,8 +106,8 @@ export const handlersMerges = [
         db.graph.edges.push(next);
       }
     }
-    const merges = (db.show.merges ??= {});
-    merges[changeset] = { survivor, retired, previous, added };
+    db.show.merges ??= {};
+    db.show.merges[changeset] = { survivor, retired, previous, added };
     pair(survivor, retired, true);
     db.save();
     const result = { id, changeset_id: changeset, survivor, retired, revision, moved, auto: false };

@@ -364,6 +364,57 @@ test("full search keeps the window's text matches, places and time filter", asyn
   expect(await call(`search?${query}&since=${since}`)).toMatchObject({ items: [] });
 });
 
+test("a snapshot and file permissions are visible on the next read", async () => {
+  prepareShow("sample");
+  const saved = await call<S["Backup"]>("backups/snapshot", { with_files: true });
+  expect((await call<S["Backup"][]>("backups"))[0]).toMatchObject({ name: saved.name });
+  const manual = (await call<S["DocumentRows"]>("documents")).items.find((r) => r.state === "in_place");
+  const file = `objects/${manual?.object}`;
+  for (const allowed of [true, false]) {
+    await call(`${file}/agents`, { allowed }, "PUT");
+    expect(await call(file)).toMatchObject({ agents: allowed });
+  }
+  const version = `${file}/versions/${manual?.version}`;
+  expect(await call(`${version}/copy`, {})).toEqual({ state: "copy" });
+  expect(await call(`${version}/copy`, undefined, "DELETE")).toEqual({ state: "in_place" });
+  await call(`${file}/forget-text`, {});
+  expect(await call(`${version}/text`)).toEqual({ pages: [] });
+  expect(await call("documents/find", { paths: ["D:\\Документы"] })).toMatchObject({ found: 1 });
+});
+
+test("a file becomes a card, takes missing fields and exports only the chosen document", async () => {
+  prepareShow("sample");
+  const response = await fetch(`${location.origin}/api/v1/documents/add?name=log.txt&source=drop`, {
+    method: "POST",
+    headers: { "content-type": "application/octet-stream" },
+    body: "Измерения",
+  });
+  const { added } = (await response.json()) as S["DocumentAdded"];
+  const card = added[0]?.card;
+  const cards = [card];
+  const doc = `documents/${card}`;
+  expect(await call(doc)).toMatchObject({ label: "log.txt", files: [{ object: added[0]?.id }] });
+  expect(await call("documents/fill", { cards })).toEqual({ files: 1 });
+  expect(await call("documents/fill", { cards, ask: true })).toMatchObject({ written: ["number-of-pages"] });
+  expect(await call("documents/lookup", { cards })).toMatchObject({ cards: 1 });
+  const { job } = await call<S["LookupResults"]>("documents/lookup", { cards, search: true });
+  const picks = [{ card, candidate: 0 }];
+  expect(await call("documents/lookup/apply", { job: job.id, picks })).toMatchObject({ written: 1 });
+  expect(await call(doc)).toMatchObject({ bib: { "number-of-pages": "1", publisher: "Метеоприбор" } });
+  const source = { refs: [`atm:${card}`] };
+  for (const format of ["csl", "ris", "bibtex"]) {
+    const file = await call<S["ExportFile"]>("references/export", { source, format, paths: false });
+    expect(file.count).toBe(1);
+    expect(file.text).toContain("log.txt");
+  }
+  await call("references/styles/fetch", { id: "apa" });
+  const table = await call<S["ReferenceStyles"]>("references/styles");
+  expect(table.styles.some((s) => s.id === "apa")).toBe(true);
+  const records = [VERSIONED];
+  await call("zotero/send", { records, files: "none" });
+  expect(await call("zotero/send/files", { records, files: "linked" })).toMatchObject({ files: 1 });
+});
+
 test("the paper, the reader and the file agree on the document", async () => {
   prepareShow("sample");
   const { items } = await call<S["DocumentRows"]>("documents");

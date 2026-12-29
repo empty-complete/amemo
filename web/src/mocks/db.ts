@@ -45,6 +45,12 @@ type SampleState = {
   wizard: boolean;
   card?: Own;
   gone?: string[];
+  snapshots?: components["schemas"]["Backup"][];
+  styles?: components["schemas"]["ReferenceStyle"][];
+  hiddenStyles?: components["schemas"]["ReferenceStyle"][];
+  documents?: components["schemas"]["DocumentRow"][];
+  proposals?: components["schemas"]["CardProposal"][];
+  forgotten?: string[];
   versions?: Pick<typeof versionsMock, "state" | "undo">;
   rights?: {
     version: number;
@@ -202,8 +208,8 @@ export function rememberEdit(ref: string, changeset: string) {
   const view = db.views[ref];
   const row = db.records.find((r) => r.ref === ref);
   if (!db.show || !view || !row) return;
-  const edits = (db.show.edits[changeset] ??= {});
-  edits[ref] = clone({ view, row });
+  db.show.edits[changeset] ??= {};
+  db.show.edits[changeset][ref] = clone({ view, row });
   db.revisions[ref] = { ...db.revisions[ref], [view.revision]: view.payload };
 }
 

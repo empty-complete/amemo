@@ -23,6 +23,7 @@ import { handlersNeeds, needsMock } from "./needs";
 import { handlersNotes } from "./notes";
 import { handlersPictures } from "./pictures";
 import { handlersRights } from "./rights";
+import { handlersSampleDocuments } from "./sampleDocuments";
 import { showMode, startShow } from "./show";
 import { handlersSpeech } from "./speech";
 import { handlersTags } from "./tags";
@@ -74,6 +75,7 @@ export const worker = setupWorker(
   ...handlersDerived,
   ...handlersRoles,
   ...handlersC,
+  ...(sample ? handlersSampleDocuments : []),
   ...handlersB(pdf),
   ...handlers,
 );

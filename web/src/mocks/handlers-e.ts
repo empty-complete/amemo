@@ -351,12 +351,22 @@ export const handlersE = [
   ),
   http.get("/api/v1/backups", () => {
     if (!db.show) return HttpResponse.json(backups);
-    return HttpResponse.json(
-      backups.map(({ size }, i) => {
+    return HttpResponse.json([
+      ...(db.show.snapshots ?? []),
+      ...backups.map(({ size }, i) => {
         const created_at = new Date(Date.now() - (5 + i * 24) * 3_600_000).toISOString();
         return { name: `amemo-${created_at.slice(0, 16).replace(":", "-")}.dump`, created_at, size };
       }),
-    );
+    ]);
+  }),
+  http.post("/api/v1/backups/snapshot", () => {
+    if (!db.show) return;
+    const created_at = new Date().toISOString();
+    const snapshots: components["schemas"]["Backup"][] = (db.show.snapshots ??= []);
+    const name = `amemo-${created_at.slice(0, 19).replaceAll(":", "-")}-${snapshots.length + 1}.dump`;
+    snapshots.unshift({ name, created_at, size: backups[0]?.size });
+    db.save();
+    return HttpResponse.json({ name, created_at, outside_files: 0, carried: 0, missing: 0 });
   }),
   // files of the documents folder that no copy of the base holds (the page «Копии»)
   http.get("/api/v1/backups/outside", () => HttpResponse.json({ outside_files: 0 })),

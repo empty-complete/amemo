@@ -368,6 +368,7 @@ export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
     return HttpResponse.arrayBuffer(await pdf(), { headers: { "content-type": "application/pdf" } });
   }),
   http.get("/api/v1/objects/:id/versions/:n/text", ({ params, request }) => {
+    if (db.show?.forgotten?.includes(String(params.id))) return HttpResponse.json({ pages: [] });
     if (db.show && params.id !== MANUAL) return HttpResponse.json({ pages: [] });
     if (params.id !== MANUAL) return problem(404, "Текст версии не извлечён");
     const page = Number(new URL(request.url).searchParams.get("page") ?? 0);

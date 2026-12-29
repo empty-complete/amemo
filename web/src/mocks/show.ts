@@ -547,8 +547,8 @@ function documents(restored: boolean) {
     if (view && !restored) Object.assign(view.payload, { bib: bibliography(row) });
     return row;
   });
-  documentRows.set(rows);
-  for (const row of rows) row.records = citedBy(row.id).length;
+  documentRows.set(db.show?.documents ?? rows);
+  for (const row of documentRows.listed) row.records = citedBy(row.id).length;
   for (const request of careMock.requests) request.asked = ago(2);
   Object.assign(careMock, { trash: 0, duplicates: 0, scans: 0, changed: 0 });
   documentSettings.docs = { path: "D:\\Документы", exists: true, locked: false };

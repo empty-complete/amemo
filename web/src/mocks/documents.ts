@@ -130,8 +130,16 @@ export const documentRows = {
   get removed() {
     return removed;
   },
+  get proposals() {
+    return proposals;
+  },
   set(next: Row[]) {
     rows = next;
+    if (db.show) {
+      db.show.documents = rows;
+      proposals = db.show.proposals ?? [];
+      db.show.proposals = proposals;
+    }
   },
 };
 
@@ -181,7 +189,10 @@ function list(url: URL): S["DocumentRows"] {
 }
 
 export function bibliography(r: Row) {
+  const saved = db.show && db.views[`atm:${r.card}`]?.payload;
+  const bib = saved && "bib" in saved ? (saved.bib as Record<string, unknown>) : {};
   return {
+    ...bib,
     type: r.type ?? "document",
     ...(r.status ? { title: r.label } : {}),
     ...(db.show && r.author ? { author: [{ literal: r.author }] } : {}),
@@ -301,7 +312,17 @@ const TYPES: S["DocumentTypes"] = {
   ],
 };
 
+const available: S["ReferenceStyle"] = {
+  id: "apa",
+  name: "APA",
+  name_en: "APA",
+  origin: "added",
+  sorts: true,
+  own_locale: false,
+};
+
 function styles(): S["ReferenceStyles"] {
+  if (db.show?.styles) return { last: documentRows.style, styles: db.show.styles };
   const styles: S["ReferenceStyle"][] = [
     {
       id: "ieee",
@@ -325,7 +346,18 @@ function styles(): S["ReferenceStyles"] {
       own_locale: true,
       example: "Белова А. Наблюдения на метеоплощадке. — 2022.",
     });
+  if (db.show) db.show.styles = styles;
   return { last: documentRows.style, styles };
+}
+
+function includeStyle(style: S["ReferenceStyle"], replace = false) {
+  const table = styles();
+  const existing = table.styles.find((s) => s.id === style.id);
+  if (existing && !replace) return problem(409, "style_known");
+  if (existing) table.styles.splice(table.styles.indexOf(existing), 1);
+  table.styles.push(style);
+  db.save();
+  return HttpResponse.json({ ...table, added: [style] });
 }
 
 export function citedBy(id: string) {
@@ -343,7 +375,7 @@ async function setZotero({ request }: { request: Request }) {
   return HttpResponse.json(Object.assign(state, fields));
 }
 
-function selected(refs?: string[]) {
+export function selected(refs?: string[]) {
   if (!refs) return rows;
   const wanted = new Set(refs.map((ref) => ref.replace(/^atm:/, "")));
   return rows.filter((r) => wanted.has(r.id) || citedBy(r.id).some((item) => wanted.has(item.id)));
@@ -376,6 +408,49 @@ function references(input: Partial<S["ReferenceList"]> & { refs?: string[] }): S
 
 export const handlersDocuments = [
   http.get("*/api/v1/references/styles", () => HttpResponse.json(styles())),
+  http.post("/api/v1/references/styles/fetch", async ({ request }) => {
+    if (!db.show) return;
+    const { id } = (await request.json()) as { id: string };
+    return id === available.id ? includeStyle(available) : problem(503, "style_offline");
+  }),
+  http.post("/api/v1/references/styles", async ({ request }) => {
+    if (!db.show) return;
+    const { body, replace } = (await request.json()) as { body: string; replace: boolean };
+    const name = body.match(/<title>([^<]+)<\/title>/)?.[1];
+    const id = body.match(/<id>([^<]+)<\/id>/)?.[1]?.split("/").at(-1);
+    if (!name || !id || !body.includes("<bibliography")) return problem(422, "style_broken");
+    return includeStyle({ ...available, id, name, name_en: name }, replace);
+  }),
+  http.delete("/api/v1/references/styles/:id", ({ params }) => {
+    if (!db.show) return;
+    const table = styles();
+    const removed = table.styles.find((s) => s.id === params.id);
+    if (!removed || table.styles.length <= 1) return problem(409, "style_last");
+    table.styles.splice(table.styles.indexOf(removed), 1);
+    if (removed.id === table.last) documentRows.style = table.styles[0]?.id ?? "ieee";
+    db.show.hiddenStyles ??= [];
+    db.show.hiddenStyles.push(removed);
+    db.save();
+    return HttpResponse.json({ ...styles(), removed });
+  }),
+  http.post("/api/v1/references/styles/:id/undo", ({ params }) => {
+    if (!db.show) return;
+    const hidden = db.show.hiddenStyles ?? [];
+    const style = hidden.find((s) => s.id === params.id);
+    if (!style) return problem(409, "style_unknown");
+    hidden.splice(hidden.indexOf(style), 1);
+    styles().styles.push(style);
+    db.save();
+    return HttpResponse.json(styles());
+  }),
+  http.post("/api/v1/references/styles/restore", () => {
+    if (!db.show) return;
+    const hidden = db.show.hiddenStyles ?? [];
+    styles().styles.push(...hidden.filter((s) => s.origin === "shipped"));
+    db.show.hiddenStyles = hidden.filter((s) => s.origin !== "shipped");
+    db.save();
+    return HttpResponse.json(styles());
+  }),
   http.post("*/api/v1/references/styles/:id/use", ({ params }) => {
     documentRows.style = String(params.id);
     return HttpResponse.json(styles());
@@ -384,17 +459,18 @@ export const handlersDocuments = [
     const body = (await request.json()) as Parameters<typeof references>[0];
     return HttpResponse.json(references(body));
   }),
-  http.get("*/api/v1/references/styles/find", () =>
-    HttpResponse.json({
-      items: styles().styles.map(({ id, name }) => ({
-        id,
-        title: name,
-        updated: null,
-        parent: null,
-        here: true,
-      })),
-    }),
-  ),
+  http.get("*/api/v1/references/styles/find", () => {
+    const local = styles().styles;
+    const more = db.show && !local.some((s) => s.id === available.id) ? [available] : [];
+    const items = [...local, ...more].map(({ id, name }) => ({
+      id,
+      title: name,
+      updated: null,
+      parent: null,
+      here: local.some((s) => s.id === id),
+    }));
+    return HttpResponse.json({ items });
+  }),
   http.get("*/api/v1/documents", ({ request }) => {
     const url = new URL(request.url);
     if (url.searchParams.has("offset")) return HttpResponse.json({ items: [], next: null });
@@ -467,6 +543,16 @@ export const handlersDocuments = [
     const ids = new Set(body.items.map((i) => i.id));
     const done = proposals.filter((p) => ids.has(p.id));
     proposals = proposals.filter((p) => !ids.has(p.id));
+    if (db.show) {
+      db.show.proposals = proposals;
+      for (const p of done) {
+        const row = rows.find((r) => r.card === p.card);
+        const view = db.views[`atm:${p.card}`];
+        if (!row || !view) continue;
+        const fields = Object.fromEntries(p.fields.map((f) => [f.name, f.value]));
+        Object.assign(view.payload, { bib: { ...bibliography(row), ...fields } });
+      }
+    }
     const cards = [...new Set(done.map((p) => p.card))];
     for (const r of rows)
       if (r.card && cards.includes(r.card)) r.proposals = proposals.filter((p) => p.card === r.card).length;
@@ -476,6 +562,7 @@ export const handlersDocuments = [
     const { ids } = (await request.json()) as { ids: string[] };
     const before = proposals.length;
     proposals = proposals.filter((p) => !ids.includes(p.id));
+    if (db.show) db.show.proposals = proposals;
     for (const r of rows) if (r.card) r.proposals = proposals.filter((p) => p.card === r.card).length;
     return HttpResponse.json({ declined: before - proposals.length });
   }),
@@ -503,6 +590,7 @@ export const handlersDocuments = [
     const records = chosen.reduce((sum, r) => sum + r.records, 0);
     if (records > 0) return problem(409, "document_cited", { records });
     rows = rows.filter((r) => !ids.includes(r.id));
+    if (db.show) db.show.documents = rows;
     removed = [...removed, ...chosen];
     const count = (state: Row["state"]) => chosen.filter((r) => r.state === state).length;
     const kept = { files: count("in_place"), copies: count("copy"), waiting: count("no_place") };
@@ -514,6 +602,7 @@ export const handlersDocuments = [
     if (back.length < ids.length) return problem(404, "not_found");
     removed = removed.filter((r) => !ids.includes(r.id));
     rows = [...rows, ...back];
+    if (db.show) db.show.documents = rows;
     return HttpResponse.json({ restored: back.length });
   }),
   http.get("*/api/v1/documents/:id", ({ params }) => {
