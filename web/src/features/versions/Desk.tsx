@@ -75,15 +75,18 @@ type Props = {
   onLeave: () => void;
 };
 
-/** The named deeds, each with what becomes of the texts as its hint. */
-const Deeds = ({ named }: { named: readonly VersionDeed[] }) =>
-  named.map((x) => (
-    <Tip key={x.id} text={x.hint}>
-      <Button className="smallbtn" isDisabled={x.disabled} onPress={x.run}>
-        {x.label}
-      </Button>
-    </Tip>
-  ));
+/** The named deeds, all as wide as the widest, each with what becomes of the texts as its hint. */
+const Deeds = ({ named }: { named: readonly VersionDeed[] }) => (
+  <span className="vdeeds">
+    {named.map((x) => (
+      <Tip key={x.id} text={x.hint}>
+        <Button className="smallbtn" isDisabled={x.disabled} onPress={x.run}>
+          {x.label}
+        </Button>
+      </Tip>
+    ))}
+  </span>
+);
 
 /** «6 изменений ↓», then «2 из 6 ↓». */
 function Counter({ count, at, next }: Pick<ReturnType<typeof useChanges>, "count" | "at" | "next">) {
@@ -418,7 +421,7 @@ function Opened({
   const counter = diff && changes.count > 0 && (changes.far || changes.at > 0) && <Counter {...changes} />;
   const act = (named.length > 0 || counter) && (
     <>
-      <Deeds named={named} />
+      {named.length > 0 && <Deeds named={named} />}
       {counter}
     </>
   );

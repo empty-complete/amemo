@@ -105,3 +105,11 @@ test("причина недействительной подписи на выб
   const css = src("versions/versions.css");
   expect(css).toMatch(/\.vs__row\[aria-current\] > :is\([^)]*\.vs__why\) \{\s*color: var\(--ink-2\)/);
 });
+
+test("решения стоят рядом одинаковыми по ширине, история телефона – лист от края до края", () => {
+  const css = src("versions/versions.css");
+  for (const row of [".vdeeds", ".join__acts"])
+    expect(css).toMatch(new RegExp(`\n\\${row} \\{[^}]*grid-auto-columns: 1fr;`));
+  expect(css).toContain(".vcard__rows > .unfold {\n  border-radius: 0 0 var(--r-panel) var(--r-panel);");
+  expect(css).toContain(".vcard .vs__item > .vs__row {\n  border-radius: 0;");
+});

@@ -230,7 +230,9 @@
   position: absolute;
   inset: 100% 0 auto;
 }
+/* a sheet as wide as the page, with the corners and the shadow of the others; the rows go from edge to edge */
 .vcard__rows > .unfold {
+  border-radius: 0 0 var(--r-panel) var(--r-panel);
   background: var(--background);
   box-shadow: var(--overlay-shadow);
   /* no shadow over the line itself */
@@ -240,10 +242,13 @@
   max-height: 60dvh;
   overflow: hidden auto;
   overscroll-behavior: contain;
-  padding: 0 1rem 0.25rem;
+  padding: 0 0 var(--s-sm);
 }
 .vcard :is(.vs__box, .vs__other) {
-  margin-inline: 0.25rem;
+  margin-inline: 0;
+}
+.vcard .vs__item > .vs__row {
+  border-radius: 0;
 }
 .vcard .vs__box + .vs__fold {
   width: 100%;
@@ -253,10 +258,22 @@
 .vcard .vs__note {
   padding-inline: 1rem;
 }
+.vcard .vs__other :is(.vs__fold, .vfamily) {
+  padding-inline: 1rem;
+}
+.vcard .vs__events > li {
+  padding-left: 1rem;
+}
 
 /* --- the line of what can be done --- */
 .vline__deeds {
   gap: var(--s-2xs) var(--s-xs);
+}
+.vdeeds {
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: var(--s-xs);
 }
 .vline__since {
   color: var(--foreground);
@@ -286,8 +303,10 @@
 .rec[data-room="phone"] .vline__deeds {
   flex-basis: 100%;
 }
-.rec[data-room="phone"] .vline__deeds > .smallbtn {
-  flex: 1 1 0;
+.rec[data-room="phone"] .vline__deeds > .vdeeds {
+  flex: 1 1 100%;
+}
+.rec[data-room="phone"] .vline__deeds .smallbtn {
   height: 2.75rem;
   margin-top: var(--s-2xs);
 }
@@ -319,8 +338,16 @@
   gap: var(--s-xs);
   margin-right: var(--s-xs);
 }
-.join__tools > .rec__done {
+.join__tools > .rec__done,
+.join__acts > .rec__done {
   margin-right: 0;
+}
+.join__tools > .pillbtn,
+.join__acts > .pillbtn {
+  justify-content: center;
+}
+.join__tools > .pillbtn {
+  min-width: 7rem;
 }
 .join__cancel {
   border: 1px solid var(--border);
@@ -335,10 +362,10 @@
 }
 /* the two buttons are wider than the tools of reading */
 .join > .rec__title {
-  padding-right: 13rem;
+  padding-right: 15.5rem;
 }
 .join[data-into] > .rec__title {
-  padding-right: 20rem;
+  padding-right: 24.5rem;
 }
 .pillbtn[aria-disabled="true"] {
   opacity: 0.5;
@@ -381,16 +408,21 @@ textarea.join__own {
   background: none;
   color: var(--muted);
 }
-.join__acts,
 .vproposal__acts {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--s-xs);
 }
+/* the answers of a suggestion, both as wide as the wider one */
 .join__acts {
-  justify-content: flex-end;
-  margin-top: var(--s-sm);
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: var(--s-xs);
+  width: max-content;
+  max-width: 100%;
+  margin: var(--s-sm) 0 0 auto;
 }
 /* on a phone the two buttons are a row of their own over the title */
 .rec[data-room="phone"] .rec__bar:has(.join__tools) .rec__name {
@@ -511,6 +543,9 @@ textarea.join__own {
 @media (pointer: coarse) {
   .vsum__rows li {
     min-height: 44px;
+  }
+  .join__acts > .pillbtn {
+    height: 2.75rem;
   }
   /* the small link buttons of the versions screens are fingers wide too */
   .vsum .linkbtn,
