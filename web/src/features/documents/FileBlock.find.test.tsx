@@ -108,9 +108,16 @@ test("«Ещё файл» takes the first whole local card, even with several lo
   expect(screen.queryByRole("button", { name: ru.docs.file.do.another_file })).toBeNull();
 });
 
+const offer = (n: number, card: number, name: string) => ({
+  id: `0190a000-0000-7000-8000-0000000000e${n}`,
+  card: `0190a000-0000-7000-8000-0000000000c${card}`,
+  label: `Работа ${card}`,
+  name,
+});
+
 test.each(["Нет", "Да"])("one offer waits for a decision: %s", async (word) => {
   const calls: unknown[] = [];
-  const file = { id: "offer", card: "card", label: "План", name: "plan.pdf" };
+  const file = offer(1, 1, "plan.pdf");
   server.use(
     http.post("*/api/v1/documents/find", () =>
       HttpResponse.json({ bound: 0, found: 0, total: 1, other: [file] }),
@@ -120,28 +127,23 @@ test.each(["Нет", "Да"])("one offer waits for a decision: %s", async (word)
       return HttpResponse.json({ added: word === "Да" ? 1 : 0 });
     }),
   );
-  await renderWithApp(<Page />);
+  const { container } = await renderWithApp(<Page />);
+  const block = within(container);
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("button", { name: ru.docs.file.choose }));
-  await user.click(screen.getByRole("button", { name: "Найти" }));
-  await user.type(screen.getByLabelText("Путь"), "/docs{Enter}");
-  const question = await screen.findByText("plan.pdf – это он?");
-  expect(screen.queryByRole("checkbox")).toBeNull();
+  await user.click(await block.findByRole("button", { name: ru.docs.file.choose }));
+  await user.click(block.getByRole("button", { name: "Найти" }));
+  await user.type(block.getByLabelText("Путь"), "/docs{Enter}");
+  const question = await block.findByText("plan.pdf – это он?");
+  expect(block.queryByRole("checkbox")).toBeNull();
   expect(calls).toEqual([]);
-  await user.click(screen.getByRole("button", { name: word }));
+  await user.click(block.getByRole("button", { name: word }));
   await vi.waitFor(() => expect(question).not.toBeInTheDocument());
-  expect(calls).toEqual([word === "Да" ? { ids: ["offer"] } : { no: ["offer"] }]);
-  expect(screen.queryByText("Добавлено: 0")).toBeNull();
+  expect(calls).toEqual([word === "Да" ? { ids: [file.id] } : { no: [file.id] }]);
+  expect(block.queryByText("Добавлено: 0")).toBeNull();
 });
 
 test("several offers start empty and only the ticked files are added on «Да»", async () => {
   const asked: unknown[] = [];
-  const offer = (n: number, card: number, name: string) => ({
-    id: `0190a000-0000-7000-8000-0000000000e${n}`,
-    card: `0190a000-0000-7000-8000-0000000000c${card}`,
-    label: `Работа ${card}`,
-    name,
-  });
   server.use(
     http.post("*/api/v1/documents/find", async ({ request }) => {
       asked.push(await request.json());
@@ -153,15 +155,16 @@ test("several offers start empty and only the ticked files are added on «Да»
       return HttpResponse.json({ added: 2, quotes: { found: 7, total: 9 } });
     }),
   );
-  await renderWithApp(<Page />);
+  const { container } = await renderWithApp(<Page />);
+  const block = within(container);
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("button", { name: ru.docs.file.choose }));
-  await user.click(await screen.findByRole("button", { name: ru.docs.file.do.find }));
-  await user.type(screen.getByLabelText(ru.docs.path), "/home/me/far");
-  await user.click(screen.getByRole("button", { name: ru.docs.file.do.find }));
-  const group = await screen.findByRole("group", { name: "Другой файл той же работы" });
+  await user.click(await block.findByRole("button", { name: ru.docs.file.choose }));
+  await user.click(await block.findByRole("button", { name: ru.docs.file.do.find }));
+  await user.type(block.getByLabelText(ru.docs.path), "/home/me/far");
+  await user.click(block.getByRole("button", { name: ru.docs.file.do.find }));
+  const group = await block.findByRole("group", { name: "Другой файл той же работы" });
   expect(asked).toEqual([{ paths: ["/home/me/far"], object: view("not_found").id }]);
-  expect(screen.getByText(ru.docs.held.narrower)).toBeTruthy();
+  expect(block.getByText(ru.docs.held.narrower)).toBeTruthy();
   const first = within(group).getByRole("checkbox", { name: "wind.pdf · Работа 1" });
   expect(first).not.toBeChecked();
   expect(within(group).getByRole("button", { name: "Да" })).toBeDisabled();
@@ -169,8 +172,8 @@ test("several offers start empty and only the ticked files are added on «Да»
   expect(within(group).getByRole("checkbox", { name: "snow (1).pdf · Работа 2" })).not.toBeChecked();
   await user.click(within(group).getByRole("checkbox", { name: "snow.pdf · Работа 2" }));
   await user.click(within(group).getByRole("button", { name: "Да" }));
-  expect(await screen.findByText("Добавлено: 2")).toBeTruthy();
-  expect(screen.getByText("Цитаты: 7 из 9")).toBeTruthy();
+  expect(await block.findByText("Добавлено: 2")).toBeTruthy();
+  expect(block.getByText("Цитаты: 7 из 9")).toBeTruthy();
   expect(asked.at(-1)).toEqual({ ids: [offer(1, 1, "").id, offer(2, 2, "").id] });
-  expect(screen.queryByRole("group", { name: "Другой файл той же работы" })).toBeNull();
+  expect(block.queryByRole("group", { name: "Другой файл той же работы" })).toBeNull();
 });
