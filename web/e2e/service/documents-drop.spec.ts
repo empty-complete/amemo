@@ -31,17 +31,19 @@ test("a chosen file is held until a place is known; «Указать папку�
   const docs = join(dirname(state), "docs");
   await page.goto("./documents");
 
-  // «Удалить»: the question, then the held bytes are gone
-  await choose(page, "черновик.pdf", bytes());
-  await expect(row(page, "черновик.pdf")).toContainText("Без папки");
+  // «Удалить»: the question, then the held bytes are gone. The line may stay for another file: the documents of the
+  // sample lie in a temporary folder, so the background work holds them too, and a file records quote is never erased
+  const draft = `черновик-${randomUUID().slice(0, 6)}.pdf`;
+  await choose(page, draft, bytes());
+  await expect(row(page, draft)).toContainText("Без папки");
   const held = page.locator(".docs-task", { hasText: "без папки" });
   await expandCare(page);
   await held.getByRole("button", { name: "Ещё" }).click();
   await page.getByRole("menuitem", { name: "Удалить…" }).click();
   const question = page.getByRole("alertdialog");
-  await expect(question).toContainText("черновик.pdf");
+  await expect(question).toContainText(draft);
   await question.getByRole("button", { name: "Удалить" }).click();
-  await expect(held).toHaveCount(0);
+  await expect(row(page, draft)).not.toContainText("Без папки");
 
   // «Указать папку»: the same bytes lie in a folder the person names
   const found = bytes();
@@ -64,5 +66,4 @@ test("a chosen file is held until a place is known; «Указать папку�
   await held.getByRole("button", { name: "Ещё" }).click();
   await page.getByRole("menuitem", { name: "Сохранить в amemo" }).click();
   await expect(row(page, "акт.pdf")).not.toContainText("Без папки");
-  await expect(held).toHaveCount(0);
 });

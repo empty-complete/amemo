@@ -65,7 +65,8 @@ test("a document is read, written in place and takes proposals; its DOI opens on
   const proposals = page.locator("dl.facts > [data-proposal]");
   await expect(proposals).toHaveCount(4);
   await expect(proposals.nth(1)).toHaveCSS("border-top-width", "1px");
-  await proposals.getByRole("button", { name: "Нет: Издатель" }).click();
+  // the card has no type yet, so its publisher reads «Организация»
+  await proposals.getByRole("button", { name: "Нет: Организация" }).click();
   await expect(proposals).toHaveCount(3);
   const year = page.locator("dl.facts > .facts__row").filter({
     has: page.getByText("Год", { exact: true }),
