@@ -13,7 +13,7 @@ import { type DragItem, useDrag } from "react-aria";
 import { useTranslation } from "react-i18next";
 import type { components } from "../api/schema";
 import { recordMark } from "../app/tabs/names";
-import { dayText } from "./format";
+import { besideTitle, dayText } from "./format";
 import { Icon, type IconName } from "./icons";
 import { RowsMove } from "./motion/RowsMove";
 import { drawTitle } from "./textMarks";
@@ -212,6 +212,9 @@ function Row<R extends GridRow>({
     timer.current = undefined;
   };
   useEffect(() => () => clearTimeout(timer.current), []);
+  const about = besideTitle(row.title, row.about) || row.place;
+  const value = besideTitle(row.title, row.value);
+  const detail = value || besideTitle(row.title, row.kind?.word);
   const merged = row.merged;
   const away = merged || ["rejected", "deprecated", "superseded"].includes(row.state ?? "");
   return (
@@ -315,14 +318,14 @@ function Row<R extends GridRow>({
               )}
               {row.mark}
             </span>
-            {(row.about || row.place) && (
+            {about && (
               <span className="rowgrid__about" data-tip="">
-                {row.about ?? row.place}
+                {about}
               </span>
             )}
-            {(row.value || row.kind) && (
-              <span className="rowgrid__kind" data-value={!!row.value || undefined} data-tip="">
-                {row.value || row.kind?.word}
+            {detail && (
+              <span className="rowgrid__kind" data-value={!!value || undefined} data-tip="">
+                {detail}
               </span>
             )}
             {row.at && (

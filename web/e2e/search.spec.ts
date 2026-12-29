@@ -36,7 +36,12 @@ test("окно поиска одного размера, что бы ни наш
 test("фильтр вида попадает в URL, меню остаётся открытым и возвращает ← и Esc", async ({ page }) => {
   await page.goto("./search?q=погрешность");
   const filters = page.getByRole("main").getByRole("button", { name: "Фильтры", exact: true });
-  await filters.click();
+  await page.locator("#search-title").focus();
+  await page.keyboard.press("Tab");
+  await expect(filters).toBeFocused();
+  await expect(filters).toHaveCSS("outline-style", "none");
+  await expect(filters).not.toHaveCSS("box-shadow", "none");
+  await filters.press("Enter");
   await page.getByRole("option", { name: "Вид", exact: true }).click();
   await page.getByRole("option", { name: "Урок", exact: true }).click();
   await expect(page).toHaveURL(/kind=lesson(&|$)/);

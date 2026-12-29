@@ -16,7 +16,7 @@
   --rg-gutter: calc(var(--s-lg) + var(--s-sm));
 }
 .rowgrid[data-kind] {
-  --rg-kind: calc(6.5rem + var(--s-md));
+  --rg-kind: calc(9rem + var(--s-md));
 }
 .rowgrid[data-time] {
   --rg-date: calc(3.75rem + var(--s-md));
@@ -224,6 +224,9 @@
     grid-template-areas: "head head" "kind date" "snippet snippet";
     min-height: 3.5rem;
     padding-block: var(--s-xs);
+  }
+  .rowgrid__row[data-selected] > .rowgrid__open {
+    border-radius: 0;
   }
   .rowgrid__title {
     display: -webkit-box;

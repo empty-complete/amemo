@@ -220,11 +220,19 @@ export function agentTitle(name: string): string {
 
 const cap = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
 
+/** Подпись справа не повторяет название строки. */
+export function besideTitle(title: string, word?: string) {
+  const clean = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
+  return word && clean(word) !== clean(title) ? word : "";
+}
+
 /** A model id as people say it: claude-opus-5-6 → «Opus 5.6», gpt-5.2-codex → «GPT-5.2 Codex»; unknown ids stay. */
 export function modelTitle(id: string | null | undefined): string {
   if (!id) return "";
   const claude = /^claude-([a-z]+)-(\d+)(?:-(\d+))?(?:-\d{8})?$/i.exec(id);
-  if (claude?.[1] && claude[2]) return `${cap(claude[1])} ${claude[2]}${claude[3] ? `.${claude[3]}` : ""}`;
+  if (claude?.[1] && claude[2]) {
+    return `${cap(claude[1])}\u00a0${claude[2]}${claude[3] ? `.${claude[3]}` : ""}`;
+  }
   const gpt = /^gpt-(\d+(?:\.\d+)?)(?:-(.+))?$/i.exec(id);
   if (gpt?.[1]) return `GPT-${gpt[1]}${gpt[2] ? ` ${gpt[2].split("-").map(cap).join(" ")}` : ""}`;
   return id;

@@ -8,7 +8,7 @@ import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { recordMark } from "../../app/tabs/names";
 import { familyFrom } from "../../ui/families";
-import { formatValue } from "../../ui/format";
+import { besideTitle, formatValue } from "../../ui/format";
 import { langOf } from "../../ui/lang";
 import { sortCrystals } from "../crystals/choice";
 import { useKindVocab } from "../crystals/kindVocab";
@@ -108,7 +108,7 @@ export function useKnown({
     id: a.id,
     icon: a.icon ?? "chev",
     name: a.title[lang],
-    side: a.within,
+    side: besideTitle(a.title[lang], a.within),
     key: a.keys?.replace(/\+(?=.)/g, " "),
     on: a.on?.(),
     off: a.enabled ? !a.enabled() : false,
@@ -118,15 +118,16 @@ export function useKnown({
   /** What a chip says already, and the only crystal there is, are not said again in every row. */
   const record = (r: FoundRecord, under: readonly Chip[]): Row => {
     const one = (of: Chip["of"]) => under.filter((c) => c.of === of).length === 1;
-    const kind = kindOf(r.kind);
     const name = titled(r).label;
+    const kind = besideTitle(name, kindOf(r.kind));
+    const crystal = crystals.length > 1 && !one("crystal") && besideTitle(name, r.crystal.name);
     return {
       id: r.ref,
       icon: markOf(r.kind),
       name,
       line: foundLine(name, r.place),
-      side: joined([!one("kind") && kind, crystals.length > 1 && !one("crystal") && r.crystal.name]),
-      slim: formatValue(r.value, lang) || kind,
+      side: joined([!one("kind") && kind, crystal]),
+      slim: besideTitle(name, formatValue(r.value, lang)) || kind,
       page: recordPath(r.ref),
     };
   };
@@ -144,7 +145,8 @@ export function useKnown({
       if (x.of === "record") {
         const { id, kind = "" } = x;
         const name = titled({ ref: id, label: x.name }).label;
-        return { id, icon: markOf(kind), name, side: kindOf(kind), page: recordPath(id) };
+        const side = besideTitle(name, kindOf(kind));
+        return { id, icon: markOf(kind), name, side, page: recordPath(id) };
       }
       if (x.of === "document") return document({ id: x.id, label: x.name, type: x.kind ?? null, year: null });
       if (x.of === "person") {

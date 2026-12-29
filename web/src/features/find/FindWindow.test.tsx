@@ -109,6 +109,14 @@ test("the rows stay till the next answer; Enter waits for it, and a late one cha
   await gone();
 });
 
+test("a kind that is the record name does not repeat on the right", async () => {
+  recent.add(OWNER, { ...seen(SENSOR, "Человек"), kind: "person" });
+  recent.add(OWNER, { ...seen("atm:0193b7c2-5e1a-7d40-9f2e-000000000004", "Лада"), kind: "person" });
+  await open();
+  const mine = await screen.findByRole("group", { name: "Недавние" });
+  await waitFor(() => expect(names(mine)).toEqual(["Лада, Человек", "Человек"]));
+});
+
 test("before typing, show this person's recent items or last changes, then actions", async () => {
   recent.add(JSON.stringify([session.base, "person:boris"]), seen(SENSOR, "Открыто другим"));
   recent.add(OWNER, seen(SENSOR, "Датчик влажности В-2"));
