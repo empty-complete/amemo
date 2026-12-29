@@ -197,7 +197,7 @@ test("the service's own line about the button is not repeated: the row has the b
 
 test.each([
   ["ru", "Не обновилось", "Повторить"],
-  ["en", "Not updated", "Retry"],
+  ["en", "Not updated", "Try again"],
 ] as const)(
   "the row tells the %s status from the service diagnostic, which is behind «!»",
   async (locale, status, again) => {
@@ -261,7 +261,7 @@ test.each([
   expect(await screen.findByText(text[locale])).toBeVisible();
   expect(screen.queryByText(/обновлений нет|no updates/i)).toBeNull();
   expect(container).not.toHaveTextContent(/HTTP|rate limit|getaddrinfo|Will retry/);
-  expect(screen.getByRole("button", { name: locale === "ru" ? "Повторить" : "Retry" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: locale === "ru" ? "Повторить" : "Try again" })).toBeEnabled();
   if (locale === "ru" && !reason.includes("GitHub"))
     expect(screen.getByRole("tooltip")).toHaveTextContent("Нет связи с сайтом, где лежат обновления.");
 });
@@ -285,7 +285,7 @@ test.each([
 
 test.each([
   ["ru", "0.1.0a17 не встала: pack core 2.0.0: already loaded", "Повторить"],
-  ["en", "0.1.0a17 did not install: pack core 2.0.0: already loaded", "Retry"],
+  ["en", "0.1.0a17 did not install: pack core 2.0.0: already loaded", "Try again"],
 ] as const)("обновление не встало: причина и «Повторить» (%s)", async (lang, text, retry) => {
   await changeLocale(lang);
   resetUpdates({

@@ -21,7 +21,7 @@ const preview = {
   conflicts: [],
 };
 
-test("an answer that is not a schema is one short line and a way back to its words", async () => {
+test("an answer that is not a set of kinds is one short line and a way back to its words", async () => {
   const edit = vi.fn();
   await renderWithApp(<OntologyProposal answer={{ crystal: CRYSTAL, invalid: true }} onEdit={edit} />);
   expect(await screen.findByText("Не получилось")).toBeInTheDocument();
@@ -44,7 +44,7 @@ test("the proposal is the wizard's preview; only its button applies it", async (
   expect(screen.getByText("Старые записи не изменятся")).toBeInTheDocument();
   expect(applied).toEqual([]);
   await user.click(screen.getByRole("button", { name: "Добавить в кристалл" }));
-  expect(await screen.findByText("Схема применена.")).toBeInTheDocument();
+  expect(await screen.findByText("Виды записей обновлены.")).toBeInTheDocument();
   expect(applied).toEqual([{ preview: TOKEN }]);
   expect(screen.queryByRole("button", { name: "Добавить в кристалл" })).toBeNull();
 });

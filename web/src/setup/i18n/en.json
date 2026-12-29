@@ -144,7 +144,7 @@
       "download": "Downloading the new version.",
       "migrate": "Updating the crystal. On failure, the old version returns."
     },
-    "retry_short": "Retry",
+    "retry_short": "Try again",
     "drafts": {
       "title": "Write while amemo is stopped",
       "lead": "What you save here goes to memory after start-up.",
