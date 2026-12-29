@@ -19,7 +19,7 @@ import { authHeaders } from "../../api/auth";
 import { IconButton } from "../../ui/IconButton";
 
 import { markRange, scrollWithin } from "./mark";
-import { addPage, type Layout, MIN_READ, pageInView, pageScale, type PageSize, pdfFit } from "./pdfFit";
+import { addPage, type Layout, MIN_READ, type PageSize, pageInView, pageScale, pdfFit } from "./pdfFit";
 import { findQuote } from "./quote";
 import { type Picked, picked, Selection } from "./Selection";
 import "../record/i18n/load";
