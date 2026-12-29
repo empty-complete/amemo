@@ -10,7 +10,18 @@ import { useOnline } from "../../ui/useOnline";
 import { useRecordTeam } from "../team/RecordSync";
 import { linkState, writeGate } from "../team/state";
 import { readRecord } from "../write/afterOwnSaves";
-import { authorOf, draftMark, dropDraft, editKeyOf, loadDraft, useDraft, useInWindow } from "../write/drafts";
+import { cameOf, withAsked } from "../write/asked";
+import {
+  authorOf,
+  draftMark,
+  dropDraft,
+  editKeyOf,
+  loadDraft,
+  onTexts,
+  saveDraft,
+  useDraft,
+  useInWindow,
+} from "../write/drafts";
 import { HAND, livingHands } from "../write/hands";
 import { CATCH_UP_MS } from "../write/land";
 import { type Draft, type DraftSource, saysNothingNew, type Template } from "../write/proposal";
@@ -193,6 +204,24 @@ export function useTyped(
   const stamp = `${mark}@${saved?.revision}`;
   const [asked, setAsked] = useState("");
   const waitsHere = !way && !lives && !draft?.session?.silent && state !== "written" && state !== "shared";
+  useEffect(() => {
+    if (!waitsHere || !key || !draft?.asked?.length || draft.session?.sent) return;
+    const pending = draft.asked;
+    const by = draft.session?.by ?? "";
+    let active = true;
+    const look = () => {
+      if (!active || draftMark(key) !== mark) return;
+      const waits = pending.filter((a) => cameOf(a.key, by)?.is !== "gone");
+      if (waits.length !== pending.length) saveDraft(key, withAsked(draft, waits));
+    };
+    look();
+    // Putting a text aside moves it between two keys in one step.
+    const stop = onTexts(() => queueMicrotask(look));
+    return () => {
+      active = false;
+      stop();
+    };
+  }, [waitsHere, key, draft, mark]);
   const asks = known && (moved || lost) && waitsHere;
   const open = asks && asked !== stamp;
   useEffect(() => {

@@ -947,6 +947,17 @@ test("a field that waits holds its text over a newer record, until that went out
   await waitFor(() => expect(loadDraft(KEY)).toBeNull());
 });
 
+test("the last waiting field is gone: the newer record needs no joining", async () => {
+  typedService({}, [views[N1].payload, THEIRS]);
+  asking({ label: OLD });
+  await openPage();
+  await line("Есть правка");
+  act(() => dropDraft(MAST));
+  await waitFor(() => expect(loadDraft(KEY)).toBeNull());
+  expect(heading()).toHaveTextContent(THEIRS.label.ru);
+  expect(screen.queryByRole("button", { name: JOIN })).toBeNull();
+});
+
 test("a text is joined with the field that waits: with the link, or a line says there is none", async () => {
   const seen = typedService({}, [views[N1].payload, THEIRS]);
   noDispute();
