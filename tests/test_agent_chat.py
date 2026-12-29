@@ -721,6 +721,7 @@ def test_an_order_that_ends_midway_leaves_what_it_has_joined_and_tells_the_numbe
     newer = [_clear_pair(pg, name)[1] for name in ("Пальчиковский В.В.", "Лебедев К.Н.", "Ершов И.П.")]
     activity = chat.Activity()
     told = "Merged: 1. Undo is on the record page."
+    halted = told + " The rest did not work: ask again."
 
     def then(real, act):
         def call(*args, **more):
@@ -760,15 +761,17 @@ def test_an_order_that_ends_midway_leaves_what_it_has_joined_and_tells_the_numbe
         with pytest.raises(api.Conflict, match="policy"):
             order(turn["thread"])
     turns = chat.history(pg, "test", "linker", PROFILE, os.environ, thread=turn["thread"], owner="person:ann")["turns"]
-    assert ([t["answer"] for t in turns], joined()) == ([told, told], 2)
+    assert ([t["answer"] for t in turns], joined()) == ([told, halted], 2)
     monkeypatch.setattr(chat, "_duplicate_pairs", fail)
     turn = order()
-    assert (turn["answer"], turn["duplicates"], joined()) == (told, None, 3) and "cut" not in turn
+    assert (turn["answer"], turn["duplicates"], joined()) == (halted, None, 3) and "cut" not in turn
 
 
 @pytest.mark.parametrize("question,order", [
     ("Объедини дубликаты", True), ("Пожалуйста, объединить все повторы", True), ("убери дубликаты, пожалуйста!", True),
-    ("Merge the duplicates", True), ("join duplicate records", True),
+    ("Merge the duplicates", True), ("join duplicate records", True), ("Убери явные повторы", True),
+    ("убрать повторы записей", True), ("Убери повторы", False), ("Убери все повторы", False),
+    ("Объединить дубликаты?", False), ("Merge duplicates?", False),
     ("Найди дубликаты", False), ("find duplicates", False), ("Не объединяй дубликаты", False),
     ("Убери повторы из этого текста", False), ("Как объединить дубликаты?", False), ("Объедини заметки", False),
 ])

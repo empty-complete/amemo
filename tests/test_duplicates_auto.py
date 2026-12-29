@@ -429,7 +429,32 @@ def test_e1_a_scan_refused_before_its_pairs_finds_them_again(kb, monkeypatch):
     with pytest.raises(RuntimeError):
         duplicates.scan(kb, check=refuse)
     assert queued(kb) == [] and duplicates._position(kb) is None
+    # and a round that began after a saved place and came to its end
+    place = tuple(str(uuid.UUID(int=n)) for n in (0, 1))
+    duplicates._keep_position(kb, place)
+    monkeypatch.setattr(duplicates, "SEARCH_SECONDS", 60)
+    with pytest.raises(RuntimeError):
+        duplicates.scan(kb, check=refuse)
+    assert queued(kb) == [] and duplicates._position(kb) == place
     assert [(q["pair"], q["record"]) for q in duplicates.scan(kb)["queued"]] == [(f"atm:{a}", f"atm:{b}")]
+
+
+def test_the_switch_turned_off_during_a_scan_ends_its_joins(kb, monkeypatch):
+    real, called = merges.merge, []
+
+    def merge(*args, **more):
+        out = real(*args, **more)
+        called.append(out)
+        runs.set_flags(kb, auto_merge=False)
+        return out
+
+    pair(kb)
+    about = {"about": [f"atm:{project(kb, 'Мост')}"]}
+    for text in ("Ведёт журнал.", "Сдал отчёт."):
+        put(kb, {"kind": "person", "label": {"ru": "Лебедев К.Н."}, "summary_plain": {"ru": text}, **about})
+    auto_on(kb)
+    monkeypatch.setattr(merges, "merge", merge)
+    assert len(duplicates.scan(kb)["merged"]) == len(called) == 1
 
 
 def test_e1_a_narrower_catalyst_pass_keeps_the_buttons_position(kb, monkeypatch):

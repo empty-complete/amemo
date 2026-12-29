@@ -962,8 +962,10 @@ def scan(conn: psycopg.Connection, *, agent: str = CATALYST, auto: bool | None =
     from . import merges, records
     records._require_autocommit(conn)
     team = _team(conn)
-    # явное auto=True (команда владельца) не обходит сервер команды; auto=None — настройка
-    auto = auto_setting(conn) if auto is None else (auto and not team)
+    # явное auto=True (команда владельца) не обходит сервер команды; auto=None — настройка, и выключенная посреди
+    # обхода она действует со следующей пары
+    by_setting = auto is None
+    auto = auto_setting(conn) if by_setting else (auto and not team)
     if not team:
         _close_unfit(conn, records._now())
     place = _position(conn)
@@ -1009,7 +1011,8 @@ def scan(conn: psycopg.Connection, *, agent: str = CATALYST, auto: bool | None =
         older, newer = pair["older"], pair["newer"]
         if older in gone or newer in gone:
             return
-        if auto and _own_trouble(conn, "the look at it", lambda: auto_blocker(conn, pair) or "clear") == "clear":
+        if auto and (not by_setting or auto_setting(conn)) and _own_trouble(
+                conn, "the look at it", lambda: auto_blocker(conn, pair) or "clear") == "clear":
             done = write("the merge", lambda: join(pair))
             if done is not None:
                 gone.add(newer)
@@ -1027,8 +1030,8 @@ def scan(conn: psycopg.Connection, *, agent: str = CATALYST, auto: bool | None =
         for pair in found:
             settle(pair)
     except Exception:
-        if cut and not conn.closed:
-            _keep_position(conn, place)           # оставшиеся пары найдёт следующий поиск
+        if not conn.closed:
+            _keep_position(conn, place)           # оставшиеся пары найдёт следующий поиск, и когда круг был кончен
         raise
     return out
 

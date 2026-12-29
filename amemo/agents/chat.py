@@ -1000,11 +1000,13 @@ def _statistics(conn):
 # Только явная просьба — глагол «найти / показать / проверить» и «дубликаты» в начале, или одно слово «дубликаты»
 # (C3): «Дублин», «дублёр», «дублирование», «не ищи дубликаты, а…» остаются вопросами к модели, у которой есть свой
 # {"action":"duplicates"}. join — приказ «объедини дубликаты» (o16-83-2): только он, сказанный этими словами, что-то
-# объединяет; что модель выбрала сама, лишь показывается. Новое слово приказа — и в JOINS страницы (talk/sent.ts)
+# объединяет; что модель выбрала сама, лишь показывается. «Убери повторы» — обычно просьба о тексте, не о записях.
+# Новое слово приказа — и в JOINS страницы (talk/sent.ts)
 DUPLICATES_ASK = re.compile(
     r"^\W*(?:(?:пожалуйста|please)\W+)?(?:"
     r"(?P<join>(?:объедини(?:те|ть)?|убери(?:те)?|убрать)\s+(?:мне\s+)?(?:все\s+)?(?:явные\s+)?"
-    r"(?:дубликат\w*|дубли|повторы)(?:\s+записей)?"
+    r"(?:дубликат\w*|дубли|(?<=явные\s)повторы|повторы(?=\s+записей))(?:\s+записей)?"
+    r"|объедини(?:те|ть)?\s+(?:мне\s+)?(?:все\s+)?повторы"
     r"|(?:merge|join)\s+(?:all\s+)?(?:the\s+|my\s+)?(?:clear\s+)?(?:duplicates|duplicate\s+records|dupes))"
     r"(?:\W+(?:пожалуйста|please))?"
     r"|"
@@ -1021,6 +1023,8 @@ OWN_NOTE = {"ru": "Просмотрены только ваши кристалл
             "en": "Only your own crystals were looked through, not the cloud ones."}
 # what an order has joined: the number is counted by the service, no model says it
 JOINED = {"ru": "Объединено: {n}. Отменить можно в записи.", "en": "Merged: {n}. Undo is on the record page."}
+# a failure or a right taken away ended the order midway
+JOINED_NOT_ALL = {"ru": "Дальше не вышло: повторите.", "en": "The rest did not work: ask again."}
 
 
 def wants_duplicates(question: str) -> bool:
@@ -1028,9 +1032,9 @@ def wants_duplicates(question: str) -> bool:
 
 
 def orders_joining(question: str) -> bool:
-    """«Объедини дубликаты»: приказ, а не просьба показать."""
+    """«Объедини дубликаты»: приказ, а не просьба показать и не вопрос («Объединить дубликаты?»)."""
     found = DUPLICATES_ASK.search(question or "")
-    return bool(found and found["join"])
+    return bool(found and found["join"] and "?" not in question)
 
 
 def _join_clear(conn, owner, asking) -> tuple[int, bool]:
@@ -1427,7 +1431,9 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
     news, joins = None, False
     topic = news_topic(payload.get("question", "")) if task == "ask" else None
     if task == "ask" and wants_duplicates(payload.get("question", "")):
-        task, joins = "duplicates", orders_joining(payload["question"])
+        # words drawn over in a record: the order may be about them, so the pairs are only shown
+        task = "duplicates"
+        joins = orders_joining(payload["question"]) and not any("selected" in o for o in opened)
     elif topic == "":
         task = "news"
     elif topic is not None:
@@ -1821,14 +1827,17 @@ def _work(conn, row, asking, activity, *, login, owner, slot, agent, env, config
 
 def _keep_joined(conn, row, asking, activity, *, login, owner, slot, config, asks):
     """The answer to an order to join duplicates that was stopped or has failed after a join: these records stay joined,
-    so their number is told. It names no record, and a right changed meanwhile does not hold it back."""
+    so their number is told. It names no record, and a right changed meanwhile does not hold it back. Without the base
+    nothing can be kept: the number is in the log."""
+    said, n = "ru" if spoken(config) == "ru" else "en", len(asking.joined)
+    answer = JOINED[said].format(n=n)
     try:
         activity.save(asking)
         cut = False
-        log.warning("the work after a join of duplicates has failed", exc_info=True)
+        answer += " " + JOINED_NOT_ALL[said]
+        log.warning("the work after a join of duplicates has failed, joined: %d", n, exc_info=True)
     except ChatError:                               # «Стоп»
         cut = True
-    answer = JOINED["ru" if spoken(config) == "ru" else "en"].format(n=len(asking.joined))
     return _keep_answer(conn, row, asking, activity, Tail(followups=[]), answer, cut=cut, login=login, owner=owner,
                         slot=slot, asks=asks)
 
