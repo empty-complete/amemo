@@ -904,7 +904,7 @@ async def document_settings(request: Request) -> JSONResponse:
         try:
             await run_in_threadpool(run)
         except doc_settings.DocSettingsError as e:
-            raise problems.Problem(e.status, e.code, str(e)) from None
+            raise problems.Problem(e.status, e.code, str(e), **e.extra) from None
         if "semantic" in body:
             state.provider_chosen = False         # выбрать provider заново: смысловой канал включили или выключили
             wake = getattr(state, "embed_wake", None)

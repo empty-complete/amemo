@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { i18n } from "../../app/i18n";
+import { problem } from "../../mocks/documents";
 import session from "../../mocks/fixtures/session.json";
 import update from "../../mocks/fixtures/updates.json";
 import { chatHandlers } from "../../mocks/handlers-chat";
@@ -842,6 +843,23 @@ test("a failed retry expires with the trouble even when the window stays open", 
   change("available");
   await win.findByText("Update to 0.1.0a2");
   expect(win.queryByRole("alert")).toBeNull();
+});
+
+test("the update refusal names the backup remedy in the trouble window", async () => {
+  const user = userEvent.setup();
+  resetUpdates();
+  server.use(
+    http.post("/api/v1/updates/install", () =>
+      problem(409, "backup_required", { detail: "raw diagnosis", backup_issue: "no_space" }),
+    ),
+  );
+  const { bar: footer } = await bar();
+  await user.click(await within(footer).findByRole("button", { name: "Update to 0.1.0a2" }));
+  const win = within(await screen.findByRole("dialog"));
+  await user.click(win.getByRole("button", { name: "Update" }));
+  const alert = await win.findByRole("alert");
+  expect(alert).toHaveTextContent("Free up space for the backup.");
+  expect(alert).not.toHaveTextContent("raw diagnosis");
 });
 
 test("the browser waits for the install result before saying Done", async () => {

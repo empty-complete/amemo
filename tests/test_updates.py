@@ -5,6 +5,7 @@ HTTP /updates по строгой схеме контракта, `amemo update`,
 
 GitHub, PyPI, pip, pipx, бэкап, часы и os.execv — подставные: ничего не ставится и не перезапускается по-настоящему
 (tests/conftest.py сверх того выключает сеть, установку и execv у всех тестов)."""
+import errno
 import hashlib
 import json
 import os
@@ -568,7 +569,7 @@ def test_cli_install_backs_up_right_after_install(tmp_path):
 def test_backup_required_when_backup_is_impossible(tmp_path):
     pip = Pip(report={"version": NEXT, "migrations": ["0014_next.sql"], "ui": True})
     updater = make(tmp_path, pip=pip)
-    updater.backup_problem = lambda: "нет pg_dump: нужен клиент PostgreSQL 18"
+    updater.backup_problem = lambda: updates.BackupProblem("pg_dump", "нет pg_dump: нужен клиент PostgreSQL 18")
     updater.check()
     status = updater.install()
     assert "install" not in pip.events
@@ -576,14 +577,32 @@ def test_backup_required_when_backup_is_impossible(tmp_path):
     with pytest.raises(updates.UpdateError) as refused:          # ручное «Обновить» — тоже после бэкапа
         updater.ready_to_install()
     assert refused.value.code == "backup_required"
+    assert refused.value.extra == {"backup_issue": "pg_dump"}
     updater.backup_problem = lambda: None                         # клиент появился — можно снова
     assert updater.ready_to_install() == NEXT
+
+
+@pytest.mark.parametrize("number,issue", [(errno.ENOSPC, "no_space"), (errno.EACCES, "no_rights"),
+                                          (errno.ENOTDIR, "no_folder")])
+def test_backup_folder_problem_uses_a_code_without_a_path(tmp_path, monkeypatch, number, issue):
+    from amemo import backup
+
+    updater = make(tmp_path)
+    monkeypatch.setattr(backup, "_tool", lambda name: name)
+
+    def denied(path, **kw):
+        raise OSError(number, "backup folder unavailable")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "mkdir", denied)
+        blocked = updates.Updater.backup_problem(updater)
+    assert blocked is not None and blocked.code == issue
 
 
 def test_backup_problem_found_before_install(tmp_path):
     pip = Pip(report={"version": NEXT, "migrations": ["0014_next.sql"], "ui": True})
     updater = make(tmp_path, pip=pip)
-    updater.backup_problem = lambda: "нет места на диске"
+    updater.backup_problem = lambda: updates.BackupProblem("no_space", "нет места на диске")
     updater.check()
     assert "нет места" in updater.install()["message"] and "install" not in pip.events
 
@@ -1032,17 +1051,18 @@ def test_http_install_refusals_409(http, tmp_path):
     client, updater = http(person=True, kind="docker", reason="образ Docker")
     updater.check()
     body = problem(client.post(f"{V1}/updates/install"), 409, "update_unsupported", "/updates/install", "post")
-    assert "docker compose" in body["detail"]
+    assert "docker compose" in body["detail"] and body["update_method"] == "docker"
 
 
 def test_http_backup_required_409(http):
     client, updater = http(person=True, pip=Pip(report={"version": NEXT, "migrations": ["0014_next.sql"],
                                                          "ui": True}))
-    updater.backup_problem = lambda: "нет pg_dump"
+    updater.backup_problem = lambda: updates.BackupProblem("pg_dump", "нет pg_dump")
     updater.check()
     updater.install()
     body = problem(client.post(f"{V1}/updates/install"), 409, "backup_required", "/updates/install", "post")
-    assert "нет pg_dump" in body["detail"]
+    assert "нет pg_dump" in body["detail"] and body["backup_issue"] == "pg_dump"
+    assert client.get(f"{V1}/updates").json()["backup_issue"] == "pg_dump"
 
 
 def test_http_auto_off_by_setting_409(http):

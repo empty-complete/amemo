@@ -3,6 +3,7 @@ import { useExitAnimation } from "@react-aria/utils";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ApiError, problemText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { migrationQuery } from "../../api/queries/migrations";
 import { refreshTeam, remoteApi } from "../../api/queries/team";
@@ -110,7 +111,7 @@ function useTrouble(local: boolean, open: boolean) {
         state === "ready" || state === "restarting" || (state === "idle" && current === entry.version);
       const reason = rollback?.version === entry.version ? rollback?.reason : undefined;
       if (installed && !reason) return reply(entry, "done");
-      reply(entry, "failed", reason || readMessage(message).raw);
+      reply(entry, "failed", reason || readMessage(message, result.backup_issue).raw);
     },
     [reply],
   );
@@ -149,8 +150,9 @@ function useTrouble(local: boolean, open: boolean) {
         return updateReply(e, result);
       }
       reply(e, ok ? "done" : "failed");
-    } catch {
-      reply(e, "failed");
+    } catch (error) {
+      const why = e.id === "update" && error instanceof ApiError ? problemText(error) : undefined;
+      reply(e, "failed", why);
     }
   };
   // A failure belongs only to the same entry in this opening of the window.

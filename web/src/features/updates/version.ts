@@ -36,7 +36,7 @@ export function versionRow(
   });
   if (s.install === "docker") return row(t("updates.manual_docker"), null, { info: t("updates.docker") });
 
-  const { known, raw } = readMessage(s.message);
+  const { known, raw } = readMessage(s.message, s.backup_issue);
   // In the browser the Windows service directs the person to the tray menu.
   const tray = s.auto_locked && (app || s.install === "source");
   const about = tray ? t("updates.locked") : s.auto_locked ? t("error.code.auto_update_off") : "";

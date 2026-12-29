@@ -107,6 +107,64 @@ export function problemText(err: ApiError): string {
   return err.extra.cut === true ? `${text.replace(/\.$/, "")}. ${i18n.t("error.partly")}` : text;
 }
 
+/** Старые службы присылали в missing имя пакета, версию и пояснение в скобках. Берём только имя. */
+function missingPacks(extra: Record<string, unknown>): string[] {
+  const names = extra.pack_names;
+  const list = Array.isArray(names) ? names : extra.missing;
+  if (!Array.isArray(list)) return [];
+  return list.flatMap((item) => {
+    if (typeof item !== "string") return [];
+    const name = Array.isArray(names) ? item : item.split(" ")[0];
+    return name && /^[a-zA-Z0-9][\w.-]*$/.test(name) ? [name] : [];
+  });
+}
+
+/** И в отказе, и в состоянии обновления причина одна. */
+export function backupText(issue: unknown): string {
+  switch (issue) {
+    case "no_space":
+    case "no_rights":
+    case "no_folder":
+    case "pg_dump":
+    case "no_database":
+      return i18n.t(`error.help.${issue}`);
+    default:
+      return i18n.t("error.code.backup_required");
+  }
+}
+
+function guidance({ code, extra }: ApiError): string | undefined {
+  if (code === "backup_required") return backupText(extra.backup_issue);
+  if (code === "update_unsupported") {
+    const method = extra.update_method;
+    if (method === "docker" || method === "source" || method === "team") {
+      return i18n.t(`error.help.${method}`);
+    }
+  }
+  if (code === "bundle_pack_missing") {
+    const packs = missingPacks(extra);
+    const key = packs.includes("mine") ? "error.help.export_packs" : "error.help.packs";
+    if (packs.length) return i18n.t(key, { names: packs.join(", ") });
+  }
+  if (code === "env_override" && Array.isArray(extra.variables)) {
+    const names = extra.variables.filter((v) => typeof v === "string" && /^AMEMO_[A-Z_]+$/.test(v));
+    if (names.length) return i18n.t("error.help.variable", { names: names.join(", ") });
+  }
+  if (code === "settings" && typeof extra.settings_file === "string") {
+    const file = extra.settings_file.split(/[\\/]/).at(-1);
+    const line = extra.settings_line;
+    if (file && !/[\r\n]/.test(file)) {
+      if (typeof line === "number" && Number.isSafeInteger(line) && line > 0)
+        return i18n.t("error.help.line", { file, line });
+      return i18n.t("error.help.file", { file });
+    }
+  }
+  const language = extra.ocr_language;
+  if (code === "download_failed" && typeof language === "string" && /^[a-z_]{3,}$/.test(language)) {
+    return i18n.t("error.help.language", { language });
+  }
+}
+
 function plainText(err: ApiError): string {
   // a refused note names the rules it breaks (problem extension rules), in the language of the screen
   const rules = Array.isArray(err.extra.rules)
@@ -119,7 +177,7 @@ function plainText(err: ApiError): string {
   if (err.status === 0) return err.title;
   // отказ проверки называет замечание: слова «Отклонено проверкой.» без него ничего не говорят
   if (err.code === "check_rejected" && err.issues.length) return rejectedText(err.issues);
-  return err.title;
+  return guidance(err) ?? err.title;
 }
 
 /** При чтении страницы без своего объяснения достаточно назвать действие и дать повторить. */

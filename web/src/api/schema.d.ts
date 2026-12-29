@@ -10768,6 +10768,20 @@ export interface components {
             detail?: string;
             /** @description refusals: bad_request — the request does not fit the contract; a limit a person can reach on a screen has its own code (too_long, too_many_chosen, export_full, …). session_old (403) — a write of the page of the app with the cookie of an earlier start: nothing is written, GET /session gives a new cookie. detail is English, for agents and logs: a screen shows its own words for a code it knows */
             code?: string;
+            /** @description Names of missing packs for bundle_pack_missing, without diagnostic text. */
+            pack_names?: string[];
+            /** @description Environment variables that lock this setting for env_override. */
+            variables?: string[];
+            /** @description Settings file name without its directory for settings. */
+            settings_file?: string;
+            /** @description Line of the TOML error in settings_file, when known. */
+            settings_line?: number;
+            /** @description Language code for download_failed. */
+            ocr_language?: string;
+            /** @description How to update for update_unsupported (source, docker, team or manual). */
+            update_method?: string;
+            /** @description Reason for backup_required (no_space, no_rights, no_folder, pg_dump or no_database). */
+            backup_issue?: string;
             /**
              * Format: uuid
              * @description The missing chat upload on file_gone.
@@ -14398,6 +14412,8 @@ export interface components {
             checked_at: string | null;
             /** @description Словами: что произошло и что делать */
             message: string;
+            /** @description Reason for backup_required (no_space, no_rights, no_folder, pg_dump or no_database). */
+            backup_issue?: string;
             /** @description Обновление до версии новее текущей не встало, и причина — ошибка, с которой упал его шаг (бэкап, загрузка, установка); null — такого нет. by: app — приложение для Windows (метка skipped_runtime в его state.json), service — сама служба (версия в списке не вставших). POST /updates/retry снимает метку. */
             rolled_back?: {
                 version: string;

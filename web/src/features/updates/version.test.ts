@@ -122,6 +122,13 @@ test("a diagnostic for a different release warns without offering to retry it", 
   });
 });
 
+test("an available release names the backup remedy without the service message", () => {
+  const message = "Version 0.1.0a2 is available, but a backup is required: path not found\n/private/path";
+  const status = { ...available, message, backup_issue: "no_folder" };
+  expect(versionRow(status, i18n.t, options).info).toBe("Проверьте путь к папке бэкапов.");
+  expect(readMessage(message).raw).toBe("Сначала сделайте бэкап.");
+});
+
 test("a rollback uses the service retry operation", () => {
   const reason = "missing web interface build.";
   const status: UpdateStatus = {

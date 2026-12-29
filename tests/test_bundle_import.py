@@ -188,6 +188,7 @@ def test_pack_without_copy_in_bundle_still_refuses(pg, pg2, monkeypatch, store, 
     with pytest.raises(bundle.BundleError) as e:
         bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER, dry_run=True)
     assert e.value.code == "bundle_pack_missing"
+    assert "ontology" in e.value.details["pack_names"]
     assert not (packs.installed_root() / "ontology").exists()
 
 
@@ -1076,6 +1077,7 @@ def test_own_kind_without_packs_is_pack_missing(pg, pg2, monkeypatch, store, sto
     with pytest.raises(bundle.BundleError, match="mine") as e:
         bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER, dry_run=True)
     assert e.value.code == "bundle_pack_missing" and "with_packs" in str(e.value)
+    assert e.value.details["pack_names"] == ["mine"]
     # в свою же базу — без packs/: пакет mine той же версии и digest уже есть
     assert bundle.import_(pg, store, tmp_path / "b", agent=PERSON).counts["unchanged"] == 1
 

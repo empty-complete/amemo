@@ -10978,6 +10978,13 @@ components:
         status: { type: integer }
         detail: { type: string }
         code: { type: string, description: "refusals: bad_request — the request does not fit the contract; a limit a person can reach on a screen has its own code (too_long, too_many_chosen, export_full, …). session_old (403) — a write of the page of the app with the cookie of an earlier start: nothing is written, GET /session gives a new cookie. detail is English, for agents and logs: a screen shows its own words for a code it knows" }
+        pack_names: { type: array, items: { type: string }, description: "Names of missing packs for bundle_pack_missing, without diagnostic text." }
+        variables: { type: array, items: { type: string }, description: "Environment variables that lock this setting for env_override." }
+        settings_file: { type: string, description: "Settings file name without its directory for settings." }
+        settings_line: { type: integer, description: "Line of the TOML error in settings_file, when known." }
+        ocr_language: { type: string, description: "Language code for download_failed." }
+        update_method: { type: string, description: "How to update for update_unsupported (source, docker, team or manual)." }
+        backup_issue: { type: string, description: "Reason for backup_required (no_space, no_rights, no_folder, pg_dump or no_database)." }
         file_id: { type: string, format: uuid, description: "The missing chat upload on file_gone." }
         question_thread: { type: string, format: uuid, description: "The chat that keeps the question that got no answer" }
         issues: { type: array, items: { $ref: "#/components/schemas/CheckIssue" }, description: "у check_rejected — все замечания отчёта" }
@@ -13932,6 +13939,7 @@ components:
         state: { type: string, enum: [idle, checking, available, installing, ready, restarting, failed] }
         checked_at: { type: [string, "null"], format: date-time, description: "Последняя проверка релизов; null — ещё не было" }
         message: { type: string, description: "Словами: что произошло и что делать" }
+        backup_issue: { type: string, description: "Reason for backup_required (no_space, no_rights, no_folder, pg_dump or no_database)." }
         rolled_back:
           type: [object, "null"]
           description: >-

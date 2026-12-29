@@ -240,7 +240,7 @@ def to_problem(exc: BaseException) -> Problem:
     if isinstance(exc, team.TeamError):        # и remote.RemoteError — его наследник; extra — identity_taken reason
         return Problem(exc.status, exc.code, message, **exc.extra)
     if isinstance(exc, updates.UpdateError):
-        return Problem(400 if exc.code == "bad_request" else 409, exc.code, message)
+        return Problem(400 if exc.code == "bad_request" else 409, exc.code, message, **exc.extra)
     if isinstance(exc, bundle.BundleError):
         problem = Problem(422, exc.code or "bundle_invalid", message)
         problem.extra = dict(exc.details)        # ключи деталей — любые, в том числе detail и headers

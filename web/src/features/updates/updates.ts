@@ -2,7 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore } from "react";
 import { api, data } from "../../api/client";
-import { ApiError } from "../../api/errors";
+import { ApiError, backupText } from "../../api/errors";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 
@@ -116,9 +116,12 @@ export function postponed(raw: string, version: string) {
   );
 }
 
-/** Split the service message into marks and diagnostics, shown raw. */
-export function readMessage(message: string | null | undefined) {
+/** A backup refusal uses the same local words as the install button. */
+export function readMessage(message: string | null | undefined, backupIssue?: string) {
   const known: { key: UpdateMark; v?: string }[] = [];
+  if (backupIssue || /^Version \S+ is available, but a backup is required\b/m.test(message ?? "")) {
+    return { known, raw: backupText(backupIssue) };
+  }
   const raw: string[] = [];
   for (const line of (message ?? "").split("\n")) {
     const text = line.trim();

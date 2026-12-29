@@ -53,6 +53,7 @@ auto из веба, ETag и список релизов, итог проверк
 from __future__ import annotations
 
 import contextlib
+import errno
 import importlib
 import importlib.metadata
 import importlib.util
@@ -115,9 +116,17 @@ class UpdateError(ValueError):
     """Отказ обновления, который служба отдаёт как 409 с кодом: update_unsupported, backup_required, no_update,
     update_busy, auto_update_off."""
 
-    def __init__(self, code: str, message: str):
+    def __init__(self, code: str, message: str, **extra):
         super().__init__(message)
         self.code = code
+        self.extra = extra
+
+
+@dataclass(frozen=True)
+class BackupProblem:
+    """Причина для окна и подробность для журнала и командной строки."""
+    code: str
+    detail: str
 
 
 class NetworkError(Exception):
@@ -638,10 +647,13 @@ class Updater:
         if rolled is not None and rolled["by"] == "app":     # у службы причина уже в её сообщении «Update to X failed»
             line = f"The update to {rolled['version']} failed: {' '.join(rolled['reason'].split())}"
             message = f"{line}\n{message}"
+        need = data.get("backup_needed") or {}
+        issue = need.get("issue") if latest and need.get("version") == latest["version"] else None
         return {"current": self.current, "latest": {"version": latest["version"], "url": latest.get("url")}
                 if latest else None, "channel": channel(self.current), "install": self.kind.kind,
                 "auto": self.auto(data), "auto_locked": not self.settings.auto_update, "state": state,
                 "checked_at": data.get("checked_at"), "message": message, "rolled_back": rolled,
+                **({"backup_issue": issue} if state == "available" and issue else {}),
                 "can_restart": state == "ready" and self.kind.can_install and not self.windows
                 and self.free is not None and not self._restart_asked}
 
@@ -796,17 +808,21 @@ class Updater:
 
     # --- установка ---
 
-    def backup_problem(self) -> str | None:
+    def backup_problem(self) -> BackupProblem | None:
         """Почему бэкап сейчас невозможен (нет клиента PostgreSQL 18, папка бэкапов не создаётся) или None."""
         from . import backup
 
         try:
             backup._tool("pg_dump")
             Path(self.settings.backups).mkdir(parents=True, exist_ok=True)
-        except (backup.BackupError, OSError) as e:
-            return str(e)
+        except backup.BackupError as e:
+            return BackupProblem("pg_dump", str(e))
+        except OSError as e:
+            code = {errno.ENOSPC: "no_space", errno.EACCES: "no_rights", errno.EPERM: "no_rights",
+                    errno.EROFS: "no_rights"}.get(e.errno or 0, "no_folder")
+            return BackupProblem(code, str(e))
         if not self.settings.dsn:
-            return "no database configured (AMEMO_DSN)"
+            return BackupProblem("no_database", "no database configured (AMEMO_DSN)")
         return None
 
     def _make_backup(self) -> dict:
@@ -823,7 +839,12 @@ class Updater:
         if not self.kind.can_install:
             version = latest["version"] if latest else None
             reason = self.kind.reason or "This installation does not update automatically"
-            raise UpdateError("update_unsupported", f"{reason}: {self.kind.advice(version)}")
+            method = "manual"
+            if self.kind.kind == "docker":
+                method = "team" if _truthy(os.environ.get("AMEMO_TEAM_SERVER")) else "docker"
+            elif self.kind.kind == "source" and not self.kind.direct_install:
+                method = "source"
+            raise UpdateError("update_unsupported", f"{reason}: {self.kind.advice(version)}", update_method=method)
         if latest is None:
             raise UpdateError("no_update", "No updates available. Run amemo update check to check again.")
         if data.get("state") in ("ready", "restarting"):
@@ -840,7 +861,8 @@ class Updater:
             problem = self.backup_problem()
             if problem is not None:
                 raise UpdateError("backup_required", f"Version {latest['version']} has new migrations, "
-                                                     f"but the database cannot be backed up: {problem}")
+                                                     f"but the database cannot be backed up: {problem.detail}",
+                                  backup_issue=problem.code)
         return latest["version"]
 
     def start_install(self) -> dict:
@@ -992,8 +1014,8 @@ class Updater:
         if migrations:
             problem = self.backup_problem()        # сам бэкап — прямо перед перезапуском (watch)
             if problem is not None:
-                return self._set("available", None, "backup required", version, detail=problem,
-                                 backup_needed={"version": version, "reason": problem})
+                return self._set("available", None, "backup required", version, detail=problem.detail,
+                                 backup_needed={"version": version, "reason": problem.detail, "issue": problem.code})
         with contextlib.suppress(Exception):
             self.before_install()
         step = self._run_all(kind.steps(version, str(wanted), self.python))
@@ -1137,7 +1159,8 @@ class Updater:
         version = installed.get("version")
         manifest = installed.get("backup")
         if installed.get("migrations") is not False:
-            problem = self.backup_problem()
+            blocked = self.backup_problem()
+            problem = blocked.detail if blocked else None
             if problem is None:
                 try:
                     manifest = self._make_backup().get("manifest")
