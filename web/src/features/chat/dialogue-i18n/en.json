@@ -310,6 +310,7 @@
     "when_tomorrow": "tomorrow at {{time}}",
     "when_date": "on {{date}} at {{time}}",
     "waiting_subscription": "{{limit}}, answer {{when}}",
+    "waiting_revision": "{{limit}}, continues {{when}}",
     "waiting_estimated": "{{limit}}, tries again {{when}}",
     "waiting_until": "Continues {{when}}",
     "waiting_runs": "Continues {{when}}: no runs left for today",
@@ -320,9 +321,9 @@
     "waiting_soon": "Continues now",
     "asking_soon": "Will ask now",
     "programs": "Claude Code or Codex",
-    "pay": "Continue for up to {{cost}}?",
-    "pay_step": "Continue for up to {{cost}} per step?",
-    "pay_unknown": "Continue at an unknown price?",
+    "pay": "Continue now for up to {{cost}}?",
+    "pay_step": "Continue now for up to {{cost}} per step?",
+    "pay_unknown": "Continue now at an unknown price?",
     "sign_in": "Sign in"
   },
   "refused": {

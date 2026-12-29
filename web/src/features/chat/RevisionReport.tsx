@@ -256,7 +256,12 @@ export function RevisionReport({
       className="cat-report"
     >
       {asking ? (
-        <ResourceDecision job={r.job} refresh={refresh} after={() => stateLine.current} resume />
+        <ResourceDecision
+          job={{ ...r.job, intent: "deep_revision" }}
+          refresh={refresh}
+          after={() => stateLine.current}
+          resume
+        />
       ) : (
         <p ref={stateLine} role="status" className="cat-result__state">
           {[
