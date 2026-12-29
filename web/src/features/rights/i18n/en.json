@@ -6,7 +6,7 @@
     "read": "Read",
     "deny": "No access",
     "own_info": "Writing: links, tags, edits.\nOnly a person can delete\nor publish.",
-    "program_info": "amemo asks the app\nfor this, but cannot\nforce it.",
+    "program_info": "A request, not a lock.\nThe app can still read\nwhat is closed.",
     "cloud_info": "The other members see\nthe changes at once.",
     "crystals_one": "{{count}} crystal",
     "crystals_few": "{{count}} crystals",
