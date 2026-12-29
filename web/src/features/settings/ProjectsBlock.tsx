@@ -15,7 +15,7 @@ import { Leaving } from "../../ui/Leaving";
 import { MovingRows, shortOrder } from "../../ui/motion/RowsMove";
 import { useFolderPicker } from "../../ui/pickFolder";
 import { Window, WindowFoot } from "../../ui/Window";
-import { DiscardText } from "./DiscardText";
+import { Guard, useLoss } from "../connections/Guard";
 import { PageHead } from "./PageHead";
 import { Fault, Group, Item, None, Row } from "./Row";
 import "./i18n/load";
@@ -220,9 +220,8 @@ function BindForm({
   onCancel: () => void;
 }) {
   const { t } = useTranslation();
-  const [discard, ask] = useState(false);
   const [path, setPath] = useState("");
-  const cancel = () => (path ? ask(!discard) : onCancel());
+  const loss = useLoss(!!path, onCancel);
   const picker = useFolderPicker();
   const bind = useMutation({
     mutationFn: projectApi.bind,
@@ -246,60 +245,67 @@ function BindForm({
     <Window
       title={t("storage.folder_window")}
       busy={bind.isPending}
-      onOpenChange={(open) => !open && cancel()}
+      onOpenChange={(open) => !open && loss.close()}
     >
-      {discard && <DiscardText back={() => ask(false)} close={onCancel} />}
       <form
-        hidden={discard}
         aria-label={t("storage.folder_window")}
         onSubmit={(event) => {
           event.preventDefault();
-          if (valid && !bind.isPending) bind.mutate({ path: path.trim(), crystal, force: replace });
+          if (valid && !bind.isPending && !loss.asking)
+            bind.mutate({ path: path.trim(), crystal, force: replace });
         }}
       >
-        <Group>
-          <Row
-            label={t("storage.folder_label")}
-            info={t("storage.folder_info")}
-            value={!typed && path ? path : undefined}
-            fault={why || (path && !valid && t("storage.full_path"))}
-            hint={picker.failed && t("crystals.project_folder_typed")}
-          >
-            {typed ? (
-              <input
-                className="fld"
-                aria-label={t("storage.folder_label")}
-                value={path}
-                spellCheck={false}
-                autoComplete="off"
-                disabled={bind.isPending}
-                // biome-ignore lint/a11y/noAutofocus: opened on the person's press
-                autoFocus
-                placeholder={t("crystals.project_folder_placeholder")}
-                onChange={(event) => edited(event.target.value)}
-              />
-            ) : (
-              <Button
-                size="sm"
-                variant="outline"
-                isDisabled={picker.open || bind.isPending}
-                onPress={async () => {
-                  const picked = await picker.pick(path);
-                  if (picked) edited(picked);
-                }}
-              >
-                {t("storage.choose")}
-              </Button>
-            )}
-          </Row>
-        </Group>
+        <div className="setdraft" inert={loss.asking}>
+          <Group>
+            <Row
+              label={t("storage.folder_label")}
+              info={t("storage.folder_info")}
+              value={!typed && path ? path : undefined}
+              fault={why || (path && !valid && t("storage.full_path"))}
+              hint={picker.failed && t("crystals.project_folder_typed")}
+            >
+              {typed ? (
+                <input
+                  className="fld"
+                  aria-label={t("storage.folder_label")}
+                  value={path}
+                  spellCheck={false}
+                  autoComplete="off"
+                  disabled={bind.isPending}
+                  // biome-ignore lint/a11y/noAutofocus: opened on the person's press
+                  autoFocus
+                  placeholder={t("crystals.project_folder_placeholder")}
+                  onChange={(event) => edited(event.target.value)}
+                />
+              ) : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  isDisabled={picker.open || bind.isPending}
+                  onPress={async () => {
+                    const picked = await picker.pick(path);
+                    if (picked) edited(picked);
+                  }}
+                >
+                  {t("storage.choose")}
+                </Button>
+              )}
+            </Row>
+          </Group>
+        </div>
         <WindowFoot>
-          <Button size="sm" variant="ghost" isDisabled={bind.isPending} onPress={cancel}>
-            {t("crystals.project_cancel")}
-          </Button>
-          <Button type="submit" size="sm" isDisabled={!valid} isPending={bind.isPending}>
-            {t(replace ? "crystals.project_replace" : "crystals.project_bind_do")}
-          </Button>
+          {loss.asking ? (
+            <Guard text={t("storage.lose_text")} back={loss.back} onClose={onCancel} />
+          ) : (
+            <>
+              <Button size="sm" variant="ghost" isDisabled={bind.isPending} onPress={loss.close}>
+                {t("crystals.project_cancel")}
+              </Button>
+              <Button type="submit" size="sm" isDisabled={!valid} isPending={bind.isPending}>
+                {t(replace ? "crystals.project_replace" : "crystals.project_bind_do")}
+              </Button>
+            </>
+          )}
         </WindowFoot>
       </form>
     </Window>

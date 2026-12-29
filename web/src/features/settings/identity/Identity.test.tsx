@@ -187,6 +187,7 @@ test("a cancelled save window changes nothing: the key stays «Не сохран
   expect(screen.getByRole("dialog")).toBeInTheDocument();
   await user.click(within(dialog).getByRole("button", { name: "Отмена" }));
   expect(within(dialog).getByText("Набранное пропадёт.")).toBeInTheDocument();
+  expect(password).toBeVisible();
   await user.click(within(dialog).getByRole("button", { name: "Назад" }));
   expect(password).toHaveValue(SAMPLE_PASSWORD);
 });

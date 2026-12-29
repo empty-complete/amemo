@@ -37,6 +37,7 @@ test("creation rejects a duplicate, keeps the name on Back, and saves on Enter",
   expect(screen.getByRole("alert")).toHaveTextContent("Кристалл с таким именем уже есть.");
   expect(screen.getByRole("button", { name: "Создать" })).toBeDisabled();
   await user.keyboard("{Escape}");
+  expect(field).toBeVisible();
   await user.click(await screen.findByRole("button", { name: "Назад" }));
   const kept = screen.getByRole("textbox", { name: "Имя" });
   expect(kept).toHaveValue("основной");
@@ -291,7 +292,8 @@ test("projects: refusals in the person's language, and a stale project unbinds w
   expect(await within(form).findByText("Папка не найдена.")).toBeInTheDocument();
   await user.click(within(form).getByRole("button", { name: "Отмена" }));
   const guard = screen.getByRole("dialog", { name: "Папка для агентов" });
-  expect(within(guard).getByRole("alert")).toHaveTextContent("Набранное пропадёт.");
+  expect(within(guard).getByText("Набранное пропадёт.").closest(".modal__foot")).toBeTruthy();
+  expect(form).toBeVisible();
   expect(within(guard).getByRole("button", { name: "Назад" })).toHaveFocus();
   await user.click(within(guard).getByText("Закрыть"));
   const [row] = within(screen.getByRole("list", { name: "Проекты" })).getAllByRole("listitem");

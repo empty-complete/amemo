@@ -13,6 +13,7 @@ import { Leaving } from "../../ui/Leaving";
 import { RegionState } from "../../ui/RegionState";
 import { Select } from "../../ui/Select";
 import { Window, WindowFoot } from "../../ui/Window";
+import { Guard, useLoss } from "../connections/Guard";
 import { type Crystal, rememberTarget, sortCrystals, useTarget } from "../crystals/choice";
 import { migrationView, useMigrationOpen } from "../crystals/migrationView";
 import { useSetsRights } from "../rights/rights";
@@ -22,7 +23,6 @@ import { linkState, STOPPED, writeGate } from "../team/state";
 import { UnfinishedRow } from "../team/Unfinished";
 import { accessKey, loginHint } from "../team/words";
 import { AgentRow, canBind, FolderRow, KindsRow, RecordsRow } from "./CrystalRows";
-import { DiscardText } from "./DiscardText";
 import { MergeDialog } from "./MergeDialog";
 import { PageHead } from "./PageHead";
 import { ProjectsBlock } from "./ProjectsBlock";
@@ -414,8 +414,8 @@ function Name({ crystals, current, close }: { crystals: Crystal[]; current?: Cry
   const { t } = useTranslation();
   const qc = useQueryClient();
   const [draft, setDraft] = useState<string | null>(null);
-  const [discard, ask] = useState(false);
   const original = current?.name ?? "";
+  const loss = useLoss(draft !== null && draft !== original, () => close?.());
   const name = (draft ?? original).trim();
   const same = name.toLocaleLowerCase();
   const taken = crystals.some((c) => c !== current && c.name.toLocaleLowerCase() === same);
@@ -468,26 +468,30 @@ function Name({ crystals, current, close }: { crystals: Crystal[]; current?: Cry
     </Row>
   );
   if (!close) return field;
-  const cancel = () => (draft !== null && draft !== original ? ask(!discard) : close());
   const warning = current ? "storage.lose_text" : "storage.discard";
   return (
     <Window
       title={t(current ? "crystals.rename" : "storage.new")}
       busy={save.isPending}
-      onOpenChange={(open) => !open && cancel()}
+      onOpenChange={(open) => !open && loss.close()}
     >
-      {discard && <DiscardText text={t(warning)} back={() => ask(false)} close={close} />}
-      <div className="setdraft" hidden={discard}>
+      <div className="setdraft" inert={loss.asking}>
         <Group>{field}</Group>
-        <WindowFoot>
-          <Button size="sm" variant="ghost" onPress={cancel}>
-            {t("crystals.cancel")}
-          </Button>
-          <Button size="sm" isDisabled={!valid} isPending={save.isPending} onPress={() => save.mutate()}>
-            {t(current ? "crystals.save" : "storage.create")}
-          </Button>
-        </WindowFoot>
       </div>
+      <WindowFoot>
+        {loss.asking ? (
+          <Guard text={t(warning)} back={loss.back} onClose={close} />
+        ) : (
+          <>
+            <Button size="sm" variant="ghost" onPress={loss.close}>
+              {t("crystals.cancel")}
+            </Button>
+            <Button size="sm" isDisabled={!valid} isPending={save.isPending} onPress={() => save.mutate()}>
+              {t(current ? "crystals.save" : "storage.create")}
+            </Button>
+          </>
+        )}
+      </WindowFoot>
     </Window>
   );
 }

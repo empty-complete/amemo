@@ -1,7 +1,7 @@
 // One window of the private key (save, 12 words, enter, new): the same frame, a title, a line and the buttons.
-import { type ReactNode, useState } from "react";
+import type { ReactNode } from "react";
 import { Window, WindowFoot } from "../../../ui/Window";
-import { DiscardText } from "../DiscardText";
+import { Guard, useLoss } from "../../connections/Guard";
 import "../../write/write.css";
 import "./i18n/load";
 import "./identity.css";
@@ -22,15 +22,21 @@ export function KeyDialog({
   children: ReactNode;
   actions: ReactNode | ((cancel: () => void) => ReactNode);
 }) {
-  const [asking, setAsking] = useState(false);
-  const close = () => (guard ? setAsking(!asking) : onClose());
+  const loss = useLoss(!!guard, onClose);
   return (
-    <Window title={title} busy={busy} onOpenChange={(open) => !open && close()}>
-      {asking && guard && <DiscardText text={guard} back={() => setAsking(false)} close={onClose} />}
-      <div className="setdraft" hidden={asking}>
-        <div className="keydlg__body">{children}</div>
-        <WindowFoot>{typeof actions === "function" ? actions(close) : actions}</WindowFoot>
+    <Window title={title} busy={busy} onOpenChange={(open) => !open && loss.close()}>
+      <div className="keydlg__body" inert={loss.asking}>
+        {children}
       </div>
+      <WindowFoot>
+        {loss.asking && guard ? (
+          <Guard text={guard} back={loss.back} onClose={onClose} />
+        ) : typeof actions === "function" ? (
+          actions(loss.close)
+        ) : (
+          actions
+        )}
+      </WindowFoot>
     </Window>
   );
 }
