@@ -280,8 +280,10 @@ test("после открытия разговора убранная запис
     writes: [write],
   };
   const sent: unknown[] = [];
+  let refused = true;
   server.use(
     http.post("/api/v1/catalyst/dialogue/:job/confirm", async ({ request }) => {
+      if (refused) return problem(409, "record_changed");
       sent.push(await request.json());
       const revision = crypto.randomUUID();
       return HttpResponse.json({ atom: write.atom, revision, changeset: write.changeset });
@@ -290,6 +292,9 @@ test("после открытия разговора убранная запис
   await renderWithApp(<Result job={job as Job} thread="t" refresh={() => {}} />);
   expect(await screen.findByText("Убрано")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Записать" })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Вернуть" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(/^Запись уже изменена$/);
+  refused = false;
   await userEvent.click(screen.getByRole("button", { name: "Вернуть" }));
   expect(await screen.findByRole("link", { name: "Записано в «Из разговора»" })).toBeVisible();
   expect(screen.getByRole("button", { name: "Отменить" })).toBeVisible();

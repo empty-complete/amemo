@@ -391,22 +391,24 @@ def propose(conn, registry, owner, login, job, body):
                 **({"kinds": kinds, "record_kind": body.get("kind", "note")} if len(kinds) > 1 else {})}
 
 
-def _return_record(conn, principal, receipt, original, store):
-    """Return the exact write, through the server for a cloud batch. Never replace a later edit."""
-    from .. import identity, needs, way_back
+def _return_record(conn, principal, receipt, store):
+    """Return the record as it stands today. Only a cloud batch needs the server's way back."""
+    from .. import identity, needs, sync, way_back
 
-    batch = UUID(receipt["changeset"]) if receipt.get("changeset") else original
-    person = api._reader(conn, principal) or identity.ensure(conn, principal)
-    try:
-        done = way_back.undo(needs.Call(conn, person, principal, store=store), batch)["undone"]
-    except needs.NeedError as exc:
-        if exc.code != "not_found":
-            raise Refused("selection_changed", 409) from exc
-        # Older local receipts and a return after the undo journal expired.
-        done = api.records_back(conn, ["atm:" + receipt["atom"]], agent=principal, store=store)["done"]
-    if not done or not conn.execute("SELECT 1 FROM atom WHERE id=%s AND status NOT IN ('deprecated','rejected')",
-                                    (receipt["atom"],)).fetchone():
-        raise Refused("selection_changed", 409)
+    result = api.records_back(conn, ["atm:" + receipt["atom"]], agent=principal, store=store)
+    if result["done"]:
+        return
+    if receipt.get("changeset") and any(s["why"] == "cloud" for s in result["skipped"]):
+        person = api._reader(conn, principal) or identity.ensure(conn, principal)
+        try:
+            way_back.undo(needs.Call(conn, person, principal, store=store), UUID(receipt["changeset"]))
+        except (needs.NeedError, sync.SyncError) as exc:
+            if exc.status != 404 and exc.code not in ("already_undone", "changed_since", "not_found"):
+                raise
+            raise Refused("record_changed", 409) from exc
+    if not conn.execute("SELECT 1 FROM atom WHERE id=%s AND status NOT IN ('deprecated','rejected')",
+                        (receipt["atom"],)).fetchone():
+        raise Refused("record_changed", 409)
 
 
 def confirm(conn, registry, owner, login, job, body, store, docs):
@@ -459,16 +461,16 @@ def confirm(conn, registry, owner, login, job, body, store, docs):
         if receipt:
             with scope.operation(conn, principal, selection=write_scope, epoch=row["snapshot"]["epoch"]):
                 current = conn.execute(
-                    "SELECT a.status,a.crystal,h.id,h.changeset_id FROM atom a JOIN atom_current h ON h.atom_id=a.id "
+                    "SELECT a.status,a.crystal FROM atom a "
                     "WHERE a.id=%s AND " + visibility.sql("a"), (receipt["atom"],)).fetchone()
                 if not current:
                     raise Refused("source_unavailable", 403)
                 if plan["mode"] == "create" and current[0] in ("deprecated", "rejected"):
-                    if current[1] != target or str(current[2]) != receipt["revision"]:
-                        raise Refused("selection_changed", 409)
+                    if current[1] != target:
+                        raise Refused("record_changed", 409)
                     _cloud(conn, target)           # a reader or a revoked member cannot return a cloud record
                     with rights.pressed(conn, [target]):
-                        _return_record(conn, principal, receipt, current[3], store)
+                        _return_record(conn, principal, receipt, store)
                 return receipt
         # Serialize normal record writers with the source recheck. A cloud record is written by its server, which looks
         # at the revision itself: a lock here would only stand in the way of the exchange

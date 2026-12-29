@@ -205,6 +205,31 @@ def test_a_reverted_finding_returns_to_the_same_record_and_history(dialogue_run,
         assert not written()
         assert save() == first and written()
         assert pg.execute("SELECT status FROM atom WHERE id=%s", (first["atom"],)).fetchone()[0] != "deprecated"
+    ref = "atm:" + first["atom"]
+    for edit in (False, True):
+        if edit:
+            payload = {"kind": "note", "label": {"en": "Edited"}, "body": {"en": "My words"}}
+            records.commit(pg, [records.Item("atom", payload, record_id=first["atom"])], agent="person:ann")
+        assert client.post("/api/v1/records/away", json={"refs": [ref]}).json()["done"] == [ref]
+        assert not written()
+        assert save() == first and written()
+    assert pg.execute("SELECT payload->'body'->>'en' FROM atom_current WHERE atom_id=%s",
+                      (first["atom"],)).fetchone() == ("My words",)
+
+
+def test_a_cloud_return_without_a_way_back_has_one_record_refusal(monkeypatch):
+    from amemo import api, sync, way_back
+    from amemo.catalyst import dialogue
+
+    def missing(call, batch):
+        raise sync.SyncError("no way back", status=404, code="not_found")
+
+    monkeypatch.setattr(api, "records_back", lambda *a, **k: {"done": [], "skipped": [{"why": "cloud"}]})
+    monkeypatch.setattr(api, "_reader", lambda *a: "reader")
+    monkeypatch.setattr(way_back, "undo", missing)
+    receipt = {"atom": "a", "changeset": "0193b7c2-0000-7000-8000-0000000000c1"}
+    with pytest.raises(Refused, match="record_changed"):
+        dialogue._return_record(None, "person:ann", receipt, None)
 
 
 def test_ontology_command_is_scoped_and_only_previews(serve, pg):

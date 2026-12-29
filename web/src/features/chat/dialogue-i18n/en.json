@@ -2,7 +2,6 @@
   "ontology_applied": "The schema is applied.",
   "ontology_invalid": "It did not work",
   "source": "Source",
-  "record_changed": "The record has changed",
   "edit": "Suggest an edit",
   "confirm": "Confirm write",
   "states": {
@@ -57,6 +56,7 @@
   "source_unavailable": "Source unavailable",
   "input_limit": "Context size exceeds the limit",
   "codes": {
+    "record_changed": "The record has changed",
     "bad_request": "amemo did not understand the request.",
     "ontology_invalid": "The schema does not fit.",
     "private_mark": "The text has a private part.",

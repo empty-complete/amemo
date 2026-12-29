@@ -175,7 +175,9 @@ function FindingCard({
     }
   });
   const changed =
-    undo.data === null || (undo.error instanceof ApiError && undo.error.code === "changed_since");
+    undo.data === null ||
+    (undo.error instanceof ApiError &&
+      (undo.error.code === "changed_since" || (saved?.gone && undo.error.code === "selection_changed")));
   const error = changed ? null : (undo.error ?? (saved ? null : (change.error ?? save.error)));
   const canSave = saving && !item.unverified && !!(item.evidence.length || item.citations?.length);
   const copy = async () => {
@@ -279,7 +281,9 @@ function FindingCard({
       )}
       {error && <p role="alert">{errorText(error, t("chat.offline"))}</p>}
       {changed && (
-        <p role="alert">{t(saved?.mode === "edit" ? "dialogue.record_changed" : "talk.note.page")}</p>
+        <p role="alert">
+          {t(saved?.mode === "edit" || saved?.gone ? "error.code.record_changed" : "talk.note.page")}
+        </p>
       )}
     </section>
   );
