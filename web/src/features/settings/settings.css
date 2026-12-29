@@ -47,7 +47,10 @@
 .setview__find > .fld {
   width: 100%;
   height: var(--set-h);
-  padding: 0 var(--set-h) 0 2.25rem;
+  padding: 0 var(--s-xs) 0 2.25rem;
+}
+.setview__find > .fld:not(:last-child) {
+  padding-inline-end: var(--set-h);
 }
 /* the field has one cross, ours */
 .setview__find > .fld::-webkit-search-cancel-button {
@@ -97,6 +100,9 @@
   text-align: start;
   white-space: nowrap;
   cursor: pointer;
+}
+.setview__sec[aria-hidden] {
+  pointer-events: none;
 }
 .setview__sec > span:not(.cr) {
   flex: 1;
