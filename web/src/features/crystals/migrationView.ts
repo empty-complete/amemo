@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { readRun } from "./savedRun";
 
-// whether the section shows the migration instead of the list (the import and export block steps aside)
+// reopen the window for a run started on this device
 const subs = new Set<() => void>();
 let open = readRun() !== null;
 export const migrationView = {

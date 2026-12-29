@@ -1,37 +1,13 @@
-/* «Переезд из …» (M-01…M-07): inline in the settings section; the button of a step stands in a foot that sticks */
 .migr {
+  margin: 0;
+  padding: 0;
+  border: 0;
   --field-height: var(--set-h);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--s-xs);
   min-width: 0;
 }
-.migr__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-xs);
-  min-height: 32px;
-}
-.migr__head h3 {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  color: var(--foreground);
-  font-size: var(--t-section);
-  line-height: 25px;
-  font-weight: 600;
-}
-.migr__back svg {
-  rotate: 180deg;
-}
-.migr__status {
-  color: var(--muted);
-  font-size: var(--t-meta);
-  line-height: 18px;
-  white-space: nowrap;
-}
-/* a column, not a grid: a row of a grid would hold the foot, and it could not stick */
 .migr__body {
   display: flex;
   flex-direction: column;
@@ -50,28 +26,6 @@
 .migr__meta {
   font-size: var(--t-meta);
   line-height: 18px;
-}
-/* the folder: the typed path and the dialog of the desktop app in one line, the button as wide as the one below */
-.migr__pick {
-  display: flex;
-  gap: var(--s-xs);
-  min-width: 0;
-}
-.migr__pick > .fld {
-  flex: 1;
-  min-width: 0;
-}
-.migr__pick > .button {
-  flex: none;
-  min-width: var(--set-btn);
-  height: var(--set-h);
-}
-.migr__source {
-  display: flex;
-  align-items: center;
-  gap: var(--s-xs);
-  min-width: 0;
-  min-height: 32px;
 }
 .migr .uifold__in {
   display: grid;
@@ -186,28 +140,20 @@
 .migr__rejected .migr__meta::first-letter {
   text-transform: uppercase;
 }
-/* the foot of a step: where to, the name and the button are seen while the rest scrolls */
+/* The target and the button stay together while the preview scrolls. */
 .migr__foot {
   position: sticky;
   z-index: 1;
-  bottom: var(--status-height, 0px);
+  bottom: calc(-1 * var(--pad));
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--s-sm);
   padding: var(--s-sm) 0 var(--s-md);
   border-top: 1px solid var(--separator);
-  background: var(--background);
+  background: var(--overlay);
 }
 .migr__foot > .button {
   justify-self: end;
-}
-/* in the window the pane scrolls inside its padding: the foot sticks to the pane's edge, over that padding */
-.setwin .setview__body:has(.migr__foot) {
-  --pad-end: var(--s-lg);
-}
-.setwin .migr__foot {
-  bottom: calc(-1 * var(--pad-end));
-  background: var(--overlay);
 }
 .migr__changes {
   display: grid;
@@ -265,11 +211,6 @@
   transition: width var(--dur-micro) var(--ease);
 }
 @media (max-width: 40rem) {
-  /* a phone: the step goes under the title */
-  .migr__status {
-    flex-basis: 100%;
-    order: 3;
-  }
   .migr__foot > .button {
     min-height: 2.75rem;
   }
@@ -286,10 +227,4 @@
   gap: var(--s-xs);
   margin: var(--s-xs) 0;
   font-size: var(--t-label);
-}
-/* «Как?» after the first line: a link to the guide, underlined like «Показать все» */
-.migr__muted a {
-  color: var(--link, var(--foreground));
-  text-decoration: underline;
-  text-underline-offset: 0.2em;
 }

@@ -8,8 +8,8 @@ into the chosen one. Nothing changes in the source program itself.
 
 ## Obsidian
 
-1. Point to an Obsidian vault (it holds `.md` files and an `.obsidian` folder).
-2. If the vault is on another computer, pack it into a `.zip` and upload it.
+1. In the desktop app, choose an Obsidian vault (it holds `.md` files and an `.obsidian` folder).
+2. In a browser or if the vault is on another computer, pack it into a `.zip` and upload it.
 3. Folders deeper than the allowed level go into the nearest allowed one;
    amemo shows where each such note went.
 4. PDFs and other documents stay in the vault: amemo records where they lie, so

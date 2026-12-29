@@ -887,7 +887,7 @@ def write(conn: psycopg.Connection, store, docs, source: Source, *, crystal, age
     и сообщает (kept). Переименования тегов, записанные в ревизиях записи, применяются к тегам источника."""
     crystal = crystals.as_id(crystal)
     name = crystals.require_active(conn, crystal)
-    state = {"phase": "files", "done": 0, "total": len(source.attachments) + len(source.notes)}
+    state = {"phase": "files", "done": 0, "total": len(source.attachments) + len(source.notes), "brought": 0}
 
     def tick(phase: str, n: int = 1) -> None:
         """Ход после шага; остановка — между шагами: записанное до неё остаётся, повторный запуск его пропустит."""
@@ -982,6 +982,8 @@ def write(conn: psycopg.Connection, store, docs, source: Source, *, crystal, age
                 rejected.append({"path": note.path, "reason": result})
         for folder, refs in placed.items():
             folders.move_many(conn, refs, folder, agent=agent)
+        # Шаги включают вложения, связи и пропуски. При остановке нужны только записанные заметки.
+        state["brought"] = counts["atoms"] + counts["revised"] + counts["elsewhere"]
         tick("notes", len(part))
 
     wanted = [(ids[a], ids[b]) for a, b in pairs(source, set(ids), _tail_links(source, planned))]

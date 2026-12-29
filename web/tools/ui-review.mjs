@@ -2800,56 +2800,60 @@ const scenes = {
   // 36. переезд: выбор приложения и просмотр выгрузок Notion и Evernote по образцам tests/fixtures/notion-export и
   // tests/fixtures/evernote (папки по пути). Только просмотр: кристалл не создаётся.
   async "36-crystal-migration-sources"(page) {
+    const fixtures = join(here, "..", "..", "tests", "fixtures");
+    await page.addInitScript(
+      (folders) => {
+        window.__TAURI__ = {
+          core: { invoke: async (cmd) => (cmd === "pick_folder" ? folders.shift() : null) },
+        };
+      },
+      [join(fixtures, "notion-export"), join(fixtures, "evernote")],
+    );
     await ensureCrystals(page);
     await openStorage(page);
     await addCrystal(page, "migrate.entry");
-    const apps = page.getByRole("radiogroup", { name: t("migrate.app_label") });
-    await apps.waitFor();
-    await apps.locator(".uiradio", { hasText: "Notion" }).click();
+    const apps = page.getByRole("button", { name: new RegExp(`${t("migrate.app_label")}$`) });
+    await apps.click();
+    await page.getByRole("option", { name: "Notion" }).click();
     await page.waitForTimeout(300);
     await shot(page, "36-migration-choice", { apps: await box(apps) });
-    const fixtures = join(here, "..", "..", "tests", "fixtures");
-    await page.getByLabel(t("migrate.folder"), { exact: true }).fill(join(fixtures, "notion-export"));
-    await page.getByRole("button", { name: t("migrate.folder_next") }).click();
+    const pick = page.getByRole("button", { name: t("migrate.folder_pick") });
+    await pick.click();
     await page.getByLabel(t("migrate.name")).waitFor();
     await page.waitForTimeout(300);
     await shot(page, "36-migration-preview-notion");
-    await page
-      .locator(".migr__source")
-      .getByRole("button", { name: t("migrate.change") })
-      .click();
-    await apps.locator(".uiradio", { hasText: "Evernote" }).click();
-    await page.getByLabel(t("migrate.folder"), { exact: true }).fill(join(fixtures, "evernote"));
-    await page.getByRole("button", { name: t("migrate.folder_next") }).click();
+    await apps.click();
+    await page.getByRole("option", { name: "Evernote" }).click();
+    await pick.click();
     await page.getByLabel(t("migrate.name")).waitFor();
     await page.waitForTimeout(300);
     await shot(page, "36-migration-preview-evernote");
-    await page.locator(".migr__back").click();
+    await page.keyboard.press("Escape");
     await page.locator(".migr").waitFor({ state: "detached" });
   },
   // 36. переезд из Obsidian (образец tests/fixtures/obsidian-vault): источник, пустая папка, просмотр, имя занято,
   // перенос, итог и непринятые заметки. Последняя сцена: она добавляет кристалл «Заметки Obsidian».
   async "36-crystal-migration"(page) {
+    const vault = join(here, "..", "..", "tests", "fixtures", "obsidian-vault");
+    const empty = mkdtempSync(join(tmpdir(), "amemo-empty-"));
+    await page.addInitScript(
+      (folders) => {
+        window.__TAURI__ = {
+          core: { invoke: async (cmd) => (cmd === "pick_folder" ? folders.shift() : null) },
+        };
+      },
+      [empty, vault],
+    );
     await ensureCrystals(page);
     await openStorage(page);
     await addCrystal(page, "migrate.entry");
     await page.locator(".migr").waitFor();
     await page.waitForTimeout(300);
     await shot(page, "36-migration-source");
-    const path = page.getByLabel(t("migrate.folder"), { exact: true });
-    await page.getByRole("button", { name: t("migrate.folder_next") }).click();
-    await page.locator(".migr .fielderr").waitFor();
-    await shot(page, "36-migration-no-folder");
-    await path.fill("/tmp/sample/state");
-    await page.getByRole("button", { name: t("migrate.folder_next") }).click();
-    await page.locator(".migr__empty").waitFor();
+    await page.getByRole("button", { name: t("migrate.folder_pick") }).click();
+    await page.getByText(t("migrate.empty"), { exact: true }).waitFor();
     await shot(page, "36-migration-empty");
-    // a folder without notes offers only «Выбрать другую папку»; another failure keeps «Изменить»
-    await page
-      .getByRole("button", { name: new RegExp(`^(${t("migrate.other_folder")}|${t("migrate.change")})$`) })
-      .click();
-    await path.fill(join(here, "..", "..", "tests", "fixtures", "obsidian-vault"));
-    await page.getByRole("button", { name: t("migrate.folder_next") }).click();
+    await page.getByRole("button", { name: t("migrate.other_folder") }).click();
     const name = page.getByLabel(t("migrate.name"));
     await name.waitFor();
     await page.waitForTimeout(300);
@@ -5428,15 +5432,16 @@ const scenes = {
         await route.fulfill({ response, json: body });
       },
     );
+    await page.addInitScript((folder) => {
+      window.__TAURI__ = { core: { invoke: async (cmd) => (cmd === "pick_folder" ? folder : null) } };
+    }, vault);
     await openStorage(page);
     await addCrystal(page, "migrate.entry");
-    const path = page.getByLabel(t("migrate.folder"), { exact: true });
-    await path.fill(vault);
-    await path.press("Enter");
+    await page.getByRole("button", { name: t("migrate.folder_pick") }).click();
     await page.getByLabel(t("migrate.name")).waitFor();
     // «В существующий» takes the crystal that already holds this vault (scene 36 moved it into «Заметки Obsidian»)
     // the row is what a person presses; React Aria's hidden input lies under it
-    await page.locator(".migr__foot .uiradio", { hasText: t("migrate.target_into") }).click();
+    await page.locator(".migr__foot .uicheck", { hasText: t("migrate.target_into") }).click();
     const changes = page.getByRole("region", { name: t("migrate.into_title") });
     await changes.waitFor();
     await page.waitForTimeout(300);
@@ -5486,8 +5491,8 @@ const scenes = {
     await block.getByRole("button", { name: t("storage.undo") }).waitFor();
     await shot(page, "73-projects-unbound", { block: await box(block) });
   },
-  // 72. переезд в приложении для компьютера: рядом с путём — системное окно выбора папки (pick_folder). Окна здесь
-  // нет, поэтому __TAURI__ подменяется: «окно» сразу отвечает папкой образца, и перенос показывает просмотр
+  // 72. Системное окно выбора папки в приложении для компьютера (pick_folder).
+  // Вместо __TAURI__ подстановка: «окно» сразу отвечает папкой образца, и перенос показывает просмотр
   async "72-migration-folder-dialog"(page) {
     const vault = join(here, "..", "..", "tests", "fixtures", "obsidian-vault");
     await page.addInitScript((folder) => {
@@ -5501,12 +5506,12 @@ const scenes = {
     const browse = page.getByRole("button", { name: t("migrate.folder_pick") });
     await browse.waitFor();
     await page.waitForTimeout(300);
-    await shot(page, "72-migration-folder-dialog", { row: await box(page.locator(".migr__pick")) });
+    await shot(page, "72-migration-folder-dialog", { row: await box(browse) });
     await browse.click();
     await page.getByLabel(t("migrate.name")).waitFor();
     await page.waitForTimeout(300);
     await shot(page, "72-migration-folder-picked");
-    await page.locator(".migr__back").click();
+    await page.keyboard.press("Escape");
   },
   // 105. «Люди» (net-4): раздел настроек, пока людей ещё нет; список и человека снимает сцена 108
   async "105-people"(page) {

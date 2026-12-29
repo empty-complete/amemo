@@ -1,7 +1,6 @@
 // «Кристаллы»: где лежат записи, сведения о кристалле, импорт и экспорт.
 import { lazy, Suspense } from "react";
 import { useTranslation } from "react-i18next";
-import { useMigrationOpen } from "../../crystals/migrationView";
 import { CrystalsSection } from "../CrystalsSection";
 import { useNeeds } from "../needs";
 import type { PageProps } from "../places";
@@ -14,7 +13,6 @@ const Import = lazy(() => import("../../bundles/ImportPage"));
 export function CrystalsPage(props: PageProps) {
   const { page, go } = props;
   const { t } = useTranslation();
-  const migrating = useMigrationOpen();
   const { met } = useNeeds();
   if (page === "service")
     return (
@@ -28,7 +26,7 @@ export function CrystalsPage(props: PageProps) {
   return (
     <>
       <CrystalsSection {...props} />
-      {!page && !migrating && (
+      {!page && (
         <Group title={t("settings.storage_files")}>
           <PageRow label={t("settings.to_file")} to="storage/export" onOpen={() => go("export")} />
           {met.has("import") && (

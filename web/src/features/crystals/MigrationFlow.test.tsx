@@ -9,10 +9,21 @@ import { choose, selectTrigger } from "../../test/select";
 import { SettingsView } from "../settings/SettingsView";
 import { migrationView } from "./migrationView";
 
-const asLocalOwner = () =>
+let folder: string | null;
+const asLocalOwner = () => {
+  folder = null;
+  vi.stubGlobal("__TAURI__", { core: { invoke: async () => folder } });
   server.use(http.get("*/api/v1/session", () => HttpResponse.json({ ...session, local: true })));
+};
+
+async function pick(user: ReturnType<typeof userEvent.setup>, path: string) {
+  folder = path;
+  await user.click(await screen.findByRole("button", { name: "Выбрать папку" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Выбрать файл" })).toBeEnabled());
+}
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   migrationView.set(false);
   localStorage.clear();
 });
@@ -22,30 +33,24 @@ async function openFlow() {
   await renderWithApp(<SettingsView initial="storage" />);
   await user.click(await screen.findByRole("button", { name: "Добавить" }));
   await user.click(await screen.findByRole("menuitem", { name: "Перенести заметки" }));
-  expect(await screen.findByRole("heading", { name: "Переезд из другого приложения" })).toBeInTheDocument();
+  expect(await screen.findByRole("dialog", { name: "Перенести заметки" })).toBeInTheDocument();
   return user;
 }
 
 test("the folder path is offered only to the owner of the local service; a .zip to everyone", async () => {
   await openFlow();
-  expect(screen.getByText("Шаг 1 из 3 · Источник")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Перенести" })).toBeDisabled();
   expect(screen.queryByLabelText("Папка")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Выбрать файл" })).toBeInTheDocument();
 });
 
-test("the first step offers three apps; Obsidian is chosen, the others change the texts and the files taken", async () => {
+test("one window offers three apps and accepts the files of the chosen app", async () => {
   const user = await openFlow();
-  const apps = screen.getByRole("radiogroup", { name: "Откуда переезжаем" });
-  expect(
-    within(apps)
-      .getAllByRole("radio")
-      .map((r) => r.getAttribute("value")),
-  ).toEqual(["obsidian", "notion", "evernote"]);
-  expect(within(apps).getByRole("radio", { name: /Obsidian/ })).toBeChecked();
-  await user.click(within(apps).getByRole("radio", { name: /Notion/ }));
+  expect(selectTrigger("Откуда")).toHaveTextContent("Obsidian");
+  await choose(user, "Откуда", "Notion");
   expect(screen.getByText("Архив выгрузки .zip")).toBeInTheDocument();
   expect(screen.getByLabelText("Архив выгрузки .zip")).toHaveAttribute("accept", ".zip,application/zip");
-  await user.click(within(apps).getByRole("radio", { name: /Evernote/ }));
+  await choose(user, "Откуда", "Evernote");
   const files = screen.getByLabelText("Файлы .enex или .zip");
   expect(files).toHaveAttribute("accept", ".enex,.zip,application/zip");
   expect(files).toHaveAttribute("multiple");
@@ -85,12 +90,12 @@ test("several .enex files are uploaded one by one and previewed as one Evernote 
     }),
   );
   const user = await openFlow();
-  await user.click(screen.getByRole("radio", { name: /Evernote/ }));
+  await choose(user, "Откуда", "Evernote");
   await user.upload(screen.getByLabelText("Файлы .enex или .zip"), [
     new File(["<en-export/>"], "Работа.enex", { type: "application/xml" }),
     new File(["<en-export/>"], "Личное.enex", { type: "application/xml" }),
   ]);
-  expect(await screen.findByRole("heading", { name: "Переезд из Evernote" })).toBeInTheDocument();
+  expect(await screen.findByLabelText("Имя нового кристалла")).toHaveValue("Evernote");
   expect(sent).toEqual([{ source: "evernote", upload_id: ["up-1", "up-2"] }]);
   expect(screen.getByText("Работа.enex, Личное.enex").parentElement).toHaveAttribute("data-tip", "");
   expect(screen.getByText("Зашифрованный текст")).toBeInTheDocument();
@@ -101,29 +106,26 @@ test("several .enex files are uploaded one by one and previewed as one Evernote 
 test("a Notion folder: the preview names the app and its not-carried kinds", async () => {
   asLocalOwner();
   const user = await openFlow();
-  await user.click(screen.getByRole("radio", { name: /Notion/ }));
-  await user.type(await screen.findByLabelText("Папка"), "/home/sample/Export-1");
-  await user.click(screen.getByRole("button", { name: "Дальше" }));
-  expect(await screen.findByRole("heading", { name: "Переезд из Notion" })).toBeInTheDocument();
+  await choose(user, "Откуда", "Notion");
+  await pick(user, "/home/sample/Export-1");
+  expect(await screen.findByLabelText("Имя нового кристалла")).toHaveValue("Notion");
   expect(screen.getByText("2 заметки не пройдут проверку и останутся в Notion")).toBeInTheDocument();
   expect(screen.getByText("Базы данных: виды, формулы и сам CSV")).toBeInTheDocument();
   expect(screen.getByText("Встраивания внешних сервисов")).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Изменить" }));
-  expect(screen.getByRole("radio", { name: /Notion/ })).toBeChecked();
+  expect(selectTrigger("Откуда")).toHaveTextContent("Notion");
 });
 
 test("preview with the service's numbers, the name of the new crystal, the run and «Остановить»", async () => {
   asLocalOwner();
   const user = await openFlow();
-  await user.type(await screen.findByLabelText("Папка"), "/home/sample/Vault");
-  await user.click(screen.getByRole("button", { name: "Дальше" }));
-  expect(await screen.findByText("Шаг 2 из 3 · Просмотр")).toBeInTheDocument();
-  expect(screen.getByRole("heading", { name: "Переезд из Obsidian" })).toBeInTheDocument();
+  await pick(user, "/home/sample/Vault");
+  expect(await screen.findByText("Заметки 212, связей 640")).toBeVisible();
+  const dialog = screen.getByRole("dialog", { name: "Перенести заметки" });
+  await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement));
   // the last folder of a long path is never the part that is cut
   const folder = screen.getByText("Vault", { selector: ".migr__path > :last-child" });
   expect(folder.parentElement).toHaveTextContent("/home/sample/Vault");
-  // one line counts only what lies in the new crystal; the rest is folded
-  expect(screen.getByText(/^208 заметок, /)).toBeVisible();
+  expect(screen.getByText("Не перенесутся 2")).toBeVisible();
   expect(screen.getByText("Холсты .canvas")).not.toBeVisible();
   await user.click(screen.getByRole("button", { name: "Подробно" }));
   expect(screen.getByText("2 заметки не пройдут проверку и останутся в Obsidian")).toBeVisible();
@@ -133,7 +135,7 @@ test("preview with the service's numbers, the name of the new crystal, the run a
   expect(screen.getByLabelText("Имя нового кристалла")).toHaveValue("Vault");
   await user.clear(screen.getByLabelText("Имя нового кристалла"));
   await user.type(screen.getByLabelText("Имя нового кристалла"), "основной");
-  await user.click(screen.getByRole("button", { name: "Перенести 208 заметок" }));
+  await user.click(screen.getByRole("button", { name: "Перенести" }));
   // the reason stands at the field and the cursor is in it
   expect(screen.getByLabelText("Имя нового кристалла")).toHaveAccessibleDescription(
     "Такой кристалл уже есть",
@@ -141,19 +143,19 @@ test("preview with the service's numbers, the name of the new crystal, the run a
   expect(screen.getByLabelText("Имя нового кристалла")).toHaveFocus();
   await user.clear(screen.getByLabelText("Имя нового кристалла"));
   await user.type(screen.getByLabelText("Имя нового кристалла"), "Vault");
-  await user.click(screen.getByRole("button", { name: "Перенести 208 заметок" }));
+  await user.click(screen.getByRole("button", { name: "Перенести" }));
   expect(await screen.findByText("Переносим в кристалл «Vault»")).toBeInTheDocument();
   expect(screen.getByRole("progressbar")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Остановить" }));
   expect(await screen.findByText("Перенос в «Vault» остановлен")).toBeInTheDocument();
+  expect(screen.getByText(/^Перенесен[аоы] \d+ замет/)).toBeVisible();
   expect(screen.getByRole("button", { name: "Продолжить перенос" })).toBeInTheDocument();
 });
 
 test("an error says the service's message and offers «Повторить»", async () => {
   asLocalOwner();
   const user = await openFlow();
-  await user.type(await screen.findByLabelText("Папка"), "/home/sample/нет");
-  await user.click(screen.getByRole("button", { name: "Дальше" }));
+  await pick(user, "/home/sample/нет");
   const alert = await screen.findByRole("alert");
   expect(alert).toHaveTextContent("Не получилось");
   expect(within(alert).getByRole("button", { name: "Повторить" })).toBeInTheDocument();
@@ -163,8 +165,7 @@ test("a window out of date offers «Обновить» instead of «Повтор
   asLocalOwner();
   server.use(http.post("*/api/v1/migrations/inspect", () => problem(403, "session_old")));
   const user = await openFlow();
-  await user.type(await screen.findByLabelText("Папка"), "/home/sample/vault");
-  await user.click(screen.getByRole("button", { name: "Дальше" }));
+  await pick(user, "/home/sample/vault");
   const alert = await screen.findByRole("alert");
   expect(alert).toHaveTextContent("Окно устарело.");
   expect(within(alert).getByRole("button", { name: "Обновить" })).toBeInTheDocument();
@@ -174,14 +175,16 @@ test("a window out of date offers «Обновить» instead of «Повтор
 test("a vault without notes: nothing to start, other sources offered", async () => {
   asLocalOwner();
   const user = await openFlow();
-  await user.type(await screen.findByLabelText("Папка"), "/home/sample/пусто");
-  await user.click(screen.getByRole("button", { name: "Дальше" }));
-  expect(await screen.findByText("В этой папке нет заметок Markdown")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Выбрать другую папку" })).toBeInTheDocument();
-  await waitFor(() => expect(screen.queryByRole("button", { name: /^Перенести/ })).not.toBeInTheDocument());
+  await pick(user, "/home/sample/пусто");
+  expect(await screen.findByText("В ней нет заметок")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Другая папка" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Перенести" })).toBeDisabled();
+  folder = "/home/sample/Vault";
+  await user.click(screen.getByRole("button", { name: "Другая папка" }));
+  expect(await screen.findByLabelText("Имя нового кристалла")).toHaveValue("Vault");
 });
 
-test("in the desktop app the folder dialog picks the folder and previews it; the browser keeps the typed path", async () => {
+test("in the desktop app the folder dialog picks the folder and previews it", async () => {
   asLocalOwner();
   const sent: unknown[] = [];
   server.use(
@@ -208,14 +211,13 @@ test("in the desktop app the folder dialog picks the folder and previews it; the
   }
 });
 
-test("a browser has no folder dialog: «Дальше» asks for the path and goes on with it", async () => {
+test("the browser offers archives even to a local owner, with no path input", async () => {
   asLocalOwner();
-  const user = await openFlow();
-  const path = await screen.findByLabelText("Папка");
+  vi.unstubAllGlobals();
+  await openFlow();
   expect(screen.queryByRole("button", { name: "Выбрать папку" })).toBeNull();
-  await user.click(screen.getByRole("button", { name: "Дальше" }));
-  expect(path).toHaveAccessibleDescription("Укажите папку");
-  expect(path).toHaveFocus();
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(screen.getByRole("button", { name: "Выбрать файл" })).toBeEnabled();
 });
 
 test("a name that only the service knows is refused at its field, with the preview still there", async () => {
@@ -229,11 +231,10 @@ test("a name that only the service knows is refused at its field, with the previ
     ),
   );
   const user = await openFlow();
-  await user.type(await screen.findByLabelText("Папка"), "/home/sample/Vault");
-  await user.click(screen.getByRole("button", { name: "Дальше" }));
+  await pick(user, "/home/sample/Vault");
   await user.clear(await screen.findByLabelText("Имя нового кристалла"));
   await user.type(screen.getByLabelText("Имя нового кристалла"), "Сад");
-  await user.click(screen.getByRole("button", { name: "Перенести 208 заметок" }));
+  await user.click(screen.getByRole("button", { name: "Перенести" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Такой кристалл уже есть");
   expect(screen.getByLabelText("Имя нового кристалла")).toHaveValue("Сад");
 });
@@ -258,9 +259,8 @@ test("again into an existing crystal: changed and edited notes are listed, own e
   server.events.on("request:start", listen);
   try {
     const user = await openFlow();
-    await user.type(await screen.findByLabelText("Папка"), "/home/sample/Vault");
-    await user.click(screen.getByRole("button", { name: "Дальше" }));
-    expect(await screen.findByText("Шаг 2 из 3 · Просмотр")).toBeInTheDocument();
+    await pick(user, "/home/sample/Vault");
+    expect(await screen.findByText("Заметки 212, связей 640")).toBeVisible();
     // the crystal that already holds this source is chosen by itself
     await user.click(screen.getByRole("radio", { name: "В существующий" }));
     expect(selectTrigger("Кристалл")).toHaveTextContent("Vault");
@@ -277,9 +277,9 @@ test("again into an existing crystal: changed and edited notes are listed, own e
     const mine = within(changes).getByRole("radiogroup", { name: "Мои правки в amemo: 1" });
     expect(within(mine).getByRole("radio", { name: "Оставить" })).toBeChecked();
     expect(within(changes).queryByRole("checkbox", { name: "Заменить заметки другой папки" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Подтянуть 8 изменений" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Перенести" })).toBeEnabled();
     await user.click(within(mine).getByRole("radio", { name: "Заменить текстом из Obsidian" }));
-    await user.click(screen.getByRole("button", { name: "Подтянуть 9 изменений" }));
+    await user.click(screen.getByRole("button", { name: "Перенести" }));
     expect(await screen.findByText("Переносим в кристалл «Vault»")).toBeInTheDocument();
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toMatchObject({ crystal: "0193b7c2-0000-7000-8000-00000000c0f1", overwrite: true });
@@ -307,18 +307,17 @@ test("«В существующий» chooses nothing by itself; a crystal witho
     },
   );
   const user = await openFlow();
-  await user.type(await screen.findByLabelText("Папка"), "/home/sample/Сад");
-  await user.click(screen.getByRole("button", { name: "Дальше" }));
+  await pick(user, "/home/sample/Сад");
   await user.click(await screen.findByRole("radio", { name: "В существующий" }));
   const select = selectTrigger("Кристалл");
   expect(select).toHaveTextContent("Выберите кристалл");
-  expect(screen.getByRole("button", { name: "Выберите кристалл" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Перенести" })).toBeDisabled();
   await user.click(select);
   expect(await screen.findByRole("option", { name: "Работа" })).toBeInTheDocument();
   expect(screen.queryByRole("option", { name: "Каталист" })).not.toBeInTheDocument();
   await user.click(screen.getByRole("option", { name: "Работа" }));
   expect(await screen.findByText("В этом кристалле ещё нет заметок из этого источника.")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Перенести 208 заметок" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Перенести" })).toBeEnabled();
 });
 
 const none: string[] = [];
@@ -399,8 +398,7 @@ async function intoLichnoe(into: Record<string, unknown>) {
     }),
   );
   const user = await openFlow();
-  await user.type(await screen.findByLabelText("Папка"), "/home/sample/Рецепты");
-  await user.click(screen.getByRole("button", { name: "Дальше" }));
+  await pick(user, "/home/sample/Рецепты");
   await user.click(await screen.findByRole("radio", { name: "В существующий" }));
   await choose(user, "Кристалл", "Личное");
   return { user, sent };
@@ -425,11 +423,11 @@ test("notes of another vault at the same paths get their own box; a first move c
   expect(line("Новые")).toHaveTextContent("3");
   expect(screen.getByText("В этом кристалле ещё нет заметок из этого источника.")).toBeInTheDocument();
   expect(screen.queryByRole("radiogroup", { name: /^Мои правки/ })).toBeNull();
-  expect(screen.getByRole("button", { name: "Перенести 3 заметки" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Перенести" })).toBeEnabled();
   await user.click(screen.getByRole("checkbox", { name: "Заменить заметки другой папки" }));
   expect(screen.queryByText(other)).toBeNull();
   expect(screen.queryByText(foreign)).toBeNull();
-  await user.click(screen.getByRole("button", { name: "Подтянуть 3 изменения" }));
+  await user.click(screen.getByRole("button", { name: "Перенести" }));
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]).toMatchObject({ replace_other: true, overwrite: false });
 });
@@ -454,18 +452,19 @@ test("notes moved in the source count as changed; replacing names the records of
   expect(screen.getByText("Архив/А.md")).toBeInTheDocument();
   expect(line("Уже есть в других кристаллах, без изменений")).toHaveTextContent("1");
   expect(screen.getByText("Пропущена 1 заметка: её облачный кристалл отключён")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Подтянуть 2 изменения" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Перенести" })).toBeEnabled();
   expect(screen.queryByText("Изменятся в других кристаллах")).toBeNull();
   await user.click(screen.getByRole("radio", { name: "Заменить текстом из Obsidian" }));
   expect(line("Изменятся в других кристаллах")).toHaveTextContent("1");
   expect(screen.getAllByText("Чужая.md").at(0)).toBeVisible();
-  expect(screen.getByRole("button", { name: "Подтянуть 3 изменения" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Перенести" })).toBeEnabled();
 });
 
 test("exported notes that changed are not a first move, even when the crystal has no import of them yet", async () => {
   asLocalOwner();
   await intoLichnoe({ known: false, changed: 1, changed_list: ["Записка.md"] });
-  expect(await screen.findByRole("button", { name: "Подтянуть 1 изменение" })).toBeEnabled();
+  await screen.findByRole("region", { name: "Что изменится" });
+  expect(screen.getByRole("button", { name: "Перенести" })).toBeEnabled();
   expect(screen.queryByText("В этом кристалле ещё нет заметок из этого источника.")).toBeNull();
 });
 
@@ -474,7 +473,7 @@ test("an exported note edited in amemo: nothing to do while it is kept, one chan
   const { user, sent } = await intoLichnoe({ known: false, edited: 1, edited_list: ["Записка.md"] });
   expect(await screen.findByRole("button", { name: "Изменений нет" })).toBeDisabled();
   await user.click(screen.getByRole("radio", { name: "Заменить текстом из Obsidian" }));
-  await user.click(screen.getByRole("button", { name: "Подтянуть 1 изменение" }));
+  await user.click(screen.getByRole("button", { name: "Перенести" }));
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]).toMatchObject({ overwrite: true });
 });
@@ -487,8 +486,7 @@ test("a new crystal of notes that are all unchanged in other crystals says so an
     ),
   );
   const user = await openFlow();
-  await user.type(await screen.findByLabelText("Папка"), "/home/sample/Выгрузка");
-  await user.click(screen.getByRole("button", { name: "Дальше" }));
+  await pick(user, "/home/sample/Выгрузка");
   const line = (await screen.findByText("Уже есть в других кристаллах, без изменений")).closest(
     ".migr__line",
   ) as HTMLElement;
@@ -540,11 +538,12 @@ test("the result of a created crystal says which notes were kept and why others 
     ),
   );
   const user = await openFlow();
-  await user.type(await screen.findByLabelText("Папка"), "/home/sample/Сад");
-  await user.click(screen.getByRole("button", { name: "Дальше" }));
-  await user.click(await screen.findByRole("button", { name: "Перенести 208 заметок" }));
+  await pick(user, "/home/sample/Сад");
+  await user.click(await screen.findByRole("button", { name: "Перенести" }));
   expect(await screen.findByText("Перенесена 1 заметка")).toBeInTheDocument();
-  expect(screen.getByText("Сад")).toBeVisible();
+  const dialog = screen.getByRole("dialog", { name: "Перенести заметки" });
+  expect(within(dialog).getByText("Сад")).toBeVisible();
+  await user.click(within(dialog).getByRole("button", { name: "Подробно" }));
   // the warnings of the run are on the result too, not only in the preview
   expect(
     screen.getByText("Книга.md: текст под отметкой amemo не перенесён: поднимите его выше"),
@@ -566,23 +565,22 @@ test("the result of a run into an existing crystal says the changes were moved a
     created_at: "2026-12-01T10:00:00Z",
   });
   const user = await openFlow();
-  await user.type(await screen.findByLabelText("Папка"), "/home/sample/Vault");
-  await user.click(screen.getByRole("button", { name: "Дальше" }));
+  await pick(user, "/home/sample/Vault");
   await user.click(await screen.findByRole("radio", { name: "В существующий" }));
-  await user.click(await screen.findByRole("button", { name: "Подтянуть 8 изменений" }));
+  await screen.findByRole("region", { name: "Что изменится" });
+  await user.click(screen.getByRole("button", { name: "Перенести" }));
   expect(
     await screen.findByText("Изменения перенесены в «Vault»", {}, { timeout: 8000 }),
   ).toBeInTheDocument();
   // one filled button: the rest of the result is one line and two that open
-  expect(screen.getByRole("button", { name: "Открыть кристалл" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Открыть" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Подробно" })).toHaveAttribute("aria-expanded", "false");
 }, 15_000);
 
-test("«В новый кристалл» goes back to the typed name", async () => {
+test("switching targets keeps the typed name and the chosen crystal", async () => {
   asLocalOwner();
   const user = await openFlow();
-  await user.type(await screen.findByLabelText("Папка"), "/home/sample/Сад");
-  await user.click(screen.getByRole("button", { name: "Дальше" }));
+  await pick(user, "/home/sample/Сад");
   await user.type(await screen.findByLabelText("Имя нового кристалла"), " 2");
   await user.click(screen.getByRole("radio", { name: "В существующий" }));
   await choose(user, "Кристалл", "Основной");
@@ -590,26 +588,11 @@ test("«В новый кристалл» goes back to the typed name", async () 
   expect(screen.queryByLabelText("Имя нового кристалла")).not.toBeInTheDocument();
   await user.click(screen.getByRole("radio", { name: "В новый кристалл" }));
   expect(screen.getByLabelText("Имя нового кристалла")).toHaveValue("Сад 2");
-});
-
-test("the folder dialog can be tried again unless the desktop app lacks the command", async () => {
-  asLocalOwner();
-  const invoke = vi.fn().mockRejectedValue("Command pick_folder not found");
-  invoke.mockRejectedValueOnce(new Error("unavailable"));
-  vi.stubGlobal("__TAURI__", { core: { invoke } });
-  try {
-    const user = await openFlow();
-    await user.click(await screen.findByRole("button", { name: "Выбрать папку" }));
-    expect(await screen.findByText("Окно выбора не открылось: впишите путь.")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Выбрать папку" }));
-    expect(invoke).toHaveBeenCalledTimes(2);
-    expect(screen.queryByRole("button", { name: "Выбрать папку" })).toBeNull();
-    await user.type(screen.getByLabelText("Папка"), "/home/sample/Vault");
-    await user.click(screen.getByRole("button", { name: "Дальше" }));
-    expect(await screen.findByText("Шаг 2 из 3 · Просмотр")).toBeInTheDocument();
-  } finally {
-    vi.unstubAllGlobals();
-  }
+  await user.keyboard("{Escape}");
+  await user.click(await screen.findByRole("button", { name: "Назад" }));
+  expect(screen.getByLabelText("Имя нового кристалла")).toHaveValue("Сад 2");
+  await user.click(screen.getByRole("radio", { name: "В существующий" }));
+  expect(selectTrigger("Кристалл")).toHaveTextContent("Основной");
 });
 
 test("a new crystal tells which records of other crystals the notes with amemo_id change", async () => {
@@ -646,8 +629,7 @@ test("a new crystal tells which records of other crystals the notes with amemo_i
     ),
   );
   const user = await openFlow();
-  await user.type(await screen.findByLabelText("Папка"), "/home/sample/Выгрузка");
-  await user.click(screen.getByRole("button", { name: "Дальше" }));
+  await pick(user, "/home/sample/Выгрузка");
   const line = (await screen.findByText("Изменятся в других кристаллах")).closest(
     ".migr__line",
   ) as HTMLElement;
@@ -657,8 +639,8 @@ test("a new crystal tells which records of other crystals the notes with amemo_i
   expect(stays).toHaveTextContent("1");
   expect(screen.getByText("Своя.md")).toBeInTheDocument();
   expect(screen.getByText("1 заметка из облачного кристалла пропущена: меняйте её там")).toBeInTheDocument();
-  // the button counts only the notes the new crystal gets
-  expect(screen.getByRole("button", { name: "Перенести 3 заметки" })).toBeEnabled();
+  expect(screen.getByText("Не перенесутся 2")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Перенести" })).toBeEnabled();
 });
 
 test("«Продолжить перенос» continues the same run: the service keeps its choice", async () => {
@@ -674,9 +656,8 @@ test("«Продолжить перенос» continues the same run: the servic
   server.events.on("request:start", listen);
   try {
     const user = await openFlow();
-    await user.type(await screen.findByLabelText("Папка"), "/home/sample/Сад");
-    await user.click(screen.getByRole("button", { name: "Дальше" }));
-    await user.click(await screen.findByRole("button", { name: "Перенести 208 заметок" }));
+    await pick(user, "/home/sample/Сад");
+    await user.click(await screen.findByRole("button", { name: "Перенести" }));
     await user.click(await screen.findByRole("button", { name: "Остановить" }));
     await user.click(await screen.findByRole("button", { name: "Продолжить перенос" }));
     await waitFor(() => expect(sent).toHaveLength(2));
@@ -685,5 +666,23 @@ test("«Продолжить перенос» continues the same run: the servic
     expect(await screen.findByText(/^Перенесено \d+ заметок$/)).toBeInTheDocument();
   } finally {
     server.events.removeListener("request:start", listen);
+  }
+});
+
+test("the folder dialog can be tried again unless the desktop app lacks the command", async () => {
+  asLocalOwner();
+  const invoke = vi.fn().mockRejectedValue("Command pick_folder not found");
+  invoke.mockRejectedValueOnce(new Error("unavailable"));
+  vi.stubGlobal("__TAURI__", { core: { invoke } });
+  try {
+    const user = await openFlow();
+    await user.click(await screen.findByRole("button", { name: "Выбрать папку" }));
+    expect(await screen.findByText("Не удалось открыть окно выбора папки.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Выбрать папку" }));
+    expect(invoke).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("button", { name: "Выбрать папку" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Выбрать файл" })).toBeEnabled();
+  } finally {
+    vi.unstubAllGlobals();
   }
 });

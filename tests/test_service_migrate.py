@@ -255,6 +255,7 @@ def test_a_running_migration_stops_and_a_new_run_continues_it(start, kb, vault, 
     assert stopped["id"] == run["id"]
     done = wait(client, run["id"])
     assert done["state"] == "interrupted" and "again" in done["error"]
+    assert done["progress"]["brought"] == 0  # остановка после первого вложения
     monkeypatch.setattr(writer, "write", real)
     again = client.post(f"{V1}/migrations", json={"path": str(vault), "crystal": run["crystal"]["id"]})
     finished = wait(client, contract.check(again, "/migrations", "post")["id"])

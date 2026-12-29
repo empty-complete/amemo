@@ -66,7 +66,7 @@ class Runs:
         self._folder(run_id).mkdir(parents=True)
         meta = {"id": run_id, "owner": owner, "source": source.kind, "state": "running", "crystal": crystal,
                 "existing": existing, "overwrite": overwrite, "replace_other": replace_other,
-                "progress": {"phase": "files", "done": 0,
+                "progress": {"phase": "files", "done": 0, "brought": 0,
                              "total": len(source.attachments) + len(source.notes)},
                 "started_at": time.time()}
         self._save(run_id, meta)

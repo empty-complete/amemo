@@ -48,7 +48,7 @@ type Run = {
   source: string;
   state: "running" | "done" | "failed" | "interrupted";
   crystal: { id: string; name: string };
-  progress: { phase: "files" | "notes" | "links"; done: number; total: number };
+  progress: { phase: "files" | "notes" | "links"; done: number; total: number; brought?: number };
   started_at: string;
   finished_at: string | null;
   polls: number;
@@ -412,6 +412,7 @@ export const handlersCrystals = [
     if (run.state === "running") {
       run.polls++;
       run.progress.done = Math.min(run.progress.total, run.progress.done + 71);
+      run.progress.brought = Math.min(VAULT.atoms, Math.max(0, run.progress.done - VAULT.files));
       if (run.error && run.polls > 1) {
         run.state = "failed";
         run.finished_at = new Date().toISOString();
