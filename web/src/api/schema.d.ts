@@ -11886,8 +11886,10 @@ export interface components {
                 version: number;
                 /** Format: uuid */
                 proposal: string;
-                /** @description Why the connections without payment per use cannot run */
+                /** @description Why it waits: CatalystProposal.switch, or lost – the answer of a paid step did not come, it can only be stopped */
                 reason: string;
+                /** @description When it goes on by itself (Unix seconds); null – only an answer moves it */
+                retry: number | null;
                 /** @description The first words of the request */
                 text: string | null;
                 clients: string[];

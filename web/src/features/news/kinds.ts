@@ -30,8 +30,20 @@ export const titleOf = (row: Need, n = 0) => row.refs[n]?.title || row.refs[n]?.
 export const groupOf = (row: Need) => row.items.length > 0;
 /** An edit of Catalyst that merges two records: the second one is named beside the first. */
 export const joins = (row: Need) => row.kind === "edit" && !groupOf(row) && row.refs.length > 1;
-export const keyOnly = (reason: string) =>
-  ["independent_review", "key_changed", "amount_spent"].includes(reason);
+/** What the buttons of a job that waits do: the left one spends nothing, the right one lets it go on. A wait
+ *  is offered only where time can help, and going on only where it does not bring the same question back. */
+export function waysOf({ reason, retry, clients }: NonNullable<S["NeedValues"]["paid"]>) {
+  const key = clients.length > 0;
+  const signs = reason === "provider_refused";
+  // no runs a day at all, or a paid answer that did not come
+  const stuck = reason === "lost" || (reason === "runs_limit" && retry === null);
+  const waits =
+    !stuck && !["independent_review", "key_changed", "amount_spent", "key_budget"].includes(reason);
+  return {
+    left: !key || !waits ? "cancel" : signs ? "sign" : "wait",
+    right: key ? "confirm" : signs ? "sign" : stuck ? null : "resume",
+  } as const;
+}
 export const whoOf = (row: Need, lang: string) =>
   row.who?.name || row.who?.client || agentName(row.who?.agent, lang);
 export const shortId = (id?: string | null) => {
@@ -198,15 +210,37 @@ export function describeNeed(row: Need, t: TFunction, lang: string, inside = fal
       const client = clients[v.clients[0] ?? ""] ?? v.clients[0] ?? "";
       const cost = v.total_cost ?? v.cost;
       const price = v.total_cost == null ? "news.priceStep" : "news.price";
-      const only = keyOnly(v.reason);
-      question = word(only ? v.reason : "paid");
+      const ways = waysOf(v);
+      const why = t(`news.why.${v.reason}`, {
+        name: who || word("programs"),
+        defaultValue: word("why.provider_limit"),
+      });
+      question =
+        ways.right === "confirm"
+          ? t("news.forMoney", { why })
+          : ways.right === "resume"
+            ? t("news.goOn", { why })
+            : why;
       fact(
         v.text && `«${v.text}»`,
-        t("news.apiKey", { name: client.charAt(0).toUpperCase() + client.slice(1) }),
-        cost == null ? "" : t(price, { price: usd(cost, lang) }),
+        client && t("news.apiKey", { name: client.charAt(0).toUpperCase() + client.slice(1) }),
+        !client || cost == null ? "" : t(price, { price: usd(cost, lang) }),
       );
-      if (only) pair("stop", "go", "stopped", "goes");
-      else pair("hold", "go", "held", "goes");
+      const said = {
+        cancel: ["stop", "stopped"],
+        wait: ["hold", "held"],
+        sign: ["sign", "waiting"],
+        confirm: ["go", "goes"],
+        resume: ["go", "goes"],
+      } as const;
+      const [stop, stopped] = said[ways.left];
+      if (ways.right) {
+        const [go, goes] = said[ways.right];
+        pair(stop, go, stopped, goes);
+      } else {
+        button(stop, "left");
+        left = word(stopped);
+      }
       break;
     }
     case "backup": {

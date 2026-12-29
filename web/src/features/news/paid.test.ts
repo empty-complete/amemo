@@ -5,6 +5,7 @@ import { problem } from "../../mocks/documents";
 import { needsMock } from "../../mocks/needs";
 import { server } from "../../mocks/node";
 import { dayText } from "../../ui/format";
+import { settingsWindow } from "../settings/store";
 import { decide } from "./actions";
 import { describeNeed, type Need, outcome, values } from "./kinds";
 import { Visit } from "./state";
@@ -84,6 +85,54 @@ test.each([
   await act("left");
   expect(sent).toEqual([{ action: "cancel", action_key: expect.any(String) }]);
   expect(outcome(row, visit.answers[row.key]?.action ?? null, i18n.t, "ru")).toBe("Остановлено");
+});
+
+// Every question of a job that waits (WAYS in tests/test_catalyst_connections.py): the reason, the time of its
+// own next try, a ready key; then the words and the buttons.
+test.each<[string, number | null, boolean, string, string[]]>([
+  ["provider_limit", 1, true, "Лимит кончился. Продолжить за деньги?", ["Подождать", "Продолжить"]],
+  ["provider_limit", null, true, "Лимит кончился. Продолжить за деньги?", ["Подождать", "Продолжить"]],
+  ["provider_limit", null, false, "Лимит кончился. Продолжить?", ["Остановить", "Продолжить"]],
+  ["provider_failed", null, false, "Codex не отвечает. Продолжить?", ["Остановить", "Продолжить"]],
+  ["provider_refused", null, true, "Нужен вход в Codex. Продолжить за деньги?", ["Войти", "Продолжить"]],
+  ["provider_refused", null, false, "Нужен вход в Codex", ["Остановить", "Войти"]],
+  ["runs_limit", 1, true, "На сегодня хватит. Продолжить за деньги?", ["Подождать", "Продолжить"]],
+  ["runs_limit", null, true, "На сегодня хватит. Продолжить за деньги?", ["Остановить", "Продолжить"]],
+  ["runs_limit", null, false, "На сегодня хватит", ["Остановить"]],
+  ["key_budget", null, false, "Не хватает бюджета на ключ API. Продолжить?", ["Остановить", "Продолжить"]],
+  ["lost", null, false, "Ответ потерян, оплата могла пройти", ["Остановить"]],
+])("a job that waits has a way on in the news (%s, %s, %s)", (reason, retry, key, question, buttons) => {
+  const { row } = paid(reason);
+  row.who = { uid: null, name: null, agent: null, client: "Codex" };
+  row.values = { ...row.values, retry, ...(key ? {} : { clients: [], cost: null, total_cost: null }) };
+  const view = describeNeed(row, i18n.t, "ru");
+  expect(view.question).toBe(question);
+  expect(view.buttons.map((b) => b.label)).toEqual(buttons);
+  expect(view.facts).toHaveLength(key ? 3 : 1);
+});
+
+test.each<[string, boolean, "left" | "right", string, string]>([
+  ["provider_refused", true, "left", "wait", "Ждём вход"],
+  ["provider_refused", false, "right", "wait", "Ждём вход"],
+  ["provider_limit", false, "right", "resume", "Продолжается"],
+  ["runs_limit", false, "left", "cancel", "Остановлено"],
+])("the answer reaches the job (%s, %s, %s)", async (reason, key, side, action, said) => {
+  const { act, row, visit, id } = paid(reason);
+  if (!key) row.values = { ...row.values, clients: [] };
+  const open = vi.spyOn(settingsWindow, "open").mockImplementation(() => {});
+  const sent: unknown[] = [];
+  server.use(
+    http.post("*/api/v1/catalyst/jobs/:id/actions", async ({ request }) => {
+      sent.push(await request.json());
+      return HttpResponse.json({ id, state: action === "cancel" ? "cancelled" : "queued", version: 5 });
+    }),
+  );
+  await act(side);
+  expect(sent).toEqual([expect.objectContaining({ action })]);
+  expect(outcome(row, visit.answers[row.key]?.action ?? null, i18n.t, "ru")).toBe(said);
+  // the place to sign in opens by the press itself
+  expect(open.mock.calls).toEqual(action === "wait" ? [["keeper"]] : []);
+  open.mockRestore();
 });
 
 async function waitForLimit(date?: Date, late = false) {
