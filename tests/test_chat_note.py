@@ -5,6 +5,7 @@ import json
 import os
 import uuid
 from datetime import datetime
+from pathlib import Path
 
 import pytest
 
@@ -21,6 +22,7 @@ ROPE = {"ref": "atm:01a2b3ae-c789-72ac-b78b-21c7559b990e", "label": "Канат�
 FOLDED = {"how": "folded", "title": "Трос менять весной",
           "text": "Запас сейчас 20 процентов, к весне он кончится. Менять до начала сезона.", "links": [1, 7]}
 TALK = "Запас троса 20 процентов, к весне кончится"
+DIALOGUE = Path(__file__).resolve().parents[1] / "web" / "src" / "features" / "chat" / "dialogue-i18n"
 
 
 def put(conn, label, body=None, ref=None, agent=OWNER):
@@ -47,6 +49,13 @@ def save(conn, body, ref):
 ])
 def test_the_words_after_the_order_are_the_note(question, text):
     assert chat_note.said(question) == text
+
+
+@pytest.mark.parametrize("said", ["ru", "en"])
+def test_the_question_about_the_web_is_the_words_of_its_button(said):
+    """One word in one card: «Искать в сети?» over the button «Искать в сети»."""
+    button = json.loads((DIALOGUE / f"{said}.json").read_text(encoding="utf-8"))["deeds"]["research"]
+    assert chat_note.WAITS["research"][said] == f"{button}?"
 
 
 @pytest.mark.parametrize("change,good", [

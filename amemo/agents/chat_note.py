@@ -40,7 +40,7 @@ _LISTED = re.compile(r"(?m)^\s*(?:[-*+•]|\d+[.)])\s+")
 UNCLEAR = {"ru": "Не сложилось в одну мысль. Скажите, о чём записать.",
            "en": "It did not come out as one thought. Say what to write about."}
 WAITS = {"check": {"ru": "Проверить записи?", "en": "Check the records?"},
-         "research": {"ru": "Искать в интернете?", "en": "Search the internet?"},
+         "research": {"ru": "Искать в сети?", "en": "Search the web?"},
          "literature": {"ru": "Искать статьи?", "en": "Search for articles?"},
          "kinds": {"ru": "Подобрать виды записей?", "en": "Choose the kinds of records?"}}
 ASK = ('When the owner tells you to write down, record or fix a thought as a note of their own, return '
