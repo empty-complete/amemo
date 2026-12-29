@@ -998,9 +998,15 @@ def _statistics(conn):
 # «найди дубликаты» и такие же прямые просьбы (спецификация дубликатов, «Интерфейс»): без вызова модели для выбора.
 # Только явная просьба — глагол «найти / показать / проверить» и «дубликаты» в начале, или одно слово «дубликаты»
 # (C3): «Дублин», «дублёр», «дублирование», «не ищи дубликаты, а…» остаются вопросами к модели, у которой есть свой
-# {"action":"duplicates"}
+# {"action":"duplicates"}. join — приказ «объедини дубликаты» (o16-83-2): только он, сказанный этими словами, что-то
+# объединяет; что модель выбрала сама, лишь показывается
 DUPLICATES_ASK = re.compile(
     r"^\W*(?:(?:пожалуйста|please)\W+)?(?:"
+    r"(?P<join>(?:объедини(?:те|ть)?|убери(?:те)?|убрать)\s+(?:мне\s+)?(?:все\s+)?(?:явные\s+)?"
+    r"(?:дубликат\w*|дубли|повторы)(?:\s+записей)?"
+    r"|(?:merge|join)\s+(?:all\s+)?(?:the\s+|my\s+)?(?:clear\s+)?(?:duplicates|duplicate\s+records|dupes))"
+    r"(?:\W+(?:пожалуйста|please))?"
+    r"|"
     r"(?:найди|найти|поищи|ищи|покажи|показать|выведи|проверь|проверить|есть\s+ли)\s+(?:мне\s+)?(?:все\s+)?"
     r"(?:дубликат\w*|дубли)(?:\s+записей)?"
     r"|(?:find|show|list|check\s+for|look\s+for|search\s+for|are\s+there)\s+(?:me\s+)?(?:all\s+|the\s+|any\s+)?"
@@ -1012,10 +1018,30 @@ CUT_NOTE = {"ru": "Проверена часть записей: поиск ду
 # the copies of cloud crystals are not searched: joining there is a person's work (service/access.py)
 OWN_NOTE = {"ru": "Просмотрены только ваши кристаллы, без облачных.",
             "en": "Only your own crystals were looked through, not the cloud ones."}
+# what an order has joined: the number is counted by the service, no model says it
+JOINED = {"ru": "Объединено: {n}. Отменить можно в записи.", "en": "Merged: {n}. Undo is on the record page."}
 
 
 def wants_duplicates(question: str) -> bool:
     return bool(DUPLICATES_ASK.search(question or ""))
+
+
+def orders_joining(question: str) -> bool:
+    """«Объедини дубликаты»: приказ, а не просьба показать."""
+    found = DUPLICATES_ASK.search(question or "")
+    return bool(found and found["join"])
+
+
+def _join_clear(conn, owner, check) -> tuple[int, bool]:
+    """(сколько пар объединено, проверена ли только часть записей). То же, что фоновый проход делает сам: тот же
+    duplicates.scan с теми же условиями и отменой, в тех же кристаллах — права Каталиста держит шаг вокруг
+    (scope.operation). Всё или ничего: «Стоп» и отозванный доступ посреди работы не оставляют половины."""
+    with conn.transaction():
+        conn.execute("SELECT epoch FROM catalyst_policy_epoch WHERE owner=%s FOR SHARE", (owner,))
+        check()
+        found = duplicates.scan(conn)
+        check()
+    return len(found["merged"]), found["stopped"]
 
 
 def _hidden(conn, owner, ids) -> set[str]:
@@ -1323,11 +1349,13 @@ def _opened(conn, owner, refs, selected=None):
 
 
 def _answer(conn, agent, env, payload, task, owner, search_provider, complete, stage, check_profile, tail, config, *,
-            searching, writes, asks, attached=False, picture_options=None, opened=(), order=None, reads=None):
+            searching, writes, asks, attached=False, picture_options=None, opened=(), order=None, reads=None,
+            grow=None):
     """(answer, sources, statistics, proposed group); the rest of what the model gave is in the tail. searching — a
     long search that «Стоп» may cancel, writes — a note of its own may be kept, asks — questions stand under the
     answer, opened — the records it is about (_opened), order — the question may tell to write something down:
-    {"talk", "records"}, what a note may come of, reads — called with the records the next reply names by numbers."""
+    {"talk", "records"}, what a note may come of, reads — called with the records the next reply names by numbers,
+    grow — called with words of the application that stay after «Стоп», as the first words of a model do."""
     from . import chat_note
     from ..catalyst.team import styles
     language, detail = spoken(config), styles.chosen(config)["detail"]
@@ -1364,6 +1392,7 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
 
     said = "ru" if language == "ru" else "en"
     reads = reads or (lambda sources: None)
+    grow = grow or (lambda text: None)
     on_screen = ""
     if opened:
         payload["open_records"] = [{"number": n, "title": o["source"]["label"], "text": o["text"],
@@ -1391,10 +1420,10 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
             query = private.strip(choice["search"]).strip()[:400]
         spending.last_was("route")
         task = "answer"
-    news = None
+    news, joins = None, False
     topic = news_topic(payload.get("question", "")) if task == "ask" else None
     if task == "ask" and wants_duplicates(payload.get("question", "")):
-        task = "duplicates"
+        task, joins = "duplicates", orders_joining(payload["question"])
     elif topic == "":
         task = "news"
     elif topic is not None:
@@ -1490,28 +1519,40 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
         return reply, [], totals, None
     if task == "duplicates":
         stage("searching")
+        done, partly = "", False
         with searching():
+            if joins and duplicates.auto_setting(conn):
+                joined, partly = _join_clear(conn, owner, check_profile)
+                if joined:
+                    done = JOINED[said].format(n=joined)
+                    grow(done + "\n")
             found, cut = _duplicate_pairs(conn, owner)
+        cut = cut or partly
         tail.pairs = found
+        if done:
+            check_profile()                         # «Стоп» from here on leaves the number (grow)
+            tail.followups = []
         payload["duplicate_pairs"] = [{"older": p["a"]["label"], "newer": p["b"]["label"], "kind": p["a"]["kind"],
                                        "rule": p["rule"], "clear": p["clear"]} for p in found]
         payload["search_cut"] = cut
-        reply = ask("The application shows duplicate_pairs under your answer: the owner opens a pair and merges it "
-                    "(one record stays, the other becomes superseded; undoable) or says that the two are different "
-                    f"(the pair is not proposed again). Say in {SUMMARY[detail]} how many pairs there are and what "
-                    "most of them are; rule same_name is an equal name, other_name is one name equal to the other's "
-                    "alias, initials is one surname with compatible initials. "
-                    f"At most {DUPLICATES_SHOWN} pairs are shown at once. Use only "
-                    "these pairs and do not list them again. If search_cut is true, the search ran out of time and "
-                    "only part of the records was checked: say so and never say that there are no duplicates. "
-                    "If there are none and search_cut is false, say that no duplicates were found.")
-        if found:
-            tail.theme = DUPLICATES_THEME["ru" if language == "ru" else "en"]
+        reply = done or ask(
+            "The application shows duplicate_pairs under your answer: the owner opens a pair and merges it "
+            "(one record stays, the other becomes superseded; undoable) or says that the two are different "
+            f"(the pair is not proposed again). Say in {SUMMARY[detail]} how many pairs there are and what "
+            "most of them are; rule same_name is an equal name, other_name is one name equal to the other's "
+            "alias, initials is one surname with compatible initials. "
+            f"At most {DUPLICATES_SHOWN} pairs are shown at once. Use only "
+            "these pairs and do not list them again. If search_cut is true, the search ran out of time and "
+            "only part of the records was checked: say so and never say that there are no duplicates. "
+            "If there are none and search_cut is false, say that no duplicates were found."
+            + (" Nothing was merged now: say so, the owner decides about each pair." if joins and found else ""))
+        if done or found:
+            tail.theme = DUPLICATES_THEME[said]
         if cut:
             # человеку — и без модели: проверена часть записей (D1)
-            reply = f"{reply}\n\n{CUT_NOTE['ru' if language == 'ru' else 'en']}"
+            reply = f"{reply}\n\n{CUT_NOTE[said]}"
         if conn.execute("SELECT EXISTS (SELECT 1 FROM remote)").fetchone()[0]:
-            reply = f"{reply}\n\n{OWN_NOTE['ru' if language == 'ru' else 'en']}"
+            reply = f"{reply}\n\n{OWN_NOTE[said]}"
         return reply, [], None, None
     if task == "organize":
         stage("organizing")
@@ -1751,7 +1792,7 @@ def _work(conn, row, asking, activity, *, login, owner, slot, agent, env, config
             lambda name: activity.stage(asking, name), check_profile, tail, config,
             searching=lambda: activity.searching(asking, conn), writes=writes, asks=asks,
             attached=fresh, picture_options=pictures, opened=opened, order=order,
-            reads=lambda found: setattr(asking, "sources", found))
+            reads=lambda found: setattr(asking, "sources", found), grow=lambda text: setattr(asking, "text", text))
         answer = linked(private.strip(answer).strip(), sources)
     except Exception:
         # «Стоп» after the first words: they stay, as the person has read them

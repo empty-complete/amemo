@@ -385,7 +385,8 @@ stays a draft. Agents never confirm records in your own amemo. Every portion can
 changed since then stays as it is and is named. Catalyst also merges duplicates: he reads both records and joins them
 only when he is sure and nothing in them disagrees. A join adds nothing to a text of your own without your yes, and any
 join can be undone. Both are on by default: **Compare with documents** and **Merge clear duplicates** in
-Settings → Catalyst → **Background work** turn them off.
+Settings → Catalyst → **Background work** turn them off. While the second is on, “Merge duplicates” said to Catalyst in
+the talk joins the clear pairs at once and shows the others.
 `POST /api/v1/records/{ref}/compare` compares one record at once.
 
 **Tidying records.** Turn on **Tidy records** in Settings → Catalyst → **Background work**. In every background pass

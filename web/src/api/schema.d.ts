@@ -25736,7 +25736,7 @@ export interface operations {
                     /** Format: uuid */
                     client_key: string;
                     /**
-                     * @description duplicates — list the duplicate pairs (also chosen for an ask like «найди дубликаты»)
+                     * @description duplicates — list the duplicate pairs (also chosen for an ask like «найди дубликаты»). The order «объедини дубликаты» first merges the clear pairs, when Catalyst may do it by himself (auto_merge)
                      * @default ask
                      * @enum {string}
                      */
