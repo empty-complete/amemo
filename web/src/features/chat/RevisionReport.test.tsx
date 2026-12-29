@@ -94,7 +94,7 @@ test("подробности проверки без способа и счёт�
   const user = userEvent.setup();
   await show(false);
   expect(await screen.findByRole("heading", { name: /^Проверка 21 декабря/ })).toBeVisible();
-  expect(screen.getByRole("status")).toHaveTextContent(/^Прочитано 2 из 2$/);
+  expect(screen.getByRole("status").textContent).toBe("Прочитано 2\u00a0из\u00a02");
   const more = screen.getByRole("button", { name: "Подробнее" });
   expect(more).toHaveAttribute("aria-expanded", "false");
   await user.click(more);
@@ -232,6 +232,7 @@ test("прошлое учтено один раз, причина пропуск
   expect(screen.queryByText("Пропущено")).toBeNull();
   expect(screen.getByText("Источник не открылся")).toBeInTheDocument();
   expect(screen.getByText("Длинные записи пропущены")).toBeInTheDocument();
+  expect(screen.queryByText(/Читается только начало/)).toBeNull();
   expect(screen.getByRole("link", { name: "Датчик влажности В-2" })).toBeInTheDocument();
   expect(screen.queryByText(/v1|\[0, 20\)/)).toBeNull();
 });
@@ -297,7 +298,9 @@ test("проверка ждёт: одна фраза, одно действие 
 const HOUR = Math.floor(Date.now() / 1000) + 3600;
 const DAY = { id: ID, step: "analyst", switch: "key_budget", clients: [], cost: null, waiting: "budget" };
 const ASK = { ...DAY, retry: HOUR, will_ask: true };
+const LIMIT = { ...DAY, switch: "provider_limit", waiting: "subscription", retry: HOUR };
 test.each<[string, string, object, string | RegExp, boolean]>([
+  ["лимит модели", "waiting_budget", { proposal: LIMIT }, /^Лимит модели кончился, продолжится /, true],
   ["сумма ключа на сутки", "waiting_budget", { proposal: { ...DAY, retry: HOUR } }, /: сумма ключа/, true],
   ["она же, но ключ ещё не выбран", "waiting_budget", { proposal: ASK }, /^Спросит .+: сумма ключа/, false],
   ["она же без вопроса, от 0.1.0a19", "waiting_budget", {}, "Ожидает бюджета", true],
@@ -370,10 +373,12 @@ test("отчёт сравнивается с прошлым под «Подро�
   );
   await user.click(await screen.findByRole("button", { name: "Подробнее" }));
   await user.click(screen.getByRole("button", { name: /Сравнить с проверкой$/ }));
-  await user.click(await screen.findByRole("option", { name: /20 дек/ }));
+  await user.click(await screen.findByRole("option", { name: /^Сравнить с 20 дек/ }));
   // what is new or stayed stands above already: only what went or changed is told
   expect(await screen.findByText("Разрешение подтверждено · Находка resolved")).toBeInTheDocument();
   expect(screen.getByText("Изменилась · Находка changed")).toBeInTheDocument();
+  const choice = screen.getByRole("button", { name: /Сравнить с проверкой$/ });
+  expect(choice).toHaveTextContent("Сравнить с 20 дек");
   expect(screen.queryByText(/Находка (new|persistent)/)).toBeNull();
   await user.click(screen.getByRole("button", { name: /Сравнить с проверкой$/ }));
   await user.click(await screen.findByRole("option", { name: /19 дек/ }));
@@ -381,9 +386,15 @@ test("отчёт сравнивается с прошлым под «Подро�
   await user.click(screen.getByRole("button", { name: /Сравнить с проверкой$/ }));
   await user.click(await screen.findByRole("option", { name: /18 дек/ }));
   expect(await screen.findByText("Прежних находок нет")).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Удалить отчёт" }));
+  const remove = () => screen.getByRole("button", { name: "Удалить проверку" });
+  await user.click(remove());
+  const cancel = screen.getByRole("button", { name: "Отмена" });
+  expect(cancel.nextElementSibling).toBe(remove());
+  expect(remove()).toHaveClass("button--danger");
+  await user.click(cancel);
+  await user.click(remove());
   expect(deleted).toBe(false);
-  await user.click(screen.getByRole("button", { name: "Удалить этот отчёт" }));
+  await user.click(remove());
   await waitFor(() => expect(gone).toHaveBeenCalled());
   expect(deleted).toBe(true);
 });

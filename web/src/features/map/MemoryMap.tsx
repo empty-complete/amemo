@@ -575,11 +575,12 @@ export function MemoryMap(props: MemoryMapProps) {
           {props.plan && activeModel && <CrystalLegend plan={props.plan} nodes={activeModel.nodes} />}
           <div className="memory-map__bar">
             {identity.data?.owner && node && (
-              <button
-                type="button"
-                className="chat-textbtn"
+              <Button
+                size="sm"
+                variant="ghost"
+                className="memory-map__btn"
                 aria-pressed={picks.includes(node.id)}
-                onClick={() => {
+                onPress={() => {
                   const ids = picks.includes(node.id)
                     ? picks.filter((id) => id !== node.id)
                     : [...picks, node.id];
@@ -589,12 +590,12 @@ export function MemoryMap(props: MemoryMapProps) {
                 }}
               >
                 {t("dialogue.select")}
-              </button>
+              </Button>
             )}
             {identity.data?.owner && (selectedIds.length > 0 || isolated) && (
               <>
                 <button type="button" aria-pressed={isolated} onClick={() => setIsolated(!isolated)}>
-                  {t("map.depth")} 0
+                  {t("map.selected_only")}
                 </button>
                 {asked.length > 0 && (
                   <button

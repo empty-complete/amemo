@@ -45,7 +45,7 @@ test("one record: its own crystal stands dimmed; a refused move says so and can 
   );
   const bar = screen.getByRole("toolbar", { name: "Выбранные записи" });
   await user.click(within(bar).getByRole("button", { name: "Ещё" }));
-  await user.click(await screen.findByRole("menuitem", { name: "Перенести в кристалл" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Перенести в кристалл…" }));
   const dialog = await screen.findByRole("dialog", { name: "Перенести в кристалл" });
   const options = within(dialog).getAllByRole("radio");
   expect(options.map((o) => o.closest("label")?.textContent)).toEqual([
@@ -89,7 +89,7 @@ test("one heading for current counts and a confirmation for records actually mov
     await user.click(await screen.findByRole("checkbox", { name: `Выбрать «${label}»` }));
   const bar = screen.getByRole("toolbar", { name: "Выбранные записи" });
   await user.click(within(bar).getByRole("button", { name: "Ещё" }));
-  await user.click(await screen.findByRole("menuitem", { name: "Перенести в кристалл" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Перенести в кристалл…" }));
   const dialog = await screen.findByRole("dialog", { name: "Перенести 3 записи в кристалл" });
   const options = within(dialog).getAllByRole("radio");
   expect(within(dialog).getAllByText("сейчас здесь")).toHaveLength(1);
@@ -137,12 +137,12 @@ test("from the list: a record of a cloud crystal is not offered «В крист�
   await user.click(await screen.findByRole("checkbox", { name: "Выбрать «Датчик температуры Т-1»" }));
   const bar = await screen.findByRole("toolbar", { name: "Выбранные записи" });
   await user.click(within(bar).getByRole("button", { name: "Ещё" }));
-  expect(await screen.findByRole("menuitem", { name: "Перенести в кристалл" })).toBeInTheDocument();
+  expect(await screen.findByRole("menuitem", { name: "Перенести в кристалл…" })).toBeInTheDocument();
   await user.keyboard("{Escape}");
   await user.click(screen.getByRole("checkbox", { name: "Выбрать «Метеостанция МС-1»" }));
   await user.click(within(bar).getByRole("button", { name: "Ещё" }));
   await screen.findByRole("menu");
-  expect(screen.queryByRole("menuitem", { name: "Перенести в кристалл" })).toBeNull();
+  expect(screen.queryByRole("menuitem", { name: "Перенести в кристалл…" })).toBeNull();
   expect(screen.queryByRole("menuitem", { name: "Убрать записи" })).toBeNull();
   await user.keyboard("{Escape}");
   expect(within(bar).getByRole("button", { name: "В папку" })).toBeInTheDocument();

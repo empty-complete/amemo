@@ -17,6 +17,15 @@
   outline: none;
   box-shadow: inset 0 0 0 2px var(--focus);
 }
+@media (max-width: 40rem) {
+  .sres__head .uifilter__btn {
+    min-width: var(--sheet-line);
+    justify-content: center;
+  }
+  .sres__head .uifilter__btn > span {
+    display: none;
+  }
+}
 /* the number and the chips: the rows do not jump when a chip comes */
 .sres__sub {
   display: flex;

@@ -395,11 +395,8 @@ kbd {
 .leaf:has(.beside) > .leaf__panel {
   display: none;
 }
-/* what stands in that corner makes room for it */
-.leaf:has(> .leaf__panel) .home__stage .memory-map__tools {
-  right: calc(var(--s-xs) + 2.5rem);
-}
-.leaf:has(> .leaf__panel) .home__head {
+/* The panel button shares the corner with the map heading. The tools stand below it. */
+.leaf:has(> .leaf__panel):not(:has(.beside)) .home__head {
   padding-right: 3rem;
 }
 .leaf:has(> .leaf__panel) .rec[data-room="phone"] .rec__row {

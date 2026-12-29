@@ -37,9 +37,9 @@ export function FilterMenu({
   };
   return (
     <DialogTrigger isOpen={open} onOpenChange={show}>
-      <Button className="crysel__btn uifilter__btn">
+      <Button className="crysel__btn uifilter__btn" aria-label={t("filters.title")}>
         <Icon name="funnel" size={14} />
-        {t("filters.title")}
+        <span>{t("filters.title")}</span>
       </Button>
       <Popover className="palette sres__menu" placement="bottom end" offset={4}>
         <Dialog className="sres__dialog" aria-label={t("filters.title")}>

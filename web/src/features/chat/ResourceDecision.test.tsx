@@ -42,7 +42,7 @@ const question: NonNullable<Proposal> = {
   cost: 28,
 };
 
-const PAY = { description: /^Продолжить за деньги/ };
+const PAY = { description: /^Продолжить сейчас за деньги/ };
 
 test.each([
   ["Повторить", "resume"],
@@ -64,7 +64,7 @@ test.each([
     expect(button).toHaveClass("button--outline");
   }
   expect(document.body.textContent).not.toMatch(/0193b7c2|signin|gpt-|dialectician/);
-  const price = screen.getByText(/^Продолжить за деньги, до 0,28\s\$ за шаг\?$/);
+  const price = screen.getByText(/^Продолжить сейчас за деньги, до 0,28\s\$ за шаг\?$/);
   const pay = screen.getByRole("button", PAY);
   expect(price.compareDocumentPosition(pay) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(sent).toEqual([]);
@@ -73,8 +73,8 @@ test.each([
 });
 
 test.each([
-  [{ total_cost: 56 }, /^Продолжить за деньги, до 0,56\s\$\?$/],
-  [{ cost: null }, "Продолжить за деньги, если цена неизвестна?"],
+  [{ total_cost: 56 }, /^Продолжить сейчас за деньги, до 0,56\s\$\?$/],
+  [{ cost: null }, "Продолжить сейчас за деньги, если цена неизвестна?"],
 ] as const)("цена в вопросе, под ним «Остановить» и «Продолжить»: %j", async (more, text) => {
   const proposal = { ...question, switch: "independent_review" as const, ...more };
   await renderWithApp(<ResourceDecision job={job(proposal)} refresh={() => {}} />);

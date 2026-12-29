@@ -9,7 +9,7 @@ test("two records go with a question by their names, from the keyboard", async (
   const map = page.getByRole("application");
   await expect(map.locator("canvas").first()).toBeVisible();
   await map.press("ArrowRight");
-  await map.getByRole("button", { name: "Выбрать", exact: true }).press("Enter");
+  await map.getByRole("button", { name: "В вопрос", exact: true }).press("Enter");
   await map.getByRole("button", { name: /Спросить Каталиста/ }).press("Enter");
   const panel = page.locator("#agent-chat-panel");
   const field = panel.getByRole("textbox");

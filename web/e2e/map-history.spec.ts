@@ -302,7 +302,7 @@ test("a map record goes into a question, and Back from its page restores the dra
   const map = page.getByRole("application");
   await expect(page.locator(".home canvas").first()).toBeVisible();
   await map.press("ArrowRight");
-  await map.getByRole("button", { name: "Select", exact: true }).click();
+  await map.getByRole("button", { name: "Add to question", exact: true }).click();
   await map.getByRole("button", { name: /Ask Catalyst/ }).click();
   const panel = page.locator("#agent-chat-panel");
   const field = panel.getByRole("textbox");
@@ -322,7 +322,7 @@ test("a map record goes into a question, and Back from its page restores the dra
   await expect(field).toHaveValue("A follow-up question");
   await expect.poll(() => camera(page)).toHaveLength(before.length);
   expectSameCamera(await camera(page), before);
-  await expect(map.getByRole("button", { name: "Select", exact: true })).toHaveAttribute(
+  await expect(map.getByRole("button", { name: "Add to question", exact: true })).toHaveAttribute(
     "aria-pressed",
     "true",
   );

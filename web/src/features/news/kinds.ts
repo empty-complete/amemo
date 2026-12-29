@@ -375,7 +375,7 @@ export function describeNeed(row: Need, t: TFunction, lang: string, inside = fal
     case "refused":
       target = "team";
       question = t("news.rejected", { name: crystal, n });
-      fact(values(row, "refused").reason);
+      fact(sentence(values(row, "refused").reason ?? "", lang));
       button("open", "open");
       right = word("sent");
       break;

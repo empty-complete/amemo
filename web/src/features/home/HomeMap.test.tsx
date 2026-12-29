@@ -49,6 +49,21 @@ test("итог словами, карточка выбранного атома"
   );
 });
 
+test("the neighbourhood has a back arrow and only offers to centre on a different record", async () => {
+  const user = userEvent.setup();
+  const center = "atm:0193b7c2-5e1a-7d40-9f2e-000000000003";
+  const { router } = await renderWithApp(<HomeMap center={center} />, `/?center=${center}`);
+  const back = screen.getByRole("button", { name: "Вся карта памяти" });
+  expect(back.textContent).toBe("");
+  expect(back.nextElementSibling).toBe(screen.getByRole("heading", { name: "Карта памяти" }));
+  await user.click(await screen.findByRole("button", { name: "Датчик влажности В-2" }));
+  expect(screen.queryByRole("button", { name: "Окрестность" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Погрешность влажности В-2: ±2 %" }));
+  expect(screen.getByRole("button", { name: "Окрестность" })).toBeVisible();
+  await user.click(back);
+  expect((router.state.location.search as { center?: string }).center).toBeUndefined();
+});
+
 test("a legacy map address opens without a highlight or a saved filter", async () => {
   const user = userEvent.setup();
   localStorage.setItem("amemo.map.scope", JSON.stringify({ kind: "note" }));

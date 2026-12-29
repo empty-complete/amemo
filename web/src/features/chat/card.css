@@ -89,3 +89,16 @@
 .cat-report .uifold {
   flex: 1 1 100%;
 }
+.cat-report .cat-more .uisel {
+  margin-block: var(--s-xs);
+}
+/* The confirmation stays inside the narrow card. */
+.cat-report > .modal__foot {
+  --foot-button: 1 1 0;
+  --foot-least: max-content;
+  position: static;
+  z-index: auto;
+  margin: 0;
+  padding: 0;
+  background: none;
+}

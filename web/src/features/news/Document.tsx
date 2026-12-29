@@ -38,6 +38,7 @@ export function Citation({
     <button
       type="button"
       className="news-cite"
+      aria-label={name + suffix}
       data-brief={brief || undefined}
       data-tip=""
       data-whole={name}
@@ -47,7 +48,7 @@ export function Citation({
       <span className="news-short" aria-hidden="true">
         {short}
       </span>
-      {suffix}
+      {suffix && <span className="news-page-number">{suffix}</span>}
       <Icon name="chev" size={14} />
     </button>
   );

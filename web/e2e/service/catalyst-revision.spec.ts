@@ -53,5 +53,5 @@ test("reopening and comparing revision reports projects both sides after a cryst
   await expect(report).not.toContainText(labels[1], { timeout: 15000 });
   await expect(report).toContainText(labels[0]);
   await expect(report).not.toContainText("Разрешение подтверждено");
-  await expect(report.getByRole("status")).toHaveText(/из 1$/);
+  await expect(report.getByRole("status")).toHaveText(/из\s1$/);
 });

@@ -172,6 +172,8 @@ export function ResourceDecision({
       return t("dialogue.resource.waiting_until", { when: time });
     if (kind === "waiting_subscription" && p.retry_estimated)
       return t("dialogue.resource.waiting_estimated", { limit, when: time });
+    if (kind === "waiting_subscription" && job.intent === "deep_revision")
+      return t("dialogue.resource.waiting_revision", { limit, when: time });
     return t(`dialogue.resource.${kind}`, { when: time, program, limit });
   };
   const send = (action: Action) => {

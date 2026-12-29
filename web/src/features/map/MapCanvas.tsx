@@ -75,6 +75,7 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
   const pendingCamera = useRef(props.initialCamera);
   const linkStyle = useRef(linkStyles(props.colors));
   const physics = useRef<LivePhysics | null>(null);
+  const relabel = useRef(true);
 
   // один экземпляр force-graph на окно
   useEffect(() => {
@@ -94,10 +95,8 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
       onFrame: () => {},
       onSettle: (all) => {
         rememberPositions(`2d|${live.current.sessionKey}`, all);
+        relabel.current = true;
         g.autoPauseRedraw(false);
-        setTimeout(() => {
-          if (fg.current === g) g.autoPauseRedraw(true);
-        }, 50);
       },
     });
     physics.current = engine;
@@ -119,9 +118,8 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
     let lastClick = { id: "", at: 0 };
     let lastBg = 0;
     let labels: LabelOffset[] | undefined;
-    let labelScale = 0;
+    let panEnd: ReturnType<typeof setTimeout> | undefined;
     let panning = false;
-    let pauseAfterPan = false;
     g.backgroundColor("rgba(0,0,0,0)")
       .nodeId("id")
       .nodeLabel((n) => {
@@ -177,19 +175,20 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
         else live.current.onSelect(null);
         lastBg = now;
       })
-      .onZoom((t) => {
+      .onZoom(() => {
         // зум от колеса или перетаскивания фона — карта «тронуто»
         if (performance.now() - fit.current.at > 600) touched.current = true;
-        panning = t.k === labelScale;
+        clearTimeout(panEnd);
+        panning = true;
       })
       .onZoomEnd(() => {
         if (!panning) return;
-        panning = false;
-        // force-graph queues a frame on movement but not on release.
-        if (g.autoPauseRedraw()) {
-          pauseAfterPan = true;
+        // An animated fit ends a zoom on every frame. Measure once the camera stops.
+        panEnd = setTimeout(() => {
+          panning = false;
+          relabel.current = true;
           g.autoPauseRedraw(false);
-        }
+        }, 50);
       })
       .onNodeDrag((n) => {
         touched.current = true; // a moved map is not refitted when it settles
@@ -201,23 +200,25 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
         engine.release();
       })
       .onRenderFramePost((ctx, scale) => {
-        paintNodes(ctx, order.current, scale, live.current, viewBox(ctx), flashes.current, performance.now());
         const p = live.current;
+        const view = viewBox(ctx);
+        paintNodes(ctx, order.current, scale, p, view, flashes.current, performance.now());
         ctx.font = `600 ${12 / scale}px ${p.colors.font}`;
         ctx.textBaseline = "middle";
-        // Keep the side and offset of every name throughout a drag and its settling frames.
+        // The selection comes first in labelOrder. Place it as soon as it enters the view, even mid-pan.
+        const pick =
+          p.selected && labels?.[0]?.id !== p.selected && inView(nodes.current.get(p.selected), view, p);
         const moving = engine.running || flashes.current.size > 0;
-        if (!labels || (!moving && !panning)) {
-          labelScale = scale;
-          labels = layoutLabels(ctx, scale, p, nodes.current, fit.current.zoom, labelCount(g.width()));
+        if (!labels || pick || (relabel.current && !moving && !panning)) {
+          relabel.current = false;
+          labels = layoutLabels(ctx, scale, p, nodes.current, fit.current.zoom, labelCount(g.width()), view);
         }
         drawLabels(ctx, scale, p, nodes.current, labels);
-        if (pauseAfterPan) {
-          pauseAfterPan = false;
-          if (!moving) g.autoPauseRedraw(true);
-        }
+        // Pause only after the requested frame. Camera movement queues its own frames.
+        if (!moving && !g.autoPauseRedraw()) g.autoPauseRedraw(true);
       })
       .onEngineStop(() => {
+        relabel.current = true;
         // вписываем, когда укладка остыла, — один раз на новые данные
         // вписываем на каждой остановке, пока карту не трогали руками
         if (needFit.current || !touched.current) {
@@ -240,6 +241,7 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
     const ro = new ResizeObserver(() => {
       const { clientWidth: width, clientHeight: height } = el;
       if (g.width() === width && g.height() === height) return;
+      relabel.current = true;
       // force-graph derives its resize offset from the integral backing store.
       // Keep the user's world centre across resizes on fractional-DPR displays.
       const center = touched.current ? g.centerAt() : null;
@@ -252,6 +254,7 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
     });
     ro.observe(el);
     return () => {
+      clearTimeout(panEnd);
       clearTimeout(resizeT);
       ro.disconnect();
       el.removeEventListener("pointerdown", freshHits, { capture: true });
@@ -318,7 +321,8 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
         g.autoPauseRedraw(false);
         setTimeout(() => {
           for (const id of added) flashes.current.delete(id);
-          g.autoPauseRedraw(true);
+          relabel.current = true;
+          if (fg.current === g) g.autoPauseRedraw(false);
         }, 700);
       }
       return () => clearTimeout(t);
@@ -350,10 +354,9 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
   // выбор, видимость, цвета — только перерисовка (холст читает их из live.current)
   // biome-ignore lint/correctness/useExhaustiveDependencies: зависимости — триггер перерисовки, внутри они не читаются
   useEffect(() => {
+    relabel.current = true;
     fg.current?.autoPauseRedraw(false);
-    const t = setTimeout(() => fg.current?.autoPauseRedraw(true), 50);
-    return () => clearTimeout(t);
-  }, [props.selected, props.hidden, props.group, props.colors]);
+  }, [props.selected, props.hidden, props.group, props.colors, props.labelModel, props.labelMax]);
 
   useImperativeHandle(ref, () => ({
     view() {
@@ -476,6 +479,18 @@ function linkStyles(c: MapColors) {
 
 type LabelOffset = { id: string; text: string; dx: number; dy: number };
 
+function inView(n: N | undefined, view: ViewBox, p: MapCanvasProps) {
+  return (
+    n?.x != null &&
+    n.y != null &&
+    n.x >= view.x0 &&
+    n.x <= view.x1 &&
+    n.y >= view.y0 &&
+    n.y <= view.y1 &&
+    !p.hidden?.has(n.id)
+  );
+}
+
 function layoutLabels(
   ctx: CanvasRenderingContext2D,
   scale: number,
@@ -483,27 +498,13 @@ function layoutLabels(
   nodes: Map<string, N>,
   fitZoom: number,
   keep: number,
+  view: ViewBox,
 ): LabelOffset[] {
   const visible = visibleLabels(p.labelModel, p.selected, scale, fitZoom, keep);
+  for (const id of visible) if (!inView(nodes.get(id), view, p)) visible.delete(id);
   if (!visible.size) return [];
-  const m = ctx.getTransform().inverse();
-  const a = m.transformPoint({ x: 0, y: 0 });
-  const b = m.transformPoint({ x: ctx.canvas.width, y: ctx.canvas.height });
-  for (const id of visible) {
-    const n = nodes.get(id);
-    if (
-      !n ||
-      n.x == null ||
-      n.y == null ||
-      n.x < a.x ||
-      n.x > b.x ||
-      n.y < a.y ||
-      n.y > b.y ||
-      p.hidden?.has(id)
-    )
-      visible.delete(id);
-  }
-  if (!visible.size) return [];
+  const { x0, x1, y0, y1 } = view;
+  const bounds = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
   const size = 12 / scale;
   const order = labelOrder(p.labelModel, p.selected, visible);
   const pad = 3 / scale;
@@ -512,8 +513,9 @@ function layoutLabels(
     const n = nodes.get(s.id);
     if (!n || n.x == null || n.y == null) return [];
     let text = clip(s.label, p.labelMax ?? LABEL_DEFAULT);
-    const important = (p.labelModel.hubs.get(s.id) ?? keep) < keep;
-    const room = b.x - a.x - 2 * pad;
+    const selected = s.id === p.selected;
+    const important = selected || (p.labelModel.hubs.get(s.id) ?? keep) < keep;
+    const room = bounds.w - 2 * pad;
     let width = ctx.measureText(text).width;
     while (important && width > room && text.length > 2) {
       const max = Math.min(text.length - 1, Math.floor((text.length * room) / width));
@@ -524,6 +526,7 @@ function layoutLabels(
       {
         id: s.id,
         keep: important,
+        selected,
         text,
         x: n.x,
         y: n.y,
@@ -538,10 +541,9 @@ function layoutLabels(
   for (const { id, x, y, r } of nodes.values()) {
     if (x == null || y == null || p.hidden?.has(id)) continue;
     const radius = paintRadius(r, scale);
-    if (x + radius < a.x || x - radius > b.x || y + radius < a.y || y - radius > b.y) continue;
-    obstacles.push({ id, x, y, r: radius, w: 0, h: 0 });
+    if (x + radius < x0 || x - radius > x1 || y + radius < y0 || y - radius > y1) continue;
+    obstacles.push({ id, x, y, r: radius, rawRadius: r, w: 0, h: 0 });
   }
-  const bounds = { x: a.x, y: a.y, w: b.x - a.x, h: b.y - a.y };
   const placed = placeLabels(items, 3 / scale, obstacles, bounds, closeZoom ? 32 / scale : 0);
   const labels: LabelOffset[] = [];
   for (const it of items) {

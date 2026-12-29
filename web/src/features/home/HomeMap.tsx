@@ -6,6 +6,7 @@ import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { tabs } from "../../app/tabs/store";
 import { FilterChip, FilterPill, FilterRow } from "../../ui/FilterPill";
+import { IconButton } from "../../ui/IconButton";
 import { RowsMove } from "../../ui/motion/RowsMove";
 import { Swap } from "../../ui/motion/Swap";
 import { RegionState } from "../../ui/RegionState";
@@ -244,7 +245,12 @@ export function HomeMap({
     <div ref={home} className="home">
       <header className="home__head sheet-head">
         <div className="home__intro">
-          <h1>{t("map.name")}</h1>
+          <div className="home__title">
+            {center && (
+              <IconButton icon="arrow" label={t("map.all")} onPress={() => set({ center: undefined })} />
+            )}
+            <h1>{t("map.name")}</h1>
+          </div>
           {line && (
             <p className="home__line">
               <Swap>{line}</Swap>
@@ -252,11 +258,6 @@ export function HomeMap({
           )}
         </div>
         <div className="home__actions">
-          {center && (
-            <button type="button" className="navlink" onClick={() => set({ center: undefined })}>
-              {t("map.all")}
-            </button>
-          )}
           <CrystalSelect />
           <FilterPill count={chosen.length} onReset={clearFilters} placement="bottom end" sheet>
             {!center && (

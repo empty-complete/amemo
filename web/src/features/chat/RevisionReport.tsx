@@ -11,6 +11,7 @@ import { dayText } from "../../ui/format";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { Select } from "../../ui/Select";
+import { WindowFoot } from "../../ui/Window";
 import { Acts, Card, More } from "./Card";
 import { asks, codeWord, type RevisionOffer, stateText } from "./jobState";
 import { ResourceDecision } from "./ResourceDecision";
@@ -256,7 +257,12 @@ export function RevisionReport({
       className="cat-report"
     >
       {asking ? (
-        <ResourceDecision job={r.job} refresh={refresh} after={() => stateLine.current} resume />
+        <ResourceDecision
+          job={{ ...r.job, intent: "deep_revision" }}
+          refresh={refresh}
+          after={() => stateLine.current}
+          resume
+        />
       ) : (
         <p ref={stateLine} role="status" className="cat-result__state">
           {[
@@ -304,7 +310,7 @@ export function RevisionReport({
       ))}
       {!asking && (
         <More open={details} onOpenChange={setDetails}>
-          <p>{t("dialogue.revision_reads")}</p>
+          {!reasons.some(([reason]) => reason === "input_limit") && <p>{t("dialogue.revision_reads")}</p>}
           {reasons.map(([reason]) => (
             <p key={reason}>{t("dialogue." + reason, { defaultValue: t("dialogue.coverage_skipped") })}</p>
           ))}
@@ -313,9 +319,12 @@ export function RevisionReport({
               <option value="">{t("dialogue.revision_compare_none")}</option>
               {compare.map((other) => (
                 <option key={other.id} value={other.id}>
-                  {new Date(other.created).toLocaleString(i18n.language, {
-                    dateStyle: "medium",
-                    timeStyle: "short",
+                  {t("dialogue.revision_compare_date", {
+                    date: dayText(other.created, i18n.language, {
+                      month: "short",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    }),
                   })}
                 </option>
               ))}
@@ -345,14 +354,19 @@ export function RevisionReport({
             onCancel={() => setOffer(null)}
           />
         ) : deleteConfirm ? (
-          <Acts>
-            <Button size="sm" variant="danger" isDisabled={remove.isPending} onPress={() => remove.mutate()}>
-              {t("dialogue.revision_delete_confirm")}
-            </Button>
-            <Button size="sm" variant="ghost" onPress={() => setDeleteConfirm(false)}>
+          <WindowFoot>
+            <Button
+              size="sm"
+              variant="outline"
+              isDisabled={remove.isPending}
+              onPress={() => setDeleteConfirm(false)}
+            >
               {t("chat.cancel")}
             </Button>
-          </Acts>
+            <Button size="sm" variant="danger" isPending={remove.isPending} onPress={() => remove.mutate()}>
+              {t("dialogue.revision_delete_confirm")}
+            </Button>
+          </WindowFoot>
         ) : (
           <Acts>
             <Button size="sm" variant="outline" isDisabled={repeat.isPending} onPress={() => repeat.mutate()}>
