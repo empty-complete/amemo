@@ -42,6 +42,15 @@ const fileView = (...states: string[]) => ({
   logical_paths: [],
 });
 
+test("the selected source has the sliding mark", async () => {
+  server.use(http.get("/api/v1/objects/:id", () => HttpResponse.json(fileView("not_found"))));
+  const sources = [source({}), source({ selectors: [] })];
+  await renderWithApp(<SourcePanel sources={sources} active={1} onActive={() => {}} />);
+  const chosen = document.querySelector(".srcpanel__head .chosen-mark")?.closest("button");
+  expect(chosen).toHaveAttribute("aria-pressed", "true");
+  expect(chosen).toHaveTextContent("2");
+});
+
 test("an absent file has one action and keeps its quote, even with a witness", async () => {
   server.use(http.get("/api/v1/objects/:id", () => HttpResponse.json(fileView("not_found"))));
   await renderWithApp(
