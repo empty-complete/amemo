@@ -36,12 +36,23 @@ const names = [
 ];
 const authors = ["Иванов", "Ветрова", "Петров", "Орлова"];
 const collections = names.map((name, i) => ({ key: `C000000${i}`, name, parent: null }));
-const styles = ["elsevier-with-titles", "ieee", "apa", "gost-2018", "own"].map((key, i) => ({
+/** The same article as each style writes it. */
+const styles = [
+  ["elsevier-with-titles", "Elsevier", "[1] А.П. Иванов, Прочность стекла, Материалы 12 (2020) 34–40."],
+  ["ieee", "IEEE", "[1] А. П. Иванов, «Прочность стекла», Материалы, т. 12, вып. 3, сс. 34–40, 2020."],
+  ["apa", "APA", "Иванов, А. П. (2020). Прочность стекла. Материалы, 12(3), 34–40."],
+  [
+    "gost-2018",
+    "ГОСТ",
+    "Иванов, А. П. Прочность стекла / А. П. Иванов // Материалы. – 2020. – Т. 12, № 3. – С. 34–40.",
+  ],
+  ["own", "Glass Science", "Иванов А.П., «Прочность стекла», Материалы 12:3 (2020), 34–40."],
+].map(([key, name, example], i) => ({
   id: key,
   origin: i === 4 ? "added" : "shipped",
-  name: ["Elsevier", "IEEE", "APA", "ГОСТ", "Glass Science"][i],
+  name,
   name_en: "Glass Science",
-  example: `${i < 2 ? "[1] " : ""}Иванов И. Прочность стекла. Материалы. 2020. № 3. – С. 34–40.`,
+  example,
   purpose: i === 3 ? "list" : null,
   own_locale: false,
   sorts: false,

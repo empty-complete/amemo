@@ -14,18 +14,19 @@ import {
   id,
   type NeedKind,
   type NeedsState,
+  QUIET,
   record,
   samples,
   TIMUR,
+  worked,
+  workedView,
 } from "./needSamples";
 import { teamWorkMock } from "./teamWork";
 
-export { NEED_KINDS, type NeedKind, type NeedsState } from "./needSamples";
+export { type DoneGroup, NEED_KINDS, type NeedKind, type NeedsState } from "./needSamples";
 
 type S = components["schemas"];
 type Need = S["Need"];
-type DoneRow = S["CatalystDoneRow"];
-export type DoneGroup = S["CatalystDone"]["days"][number]["groups"][number]["group"];
 
 /** Questions that are answered by the calls of their own places. */
 const ELSEWHERE: NeedKind[] = [
@@ -42,66 +43,6 @@ const ELSEWHERE: NeedKind[] = [
   "declined",
   "tidy",
 ];
-
-// --- what Catalyst did ---
-
-const DONE: Record<DoneGroup, (Partial<DoneRow> & { refs: DoneRow["refs"] })[]> = {
-  compared: [
-    { refs: [record("Опор на трассе девять", 301)], quote: "девять опор, из них четыре на склоне" },
-    { refs: [record("Подъём занимает шесть минут", 302)], quote: "время подъёма 6 минут" },
-    { refs: [record("Запасной привод дизельный", 303)], quote: "резервный дизельный привод" },
-    { refs: [record("Ролики меняют парами", 304)], quote: "замена роликов производится попарно" },
-  ],
-  no_proof: [
-    { refs: [record("Канат растягивается за лето", 305)] },
-    { refs: [record("Ролики шумят на морозе", 306)] },
-  ],
-  linked: [
-    {
-      refs: [record("Опора 4", 307), record("Канатная дорога на Чайную гору", 204)],
-      rel: { code: "part_of", label: "Часть" },
-    },
-    {
-      refs: [record("Ветер для остановки", 202), record("Как снимать людей с кабины", 207)],
-      rel: { code: "refines", label: "Уточняет" },
-    },
-  ],
-  merged: [{ refs: [record("Опора 4", 307), record("Опора № 4", 308)] }],
-  typos: [{ refs: [record("Канатная дорога на Чайную гору", 204)], before: "дрога", after: "дорога" }],
-  tidied: [{ refs: [record("Порядок осмотра дороги весной", 309)] }],
-};
-/** Days back → how many things of each group. */
-const WORKED: [number, Partial<Record<DoneGroup, number>>][] = [
-  [0, { compared: 41, no_proof: 12, linked: 8, merged: 3, typos: 2, tidied: 1 }],
-  [1, { compared: 2, linked: 1 }],
-  [3, { compared: 9, no_proof: 4 }],
-];
-
-const day = (back: number) => ago(24 * back).slice(0, 10);
-type Thing = { day: string; group: DoneGroup; row: DoneRow };
-const worked = (): Thing[] =>
-  WORKED.flatMap(([back, groups]) =>
-    (Object.keys(DONE) as DoneGroup[]).flatMap((name) =>
-      Array.from({ length: groups[name] ?? 0 }, (_, n) => {
-        const samples = DONE[name];
-        const row = samples[n % samples.length];
-        return {
-          day: day(back),
-          group: name,
-          row: {
-            key: `${name}:${id(back * 1_000 + n)}`,
-            at: ago(24 * back),
-            quote: null,
-            rel: null,
-            before: null,
-            after: null,
-            refs: [],
-            ...row,
-          },
-        };
-      }),
-    ),
-  );
 
 const fresh = () => ({
   cloud: BUILD,
@@ -177,8 +118,6 @@ function shown(): Need[] {
     });
 }
 
-/** What Catalyst only compared changed nothing and is not in the number of his line. */
-const QUIET: DoneGroup[] = ["compared", "no_proof"];
 const told = () => needsMock.done.filter((t) => !needsMock.gone.has(t.row.key));
 
 function view(): S["Needs"] {
@@ -193,21 +132,6 @@ function view(): S["Needs"] {
     crystals: state === "crystal" ? [] : [{ ...cloud, unread, offline: state === "offline" }],
     failed: state === "crystal" ? [BUILD] : [],
     done: { fresh: needsMock.doneSeen ? 0 : things, any: things > 0 },
-  };
-}
-
-function doneView(url: URL): S["CatalystDone"] {
-  const [when, name] = [url.searchParams.get("day"), url.searchParams.get("group")];
-  const things = told().filter((t) => !name || (t.day === when && t.group === name));
-  return {
-    days: [...new Set(things.map((t) => t.day))].map((d) => {
-      const found = things.filter((t) => t.day === d);
-      const groups = [...new Set(found.map((t) => t.group))].map((g) => {
-        const rows = found.filter((t) => t.group === g).map((t) => t.row);
-        return { group: g, n: rows.length, rows: name || found.length <= 5 ? rows : null };
-      });
-      return { day: d, groups: groups.sort((a, b) => b.n - a.n) };
-    }),
   };
 }
 
@@ -292,7 +216,7 @@ export const handlersNeeds = [
     return none();
   }),
   http.get("*/api/v1/catalyst/done", ({ request }) => {
-    return down() ?? HttpResponse.json(doneView(new URL(request.url)));
+    return down() ?? HttpResponse.json(workedView(told(), new URL(request.url)));
   }),
   http.post("*/api/v1/catalyst/done/seen", () => {
     needsMock.doneSeen = true;

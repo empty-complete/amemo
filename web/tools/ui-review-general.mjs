@@ -246,7 +246,8 @@ export default ({ t, open, openPlace, shot, phone, base }) => {
     const field = modal.getByRole("textbox");
     await field.waitFor();
     if (name === "general-model") return;
-    await field.fill(name.endsWith("-unclear") ? "Whisper" : link);
+    const other = "https://huggingface.co/ggerganov/whisper.cpp";
+    await field.fill(name.endsWith("-unclear") ? "Whisper" : name.endsWith("-refused") ? other : link);
     await button(modal, "speech.check").click();
     if (name.endsWith("-checking")) return modal.getByText(t("speech.testing")).waitFor();
     if (["refused", "unclear", "space"].includes(name.split("-").at(-1))) {

@@ -41,6 +41,7 @@ point, the text reads in parts, the source proves it. Several things to say — 
   paragraphs; a list for things of one sort; formulas `$…$`. Never put text into `description`.
   It is Markdown and a line break is a new line, so do not wrap. Old and new numbers go into a table. A link to a record
   is `[[atm:…|words]]`, in a table `[[atm:…\|words]]`. What must not be missed: `> [!warning] Title`, one or none.
+  A picture from the web stands by its address, `![what it shows](https://…)`; never copy it.
 - `content.values` — every number with a unit: `{"property": "length", "amount": 42, "unit": "m"}`, units in UCUM.
 - `about` — the things the record speaks of, as `atm:` or `@name` from the same batch.
 - `codes` — designations of this very record that people search for (`MLB-04`, `10.1`). Not values, not classes, not

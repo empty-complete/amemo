@@ -163,6 +163,9 @@ export default ({ base, t, shot, box, json, phone, open, versionRows, versions, 
         revision_id: id(5),
         recorded_at: at(20),
         folder: "Безопасность",
+        // the writer of the version that stands: the same person as in the rows beside the text
+        agent: "person:owner",
+        credit: undefined,
         about: [{ ref: way, label: WAY, kind: "artifact" }],
         version_count: 9,
         versions: other(now.state, said[now.state])(),
@@ -354,6 +357,7 @@ export default ({ base, t, shot, box, json, phone, open, versionRows, versions, 
           await row.locator(".vs__menu").click();
           await page.getByRole("menuitem", { name: t("versions.act.compare_with"), exact: true }).click();
           await row.getByRole("img", { name: t("versions.compared") }).waitFor();
+          await page.mouse.move(2, 2);
           await settled(page);
           await shot(page, `193-versions-compared${word}`);
         }

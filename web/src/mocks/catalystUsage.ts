@@ -4,6 +4,7 @@ import type { components } from "../api/schema";
 
 type Usage = components["schemas"]["CatalystUsage"];
 type Purpose = components["schemas"]["CatalystUsagePurpose"];
+type Result = Usage["results"][number];
 /** Purpose, thousands of tokens by day (the oldest first), runs by day. */
 type Row = [Purpose["purpose"], number[], number[]];
 
@@ -14,6 +15,14 @@ const WEEK: Row[] = [
   ["links_review", [22, 0, 17, 25, 0, 12, 9], [1, 0, 1, 1, 0, 1, 1]],
   ["card", [0, 0, 14, 0, 0, 7, 0], [0, 0, 2, 0, 0, 1, 0]],
   ["route", [3, 1, 0, 5, 2, 2, 4], [4, 1, 0, 6, 2, 3, 5]],
+];
+
+/** What came of his finds in an ordinary week. */
+const ORDINARY: Result[] = [
+  { work: "links", accepted: 41, rejected: 9, waiting: 6 },
+  { work: "tidying", accepted: 5, rejected: 2, waiting: 1 },
+  { work: "records_check", accepted: 63, rejected: 4, waiting: 12 },
+  { work: "texts", accepted: 2, rejected: 0, waiting: 1 },
 ];
 
 const add = (values: number[]) => values.reduce((sum, value) => sum + value, 0);
@@ -58,18 +67,30 @@ function counted(week: Row[]) {
   };
 }
 
-export function catalystUsage(): Usage {
+/** A week that gives a reason for one of his offers: dear — how many times more a purpose took than in the ordinary
+ * week, results — what came of a work instead of the ordinary numbers. */
+export type Week = { dear?: Partial<Record<Purpose["purpose"], number>>; results?: Result[] };
+
+/** The weeks behind the offers of catalystNotices.ts: the table under an offer says the numbers of its sentence. */
+export const OFFER_WEEKS: Record<string, Week> = {
+  links: {
+    dear: { links: 0.79, links_review: 0.79 },
+    results: [{ work: "links", accepted: 2, rejected: 58, waiting: 0 }],
+  },
+  clean: { results: [{ work: "records_check", accepted: 60, rejected: 0, waiting: 0 }] },
+  cards: { dear: { card: 12 } },
+};
+
+export function catalystUsage({ dear = {}, results = [] }: Week = {}): Usage {
   const at = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+  const week = WEEK.map(([purpose, tokens, runs]): Row => {
+    return [purpose, tokens.map((n) => Math.round(n * (dear[purpose] ?? 1))), runs];
+  });
   const read_at = at(-2);
   return {
-    ...counted(WEEK),
+    ...counted(week),
     since: at(-24 * 1440),
-    results: [
-      { work: "links", accepted: 41, rejected: 9, waiting: 6 },
-      { work: "tidying", accepted: 5, rejected: 2, waiting: 1 },
-      { work: "records_check", accepted: 63, rejected: 4, waiting: 12 },
-      { work: "texts", accepted: 2, rejected: 0, waiting: 1 },
-    ],
+    results: ORDINARY.map((r) => results.find((x) => x.work === r.work) ?? r),
     money: null,
     limits: [
       {

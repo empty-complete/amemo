@@ -26,6 +26,16 @@ const DONE = {
   ],
   left: [],
 };
+/** The link of the first of them, as the service gives it. */
+const LINKED = {
+  id: made(11),
+  rel: "see_also",
+  direction: "out",
+  other: { ref: `atm:${made(2)}`, label: "Мачта М-1", kind: "artifact", tags: [], status: "auto_verified" },
+  agent: "model:keeper",
+  created_at: DONE.at,
+  review_class: "accepted",
+};
 const WHO = { id: made(4), kind: "who", state: "open", word: "Тимур", name: "Тимур", options: [] };
 const WHICH = {
   id: made(5),
@@ -52,10 +62,25 @@ export default ({ t, open, shot, box, find, json, versionRows }) => {
   /** The page of a note with his line and marks as `now` holds them; a press changes `now` as the service would. */
   const note = async (page, now) => {
     const ref = await find(NOTE);
+    // what his line says is done stands on the page too, and goes with «Вернуть»
+    const did = () => !!now.catalyst?.changeset;
     await change(
       page,
       (url) => at(url, ref),
-      (view) => ({ ...view, ...now }),
+      (view) => ({
+        ...view,
+        ...now,
+        ...(did() && {
+          folder: "Области",
+          payload: { ...view.payload, tags: [...(view.payload.tags ?? []), "крепление"] },
+          about: [...(view.about ?? []), { ref: `atm:${made(3)}`, label: ANNA, kind: "person" }],
+        }),
+      }),
+    );
+    await change(
+      page,
+      (url) => at(url, ref, "/links"),
+      (links) => (did() ? [...links, LINKED] : links),
     );
     await page.route(
       (url) => at(url, ref, "/marks"),

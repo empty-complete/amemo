@@ -1,8 +1,11 @@
 // The same invented questions the browser mock shows. No scene answers a real request.
-import { NEED_KINDS, samples } from "../src/mocks/needSamples.ts";
+import { NEED_KINDS, samples, worked, workedView } from "../src/mocks/needSamples.ts";
+
+// «Оставить?» is asked only of a kind the person himself set to «always»: it has a picture of its own
+const ALL = [...NEED_KINDS.filter((kind) => kind !== "rule"), "double"];
 
 export async function newsScene(page, scene, lang = "ru") {
-  let rows = scene === "all" ? [...NEED_KINDS, "double"].flatMap(samples) : samples(scene);
+  let rows = scene === "all" ? ALL.flatMap(samples) : samples(scene === "done" ? "usual" : scene);
   if (scene === "crowded") {
     let apart = 0;
     rows = rows.filter((r) => !["two_values", "refuted"].includes(r.kind) || ++apart <= 3);
@@ -15,15 +18,24 @@ export async function newsScene(page, scene, lang = "ru") {
     for (const row of rows) if (row.crystal) row.crystal = { ...row.crystal, name: "Main" };
   }
   const state = { rows, fail: false, already: false, loading: false, down: false, gone: new Set() };
+  const today = { linked: 2, merged: 1, typos: 1, tidied: 1 };
+  const things = scene === "done" ? worked([[0, today]]) : [];
   const problem = (route, code, info = {}) =>
     route.fulfill({ status: 409, json: { title: code, code, status: 409, ...info } });
   await page.route("**/api/v1/needs", async (route) => {
     if (state.loading) await new Promise((resolve) => (state.resume = resolve));
     if (state.down) return route.fulfill({ status: 503, json: { code: "db_unavailable" } });
     const items = state.rows.filter((row) => !state.gone.has(row.key));
-    return route.fulfill({
-      json: { items, count: items.length, crystals: [], failed: [], done: { any: false, fresh: 0 } },
-    });
+    const done = { any: things.length > 0, fresh: state.seen ? 0 : things.length };
+    return route.fulfill({ json: { items, count: items.length, crystals: [], failed: [], done } });
+  });
+  await page.route(
+    (url) => url.pathname === "/api/v1/catalyst/done",
+    (route) => route.fulfill({ json: workedView(things, new URL(route.request().url())) }),
+  );
+  await page.route("**/api/v1/catalyst/done/seen", (route) => {
+    state.seen = true;
+    return route.fulfill({ status: 204 });
   });
   await page.route("**/api/v1/needs/*", (route) => {
     if (state.fail) return problem(route, "changed");

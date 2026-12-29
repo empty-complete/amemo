@@ -558,10 +558,18 @@ async function keeperMocks(page, { linker = null } = {}) {
   );
 }
 
+/** On a touch screen React Aria keeps the first window with a field unseen until the keyboard is there (at most
+ * 600 ms), and there is none here: the picture waits until the window is drawn. */
+const drawn = (page) =>
+  page
+    .waitForFunction(() => !document.querySelector('[style*="mask-image"]'), null, { timeout: 1500 })
+    .catch(() => {});
+
 async function shot(page, scene, extra = {}) {
   counter++;
   const file = `${scene}-${theme}-${viewportName}.png`;
   await page.waitForTimeout(250);
+  await drawn(page);
   await page.screenshot({ path: join(out, file) });
   const measured = await probe(page);
   for (const words of await squeezed(page))
@@ -1028,7 +1036,10 @@ const ROOM_TEXT = "Крепление мачты проверить после �
 async function sharedRoom(page, { left = [], of = null, asked: meanwhile = null } = {}) {
   const Y = await import("yjs");
   const ref = of?.ref ?? (await find("Проверить крепление мачты"));
-  await fakeTeam(page, { states: [{ state: "in_sync", role: "member" }], teamRefs: of ? [] : [ref] });
+  const [team] = await fakeTeam(page, {
+    states: [{ state: "in_sync", role: "member" }],
+    teamRefs: of ? [] : [ref],
+  });
   const record = ref.replace(/^atm:/, "");
   // the room gives the fields of the record, all but the live text: the form shows what stands there
   const stored = () => page.request.get(`${base}/api/v1/records/${encodeURIComponent(ref)}`);
@@ -1056,8 +1067,13 @@ async function sharedRoom(page, { left = [], of = null, asked: meanwhile = null 
       const request = route.request();
       if (request.method() !== "GET") {
         const body = request.postDataJSON() ?? {};
-        if (room.refuses && ["room.change", "room.resume"].includes(body.type))
+        if (room.refuses && ["room.change", "room.resume"].includes(body.type)) {
+          // the crystal itself says the same when it is read again: its sign in the left column
+          const lost = { revoked: { state: "revoked" }, forbidden: { state: "in_sync", role: "reader" } };
+          const now = lost[room.refuses.code];
+          if (now) team.remote = remoteOf(now);
           return json(route, { title: "refused", ...room.refuses }, room.refuses.status);
+        }
         if (body.type === "answer")
           return route.fulfill({ status: 200, json: { room: "room-1", key: "key-1" } });
         if (body.type === "room.join" || body.type === "room.resume") {
@@ -1586,6 +1602,7 @@ async function fakeTeam(
       return route.fallback();
     },
   );
+  return teams;
 }
 
 async function openStorage(page) {
@@ -1641,7 +1658,7 @@ const vnode = (id, line, n, parents, h, over = {}) => ({
   n,
   parents,
   at: V_AT(h),
-  who: { name: null, others: false },
+  who: { name: OWNER, others: false },
   current: false,
   shared: false,
   merge: parents.length > 1,
@@ -5075,7 +5092,7 @@ const scenes = {
     await page.locator(".need[data-done]").waitFor();
     await atWidths(page, phone, (s) => shot(page, "60-news-answered" + s));
     view.gone.clear();
-    for (const scene of ["crowded", "long", "double", "doubles", "backup", "all"]) {
+    for (const scene of ["crowded", "long", "double", "doubles", "backup", "rule", "all"]) {
       const sample = await newsScene(page, scene);
       await open(page, "/ui/news", 400);
       await page.locator(".needs").waitFor();
@@ -5095,6 +5112,23 @@ const scenes = {
     }
     await open(page, "/ui/changes");
     await atWidths(page, phone, (s) => shot(page, "60-news-changes" + s));
+  },
+  // what Catalyst did by himself: one line, its groups, and the way back of every thing
+  async "60-news-done"(page) {
+    await fxCatalyst(page);
+    await newsScene(page, "done");
+    await open(page, "/ui/news");
+    const line = page.locator(".news-line", { hasText: t("news.done") });
+    await line.waitFor();
+    await shot(page, "60-news-done-line");
+    await line.click();
+    await page.locator(".news-day").first().waitFor();
+    for (const group of ["linked", "merged", "typos", "tidied"]) {
+      await page.locator(".news-indent .news-line", { hasText: t(`news.${group}`) }).first().click();
+      await page.waitForTimeout(100);
+    }
+    await page.locator(".news-thing").nth(4).waitFor();
+    await atWidths(page, phone, (s) => shot(page, "60-news-done" + s));
   },
   async "61-news-empty"(page) {
     await newsScene(page, "usual");
@@ -6887,7 +6921,7 @@ async function fxSpeech(page) {
     async (route) => {
       if (control.hang) return;
       await new Promise((resolve) => setTimeout(resolve, 150));
-      await routeJson({ text: lines[0], language: "ru" })(route);
+      await routeJson({ text: lines[1], language: "ru" })(route);
     },
   );
   return control;

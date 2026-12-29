@@ -3,7 +3,7 @@
 // is asked and the base stays as it is: `now` is what the service of a scene knows, and a scene changes it as it goes.
 import synthetic from "../src/features/maintenance/synthetic.json" with { type: "json" };
 import { catalystNotices } from "../src/mocks/catalystNotices.ts";
-import { catalystUsage, emptyUsage } from "../src/mocks/catalystUsage.ts";
+import { catalystUsage, emptyUsage, OFFER_WEEKS } from "../src/mocks/catalystUsage.ts";
 import { atWidths } from "./news-scenes.mjs";
 
 const HOUR = 60;
@@ -151,8 +151,8 @@ const LIMITS = (more) => [
   limit("week", 33, 3 * DAY, more?.level === "bound" ? 9 : 6, more),
 ];
 /** The page of the spending as the journal knows it, with these windows of the limit of Claude. */
-const spent = (windows, more) => {
-  const usage = catalystUsage();
+const spent = (windows, more, week) => {
+  const usage = catalystUsage(week);
   const claude = { provider: "claude", read_at: windows[0]?.read_at ?? at(-2), windows };
   return { ...usage, limits: windows.length ? [claude, ...usage.limits.slice(1)] : [], ...more };
 };
@@ -536,8 +536,19 @@ export default ({ base, t, open, openPlace, openMenu, shot, box, json, fakeRight
         window.open = () => null;
       });
       const claude = (more) => [{ ...CLAUDE, accounts: [SIGN], ...more }, OPENAI, OPENCODE];
+      // he cannot answer, and his limits are not read: the bar and the first page say the same
+      const mute = (reason) => ({
+        agents: [
+          { ...agent("linker", "claude-code", "claude-opus-5-5"), available: false, reason },
+          agent("reviewer"),
+        ],
+        activity: { state: "offline", reason },
+      });
       const now = await service(page, {
         providers: claude({ installed: false, account: { state: "missing", label: null } }),
+        usage: spent([]),
+        limits: shown([], "unavailable"),
+        ...mute("executor_missing"),
       });
       await to(page);
       const missing = await line(page, "missing");
@@ -546,6 +557,7 @@ export default ({ base, t, open, openPlace, openMenu, shot, box, json, fakeRight
       await line(page, "installing");
       await shot(page, "catalyst-main-install");
       now.providers = claude({ account: OUT });
+      Object.assign(now, mute("auth_required"));
       await to(page);
       await press(await line(page, "signin"), t("keeper.sign_in"));
       await line(page, "signing");
@@ -970,6 +982,7 @@ export default ({ base, t, open, openPlace, openMenu, shot, box, json, fakeRight
         ["offer", "links"],
       ]) {
         now.says = catalystNotices([kind]);
+        now.usage = spent(LIMITS(), {}, OFFER_WEEKS[kind]);
         await to(page, "usage");
         await win(page).locator(".catalyst__ask").waitFor();
         await shot(page, `catalyst-usage-${name}`);
