@@ -70,6 +70,8 @@ test("the documents window ignores remembered options it does not show", async (
   localStorage.setItem("amemo.remember.refs-language", "ru");
   localStorage.setItem("amemo.remember.refs-latin", "yes");
   await renderWithApp(<ReferenceWindow source={{ all: true }} documents={10} onClose={() => {}} />);
+  const dialog = await screen.findByRole("dialog");
+  expect(dialog.querySelector(".setgroup__rows")).toHaveAttribute("data-dense");
   await waitFor(() => expect(sent[0]).toMatchObject({ order: "cited", language: "en", latin: false }));
   expect(localStorage.getItem("amemo.remember.refs-order")).toBe("alpha");
 });

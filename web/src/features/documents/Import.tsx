@@ -85,8 +85,13 @@ export default function Import({ initial: file, onClose }: { initial: File; onCl
   const error = wrong ? run.error : (inspect.error ?? run.error);
   const none = wrong || preview?.entries === 0;
   return (
-    <Window title={t("docs.import.title")} busy={run.isPending} onOpenChange={(open) => !open && onClose()}>
-      <Group>
+    <Window
+      className="modal docs-transfer"
+      title={t("docs.import.title")}
+      busy={run.isPending}
+      onOpenChange={(open) => !open && onClose()}
+    >
+      <Group dense>
         <Row label={t("docs.file.title")} value={file.name} fault={none && t("docs.import.bad")} />
         {preview && !none && (
           <>

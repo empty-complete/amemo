@@ -152,7 +152,7 @@ export default function ReferenceWindow({
       onOpenChange={(open) => !open && onClose()}
     >
       {documents != null ? (
-        <Group>
+        <Group dense>
           <Row label={t("refs.style")}>
             {styles.data && style && (
               <StyleSelect styles={styles.data.styles} value={style} onChange={setStyle} />

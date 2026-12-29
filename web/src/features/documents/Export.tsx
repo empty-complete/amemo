@@ -60,8 +60,13 @@ export default function Export({
     },
   });
   return (
-    <Window title={t("docs.export.title")} busy={save.isPending} onOpenChange={(open) => !open && onClose()}>
-      <Group>
+    <Window
+      className="modal docs-transfer"
+      title={t("docs.export.title")}
+      busy={save.isPending}
+      onOpenChange={(open) => !open && onClose()}
+    >
+      <Group dense>
         <Row
           label={t("docs.page.what")}
           value={t("all" in source ? "docs.page.every" : "docs.page.some", { count })}

@@ -47,6 +47,7 @@ test.each([5, 3])("one press adds cards and links %i of five files, with one und
   );
   await renderWithApp(<OpenImport />);
   expect(await screen.findByText("12 · файлов 5")).toBeVisible();
+  expect(screen.getByText(file.name).closest(".setgroup__rows")).toHaveAttribute("data-dense");
   expect(calls).toEqual([]);
   await userEvent.click(screen.getByRole("button", { name: "Добавить 12" }));
   if (linked < 5) expect(await screen.findByText("Файлов привязано: 3 из 5")).toBeVisible();

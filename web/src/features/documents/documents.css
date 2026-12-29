@@ -644,6 +644,9 @@
 .docs-references {
   width: min(45rem, 100%);
 }
+:is(.docs-transfer, .docs-references) .modal__bar + .setgroup {
+  margin-top: 0;
+}
 .docs-line > svg {
   display: inline-block;
   vertical-align: middle;
