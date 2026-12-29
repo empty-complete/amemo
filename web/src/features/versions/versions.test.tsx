@@ -699,7 +699,7 @@ test("the send window prints what leaves, each thing once", async () => {
     within(dialog)
       .getByText(/паспорт-стекла\.pdf/)
       .closest("li"),
-  ).toHaveTextContent("паспорт-стекла.pdf · PDF");
+  ).not.toHaveTextContent(" · PDF");
   expect(page).toHaveTextContent(new Date("2026-12-20T10:00:00Z").toLocaleDateString("ru"));
   expect(page).not.toHaveTextContent(/\bweb\b|2026-12-20T/);
 });
