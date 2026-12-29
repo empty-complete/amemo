@@ -5,7 +5,8 @@ import { Group } from "../settings/Row";
 import { providerOf, useAgent, useModels, useProviders } from "./api";
 import { useDeed } from "./deed";
 import { Failed, OneOf, Toggle } from "./parts";
-import { lengthOf, type Team, useSpending, useTeam } from "./state";
+import { useSpending } from "./spending";
+import { lengthOf, type Team, useTeam } from "./state";
 
 const LENGTHS = ["brief", "balanced", "detailed"] as const;
 /** A language is called by its own name in every language of amemo. */

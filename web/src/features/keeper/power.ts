@@ -1,7 +1,7 @@
 // One answer for the bar, the talk and the two pages of the settings. A connected own model has no provider.
 import { keeperOf, useConnections } from "../chat/api";
 import { type Provider, providerOf, usable, useAgent, useProviders } from "./api";
-import { useSpending } from "./state";
+import { useSpending } from "./spending";
 
 export type Power = {
   state: "reading" | "none" | "off" | "on";

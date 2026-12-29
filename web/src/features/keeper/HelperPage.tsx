@@ -16,7 +16,8 @@ import { remark, say } from "../write/submitQueue";
 import { useProviders, WAYS } from "./api";
 import { useDeed } from "./deed";
 import { Failed, Toggle } from "./parts";
-import { type Connection, type Helper, type LocalPatch, useSpending, useTeam } from "./state";
+import { type Connection, useSpending } from "./spending";
+import { type Helper, type LocalPatch, useTeam } from "./state";
 import { Lines } from "./Typed";
 import {
   choiceKey,

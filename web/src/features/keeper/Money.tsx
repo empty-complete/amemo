@@ -3,8 +3,8 @@
 import { useTranslation } from "react-i18next";
 import { useDeed } from "./deed";
 import { OneOf } from "./parts";
+import { useSpending } from "./spending";
 import { moneyText } from "./spent";
-import { useSpending } from "./state";
 
 /** Cents a day; the last one – no job is paid for by a key, as at first. */
 const SUMS = [100, 200, 500, 1000, 0];

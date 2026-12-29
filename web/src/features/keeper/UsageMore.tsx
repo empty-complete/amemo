@@ -14,7 +14,8 @@ import { type Provider, useProviders, WAYS } from "./api";
 import { useDeed } from "./deed";
 import { Money } from "./Money";
 import { Failed, OneOf } from "./parts";
-import { type Spending, useSpending, useSpent } from "./state";
+import { type Spending, useSpending } from "./spending";
+import { useSpent } from "./state";
 
 const MODES = ["economy", "balanced", "quality"] as const;
 
