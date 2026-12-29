@@ -7,6 +7,7 @@ import { resetConnections, SAMPLES } from "../../mocks/connections";
 import { db } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { rightsMock } from "../../mocks/rights";
+import { connectTeam } from "../../mocks/team";
 import {
   accessKey,
   appsPage,
@@ -185,6 +186,13 @@ test("a right is named only where it is not the usual one, and «Кристал�
   const rights = await screen.findByRole("dialog", { name: "Кристаллы · Claude Code" });
   await choose(user, "Свои", "Читать и писать", rights);
   await waitFor(() => expect(row("claude-code")).not.toHaveTextContent("только читает"));
+});
+
+test("the app row says what a partial right counts", async () => {
+  connectTeam();
+  rightsMock.state.chosen.set("claude-code cloud", "deny");
+  await appsPage();
+  await says("claude-code", /Подключено · 1 из 2 кристаллов · /);
 });
 
 test("two accesses of one site are told apart by the day they were given", async () => {
