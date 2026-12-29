@@ -1154,7 +1154,7 @@ test.each([
   shared.leave();
 });
 
-// aside: the own «Решили» that gave way before, and waits in «Не вошло»
+// aside: the own «Решили» that gave way before, and waits for the choice
 test.each([
   [undefined, "Новое"],
   [{ ru: "Своё" }, "Своё"],
@@ -1225,8 +1225,8 @@ test("both changed the title: both values are shown, the own one is kept over «
   room("room.set", { key: "label", value: { ru: "Борино" }, version: 2, from: 2 });
   expect(title).toHaveValue("Мачта М-2"); // never taken away under the hand
   await user.click(screen.getByLabelText("Суть"));
-  expect(await screen.findByRole("radio", { name: /^Мачта М-2\s*Моё$/ })).toBeInTheDocument();
-  expect(screen.getByRole("radio", { name: /^Борино\s*Сейчас$/ })).toBeChecked();
+  expect(await screen.findByRole("radio", { name: /^Моё\s*Мачта М-2$/ })).toBeInTheDocument();
+  expect(screen.getByRole("radio", { name: /^Сейчас\s*Борино$/ })).toBeChecked();
   expect(title).toHaveValue("Борино");
   done();
   await waitFor(() => expect(together.save).toHaveBeenCalled());
@@ -1234,11 +1234,11 @@ test("both changed the title: both values are shown, the own one is kept over «
   expect(onCancel).not.toHaveBeenCalled(); // the choice is still to be made
   expect(loadDraft("beside-boris")).toMatchObject({ label: "Мачта М-2" }); // not lost with the page either
   expect(sets()).toEqual([]);
-  await user.click(screen.getByRole("radio", { name: /^Мачта М-2\s*Моё$/ }));
+  await user.click(screen.getByRole("radio", { name: /^Моё\s*Мачта М-2$/ }));
   await waitFor(() => expect(title).toHaveValue("Мачта М-2"));
   // the #tag of the text went into its field with «Готово», and to the others beside the title
   expect(sets()).toContainEqual(["label", { ru: "Мачта М-2" }]);
-  expect(screen.queryByRole("radiogroup", { name: /^Выберите/ })).toBeNull();
+  expect(screen.queryByRole("radiogroup", { name: "Название" })).toBeNull();
   shared.leave();
 });
 
@@ -1433,13 +1433,13 @@ test("a letter typed after another wrote the text stays on the page, over the ne
   boris.shared.leave();
 });
 
-test("another wrote the text without the own title: it stays on the page while it waits in «Не вошло»", async () => {
+test("another saved without my title: it stays on the page until I choose", async () => {
   const user = userEvent.setup();
   const { shared, title, room, onCancel } = await besideBoris();
   await user.type(title, " М-2");
   room("room.set", { key: "label", value: { ru: "Борино" }, version: 2, from: 2 });
   await user.click(screen.getByLabelText("Суть"));
-  await screen.findByRole("radio", { name: /^Мачта М-2\s*Моё$/ });
+  await screen.findByRole("radio", { name: /^Моё\s*Мачта М-2$/ });
   room("room.saved", { revision: 6, base_id: "rev6", version: 2, written: 2, by: "Борис" });
   await user.keyboard("{Escape}");
   await waitFor(() => expect(onCancel).toHaveBeenCalledTimes(1));
@@ -1485,7 +1485,7 @@ test.each<Ended>(["closed", "read_only", "record_closed", "other_tab", "not_toge
     const view = EditorView.findFromDOM(await screen.findByRole("textbox", { name: "Текст записи" }));
     act(() => view?.dispatch({ changes: { from: 0, insert: "Наш " }, userEvent: "input.type" }));
     await user.type(title, " М-2");
-    // the own title gave way to the one of another, and waits in «Не вошло»
+    // the own title gave way to the one of another, and waits for the choice
     room("room.set", { key: "label", value: { ru: "Борино" }, version: 2, from: 2 });
     await user.type(screen.getByLabelText("Суть"), "своё");
     await waitFor(() => expect(title).toHaveValue("Борино"));

@@ -6,7 +6,6 @@ import { useState } from "react";
 import { renderWithApp } from "../../../test/render";
 import { choose } from "../../../test/select";
 import { type Bib, cardOf, type TypedCard } from "../../write/card";
-import { RowLook } from "../../write/fields";
 import { type Draft, fromPayload } from "../../write/proposal";
 import en from "../i18n/en.json";
 import CardFields from "./CardFields";
@@ -35,14 +34,14 @@ function Form({ payload, cloud, onType }: FormProps) {
   };
   const part = { typed: { draft, change }, began: { stored, card: stored }, cloud };
   return (
-    <RowLook.Provider value="page">
+    <>
       <section aria-label={HERE}>
         <CardFields {...part} place="here" />
       </section>
       <section aria-label={ALL}>
         <CardFields {...part} place="all" />
       </section>
-    </RowLook.Provider>
+    </>
   );
 }
 

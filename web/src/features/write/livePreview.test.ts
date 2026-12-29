@@ -1,3 +1,4 @@
+import { deleteCharBackward } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { EditorSelection, EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
@@ -85,7 +86,8 @@ function editing(doc: string, n: number) {
 test("адрес записи скрыт и на строке с курсором, а курсор берёт его целиком со скобками", () => {
   const doc = "трос [[atm:0193|С-1]] и [[Мачта|верх]]";
   const v = editing(doc, 1);
-  expect(lineText(v, 1)).toBe("трос С-1 и верх");
+  expect(lineText(v, 1)).toBe("трос С-1 и [[Мачта|верх]]");
+  v.dispatch({ selection: EditorSelection.cursor(doc.indexOf("С-1") + 1) });
   const [open, words] = [doc.indexOf("[["), doc.indexOf("С-1")];
   const whole: [number, number][] = [];
   for (const ranges of v.state.facet(EditorView.atomicRanges))
@@ -93,15 +95,26 @@ test("адрес записи скрыт и на строке с курсоро�
       whole.push([from, to]);
     });
   expect(whole).toContainEqual([open, words]);
-  v.dispatch({ selection: EditorSelection.cursor(words + 1) });
-  expect(lineText(v, 1)).toBe("трос [[atm:0193|С-1]] и верх");
+  expect(lineText(v, 1)).toBe("трос [[С-1]] и верх");
   expect(v.state.doc.toString()).toBe(doc);
+  v.destroy();
+});
+
+test.each(["[сайт](https://example.org)", "[[Мачта|верх]]"])("у края видны скобки %s", (doc) => {
+  const v = editing(doc, 1);
+  expect(lineText(v, 1)).toBe(doc);
+  v.dispatch({ selection: EditorSelection.cursor(0) });
+  expect(lineText(v, 1)).toBe(doc);
+  v.dispatch({ selection: EditorSelection.cursor(doc.length) });
+  deleteCharBackward(v);
+  expect(v.state.doc.toString()).toBe(doc.slice(0, -1));
   v.destroy();
 });
 
 test("адрес виден только внутри ссылки, галочка меняется на исходник на строке курсора", () => {
   const doc = "[сайт](https://example.org) и [[Другая|текст]]\n- [x] готово";
   const v = editing(doc, 1);
+  v.dispatch({ selection: EditorSelection.cursor(doc.indexOf(" и ") + 1) });
   expect(lineText(v, 1)).toBe("сайт и текст");
   expect(lineText(v, 2)).toBe("✓ готово");
   v.dispatch({ selection: EditorSelection.cursor(3) });

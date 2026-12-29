@@ -135,8 +135,8 @@ test("group: create from linked records, membership and reasoning, map link, sta
   const restored = vi.fn();
   server.use(
     http.post("/api/v1/molecules/:id/restore", async ({ request }) => {
-      restored(await request.json());
-      return HttpResponse.json({});
+      // The fixture reads the original request and restores the group at exactly this version.
+      restored(await request.clone().json());
     }),
   );
   await userEvent.click(await screen.findByRole("button", { name: "Отменить" }));

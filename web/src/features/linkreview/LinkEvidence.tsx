@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { Author } from "../../ui/Author";
+import { Fold } from "../../ui/Fold";
 import { dayText } from "../../ui/format";
 import { pickText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
@@ -11,6 +12,17 @@ import "./linkreview.css";
 import "../record/i18n/load";
 
 type LinkView = components["schemas"]["LinkView"];
+
+function Reason({ text }: { text: string }) {
+  // После сокращения («см. рис. А») предложение продолжается.
+  const at = text.search(/(?<=\p{L}{4}[.!?…])\s+(?=[«“"(]?\p{Lu})/u);
+  if (at < 0) return <p>{text}</p>;
+  return (
+    <Fold className="lev__reason" summary={text.slice(0, at)}>
+      <p>{text.slice(at).trimStart()}</p>
+    </Fold>
+  );
+}
 
 export function LinkEvidence({ recordRef, name, link }: { recordRef: string; name: string; link: LinkView }) {
   const { t, i18n } = useTranslation();
@@ -25,7 +37,7 @@ export function LinkEvidence({ recordRef, name, link }: { recordRef: string; nam
   const at = link.created_at ?? p?.decided_at;
   return (
     <section className="lev" aria-label={t("linkhistory.title", { other: link.other.label })}>
-      {reason && <p>{reason.split(/(?<=[.!?…])\s+/u, 1)[0]}</p>}
+      {reason && <Reason text={reason} />}
       {hist.isPending ? (
         <RegionState state="loading" />
       ) : hist.isError ? (

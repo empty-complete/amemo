@@ -10,10 +10,8 @@ import { kindRows, sentence } from "../kinds/shown";
 import { kindPlace, settingsWindow } from "../settings/store";
 import type { Template } from "./proposal";
 
-/** В шапке вид стоит плашкой, в «Все поля» — в таком же поле, как и остальные свойства. */
 export function KindPicker({
   value,
-  field,
   onChange,
   onConfigure,
   kinds,
@@ -21,7 +19,6 @@ export function KindPicker({
 }: {
   crystal?: string | null;
   value: string;
-  field?: boolean;
   onChange: (t: Template) => void;
   onConfigure?: () => void;
   /** Только эти виды: что принимает кристалл, или поле, из которого запись начата. */
@@ -93,11 +90,11 @@ export function KindPicker({
   return (
     <DialogTrigger isOpen={open} onOpenChange={setOpen}>
       <Button
-        className={field ? "fld kindbtn kindopt" : "pill kind kindbtn"}
+        className="fld kindbtn kindopt"
         data-family={cur?.family ?? "work"}
         aria-label={t("edit.kind_change", { kind: current })}
       >
-        {field && <i aria-hidden="true" />}
+        <i aria-hidden="true" />
         <span className="pill__t">{current}</span>
         <Icon name="down" size={12} />
       </Button>

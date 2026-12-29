@@ -310,6 +310,36 @@ const leave = async (router: Awaited<ReturnType<typeof renderWithApp>>["router"]
   act(flushAll);
 };
 
+test("a new fact names the value in its row and on its input", async () => {
+  await renderWithApp(<Page />, "/new?kind=fact");
+  await userEvent.click(await screen.findByRole("button", { name: "Все поля" }));
+  const value = await screen.findByRole("textbox", { name: "Значение" });
+  expect(value.closest(".facts__row")?.querySelector("dt")).toHaveTextContent("Значение");
+});
+
+test("a day follows its path to a period and back, the end waits for the period", async () => {
+  const user = userEvent.setup();
+  const seen = service();
+  await renderWithApp(<Page />, "/new");
+  await type("Обход");
+  await user.click(screen.getByRole("button", { name: "Все поля" }));
+  const day = (name: string) => screen.findByRole("textbox", { name });
+  await user.type(await day("Действует"), "05.11.2026");
+  await kind("Заметка", "Параметр");
+  expect(await day("С")).toHaveValue("05.11.2026");
+  await user.type(await day("По"), "11.11.2026");
+  await kind("Параметр", "Заметка");
+  expect(await day("Действует")).toHaveValue("05.11.2026");
+  expect(loadDraft(PLAIN)?.heldValues?.valid_to).toBe("2026-11-11");
+  await kind("Заметка", "Параметр");
+  expect(await day("По")).toHaveValue("11.11.2026");
+  await kind("Параметр", "Заметка");
+  await done();
+  await goes();
+  await waitFor(() => expect(seen.sent).toHaveLength(1));
+  expect(seen.sent[0]?.proposals[0]?.payload).toMatchObject({ valid_from: "2026-11-05" });
+});
+
 test("a kind begins with its text: opened and left, it leaves nothing at all", async () => {
   kindTexts();
   const seen = service();

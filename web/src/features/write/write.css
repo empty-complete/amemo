@@ -1018,6 +1018,3 @@ body:has(.talk) .undo-stack__talk {
   height: 8px;
   border-radius: 50%;
 }
-.prop > .heldby {
-  grid-column: 2;
-}

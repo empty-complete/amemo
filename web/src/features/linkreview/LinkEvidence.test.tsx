@@ -1,4 +1,5 @@
 import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import type { components } from "../../api/schema";
 import { changeLocale } from "../../app/i18n";
@@ -72,11 +73,21 @@ test("причина, две цитаты под названиями и кор�
   serve([{ ...proposal, reason: "Одна фраза. Ещё фраза." }]);
   await show();
   const panel = await screen.findByRole("region", { name: "История связи с «Два слова на закладке»" });
-  expect(await within(panel).findByText("Одна фраза.")).toBeInTheDocument();
+  const reason = await within(panel).findByRole("button", { name: "Одна фраза." });
+  expect(reason).toHaveAttribute("aria-expanded", "false");
   expect(within(panel).getByText("Закладка").closest("figure")).toHaveTextContent(proposal.dst.quote);
   expect(within(panel).getByText(link.other.label).closest("figure")).toHaveTextContent(proposal.src.quote);
   expect(panel).toHaveTextContent(/Каталист · 4 дек/);
-  expect(panel).not.toHaveTextContent(/Ещё фраза|claude|версия|2026/);
+  expect(panel).not.toHaveTextContent(/claude|версия|2026/);
+  await userEvent.click(reason);
+  expect(within(panel).getByText("Ещё фраза.")).toBeVisible();
+});
+
+test("сокращение, номер и строчная буква не обрывают причину", async () => {
+  const full = "См. рис. А в п. 5.2. Ответ дан в тексте. см. приложение.";
+  serve([{ ...proposal, reason: full }]);
+  await show();
+  expect(await screen.findByText(full)).toBeVisible();
 });
 
 test("не относим отклонённую подсказку к непроверенной связи", async () => {

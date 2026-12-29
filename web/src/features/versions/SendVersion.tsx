@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { refreshVersions, versionsApi, versionsQ } from "../../api/queries/versions";
+import { Fold } from "../../ui/Fold";
 import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { Window, WindowFoot } from "../../ui/Window";
@@ -51,6 +52,7 @@ export function SendVersion({
   const changes = fromServiceChanges(p?.changes ?? [])
     .map((c) => (c.field === "tags" ? { ...c, added: c.added?.filter((x) => !tags.has(x)) } : c))
     .filter((c) => c.field !== "tags" || c.added?.length || c.removed?.length);
+  const changed = changes.length > 0 || !!p?.new_tags.length;
   const body: Record<string, unknown> = { ...p?.body };
   if (Array.isArray(body.tags)) {
     const named = new Set([...tags, ...changes.flatMap((c) => (c.field === "tags" ? (c.added ?? []) : []))]);
@@ -127,15 +129,20 @@ export function SendVersion({
               <span>{t("versions.send.unproven")}</span>
             </p>
           )}
-          <h3 className="vsend__h">{t("versions.send.changes")}</h3>
+          {changed ? (
+            <h3 className="vsend__h">{t("versions.send.changes")}</h3>
+          ) : (
+            <p className="vsend__note">{t("versions.send.no_changes")}</p>
+          )}
           {changes.length > 0 && <DiffFields changes={changes} plainBody />}
-          {!p.changes.length && <p className="vsend__note">{t("versions.send.no_changes")}</p>}
-          <OutgoingFields body={body} />
           {p.new_tags.length > 0 && (
             <p className="vsend__note">
               {t("versions.send.new_tags", { tags: p.new_tags.map((x) => `#${x}`).join(", ") })}
             </p>
           )}
+          <Fold summary={t("recordCard.record")}>
+            <OutgoingFields body={body} />
+          </Fold>
           {p.files.length > 0 && (
             <div className="vsend__files">
               <span className="vsend__note">{t("versions.send.files_title")}</span>

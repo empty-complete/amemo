@@ -20,7 +20,12 @@ function Form({ outside }: { outside: Outside }) {
   outside.now = () => d.values.value;
   const field = parameter?.form.find((f) => f.key === "value");
   if (!field) throw new Error("Missing value field");
-  return <FormRow p={{ template: parameter, draft: d, labels: {}, issues: {}, onChange: setD }} f={field} />;
+  const p = { template: parameter, draft: d, labels: {}, issues: {}, onChange: setD };
+  return (
+    <dl className="facts facts--edit">
+      <FormRow p={p} f={field} />
+    </dl>
+  );
 }
 
 test("a number half typed stays as typed; a value set elsewhere is shown", async () => {
@@ -28,6 +33,7 @@ test("a number half typed stays as typed; a value set elsewhere is shown", async
   const outside: Outside = { set: () => {}, now: () => null };
   await renderWithApp(<Form outside={outside} />);
   const field = await screen.findByRole("textbox", { name: "Значение" });
+  expect(field.closest("dd")).toBeInTheDocument();
   expect(field).toHaveValue("2");
   await user.clear(field);
   await user.type(field, "1,");

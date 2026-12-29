@@ -62,7 +62,10 @@ test("панель на телефоне занимает окно до нижн
 });
 
 test("у места записи уступает ширина, у вопроса о совместном письме нет", () => {
-  expect(src("record/page.css")).toMatch(/\.meta__need \{\s*flex-shrink: 0;/);
+  const css = src("record/page.css");
+  expect(css).toMatch(/\.meta__need \{\s*flex-shrink: 0;/);
+  expect(css).toContain(".meta__place + .meta__need {\n  max-width: calc(100% - 4rem);");
+  expect(css).toMatch(/\.rec\[data-room="narrow"\] :is\(\.rec__meta[^{}]+\{\s*flex-wrap: wrap;/);
 });
 
 test("короткое сообщение без кнопки и название одноимённой записи", () => {
@@ -94,4 +97,9 @@ test("широкий текст растёт вправо, действия со
   const css = src("write/write.css");
   expect(css).toContain(".rec .addprop {\n  padding-inline-start: 0;");
   expect(css).toContain(".links[data-writing] .rowgrid__row {\n  margin-inline-end: 0;");
+});
+
+test("причина недействительной подписи на выбранной версии читается как дата", () => {
+  const css = src("versions/versions.css");
+  expect(css).toMatch(/\.vs__row\[aria-current\] > :is\([^)]*\.vs__why\) \{\s*color: var\(--ink-2\)/);
 });

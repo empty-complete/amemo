@@ -108,6 +108,8 @@ export interface Draft {
   decided?: string; // «Решили» записанного отклонения (description)
   joined?: Joined; // «Решили» уже в тексте, даже если его затем стёрли: второй раз не добавляется
   values: Record<string, FieldValue>;
+  /** Fields outside the current kind, by payload path. Only the draft keeps them. */
+  heldValues?: Record<string, FieldValue>;
   /** was: the stored value of the row where its text does not tell it: an amount, or one of several values. */
   extra: { property: string; label: string; value: string; was?: Qualifier }[];
   /** Own properties taken away with ×: without this the stored ones would stay. */
@@ -302,6 +304,47 @@ export function fieldsOf(t: Template | undefined): FormField[] {
     ...(VALUED.has(t.code) && !valued ? [VALUE] : []),
     ...PAGE.filter((f) => !paths.has(f.path)),
   ];
+}
+
+/** A change of kind can rename a field or show only the beginning of a period. */
+export function fieldsForKind(d: Draft, from: Template | undefined, to: Template): Draft {
+  const paths = new Map(fieldsOf(from).map((f) => [f.key, f]));
+  const fields = fieldsOf(to);
+  const held = new Map(Object.entries<FieldValue>(d.heldValues ?? {}));
+  for (const [key, value] of Object.entries(d.values)) {
+    const f = paths.get(key);
+    if (f?.type === "period") {
+      const period = value as { from?: string; to?: string } | null;
+      held.set(f.path, period?.from);
+      if (period?.to) held.set("valid_to", period.to);
+      else held.delete("valid_to");
+    } else held.set(f?.path ?? key, value);
+  }
+  const values: Draft["values"] = {};
+  for (const f of fields) {
+    if (f.type === "period" && (held.has(f.path) || held.has("valid_to"))) {
+      const start = held.get(f.path);
+      const end = held.get("valid_to");
+      values[f.key] = {
+        ...(typeof start === "string" && { from: start }),
+        ...(typeof end === "string" && { to: end }),
+      };
+      held.delete("valid_to");
+    } else if (held.has(f.path)) values[f.key] = held.get(f.path);
+    held.delete(f.path);
+  }
+  const asked = d.asked?.flatMap((a) => {
+    if (a.at.startsWith("links.")) return [a];
+    const key = a.at.slice("values.".length);
+    const field = fields.find((f) => f.path === (paths.get(key)?.path ?? key));
+    return field ? [{ ...a, at: `values.${field.key}` }] : [];
+  });
+  return {
+    ...d,
+    values,
+    heldValues: held.size ? Object.fromEntries(held) : undefined,
+    asked: asked?.length ? asked : undefined,
+  };
 }
 
 const propIn = (path: string) => path.match(/\[property=([^\]]+)\]/)?.[1] ?? null;

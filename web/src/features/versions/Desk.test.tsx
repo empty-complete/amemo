@@ -237,24 +237,38 @@ test.each<[string, Partial<typeof versionsMock>, string, string[], string[]]>([
   expect(writes()).toEqual([]);
 });
 
-test("a failed version has no take action in the line or menu until retry succeeds", async () => {
-  versionsMock.state = "newer";
+test.each(["take", "accept", "copy"])("a failed version hides %s until retry succeeds", async (action) => {
+  const id = action === "take" ? R.lab3 : R.proposal;
+  const copy = say(P.copy_to, { name: "Основной" });
+  versionsMock.state = action === "take" ? "newer" : "suggested_other";
+  versionsMock.declined = action === "copy";
   let refuse = true;
   server.use(
     http.get("/api/v1/records/:ref", ({ request }) => {
       if (refuse && new URL(request.url).searchParams.has("revision")) return HttpResponse.error();
     }),
   );
-  await open(`?view=versions&at=${R.lab3}`);
+  await open(`?view=versions&at=${id}`, action === "copy" ? CLOUD_REF : VERSIONED);
   await screen.findByText(P.text_failed);
   expect(screen.queryByRole("button", { name: take })).toBeNull();
-  await press(say(V.menu_of, { code: R.lab3.slice(-7) }));
+  expect(screen.queryByRole("button", { name: accept })).toBeNull();
+  if (action === "accept") expect(screen.getByRole("button", { name: decline })).toBeVisible();
+  await press(say(V.menu_of, { code: id.slice(-7) }));
   await screen.findByRole("menuitem", { name: LINK });
   expect(screen.queryByRole("menuitem", { name: take })).toBeNull();
+  expect(screen.queryByRole("menuitem", { name: accept })).toBeNull();
+  expect(screen.queryByRole("menuitem", { name: copy })).toBeNull();
   await userEvent.keyboard("{Escape}");
   refuse = false;
   await press("Повторить");
-  expect(await screen.findByRole("button", { name: take })).toBeVisible();
+  if (action === "copy") {
+    await waitFor(() => expect(screen.queryByText(P.text_failed)).toBeNull());
+    await press(say(V.menu_of, { code: id.slice(-7) }));
+    expect(await screen.findByRole("menuitem", { name: copy })).toBeVisible();
+  } else {
+    const name = action === "accept" ? accept : take;
+    expect(await screen.findByRole("button", { name })).toBeVisible();
+  }
 });
 
 test("a text is taken over the true head, a revision of the program, and both ways back work", async () => {

@@ -333,6 +333,8 @@ export function useDeeds({
     if (unreadable) {
       can.delete("take");
       can.delete("restore");
+      can.delete("accept");
+      can.delete("own");
     }
     const crystal = cloudOf(node)?.crystal;
     const offline = cloudOf(node)?.connection === "offline";

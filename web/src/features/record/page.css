@@ -333,6 +333,12 @@ html[data-keyboard] .shell > .keeper-status {
 .rec__meta[data-tells] > .meta__need {
   flex-wrap: nowrap;
 }
+.rec[data-room="wide"] .rec__meta[data-tells] > .meta__place + .meta__need {
+  max-width: calc(100% - 4rem);
+}
+.rec[data-room="narrow"] :is(.rec__meta[data-tells], .rec__meta[data-tells] > .meta__need) {
+  flex-wrap: wrap;
+}
 .rec__meta a,
 .meta__ink {
   color: var(--foreground);

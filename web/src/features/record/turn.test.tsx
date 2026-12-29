@@ -41,10 +41,17 @@ test.each([
   content.className = "cm-content";
   Object.defineProperty(content, "clientWidth", { value: 390 });
   editor.append(content);
-  Object.defineProperties(article, { scrollHeight: { value: height }, clientHeight: { value: 500 } });
+  // This is the scrolling pane on desktop. The editor is taller than the text that replaces it.
+  article.style.overflowY = "auto";
+  Object.defineProperties(article, {
+    scrollHeight: { get: () => (article.querySelector(".editor") ? 900 : Math.max(500, height)) },
+    clientHeight: { value: 500 },
+  });
   article.scrollTop = 200;
   fireEvent.click(button);
+  expect(article).toHaveAttribute("data-turn");
   readingReady(getByText("Тропа"));
+  expect(article).not.toHaveAttribute("data-turn");
   expect(article).not.toHaveAttribute("data-tail");
   expect(article.scrollTop).toBe(expected);
 });

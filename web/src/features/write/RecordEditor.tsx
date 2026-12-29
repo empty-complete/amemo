@@ -46,7 +46,7 @@ import {
   untouched,
   withStart,
 } from "./drafts";
-import { type Asking, FieldRow, RowLook } from "./fields";
+import { type Asking, FieldRow } from "./fields";
 import { HAND } from "./hands";
 import { KindPicker } from "./KindPicker";
 import { endText, type From, landText, tellHeld } from "./land";
@@ -59,6 +59,7 @@ import {
   type DraftSource,
   decisionLeft,
   type FieldIssues,
+  fieldsForKind,
   fieldsOf,
   type Template,
   typedBeside,
@@ -1127,18 +1128,10 @@ export function RecordEditor(p: RecordEditorProps) {
     <KindPicker
       crystal={p.crystal}
       value={d.kind}
-      field
       onConfigure={p.onConfigure}
       kinds={p.recordId ? undefined : offered}
       onChange={(nt: Template) => {
         if (!p.recordId && p.onKind?.(nt.code, d)) return;
-        // общие ключи формы переезжают в новый вид, остальное остаётся в черновике
-        const keep = Object.fromEntries(
-          Object.entries(d.values).filter(([k]) => fieldsOf(nt).some((f) => f.key === k)),
-        );
-        const has = (at: string) =>
-          at.startsWith("links.") || fieldsOf(nt).some((f) => at === `values.${f.key}`);
-        const asked = (d.asked ?? []).filter((a) => has(a.at));
         // what was typed in the other language before the shared text opened takes its part of «Решили» too
         const beside = sharedText?.beside;
         const texts = {
@@ -1151,7 +1144,7 @@ export function RecordEditor(p: RecordEditorProps) {
           : held;
         const live = sharedText?.slot as Lang | undefined;
         const kind = withKind(d, nt.code, over, live);
-        const next = withAsked({ ...kind, values: keep }, asked);
+        const next = fieldsForKind(kind, tpl, nt);
         // A shared editor follows the room, never the value prop.
         if (sharedText && next.body !== d.body) {
           const why = sharedText.carry(d.body, next.body);
@@ -1338,13 +1331,11 @@ export function RecordEditor(p: RecordEditorProps) {
               />
             </Suspense>
             {!p.recordId && !lost && (
-              <RowLook.Provider value="page">
-                <dl className="facts facts--edit">
-                  <FieldRow p={{}} name={t("record.p_kind")} icon="stack">
-                    {kindField}
-                  </FieldRow>
-                </dl>
-              </RowLook.Provider>
+              <dl className="facts facts--edit">
+                <FieldRow p={{}} name={t("record.p_kind")}>
+                  {kindField}
+                </FieldRow>
+              </dl>
             )}
           </>
         ) : (

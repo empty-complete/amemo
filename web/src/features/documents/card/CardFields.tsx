@@ -6,7 +6,6 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../../api/queries";
-import type { IconName } from "../../../ui/icons";
 import { Select } from "../../../ui/Select";
 import { same } from "../../live/fields";
 import { ownService } from "../../record/rights";
@@ -117,8 +116,6 @@ function Field(props: FieldProps) {
   return <TextLine {...props} />;
 }
 
-const ICONS: Record<string, IconName> = { issued: "calendar", accessed: "calendar", submitted: "calendar" };
-
 export default function CardFields({
   typed,
   began,
@@ -172,7 +169,7 @@ export default function CardFields({
     const key = block === "en" ? `en-${field}` : field;
     const name = block === "en" ? t("docs.card.latin", { field: word(field) }) : word(field);
     return (
-      <FieldRow key={key} p={{}} name={name} icon={ICONS[field] ?? "text"}>
+      <FieldRow key={key} p={{}} name={name}>
         <Field
           field={field}
           name={name}
@@ -186,7 +183,7 @@ export default function CardFields({
   };
   const usual = typeOf(began.card.bib, known) === "document";
   const choice = known.length > 0 && usual === (place === "all") && (
-    <FieldRow p={{}} name={t("docs.card.type")} icon="file">
+    <FieldRow p={{}} name={t("docs.card.type")}>
       <Select
         label={t("docs.card.type")}
         value={code}

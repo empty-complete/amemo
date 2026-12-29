@@ -26,7 +26,7 @@ export function Blanks({
     onChange({ ...draft, facts: next.length ? next : undefined });
   };
   return blanks.map((b) => (
-    <FieldRow key={b.property} p={{}} name={b.name} icon="ruler">
+    <FieldRow key={b.property} p={{}} name={b.name}>
       <input
         className="fld"
         aria-label={b.name}

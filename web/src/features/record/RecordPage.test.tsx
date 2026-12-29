@@ -1,17 +1,20 @@
 import { EditorView } from "@codemirror/view";
-import { useLocation } from "@tanstack/react-router";
+import { createMemoryHistory, useLocation } from "@tanstack/react-router";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import * as Y from "yjs";
+import { pageOf, tabs } from "../../app/tabs/store";
 import { db, MAIN_CRYSTAL } from "../../mocks/db";
 import objects from "../../mocks/fixtures/objects-b.json";
 import views from "../../mocks/fixtures/records-b.json";
 import session from "../../mocks/fixtures/session.json";
+import similar from "../../mocks/fixtures/similar-a3.json";
 import templates from "../../mocks/fixtures/templates.json";
 import { problem } from "../../mocks/handlers-b";
 import { server } from "../../mocks/node";
 import { connectTeam, TEAM, TEAM_NAME } from "../../mocks/team";
+import { recordVersions, versionsMock } from "../../mocks/versions";
 import { renderWithApp } from "../../test/render";
 import { ownerKey, selectedOf, spendSelected, visible } from "../chat/context";
 import { rememberTarget } from "../crystals/choice";
@@ -399,15 +402,30 @@ test.each(["list", "link"])("a failed page keeps the title from the %s", async (
   await screen.findByRole("button", { name: "Править" });
 });
 
+test("a failed record never takes the title of the page replaced in its tab", async () => {
+  const path = `/atom/${N1}`;
+  const history = createMemoryHistory({ initialEntries: [path] });
+  tabs.replace(`/ui/atom/${A3}`);
+  tabs.tell(pageOf(tabs.front()).state.__TSR_key, "Мачта");
+  tabs.replace(`/ui${path}`, history.location.state);
+  server.use(http.get("/api/v1/records/:ref", () => HttpResponse.error()));
+  try {
+    await renderWithApp(<RecordPage recordRef={N1} />, path, history);
+    await screen.findByText("Текст не открылся");
+    expect(screen.queryByRole("heading", { name: "Мачта" })).toBeNull();
+  } finally {
+    tabs.forget();
+  }
+});
+
 test("a reader cannot send a version even if an old permission still says yes", async () => {
-  const versions = {
-    other: { mine: false, state: "mine_newer", crystal: { id: TEAM, name: TEAM_NAME } },
-    can: { send: true },
-    send_off: "reader",
-    held: [TEAM],
-  };
-  serve(views[N1], { versions });
-  await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
+  Object.assign(versionsMock, { state: "mine_newer", role: "reader" });
+  const versions = recordVersions(A3);
+  if (!versions?.other) throw new Error("Missing version fixture");
+  versions.can.send = true;
+  versions.held = [versions.other.crystal.id];
+  serve(views[A3], { versions });
+  await renderWithApp(<RecordPage recordRef={A3} />, `/atom/${A3}`);
   await userEvent.click(await screen.findByRole("button", { name: "Ещё" }));
   await screen.findByRole("menuitem", { name: "Сведения" });
   expect(screen.queryByRole("menuitem", { name: "Отправить копию в" })).toBeNull();
@@ -421,7 +439,7 @@ test("отметку «Не дубликаты» снимают в «Похож�
   serve(views[N1], { about: [], distinct: [mark] });
   server.use(
     http.get("/api/v1/records/:ref/links", () => HttpResponse.json([])),
-    http.get("/api/v1/similar", () => HttpResponse.json({ items: [] })),
+    http.get("/api/v1/similar", () => HttpResponse.json({ ...similar, candidate_count: 0, items: [] })),
     http.post("/api/v1/duplicates/distinct/:id/withdraw", ({ params }) => {
       withdrawn.push(params.id);
       serve(views[N1], { about: [] });

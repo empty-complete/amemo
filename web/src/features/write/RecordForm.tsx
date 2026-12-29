@@ -12,7 +12,7 @@ import { HeldBy } from "../live/HeldBy";
 import { conditionOf, type Value } from "../record/Facts";
 import { QUOTED, Quote, sourceName } from "../record/Sources";
 import { useDocumentNames } from "../source/documentNames";
-import { FieldRow, type FieldsOf, FormRow, Gist, OwnRows, RowLook } from "./fields";
+import { FieldRow, type FieldsOf, FormRow, Gist, OwnRows } from "./fields";
 import {
   type Draft,
   type DraftSource,
@@ -208,6 +208,7 @@ export function RecordForm({
   const id = useId();
   const [began] = useState(() => ({
     lead: leads(draft),
+    summary: !!draft.summary.trim(),
     sources: draft.sources.length > 0,
     // by the place in the record: another kind may have another key for it
     filled: new Set(all.filter((f) => !blank(f, draft.values[f.key])).map((f) => f.path)),
@@ -244,13 +245,19 @@ export function RecordForm({
       <Icon name="plus" size={14} />
     </button>
   );
+  const showSummary = fresh && (began.summary || (lost && !!draft.summary.trim()));
+  const summary = (
+    <FieldRow p={rowsOf} name={t("record.p_summary")} keys={["summary_plain"]}>
+      <Gist p={rowsOf} />
+    </FieldRow>
+  );
   const kindRow = (
-    <FieldRow p={{}} name={t("record.p_kind")} icon="stack">
+    <FieldRow p={{}} name={t("record.p_kind")}>
       {kind}
     </FieldRow>
   );
   return (
-    <RowLook.Provider value="page">
+    <>
       {main && <MainValue p={p} f={main} />}
       {!fresh && began.lead && (
         <div className="rec__lead" data-field="summary_plain" inert={waitsFor(p, "summary_plain")}>
@@ -274,7 +281,6 @@ export function RecordForm({
                       {!i && addSource}
                     </>
                   }
-                  icon="file"
                   keys={["sources"]}
                 >
                   <SourceField
@@ -306,6 +312,7 @@ export function RecordForm({
       {(fresh || here.length > 0) && (
         <dl className="facts facts--edit">
           {fresh && !lost && kindRow}
+          {showSummary && summary}
           {here.map(({ f, name }) => (
             <FormRow key={f.key} p={rowsOf} f={f} name={name} />
           ))}
@@ -320,7 +327,7 @@ export function RecordForm({
             <FormRow key={f.key} p={p} f={f} name={name} />
           ))}
           {!draft.sources.length && (
-            <FieldRow p={p} name={sourceWord} icon="file" keys={["sources"]} error={issues?.sources[0]}>
+            <FieldRow p={p} name={sourceWord} keys={["sources"]} error={issues?.sources[0]}>
               <button
                 type="button"
                 className="fld srcfld__go"
@@ -332,11 +339,7 @@ export function RecordForm({
             </FieldRow>
           )}
           {!fresh && kindRow}
-          {(!began.lead || fresh) && (
-            <FieldRow p={p} name={t("record.p_summary")} icon="text" keys={["summary_plain"]}>
-              <Gist p={p} />
-            </FieldRow>
-          )}
+          {(fresh ? !showSummary : !began.lead) && summary}
           {rest.map((f) => (
             <FormRow key={f.key} p={p} f={f} />
           ))}
@@ -356,6 +359,6 @@ export function RecordForm({
         </button>
       )}
       {parts.links}
-    </RowLook.Provider>
+    </>
   );
 }

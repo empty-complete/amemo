@@ -80,7 +80,7 @@
   text-align: end;
   white-space: nowrap;
 }
-.vs__row[aria-current] > :is(.vs__what, time, .vs__code) {
+.vs__row[aria-current] > :is(.vs__what, time, .vs__code, .vs__why) {
   color: var(--ink-2);
 }
 .vs__row > .vs__what[data-warn] {

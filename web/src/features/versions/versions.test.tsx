@@ -9,7 +9,17 @@ import { HttpResponse, http } from "msw";
 import { refreshVersions } from "../../api/queries/versions";
 import mainRu from "../../i18n/ru.json";
 import { server } from "../../mocks/node";
-import { ADDED, CLOUD_REF, ITEM, LAB, R, resultDigest, VERSIONED, versionsMock } from "../../mocks/versions";
+import {
+  ADDED,
+  CLOUD_REF,
+  ITEM,
+  LAB,
+  mergePreview,
+  R,
+  resultDigest,
+  VERSIONED,
+  versionsMock,
+} from "../../mocks/versions";
 import { renderWithApp } from "../../test/render";
 import { waitingSave } from "../../test/waitingSave";
 import { Author } from "../../ui/Author";
@@ -280,6 +290,8 @@ test("more personal records than the list carries: «И ещё N» from mentions
   );
   const dialog = await screen.findByRole("dialog", { name: V.send.title });
   expect(await within(dialog).findByText(/Мой черновик/)).toHaveTextContent("И ещё 30.");
+  expect(within(dialog).queryByText(V.send.changes)).toBeNull();
+  expect(within(dialog).getByText(V.send.no_changes)).toBeVisible();
 });
 
 test("sending that cannot be: only the reason and one button, which tries again without a connection", async () => {
@@ -638,6 +650,11 @@ test("the send window prints the text that leaves", async () => {
   );
   const dialog = await screen.findByRole("dialog", { name: V.send.title });
   await within(dialog).findByText(V.send.files_title);
+  expect(within(dialog).getByText(V.send.changes)).toBeVisible();
+  const record = within(dialog).getByRole("button", { name: M.recordCard.record });
+  expect(record).toHaveAttribute("aria-expanded", "false");
+  await userEvent.click(record);
+  expect(dialog.querySelector(".teamout__fields")).toBeVisible();
   expect(dialog.querySelector(".teamout__fields")).toHaveTextContent("Толщина стекла 6 мм.");
   expect(dialog.querySelector(".diff__slot")?.parentElement).toHaveClass("sr-only");
   expect(dialog.textContent?.match(/закалка/g)).toHaveLength(1);
@@ -725,6 +742,48 @@ test("an accepted suggestion that somebody has written over since is not called 
   expect(screen.queryByText(M.session.undone)).toBeNull();
 });
 
+test("without questions an older server still shows the words being taken", async () => {
+  Object.assign(versionsMock, { state: "apart_same", places: 0, laid: false });
+  await renderWithApp(merge());
+  await waitFor(() => expect(document.querySelector(".join .diff ins")).toHaveTextContent("8"));
+  expect(document.querySelector(".join .diff del")).toHaveTextContent("6");
+  expect(screen.queryByRole("radiogroup")).toBeNull();
+  expect(screen.queryByText(/закалка/)).toBeNull();
+  expect(dimmed(await saveButton())).toBe(false);
+});
+
+test("what comes without a question is named under the choices, without tags or a second text", async () => {
+  versionsMock.state = "apart_same";
+  const preview = mergePreview();
+  const empty = { slot: null, from: null, to: null, added: [], removed: [] };
+  preview.result.changes = [
+    ...preview.result.changes,
+    { ...empty, field: "kind", kind: "value", from: "fact", to: "note" },
+    { ...empty, field: "sources", kind: "sources", added: [{ label: "Паспорт" }] },
+  ];
+  server.use(http.post("/api/v1/records/:ref/versions/merge/preview", () => HttpResponse.json(preview)));
+  await renderWithApp(merge());
+  expect(await screen.findByText("Вид · Источники")).toBeVisible();
+  expect(document.querySelector(".join .diff")).toBeNull();
+  expect(screen.queryByText(/закалка/)).toBeNull();
+});
+
+test("an older server still names the two parts of a deviation and the other language", async () => {
+  Object.assign(versionsMock, { state: "apart_same", places: 3, laid: false });
+  const preview = mergePreview();
+  preview.result.payload = { kind: "deviation", body: { ru: "Скол", en: "Chip" } };
+  preview.places = preview.places.map((place, i) => {
+    if (i === 1) return { ...place, field: "description" };
+    if (i === 2) return { ...place, slot: "en", lang: "en" };
+    return place;
+  });
+  server.use(http.post("/api/v1/records/:ref/versions/merge/preview", () => HttpResponse.json(preview)));
+  await renderWithApp(merge());
+  const { failed, decided } = M.teamwork.deviation;
+  for (const name of [failed, decided, `${failed} · EN`])
+    expect(await screen.findByRole("radiogroup", { name })).toBeVisible();
+});
+
 test("a server of 0.1.0a19: the places stand by their names, a text of one's own only where it is taken", async () => {
   versionsMock.state = "apart_same";
   versionsMock.places = 2;
@@ -778,7 +837,7 @@ test("a server of 0.1.0a19: the places stand by their names, a text of one's own
         ],
         result: {
           payload: {},
-          changes: [{ field: "tags", kind: "set", added: [{ label: "повторный разбор" }], removed: [] }],
+          changes: mergePreview().result.changes.filter((c) => c.field === "tags"),
           digest: "sha256:r",
           open: 3,
         },
@@ -793,7 +852,7 @@ test("a server of 0.1.0a19: the places stand by their names, a text of one's own
   const body = within(screen.getByRole("radiogroup", { name: V.merge.what }));
   expect(body.getByRole("radio", { name: V.merge.text })).toBeInTheDocument();
   expect(screen.queryByText(/RU · строка/)).toBeNull();
-  expect(screen.queryByText("повторный разбор")).toBeNull();
+  expect(screen.queryByText(/закалка/)).toBeNull();
   expect(group(/Цена$/).queryByRole("radio", { name: V.merge.text })).toBeNull();
   // a value of the bibliography is read as words, not as it lies in the record
   const year = screen.getByRole("radio", { name: /^Анна\. 2022/ });

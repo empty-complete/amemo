@@ -26,6 +26,7 @@ export type Tab = {
   entries: Entry[];
   index: number;
   name?: string;
+  nameKey?: string;
   mark?: IconName;
   /** The larger, the later it was in front; 0 is never. */
   seen: number;
@@ -64,6 +65,7 @@ const tabShape = z
       .min(1),
     index: z.int().nonnegative(),
     name: z.string().optional(),
+    nameKey: z.string().optional(),
     mark: z.string().optional(),
     seen: z.number(),
   })
@@ -224,7 +226,8 @@ export function createTabs({ many, store }: { many: boolean; store: Store | null
       return { id: there?.id ?? data.front, made: false };
     }
     left = false;
-    const tab = { ...newTab(href), name, mark };
+    const tab = newTab(href);
+    Object.assign(tab, { name, nameKey: name ? pageOf(tab).state.__TSR_key : undefined, mark });
     const after = !go && data.tabs.some((other) => other.id === behind) ? behind : data.front;
     const next = data.tabs.flatMap((other) => (other.id === after ? [other, tab] : [other]));
     if (go) turn({ ...data, tabs: next, front: tab.id });
@@ -350,7 +353,12 @@ export function createTabs({ many, store }: { many: boolean; store: Store | null
     /** A page tells its name and mark; its tab shows them while it shows that page (names.ts). */
     tell(key: string | undefined, name: string, mark?: IconName) {
       const tab = data.tabs.find((other) => pageOf(other).state.__TSR_key === key);
-      if (key && tab && (tab.name !== name || tab.mark !== mark)) write({ ...tab, name, mark });
+      if (key && tab && (tab.nameKey !== key || tab.name !== name || tab.mark !== mark))
+        write({ ...tab, name, nameKey: key, mark });
+    },
+    /** The tab keeps its last name until a page tells its own. Only that page can reuse it. */
+    nameFor(key: string | undefined) {
+      return key ? data.tabs.find((tab) => tab.nameKey === key)?.name : undefined;
     },
 
     // the memory of a page (memory.ts), also of one in a tab behind or closed

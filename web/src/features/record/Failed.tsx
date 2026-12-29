@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { usePagePlace } from "../../app/tabs/memory";
-import { pageOf, tabs } from "../../app/tabs/store";
+import { tabs } from "../../app/tabs/store";
 import { Cure } from "../../ui/Cure";
 import "./i18n/load";
 
@@ -33,7 +33,6 @@ export function KnownTitle({ recordRef }: { recordRef: string }) {
     const row = links?.find((x) => x.other.ref === recordRef);
     if (row?.other.label) return heading(row.other.label);
   }
-  // An existing tab can still bear the name of its previous page.
-  const tab = tabs.get().tabs.find((x) => x.entries.length === 1 && pageOf(x).state.__TSR_key === key);
-  return key && tab?.name ? heading(tab.name) : null;
+  const name = tabs.nameFor(key);
+  return name ? heading(name) : null;
 }
