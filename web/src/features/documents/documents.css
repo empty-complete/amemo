@@ -57,8 +57,30 @@
 .docs-page__head h1 {
   margin: 0;
   margin-inline-end: auto;
+  white-space: nowrap;
   font-weight: 600;
   letter-spacing: -0.01em;
+}
+.docs-menu__name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-xs);
+}
+.docs-add__plus {
+  display: none;
+}
+@container (max-width: 26rem) {
+  .docs-page__head .docs-add__plus {
+    display: flex;
+  }
+  .docs-page__head .docs-menu__name {
+    display: none;
+  }
+  .docs-page__head button:has(.docs-add__plus) {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    padding-inline: 0;
+  }
 }
 .docs-empty,
 .docs-drop {
