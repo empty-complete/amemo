@@ -329,12 +329,19 @@ function block(text) {
 const buttonOf = (page, title) => page.locator(".run").filter({ hasText: title }).getByRole("button");
 const frameOf = (page) => page.frames().find((frame) => frame !== page.mainFrame());
 
-/** Opens the record anew and presses the button of one block. */
-async function press(page, title) {
+/** Opens the record anew and presses the button of one block. When no frame came the block did not begin, and nothing
+ * was tried: it is pressed once more on a fresh page. */
+async function press(page, title, again = true) {
   if (page.url() === record) await page.reload();
   else await page.goto(record);
   await buttonOf(page, title).click();
-  await page.locator(".run__frame").waitFor();
+  const frame = page.locator(".run__frame");
+  if (!again) return frame.waitFor();
+  const came = await frame.waitFor({ timeout: 15_000 }).then(
+    () => true,
+    () => false,
+  );
+  if (!came) await press(page, title, false);
 }
 
 /** What the block says once its tries have ended. It is not asked earlier: a look through the debug port is
