@@ -26,7 +26,7 @@ import { type JoinOf, useDeeds, type VersionDeed } from "./useDeeds";
 import { useRowWord } from "./useRowWord";
 import { useVersions } from "./useVersions";
 import { chosenRow, VersionCard } from "./VersionCard";
-import { Others, VersionList } from "./VersionList";
+import { Others, useVersionRows, VersionList } from "./VersionList";
 import { Who } from "./Who";
 import { shortDate, wholeDate } from "./words";
 import "./i18n/load";
@@ -196,6 +196,7 @@ function Opened({
   // the arrow keys go through the versions without a motion
   const byKeys = useRef(false);
   const { node: chosen, drawn, now } = versions;
+  const history = useVersionRows(graph, versions.shown);
   const writes = useRef(editing);
   writes.current = editing;
   /** A step in the history: what is typed goes out first, and a version is chosen from now on. */
@@ -391,7 +392,7 @@ function Opened({
         recordRef={ref}
         chosen={chosen?.id}
         compared={marks ? versions.compared : undefined}
-        shown={versions.shown}
+        history={history}
         menu={(n) => menuOf(n, true)}
         onChoose={choose}
         onUnfold={versions.unfold}
@@ -430,6 +431,7 @@ function Opened({
     card: phone && (
       <VersionCard
         node={chosen}
+        withTime={!!chosen && history.withTime(chosen)}
         present={!!chosen && chosen.id === now?.id}
         open={rowsOpen}
         head={head}

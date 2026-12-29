@@ -2,10 +2,11 @@
 // «Ещё N» opens its own run.
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { renderWithApp } from "../../test/render";
 import { forty, MY } from "../../test/versionGraph";
-import { VersionList } from "./VersionList";
+import { VersionCard } from "./VersionCard";
+import { useVersionRows, VersionList } from "./VersionList";
 import { shortDate } from "./words";
 
 const GRAPH = forty();
@@ -14,17 +15,30 @@ const GRAPH = forty();
 function Page({ first = "v40", graph = GRAPH }: { first?: string; graph?: typeof GRAPH }) {
   const [chosen, choose] = useState(first);
   const [shown, show] = useState<ReadonlySet<string>>(new Set([first]));
+  const history = useVersionRows(graph, shown);
+  const head = useRef<HTMLButtonElement>(null);
+  const node = graph.nodes.find((n) => n.id === chosen);
   return (
-    <VersionList
-      graph={graph}
-      recordRef={MY}
-      chosen={chosen}
-      compared={undefined}
-      shown={shown}
-      menu={() => []}
-      onChoose={choose}
-      onUnfold={(ids) => show((was) => new Set([...was, ...ids]))}
-    />
+    <VersionCard
+      node={node}
+      withTime={!!node && history.withTime(node)}
+      present={chosen === "v40"}
+      open
+      head={head}
+      onOpen={vi.fn()}
+      onBack={vi.fn()}
+    >
+      <VersionList
+        graph={graph}
+        recordRef={MY}
+        chosen={chosen}
+        compared={undefined}
+        history={history}
+        menu={() => []}
+        onChoose={choose}
+        onUnfold={(ids) => show((was) => new Set([...was, ...ids]))}
+      />
+    </VersionCard>
   );
 }
 
@@ -62,8 +76,14 @@ test("only days with several versions show times, even when one version is folde
   expect(row("v38").querySelector("time")?.textContent).not.toContain(":");
   expect(shortDate(at(14), "en")).toBe("Dec 26");
   expect(shortDate(at(14), "en", true)).toBe("Dec 26, 14:05");
+  await userEvent.click(row("v37"));
+  const head = screen.getByRole("button", { name: /^История/ });
+  expect(head).toHaveTextContent("26 дек., 14:05");
+  await userEvent.click(row("v38"));
+  expect(head.textContent).not.toContain(":");
   await userEvent.click(screen.getByRole("button", { name: "Ещё 17" }));
   expect(row("v36").querySelector("time")).toHaveTextContent("26 дек., 13:05");
+  expect(head).toHaveTextContent("26 дек., 13:05");
 });
 
 test("a run opens at the end one comes from, and no other one with it", async () => {

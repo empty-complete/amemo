@@ -39,6 +39,23 @@ type Member = components["schemas"]["FamilyMember"];
 
 const dayOf = (node: VersionNode) => new Date(node.at).toDateString();
 
+/** The card and its rows count the same local days, including «Ещё» but not «Другие изменения». */
+export function useVersionRows(graph: VersionGraph, shown: ReadonlySet<string>) {
+  const rows = useMemo(() => rowsOf(graph, shown), [graph, shown]);
+  const days = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const row of rows) {
+      const nodes = "fold" in row ? row.fold : [row.node];
+      for (const node of nodes) {
+        const day = dayOf(node);
+        counts.set(day, (counts.get(day) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [rows]);
+  return { rows, withTime: (node: VersionNode) => (days.get(dayOf(node)) ?? 0) > 1 };
+}
+
 /** Into sight, and no further than that. */
 export function nearest(row: HTMLElement | null | undefined) {
   row?.focus({ preventScroll: true });
@@ -69,7 +86,7 @@ export function VersionList({
   recordRef,
   chosen,
   compared,
-  shown,
+  history,
   menu,
   onChoose,
   onUnfold,
@@ -82,8 +99,7 @@ export function VersionList({
   chosen: string | undefined;
   /** «Сравнить с этой» was pressed on it. */
   compared: string | undefined;
-  /** The versions chosen or unfolded in this visit. */
-  shown: ReadonlySet<string>;
+  history: ReturnType<typeof useVersionRows>;
   menu: (node: VersionNode) => readonly MenuRow[];
   /** keys: the arrows are going through the list. */
   onChoose: (id: string, keys?: boolean) => void;
@@ -94,19 +110,7 @@ export function VersionList({
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const list = useRef<HTMLOListElement>(null);
-  const rows = useMemo(() => rowsOf(graph, shown), [graph, shown]);
-  // Count local days, including the versions behind «Ещё», but not «Другие изменения».
-  const days = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const row of rows) {
-      const nodes = "fold" in row ? row.fold : [row.node];
-      for (const node of nodes) {
-        const day = dayOf(node);
-        counts.set(day, (counts.get(day) ?? 0) + 1);
-      }
-    }
-    return counts;
-  }, [rows]);
+  const { rows, withTime } = history;
   const { lane, words } = useMemo(() => {
     const nodes = rows.flatMap((row) => ("node" in row ? row.node : []));
     return lanesOf(graph, recordRef, nodes);
@@ -211,7 +215,7 @@ export function VersionList({
                       <Who node={node} />
                     </span>
                     <time dateTime={node.at} data-tip={wholeDate(node.at, lang)}>
-                      {shortDate(node.at, lang, (days.get(dayOf(node)) ?? 0) > 1)}
+                      {shortDate(node.at, lang, withTime(node))}
                     </time>
                   </span>
                   {node.sign?.state === "bad" ? (
