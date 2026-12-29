@@ -311,7 +311,17 @@ test("names are laid out again after two fingers, the first of them on a record"
   await touch("touchEnd", []);
   await expect(canvas).toHaveAttribute("data-measured", "yes");
   // nothing was chosen: a choice lays the names out too
-  await expect(page.getByRole("region", { name: "Выбранная запись" })).toHaveCount(0);
+  const card = page.getByRole("region", { name: "Выбранная запись" });
+  await expect(card).toHaveCount(0);
+  // the gesture is over: neither tap is taken for the end of a pan
+  for (const [id, label] of [
+    [A3, "Погрешность влажности В-2: ±2 %"],
+    [E3, "Датчик влажности В-2"],
+  ] as const) {
+    const point = await placedNode(page, id);
+    await page.touchscreen.tap(point.x, point.y);
+    await expect(card.getByRole("heading")).toHaveText(label);
+  }
 });
 
 test("перетаскивание: соседи идут следом, карта успокаивается и помнит место до конца сеанса", async ({

@@ -245,8 +245,17 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
       if (event.button === 0) pressed.add(event.pointerId);
       g.nodePointerAreaPaint(paintHitArea);
     };
+    // A finger that began on a record belongs to the drag, which hides its end from the zoom. With a second finger on
+    // the background the zoom gesture then stays open for good, and force-graph takes every second tap for a pan.
+    let closing: ReturnType<typeof setTimeout> | undefined;
     const release = (event: PointerEvent) => {
-      if (pressed.delete(event.pointerId) && !pressed.size) rest(250);
+      if (!pressed.delete(event.pointerId) || pressed.size) return;
+      rest(250);
+      clearTimeout(closing);
+      closing = setTimeout(() => {
+        const gesture = el.querySelector<ZoomedCanvas>("canvas")?.__zooming;
+        if (gesture && !gesture.wheel && !pressed.size) gesture.end();
+      });
     };
     el.addEventListener("pointerdown", press, { capture: true });
     window.addEventListener("pointerup", release, { capture: true });
@@ -269,6 +278,7 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
     ro.observe(el);
     return () => {
       clearTimeout(panEnd);
+      clearTimeout(closing);
       clearTimeout(resizeT);
       ro.disconnect();
       el.removeEventListener("pointerdown", press, { capture: true });
@@ -493,6 +503,8 @@ function linkStyles(c: MapColors) {
   };
 }
 
+/** Where d3-zoom keeps a gesture that has not ended. */
+type ZoomedCanvas = HTMLCanvasElement & { __zooming?: { wheel?: unknown; end: () => void } };
 type LabelOffset = { id: string; text: string; dx: number; dy: number };
 
 function inView(n: N | undefined, view: ViewBox, p: MapCanvasProps) {
