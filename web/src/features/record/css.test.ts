@@ -139,4 +139,5 @@ test("решения стоят рядом одинаковыми по шири�
     expect(css).toMatch(new RegExp(`\n\\${row} \\{[^}]*grid-auto-columns: 1fr;`));
   expect(css).toContain(".vcard__rows > .unfold {\n  border-radius: 0 0 var(--r-panel) var(--r-panel);");
   expect(css).toContain(".vcard .vs__item > .vs__row {\n  border-radius: 0;");
+  expect(css).toMatch(/\.vcard__head > button\[aria-controls\] \{[^}]*padding: 0 1rem 0 0\.75rem;/);
 });

@@ -196,7 +196,7 @@
   gap: var(--s-xs);
   min-width: 0;
   min-height: 2.75rem;
-  padding: 0 1rem 0 0.125rem;
+  padding: 0 1rem 0 0.75rem;
   border: 0;
   border-radius: 10px;
   background: none;
