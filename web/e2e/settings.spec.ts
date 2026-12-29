@@ -179,6 +179,8 @@ test("search results line up controls and arrows at the right edge", async ({ pa
   const list = page.locator(".setview[data-find] .setlist");
   await expect(list.locator(".setitem__menu > svg").first()).toBeVisible();
   await expect(list.locator(".setitem__act > :not(template)").first()).toBeVisible();
+  await expect(list.locator(".setitem__act > .uisel").first()).toHaveCSS("width", "168px");
+  await expect(list.locator(".setitem__act:has(.settings__switch)").first()).toHaveCSS("width", "40px");
   await still(page);
   const ends = await list.evaluate((el) =>
     [...el.querySelectorAll(".setitem__act:not(:empty), .setitem__menu:not(:empty)")].map((x) =>

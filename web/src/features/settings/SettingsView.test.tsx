@@ -186,6 +186,20 @@ test("a row with «›» opens its page, «‹» leads back to the same row", as
   ]);
 });
 
+test("the search ranks names before hidden words and omits the page from its path", async () => {
+  asLocalPerson();
+  await renderWithApp(<SettingsView />);
+  await menu().findByRole("button", { name: "Каталист" });
+  await userEvent.type(menu().getByRole("searchbox"), "ДИ");
+  const list = screen.getByRole("list", { name: "Поиск" });
+  await within(list).findByRole("button", { name: "Люди" });
+  const rows = within(list).getAllByRole("listitem");
+  expect(rows[0]).toHaveTextContent("Диктовка");
+  expect(rows[1]).toHaveTextContent("Люди");
+  const details = within(list).getByRole("button", { name: "Служебные сведения" });
+  expect(details).toHaveAccessibleDescription("Кристаллы");
+});
+
 test("the search finds a setting by its old name and says where it is now", async () => {
   const user = userEvent.setup();
   await renderWithApp(<SettingsView />);
