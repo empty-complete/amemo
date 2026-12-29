@@ -272,7 +272,7 @@ test("точный граф находки: ровно её атомы на гл
   expect(await screen.findByRole("button", { name: "Запись 1" })).toBeInTheDocument();
   await waitFor(() => expect(screen.queryByRole("button", { name: "Запись 3" })).toBeNull());
   expect(screen.getByRole("button", { name: "Запись 2" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /0$/, pressed: true })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Только выбранные", pressed: true })).toBeInTheDocument();
 });
 
 test("точный граф: запись вне обзора показана, недоступная — названа числом", async () => {
@@ -331,5 +331,5 @@ test("точный граф: запись вне обзора показана, 
   expect(await screen.findByText("Недоступно записей: 1")).toBeInTheDocument();
   // «Спросить» takes both drawn records, also the one the overview leaves out
   expect(screen.getByRole("button", { name: /\(2\)$/ })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /0$/, pressed: true })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Только выбранные", pressed: true })).toBeInTheDocument();
 });

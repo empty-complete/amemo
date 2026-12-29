@@ -92,7 +92,7 @@
   },
   "dialogue": {
     "ask": "Ask Catalyst",
-    "select": "Select",
+    "select": "Add to question",
     "badge": "New results and decisions: {{count}}"
   },
   "chat": {
@@ -540,6 +540,7 @@
     "label": "Memory Map. {{records}}, {{links}}. Arrows follow links, Enter opens, Esc clears",
     "role": "interactive map",
     "depth": "Depth",
+    "selected_only": "Selected only",
     "exact_missing": "Unavailable records: {{count}}",
     "fit": "Fit",
     "full": "Full screen",
