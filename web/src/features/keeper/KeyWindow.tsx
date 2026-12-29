@@ -16,8 +16,8 @@ export function KeyWindow({
 }: {
   provider: Provider;
   onClose: () => void;
-  /** The providers as they are now: the new key is the account in use. */
-  onAdded: (providers: Provider[]) => void;
+  /** If the key changed who answers, restore the previous agent before taking the key away. */
+  onAdded: (providers: Provider[]) => (() => Promise<void>) | undefined;
 }) {
   const { t } = useTranslation();
   const { add, choose, remove } = useAccounts();
@@ -31,12 +31,13 @@ export function KeyWindow({
     const sent = { provider: provider.id, label: name.trim() || t("keeper.key.untitled"), key: key.trim() };
     const now = await add.mutateAsync(sent).catch(() => null);
     if (!now) return document.getElementById(id)?.focus();
-    onAdded(now.providers);
+    const restore = onAdded(now.providers);
     onClose();
     const added = now.providers
       .find((p) => p.id === provider.id)
       ?.accounts.find((a) => !before.some((b) => b.id === a.id));
     say("catalyst", t("keeper.key.answers"), t("keeper.undo"), async () => {
+      await restore?.();
       const active = before.find((a) => a.active)?.id ?? "system";
       await choose.mutateAsync({ provider: provider.id, active });
       if (added) await remove.mutateAsync({ provider: provider.id, account: added.id });

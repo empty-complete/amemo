@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from amemo import crystals, records
+from amemo import crystals, db, records
 from amemo.agents import accounts
 from amemo.catalyst import adapters, jobs, recovery, resources, tariffs
 from amemo.catalyst.dispatch import Connection, Refused
@@ -33,7 +33,10 @@ def atom(pg, title, text):
 
 @pytest.fixture
 def compare(serve, pg):
-    client = serve()
+    return comparison(serve(), pg)
+
+
+def comparison(client, pg):
     client.get("/api/v1/session", headers={"Sec-Fetch-Site": "same-origin"})
     first, second = atom(pg, "Morning", "same same"), atom(pg, "Evening", "other text")
     ids = [str(first.record_id), str(second.record_id)]
@@ -75,18 +78,59 @@ def test_without_any_connection_the_refusal_says_what_to_connect(compare, monkey
     assert denied.status_code == 409 and denied.json()["code"] == "connection_required"
 
 
-def test_claude_api_key_alone_runs_a_question_with_context(compare, pg, monkeypatch):
+@pytest.mark.parametrize(("independent", "reviewer"), [(False, "claude-sonnet-5-5"), (True, "claude-opus-5-5")])
+def test_claude_api_key_alone_runs_a_question_with_context(compare, pg, monkeypatch, independent, reviewer):
     client, body, calls = compare
     monkeypatch.setattr(executors, "available", lambda client, env=None: "executor_missing")
     accounts.add(pg, "claude", "Work key", "fake-claude-key")
     client.put("/api/v1/catalyst/settings", json={"cost": 1000, "tokens": 100000, "calls": 4}).raise_for_status()
     assert [c.model for c in tariffs.candidates(pg)] == list(tariffs.CLAUDE)
+    pg.execute("UPDATE maintenance_state SET independent_review=%s WHERE id=1", (independent,))
     job = client.post(URL, json=body)
     assert job.status_code == 200, job.text
     run(client)
-    assert [(c, m) for c, m, _ in calls] == [("claude-api", "claude-sonnet-5-5"), ("claude-api", "claude-opus-5-5")]
+    assert [(c, m) for c, m, _ in calls] == [("claude-api", "claude-sonnet-5-5"), ("claude-api", reviewer)]
     assert all(keys == {"ANTHROPIC_API_KEY": "fake-claude-key"} for _, _, keys in calls)
     assert pg.execute("SELECT state FROM catalyst_job").fetchone()[0] in ("completed", "partial")
+
+
+def test_the_update_keeps_a_reviewer_on_the_first_model_of_the_key(serve, pg, migrations_before, monkeypatch):
+    monkeypatch.setattr(executors, "available", lambda client, env=None: "executor_missing")
+    with migrations_before("0106_catalyst_numbers.sql"):
+        db.prepare(pg)
+        owner = f"{crystals.main_id(pg)}/person:ann"
+        key = accounts.add(pg, "claude", "Work key", "fake-claude-key")
+        sonnet = {"client": "claude-api", "id": key, "model": "claude-sonnet-5-5", "effort": "low"}
+        opus = {**sonnet, "model": "claude-opus-5-5"}
+        roles = {"reviewer": sonnet, "linker": opus, "verifier": {**sonnet, "model": "gone"}}
+        pg.execute("INSERT INTO catalyst_settings (owner, policy) VALUES (%s, %s::jsonb)",
+                   (owner, json.dumps({"cost": 1000, "roles": roles})))
+    client, body, calls = comparison(serve(), pg)
+    assert resources.settings(pg, owner)["roles"] == {"linker": opus}
+    client.post(URL, json=body).raise_for_status()
+    # A comparison queued by a19 has this fingerprint. A different one leaves it paused with plan_changed.
+    plan, snap = pg.execute("SELECT plan, snapshot FROM catalyst_job").fetchone()
+    assert plan["reviewer"]["connections"] == jobs.digest(snap["revision"]["connections"][::-1])
+    run(client)
+    assert [(c, m) for c, m, _ in calls] == [("claude-api", "claude-sonnet-5-5")] * 2
+
+
+def test_the_update_keeps_a_signin_ahead_of_a_paid_key_for_an_assigned_role(serve, pg, migrations_before, monkeypatch):
+    signin(monkeypatch)
+    with migrations_before("0106_catalyst_numbers.sql"):
+        db.prepare(pg)
+        owner = f"{crystals.main_id(pg)}/person:ann"
+        accounts.add(pg, "openai", "Work key", "fake-openai-key")
+        login = {"client": "claude-code", "id": "signin", "model": "claude-opus-5-5", "effort": None}
+        order = ["codex-api", *resources.PRIORITY[:-1]]
+        roles = dict.fromkeys(("catalyst", "linker", "reviewer", "verifier"), login)
+        pg.execute("INSERT INTO catalyst_settings (owner, policy) VALUES (%s, %s::jsonb)",
+                   (owner, json.dumps({"cost": 1000, "order": order, "roles": roles})))
+    client, body, calls = comparison(serve(), pg)
+    assert resources.settings(pg, owner)["roles"] == roles
+    client.post(URL, json=body).raise_for_status()
+    run(client)
+    assert [c for c, _, _ in calls] == ["codex-api", "claude-code"]
 
 
 def test_an_active_key_wins_over_the_installed_client_of_the_same_provider(compare, pg, monkeypatch):
@@ -205,7 +249,7 @@ def test_a_subscription_limit_offers_the_key_once_and_the_answer_covers_the_job(
     _, row = the_job(client, pg)
     assert row["state"] == "waiting_budget" and row["proposal"]["switch"] == "provider_limit"
     assert row["proposal"]["waiting"] == "subscription" and row["proposal"]["retry"]
-    # the question names the key and the dearest step left (the reviewer's model), never one model or a step code
+    # The question covers the dearest model that could run, including an independent check.
     assert row["proposal"]["clients"] == ["codex-api"]
     assert row["proposal"]["cost"] == max(c.cost for c in tariffs.candidates(pg) if c.client == "codex-api")
     assert row["proposal"]["total_cost"] == 2 * row["proposal"]["cost"]
@@ -452,8 +496,7 @@ def test_with_a_role_assigned_to_the_key_waiting_still_finishes_the_job(compare,
 
 
 def test_after_continue_on_the_key_a_cheaper_model_is_taken_without_another_question(compare, pg, monkeypatch):
-    """The key has 30 cents for the day: the reviewer's first model costs more than is left, so the next ready one
-    by the owner's order runs; no per-step question comes back."""
+    """The key has 30 cents for the day. Both steps use its first model within that sum without a second question."""
     client, body, calls = compare
     signin(monkeypatch)
     keyed(client, pg, cost=30)
