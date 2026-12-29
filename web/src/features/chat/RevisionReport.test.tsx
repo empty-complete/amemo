@@ -95,7 +95,7 @@ test("отчёт: дата, одна строка о прочитанном и �
 
 test("ревизия остановилась: отчёт говорит почему", async () => {
   await show(true, "provider_limit");
-  expect(await screen.findByText("Лимит Claude Code или Codex исчерпан.")).toBeInTheDocument();
+  expect(await screen.findByText("Лимит модели кончился")).toBeInTheDocument();
 });
 
 test("отклонённая находка остаётся свёрнутой после перезагрузки", async () => {

@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { useState } from "react";
 import type { components } from "../../api/schema";
+import { i18n } from "../../app/i18n";
 import { problem } from "../../mocks/documents";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
@@ -14,7 +15,10 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(2026, 11, 22, 10, 0));
 });
-afterEach(() => vi.useRealTimers());
+afterEach(async () => {
+  vi.useRealTimers();
+  await i18n.changeLanguage("ru");
+});
 
 type Proposal = components["schemas"]["CatalystJob"]["proposal"];
 
@@ -42,7 +46,7 @@ test("лимит подписки: равные кнопки, платная п�
   await renderWithApp(
     <ResourceDecision job={job({ ...question, clients: ["codex-api"] })} refresh={() => {}} />,
   );
-  expect(await screen.findByText("Лимит подписки исчерпан")).toBeInTheDocument();
+  expect(await screen.findByText("Лимит модели кончился")).toBeInTheDocument();
   // цена стоит в самой кнопке: нажатие, которое тратит деньги, называет сумму
   expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([
     "Остановить",
@@ -92,6 +96,22 @@ test("в разговоре предупреждение об оплате на�
   expect(document.body).not.toHaveTextContent("Sample-Model");
 });
 
+test.each([
+  ["ru", "Лимит Claude кончился, ответ в 17:00"],
+  ["en", "Claude limit used up, answer at 17:00"],
+])("время ответа названо с аккаунтом, который исчерпал лимит: %s", async (language, words) => {
+  await i18n.changeLanguage(language);
+  const steps = [
+    refusedStep("claude-code", "provider_limit"),
+    { ...refusedStep("codex", "provider_limit"), step: "reviewer" },
+  ];
+  const proposal = { ...question, waiting: "subscription" as const, retry: at(22, 17, 0, 0) };
+  await renderWithApp(
+    <ResourceDecision job={job(proposal, "waiting_budget", { steps })} refresh={() => {}} />,
+  );
+  expect(await screen.findByText(words)).toBeVisible();
+});
+
 test("молчащая программа названа по имени из шага", async () => {
   const steps = [refusedStep("codex", "provider_failed")];
   await renderWithApp(
@@ -109,7 +129,7 @@ test("молчащая программа названа по имени из ш
 const KEY = ["codex-api"] as const;
 const NO = [] as const;
 const FREE = "Claude Code или Codex";
-const LIMIT = "Продолжится в 14:30: лимит исчерпан";
+const LIMIT = "Лимит модели кончился, ответ в 14:30";
 const SILENT = `Продолжится в 14:30: ${FREE} не отвечает`;
 const SIGN = `Повторит в 14:30: нужен вход в ${FREE}`;
 const BUDGET = "На ключ API сегодня нет бюджета. Поднять: «Каталист → Расходы».";
@@ -134,8 +154,8 @@ test.each([
   ["provider_refused", NO, {}, `Нужен вход в ${FREE}`, "SL"],
   ["provider_timeout", KEY, {}, `${FREE} не отвечает`, "SRP"],
   ["provider_failed", NO, { manual: true }, `${FREE} не отвечает`, "SR"],
-  ["provider_limit", KEY, { manual: true }, "Лимит подписки исчерпан", "SRP"],
-  ["provider_limit", NO, { manual: true }, "Лимит подписки исчерпан", "SR"],
+  ["provider_limit", KEY, { manual: true }, "Лимит модели кончился", "SRP"],
+  ["provider_limit", NO, { manual: true }, "Лимит модели кончился", "SR"],
   ["provider_refused", KEY, { manual: true }, `Нужен вход в ${FREE}`, "SLRP"],
   ["provider_refused", NO, { manual: true }, `Нужен вход в ${FREE}`, "SLR"],
   ["provider_refused", KEY, { manual: true, signed_in: true }, "Сейчас продолжится", "SR"],
@@ -174,7 +194,7 @@ test("пока ждём подписку, отдельно видна причи
   await renderWithApp(
     <ResourceDecision job={job({ ...p, retry: at(22, 14, 30, 0) }, "waiting_budget")} refresh={() => {}} />,
   );
-  expect(await screen.findByText("Продолжится в 14:30: лимит исчерпан")).toBeVisible();
+  expect(await screen.findByText("Лимит модели кончился, ответ в 14:30")).toBeVisible();
   expect(screen.getByText("Утверждённой суммы не хватит")).toBeVisible();
   expect(screen.getByRole("button", { name: PAY })).toBeVisible();
 });
@@ -212,8 +232,8 @@ test.each([
 });
 
 test.each([
-  ["завтра", at(23, 9, 0, 0), "Продолжится завтра в 09:00: лимит исчерпан"],
-  ["дата", at(25, 9, 0, 0), "Продолжится 25 декабря в 09:00: лимит исчерпан"],
+  ["завтра", at(23, 9, 0, 0), "Лимит модели кончился, ответ завтра в 09:00"],
+  ["дата", at(25, 9, 0, 0), "Лимит модели кончился, ответ 25 декабря в 09:00"],
   ["уже прошло", at(22, 9, 30, 0), "Сейчас продолжится"],
 ] as const)(
   "время следующей попытки говорит день (%s) и никогда не стоит в прошлом",
@@ -238,7 +258,8 @@ test("лимит сбросится позже срока задачи: так �
       refresh={() => {}}
     />,
   );
-  expect(await screen.findByText("Лимит кончился до 25 декабря")).toBeInTheDocument();
+  const text = "Лимит модели кончился, обновится 25 декабря в 09:00 после срока задачи";
+  expect(await screen.findByText(text)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: PAY })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Остановить" })).toBeInTheDocument();
 });
@@ -309,7 +330,7 @@ test("время на открытой странице идёт: прошедш
       refresh={() => {}}
     />,
   );
-  expect(screen.getByText("Продолжится в 10:00: лимит исчерпан")).toBeInTheDocument();
+  expect(screen.getByText("Лимит модели кончился, ответ в 10:00")).toBeInTheDocument();
   await act(async () => {
     vi.setSystemTime(new Date(2026, 11, 22, 10, 1));
     vi.advanceTimersByTime(21_000);

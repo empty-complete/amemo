@@ -137,7 +137,7 @@ test("задача остановлена после пяти отказов: о
   };
   // biome-ignore lint/suspicious/noExplicitAny: the history job is assembled by hand for this test
   await renderWithApp(<Result job={job as any} thread="t" refresh={() => {}} />);
-  expect(await screen.findAllByText(/Лимит подписки исчерпан/)).toHaveLength(1);
+  expect(await screen.findAllByText(/Лимит Claude кончился/)).toHaveLength(1);
   expect(document.body.textContent).not.toMatch(/ключ API/);
 });
 
@@ -163,7 +163,7 @@ test("задача закрыта сроком: так и сказано", async
 });
 
 test.each([
-  ["subscription", "provider_limit", "Ждёт подписку"],
+  ["subscription", "provider_limit", "Лимит модели кончился"],
   ["retry", "provider_failed", "Повторит сам"],
   ["subscription", "runs_limit", "Ждёт новых запусков"],
   ["subscription", "provider_refused", "Ждёт входа в Claude Code или Codex"],
@@ -189,7 +189,7 @@ test("ключ предлагали, но задачу остановили: с�
   };
   // biome-ignore lint/suspicious/noExplicitAny: the history job is assembled by hand for this test
   await renderWithApp(<Result job={job as any} thread="t" refresh={() => {}} />);
-  expect(await screen.findByText(/Лимит подписки исчерпан/)).toBeInTheDocument();
+  expect(await screen.findByText(/Лимит Claude кончился/)).toBeInTheDocument();
   expect(document.body.textContent).not.toMatch(/ключ API/);
 });
 

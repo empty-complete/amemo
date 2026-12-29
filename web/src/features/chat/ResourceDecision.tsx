@@ -5,12 +5,12 @@ import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import { CRYSTAL_JOBS } from "../../ui/crystal/jobs";
-import { dayText, usd } from "../../ui/format";
+import { usd } from "../../ui/format";
 import { PROVIDERS_KEY } from "../keeper/api";
 import { settingsWindow } from "../settings/store";
 import { Acts } from "./Card";
 import "./ResourceDecision.css";
-import { asks, budgetText, type DialogueJob, heldText, waitKind, when } from "./jobState";
+import { asks, budgetText, type DialogueJob, heldText, modelLimit, waitKind, when } from "./jobState";
 
 type Action = "confirm" | "wait" | "resume" | "cancel";
 
@@ -151,19 +151,24 @@ export function ResourceDecision({
   const said = () => {
     if (!p) return null;
     if (connected) return t("dialogue.resource.waiting_soon");
+    const clock = Math.max(now, Date.now());
+    const limited = job.steps.findLast((s) => s.step === p.step && s.reason === "provider_limit");
+    const limit = modelLimit(t, limited?.connection.client);
     if (waiting && p.late && !signIn)
       return p.retry
-        ? t("dialogue.resource.switch_late", { date: dayText(p.retry * 1000, i18n.language) })
-        : t("dialogue.resource.switch_late_unknown");
-    const clock = Math.max(now, Date.now());
+        ? t("dialogue.resource.switch_late", { limit, when: when(t, i18n.language, p.retry, clock, true) })
+        : t("dialogue.resource.switch_late_unknown", { limit });
+    if (!waiting && p.switch === "provider_limit") return limit;
     const ahead = !!waiting && !!p.retry && p.retry * 1000 > clock;
     if (!waiting && p.switch === "key_budget") return budgetText(t, job.intent);
     if (!waiting || (signIn && !ahead)) return t(`dialogue.resource.switch_${p.switch}`, { program });
     if (!p.retry || !ahead) return t("dialogue.resource.waiting_soon");
     // a passing failure is tried again by itself, whatever stood in the way
-    return t(`dialogue.resource.${waiting === "retry" ? "waiting_client" : waitKind(p.switch)}`, {
-      when: when(t, i18n.language, p.retry, clock),
+    const kind = waiting === "retry" ? "waiting_client" : waitKind(p.switch);
+    return t(`dialogue.resource.${kind}`, {
+      when: when(t, i18n.language, p.retry, clock, kind === "waiting_subscription"),
       program,
+      limit,
     });
   };
   const send = (action: Action) => {

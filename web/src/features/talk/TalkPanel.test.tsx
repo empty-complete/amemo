@@ -635,6 +635,15 @@ test("with no program left the last work still says what it does and can be stop
   await waitFor(() => expect(sent).toEqual([expect.objectContaining({ action: "cancel" })]));
 });
 
+test("a limit with no reset names the account without promising a time", async () => {
+  const unanswered = sampleTalk().unanswered.filter((q) => q.reason === "usage_limit");
+  const { panel } = await start(
+    usual({ unanswered: unanswered.map((q) => ({ ...q, created_at: new Date().toISOString() })) }),
+    http.get("/api/v1/chat/usage", () => HttpResponse.json({ providers: [] })),
+  );
+  expect(await panel.findByText("Лимит Claude кончился")).toBeVisible();
+});
+
 test("a question that ran into a limit waits, and another model answers it by itself", async () => {
   const talk = sampleTalk();
   const limited = talk.unanswered.find((question) => question.reason === "usage_limit");
