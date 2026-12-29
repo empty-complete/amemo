@@ -48,6 +48,16 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.home__title {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+}
+.home__title .iconbtn {
+  flex: none;
+  width: var(--sheet-line);
+  height: var(--sheet-line);
+}
 .home__actions,
 .home__chosen {
   display: flex;
@@ -118,7 +128,7 @@
   .home__actions {
     flex-basis: 100%;
   }
-  .home__actions:not(:has(> .navlink)) {
+  .home__actions {
     flex-wrap: nowrap;
   }
   .home__actions > .crysel {

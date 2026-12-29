@@ -65,7 +65,7 @@ export function MapCard({
         <Link className="pillbtn" {...recordPath(node.id)}>
           {t("map.open")}
         </Link>
-        {onAround && (
+        {onAround && node.id !== model.center && (
           <button type="button" className="navlink" onClick={() => onAround(node.id)}>
             <Icon name="stack" />
             {t("map.around")}
