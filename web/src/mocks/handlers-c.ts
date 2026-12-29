@@ -24,7 +24,11 @@ function cut(g: typeof graphE3, depth: number) {
 /** Обзор базы вместе с тем, что записано в этой сессии. */
 const baseNow = () => ({
   ...baseFx,
-  nodes: [...baseFx.nodes, ...db.graph.nodes],
+  nodes: [...baseFx.nodes, ...db.graph.nodes].map((node) => {
+    if (!db.show) return node;
+    const row = db.records.find((r) => r.ref === node.ref);
+    return row ? { ...node, label: row.label, kind_or_class: row.kind_or_class, status: row.status } : node;
+  }),
   edges: [...baseFx.edges, ...db.graph.edges],
   total: baseFx.total + db.graph.nodes.length,
 });
