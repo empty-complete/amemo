@@ -316,7 +316,7 @@ test("Tailscale gave no address: the own one is open again after [Вернуть
 
 test.each([
   [
-    "По нему отвечает не этот amemo.",
+    "По этому адресу amemo не отвечает.",
     () => cloudMock.starts({ state: "error", detail: "the address does not answer as this amemo" }),
   ],
   ["Не получилось.", startFails],

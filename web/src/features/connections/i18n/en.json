@@ -114,7 +114,7 @@
       "old_plugin": "The plugin is older than amemo.",
       "old_app": "The plugin comes from your\nClaude account. Update it there:\nCustomize → Plugins.",
       "down": "amemo is trying to bring\nit back.",
-      "not_answering": "Another amemo\nanswers there.",
+      "not_answering": "amemo does not answer at this address.",
       "port_busy": "Another program\nuses port {{port}}.",
       "damaged": "The helper file is damaged.\nReinstall amemo.",
       "stopped": "The helper stopped.",
@@ -223,7 +223,7 @@
       "address": "Address",
       "info": "It must lead\nto 127.0.0.1:{{port}}.",
       "bad": "An https address without a path is needed.",
-      "other": "Another amemo answers there.",
+      "other": "amemo does not answer at this address.",
       "lose": "What you typed will be lost.",
       "lose_choice": "Your choice will be lost.",
       "back": "Back"
