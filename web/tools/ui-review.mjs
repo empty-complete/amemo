@@ -5128,6 +5128,7 @@ const scenes = {
       await page.waitForTimeout(100);
     }
     await page.locator(".news-thing").nth(4).waitFor();
+    await page.mouse.move(2, 2);
     await atWidths(page, phone, (s) => shot(page, "60-news-done" + s));
   },
   async "61-news-empty"(page) {

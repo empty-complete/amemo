@@ -165,6 +165,7 @@ export default ({ base, t, shot, box, json, phone, open, versionRows, versions, 
         folder: "Безопасность",
         // the writer of the version that stands: the same person as in the rows beside the text
         agent: "person:owner",
+        person: { uid: made(30), name: "Мария Лунина" },
         credit: undefined,
         about: [{ ref: way, label: WAY, kind: "artifact" }],
         version_count: 9,
