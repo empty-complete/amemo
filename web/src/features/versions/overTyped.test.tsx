@@ -116,6 +116,7 @@ test.each<[string, Partial<typeof versionsMock>, string, string, () => Promise<v
     // the history shows the text that is there now, and the line speaks of the other one
     await title(PUT);
     expect(await screen.findByText(mainRu.session.replaced)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Запись изменилась, пока вы писали/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: mainRu.session.compare })).toBeInTheDocument();
     await userEvent.click(within(line).getByRole("button", { name: mainRu.write.undo }));
     await waitFor(() => expect(loadDraft(key)?.session?.replaced).toBeUndefined());

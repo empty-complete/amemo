@@ -352,7 +352,9 @@ test("what is said of a typed text takes one line, and no letter moves for it", 
   const title = views[REF].payload.label.ru;
   await lay(page, refused(title, `${body} и назад`, "в источнике нет такой цитаты, проверьте её ещё раз"));
   await page.reload();
-  await expect(page.locator(".rec__meta .sessline")).toContainText("Не записалось: в источнике нет");
+  const state = page.locator(".rec__meta .sessline");
+  await expect(state.getByText("Не записалось", { exact: true })).toBeVisible();
+  await expect(state.getByRole("button", { name: /^В источнике нет такой цитаты/ })).toBeVisible();
   await expect(text.getByText("и назад")).toBeVisible();
   expect(await look()).toEqual(before);
   // two lines are 48 px high
