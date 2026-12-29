@@ -333,6 +333,18 @@ def propose(conn, registry, owner, login, job, body):
         chat._own_thread(conn, login, "linker", row["thread"])
         state = jobs.inspect(conn, registry, owner, job)
         f, reviewer = _finding(state, body.get("finding"))
+        # Undo restored the cited text as a new revision. Pin it again only for this cancelled edit
+        # and only if the original content is back. All other citations still have to match exactly.
+        cancelled = next((w["atom"] for w in state.get("writes", []) if w["finding"] == body["finding"]
+                          and w["mode"] == "edit" and w["gone"]), None)
+        if cancelled:
+            for cited in f["evidence"]:
+                if cited["atom"] == cancelled:
+                    restored = conn.execute(
+                        "SELECT h.id::text,h.n FROM atom_current h JOIN atom_revision r USING (atom_id,content_hash) "
+                        "WHERE h.atom_id=%s AND r.id=%s", (cancelled, cited["revision"])).fetchone()
+                    if restored:
+                        cited.update(revision=restored[0], number=restored[1])
         _current(conn, f["evidence"])
         literature = row["intent"] == "research"
         if literature and body["mode"] != "create":

@@ -236,7 +236,8 @@ test.each(["back", "settled", "refused"])("отмена правки сохра�
     gone: false,
   };
   const reviewed = { ...step(1, "completed", null), step: "reviewer", role: "reviewer" };
-  const result = { findings: [{ ...FINDING, claim: "Первое\n\nВторое" }] };
+  const evidence = [{ atom: write.atom, field: "body", quote: "Слово", number: 2 }];
+  const result = { findings: [{ ...FINDING, evidence, claim: "Первое\n\nВторое" }] };
   const job = {
     id: JOB,
     state: "completed",
@@ -249,6 +250,10 @@ test.each(["back", "settled", "refused"])("отмена правки сохра�
   server.use(http.post("/api/v1/changesets/:id/revert", () => HttpResponse.json(response)));
   const view = await renderWithApp(<Result job={job as Job} thread="t" refresh={() => {}} />);
   expect(await screen.findByText("Второе", { selector: "p" })).toBeVisible();
+  for (const name of ["Копировать", "Спросить ещё раз", "Искать в сети"]) {
+    expect(screen.getByRole("button", { name })).toBeVisible();
+  }
+  expect(screen.queryByRole("button", { name: "Записать" })).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Отменить" }));
   if (ok) {
     expect(await screen.findByRole("link", { name: "Отменено" })).toBeVisible();
@@ -263,6 +268,8 @@ test.each(["back", "settled", "refused"])("отмена правки сохра�
     } else {
       expect(screen.getByRole("button", { name: "Вернуть" })).toBeVisible();
     }
+    expect(screen.getByRole("button", { name: "Записать" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Предложить правку" })).toBeVisible();
   } else {
     expect(await screen.findByRole("alert")).toHaveTextContent(/^Запись уже изменена$/);
     expect(screen.getByRole("link", { name: "Записано в «Из разговора»" })).toBeVisible();

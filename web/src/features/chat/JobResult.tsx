@@ -164,9 +164,9 @@ function FindingCard({
     },
   });
   useCrystalAttention(!!edit);
-  const busy = save.isPending || change.isPending;
+  const busy = save.isPending || change.isPending || undo.isPending;
   useLayoutEffect(() => {
-    if (!onward.current || busy || undo.isPending) return;
+    if (!onward.current || busy) return;
     const target = box.current?.querySelector<HTMLElement>(onward.current);
     onward.current = null;
     const active = document.activeElement;
@@ -178,8 +178,9 @@ function FindingCard({
     undo.data === null ||
     (undo.error instanceof ApiError &&
       (undo.error.code === "changed_since" || (saved?.gone && undo.error.code === "selection_changed")));
-  const error = changed ? null : (undo.error ?? (saved ? null : (change.error ?? save.error)));
-  const canSave = saving && !item.unverified && !!(item.evidence.length || item.citations?.length);
+  const error = changed ? null : (undo.error ?? change.error ?? save.error);
+  const writable = !edit && (!saved || (saved.mode === "edit" && saved.gone));
+  const canSave = writable && saving && !item.unverified && !!(item.evidence.length || item.citations?.length);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(spoken(item.claim));
@@ -196,7 +197,7 @@ function FindingCard({
       {item.limitations && <p className="muted">{item.limitations}</p>}
       <Sources items={item.evidence} />
       {item.citations && item.citations.length > 0 && <BrowserPanel items={item.citations} />}
-      {saved ? (
+      {saved && !edit && (
         <div className="tnote__foot">
           <span className="tnote__ok" role="status">
             {saved.gone && saved.mode === "create" ? (
@@ -218,12 +219,17 @@ function FindingCard({
               icon="undo"
               placement="top"
               label={t(saved.gone ? "talk.note.back" : "talk.note.undo")}
-              isDisabled={undo.isPending}
-              onPress={() => saved.changeset && undo.mutate(saved.changeset)}
+              isDisabled={busy}
+              onPress={() => {
+                change.reset();
+                save.reset();
+                if (saved.changeset) undo.mutate(saved.changeset);
+              }}
             />
           )}
         </div>
-      ) : edit ? (
+      )}
+      {edit && (
         <Card
           label={t("dialogue.edit")}
           busy={busy}
@@ -251,34 +257,41 @@ function FindingCard({
           <Body text={edit.after} was={edit.before} target={wikiTarget} />
           <Choice yes={t("dialogue.confirm")} busy={busy} onYes={() => save.mutate()} />
         </Card>
-      ) : (
-        <Acts>
-          <IconButton icon="copy" label={t("talk.copy")} placement="top" onPress={copy} />
-          {canSave && (
-            <IconButton
-              icon="note"
-              label={t("talk.note.yes")}
-              placement="top"
-              isDisabled={busy}
-              onPress={() => save.mutate()}
-            />
-          )}
-          {again}
-          {canSave && !item.research && sources.length > 0 && (
-            <IconButton
-              className="cat-edit"
-              icon="pencil"
-              label={t("dialogue.edit")}
-              placement="top"
-              isDisabled={busy}
-              onPress={() => change.mutate(source)}
-            />
-          )}
-          {saving && !item.unverified && !item.research && (
-            <ResearchFinding thread={thread} claim={item.claim} finding={{ job, index }} onStart={refresh} />
-          )}
-        </Acts>
       )}
+      <Acts>
+        <IconButton icon="copy" label={t("talk.copy")} placement="top" onPress={copy} />
+        {canSave && (
+          <IconButton
+            icon="note"
+            label={t("talk.note.yes")}
+            placement="top"
+            isDisabled={busy}
+            onPress={() => {
+              undo.reset();
+              change.reset();
+              save.mutate();
+            }}
+          />
+        )}
+        {again}
+        {canSave && !item.research && sources.length > 0 && (
+          <IconButton
+            className="cat-edit"
+            icon="pencil"
+            label={t("dialogue.edit")}
+            placement="top"
+            isDisabled={busy}
+            onPress={() => {
+              undo.reset();
+              save.reset();
+              change.mutate(source);
+            }}
+          />
+        )}
+        {saving && !item.unverified && !item.research && (
+          <ResearchFinding thread={thread} claim={item.claim} finding={{ job, index }} onStart={refresh} />
+        )}
+      </Acts>
       {error && <p role="alert">{errorText(error, t("chat.offline"))}</p>}
       {changed && (
         <p role="alert">

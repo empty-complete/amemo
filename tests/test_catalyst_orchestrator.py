@@ -517,9 +517,13 @@ def test_confirmed_edit_updates_only_the_selected_range_once(dialogue_run, pg):
     write, = client.get("/api/v1/catalyst/jobs/" + job).json()["writes"]
     assert write["mode"] == "edit" and write["gone"] and write["atom"] == source["atom"]
     assert write["changeset"] == result["changeset"]
+    assert client.post(endpoint + "/proposal", json={"mode": "create", "finding": 0}).status_code == 200
+    again = client.post(endpoint + "/proposal", json={"mode": "edit", "finding": 0, "text": "replacement"})
+    assert again.json()["id"] != offer["id"]
     later = {"kind": "note", "label": {"en": "Later"}, "body": {"en": "Edited by hand"}}
     records.commit(pg, [records.Item("atom", later, record_id=source["atom"])], agent="person:ann")
     assert client.get("/api/v1/catalyst/jobs/" + job).json()["writes"] == [write]
+    assert client.post(endpoint + "/proposal", json={"mode": "create", "finding": 0}).status_code == 409
     # The history of the edit remains after the way back has expired.
     pg.execute("DELETE FROM need_answer WHERE key=%s", ("revert:" + result["changeset"],))
     write.pop("changeset")
