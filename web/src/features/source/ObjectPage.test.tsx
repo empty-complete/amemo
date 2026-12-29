@@ -183,7 +183,7 @@ test("в названии письма остаются дробь, подчёр
 
 test("нет объекта — ошибка словами", async () => {
   await renderWithApp(<ObjectPage objectId="нет" />, "/object/нет");
-  expect(await screen.findByRole("alert")).toHaveTextContent("Объекта нет нет");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Не найдено.");
 });
 
 test("the file uses its own document rows and tags, without a path, id or fingerprint", async () => {

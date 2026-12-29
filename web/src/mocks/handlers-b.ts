@@ -243,7 +243,7 @@ export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
     // облачная запись образца — та же запись со своим текстом
     const cloud = ref === CLOUD_REF && !!versions;
     const found = db.views[cloud ? VERSIONED : ref] ?? listed(ref);
-    if (!found) return problem(404, `Записи ${ref} нет`);
+    if (!found) return problem(404, `Записи ${ref} нет`, undefined, "not_found");
     const asked = new URL(request.url).searchParams.get("revision");
     const crystal = cloud ? LAB : crystalOf(ref);
     const v = cloud
@@ -270,7 +270,7 @@ export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
     const old = db.revisions[ref]?.[n];
     return old
       ? HttpResponse.json({ ...v, crystal, version_count: count, revision: n, payload: old })
-      : problem(404, `Ревизии ${n} нет`);
+      : problem(404, `Ревизии ${n} нет`, undefined, "not_found");
   }),
   http.get("/api/v1/records/:ref/history", ({ params }) =>
     HttpResponse.json(
@@ -287,7 +287,8 @@ export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
   http.get("/api/v1/records/:ref/kind", ({ params }) => {
     const ref = String(params.ref);
     const record = db.views[ref];
-    if (!record || !("kind" in record.payload)) return problem(404, `Записи ${ref} нет`);
+    if (!record || !("kind" in record.payload))
+      return problem(404, `Записи ${ref} нет`, undefined, "not_found");
     return HttpResponse.json({
       ref,
       kind: record.payload.kind,
@@ -313,7 +314,7 @@ export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
     const ref = String(params.ref).replace(/^ent:/, "atm:");
     if (ref === db.card.record.ref) return HttpResponse.json(db.card);
     const v = db.views[ref];
-    if (!v) return problem(404, `Записи ${ref} нет`);
+    if (!v) return problem(404, `Записи ${ref} нет`, undefined, "not_found");
     const p = v.payload as { label: LangString; kind?: string };
     return HttpResponse.json({
       format: "amem.card/2",
@@ -328,7 +329,7 @@ export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
   }),
   http.get("/api/v1/objects/:id", ({ params }) => {
     const o = db.objects[String(params.id)];
-    return o ? HttpResponse.json(o) : problem(404, `Объекта ${params.id} нет`);
+    return o ? HttpResponse.json(o) : problem(404, `Объекта ${params.id} нет`, undefined, "not_found");
   }),
   http.get("/api/v1/objects/:id/around", () => HttpResponse.json({ around: null })),
   // nobody else is here: the stream answers without a body, and the page does not ask again

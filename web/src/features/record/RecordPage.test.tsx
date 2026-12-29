@@ -518,7 +518,7 @@ test("страницу со скриптами открывает только �
 
 test("нет записи — 404 словами", async () => {
   await renderWithApp(<RecordPage recordRef="atm:нет" />, "/atom/atm:нет");
-  expect(await screen.findByRole("alert")).toHaveTextContent("Записи atm:нет нет");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Не найдено.");
 });
 
 test("источник — диапазон листа: рядом таблица с процитированными ячейками", async () => {
