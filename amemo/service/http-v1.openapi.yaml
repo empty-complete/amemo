@@ -9607,12 +9607,15 @@ components:
           description: >-
             subscription — automatic at a limit or chosen by the owner; retry — a temporary failure is tried again by
             itself; budget — a key's sum for the day is spent: when it opens the agreed key goes on, another one is
-            asked about (switch key_budget, no clients)
+            asked about, see will_ask (switch key_budget, no clients)
         retry:
           type: integer
           minimum: 0
           maximum: 1000000000000
           description: When the next try comes (Unix seconds); with late, when the client said its limit resets
+        will_ask:
+          type: boolean
+          description: With waiting budget — nobody agreed to this key, so at that time the job asks about it
         late:
           type: boolean
           description: Earlier services could stop retrying at the deadline

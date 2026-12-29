@@ -164,9 +164,9 @@ export function ResourceDecision({
     const ahead = !!waiting && !!p.retry && p.retry * 1000 > clock;
     if (!waiting && p.switch === "key_budget") return budgetText(t, job.intent);
     if (!waiting || (signIn && !ahead)) return t(`dialogue.resource.switch_${p.switch}`, { program });
-    if (!p.retry || !ahead) return t("dialogue.resource.waiting_soon");
-    // a passing failure is tried again by itself, whatever stood in the way
-    const kind = waiting === "retry" ? "waiting_client" : waitKind(p.switch);
+    if (!p.retry || !ahead) return t(`dialogue.resource.${p.will_ask ? "asking_soon" : "waiting_soon"}`);
+    // a passing failure is tried again by itself, whatever stood in the way; a key nobody agreed to is only offered
+    const kind = waiting === "retry" ? "waiting_client" : p.will_ask ? "waiting_ask" : waitKind(p.switch);
     return t(`dialogue.resource.${kind}`, {
       when: when(t, i18n.language, p.retry, clock, kind === "waiting_subscription"),
       program,
@@ -193,7 +193,7 @@ export function ResourceDecision({
       ? AGAIN.includes(held) && (job.state === "paused" || job.state === "waiting_budget")
       : resume && job.state === "waiting_budget"
     : waiting
-      ? signIn || (resume && !paid && !p.late)
+      ? signIn || (resume && !paid && !p.late && !p.will_ask)
       : connected || (p.manual ? !COUNTED.includes(p.switch) : !signIn && TRIED.includes(p.switch));
   const renewed = waiting && (p?.switch === "amount_spent" || p?.switch === "key_changed");
   return (

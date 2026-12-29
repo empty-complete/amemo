@@ -294,8 +294,10 @@ test("проверка ждёт: одна фраза, одно действие 
 // what a check says while it stands, and its buttons
 const HOUR = Math.floor(Date.now() / 1000) + 3600;
 const DAY = { id: ID, step: "analyst", switch: "key_budget", clients: [], cost: null, waiting: "budget" };
+const ASK = { ...DAY, retry: HOUR, will_ask: true };
 test.each<[string, string, object, string | RegExp, boolean]>([
   ["сумма ключа на сутки", "waiting_budget", { proposal: { ...DAY, retry: HOUR } }, /: сумма ключа/, true],
+  ["она же, но ключ ещё не выбран", "waiting_budget", { proposal: ASK }, /^Спросит .+: сумма ключа/, false],
   ["она же без вопроса, от 0.1.0a19", "waiting_budget", {}, "Ожидает бюджета", true],
   // its steps are not shown, so the job itself says it
   ["ответ потерян", "waiting_user", { held: "unconfirmed_dispatch" }, /Оплата могла пройти/, false],

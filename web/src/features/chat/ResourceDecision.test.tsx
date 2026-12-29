@@ -142,6 +142,7 @@ const FREE = "Claude Code или Codex";
 const LIMIT = "Лимит модели кончился, ответ в 14:30";
 const SILENT = `Продолжится в 14:30: ${FREE} не отвечает`;
 const SIGN = `Повторит в 14:30: нужен вход в ${FREE}`;
+const SPENT = "сумма ключа на сутки истрачена";
 const BUDGET = "На ключ API сегодня нет бюджета. Поднять: «Каталист → Расходы».";
 const LETTER: Record<string, string> = { Остановить: "S", Войти: "L", Продолжить: "R" };
 test.each([
@@ -155,7 +156,9 @@ test.each([
   ["provider_refused", NO, { waiting: "subscription" }, SIGN, "SLR"],
   ["provider_failed", KEY, { waiting: "subscription" }, SILENT, "SP"],
   ["provider_failed", NO, { waiting: "subscription" }, SILENT, "S"],
-  ["key_budget", NO, { waiting: "budget" }, "Продолжится в 14:30: сумма ключа на сутки истрачена", "S"],
+  ["key_budget", NO, { waiting: "budget" }, `Продолжится в 14:30: ${SPENT}`, "S"],
+  // nobody agreed to this key: at that time the job only asks
+  ["key_budget", NO, { waiting: "budget", will_ask: true }, `Спросит в 14:30: ${SPENT}`, "S"],
   // left by 0.1.0a19: a sign-in later than its deadline, and a wait for the sum without a question
   ["provider_refused", NO, { waiting: "subscription", late: true }, SIGN, "SLR"],
   [null, NO, { waiting: "budget" }, "Ожидает бюджета", "S"],
@@ -258,6 +261,13 @@ test.each([
     expect(await screen.findByText(text)).toBeInTheDocument();
   },
 );
+
+test("время вопроса о ключе прошло: задача сейчас спросит, а не продолжится", async () => {
+  const p = { ...question, switch: "key_budget" as const, clients: [], waiting: "budget" as const };
+  const asked = job({ ...p, retry: at(22, 9, 30, 0), will_ask: true }, "waiting_budget");
+  await renderWithApp(<ResourceDecision job={asked} refresh={() => {}} />);
+  expect(await screen.findByText("Сейчас спросит")).toBeVisible();
+});
 
 test("лимит сбросится позже срока задачи: так и сказано, остаются только ключ и остановка", async () => {
   await renderWithApp(

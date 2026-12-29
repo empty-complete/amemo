@@ -632,7 +632,8 @@ def _wait(conn, row, proposal, *, runs_at=None, budget_at=None):
         # Checking the rolling budget does not lift a refusal of the subscription.
         change(conn, row["id"], "waiting_budget",
                {"id": str(uuid7()), "step": proposal["step"], "switch": "key_budget", "clients": [], "cost": None,
-                "waiting": "budget", "retry": int(budget_at.timestamp())})
+                "waiting": "budget", "retry": int(budget_at.timestamp()),
+                **({"will_ask": True} if proposal.get("will_ask") else {})})
         conn.execute("UPDATE catalyst_job SET retry_at=%s WHERE id=%s", (budget_at, row["id"]))
         _extend(conn, row, budget_at)
         return
@@ -801,10 +802,12 @@ def _pick(conn, row, name, definition, policy, prior=(), strict=False):
     if limit:
         return None, "waiting_budget", {"switch": reason, "waiting": "subscription", "ready": bool(offer),
                                         "runs_at": runs_at, "budget_at": budget_at}
-    if not budget_at and not reasons and not offer:
+    will_ask = not budget_at and not reasons and not offer
+    if will_ask:
         budget_at = opens_at
     if budget_at:
-        return None, "waiting_budget", {"waiting": "budget", "budget_at": budget_at}
+        return None, "waiting_budget", {"waiting": "budget", "budget_at": budget_at,
+                                        **({"will_ask": True} if will_ask else {})}
     login = {}
     if reason == "provider_refused":
         login["signin_clients"] = sorted({key[1] for key, (why, _) in refused.items() if why == reason})
