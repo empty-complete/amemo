@@ -344,10 +344,11 @@ html[data-w="slim"] .news-over:has(+ .rec) {
   margin-top: var(--s-sm);
   border-top: 1px solid var(--separator);
 }
+/* an open group keeps the height it had folded: its heading and answers stay under the pointer */
+.need[data-group] > .need-text:has([aria-expanded="true"]) {
+  min-height: var(--folded, 0);
+}
 @container news (width >= 44rem) {
-  .need[data-group] > .need-text:has([aria-expanded="true"]) {
-    min-height: var(--folded, 0);
-  }
   .need:not(.need-child) {
     grid-template-columns: 2rem minmax(0, 1fr) 21.5rem;
   }
