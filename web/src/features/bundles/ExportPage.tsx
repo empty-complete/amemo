@@ -20,7 +20,8 @@ import type { Crystal } from "../crystals/choice";
 import { useKindVocab } from "../crystals/kindVocab";
 import { writerChoice, writerId } from "../records/listRows";
 import { PERIODS, periodStart, useRecordCounts } from "../records/useFilterOptions";
-import { Fault, Group, Item, Row, Switch, Waiting } from "../settings/Row";
+import { Fault, Group, Item, Row, Waiting } from "../settings/Row";
+import { ExportOptions } from "./ExportOptions";
 import "./i18n/load";
 import "./transfer.css";
 
@@ -296,30 +297,28 @@ export default function ExportPage() {
               />
             </Row>
           )}
-          <Row label={t("transfer.purpose")}>
-            <Select label={t("transfer.purpose")} value={as} onChange={(v) => set({ as: v })}>
-              <option value="amemo">amemo</option>
-              <option value="obsidian">Obsidian</option>
-              <option value="read">{t("transfer.read")}</option>
-            </Select>
-          </Row>
-          {as === "read" && (
-            <Row label={t("bundles.anthology_title")}>
-              <input
-                className="fld"
-                aria-label={t("bundles.anthology_title")}
-                placeholder={t("transfer.default_title")}
-                value={title}
-                onChange={(e) => {
-                  build.clear();
-                  setTitle(e.target.value);
-                }}
-              />
-            </Row>
-          )}
-          <Row label={t("transfer.files")}>
-            <Switch label={t("transfer.files")} checked={files} onChange={(v) => set({ files: v })} />
-          </Row>
+          <ExportOptions
+            purpose={as}
+            files={files}
+            onPurpose={(v) => set({ as: v })}
+            onFiles={(v) => set({ files: v })}
+            disabled={build.busy}
+          >
+            {as === "read" && (
+              <Row label={t("bundles.anthology_title")}>
+                <input
+                  className="fld"
+                  aria-label={t("bundles.anthology_title")}
+                  placeholder={t("transfer.default_title")}
+                  value={title}
+                  onChange={(e) => {
+                    build.clear();
+                    setTitle(e.target.value);
+                  }}
+                />
+              </Row>
+            )}
+          </ExportOptions>
         </Group>
       </fieldset>
       {build.status}

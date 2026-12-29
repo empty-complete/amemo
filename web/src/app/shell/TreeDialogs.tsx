@@ -47,9 +47,8 @@ export default function TreeDialogs({
       />
     );
   return (
-    <Window title={t("tree.share_title")} isOpen={sharing != null} onOpenChange={(o) => !o && onClose()}>
-      <p className="muted">{t("tree.share_hint")}</p>
-      {sharing && <ExportForm refs={sharing} share />}
+    <Window title={t("bundles.dialog")} isOpen={sharing != null} onOpenChange={(o) => !o && onClose()}>
+      {sharing && <ExportForm refs={sharing} />}
     </Window>
   );
 }
