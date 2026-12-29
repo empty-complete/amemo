@@ -15678,7 +15678,7 @@ export interface components {
             shared: number;
             counts: {
                 same: number;
-                /** @description «Новее в кристалле»: I did not change mine */
+                /** @description «В кристалле новее»: I did not change mine */
                 newer: number;
                 mine_newer: number;
                 /** @description «Разные только теги»: only tags and other sets differ */

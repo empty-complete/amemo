@@ -17,6 +17,7 @@ export const chosenRow = (box: HTMLElement | null) =>
 
 export function VersionCard({
   node,
+  withTime,
   present,
   open,
   head,
@@ -26,6 +27,7 @@ export function VersionCard({
 }: {
   /** The chosen version. */
   node: VersionNode | undefined;
+  withTime: boolean;
   /** It is the text of today. */
   present: boolean;
   open: boolean;
@@ -58,7 +60,10 @@ export function VersionCard({
     if (present) return t("versions.now");
     return (
       <>
-        <Who node={node} />, {shortDate(node.at, i18n.language)}
+        <span className="vcard__who">
+          <Who node={node} />
+        </span>
+        <time dateTime={node.at}>, {shortDate(node.at, i18n.language, withTime)}</time>
       </>
     );
   };

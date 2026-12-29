@@ -72,7 +72,7 @@ test("removing the chosen style names its replacement and refreshes the open lis
   expect(await screen.findByRole("radio", { name: /IEEE/ })).toBeInTheDocument();
 }, 15_000);
 
-test.each(["example", "", "  "])("an invalid style shows its error under the filename: %j", async (text) => {
+test.each(["example", "", "  "])("an invalid style has one alert in the file row: %j", async (text) => {
   const submitted = vi.fn();
   server.use(
     http.get("*/api/v1/references/styles", () =>
@@ -89,11 +89,18 @@ test.each(["example", "", "  "])("an invalid style shows its error under the fil
   await renderWithApp(<StylesSection />);
   const file = new File([text], "example.csl");
   Object.defineProperty(file, "text", { value: async () => text });
-  await userEvent.upload(await screen.findByLabelText("Выбрать", { selector: "input" }), file);
-  const error = await screen.findByText("Это не файл стиля");
+  const input = await screen.findByLabelText("Выбрать", { selector: "input" });
+  const row = input.closest(".settings__row");
+  const scroll = vi.fn();
+  Object.defineProperty(row, "scrollIntoView", { value: scroll });
+  await userEvent.upload(input, file);
+  const error = await screen.findByRole("alert");
   expect(submitted).toHaveBeenCalledTimes(text.trim() ? 1 : 0);
-  expect(error).toHaveClass("fielderr");
-  expect(error.previousElementSibling).toHaveTextContent("example.csl");
-  const row = screen.getByRole("button", { name: "Выбрать" }).closest(".settings__row");
-  expect(row?.nextElementSibling).toContainElement(error);
+  expect(error).toHaveTextContent("example.csl: это не файл стиля");
+  expect(row).toContainElement(error);
+  expect(scroll).toHaveBeenCalledWith({ block: "nearest" });
+  const next = new File(["style"], "next.csl");
+  Object.defineProperty(next, "text", { value: () => new Promise(() => {}) });
+  await userEvent.upload(input, next);
+  expect(screen.queryByRole("alert")).toBeNull();
 });

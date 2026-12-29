@@ -112,9 +112,6 @@ import { NamedText } from "../record/RecordText";
 
 const BodyEditor = lazy(() => import("./BodyEditor"));
 
-/** Kinds of a person's thought: their title reads best as a claim one can agree or argue with. */
-const CLAIM_KINDS = new Set(["note", "lesson", "decision"]);
-
 /** Why «Готово» did not write a shared text. moved: another set the same value; full: this device has no place. */
 export type NotWritten = "moved" | "old_server" | "failed" | "full";
 
@@ -1310,7 +1307,6 @@ export function RecordEditor(p: RecordEditorProps) {
           readOnly={named || fieldWaits("label")}
           aria-label={t("edit.title")}
           placeholder={t("edit.title_ph")}
-          data-tip={CLAIM_KINDS.has(d.kind) ? t("record.hint.label") : undefined}
           value={d.label}
           aria-invalid={issues?.label ? true : undefined}
           onKeyDown={(e) => {

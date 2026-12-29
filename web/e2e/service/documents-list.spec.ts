@@ -52,3 +52,34 @@ test("documents of any kind in one list: search, a link without a file, «Соз
   await create.click();
   await expect(top).toHaveCount(0);
 });
+
+test("care buttons share a column until a phone needs the empty menu space", async ({ page }) => {
+  await page.route("**/api/v1/documents/care", (route) =>
+    route.fulfill({
+      json: {
+        lines: [
+          { code: "no_card", count: 1 },
+          { code: "duplicates", count: 1 },
+        ],
+        filters: { drafts: 0, proposals: 0, copy: 0, removed: 0 },
+        checked_at: null,
+        partial: false,
+        due: false,
+        jobs: [],
+      },
+    }),
+  );
+  await page.goto("./documents");
+  const care = page.locator(".docs-care");
+  const create = care.getByRole("button", { name: "Создать" });
+  const see = care.getByRole("button", { name: "Посмотреть" });
+  const right = (el: Element) => el.getBoundingClientRect().right;
+  for (const width of [1440, 1024]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(create).toBeVisible();
+    await expect(see).toBeVisible();
+    expect(await see.evaluate(right)).toBe(await create.evaluate(right));
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await see.evaluate(right)).toBe(await care.evaluate(right));
+});

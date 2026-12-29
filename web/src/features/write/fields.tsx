@@ -150,6 +150,7 @@ export function RefField({
   const begin = fit.length || !kinds.length ? asking?.begin : undefined;
   if (name && begin) choices.push({ ref: NEW_ROW, label: t("asked.new", { name }), line: false });
   const waits = asking?.waits ?? [];
+  const hint = f.path === "about" ? t("edit.add") : t("edit.add_record");
 
   return (
     <span className="refs" data-about={f.path === "about" || undefined}>
@@ -210,7 +211,7 @@ export function RefField({
         className="refs__box"
       >
         <CloseOnPick picked={value.length + waits.length} />
-        <RefInput placeholder={value.length || waits.length ? undefined : t("edit.add_record")} />
+        <RefInput placeholder={value.length || waits.length ? undefined : hint} />
         <Popover className="palette" placement="bottom start">
           <ListBox className="palette__list">
             {(h: (typeof choices)[number]) => (

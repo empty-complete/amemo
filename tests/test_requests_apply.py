@@ -5,7 +5,7 @@ import uuid
 import pytest
 
 from amemo import api, crystals, db, enrichment, folders, sync_docs
-from amemo.catalyst import credits
+from amemo.catalyst import credits, requests_write
 from amemo.versions import view
 from ontology_support import schema, uploaded
 from requests_support import OWNER, Model, head, links, make, named, open_marks, package, read, say, text, write
@@ -38,6 +38,16 @@ def done(kb, store):
     note = write(kb, store, NOTE)
     assert read(kb, Model(acts)) == 1
     return note, road, anna
+
+
+def test_cutting_a_request_updates_a_title_made_before_colons_were_kept():
+    text = "Созвон в 8:00, поставь тег работа."
+    title = {"ru": "Созвон в 8 00, поставь тег работа"}
+    old = {"body": {"ru": text}, "label": title, "summary_plain": title}
+    job = requests_write.Job(uuid.uuid4(), 1, "ru")
+    plan = requests_write._Plan(job, uuid.uuid4(), 1, old, uuid.uuid4(), "note", None, old)
+    got = requests_write._body(plan, text, "Созвон в 8:00.")
+    assert got["label"] == got["summary_plain"] == {"ru": "Созвон в 8:00"}
 
 
 def test_one_note_one_package(kb, done):

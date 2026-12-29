@@ -94,15 +94,24 @@ test("filled rows stand in their places; «Все поля» opens the empty one
   await user.click(await screen.findByRole("button", { name: "Убрать ОБ-7" }));
   expect(words()).toEqual(["Шифр", "Теги"]); // emptied under the hand: it stays where it is
   await user.click(screen.getByRole("button", { name: "Все поля" }));
-  expect(words().slice(0, 7)).toEqual([
+  expect(words().slice(0, 8)).toEqual([
     "Шифр",
     "Теги",
+    "Вид",
+    "О чём",
     "Действует",
     "Другие названия",
     "Источник",
-    "Вид",
     "Суть",
   ]);
+  await user.click(screen.getByRole("button", { name: "Вид записи" }));
+  await user.tab();
+  const about = screen.getByRole("combobox", { name: "О чём" });
+  expect(about).toHaveFocus();
+  expect(about).toHaveAttribute("placeholder", "Добавить");
+  await user.keyboard("{Escape}");
+  await user.tab();
+  expect(screen.getByRole("textbox", { name: "Действует" })).toHaveFocus();
   await user.click(screen.getByRole("button", { name: "Свернуть" }));
   await waitFor(() => expect(words()).toEqual(["Шифр", "Теги"]));
 });

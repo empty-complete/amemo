@@ -184,7 +184,7 @@ def _body(p: _Plan, text: str, left: str) -> dict:
     label = p.old.get("label") if isinstance(p.old.get("label"), dict) else {}
     lang = slot if slot in label else next(iter(label), slot)
     title = next((a.name for a in p.new("title")), None)
-    if title is None and left != text and label.get(lang) == titles.title_of(text):
+    if title is None and left != text and titles.made_from(label.get(lang), text):
         title = titles.title_of(left)                             # it was made from the first words of the text
     if title and title != label.get(lang):
         body["label"] = {**label, lang: title}

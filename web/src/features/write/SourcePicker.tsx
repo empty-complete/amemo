@@ -11,6 +11,7 @@ import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { Window, WindowFoot } from "../../ui/Window";
 import { fileVersion } from "../documents/fileVersion";
+import { folderOf } from "../documents/folderOf";
 import { useLook } from "../documents/useLook";
 import { MarkdownView, SelectQuote, SlidesView } from "../source/FileViews";
 import { fileKind, useSheetNames } from "../source/kind";
@@ -21,6 +22,7 @@ import { TextFragment } from "../source/TextFragment";
 import type { DraftSource } from "./proposal";
 import { uploadObject } from "./uploadObject";
 import "../documents/i18n/load";
+import "./i18n/load";
 
 const PdfPage = lazy(() => import("../source/PdfPage"));
 const DocxView = lazy(() => import("../source/DocxView"));
@@ -240,7 +242,7 @@ export function SourcePicker({
               className="fld"
               type="search"
               aria-label={t("pick.search")}
-              placeholder={t("pick.search")}
+              placeholder={t("sourcePicker.find")}
               value={text}
               onChange={(e) => setText(e.target.value)}
             />
@@ -287,19 +289,22 @@ export function SourcePicker({
             <p className="muted">{t("pick.nothing")}</p>
           ) : (
             <ul className="pick__list">
-              {found.map((o) => (
-                <li key={o.id}>
-                  <button type="button" className="cite" onClick={() => setChosen(o)}>
-                    <span className="ft" aria-hidden="true">
-                      {fileType(o, i18n.language)}
-                    </span>
-                    <span className="cite__main">
-                      <span>{o.original_name}</span>
-                      <span className="muted">{o.logical_paths?.[0]}</span>
-                    </span>
-                  </button>
-                </li>
-              ))}
+              {found.map((o) => {
+                const folder = folderOf(o.logical_paths?.[0] ?? "");
+                return (
+                  <li key={o.id}>
+                    <button type="button" className="cite" onClick={() => setChosen(o)}>
+                      <span className="ft" aria-hidden="true">
+                        {fileType(o, i18n.language)}
+                      </span>
+                      <span className="cite__main">
+                        <span>{o.original_name}</span>
+                        {folder && <span className="muted">{folder}</span>}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
               {list.hasNextPage && (
                 <li className="rows__more">
                   <Button
@@ -458,11 +463,11 @@ export function SourcePicker({
         </div>
       )}
       <WindowFoot>
-        <Button variant="ghost" onPress={close}>
+        <Button size="sm" variant="outline" onPress={close}>
           {t("edit.cancel")}
         </Button>
         {obj && (
-          <Button variant="ghost" onPress={reset}>
+          <Button size="sm" variant="outline" onPress={reset}>
             {t("pick.other")}
           </Button>
         )}

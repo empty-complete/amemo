@@ -134,7 +134,6 @@ export function FindFiles({
   );
   return (
     <div className="file-block__find">
-      {attached && <AttachmentResult result={attached} />}
       {gone && (
         <div className="file-missing">
           {other ? <span role="alert">{t("docs.file.other")}</span> : <span>{t("docs.file.missing")}</span>}
@@ -148,6 +147,7 @@ export function FindFiles({
           )}
         </div>
       )}
+      {attached && <AttachmentResult result={attached} />}
       {!other && partly && <span className="muted">{t("error.partly")}</span>}
       {asking && (
         <form className="docs-add__path" onSubmit={submit}>

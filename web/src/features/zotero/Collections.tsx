@@ -56,8 +56,8 @@ export function Collections({
       <Group>
         <Row
           label={t("zotero.what")}
-          info={[t("zotero.readonly"), t("zotero.playlist")].join("\n")}
-          value={whole && t("zotero.whole")}
+          info={t("zotero.readonly")}
+          value={whole ? t("zotero.whole") : undefined}
           fault={list.error && errorText(list.error, t("region.offline"))}
         >
           <Button
@@ -66,16 +66,16 @@ export function Collections({
             isDisabled={busy}
             onPress={() => onPick({ whole: !whole, picked: [] })}
           >
-            {whole ? t("zotero.part") : t("zotero.everything")}
+            {whole ? t("zotero.part") : t("zotero.whole")}
           </Button>
         </Row>
         {!whole && (
-          <Row label={t("zotero.collections")}>
+          <Row label={t("zotero.collections")} info={t("zotero.playlist")}>
             <ChipField
               label={t("zotero.collections")}
               value={picked}
               groups={[{ id: "collections", options: collections }]}
-              allLabel={t("zotero.collections")}
+              allLabel={t("zotero.choose")}
               disabled={busy || !ready}
               onChange={(picked) => onPick({ whole: false, picked })}
             />

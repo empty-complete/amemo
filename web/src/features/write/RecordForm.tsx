@@ -226,6 +226,7 @@ export function RecordForm({
   ];
   const known = new Set([main, ...given, ...rows.map((r) => r.f)]);
   const rest = all.filter((f) => !known.has(f));
+  const field = (f: FormField) => <FormRow key={f.key} p={p} f={f} />;
   const extra = rows.filter(({ f }) => !given.includes(f));
   const here = [...given.map((f) => ({ f, name: undefined })), ...extra.filter(({ f }) => filled(f))];
   const empty = extra.filter(({ f }) => !filled(f));
@@ -323,6 +324,8 @@ export function RecordForm({
       {fresh && <OwnRows p={rowsOf} addable={open} />}
       <Unfold open={open} id={id}>
         <dl className="facts facts--edit facts--all">
+          {!fresh && kindRow}
+          {rest.filter((f) => f.path === "about").map(field)}
           {parts.blanks}
           {parts.card?.all}
           {empty.map(({ f, name }) => (
@@ -340,11 +343,8 @@ export function RecordForm({
               </button>
             </FieldRow>
           )}
-          {!fresh && kindRow}
           {(fresh ? !showSummary : !began.lead) && summary}
-          {rest.map((f) => (
-            <FormRow key={f.key} p={p} f={f} />
-          ))}
+          {rest.filter((f) => f.path !== "about").map(field)}
         </dl>
         {!fresh && <OwnRows p={p} />}
       </Unfold>

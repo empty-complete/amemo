@@ -2,7 +2,7 @@
 // есть.»; another file with the same name — «Заменить стиль?» and «Заменить»; a dependent style without its parent —
 // «Нужен стиль: Nature.» and «Скачать», which brings the parent and adds the file again.
 import { Button } from "@heroui/react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../api/errors";
 import { type StyleTable, styleApi } from "../../api/references";
@@ -21,6 +21,10 @@ export function AddStyle({
   const { t } = useTranslation();
   const [fileName, setFileName] = useState("");
   const [bad, setBad] = useState(false);
+  const row = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (bad) row.current?.scrollIntoView?.({ block: "nearest" });
+  }, [bad]);
   const [line, setLine] = useState("");
   const [ask, setAsk] = useState<Ask | null>(null);
   const [busy, setBusy] = useState(false);
@@ -79,7 +83,12 @@ export function AddStyle({
   }
   return (
     <>
-      <Row label={t("styles.file")} info={t("styles.file_info")}>
+      <Row
+        ref={row}
+        label={t("styles.file")}
+        info={t("styles.file_info")}
+        fault={bad && t("styles.bad", { file: fileName })}
+      >
         <FileButton
           accept={[".csl"]}
           disabled={disabled || busy}
@@ -88,14 +97,6 @@ export function AddStyle({
           {t("styles.do.file")}
         </FileButton>
       </Row>
-      {bad && (
-        <span className="styles-set__bad" role="alert">
-          <span className="uifile__name" data-tip="">
-            {fileName}
-          </span>
-          <span className="fielderr">{t("styles.bad")}</span>
-        </span>
-      )}
       {(line || ask) && (
         <p className="styles-set__line" role="status">
           {line}

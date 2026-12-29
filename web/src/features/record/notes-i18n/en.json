@@ -17,6 +17,7 @@
     "undone": "As before",
     "undone_but": "As before. Changed since: {{names}}",
     "waits": "Catalyst will check again",
+    "disconnected": "Catalyst is not connected",
     "not_needed": "Not needed",
     "same": "Catalyst checked again, all is right",
     "left": {

@@ -165,7 +165,7 @@ def _concerns(m: Member, record: str) -> bool:
 
 def asked_now(m: Member) -> set[str]:
     """What asks this person for an answer right now, one id per question:
-    summary:<crystal> — the summary of a connected crystal has a row answered with one click («Новее в кристалле»,
+    summary:<crystal> — the summary of a connected crystal has a row answered with one click («В кристалле новее»,
       «Разные только теги», «Точно такие же, но записаны отдельно»): in the connect dialog, later in the crystal's
       row in Settings (the check, screens: «Summary for a whole crystal»); the records of those rows are answered
       there and their strips are not counted;

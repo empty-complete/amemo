@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { refreshVersions, type VersionChange, versionsApi, versionsQ } from "../../api/queries/versions";
+import { Sign } from "../../ui/InfoTip";
 import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { textOf } from "../../ui/textOf";
@@ -129,12 +130,12 @@ export function SendVersion({
       ) : (
         <div className="vsend">
           <p id={`${ids}-text`} className="modal__lead">
-            <Icon name="warn" />
+            <Sign tone="warning" />
             <span>{t("versions.send.seen_by", { crystal: p.crystal.name })}</span>
           </p>
           {p.parent_proven === false && (
             <p className="crymerge__warn">
-              <Icon name="warn" />
+              <Sign tone="warning" />
               <span>{t("versions.send.unproven")}</span>
             </p>
           )}
@@ -165,7 +166,7 @@ export function SendVersion({
                 ` ${t("versions.send.mentions_more", { count: mentionsTotal(p) - p.mentions.length })}`}
             </p>
           )}
-          {/* with files the list «Уйдут файлы:» above already says what leaves */}
+          {/* With files the list above already says what leaves. */}
           {!p.files.length && <p className="vsend__note">{t("versions.send.only_text")}</p>}
         </div>
       )}

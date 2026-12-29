@@ -411,9 +411,6 @@
     },
     "source_view": "Record source",
     "restored": "restore of version {{n}}",
-    "hint": {
-      "label": "Name the thought as a claim someone could argue with"
-    },
     "no_answer": "The edit is still being saved."
   },
   "source": {
@@ -2098,8 +2095,8 @@
     "also_in": "Also in crystal “{{crystal}}”",
     "filter": "Versions",
     "row": {
-      "newer": "Newer there",
-      "mine_newer": "Yours are newer",
+      "newer": "Newer in the crystal",
+      "mine_newer": "Newer here",
       "sets_only": "Only tags differ",
       "look": "Need a look",
       "kept": "You kept yours",

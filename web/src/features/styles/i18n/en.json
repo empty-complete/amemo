@@ -8,7 +8,7 @@
       "download": "Download"
     },
     "removed": "The style is removed",
-    "bad": "This is not a style file",
+    "bad": "{{file}}: this is not a style file",
     "known": "Already here.",
     "replace": "Replace the style?",
     "parent": "Needs the style: {{name}}.",

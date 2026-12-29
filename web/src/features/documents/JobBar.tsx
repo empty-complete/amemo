@@ -87,7 +87,7 @@ export function JobBar({ folder, children }: Props) {
       <div ref={bar} className="job-bar" role="status" aria-live="polite">
         {order !== null && <RowsMove list={bar} order={order} />}
         {shown.map((j) => (
-          <div key={j.id} className="job-bar__row" data-state={j.state}>
+          <div key={j.id} className={j.kind === "folder" ? "docs-task" : "job-bar__row"} data-state={j.state}>
             {j.kind === "lookup" ? (
               <Button size="sm" variant="ghost" onPress={() => setOpened(j.id)}>
                 <Icon name="search" />
@@ -114,8 +114,7 @@ export function JobBar({ folder, children }: Props) {
                 {t("docs.do.remove")}
               </Button>
             ) : j.state === "running" ? (
-              <Button size="sm" variant="ghost" onPress={() => act.mutate({ id: j.id, to: "stop" })}>
-                <Icon name="pause" />
+              <Button size="sm" variant="outline" onPress={() => act.mutate({ id: j.id, to: "stop" })}>
                 {t("docs.care.stop")}
               </Button>
             ) : (

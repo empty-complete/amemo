@@ -229,6 +229,17 @@
 .vcard__head button > span[data-warn] {
   color: var(--warn);
 }
+.vcard__head button > span:has(time) {
+  display: flex;
+}
+.vcard__who {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vcard__head time {
+  flex: none;
+}
 .vcard__head button > .turns {
   flex-shrink: 0;
   margin-left: auto;

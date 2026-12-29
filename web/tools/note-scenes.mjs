@@ -118,7 +118,7 @@ export default ({ t, open, shot, box, find, json, versionRows }) => {
       await shot(page, "170-note-person");
       await page.keyboard.press("Escape");
       await press(line, t("record.look_again"));
-      await page.locator(".catline", { hasText: t("notes.waits") }).waitFor();
+      await page.getByRole("button", { name: t("notes.not_needed"), exact: true }).waitFor();
       await shot(page, "170-note-again");
       await press(line, t("notes.undo"));
       await page.locator(".undo", { hasText: t("notes.undone") }).waitFor();

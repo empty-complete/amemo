@@ -246,6 +246,8 @@ test("sending shows what goes and sends the digest of what was shown, only on a 
   expect(dialog.querySelector(".diff__set ins")).toHaveTextContent("закалка");
   // who will see it stands before what changes
   const seen = within(dialog).getByText(V.send.seen_by.replace("{{crystal}}", LAB.name));
+  expect(seen).toHaveTextContent("После отзыва текст останется");
+  expect(seen.previousElementSibling).toHaveAttribute("data-tone", "warning");
   const changes = within(dialog).getByText(V.send.changes);
   expect(seen.compareDocumentPosition(changes)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   expect(within(dialog).getByText(V.send.files_title)).toBeInTheDocument();
@@ -444,9 +446,10 @@ test("«Показать» of the summary closes the windows over the page it op
 test("in the crystal row the summary is one line with «Открыть»", async () => {
   const user = userEvent.setup();
   await renderWithApp(<CrystalSummary crystal={LAB} />);
-  expect(await screen.findByText(/Новее: 20\..*Посмотреть: 5\./)).toBeInTheDocument();
+  expect(await screen.findByText("Отличаются: 32")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: V.summary.open }));
   expect(await screen.findByText(V.summary.newer)).toBeInTheDocument();
+  expect(screen.queryByText("Отличаются: 32")).toBeNull();
 });
 
 // --- the summary against the real answers of the service ---
@@ -464,6 +467,20 @@ const summaryOf = (over: Record<string, unknown> = {}) => ({
   last: null,
   exposes: { chats: [], catalyst: false },
   ...over,
+});
+
+test.each([
+  { newer: 0, line: "Записаны отдельно: 3" },
+  { newer: 2, line: "Отличаются: 2" },
+])("the closed line excludes equal pairs with $newer newer records", async ({ newer, line }) => {
+  const counts = { same: 0, newer, mine_newer: 0, sets_only: 0, look: 0, kept: 0, equal: 3 };
+  const summary = summaryOf({ shared: newer, counts });
+  server.use(http.get("/api/v1/crystals/:id/versions", () => HttpResponse.json(summary)));
+  await renderWithApp(<CrystalSummary crystal={LAB} />);
+  expect(await screen.findByText(line)).toBeVisible();
+  await openRows();
+  expect(screen.getByText(V.summary.equal)).toBeVisible();
+  expect(screen.getByRole("button", { name: V.summary.pair })).toBeVisible();
 });
 
 test("a finished bulk run is read from the summary: its state, the skipped and one «Отменить»", async () => {
@@ -598,7 +615,7 @@ test("the row never says «Всё совпадает.» while kept records diffe
     ),
   );
   await renderWithApp(<CrystalSummary crystal={LAB} />);
-  expect(await screen.findByText(/Оставлены свои: 3/)).toBeInTheDocument();
+  expect(await screen.findByText("Отличаются: 3")).toBeInTheDocument();
   expect(screen.queryByText(V.summary.line_quiet)).toBeNull();
   expect(screen.getByRole("button", { name: V.summary.open })).toBeInTheDocument();
 });
