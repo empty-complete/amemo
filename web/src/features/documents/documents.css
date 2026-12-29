@@ -644,3 +644,7 @@
 .docs-references {
   width: min(45rem, 100%);
 }
+.docs-line > svg {
+  display: inline-block;
+  vertical-align: middle;
+}

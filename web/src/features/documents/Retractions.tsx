@@ -17,7 +17,7 @@ function Retracted({ id }: { id: string }) {
   const card = useDocument(id, true);
   return (
     <Link {...recordPath(`atm:${id}`)} className="docs-line">
-      {card.data?.label ?? "…"}
+      {card.data?.label ?? "…"}&nbsp;
       <Icon name="chev" />
     </Link>
   );
