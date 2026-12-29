@@ -3,7 +3,7 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { useState } from "react";
-import { MAIN_CRYSTAL } from "../../mocks/db";
+import { db, MAIN_CRYSTAL } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { CaptureHome } from "./CaptureHome";
@@ -54,14 +54,19 @@ test.each(["", `?crystal=${MAIN_CRYSTAL}`])("all records opens the same recent l
 
 test("three recent records are all there is", async () => {
   server.use(
-    http.get("/api/v1/records/:ref", () => HttpResponse.json({ payload: { kind: "person" } })),
+    http.get("/api/v1/records/:ref", ({ params }) => {
+      const view = db.views["atm:0193b7c2-5e1a-7d40-9f2e-00000000000b"];
+      if (!view) throw new Error("Missing record fixture");
+      return HttpResponse.json({ ...view, ref: params.ref, payload: { ...view.payload, kind: "person" } });
+    }),
     http.post(endpoint, () => HttpResponse.json(three)),
     http.get("/api/v1/records", () => HttpResponse.json({ total: 3, items: [] })),
   );
   const { client } = await renderWithApp(<Composer />);
   await screen.findByRole("link", { name: /Ясень/ });
   await waitFor(() => expect(client.isFetching()).toBe(0));
-  expect(document.querySelectorAll(".thought-suggestions li [data-mark=user]")).toHaveLength(3);
+  const people = () => document.querySelectorAll(".thought-suggestions li [data-mark=user]");
+  await waitFor(() => expect(people()).toHaveLength(3));
   expect(screen.queryByRole("link", { name: "Все записи" })).toBeNull();
 });
 
@@ -101,7 +106,9 @@ test("recent links become ranked results after a pause and stale answers cannot 
 
 test("an empty base has no suggestions, even with text in the field", async () => {
   server.use(
-    http.get("/api/v1/crystals", () => HttpResponse.json({ crystals: [{ ...row("").crystal, atoms: 0 }] })),
+    http.get("/api/v1/crystals", () =>
+      HttpResponse.json({ crystals: db.crystals.map((c) => ({ ...c, atoms: 0 })) }),
+    ),
     http.post(endpoint, () => HttpResponse.json([])),
   );
   const { client } = await renderWithApp(<Composer />);
