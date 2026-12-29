@@ -391,6 +391,26 @@ test("служба перезапустилась на новой версии �
   expect(screen.getByRole("button", { name: "Перезагрузить" })).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Закрыть" }));
   expect(screen.queryByText("amemo обновлён")).toBeNull();
+
+  server.use(
+    http.get("/api/v1/session", () => HttpResponse.json({ ...session, local: true })),
+    http.post("/api/v1/submit", () => problem(403, "session_old")),
+  );
+  const url = `${location.origin}/api/v1`;
+  const write = () => ownFetch(`${url}/submit`, { method: "POST", body: "{}" });
+  await act(write);
+  expect(await screen.findByText("Окно устарело.")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Закрыть" })).toBeNull();
+  const recover = async () => {
+    await ownFetch(`${url}/session`);
+    await ownFetch(`${url}/updates`);
+  };
+  await act(recover);
+  expect(screen.queryByText("Окно устарело.")).toBeNull();
+  expect(screen.queryByText("amemo обновлён")).toBeNull();
+  await act(write);
+  expect(await screen.findByRole("button", { name: "Обновить" })).toBeEnabled();
+  await act(recover);
 });
 
 test("опрос: часто, пока идёт установка; раз в 10 минут в покое", () => {

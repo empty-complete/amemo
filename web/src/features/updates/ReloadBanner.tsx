@@ -11,19 +11,20 @@ export function ReloadBanner() {
   const s = useUpdates().data;
   const opened = useOpenedVersion();
   const outdated = useOutdated();
-  const updated = !!s && !!opened && s.current !== opened;
+  const update = s && opened && s.current !== opened ? s.current : undefined;
   const [closed, close] = useState<string>();
-  const notice = updated ? s.current : outdated ? "outdated" : undefined;
-  if (!notice || notice === closed) return null;
+  if (!outdated && (!update || update === closed)) return null;
   return (
-    <Toast className="undo" role="status" data-outdated={!updated || undefined}>
-      <span>{t(updated ? "updates.reload_text" : "error.code.session_old")}</span>
+    <Toast className="undo" role="status" data-outdated={outdated || undefined}>
+      <span>{t(outdated ? "error.code.session_old" : "updates.reload_text")}</span>
       <button type="button" onClick={() => window.location.reload()}>
-        {t(updated ? "updates.reload" : "region.reload")}
+        {t(outdated ? "region.reload" : "updates.reload")}
       </button>
-      <button type="button" aria-label={t("write.close")} onClick={() => close(notice)}>
-        <Icon name="cross" />
-      </button>
+      {!outdated && (
+        <button type="button" aria-label={t("write.close")} onClick={() => close(update)}>
+          <Icon name="cross" />
+        </button>
+      )}
     </Toast>
   );
 }
