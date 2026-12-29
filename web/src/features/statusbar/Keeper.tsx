@@ -242,8 +242,9 @@ export function Keeper({
     if (high) return near;
     return notice ? t("statusbar.message") : last;
   };
+  const trouble = problem === "failed" || problem === "signin";
   const state = (): CrystalState => {
-    if (problem) return problem === "failed" || problem === "signin" ? "error" : "sleeping";
+    if (problem) return trouble ? "error" : "sleeping";
     // the moment a work is done, then a message that waits
     if (result) return crystal.state === "done" ? "done" : "attention";
     if (query.isPending) return "idle";
@@ -313,10 +314,10 @@ export function Keeper({
   const deed = signedOut ? "sign_in" : "retry";
   const muted = problem === "disconnected" || problem === "off";
   const reading = !problem && power.state === "reading";
-  // blue — a thing is ready or he has something to say, yellow — he needs the person or a limit is near, a ring — seen
-  // and not opened, not answered
+  // blue — a thing is ready or he has something to say, yellow — he needs the person, something failed or a limit is
+  // near, a ring — seen and not opened, not answered
   const dot = ((): Dot | null => {
-    if (problem) return problem === "signin" ? "needs" : null;
+    if (problem) return trouble ? "needs" : null;
     if (result && !result.seen) return "new";
     if (high) return "needs";
     if (notice && !notice.seen) return "new";

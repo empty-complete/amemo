@@ -319,11 +319,12 @@ test("the figure opens a window first when there is no usable account", async ()
   expect(screen.getByTestId("settings")).toHaveTextContent("keeper");
 });
 
-test("a failed answer keeps the reason in the name and window, the limits beside the figure", async () => {
+test("a failed answer puts the yellow circle at the figure, the reason in its name and window", async () => {
   const user = userEvent.setup();
   server.use(keeper("error", "provider_timeout"));
   const { bar: footer } = await bar();
   const figure = await within(footer).findByRole("button", { name: /Claude did not answer in time/ });
+  expect(figure.querySelector("[data-dot=needs]")).toBeInTheDocument();
   expect(figure.querySelector(".sbar__shown")?.textContent).toBe("");
   expect(await within(footer).findByRole("button", { name: /^Limits/ })).toBeVisible();
   await user.click(figure);
