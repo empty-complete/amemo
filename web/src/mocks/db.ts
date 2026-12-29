@@ -31,9 +31,8 @@ type Summary = Row<(typeof recordsFx.items)[number]> & {
   credit?: components["schemas"]["RevisionCredit"];
 };
 type Credit = Pick<components["schemas"]["RecordView"], "credit" | "person">;
-type View = (typeof viewsFx)[keyof typeof viewsFx] &
-  Credit &
-  Pick<components["schemas"]["RecordView"], "merge" | "distinct">;
+type Relations = Pick<components["schemas"]["RecordView"], "merge" | "distinct">;
+type View = (typeof viewsFx)[keyof typeof viewsFx] & Credit & Relations;
 type Card = typeof cardFx;
 type Obj = (typeof objectsFx)[keyof typeof objectsFx];
 type Template = (typeof templatesFx)[number];
@@ -217,6 +216,10 @@ export function restoreEdit(ref: string, changeset: string) {
   const before = db.show?.edits[changeset]?.[ref];
   const current = db.views[ref];
   if (!before || !current || current.revision !== before.view.revision + 1) return false;
+  for (const open of before.view.open_items) {
+    const item = db.reviewItems.find((i) => i.id === open.id);
+    if (item && item.reason === "edit") item.state = open.state;
+  }
   db.views[ref] = before.view;
   db.records = db.records.map((r) => (r.ref === ref ? before.row : r));
   db.events = db.events.filter((e) => e.ref !== ref || e.changeset !== changeset);

@@ -5,7 +5,7 @@
 import { HttpResponse, http } from "msw";
 import type { components } from "../api/schema";
 import { crystalOf } from "./crystals";
-import { db, newId, rememberEdit, sampleWriter } from "./db";
+import { db, newId, rememberEdit, restoreEdit, sampleWriter } from "./db";
 
 type S = components["schemas"];
 export type VersionState = S["VersionState"];
@@ -1049,17 +1049,7 @@ export const handlersVersions = [
     if (body?.answer) versionsMock.kept = false;
     const undo = versionsMock.undo;
     if (undo && body?.changeset === undo.changeset) {
-      const { ref, revision } = undo;
-      const view = db.views[ref];
-      if (view?.revision !== revision) return problem(409, "version_moved");
-      const row = db.records.find((r) => r.ref === ref);
-      const payload = db.revisions[ref]?.[revision - 1];
-      const previous = db.events.find((e) => e.ref === ref && e.revision === revision - 1);
-      const recorded_at = previous?.at ?? earlier(1);
-      const written = sampleWriter(previous?.agent, previous?.person ?? db.person);
-      Object.assign(view, written, { revision: revision - 1, payload, recorded_at });
-      if (row) Object.assign(row, written, { label: view.payload.label.ru, recorded_at });
-      db.events = db.events.filter((e) => e.ref !== ref || e.revision !== revision);
+      if (!restoreEdit(undo.ref, undo.changeset)) return problem(409, "version_moved");
       revertedVersion(undo.changeset);
       db.save();
     }

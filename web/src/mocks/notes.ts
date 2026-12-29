@@ -14,7 +14,7 @@ export const ANSWERED = id(1);
 
 export const notesMock = {
   before: new Map<string, Noted>(),
-  undo() {
+  undo(): string[] {
     const restored = [...notesMock.before.keys()];
     for (const [ref, noted] of notesMock.before) notesMock.put(ref, noted);
     notesMock.before.clear();

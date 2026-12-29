@@ -317,6 +317,17 @@ test("undo restores tags and the mast note shows its pending edit and Catalyst t
   const edit = graph.nodes.find((n) => n.id === item?.id);
   const proposed = await call<S["RecordView"]>(`${path}?revision=${edit?.n}`);
   expect(proposed.payload).not.toEqual(view.payload);
+  const accepted = await call<S["VersionActionResult"]>(`${path}/versions/take`, {
+    revision: edit?.id,
+    head: graph.nodes[0]?.id,
+  });
+  expect(db.reviewItems.find((i) => i.id === item?.id)?.state).toBe("done");
+  await call("versions/undo", { changeset: accepted.changeset_id });
+  expect(db.reviewItems.find((i) => i.id === item?.id)?.state).toBe("queued");
+  const answer = await call<S["NoteAnswered"]>(`${path}/person`, { person: before[0]?.ref });
+  expect((await call<S["RecordView"]>(path)).catalyst).toBeUndefined();
+  await undo(answer.changeset);
+  expect((await call<S["RecordView"]>(path)).catalyst).toEqual(view.catalyst);
   await undo(view.catalyst?.changeset ?? "");
   const restored = await call<S["RecordView"]>(path);
   expect(restored.catalyst).toBeUndefined();
