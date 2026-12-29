@@ -1203,9 +1203,8 @@ def revert(conn: psycopg.Connection, changeset_id, *, agent: str, reason: str | 
       пакета;
     - ревизия пакета ждёт проверки — отклоняется (текущей она и не была);
     - запись после пакета правили ещё (его ревизия уже не текущая) — не трогается, попадает в skipped:
-      отмена не затирает чужую позднейшую правку. У пакета просьб (authorship.REQUEST_REPORT) при такой записи
-      остаются и связи, поставленные от неё.
-    Связи, созданные пакетом и ещё действующие, выводятся из оборота. Что вернула отмена прежней отмены этого же пакета
+      при такой записи остаются и связи, поставленные от неё.
+    Остальные действующие связи пакета выводятся из оборота. Что вернула отмена прежней отмены этого же пакета
     (way_back.undo) — тоже его: пакет отменяется ещё раз. Ответ: changeset_id отмены, reverted,
     retired, restored, declined, skipped [{ref, why}], links — число выведенных связей."""
     from . import legacy_entities, review
@@ -1264,8 +1263,7 @@ def revert(conn: psycopg.Connection, changeset_id, *, agent: str, reason: str | 
             if current is None or (current[0] != revision_id and not (newest[record_id] == revision_id
                                                                        and _written_by(conn, current[0], back))):
                 out["skipped"].append({"ref": ref, "why": "changed_later"})
-                if row[2] == authorship.REQUEST_REPORT:
-                    whole.append(record_id)
+                whole.append(record_id)
                 continue
             status = conn.execute(f"SELECT status FROM {t} WHERE id = %s", (record_id,)).fetchone()[0]
             # a merge (accepting a proposed version) has two parents, the main version before it and the proposal:
