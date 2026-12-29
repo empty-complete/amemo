@@ -88,7 +88,7 @@
   background: var(--surface-secondary);
 }
 /* a quiet button on the grey strip has the colour of the page, or it has no shape there */
-[data-theme="light"] :is(.recsync, .backup-files__notice) {
+[data-theme="light"] .recsync {
   --default: var(--surface);
 }
 .recsync__line {

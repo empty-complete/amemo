@@ -938,19 +938,14 @@
     }
   },
   "basepage": {
-    "scope": "Entire crystal",
+    "base": "Base",
     "atoms": "Records",
-    "objects": "Sources",
-    "links": "Links between records",
+    "versions": "Versions",
     "unavailable": "Unavailable",
     "no_backups": "No backups yet",
-    "packs": "Packs",
+    "packs": "Set of kinds",
     "backups": "Backups",
-    "file": "File",
-    "when": "When",
-    "size": "Size",
     "id": "Number",
-    "amemo": "amemo version",
     "mine": "My kinds",
     "copy": "Copy"
   },

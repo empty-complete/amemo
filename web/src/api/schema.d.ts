@@ -4749,7 +4749,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Files a backup without «С файлами» leaves outside: the notice «Бэкап без файлов: 4 812.» (lit-10b) */
+        /** Files left outside a backup made without «С файлами» (lit-10b) */
         get: operations["backupOutside"];
         put?: never;
         post?: never;

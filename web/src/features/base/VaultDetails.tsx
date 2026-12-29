@@ -1,47 +1,45 @@
-// «Служебные сведения»: what a person sends when asked about their amemo — the number of the base, the version and the
-// packs, copied in one press — and the backups.
-import { Button } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { readError } from "../../api/errors";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { formatDate, formatSize } from "../../ui/format";
-import { Icon } from "../../ui/icons";
+import { IconButton } from "../../ui/IconButton";
 import { RegionState } from "../../ui/RegionState";
 import { useCopy } from "../../ui/useCopy";
+import { Group, Row } from "../settings/Row";
 import { BackupFiles } from "./BackupFiles";
 
 type Base = components["schemas"]["Base"];
 
 export function Facts({ base }: { base: Base }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { copy, message } = useCopy(t("record.copy_failed"));
   const packs = base.packs.map((p) => `${p.name === "mine" ? t("basepage.mine") : p.name} ${p.version}`);
-  // the copy also carries the digests: they tell two packs of one version apart, and nobody reads them here
-  const text = [
-    `${t("basepage.id")}: ${base.base_id}`,
-    `${t("basepage.amemo")}: ${base.amem_version}`,
-    `${t("basepage.packs")}:`,
-    ...base.packs.map((p) => [p.name, p.version, p.digest].filter(Boolean).join(" ")),
-  ].join("\n");
+  const count = base.counts?.atoms;
+  const known = typeof count === "number" && Number.isSafeInteger(count) && count >= 0;
   return (
     <div className="basefacts">
-      <dl className="basemeta">
-        <dt>{t("basepage.id")}</dt>
-        <dd className="mono">{base.base_id}</dd>
-        <dt>{t("basepage.amemo")}</dt>
-        <dd>{base.amem_version}</dd>
-        <dt>{t("basepage.packs")}</dt>
-        <dd>{packs.join(", ") || t("basepage.unavailable")}</dd>
-      </dl>
-      <Button size="sm" variant="ghost" onPress={() => void copy(text, t("record.copied"))}>
-        <Icon name="copy" />
-        {t("basepage.copy")}
-      </Button>
-      <span className="muted" aria-live="polite">
-        {message}
-      </span>
+      <Group title={t("basepage.base")} dense>
+        <Row
+          label={t("basepage.atoms")}
+          value={known ? count.toLocaleString(i18n.language) : t("basepage.unavailable")}
+        />
+        <Row label={t("basepage.id")} hint={message && <span role="status">{message}</span>}>
+          <span className="fld basefacts__id">
+            <code>{base.base_id}</code>
+            <IconButton
+              icon="copy"
+              label={t("basepage.copy")}
+              onPress={() => void copy(base.base_id, t("record.copied"))}
+            />
+          </span>
+        </Row>
+      </Group>
+      <Group title={t("basepage.versions")} dense>
+        <Row label="amemo" value={base.amem_version} />
+        <Row label={t("basepage.packs")} value={packs.join(", ") || t("basepage.unavailable")} />
+      </Group>
     </div>
   );
 }
@@ -52,44 +50,29 @@ export function VaultDetails() {
   const missing = t("basepage.unavailable");
   return (
     <div className="vault-details__body">
-      <section aria-label={t("basepage.backups")}>
+      <Group label={t("basepage.backups")} dense>
         <BackupFiles />
         {backups.data ? (
-          <table>
-            <caption>{t("basepage.backups")}</caption>
-            <thead>
-              <tr>
-                <th scope="col">{t("basepage.file")}</th>
-                <th scope="col">{t("basepage.when")}</th>
-                <th scope="col">{t("basepage.size")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {backups.data.map((b) => (
-                <tr key={b.name}>
-                  <th scope="row">{b.name}</th>
-                  <td>{b.created_at ? formatDate(b.created_at, i18n.language, true) : missing}</td>
-                  <td>{b.size == null ? missing : formatSize(b.size, i18n.language)}</td>
-                </tr>
-              ))}
-              {!backups.data.length && (
-                <tr>
-                  <td colSpan={3}>{t("basepage.no_backups")}</td>
-                </tr>
-              )}
-            </tbody>
-          </table>
+          backups.data.length ? (
+            backups.data.map((b) => (
+              <Row
+                key={b.name}
+                label={b.name}
+                value={[
+                  b.created_at ? formatDate(b.created_at, i18n.language, true) : missing,
+                  b.size == null ? missing : formatSize(b.size, i18n.language),
+                ].join(" · ")}
+              />
+            ))
+          ) : (
+            <Row label={t("basepage.no_backups")} />
+          )
+        ) : backups.isError ? (
+          <RegionState state="error" message={readError(backups.error)} retry={() => backups.refetch()} />
         ) : (
-          <>
-            <h2>{t("basepage.backups")}</h2>
-            {backups.isError ? (
-              <RegionState state="error" message={readError(backups.error)} retry={() => backups.refetch()} />
-            ) : (
-              <RegionState state="loading" />
-            )}
-          </>
+          <RegionState state="loading" />
         )}
-      </section>
+      </Group>
     </div>
   );
 }

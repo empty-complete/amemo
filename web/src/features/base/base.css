@@ -1,143 +1,42 @@
 .vault-overview {
-  display: grid;
-  max-width: 64rem;
-  gap: var(--s-lg);
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.vault-scope {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--s-2xs) var(--s-sm);
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--t-label);
-}
-.vault-scope bdi {
-  padding-inline-start: var(--s-sm);
-  border-inline-start: 1px solid var(--separator);
-}
-.vault-composition {
-  margin: 0;
-  background: var(--surface);
-  border: 1px solid var(--separator);
-  border-radius: var(--r-panel);
-}
-.vault-composition > div {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) fit-content(40%);
-  align-items: baseline;
-  column-gap: var(--s-md);
-  margin-inline: var(--s-md);
-  padding-block: var(--s-md);
-}
-.vault-composition > div + div {
-  border-top: 1px solid var(--separator);
-}
-.vault-composition dt {
-  font-weight: 600;
-}
-.vault-composition dd {
-  margin: 0;
-  font-size: var(--t-title);
+.vault-overview .setvalue {
+  white-space: normal;
   font-variant-numeric: tabular-nums;
-  text-align: end;
 }
-.vault-composition dd.unavailable {
-  font-size: var(--t-label);
-  color: var(--muted);
-}
-.vault-details .uifold__trigger {
-  max-width: 100%;
-  padding-block: var(--s-xs);
-}
-.vault-details__body {
-  display: grid;
-  gap: var(--s-lg);
-  min-width: 0;
-}
-.vault-details__body {
-  margin-top: var(--s-md);
-}
-.vault-details h2 {
-  margin: 0 0 var(--s-sm);
-  font-size: var(--t-section);
-  font-weight: 600;
-}
-.vault-details table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--t-label);
-}
-/* the page breaks long values anywhere (ids, file names); a column header wraps only between words */
-.vault-details th[scope="col"] {
-  overflow-wrap: normal;
-}
-/* the name of a row keeps its words whole */
-.vault-details th[scope="row"] {
-  overflow-wrap: break-word;
-}
-.vault-details caption {
-  margin-bottom: var(--s-xs);
-  font-weight: 600;
-  text-align: left;
-}
-.vault-details th,
-.vault-details td {
-  padding: var(--s-xs) var(--s-2xs);
-  border-bottom: 1px solid var(--separator);
-  text-align: left;
-  font-weight: 400;
-}
-.vault-details thead th {
-  color: var(--muted);
-  font-size: var(--t-meta);
-}
-.basefacts {
+.fld.basefacts__id {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--s-xs) var(--s-sm);
+  gap: var(--s-xs);
+  height: auto;
+  min-height: var(--set-h);
+  padding: 0 0 0 var(--s-sm);
 }
-.basefacts .basemeta {
-  flex: 1 0 100%;
+.basefacts__id code {
+  flex: 1;
   min-width: 0;
+  font: var(--t-meta) / 1.25rem var(--mono);
+  text-align: start;
+  user-select: all;
 }
-.basemeta {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  justify-content: start;
-  gap: var(--s-2xs) var(--s-md);
-  margin: 0;
-  font-size: var(--t-label);
+.basefacts__id .iconbtn {
+  flex: none;
 }
-.basemeta dt {
-  color: var(--muted);
+.vault-details {
+  margin-top: var(--s-lg);
 }
-.basemeta dd {
-  margin: 0;
+.vault-details__body > .setgroup {
+  margin-top: var(--s-3xs);
 }
-.basemeta .mono {
-  font-family: var(--mono);
-  font-size: var(--t-meta);
-}
-
-/* the backup from the screen (lit-10b): the box «С файлами», «Сделать бэкап» and the notice once */
 .backup-files {
   display: grid;
-  gap: var(--s-sm);
-  margin-bottom: var(--s-lg);
+  gap: var(--s-2xs);
+  padding-block: var(--s-xs);
+  color: var(--ink-2);
+  font-size: var(--t-label);
 }
-.backup-files__do,
-.backup-files__notice {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-xs) var(--s-md);
-}
-.backup-files__notice {
-  padding: var(--s-sm) var(--s-md);
-  border-radius: var(--radius);
-  background: var(--surface-secondary);
+.backup-files p {
+  margin: 0;
 }

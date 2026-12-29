@@ -4,17 +4,17 @@ import { openColumn } from "./frame";
 
 const labels = {
   ru: {
-    scope: "Весь кристалл",
+    base: "База",
     details: "Служебные сведения",
-    packs: "Пакеты",
+    packs: "Набор видов",
     profile: /Профиль$/,
     storage: "Кристаллы",
     main: "Основной",
   },
   en: {
-    scope: "Entire crystal",
+    base: "Base",
     details: "Service details",
-    packs: "Packs",
+    packs: "Set of kinds",
     profile: /Profile$/,
     storage: "Crystals",
     main: "Main",
@@ -53,16 +53,10 @@ for (const locale of ["ru", "en"] as const) {
     const main = page.locator(".setwin");
     await expect(main.getByRole("heading", { name: copy.details })).toBeVisible();
     await expect(page).toHaveURL(reading);
-    await expect(main.getByText(copy.scope, { exact: true })).toBeVisible();
-    await expect(main.getByText("Метеоплощадка (образец)", { exact: true })).toBeVisible();
-    const metricNames =
-      locale === "ru"
-        ? ["Записи", "Источники", "Связи между записями"]
-        : ["Records", "Sources", "Links between records"];
-    for (const [i, name] of metricNames.entries()) {
-      await expect(main.getByRole("term").nth(i)).toContainText(name);
-    }
-    await expect(main.getByRole("term").filter({ hasText: copy.packs })).toBeVisible();
-    await expect(main.getByRole("definition").filter({ hasText: "meteo" })).toBeVisible();
+    const base = main.getByRole("group", { name: copy.base, exact: true });
+    await expect(base.getByText(locale === "ru" ? "Записей" : "Records", { exact: true })).toBeVisible();
+    await expect(base.getByRole("button")).toHaveCount(1);
+    await expect(main.getByText(copy.packs, { exact: true })).toBeVisible();
+    await expect(main.locator(".setvalue").filter({ hasText: "meteo" })).toBeVisible();
   });
 }

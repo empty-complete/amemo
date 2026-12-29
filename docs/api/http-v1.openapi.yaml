@@ -5045,7 +5045,7 @@ paths:
 
   /backups/outside:
     get:
-      summary: "Files a backup without «С файлами» leaves outside: the notice «Бэкап без файлов: 4 812.» (lit-10b)"
+      summary: "Files left outside a backup made without «С файлами» (lit-10b)"
       operationId: backupOutside
       tags: [maintenance]
       responses:
