@@ -12,6 +12,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+test("above its record an edit only names the author and the request", async () => {
+  needsMock.show("edit");
+  const row = needsMock.rows[0] as Need;
+  await renderWithApp(<Question from="news" name={row.key} record={recordOf(row)} />);
+  expect(await screen.findByRole("heading", { name: "Codex предлагает правку" })).toBeVisible();
+});
+
 test("a reply lights its passage in the second record and leaves the rest alone", async () => {
   vi.stubGlobal("Highlight", undefined);
   needsMock.show("answered");

@@ -164,7 +164,7 @@ export function NeedRow({ row, visit, id, inside, atRecord }: RowProps) {
   const box = useRef<HTMLLIElement>(null);
   const first = left[0] ?? items[0] ?? row;
   const view = group && left.length ? { ...row, items: left, n: left.length } : row;
-  const v = describeNeed(view, t, lang, inside);
+  const v = describeNeed(view, t, lang, inside, atRecord);
   const save = useQuery({
     queryKey: IDENTITY,
     queryFn: async () => data(await api.GET("/identity")),

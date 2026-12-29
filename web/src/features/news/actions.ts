@@ -76,7 +76,7 @@ async function answer(row: Need, action: Action, signal: AbortSignal): Promise<A
         return { action: "left" };
       case "mine": {
         const params = { path: { key: values(row, "mine").id } };
-        if (yes)
+        if (!yes)
           await withWindow("revoke", (window) =>
             api.POST("/identity/computers/{key}/revoke", { params, body: { window }, signal }),
           );
