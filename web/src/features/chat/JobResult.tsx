@@ -185,8 +185,8 @@ function FindingCard({
     (undo.error instanceof ApiError &&
       (undo.error.code === "changed_since" || (saved?.gone && undo.error.code === "selection_changed")));
   const error = changed ? null : (undo.error ?? change.error ?? save.error);
-  const writable = !edit && (!saved || (saved.mode === "edit" && saved.gone));
-  const canSave = writable && saving && !item.unverified && !!(item.evidence.length || item.citations?.length);
+  const unsaved = !edit && (!saved || (saved.mode === "edit" && saved.gone));
+  const canSave = unsaved && saving && !item.unverified && !!(item.evidence.length || item.citations?.length);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(spoken(item.claim));
