@@ -293,6 +293,27 @@ test("work from an earlier day is not the result of the last run", async () => {
   await within(await screen.findByRole("dialog")).findByText(/nothing new/);
 });
 
+test.each([
+  // the base writes the moment in its own zone: on this computer it is the next day already
+  ["2026-12-04T22:00:00-05:00", "2026-12-04T22:30:00-05:00", "2026-12-05T03:30:00Z"],
+  // the work was done before midnight, the pass ended after it
+  ["2026-12-04T12:00:00Z", "2026-12-05T12:00:00Z", "2026-12-04T12:00:00Z"],
+])("a pass of %s to %s keeps its work, whatever date its end has", async (started_at, finished_at, at) => {
+  const user = userEvent.setup();
+  const local = new Date(at);
+  const two = (n: number) => String(n).padStart(2, "0");
+  const day = `${local.getFullYear()}-${two(local.getMonth() + 1)}-${two(local.getDate())}`;
+  const days = [{ day, groups: [{ group: "tidied", n: 12, rows: null }] }];
+  server.use(
+    keeper("idle"),
+    maintenance({ ...synthetic.idle, last_run: { ...synthetic.idle.last_run, started_at, finished_at } }),
+    http.get("/api/v1/catalyst/done", () => HttpResponse.json({ days })),
+  );
+  const { bar: footer } = await bar();
+  await user.click(await within(footer).findByRole("button", { name: "Catalyst" }));
+  await within(await screen.findByRole("dialog")).findByText(/tidied 12 records/);
+});
+
 test("a refused pass cannot take the place of a finished pass", async () => {
   const user = userEvent.setup();
   server.use(

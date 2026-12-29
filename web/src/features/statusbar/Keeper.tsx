@@ -66,8 +66,17 @@ function usePass() {
   return { m, running, line };
 }
 
-function useLastPass(person: string, open: boolean, last?: string | null) {
+/** The date on this computer: his work is counted by it, whatever zone the moment is written in. */
+const dayOf = (at: string) => {
+  const d = new Date(at);
+  return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
+};
+
+type LastRun = { started_at: string | null; finished_at: string | null };
+
+function useLastPass(person: string, open: boolean, run: LastRun | null) {
   const { t, i18n } = useTranslation();
+  const last = run?.finished_at;
   const done = useQuery({
     queryKey: ["statusbar-done", person, last],
     enabled: open,
@@ -76,7 +85,9 @@ function useLastPass(person: string, open: boolean, last?: string | null) {
   });
   if (!done.isSuccess || done.isFetching) return "";
   const { days } = done.data;
-  const day = last ? days.find((d) => last.startsWith(d.day)) : days[0];
+  // a pass may begin before midnight and end after it
+  const near = last ? [dayOf(run?.started_at ?? last), dayOf(last)] : null;
+  const day = near ? days.find((d) => near.includes(d.day)) : days[0];
   // The service sorts groups by size. On a busy day it returns counts alone.
   const group = day?.groups.reduce((latest, next) => {
     const a = latest?.rows?.[0]?.at;
@@ -198,7 +209,7 @@ export function Keeper({
   const working = running || (busy && (!paused || crystal.state !== "thinking"));
   const run = pass.m?.last_run;
   const notice = useNotices().query.data?.open;
-  const finished = run?.result === "done" || run?.result === "partial" ? run.finished_at : null;
+  const finished = run?.result === "done" || run?.result === "partial" ? run : null;
   const last = useLastPass(person, open && owner && !working && !problem, finished);
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
