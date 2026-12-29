@@ -112,16 +112,15 @@
     "project_replace": "Write here",
     "project_bound": "Bound to “{{name}}”.",
     "project_unbind": "Unbind",
-    "project_unbound": "{{folder}} unbound",
-    "project_untrusted": "Trust withdrawn. The file binding to another crystal stays.",
+    "project_unbound": "{{folder}} is unlinked",
+    "project_untrusted": "Trust withdrawn. The folder is linked to another crystal.",
     "project_cancel": "Cancel",
     "project_folder_missing": "No such folder.",
     "project_not_git": "Not a git repository: choose a project folder with .git.",
     "project_service": "Catalyst's crystal takes no project records.",
     "project_folder_typed": "The folder window did not open: type the path.",
     "project_invalid": "The .amemo.toml in this folder cannot be read. Replace it?",
-    "project_unbound_absent": "The folder is unbound: it has no .amemo.toml any more.",
-    "project_untrusted_unreadable": "The trust is withdrawn; .amemo.toml cannot be read and stays."
+    "project_untrusted_unreadable": "Trust withdrawn. Could not read the folder link."
   },
   "storage": {
     "crystal": "Crystal",

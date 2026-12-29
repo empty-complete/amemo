@@ -16,16 +16,17 @@ import { MovingRows, shortOrder } from "../../ui/motion/RowsMove";
 import { useFolderPicker } from "../../ui/pickFolder";
 import { Window, WindowFoot } from "../../ui/Window";
 import { Guard, useLoss } from "../connections/Guard";
+import { announce } from "./Message";
 import { PageHead } from "./PageHead";
-import { Fault, Item, None, Row } from "./Row";
+import { Fault, Item, Row } from "./Row";
 import "./i18n/load";
 
 type Project = { root: string; crystal: string };
 
-/** What became of .amemo.toml after «Отвязать»: the status line names it. */
+/** Only an actual removal can be reversed without changing anything else in the folder. */
 const UNBOUND = {
   removed: "crystals.project_unbound",
-  absent: "crystals.project_unbound_absent",
+  absent: "crystals.project_unbound",
   other: "crystals.project_untrusted",
   unreadable: "crystals.project_untrusted_unreadable",
 } as const;
@@ -47,11 +48,29 @@ export function ProjectsBlock({ of, readOnly }: { of?: string; readOnly?: boolea
   const list = useQuery(q.projects());
   const refresh = () => qc.invalidateQueries({ queryKey: ["projects"] });
   const decide = useMutation({ mutationFn: projectApi.decide, onSettled: refresh });
-  const unbind = useMutation({ mutationFn: projectApi.unbind, onSettled: refresh });
-  const restore = useMutation({ mutationFn: projectApi.bind, onSettled: refresh });
+  const unbind = useMutation({
+    mutationFn: projectApi.unbind,
+    onSettled: refresh,
+    onSuccess: ({ file }, { root, crystal }) => {
+      const undo = file === "removed";
+      announce({
+        text: t(UNBOUND[file], { folder: root.split(/[\/]/).pop() || root }),
+        error: file === "other" || file === "unreadable",
+        button: undo ? t("storage.undo") : undefined,
+        press: undo
+          ? () => {
+              // No force: a binding made in the meantime must stay.
+              void projectApi
+                .bind({ path: root, crystal })
+                .catch((e) => announce({ text: bindError(e, t, t("region.offline")), error: true }))
+                .finally(refresh);
+            }
+          : undefined,
+      });
+    },
+  });
   const [binding, setBinding] = useState(false);
   const [trusted, setTrusted] = useState<Project | null>(null);
-  const [removed, setRemoved] = useState<Project | null>(null);
   const [status, say] = useState("");
   const opener = useRef<HTMLButtonElement>(null);
   const projects = (list.data?.projects ?? []).filter((p) =>
@@ -60,8 +79,6 @@ export function ProjectsBlock({ of, readOnly }: { of?: string; readOnly?: boolea
   const clear = () => {
     decide.reset();
     unbind.reset();
-    restore.reset();
-    setRemoved(null);
     setTrusted(null);
     say("");
   };
@@ -81,15 +98,9 @@ export function ProjectsBlock({ of, readOnly }: { of?: string; readOnly?: boolea
   };
   const detach = (p: Project) => {
     clear();
-    const project = { root: p.root, crystal: p.crystal };
-    unbind.mutate(project, {
-      onSuccess: ({ file }) => {
-        if (file === "removed") setRemoved(project);
-        say(t(UNBOUND[file], { folder: p.root.split(/[\\/]/).pop() || p.root }));
-      },
-    });
+    unbind.mutate({ root: p.root, crystal: p.crystal });
   };
-  const failure = decide.error ?? unbind.error ?? restore.error ?? list.error;
+  const failure = decide.error ?? unbind.error ?? list.error;
   const closeForm = (text?: string) => {
     setBinding(false);
     if (text) say(text);
@@ -160,28 +171,15 @@ export function ProjectsBlock({ of, readOnly }: { of?: string; readOnly?: boolea
           </MovingRows>
         </>
       ) : of && !list.isPending && !failure ? (
-        <>
-          <None>{t("storage.empty_folders")}</None>
+        <Row label={t("storage.empty_folders")} long>
           {add}
-        </>
+        </Row>
       ) : null}
       {failure && <Fault role="alert">{errorText(failure, t("region.offline"))}</Fault>}
       {status && (
         <Row label={<span role="status">{status}</span>} long>
           {trusted && (
             <Button size="sm" variant="ghost" onPress={() => act(trusted, "withdraw")}>
-              {t("storage.undo")}
-            </Button>
-          )}
-          {removed && (
-            <Button
-              size="sm"
-              variant="ghost"
-              isPending={restore.isPending}
-              onPress={() =>
-                restore.mutate({ path: removed.root, crystal: removed.crystal }, { onSuccess: clear })
-              }
-            >
               {t("storage.undo")}
             </Button>
           )}

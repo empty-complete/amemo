@@ -220,8 +220,8 @@ test("projects: the person of the local service binds a folder, replaces another
   await user.click(within(row as HTMLElement).getByRole("button", { name: "Отвязать" }));
   await waitFor(() => expect(db.projects).toEqual([]));
   const notice = await screen.findByText("robot отвязана");
-  const result = within(notice.closest(".settings__row") as HTMLElement);
-  expect(result.getByRole("status")).toHaveTextContent("robot отвязана");
+  expect(notice).toHaveClass("set-message");
+  const result = within(notice);
   await user.click(result.getByRole("button", { name: "Вернуть" }));
   await waitFor(() => expect(db.projects[0]?.crystal).toBe(MAIN_CRYSTAL));
 });
@@ -232,7 +232,7 @@ test("projects: without the local service there is nothing to bind", async () =>
   expect(screen.queryByRole("button", { name: "Добавить папку" })).not.toBeInTheDocument();
 });
 
-test("projects: an empty list has only the button; the form takes focus, Esc closes it and gives focus back", async () => {
+test("projects: an empty list explains the button; the form takes focus, Esc closes it and gives focus back", async () => {
   const { http, HttpResponse } = await import("msw");
   const { server } = await import("../../mocks/node");
   const session = (await import("../../mocks/fixtures/session.json")).default;
@@ -240,6 +240,7 @@ test("projects: an empty list has only the button; the form takes focus, Esc clo
   const user = userEvent.setup();
   await renderWithApp(<SettingsView initial={`storage/c-${MAIN_CRYSTAL}/folders`} />);
   const open = await screen.findByRole("button", { name: "Добавить папку" });
+  expect(open.closest(".settings__row")).toHaveTextContent("Агенты в папке будут писать в этот кристалл");
   await user.click(open);
   const form = screen.getByRole("form", { name: "Папка для агентов" });
   expect(within(form).getByRole("textbox", { name: "Папка" })).toHaveFocus();
@@ -300,7 +301,8 @@ test("projects: refusals in the person's language, and a stale project unbinds w
   await user.click(within(guard).getByText("Закрыть"));
   const [row] = within(screen.getByRole("list", { name: "Проекты" })).getAllByRole("listitem");
   await user.click(within(row as HTMLElement).getByRole("button", { name: "Отвязать" }));
-  expect(await screen.findByText("Папка отвязана: файла .amemo.toml в ней уже нет.")).toBeInTheDocument();
+  expect(await screen.findByText("gone отвязана")).toHaveClass("set-message");
+  expect(screen.queryByRole("button", { name: "Вернуть" })).toBeNull();
 });
 
 test("the new-record destination follows the same choice as capture", async () => {
