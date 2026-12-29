@@ -702,11 +702,14 @@
     margin-inline-start: auto;
     text-align: start;
   }
+  .settings__row:has(> .setfault):has(> .settings__ctl > .button:only-child),
   .settings__row[data-value]:has(> .settings__ctl:not(:empty)) {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: var(--s-3xs);
   }
   /* The Pass Card count has its own three-column row. */
+  .settings__row:not([data-value]):has(> .setfault) > .settings__label,
   .settings__row[data-value]:has(> .settings__ctl:not(:empty)):not(.teamsec__cards *) > .settings__label {
     grid-column: 1 / -1;
   }
@@ -714,6 +717,7 @@
     grid-area: 2 / 1;
     margin-inline-start: 0;
   }
+  .settings__row:has(> .setfault) > .settings__ctl:has(> .button:only-child),
   .settings__row[data-value] > .settings__ctl {
     grid-area: var(--at);
   }
@@ -726,6 +730,13 @@
     grid-column: 1 / -1;
     margin-top: 0;
     padding-inline-end: 0;
+  }
+  /* When the list of excluded kinds failed to load, its value may be an empty string. */
+  .settings__row:not(:has(> .setvalue:not(:empty))) > .settings__ctl:has(> .button:only-child) + .setfault {
+    grid-area: 2 / 1;
+    margin-top: 0;
+    padding-inline-end: 0;
+    overflow-wrap: anywhere;
   }
   .settings__row--page[data-value] {
     padding-inline-end: 1.25rem;
