@@ -51,6 +51,20 @@ async function upload() {
   return user;
 }
 
+test("a damaged bundle has the circled failure mark and cannot be imported", async () => {
+  server.use(
+    http.post("*/api/v1/bundles/inspect", () =>
+      HttpResponse.json({
+        upload_id: "up-1",
+        report: { format: "amem.bundle/2", ok: false, damaged: ["notes"] },
+      }),
+    ),
+  );
+  await upload();
+  expect(screen.getByText("Повреждены части: notes").querySelector("svg circle")).not.toBeNull();
+  expect(screen.getByRole("button", { name: "Пробный импорт" })).toBeDisabled();
+});
+
 test("new records of a bundle go to the chosen crystal; the switcher's crystal is the default", async () => {
   const sent = serve();
   db.crystals.push(
