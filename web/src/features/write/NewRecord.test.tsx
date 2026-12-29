@@ -310,6 +310,13 @@ const leave = async (router: Awaited<ReturnType<typeof renderWithApp>>["router"]
   act(flushAll);
 };
 
+test("a new fact names the value in its row and on its input", async () => {
+  await renderWithApp(<Page />, "/new?kind=fact");
+  await userEvent.click(await screen.findByRole("button", { name: "Все поля" }));
+  const value = await screen.findByRole("textbox", { name: "Значение" });
+  expect(value.closest(".facts__row")?.querySelector("dt")).toHaveTextContent("Значение");
+});
+
 test("a day follows its path to a period and back, the end waits for the period", async () => {
   const user = userEvent.setup();
   const seen = service();

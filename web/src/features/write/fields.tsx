@@ -252,10 +252,12 @@ const UNITS = ["%", "Cel", "K", "hPa", "kPa", "Pa", "s", "min", "h", "V", "A", "
 
 function QuantityField({
   f,
+  name,
   value,
   onChange,
 }: {
   f: FormField;
+  name: string;
   value: Quantity;
   onChange: (v: Quantity) => void;
 }) {
@@ -288,7 +290,7 @@ function QuantityField({
         id={id}
         className="fld num"
         inputMode="decimal"
-        aria-label={pickText(f.label, i18n.language)}
+        aria-label={name}
         value={raw}
         placeholder="___"
         onChange={(e) => {
@@ -505,7 +507,7 @@ export function FieldControl({
       />
     );
   if (f.type === "quantity")
-    return <QuantityField f={f} value={(value as Quantity) ?? {}} onChange={onChange} />;
+    return <QuantityField f={f} name={word} value={(value as Quantity) ?? {}} onChange={onChange} />;
   if (f.type === "tags") {
     const Field = f.path === "tags" ? TagsField : WordsField;
     return <Field f={f} name={name} value={(value as string[]) ?? []} onChange={onChange} />;
@@ -677,16 +679,18 @@ export function Gist({ p, className = "" }: { p: Pick<FieldsOf, "draft" | "onCha
 
 /** One field of the form in its row. */
 export function FormRow({ p, f, name }: { p: FieldsOf; f: FormField; name?: string }) {
-  const { i18n } = useTranslation();
+  const { t, i18n } = useTranslation();
   const lang = langOf(i18n.language);
   const { draft, onChange } = p;
+  const label = pickText(f.label, lang);
+  const word = name ?? (f.type === "quantity" && !label ? t("page.value") : undefined);
   const v = draft.values[f.key];
   const asking = p.asking?.(`values.${f.key}`);
   const empty = (v == null || v === "" || (Array.isArray(v) && !v.length)) && !asking?.waits.length;
   return (
     <FieldRow
       p={p}
-      name={name ?? capital(pickText(f.label, lang), lang)}
+      name={word ?? capital(label, lang)}
       icon={ICON[f.type]}
       keys={storedKeys(f)}
       error={p.issues[f.key]}
@@ -694,7 +698,7 @@ export function FormRow({ p, f, name }: { p: FieldsOf; f: FormField; name?: stri
     >
       <FieldControl
         f={f}
-        name={name}
+        name={word}
         value={v}
         labels={p.labels}
         onChange={(x, l) => onChange({ ...draft, values: { ...draft.values, [f.key]: x } }, l)}
