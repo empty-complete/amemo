@@ -138,7 +138,7 @@ test("«Повторить» on a row that waits closes the access again; a crys
   await user.click(within(row).getByRole("button", { name: "Повторить" }));
   await vi.waitFor(() => expect(row).not.toHaveTextContent("ждёт связи"));
   expect(within(ul).queryByRole("button", { name: "Повторить" })).not.toBeInTheDocument();
-  expect(await screen.findByText("Склад: закройте там")).toBeInTheDocument();
+  expect(await screen.findByText("Склад: закройте на его сервере")).toBeInTheDocument();
   // the password is not asked: nothing but the window goes
   expect(sent).toEqual([{ key: KEY("e"), body: { window: expect.any(String) } }]);
 });

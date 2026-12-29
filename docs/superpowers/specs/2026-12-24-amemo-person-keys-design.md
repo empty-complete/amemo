@@ -181,7 +181,7 @@ everywhere."). Только тогда `PATCH /api/v1/identity` уходит с 
 | секрет `locked` | поле «Пароль»; за значком «i» — «Без пароля закроется только доступ.» | "Password"; "Without the password only access is closed." |
 | секрет `absent` | «Файл ключа» · «12 слов»; за значком «i» — «Без ключа закроется только доступ.» | "Key file" · "12 words"; "Without the key only access is closed." |
 | кнопка | «Отозвать» | "Revoke" |
-| итог до нажатия «Готово» | «Ноутбук отозван» · «Нет связи: Кухня» · «Склад: закройте там» | "Laptop revoked" · "No connection: Kitchen" · "Warehouse: close it there" |
+| итог до нажатия «Готово» | «Ноутбук отозван» · «Нет связи: Кухня» · «Склад: закройте на его сервере» | "Laptop revoked" · "No connection: Kitchen" · "Warehouse: close it on its server" |
 | итог, ключ когда-либо сохраняли файлом | «Новый ключ» | "New key" |
 | итог, ключ ни разу не сохраняли | «Ключ был открыт» · «Новый ключ» | "The key was open" · "New key" |
 
