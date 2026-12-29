@@ -568,7 +568,7 @@
 }
 /* the last dot ends where the line of the row ends, the place to press hangs out */
 :is(.settings__ctl, .setitem__menu, .setgroup__act, .setpage__acts)
-  > .button--icon-only[aria-haspopup]:last-child {
+  > :is(.button--icon-only, .iconbtn)[aria-haspopup]:last-child {
   translate: 0.625rem 0;
 }
 @media (max-width: 40rem) {
