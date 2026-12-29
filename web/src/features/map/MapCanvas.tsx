@@ -119,6 +119,9 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
     let lastClick = { id: "", at: 0 };
     let lastBg = 0;
     let labels: LabelOffset[] | undefined;
+    let labelScale = 0;
+    let panning = false;
+    let pauseAfterPan = false;
     g.backgroundColor("rgba(0,0,0,0)")
       .nodeId("id")
       .nodeLabel((n) => {
@@ -176,7 +179,17 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
       })
       .onZoom((t) => {
         // зум от колеса или перетаскивания фона — карта «тронуто»
-        if (t && performance.now() - fit.current.at > 600) touched.current = true;
+        if (performance.now() - fit.current.at > 600) touched.current = true;
+        panning = t.k === labelScale;
+      })
+      .onZoomEnd(() => {
+        if (!panning) return;
+        panning = false;
+        // force-graph queues a frame on movement but not on release.
+        if (g.autoPauseRedraw()) {
+          pauseAfterPan = true;
+          g.autoPauseRedraw(false);
+        }
       })
       .onNodeDrag((n) => {
         touched.current = true; // a moved map is not refitted when it settles
@@ -193,10 +206,16 @@ const MapCanvas = forwardRef<MapCanvasApi, MapCanvasProps>(function MapCanvas(pr
         ctx.font = `600 ${12 / scale}px ${p.colors.font}`;
         ctx.textBaseline = "middle";
         // Keep the side and offset of every name throughout a drag and its settling frames.
-        if (!labels || (!engine.running && !flashes.current.size)) {
+        const moving = engine.running || flashes.current.size > 0;
+        if (!labels || (!moving && !panning)) {
+          labelScale = scale;
           labels = layoutLabels(ctx, scale, p, nodes.current, fit.current.zoom, labelCount(g.width()));
         }
         drawLabels(ctx, scale, p, nodes.current, labels);
+        if (pauseAfterPan) {
+          pauseAfterPan = false;
+          if (!moving) g.autoPauseRedraw(true);
+        }
       })
       .onEngineStop(() => {
         // вписываем, когда укладка остыла, — один раз на новые данные

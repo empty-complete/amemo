@@ -231,6 +231,7 @@ const quantity = (s: string) =>
   s
     .trim()
     .replace(/\s+/g, " ")
+    .replace(/ [‐‑–-] /g, " — ")
     .replace(/[−‐‑–]/g, "-")
     .replace(/\+\/-/g, "±")
     .replace(/\.{3}/g, "…")

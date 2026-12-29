@@ -68,6 +68,8 @@ def test_the_name_and_the_words_follow_the_interface_language():
     assert "семя — Семя — запись без подтверждённых связей." in ru and "<followups>" not in ru
     assert en.startswith("You are Catalyst.") and "Каталист" not in en
     assert "seed — A seed is a record with no accepted links." in en
+    assert "работа в фоне — " in ru and "обход — " not in ru
+    assert "background work — " in en and "pass — " not in en
     assert "Never write a bare number" in en and "Never write a bare number" in ru     # a record is named by a link
     assert chat.instructions(None) == en
     assert "short and plain" in chat.instructions("en", "brief") and "one to three" in chat.instructions("en", "brief")

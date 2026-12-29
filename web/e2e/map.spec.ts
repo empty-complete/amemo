@@ -221,6 +221,39 @@ test("карта памяти: атом открывает карточку, «�
   ).toBeVisible();
 });
 
+test("a background pan reuses the label layout until release", async ({ page, isMobile }) => {
+  test.skip(isMobile, "pointer drag on the desktop");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("./?view=map");
+  await placedNode(page, A3);
+  const canvas = page.locator(".memory-map__canvas canvas").first();
+  const box = await canvas.boundingBox();
+  if (!box) throw new Error("Missing map canvas");
+  const y = box.y + box.height / 2;
+  await page.mouse.move(box.x + 12, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 32, y);
+  await canvas.evaluate((el) => {
+    const ctx = (el as HTMLCanvasElement).getContext("2d");
+    if (!ctx) throw new Error("Missing map context");
+    const measure = ctx.measureText.bind(ctx);
+    const fill = ctx.fillText.bind(ctx);
+    ctx.measureText = (text) => {
+      el.dataset.measured = "yes";
+      return measure(text);
+    };
+    ctx.fillText = (...args) => {
+      el.dataset.painted = "yes";
+      fill(...args);
+    };
+  });
+  await page.mouse.move(box.x + 92, y, { steps: 4 });
+  await expect(canvas).toHaveAttribute("data-painted", "yes");
+  expect(await canvas.getAttribute("data-measured")).toBeNull();
+  await page.mouse.up();
+  await expect(canvas).toHaveAttribute("data-measured", "yes");
+});
+
 test("перетаскивание: соседи идут следом, карта успокаивается и помнит место до конца сеанса", async ({
   page,
   isMobile,

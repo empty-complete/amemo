@@ -68,12 +68,15 @@ function usePass() {
 
 function useLastPass(person: string, open: boolean, last?: string | null) {
   const { t, i18n } = useTranslation();
-  const day = useQuery({
+  const done = useQuery({
     queryKey: ["statusbar-done", person, last],
     enabled: open,
     retry: false,
     queryFn: async () => data(await api.GET("/catalyst/done")),
-  }).data?.days[0];
+  });
+  if (!done.isSuccess || done.isFetching) return "";
+  const { days } = done.data;
+  const day = last ? days.find((d) => last.startsWith(d.day)) : days[0];
   // The service sorts groups by size. On a busy day it returns counts alone.
   const group = day?.groups.reduce((latest, next) => {
     const a = latest?.rows?.[0]?.at;
@@ -81,13 +84,12 @@ function useLastPass(person: string, open: boolean, last?: string | null) {
     return b && (!a || Date.parse(b) > Date.parse(a)) ? next : latest;
   }, day.groups[0]);
   const event = group?.rows?.[0]?.at;
-  const finish = !day || last?.startsWith(day.day) ? last : null;
-  const at = event ?? finish ?? (day && `${day.day}T12:00:00`);
-  if (!at) return "";
+  const at = event ?? last ?? (day && `${day.day}T12:00:00`);
+  if (!at || (!group && !last)) return "";
   const date = new Date(at);
   const today = date.toDateString() === new Date().toDateString();
   const when = today ? t("statusbar.today") : dayText(date, i18n.language);
-  const time = event || finish ? `, ${timeOf(at)}` : "";
+  const time = event || last ? `, ${timeOf(at)}` : "";
   const what = group ? t(`statusbar.last_${group.group}`, { count: group.n }) : t("statusbar.finished");
   return `${when}${time} · ${what}`;
 }

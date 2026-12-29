@@ -1,6 +1,12 @@
 {
   "statusbar": {
     "message": "Has a message",
+    "why": {
+      "other_server": "Another server is at this address. The copy is safe.",
+      "history_changed": "The server was restored from a backup. The records here are safe.",
+      "format_newer": "The server is newer than this amemo.",
+      "ontology_changed": "The kinds on the server changed, and something here is not sent."
+    },
     "window": "{{name}}: {{percent}}\u00a0% used",
     "window_reset": "{{name}}: {{percent}}\u00a0% used, resets in {{time}}"
   }
