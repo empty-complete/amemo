@@ -19,6 +19,15 @@ test("the unit stays with its number on screen and the row keeps its original ti
   expect(row.title).toBe("Длина 1 800 мм, ±2 %");
 });
 
+test("the kind takes the value column when the title already ends with the value", async () => {
+  const kind = { code: "parameter", word: "Параметр" };
+  const row = { id: "atm:1", title: "Допуск: ±2 %", value: "±2 %", kind };
+  await renderWithApp(<List given={[row]} seen={vi.fn()} />);
+  const link = screen.getByRole("link");
+  expect(link).toHaveTextContent(/^Допуск: ±2 %Параметр$/);
+  expect(within(link).getByText("Параметр")).not.toHaveAttribute("data-value");
+});
+
 function List({ given = rows, seen }: { given?: GridRow[]; seen: (ids: string[]) => void }) {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   return (

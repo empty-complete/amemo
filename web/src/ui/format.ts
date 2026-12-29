@@ -226,6 +226,28 @@ export function besideTitle(title: string, word?: string) {
   return word && clean(word) !== clean(title) ? word : "";
 }
 
+// Keep case in units (mW and MW differ), and signs and thousands attached to their number.
+const quantity = (s: string) =>
+  s
+    .trim()
+    .replace(/\s+/g, " ")
+    .replace(/[−‐‑–]/g, "-")
+    .replace(/\+\/-/g, "±")
+    .replace(/\.{3}/g, "…")
+    .replace(/([±+…<>≤≥≈-]) (?=\d)/g, "$1")
+    .replace(/(\d) (?=\d{3}(?!\d)|[%°\p{L}…])/gu, "$1");
+
+export function valueBesideTitle(title: string, value?: string) {
+  if (!value) return "";
+  const name = quantity(title);
+  const end = quantity(value);
+  if (!end || !name.endsWith(end)) return value;
+  const before = name.slice(0, -end.length);
+  if (before && !/[:= ]$/.test(before)) return value;
+  if (/(?:^| )(?:до|от|from|to) $/i.test(before)) return value;
+  return "";
+}
+
 /** A model id as people say it: claude-opus-5-6 → «Opus 5.6», gpt-5.2-codex → «GPT-5.2 Codex»; unknown ids stay. */
 export function modelTitle(id: string | null | undefined): string {
   if (!id) return "";

@@ -13,7 +13,7 @@ import { type DragItem, useDrag } from "react-aria";
 import { useTranslation } from "react-i18next";
 import type { components } from "../api/schema";
 import { recordMark } from "../app/tabs/names";
-import { besideTitle, dayText } from "./format";
+import { besideTitle, dayText, valueBesideTitle } from "./format";
 import { Icon, type IconName } from "./icons";
 import { RowsMove } from "./motion/RowsMove";
 import { drawTitle } from "./textMarks";
@@ -213,7 +213,7 @@ function Row<R extends GridRow>({
   };
   useEffect(() => () => clearTimeout(timer.current), []);
   const about = besideTitle(row.title, row.about) || row.place;
-  const value = besideTitle(row.title, row.value);
+  const value = valueBesideTitle(row.title, row.value);
   const detail = value || besideTitle(row.title, row.kind?.word);
   const merged = row.merged;
   const away = merged || ["rejected", "deprecated", "superseded"].includes(row.state ?? "");
