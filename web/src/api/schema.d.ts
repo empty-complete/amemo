@@ -23783,6 +23783,12 @@ export interface operations {
                         proposal: string;
                         digest?: string;
                     };
+                    /** @description For a person's source_changed answer, one shown version per file. A newer change stays open for review. Omit for clients that answer the latest versions. */
+                    shown_files?: {
+                        /** Format: uuid */
+                        object: string;
+                        version: number;
+                    }[];
                 };
             };
         };

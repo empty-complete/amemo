@@ -335,6 +335,28 @@ def test_answered_file_stays_answered_when_another_changes(kb, store, docs, both
         assert [x[0] for x in review._stale_sources(kb, "atom", rec["revision_id"])] == [second.object_id]
 
 
+def test_only_the_version_shown_before_the_answer_is_confirmed(kb, store, docs):
+    from amemo import api, visibility
+
+    write(docs, V1)
+    rec = send(kb, store, docs, note_atom()).records[0]
+    v2 = new_version(kb, store, docs, V2)
+    with visibility.using([r[0] for r in kb.execute("SELECT id FROM crystal")]):
+        [item] = review.items(kb, state="queued", reason="source_changed")
+        [quote] = api.review_item(kb, item["id"])["changed_quotes"]
+    shown = [{"object": quote["object"], "version": quote["version"]}]
+    assert shown == [{"object": str(v2.object_id), "version": 2}]
+    v3 = new_version(kb, store, docs, V3)
+    result = api.review_resolve(kb, item["id"], agent=PERSON, outcome="confirmed", shown_files=shown)
+    assert kb.execute("SELECT object_id, version FROM doc_quote_answer WHERE answer = %s",
+                      (result["verification_id"],)).fetchall() == [(v2.object_id, 2)]
+    [again] = result["queued"]
+    with visibility.using([r[0] for r in kb.execute("SELECT id FROM crystal")]):
+        [change] = api.review_item(kb, again)["changed_quotes"]
+    assert (change["object"], change["version"]) == (str(v3.object_id), 3)
+    assert [s for s, *_ in changed(kb, rec["revision_id"])] == ["done", "queued"]
+
+
 def test_third_version_after_decision_queues_again(kb, store, docs):
     """Решённый пункт — уже не открытый: следующая версия ставит новый вопрос."""
     write(docs, V1)

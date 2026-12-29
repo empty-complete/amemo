@@ -152,8 +152,9 @@ _UNANSWERED = (
     f"AND {sure_sql('answer')} AND (answer.method = 'human' OR answer.outcome = 'confirmed') "
     "AND (EXISTS (SELECT 1 FROM doc_quote_answer aq "
     "WHERE aq.answer = answer.id AND aq.object_id = s.object_id AND aq.version = {version}) "
-    "OR past.details->'objects' @> "
-    "jsonb_build_array(jsonb_build_object('object', 'obj:' || s.object_id::text, 'to', {version}))) "
+    "OR (NOT EXISTS (SELECT 1 FROM doc_quote_answer stored WHERE stored.answer = answer.id) "
+    "AND past.details->'objects' @> "
+    "jsonb_build_array(jsonb_build_object('object', 'obj:' || s.object_id::text, 'to', {version})))) "
     "AND NOT EXISTS (SELECT 1 FROM review_item again WHERE again.record_id = past.record_id "
     "AND again.details->>'undo_of' = answer.id::text))")
 
@@ -684,11 +685,30 @@ def _record_error(message: str, e: records.RecordError) -> ReviewError:
 
 # --- решение ---
 
+def check_shown_files(files: list[dict]) -> None:
+    """В окне бывает несколько цитат одного файла, но только одна его версия."""
+    if not isinstance(files, list) or not files:
+        raise ReviewError("shown_files: a nonempty list of file versions is required", code="invalid")
+    seen = set()
+    for file in files:
+        if (not isinstance(file, dict) or set(file) != {"object", "version"}
+                or not isinstance(file["object"], str) or type(file["version"]) is not int
+                or not 1 <= file["version"] <= 2147483647):
+            raise ReviewError("shown_files: expected {object: UUID, version: positive integer}", code="invalid")
+        try:
+            oid = uuid.UUID(file["object"])
+        except ValueError:
+            raise ReviewError("shown_files: a file UUID is required", code="invalid") from None
+        if oid in seen or str(oid) != file["object"].lower():
+            raise ReviewError("shown_files: expected distinct file UUIDs", code="invalid")
+        seen.add(oid)
+
+
 def resolve(conn: psycopg.Connection, item_id: uuid.UUID | str, outcome: str, *, agent: str,
             confidence: float | None = None, note: str | None = None, now: datetime | None = None,
             run_id: uuid.UUID | None = None, model: str | None = None,
             place: dict | None = None, choices: dict | None = None, whole: bool = False,
-            shown: dict | None = None) -> dict:
+            shown: dict | None = None, shown_files: list[dict] | None = None) -> dict:
     """Решить пункт (разд. 8.5): вердикт, закрытие done, последствия по причине и исходу.
 
     run_id, model, place — кто проверял и по какому месту источника (проход Каталиста, maintenance.verify):
@@ -700,6 +720,8 @@ def resolve(conn: psycopg.Connection, item_id: uuid.UUID | str, outcome: str, *,
     спорных местах ({путь места: own | cloud | both | {"write": значение}}), whole — «Взять целиком»: текст
     предложения целиком, с тем, что из текущего уйдёт (ответ merge_places называет это заранее).
     """
+    if shown_files is not None:
+        check_shown_files(shown_files)
     if choices is not None and not isinstance(choices, dict):
         raise ReviewError("choices: an object {place: own | cloud | both | {write: value}} is required",
                           code="invalid")
@@ -734,6 +756,9 @@ def resolve(conn: psycopg.Connection, item_id: uuid.UUID | str, outcome: str, *,
     try:
         with conn.transaction():
             records._ensure_agent(conn, agent)
+            if shown_files is not None:
+                from . import objects
+                conn.execute("SELECT pg_advisory_xact_lock_shared(%s)", (objects.OBJECTS_LOCK,))
             if double := _double(details):               # принятая правка объединит обе: блокировки — по порядку id
                 records._lock_many(conn, [(target, x) for x in sorted([record_id, double])])
             last = records._lock(conn, target, record_id)
@@ -753,7 +778,7 @@ def resolve(conn: psycopg.Connection, item_id: uuid.UUID | str, outcome: str, *,
                 _check(conn, item, agent, method, now, run_id)
                 result = _apply(conn, item, outcome, method, agent=agent, confidence=confidence, note=note, at=at,
                                 run_id=run_id, model=model, place=place, choices=choices, whole=whole,
-                                shown=shown)
+                                shown=shown, shown_files=shown_files)
     except records.RecordError as e:
         raise _record_error(f"item {item_id}: {e}", e) from e
     if stale:
@@ -806,7 +831,7 @@ def _review_state(conn, target: str, revision_id: uuid.UUID) -> str:
 
 
 def _apply(conn, item: dict, outcome: str, method: str, *, agent: str, confidence, note, at: datetime,
-           run_id=None, model=None, place=None, choices=None, whole=False, shown=None) -> dict:
+           run_id=None, model=None, place=None, choices=None, whole=False, shown=None, shown_files=None) -> dict:
     t, record_id, revision_id, reason = item["target"], item["record_id"], item["revision_id"], item["reason"]
     verification_id = uuid7()
     if method == "llm_judge" and outcome in ("confirmed", "refuted") and confidence < SEMANTIC_MIN_CONFIDENCE:
@@ -815,7 +840,20 @@ def _apply(conn, item: dict, outcome: str, method: str, *, agent: str, confidenc
                  "run_id, model, place) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                  (verification_id, item["id"], method, outcome, confidence, agent, note, at, run_id, model,
                   Jsonb(place) if place is not None else None))
-    if method == "human" and reason == "source_changed":
+    if shown_files is not None:
+        if method != "human" or reason != "source_changed":
+            raise ReviewError("shown_files: only for a person's answer about changed files", code="invalid")
+        # Между показом и ответом могла прийти ещё одна версия. Запоминаем только показанные.
+        recorded = conn.execute(
+            "INSERT INTO doc_quote_answer (answer, object_id, version) "
+            "SELECT %s, v.object_id, v.n FROM jsonb_to_recordset(%s) AS shown(object uuid, version integer) "
+            "JOIN object_version v ON v.object_id = shown.object AND v.n = shown.version "
+            "WHERE EXISTS (SELECT 1 FROM source s WHERE s.atom_revision_id = %s AND s.object_id = v.object_id "
+            "AND s.object_version < v.n AND nullif(btrim(s.quote), '') IS NOT NULL)",
+            (verification_id, Jsonb(shown_files), revision_id)).rowcount
+        if recorded != len(shown_files):
+            raise ReviewError("shown_files: expected newer versions of the cited files", code="invalid")
+    elif method == "human" and reason == "source_changed":
         # The immutable item names only the files that had changed when it was queued.
         conn.execute("INSERT INTO doc_quote_answer (answer, object_id, version) "
                      "SELECT %s, x.object_id, x.n FROM review_item ri CROSS JOIN LATERAL "
@@ -899,6 +937,9 @@ def _apply(conn, item: dict, outcome: str, method: str, *, agent: str, confidenc
                      f"AND {t}_revision_id = %s AND id <> %s AND reason <> 'source_changed' AND NOT %s",
                      (at, list(OPEN), revision_id, item["id"], "tidied" in item["details"]))
         close_stale(conn, t, record_id, at=at)
+    if shown_files is not None and outcome == "confirmed":
+        if stale := _stale_sources(conn, t, revision_id):
+            put("source_changed", source_changed_details(stale))
     merged = _join(conn, item, *joins, agent=agent) if joins else None
     status = conn.execute(f"SELECT status FROM {t} WHERE id = %s", (record_id,)).fetchone()[0]
     return {"verification_id": verification_id, "status": status, "queued": new,

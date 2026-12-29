@@ -4304,6 +4304,17 @@ paths:
                 choices: { type: object, additionalProperties: true, description: "Accepting a divergence or a proposed version merges it with the main version (three texts: its base, the main one, the proposal). Where both changed the same place: {place path: own | cloud | both | {write: value}}; own is the main version, cloud the proposal. Without them such a place gives 409 merge_places with places and whole_removes, and nothing is written" }
                 whole: { type: boolean, description: "«Взять целиком»: the text of the proposal whole; key, provenance, confidence and the private mark stay those of the main version. The 409 merge_places answer names what leaves the main text (whole_removes)" }
                 shown: { type: object, required: [main, proposal], additionalProperties: false, description: "The ids of the two texts that were shown (main and proposal of the 409 answer or of the item view), and with choices the digest of the places of that 409 answer; required with choices and whole. If the texts moved since, 409 version_moved with the new places, digest, main and proposal, and nothing is written. Place paths end with ~ and a digest of the place. Without shown (an older client) accepting merges only when the main version is the one the item was asked with and no place is in dispute", properties: { main: { type: string, format: uuid }, proposal: { type: string, format: uuid }, digest: { type: string } } }
+                shown_files:
+                  description: "For a person's source_changed answer, one shown version per file. A newer change stays open for review. Omit for clients that answer the latest versions."
+                  type: array
+                  minItems: 1
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [object, version]
+                    properties:
+                      object: { type: string, format: uuid }
+                      version: { type: integer, minimum: 1, maximum: 2147483647 }
       responses:
         "200":
           description: OK
