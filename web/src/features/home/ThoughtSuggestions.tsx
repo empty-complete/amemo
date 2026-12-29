@@ -91,6 +91,8 @@ export function ThoughtSuggestions({ text, scope }: { text: string; scope: strin
   );
 }
 
+const lettersAndNumbers = (s: string) => s.normalize().replace(/[^\p{L}\p{N}\p{M}]/gu, "");
+
 /** The kind and the first line come from the same record. */
 function Thought({
   record,
@@ -116,7 +118,7 @@ function Thought({
         <span className="thought-suggestions__title">{title}</span>
         <span className="thought-suggestions__sub">
           {crystal && <CrystalLabel name={crystal} />}
-          {line && (
+          {line && lettersAndNumbers(line) !== lettersAndNumbers(title) && (
             <span className="firstline" data-tip="">
               {line}
             </span>

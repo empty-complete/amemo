@@ -22,7 +22,7 @@ function firstDomain(text: string): string {
 
 const shownOrLabel = (_m: string, label: string, shown?: string) => (shown?.trim() || label).trim();
 
-/** Markdown and capture tokens turned into plain words; characters that cannot stand in a file name removed. */
+/** Markdown and capture tokens turned into plain words. */
 function clean(line: string): string {
   return (
     line
@@ -39,8 +39,8 @@ function clean(line: string): string {
       .replace(/\*\*|__/gu, "")
       .replace(/(?<=^|[\s(])[*_]+(?=\S)/gu, "")
       .replace(/(?<=\S)[*_]+(?=[\s.,;:!?…)]|$)/gu, "")
-      // titles become Markdown file names on export
-      .replace(/[:/\\#^[\]|]/gu, " ")
+      // Keep the time. Markdown export cleans the file name separately.
+      .replace(/(?<!\p{Nd}):|:(?!\p{Nd})|[/\\#^[\]|]/gu, " ")
       .replace(/\s+/gu, " ")
       .replace(/\s+(?=[.,;!?…])/gu, "")
       .trim()
@@ -68,7 +68,7 @@ function fitLength(title: string): string {
 /** Title of a captured thought; the body always keeps the full text.
  * 1. An explicit title: a first line starting with `# `, or a first line followed by a blank line.
  * 2. Otherwise the first sentence of the first line.
- * 3. Tokens, links and Markdown become plain words; `: / \ # ^ [ ] |` are removed.
+ * 3. Tokens, links and Markdown become plain words. Colons stay only between digits.
  * 4. At most TITLE_MAX characters, cut at a word boundary with «…»; no trailing `. , ; :`.
  * 5. Nothing left (only a file or a link) — the file name (fallback) or the link's domain. */
 export function titleOf(text: string, fallback = ""): string {

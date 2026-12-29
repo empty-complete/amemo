@@ -5,8 +5,7 @@ better title (enrichment op clarify with field label), applied only after the ow
 1. An explicit title: a first line starting with `# `, or a first line followed by a blank line.
 2. Otherwise the first sentence of the first line (up to . ! ? … before a space or the end); a question keeps its ?.
 3. @[[Name]] / @Name → Name, [[Label|text]] → text, [[Label]] / +[[Label]] → Label, #tag → tag, a URL → its domain,
-   Markdown markers removed, whitespace collapsed; the characters : / \\ # ^ [ ] | removed (titles become Markdown
-   file names on export).
+   Markdown markers removed, whitespace collapsed. Remove / \\ # ^ [ ] | and colons except those between digits.
 4. At most TITLE_MAX characters, cut at a word boundary with «…»; no trailing . , ; :
 5. Nothing left (only a file or a link) — the file name (fallback) or the link's domain."""
 from __future__ import annotations
@@ -29,7 +28,7 @@ _STEPS = [
     (re.compile(r"\*\*|__"), ""),
     (re.compile(r"(?:(?<=[\s(])|(?<![\s\S]))[*_]+(?=\S)"), ""),
     (re.compile(r"(?<=\S)[*_]+(?=[\s.,;:!?…)]|$)"), ""),
-    (re.compile(r"[:/\\#^\[\]|]"), " "),
+    (re.compile(r"(?<!\d):|:(?!\d)|[/\\#^\[\]|]"), " "),
     (re.compile(r"\s+"), " "),
     (re.compile(r"\s+(?=[.,;!?…])"), ""),
 ]

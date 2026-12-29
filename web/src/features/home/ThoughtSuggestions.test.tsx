@@ -70,6 +70,24 @@ test("three recent records are all there is", async () => {
   expect(screen.queryByRole("link", { name: "Все записи" })).toBeNull();
 });
 
+test("only punctuation and spaces may differ in a repeated first line", async () => {
+  const rows = three.map((r) => ({ ...r, title: "Ветер в 8 00" }));
+  const lines = ["Ветер в 8:00.", "Ветер в 8:01.", "Вечер в 8:00."];
+  server.use(
+    http.post(endpoint, () => HttpResponse.json(rows)),
+    http.get("/api/v1/records/:ref", ({ params }) => {
+      const body = lines[rows.findIndex((r) => r.ref === params.ref)];
+      return HttpResponse.json({ ref: params.ref, payload: { kind: "person", body } });
+    }),
+  );
+  await renderWithApp(<Composer />);
+  const people = () => document.querySelectorAll(".thought-suggestions li [data-mark=user]");
+  await waitFor(() => expect(people()).toHaveLength(3));
+  expect(screen.queryByText("Ветер в 8:00.")).toBeNull();
+  expect(screen.getByText("Ветер в 8:01.")).toBeVisible();
+  expect(screen.getByText("Вечер в 8:00.")).toBeVisible();
+});
+
 test("recent links become ranked results after a pause and stale answers cannot replace them", async () => {
   const sent: string[] = [];
   let release: () => void = () => {};
