@@ -182,6 +182,22 @@ test("a dialog that is no longer rendered stays with what it had until its windo
   expect(screen.getByRole("dialog", { name: "Имя" })).toHaveTextContent("Физика");
 });
 
+test("a window can leave together with the part that opened it", async () => {
+  const leave = holdLeaving();
+  const { rerender } = render(
+    <Leaving>
+      <Leaving>
+        <Titled />
+      </Leaving>
+    </Leaving>,
+  );
+  const dialog = screen.getByRole("dialog");
+  rerender(<Leaving>{null}</Leaving>);
+  expect(dialog.closest(".modal-overlay")).toHaveAttribute("inert");
+  await leave.done();
+  expect(dialog).not.toBeInTheDocument();
+});
+
 test("without a window on the screen there is nothing to wait for", () => {
   const page = (shown: boolean) => <Leaving>{shown && <p>Загрузка</p>}</Leaving>;
   const { rerender } = render(page(true));
