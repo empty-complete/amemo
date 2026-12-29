@@ -33,9 +33,23 @@
   color: var(--ink-2);
   text-align: start;
 }
-.catline .morebtn {
+.catline .morebtn,
+.rec[data-room="phone"] .catnotes .catline .morebtn {
   min-height: 1.25rem;
   white-space: nowrap;
+}
+.rec[data-room="phone"] .catline .morebtn {
+  position: relative;
+}
+.rec[data-room="phone"] .catline .morebtn::after {
+  content: "";
+  position: absolute;
+  inset: -0.75rem 0;
+}
+/* The larger target stops at the links and buttons on neighbouring lines. */
+.rec[data-room="phone"] .catline :is(a, .linkbtn, .smallbtn) {
+  position: relative;
+  z-index: 1;
 }
 /* a name has the thin line of every link on the page (page.css) */
 .catline :is(a, .linkbtn[aria-haspopup]) {

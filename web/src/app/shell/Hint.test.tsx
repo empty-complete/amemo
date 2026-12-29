@@ -93,7 +93,7 @@ test("the full date stands above the version row for a pointer and a keyboard", 
   render(
     <div className="vs">
       <button type="button" className="vs__row">
-        <time data-tip="26 December, 14:05">26 Dec</time>
+        <time data-tip="December 26, 14:05">Dec 26</time>
         <span>34acdef</span>
       </button>
       <Hints />
@@ -101,13 +101,13 @@ test("the full date stands above the version row for a pointer and a keyboard", 
   );
   const row = screen.getByRole("button");
   vi.spyOn(row, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 100, 320, 56));
-  fireEvent.pointerOver(screen.getByText("26 Dec"), { pointerType: "mouse" });
+  fireEvent.pointerOver(screen.getByText("Dec 26"), { pointerType: "mouse" });
   wait(400);
   expect(plate()).toHaveStyle({ top: "92px" });
   fireEvent.pointerOver(document.body, { pointerType: "mouse" });
   fireEvent.focusIn(row);
   wait(400);
-  expect(plate()).toHaveTextContent("26 December, 14:05");
+  expect(plate()).toHaveTextContent("December 26, 14:05");
   expect(plate()).toHaveStyle({ top: "92px" });
 });
 

@@ -113,8 +113,8 @@ export function RecordMenu({
     }
   };
   // a text on its way to the record is not put away: it lands, or its line says why it did not
-  const { waits, draft, seen, server } = waiting;
-  const dropped = !!waits && sessionLine(waits, draft?.session?.why, { seen, server }).drop;
+  const { waits, seen, server } = waiting;
+  const dropped = !!waits && sessionLine(waits, { seen, server }).drop;
 
   const rows = (): MenuRow[] => {
     const row = (on: unknown, id: string, label: string, rest: Omit<MenuRow, "id" | "label">): MenuRow[] =>

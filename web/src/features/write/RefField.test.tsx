@@ -49,10 +49,13 @@ test("after a pick the empty list closes and the rest of the page stays readable
     ),
   );
   await renderWithApp(<Host />);
-  await user.type(screen.getByRole("combobox", { name: "Проверяет" }), "Кле");
+  const box = screen.getByRole("combobox", { name: "Проверяет" });
+  expect(box).toHaveAttribute("placeholder", "+ Запись");
+  await user.type(box, "Кле");
   await user.click(await screen.findByRole("option", { name: "Клей держит" }));
   expect(await screen.findByText("Клей держит")).toBeInTheDocument();
   await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+  expect(box).not.toHaveAttribute("placeholder");
   // nothing hides the page from a screen reader: the button after the field is still in the tree
   expect(screen.getByRole("button", { name: "После поля" })).toBeInTheDocument();
 });

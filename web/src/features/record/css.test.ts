@@ -99,9 +99,20 @@ test("на телефоне видна стрелка кристалла, «Ве
   expect(src("record/Tools.tsx")).toContain('isDisabled={window.matchMedia?.("(pointer: coarse)").matches}');
 });
 
+test("«и ещё» у Каталиста на телефоне занимает 20 пикселей в высоту, для нажатия доступны 44", () => {
+  const css = src("record/notes.css");
+  const phone = '.rec[data-room="phone"]';
+  expect(css).toContain(`${phone} .catnotes .catline .morebtn {\n  min-height: 1.25rem;`);
+  expect(css).toContain(`${phone} .catline .morebtn {\n  position: relative;`);
+  expect(css).toMatch(/\.catline \.morebtn::after \{[^}]*position: absolute;[^}]*inset: -0\.75rem 0;/);
+});
+
 test("на телефоне ввод помещается рядом с метками, ✕ связи с краю и со значением, и без него", () => {
   const css = src("write/write.css");
-  expect(css).toContain(".refs :is(.suggest__wrap, .refs__box, .fld--inline) {\n  min-width: 2rem;");
+  const inputs = ":is(.suggest__wrap, .refs__box, .fld--inline)";
+  expect(css).not.toMatch(/\.facts--edit \.refs > \.pill \{[^}]*padding-inline:/);
+  expect(css).toContain(`.refs ${inputs} {\n  min-width: 2rem;`);
+  expect(css).toContain(`.refs > ${inputs}:focus-within {\n  min-width: min(8rem, 100%);`);
   expect(css).toContain(".refs > .refs__box {\n  flex: 1 1 2rem;");
   const rows = '.rec[data-room="phone"] .links[data-writing] .facts__row--links';
   expect(css).toContain(`${rows} {\n  grid-template-columns: minmax(0, 1fr);`);

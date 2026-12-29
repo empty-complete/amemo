@@ -375,7 +375,7 @@ export function standing(
 
 /** One line and one button for each state. seen: others see the crystal, and what is written there is sent to them.
  * server: a page of a server, where nobody has a crystal of their own. */
-export function sessionLine(waits: Waits, why?: string, at = { seen: false, server: false }): SessionWords {
+export function sessionLine(waits: Waits, at = { seen: false, server: false }): SessionWords {
   const save = { word: at.seen ? "session.send" : "session.save", does: "go" } as const;
   const again = { word: "session.again", does: "go" } as const;
   const compare = { word: "session.compare", does: "join" } as const;
@@ -403,13 +403,7 @@ export function sessionLine(waits: Waits, why?: string, at = { seen: false, serv
       return { text: "session.held", act: save, sign: false, drop: true };
     case "refused": {
       const act = { word: "session.fix", does: "open" } as const;
-      return {
-        text: "session.not_saved",
-        why: why ? undefined : "drafts.why.rejected",
-        act,
-        sign: true,
-        drop: true,
-      };
+      return { text: "session.not_saved", act, sign: true, drop: true };
     }
     case "changed":
       return { text: "session.changed", act: compare, sign: true, drop: true };

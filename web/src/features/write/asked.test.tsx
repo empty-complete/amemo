@@ -167,6 +167,7 @@ test("a missing record is typed in a tab in front; «Готово» leads back, 
   expect(tabs.get().front).toBe(mine);
   expect(row()).toBe(1);
   expect(await screen.findByRole("button", WAITS)).toBeVisible();
+  expect(screen.getByRole("combobox", { name: "О чём" })).not.toHaveAttribute("placeholder");
   await goes(key);
   await waitFor(() => expect(screen.queryByRole("button", WAITS)).toBeNull());
   expect(screen.getByRole("button", DROP)).toBeVisible();
