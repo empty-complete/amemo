@@ -12,6 +12,7 @@ import templates from "../../mocks/fixtures/templates.json";
 import { problem } from "../../mocks/handlers-b";
 import { server } from "../../mocks/node";
 import { connectTeam, TEAM, TEAM_NAME } from "../../mocks/team";
+import { recordVersions, versionsMock } from "../../mocks/versions";
 import { renderWithApp } from "../../test/render";
 import { ownerKey, selectedOf, spendSelected, visible } from "../chat/context";
 import { rememberTarget } from "../crystals/choice";
@@ -400,14 +401,13 @@ test.each(["list", "link"])("a failed page keeps the title from the %s", async (
 });
 
 test("a reader cannot send a version even if an old permission still says yes", async () => {
-  const versions = {
-    other: { mine: false, state: "mine_newer", crystal: { id: TEAM, name: TEAM_NAME } },
-    can: { send: true },
-    send_off: "reader",
-    held: [TEAM],
-  };
-  serve(views[N1], { versions });
-  await renderWithApp(<RecordPage recordRef={N1} />, `/atom/${N1}`);
+  Object.assign(versionsMock, { state: "mine_newer", role: "reader" });
+  const versions = recordVersions(A3);
+  if (!versions?.other) throw new Error("Missing version fixture");
+  versions.can.send = true;
+  versions.held = [versions.other.crystal.id];
+  serve(views[A3], { versions });
+  await renderWithApp(<RecordPage recordRef={A3} />, `/atom/${A3}`);
   await userEvent.click(await screen.findByRole("button", { name: "Ещё" }));
   await screen.findByRole("menuitem", { name: "Сведения" });
   expect(screen.queryByRole("menuitem", { name: "Отправить копию в" })).toBeNull();
