@@ -726,6 +726,7 @@ dd:is(:hover, :focus-within) > .facts__menu,
   flex: 1;
   min-height: 0;
   overflow: hidden auto;
+  scrollbar-gutter: stable;
   overscroll-behavior: contain;
   padding: 0 1.5rem 1.5rem;
 }
