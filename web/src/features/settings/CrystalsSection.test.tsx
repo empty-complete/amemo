@@ -232,6 +232,24 @@ test("projects: without the local service there is nothing to bind", async () =>
   expect(screen.queryByRole("button", { name: "Добавить папку" })).not.toBeInTheDocument();
 });
 
+test("projects: a failed desktop picker gives the cursor to the path field", async () => {
+  db.session.local = true;
+  const invoke = vi.fn().mockRejectedValue(new Error("Cannot open dialog"));
+  vi.stubGlobal("__TAURI__", { core: { invoke } });
+  try {
+    const user = userEvent.setup();
+    await renderWithApp(<SettingsView initial={`storage/c-${MAIN_CRYSTAL}/folders`} />);
+    await user.click(await screen.findByRole("button", { name: "Добавить папку" }));
+    const form = within(screen.getByRole("form", { name: "Папка для агентов" }));
+    await user.click(form.getByRole("button", { name: "Выбрать" }));
+    expect(invoke).toHaveBeenCalledWith("pick_folder", { initial: null });
+    expect(await form.findByRole("textbox", { name: "Папка" })).toHaveFocus();
+    expect(form.getByText("Окно выбора не открылось: впишите путь.")).toBeVisible();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 test("projects: an empty list explains the button and Esc gives it focus back", async () => {
   const { http, HttpResponse } = await import("msw");
   const { server } = await import("../../mocks/node");
