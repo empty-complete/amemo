@@ -260,6 +260,27 @@ test("a tag on the record leads to the records with this tag", async ({ page }) 
   await expect(main.locator(".rowgrid__title").filter({ hasText: /^Мачта М-2$/ })).toHaveCount(0);
 });
 
+test("the phone shows the menu of both unfinished and discarded drafts before a press", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.addInitScript(() => {
+    const id = "a".repeat(32);
+    const draft = { id, text: "Сверить замеры", about: null, lang: "ru", updated: new Date().toISOString() };
+    localStorage.setItem(`amemo.capture:${id}`, JSON.stringify(draft));
+  });
+  await page.goto("./drafts");
+  const row = page.locator(".drafts .rowgrid__row").filter({ hasText: "Сверить замеры" });
+  for (const action of ["Убрать", "Удалить"]) {
+    await expect(row.locator(".rowgrid__menu")).toHaveCSS("opacity", "1");
+    await row.getByRole("button", { name: "Ещё", exact: true }).click();
+    const choice = page.getByRole("menuitem", { name: action, exact: true });
+    await expect(choice).toBeVisible();
+    if (action === "Убрать") {
+      await choice.click();
+      await expect(row.getByText("Убран", { exact: true })).toBeVisible();
+    }
+  }
+});
+
 test("the first line of list titles lines up with the panel head", async ({ page }) => {
   for (const route of ["records", "search?q=ветер", "drafts", "?view=map", "changes", "news"]) {
     await page.goto(`./${route}`);

@@ -9,3 +9,19 @@
 .drafts .rowgrid__open:focus-visible .infotip__text {
   display: block;
 }
+@media (width < 40rem), (any-pointer: coarse) {
+  .drafts .rowgrid__open {
+    padding-inline-end: 2.75rem;
+  }
+  .drafts .rowgrid__menu {
+    width: 2.75rem;
+    height: 100%;
+    opacity: 1;
+    pointer-events: auto;
+    overflow: visible;
+  }
+  .drafts .rowgrid__menu .iconbtn {
+    width: 2.5rem;
+    height: 2.5rem;
+  }
+}
