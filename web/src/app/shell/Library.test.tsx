@@ -351,7 +351,7 @@ function secondLiveRow() {
   if (other) other.status = "verified";
 }
 
-test("заметки в дереве выбирают отметкой и пробелом; правая кнопка — «Поделиться» с исходными файлами", async () => {
+test("заметки в дереве выбирают отметкой и пробелом; правая кнопка — «Скачать» с исходными файлами", async () => {
   secondLiveRow();
   const user = userEvent.setup();
   await renderWithApp(<Library />);
@@ -369,7 +369,7 @@ test("заметки в дереве выбирают отметкой и про
   expect(la.closest("li")).toHaveAttribute("data-picked", "true");
   expect(lb.closest("li")).toHaveAttribute("data-picked", "true");
   await user.pointer({ keys: "[MouseRight]", target: lb });
-  await user.click(await screen.findByRole("menuitem", { name: /^Поделиться/ }));
+  await user.click(await screen.findByRole("menuitem", { name: /^Скачать/ }));
   const dlg = await screen.findByRole("dialog", { name: "Скачать" });
   expect(within(dlg).getByRole("switch", { name: "Вместе с документами" })).not.toBeChecked();
   expect(within(dlg).getByRole("button", { name: "Скачать 2" })).toBeVisible();
