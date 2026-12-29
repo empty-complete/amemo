@@ -61,7 +61,7 @@ test.describe("on a phone", () => {
     await expect(tags.getByRole("listitem").first()).toBeVisible();
     expect(await noSideScroll(page)).toBe(true);
     await rename(page, "метео");
-    await page.getByRole("textbox").fill("зима");
+    await page.getByRole("textbox", { name: "Новое имя тега #метео" }).fill("зима");
     expect(await noSideScroll(page)).toBe(true);
     await page.keyboard.press("Enter");
     await expect(page.getByRole("alertdialog")).toBeVisible();

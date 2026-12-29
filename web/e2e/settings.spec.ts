@@ -77,9 +77,10 @@ const offGrid = (sheet: Locator, finished: boolean) =>
       for (const x of all(row, ".settings__label:not([data-lines]), .setitem__name > :first-child, .button"))
         if (lines(x) > most(x)) say(x, `${lines(x)} lines`);
       // the last cell of a list touches the edge; a control does, and so does every line it takes on a phone
-      for (const cell of all(row, ".setitem__menu"))
-        if (box(cell).width && !near(box(cell).right, edge))
-          say(row, `the last cell ends at ${box(cell).right}, not ${edge}`);
+      const cells = all(row, ".setitem__act, .setitem__menu").map(box);
+      const ends = cells.filter((cell) => cell.width).map((cell) => cell.right);
+      if (ends.length && !near(Math.max(...ends), edge))
+        say(row, `the last cell ends at ${Math.max(...ends)}, not ${edge}`);
       for (const last of all(row, ".settings__ctl > :last-child:not([aria-haspopup])"))
         if (!near(box(last).right, controlEdge))
           say(row, `the control ends at ${box(last).right}, not ${controlEdge}`);
@@ -154,7 +155,7 @@ test("search results line up controls and arrows at the right edge", async ({ pa
   await page.getByRole("searchbox", { name: "Найти настройку" }).fill("вид");
   const list = page.locator(".setview[data-find] .setlist");
   await expect(list.locator(".setitem__menu > svg").first()).toBeVisible();
-  await expect(list.locator(".setitem__act > *").first()).toBeVisible();
+  await expect(list.locator(".setitem__act > :not(template)").first()).toBeVisible();
   await still(page);
   const ends = await list.evaluate((el) =>
     [...el.querySelectorAll(".setitem__act:not(:empty), .setitem__menu:not(:empty)")].map((x) =>
