@@ -250,7 +250,7 @@ test("a file that a cloud drive keeps only online is not read by the preview: it
     server.use(http.get("/api/v1/objects/:id/versions/:n/text", () => HttpResponse.json({ pages: [] })));
     expect(await screen.findByText("Не скачан")).toBeInTheDocument();
     await openFile(MANUAL);
-    expect(await screen.findByText("Текст не открылся")).toBeInTheDocument();
+    expect(await screen.findByText("Не удалось прочитать")).toBeInTheDocument();
     expect(screen.queryByText(/PDF, страница/)).toBeNull();
     expect(screen.getByRole("link", { name: "Открыть" })).toBeInTheDocument();
   } finally {

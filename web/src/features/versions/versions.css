@@ -34,11 +34,18 @@
 .vs__item {
   position: relative;
 }
-.vs__row {
+.vs__row,
+.vs__when {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  align-content: center;
   gap: 0 0.75rem;
+}
+/* A date with time leaves the whole second line to the words and the code. */
+.vs__when {
+  grid-column: 1 / -1;
+}
+.vs__row {
+  align-content: center;
   width: 100%;
   min-height: 3.5rem;
   /* the place of «⋯» is always free: nothing moves when it comes */
@@ -74,26 +81,26 @@
   white-space: nowrap;
 }
 .vs__what,
-.vs__row > time,
+.vs__when > time,
 .vs__row > .vs__code,
 .vs__events time {
   color: var(--muted);
 }
-.vs__row > :is(time, .vs__code),
+.vs__row :is(time, .vs__code),
 .vs__events time {
   flex-shrink: 0;
   text-align: end;
   white-space: nowrap;
 }
-.vs__row[aria-current] > :is(.vs__what, time, .vs__code, .vs__why) {
+.vs__row[aria-current] :is(.vs__what, time, .vs__code) {
   color: var(--ink-2);
 }
-.vs__row > .vs__what[data-warn] {
+.vs__row > .vs__what[data-warn],
+.vs__row > .why {
   color: var(--warn);
 }
-.vs__why {
-  grid-column: 1 / -1;
-  color: var(--muted);
+.vs__row > .why {
+  margin-block: calc(-1 * var(--s-3xs));
 }
 .vs__row > .vs__code {
   display: flex;
@@ -196,7 +203,7 @@
   gap: var(--s-xs);
   min-width: 0;
   min-height: 2.75rem;
-  padding: 0 1rem 0 0.125rem;
+  padding: 0 1rem 0 0.75rem;
   border: 0;
   border-radius: 10px;
   background: none;

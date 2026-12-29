@@ -427,7 +427,15 @@ summary.callout__head::after {
 .run__row .button {
   flex: none;
 }
-/* where the page does not open its code is closed: four lines, and under them, in the same box, the button */
+.run__row--closed {
+  flex-wrap: wrap;
+  row-gap: var(--s-3xs);
+  padding: var(--s-xs) var(--s-sm);
+}
+.run__row--closed .run__name {
+  flex-basis: 12rem;
+}
+/* Code alone: four lines, and under them, in the same box, the button. */
 .prose pre[data-closed] {
   overflow-y: hidden;
   margin-bottom: 0;
@@ -451,6 +459,11 @@ summary.callout__head::after {
 }
 .run__more > .morebtn {
   min-height: 36px;
+}
+.run > .run__more {
+  margin-bottom: 0;
+  padding-inline: var(--s-sm);
+  background: none;
 }
 .run__frame {
   display: block;

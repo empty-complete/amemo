@@ -5,7 +5,8 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import templates from "../../mocks/fixtures/templates.json";
 import { renderWithApp } from "../../test/render";
-import { FormRow } from "./fields";
+import { selectTrigger } from "../../test/select";
+import { FieldControl, FormRow } from "./fields";
 import { type Draft, emptyDraft, type Quantity, type Template } from "./proposal";
 
 const parameter = (templates as Template[]).find((t) => t.code === "parameter");
@@ -27,6 +28,23 @@ function Form({ outside }: { outside: Outside }) {
     </dl>
   );
 }
+
+test("empty selects show the words of the field", async () => {
+  const outside: Outside = { set: () => {}, now: () => null };
+  await renderWithApp(
+    <>
+      <Form outside={outside} />
+      <FieldControl
+        f={{ key: "place", path: "place", type: "choice", label: { ru: "Место" } }}
+        value=""
+        labels={{}}
+        onChange={() => {}}
+      />
+    </>,
+  );
+  act(() => outside.set({}));
+  for (const word of ["Величина", "Единица", "Место"]) expect(selectTrigger(word)).toHaveTextContent(word);
+});
 
 test("a number half typed stays as typed; a value set elsewhere is shown", async () => {
   const user = userEvent.setup();

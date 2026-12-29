@@ -1,6 +1,5 @@
 // A page with scripts in a text: the block «```html run» (spec of the web interface, «Страница со скриптами»). It is a
-// row with a button only where its frame is closed for certain; anywhere else it stays code. On the page of a record a
-// long one is closed: its first lines, and a button that shows the rest.
+// row with a button only where its frame is closed for certain. Elsewhere its name stands above the closed code.
 
 /** As much as the service takes (amemo/limits.py, RUN_BYTES). */
 const RUN_BYTES = 200 * 1024;
@@ -22,16 +21,26 @@ export function runsHere(port?: number | null): boolean {
 }
 
 /** Where a row stands (HtmlRun.tsx), and the page it opens. With `code` it only opens that block of code. */
-export type RunPlace = { node: HTMLElement; html: string; code?: HTMLElement };
+export type RunPlace = { node: HTMLElement; html: string; code?: HTMLElement; name?: string };
+
+/** Read only the title. In a template even the images of the page stay asleep. */
+function pageName(html: string) {
+  const page = document.createElement("template");
+  page.innerHTML = html;
+  return page.content.querySelector("title:not(svg title)")?.textContent?.trim().replace(/\s+/g, " ");
+}
 
 /** Puts a place for a row instead of each such block of a drawn text (markdownRenderer.ts marks them), or under it
- * where the page does not open. `runs`: it may open in this window (runsHere). */
-export function runPlaces(text: DocumentFragment, runs: boolean): RunPlace[] {
+ * where only the code is shown. `runs`: it may open in this window (runsHere); absent on another crystal and in
+ * earlier versions. */
+export function runPlaces(text: DocumentFragment, runs: boolean | undefined): RunPlace[] {
   const places: RunPlace[] = [];
   for (const block of text.querySelectorAll<HTMLElement>("pre[data-run]")) {
     const html = block.textContent ?? "";
     const node = document.createElement("div");
-    if (!runs || new TextEncoder().encode(html).length > RUN_BYTES) {
+    const here = runs !== undefined && new TextEncoder().encode(html).length <= RUN_BYTES;
+    const name = here ? pageName(html) : undefined;
+    if (!here || (!runs && !name)) {
       if (html.trimEnd().split("\n").length <= SHORT) continue;
       node.className = "run__more";
       block.dataset.closed = "true";
@@ -42,8 +51,15 @@ export function runPlaces(text: DocumentFragment, runs: boolean): RunPlace[] {
     node.className = "run";
     const line = block.dataset.block;
     if (line) node.dataset.block = line;
-    block.replaceWith(node);
-    places.push({ node, html });
+    if (runs) {
+      block.replaceWith(node);
+      places.push({ node, html, name });
+    } else {
+      delete block.dataset.block;
+      block.hidden = true;
+      block.before(node);
+      places.push({ node, html, name, code: block });
+    }
   }
   return places;
 }

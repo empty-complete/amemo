@@ -1,5 +1,5 @@
-// «Каталист: связал с «Канатная дорога», тег #расчёт · Вернуть · Перепроверить»: one line of what he did at the words
-// of the note. The names are links; a person has a small menu, because there he may be wrong.
+// «Каталист: связал с «Канатная дорога», тег #расчёт» and the buttons after it. The names are links; a person has
+// a small menu, because there he may be wrong.
 import { Dropdown, Label } from "@heroui/react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Fragment, type ReactNode, useRef, useState } from "react";
@@ -7,6 +7,7 @@ import { Button } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import type { components } from "../../api/schema";
 import { dayText } from "../../ui/format";
+import { Icon } from "../../ui/icons";
 import { recordPath } from "./ref";
 
 type Act = components["schemas"]["NoteAct"];
@@ -31,12 +32,14 @@ function Around({ text, children }: { text: string; children: ReactNode }) {
 
 export function CatalystLine({
   acts,
+  undoing,
   onUndo,
   onAgain,
   onOther,
   onNobody,
 }: {
   acts: Act[];
+  undoing?: boolean;
   onUndo: () => void;
   /** Absent: he will look again anyway. */
   onAgain?: () => void;
@@ -55,8 +58,9 @@ export function CatalystLine({
   const more = (count: number) => (
     <>
       {" "}
-      <button type="button" className="linkbtn" onClick={unfold}>
+      <button type="button" className="morebtn" aria-expanded={false} onClick={unfold}>
         {t("notes.more", { count })}
+        <Icon name="down" size={14} className="turns" />
       </button>
     </>
   );
@@ -105,27 +109,30 @@ export function CatalystLine({
   const shown = all ? pieces : pieces.slice(0, SHOWN);
   const rest = pieces.length - shown.length;
   return (
-    <p ref={line} className="catline" tabIndex={-1}>
-      {`${t("notes.start")} `}
-      {shown.map(([key, piece], i) => (
-        <Fragment key={key}>
-          {i > 0 && ", "}
-          {piece}
-        </Fragment>
-      ))}
-      {rest > 0 && more(rest)}
-      {" · "}
-      <button type="button" className="linkbtn" onClick={onUndo}>
-        {t("notes.undo")}
-      </button>
-      {onAgain && (
-        <>
-          {" · "}
-          <button type="button" className="linkbtn" onClick={onAgain}>
-            {t("record.look_again")}
-          </button>
-        </>
-      )}
+    <p ref={line} className="catline catline--acts" tabIndex={-1}>
+      <span>
+        {`${t("notes.start")} `}
+        {shown.map(([key, piece], i) => (
+          <Fragment key={key}>
+            {i > 0 && ", "}
+            {piece}
+          </Fragment>
+        ))}
+        {rest > 0 && more(rest)}
+      </span>{" "}
+      <span className="catline__acts">
+        <button type="button" className="smallbtn" aria-busy={undoing || undefined} onClick={onUndo}>
+          {t("notes.undo")}
+        </button>
+        {onAgain && (
+          <>
+            {" "}
+            <button type="button" className="smallbtn" onClick={onAgain}>
+              {t("record.look_again")}
+            </button>
+          </>
+        )}
+      </span>
     </p>
   );
 }

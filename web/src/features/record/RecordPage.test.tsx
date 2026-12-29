@@ -396,7 +396,7 @@ test.each(["list", "link"])("a failed page keeps the title from the %s", async (
   if (from === "link") client.setQueryData(["links", "previous"], [{ other: row }]);
   else client.setQueryData(["records", null, "pages"], { pages: [{ items: [row] }] });
   fail();
-  await screen.findByText("Текст не открылся");
+  await screen.findByText("Не удалось прочитать");
   expect(screen.getByRole("heading", { name: "Заметка" })).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "Повторить" }));
   await screen.findByRole("button", { name: "Править" });
@@ -411,7 +411,7 @@ test("a failed record never takes the title of the page replaced in its tab", as
   server.use(http.get("/api/v1/records/:ref", () => HttpResponse.error()));
   try {
     await renderWithApp(<RecordPage recordRef={N1} />, path, history);
-    await screen.findByText("Текст не открылся");
+    await screen.findByText("Не удалось прочитать");
     expect(screen.queryByRole("heading", { name: "Мачта" })).toBeNull();
   } finally {
     tabs.forget();

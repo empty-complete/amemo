@@ -60,13 +60,15 @@ export function SendVersion({
   const [failure, setFailure] = useState("");
   const seen = useQuery(versionsQ.sendPreview(version.recordRef, version.crystal.id));
   const p = seen.data;
-  // New tags have a line of their own. Keep the removed ones and the additions already in the crystal.
-  const tags = new Set(p?.new_tags);
   const renamed = !!p?.changes.some((c) => c.field === "label" && c.to === label);
-  const changes = fromServiceChanges(onceTitled(p?.changes ?? [], label))
-    .map((c) => (c.field === "tags" ? { ...c, added: c.added?.filter((x) => !tags.has(x)) } : c))
-    .filter((c) => c.field !== "tags" || c.added?.length || c.removed?.length);
-  const changed = changes.length > 0 || !!p?.new_tags.length;
+  const changes = fromServiceChanges(onceTitled(p?.changes ?? [], label));
+  // The outgoing text can name a tag that the comparison of the merged text did not list.
+  if (p?.new_tags.length) {
+    const tags = changes.find((c) => c.field === "tags");
+    const added = [...new Set([...(tags?.added ?? []), ...p.new_tags])];
+    if (tags) tags.added = added;
+    else changes.push({ field: "tags", pieces: [], added });
+  }
   const send = async () => {
     if (!p) return;
     setBusy(true);
@@ -136,16 +138,13 @@ export function SendVersion({
               <span>{t("versions.send.unproven")}</span>
             </p>
           )}
-          {changed ? (
-            <h3 className="vsend__h">{t("versions.send.changes")}</h3>
+          {changes.length > 0 ? (
+            <>
+              <h3 className="vsend__h">{t("versions.send.changes")}</h3>
+              <DiffFields changes={changes} plainBody />
+            </>
           ) : (
             <p className="vsend__note">{t("versions.send.no_changes")}</p>
-          )}
-          {changes.length > 0 && <DiffFields changes={changes} plainBody />}
-          {p.new_tags.length > 0 && (
-            <p className="vsend__note">
-              {t("versions.send.new_tags", { tags: p.new_tags.map((x) => `#${x}`).join(", ") })}
-            </p>
           )}
           {p.files.length > 0 && (
             <div className="vsend__files">
@@ -160,13 +159,10 @@ export function SendVersion({
             </div>
           )}
           {mentionsTotal(p) > 0 && (
-            <p className="crymerge__warn">
-              <Icon name="warn" />
-              <span>
-                {t("versions.send.mentions", { names: p.mentions.map((m) => m.label).join(", ") })}
-                {mentionsTotal(p) > p.mentions.length &&
-                  ` ${t("versions.send.mentions_more", { count: mentionsTotal(p) - p.mentions.length })}`}
-              </span>
+            <p className="vsend__note">
+              {t("versions.send.mentions", { names: p.mentions.map((m) => m.label).join(", ") })}
+              {mentionsTotal(p) > p.mentions.length &&
+                ` ${t("versions.send.mentions_more", { count: mentionsTotal(p) - p.mentions.length })}`}
             </p>
           )}
           {/* with files the list «Уйдут файлы:» above already says what leaves */}

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { SelectionPill } from "../../../ui/amorph/SelectionPill";
 import { IconButton } from "../../../ui/IconButton";
 import { play } from "../../../ui/motion/chips";
 import { fadeBehind, fadeIn, travels } from "../../../ui/motion/slide";
@@ -138,7 +139,7 @@ export function Strip({
   const choice = (what: Mode) => (
     <button
       type="button"
-      className="morebtn"
+      data-pill-key={what}
       aria-pressed={mode === what}
       disabled={!listening}
       onClick={() => mode !== what && toggle()}
@@ -188,7 +189,9 @@ export function Strip({
                 </span>
                 {canChange && listening && (
                   <div className="voice__modes">
-                    {choice("insert")} · {choice("change")}
+                    <SelectionPill className="chosen-mark" selected={mode} />
+                    {choice("insert")}
+                    {choice("change")}
                   </div>
                 )}
               </div>

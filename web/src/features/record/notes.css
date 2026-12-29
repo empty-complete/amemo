@@ -15,16 +15,29 @@
   color: var(--muted);
   overflow-wrap: anywhere;
 }
-.catline .linkbtn,
-.catask__done .linkbtn {
+.catline--acts,
+.catask__done,
+.catline__acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2xs) var(--s-xs);
+}
+.rec[data-room="phone"] .catline__acts {
+  flex-basis: 100%;
+}
+.rec[data-room="phone"] .catline__acts .smallbtn {
+  height: 2.75rem;
+}
+.catline :is(.linkbtn, .morebtn) {
   color: var(--ink-2);
   text-align: start;
 }
-/* a name has the thin line of every link on the page (page.css), a deed has none */
-.catline .linkbtn:not([aria-haspopup], :hover),
-.catask__done .linkbtn:not(:hover) {
-  text-decoration: none;
+.catline .morebtn {
+  min-height: 1.25rem;
+  white-space: nowrap;
 }
+/* a name has the thin line of every link on the page (page.css) */
 .catline :is(a, .linkbtn[aria-haspopup]) {
   color: inherit;
   text-decoration: underline;

@@ -32,7 +32,7 @@ export type PicturePlace = {
   pasted?: readonly string[];
   /** Another version of the record: a picture is drawn when it is here already, and nothing is offered. */
   kept?: boolean;
-  /** Its pages with scripts have a button (text/run.ts); anywhere else they stay code. */
+  /** Its pages with scripts open here (true), name the computer (false), or stay code (absent). */
   runs?: boolean;
 };
 

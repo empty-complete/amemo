@@ -360,9 +360,8 @@ test("a refused text: elsewhere a line names it, and the page of its record has 
   flushAll();
   expect(await screen.findByText(`Не записалось: «${TYPED}». ${REASON}`)).toBeInTheDocument();
   await back();
-  const why = await line("Не записалось: укажите единицу измерения");
-  // the words say it all: no mark beside them
-  expect(buttons(why)).toEqual(["Исправить"]);
+  const why = await line("Не записалось");
+  expect(buttons(why)).toEqual([`${REASON}.`, "Исправить"]);
   expect(heading()).toHaveTextContent(TYPED);
   await press(user, "Исправить", why);
   expect(await title()).toHaveValue(TYPED);
@@ -575,7 +574,8 @@ test("what is typed in «Исходник» is saved by the pencil too; one that
   await user.click(await pencil());
   await inSource("kind: note", "kind: [");
   await user.click(await pencil());
-  const why = await line("Не записалось: исходник не читается");
+  const why = await line("Не записалось");
+  expect(buttons(why)).toEqual(["Исходник не читается.", "Исправить"]);
   expect(landing(ID)).toBe(false);
   await press(user, "Исправить", why);
   expect(await source()).toHaveTextContent("kind: [");
@@ -856,6 +856,7 @@ test("a draft of 0.1.0a19 is on the page with a line; «⋯» puts it away, and 
   expect(screen.getByText("Убрано")).toBeInTheDocument();
   await press(user, "Вернуть");
   const again = await line("Не записалось");
+  expect(buttons(again)).toEqual(["amemo не отвечает. Ваш текст не пропал.", "Повторить"]);
   expect(heading()).toHaveTextContent(TYPED);
   // it goes out only with a press
   expect(landing(ID)).toBe(false);
@@ -901,7 +902,7 @@ test("the person has put another text in the place of the typed one: the line na
   leave(HELD);
   await openPage();
   const left = await line("Ваши правки не записаны");
-  expect(within(left).getByRole("button", { name: JOIN })).toBeInTheDocument();
+  expect(buttons(left)).toEqual(["Запись изменилась, пока вы писали. Ваш текст не пропал.", JOIN]);
   expect(heading()).toHaveTextContent(TYPED);
 });
 
@@ -1085,7 +1086,7 @@ test("an «Исходник» that cannot be read is mended first, and joined af
   noDispute();
   leaveSource("kind: note", BROKEN, { state: "refused", why: "исходник не читается" });
   const { user } = await openPage();
-  await press(user, "Исправить", await line("Не записалось: исходник не читается"));
+  await press(user, "Исправить", await line("Не записалось"));
   expect(await source()).toHaveTextContent(BROKEN);
   await retype(BROKEN, "kind: note");
   await retype(`# ${OLD}`, `# ${TYPED}`);
@@ -1121,7 +1122,7 @@ test("the versions say that a text is not saved: they save it, or lead back to i
   await press(user, "Сохранить", await line(HIDDEN));
   await screen.findByText("Сохранено");
   flushAll();
-  await press(user, "Исправить", await line("Не записалось: укажите единицу измерения"));
+  await press(user, "Исправить", await line("Не записалось"));
   expect(await title()).toHaveValue(TYPED);
   expect(seen.sent).toHaveLength(1);
 });

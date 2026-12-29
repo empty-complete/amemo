@@ -99,10 +99,16 @@ test("на телефоне видна стрелка кристалла, «Ве
   expect(src("record/Tools.tsx")).toContain('isDisabled={window.matchMedia?.("(pointer: coarse)").matches}');
 });
 
-test("на телефоне в правке имя связанной записи во всю ширину, значение и ✕ под ним", () => {
+test("на телефоне ввод помещается рядом с метками, ✕ связи с краю и со значением, и без него", () => {
   const css = src("write/write.css");
+  expect(css).toContain(".refs :is(.suggest__wrap, .refs__box, .fld--inline) {\n  min-width: 2rem;");
+  expect(css).toContain(".refs > .refs__box {\n  flex: 1 1 2rem;");
   const rows = '.rec[data-room="phone"] .links[data-writing] .facts__row--links';
   expect(css).toContain(`${rows} {\n  grid-template-columns: minmax(0, 1fr);`);
+  expect(css).toContain(
+    `${rows} > dd {\n  grid-column: 1;\n  grid-template-columns: minmax(0, 1fr) 2.75rem;`,
+  );
+  expect(css).toContain(`${rows} > dd > .tie {\n  grid-column: 2;`);
   expect(css).toContain(`${rows} > dd:has(> .facts__value) > a {\n  grid-column: 1 / -1;`);
 });
 
@@ -122,9 +128,10 @@ test("широкий текст растёт вправо, действия со
   expect(css).toContain(".links[data-writing] .rowgrid__row {\n  margin-inline-end: 0;");
 });
 
-test("причина недействительной подписи на выбранной версии читается как дата", () => {
+test("дата со временем не отнимает место у подписи и кода версии", () => {
   const css = src("versions/versions.css");
-  expect(css).toMatch(/\.vs__row\[aria-current\] > :is\([^)]*\.vs__why\) \{\s*color: var\(--ink-2\)/);
+  expect(css).toContain(".vs__when {\n  grid-column: 1 / -1;");
+  expect(css).toContain(".vs__row > .why {\n  color: var(--warn);");
 });
 
 test("решения стоят рядом одинаковыми по ширине, история телефона – лист от края до края", () => {
@@ -133,4 +140,5 @@ test("решения стоят рядом одинаковыми по шири�
     expect(css).toMatch(new RegExp(`\n\\${row} \\{[^}]*grid-auto-columns: 1fr;`));
   expect(css).toContain(".vcard__rows > .unfold {\n  border-radius: 0 0 var(--r-panel) var(--r-panel);");
   expect(css).toContain(".vcard .vs__item > .vs__row {\n  border-radius: 0;");
+  expect(css).toMatch(/\.vcard__head > button\[aria-controls\] \{[^}]*padding: 0 1rem 0 0\.75rem;/);
 });

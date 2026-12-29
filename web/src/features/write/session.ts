@@ -389,14 +389,27 @@ export function sessionLine(waits: Waits, why?: string, at = { seen: false, serv
       return { text: "session.signin", act, sign: false, drop: false };
     }
     case "failed":
-      return { text: "session.failed", act: again, sign: true, drop: false };
+    case "typed":
+      return {
+        text: "session.failed",
+        why: "drafts.why.silent",
+        act: again,
+        sign: true,
+        drop: waits === "typed",
+      };
     case "full":
       return { text: "session.full", act: save, sign: true, drop: false };
     case "held":
       return { text: "session.held", act: save, sign: false, drop: true };
     case "refused": {
       const act = { word: "session.fix", does: "open" } as const;
-      return { text: why ? "session.refused" : "session.failed", act, sign: true, drop: true };
+      return {
+        text: "session.not_saved",
+        why: why ? undefined : "drafts.why.rejected",
+        act,
+        sign: true,
+        drop: true,
+      };
     }
     case "changed":
       return { text: "session.changed", act: compare, sign: true, drop: true };
@@ -405,9 +418,7 @@ export function sessionLine(waits: Waits, why?: string, at = { seen: false, serv
       const copy = { word: "session.copy", does: "copy" } as const;
       return { text: "session.lost", act: at.server ? copy : own, sign: true, drop: true };
     }
-    case "typed":
-      return { text: "session.failed", act: again, sign: true, drop: true };
     case "old":
-      return { text: "session.mine", act: compare, sign: true, drop: true };
+      return { text: "session.mine", why: "session.mine_why", act: compare, sign: true, drop: true };
   }
 }

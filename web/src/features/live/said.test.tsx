@@ -81,7 +81,6 @@ describe("the words of a shared text", () => {
   it("why a shared text ended: the words, and a sentence only where one is needed", async () => {
     const alone = "Дальше пишете только вы";
     const why = {
-      full: "Здесь уже пишут столько людей, сколько можно.",
       other_tab: "Эта запись уже открыта для письма в другой вкладке.",
       private: "Личное в общий текст не попадает.",
       too_long: "Текст слишком длинный, чтобы писать вместе.",
@@ -90,6 +89,7 @@ describe("the words of a shared text", () => {
     };
     for (const [failed, text] of Object.entries(why))
       expect(await line({ failed })).toEqual({ ...plain(alone), why: text });
+    expect(await line({ failed: "full" })).toEqual(plain("Мест нет, пишете отдельно"));
     expect(await line({ failed: "nobody", asked: "Борис" })).toEqual(plain("Борис больше не пишет"));
     expect(await line({ failed: "nobody" })).toEqual(plain(alone));
     // the room is gone, and the text goes on in the ordinary editor

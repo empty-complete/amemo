@@ -14,7 +14,6 @@ const SAVED_FOR = 5000; // ms: «Записано: Борис, 14:32» stands th
 
 /** The reasons that are explained under the mark; of any other one the words say enough. */
 const WHY: Record<string, string> = {
-  full: "live.why.full",
   other_tab: "live.why.other_tab",
   private: "live.why.private",
   too_long: "live.why.too_long",
@@ -116,6 +115,7 @@ export function useSharedSaid(together: Together, alone: Ended | null): Said | n
   const why = together.failed ?? alone;
   if (!why) return null;
   if (why === "offline") return offlineSaid(t);
+  if (why === "full") return { words: t("live.full") };
   if (why === "nobody" && asked) return { words: t("live.gone", { name: asked }) };
   return { words: t("live.alone"), why: whyOf(t, why) };
 }

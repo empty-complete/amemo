@@ -22,6 +22,7 @@ import { watchHolds } from "../../app/shell/hold";
 import { Unfold } from "../../ui/Fold";
 import { Icon } from "../../ui/icons";
 import { type MenuRow, StepMenu } from "../../ui/StepMenu";
+import { Why } from "../../ui/Why";
 import { type ChangeEvent, eventText, isMerge, visibleEvent } from "../changes/event";
 import { FamilyRows } from "./FamilyRows";
 import { rowsOf, technical } from "./rows";
@@ -35,6 +36,8 @@ import "./i18n/load";
 import "./versions.css";
 
 type Member = components["schemas"]["FamilyMember"];
+
+const dayOf = (node: VersionNode) => new Date(node.at).toDateString();
 
 /** Into sight, and no further than that. */
 export function nearest(row: HTMLElement | null | undefined) {
@@ -92,6 +95,18 @@ export function VersionList({
   const lang = i18n.language;
   const list = useRef<HTMLOListElement>(null);
   const rows = useMemo(() => rowsOf(graph, shown), [graph, shown]);
+  // Count local days, including the versions behind «Ещё», but not «Другие изменения».
+  const days = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const row of rows) {
+      const nodes = "fold" in row ? row.fold : [row.node];
+      for (const node of nodes) {
+        const day = dayOf(node);
+        counts.set(day, (counts.get(day) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [rows]);
   const { lane, words } = useMemo(() => {
     const nodes = rows.flatMap((row) => ("node" in row ? row.node : []));
     return lanesOf(graph, recordRef, nodes);
@@ -191,15 +206,21 @@ export function VersionList({
                   tabIndex={node.id === first ? 0 : -1}
                   onClick={() => onChoose(node.id)}
                 >
-                  <span className="vs__who">
-                    <Who node={node} />
+                  <span className="vs__when">
+                    <span className="vs__who">
+                      <Who node={node} />
+                    </span>
+                    <time dateTime={node.at} data-tip={wholeDate(node.at, lang)}>
+                      {shortDate(node.at, lang, (days.get(dayOf(node)) ?? 0) > 1)}
+                    </time>
                   </span>
-                  <time dateTime={node.at} data-tip={wholeDate(node.at, lang)}>
-                    {shortDate(node.at, lang)}
-                  </time>
-                  <span className="vs__what" data-warn={word?.warn || undefined} data-tip="">
-                    {word?.text}
-                  </span>
+                  {node.sign?.state === "bad" ? (
+                    <Why words={t("page.signature")} text={t("versions.after_sign")} warn inside />
+                  ) : (
+                    <span className="vs__what" data-warn={word?.warn || undefined} data-tip="">
+                      {word?.text}
+                    </span>
+                  )}
                   <span className="vs__code">
                     {node.id === compared && (
                       <span role="img" aria-label={t("versions.compared")} data-tip={t("versions.compared")}>
@@ -208,7 +229,6 @@ export function VersionList({
                     )}
                     {code}
                   </span>
-                  {node.sign?.state === "bad" && <span className="vs__why">{t("versions.after_sign")}</span>}
                 </button>
                 <StepMenu
                   aside

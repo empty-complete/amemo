@@ -4,10 +4,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { draftText, NEW } from "../write/drafts";
 import { endText } from "../write/land";
-import { type Act, lostWords, sessionLine, type Waits } from "../write/session";
+import { type Act, asSentence, lostWords, sessionLine, type Waits } from "../write/session";
 import { copyText } from "./copyText";
 import type { Said } from "./StateLine";
 import type { Typed } from "./typed";
+import "../write/i18n/load";
 
 export interface TextDeeds {
   /** Opens the editor with the text. */
@@ -27,17 +28,21 @@ export function useTextWords() {
     const { key, name, seen, server, since, mine, replaced, lost } = typed;
     const { text, sign, why: hint } = sessionLine(waits, why, { seen, server });
     let words = text;
+    let reason = hint && t(hint);
+    if (waits === "closed") reason = lostWords(lost ?? "closed", name);
+    if (waits === "refused" && why) reason = asSentence(why);
     // nobody has seen a new record yet; of a stored one only what was typed over it is hidden
     if (waits === "held" && key?.startsWith(NEW)) words = "session.held_new";
     // a deed of the person here is known at once, the rest by the versions
-    if (waits === "changed" && replaced) words = "session.replaced";
-    else if (waits === "changed" && mine) words = "session.mine";
-    else if (waits === "changed" && since.length)
+    if (waits === "changed" && (replaced || mine)) {
+      words = replaced ? "session.replaced" : "session.mine";
+      reason = t("session.mine_why");
+    } else if (waits === "changed" && since.length)
       words = since.length > 1 ? "session.changed_many" : "session.changed_by";
     return {
-      words: t(words, { why, who: since.join(", ") }),
+      words: t(words, { who: since.join(", ") }),
       warn: sign,
-      why: waits === "closed" ? lostWords(lost ?? "closed", name) : hint && t(hint),
+      why: reason,
     };
   };
 }

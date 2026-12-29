@@ -175,7 +175,8 @@ test("пустой заголовок — строка говорит, чего 
   await user.clear(await screen.findByRole("textbox", { name: "Название" }));
   await user.click(screen.getByRole("button", { name: "Готово" }));
   await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 50));
-  expect(await screen.findByText("Не записалось: нет названия")).toBeInTheDocument();
+  expect(await screen.findByText("Не записалось")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Нет названия." })).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Исправить" }));
   expect(await screen.findByText("Нужен заголовок")).toBeInTheDocument();
   const title = screen.getByRole("textbox", { name: "Название" });
