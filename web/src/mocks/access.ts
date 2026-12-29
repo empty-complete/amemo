@@ -123,6 +123,7 @@ export const cloudMock = {
     };
     rightsMock.state.given.set(`grant:${grant.id}`, given);
     db.access = { ...db.access, grants: [grant, ...db.access.grants] };
+    rightsMock.save();
   },
 };
 
@@ -213,6 +214,7 @@ export const accessHandlers = [
     };
     db.access = { grants: [grant, ...grants], restored: restored.filter((g) => g !== old) };
     rightsMock.state.given.set(`grant:${id}`, given);
+    rightsMock.save();
     db.save();
     const address = outside ? access.enabled && access.connector_url : "http://127.0.0.1:8767/mcp";
     const ready = { address: address || null, texts: address ? texts(address, key) : null };
@@ -239,6 +241,7 @@ export const accessHandlers = [
       if (row) needsMock.gone.delete(row.key);
       db.show.gone = [...needsMock.gone];
       rightsMock.state.given.delete(`grant:${params.id}`);
+      rightsMock.save();
     }
     db.access = { grants: left(grants), restored: left(restored) };
     db.save();

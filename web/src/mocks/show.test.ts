@@ -14,6 +14,7 @@ import { resetUpdates } from "./handlers-u";
 import { needsMock } from "./needs";
 import { server } from "./node";
 import { peopleMock } from "./people";
+import { rightsMock } from "./rights";
 import { prepareShow, showMode, startShow } from "./show";
 import { TEAM } from "./team";
 import { CLOUD_REF, R, VERSIONED } from "./versions";
@@ -31,9 +32,9 @@ afterEach(() => {
 });
 
 // setup.ts checks the JSON of every call against the OpenAPI contract.
-async function call<T>(path: string, body?: unknown): Promise<T> {
+async function call<T>(path: string, body?: unknown, method = body === undefined ? "GET" : "POST"): Promise<T> {
   const response = await fetch(`${location.origin}/api/v1/${path}`, {
-    method: body === undefined ? "GET" : "POST",
+    method,
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
@@ -130,6 +131,22 @@ test("first launch signs a card, then the apps step stays passed across reloads"
   prepareShow("first");
   expect(await call("connections")).toMatchObject({ wizard_due: false });
   expect(await call("identity")).toMatchObject({ card_step: "passed" });
+});
+
+test("the cloud grant keeps the actual rights and subsequent choices on reload", async () => {
+  prepareShow("sample");
+  const who = `grant:${db.access.grants[0]?.id}`;
+  const read = () => call<S["Rights"]>(`rights?who=${who}`);
+  const initial = await read();
+  rightsMock.reset();
+  prepareShow("sample");
+  expect(await read()).toEqual(initial);
+  const change = { who, version: initial.version, crystal: TEAM, mode: "deny" };
+  const changed = await call<S["Rights"]>("rights", change, "PUT");
+  expect(changed.crystals.find((c) => c.id === TEAM)?.effective).toBe("deny");
+  rightsMock.reset();
+  prepareShow("sample");
+  expect(await read()).toEqual(changed);
 });
 
 test("a sign-in waits for its code, becomes a grant and can be undone from news", async () => {

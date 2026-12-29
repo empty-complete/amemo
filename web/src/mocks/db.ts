@@ -12,6 +12,7 @@ import reviewItemsFx from "./fixtures/review-items.json";
 import reviewViewsFx from "./fixtures/review-views.json";
 import templatesFx from "./fixtures/templates.json";
 import type { Own } from "./people";
+import type { Given } from "./rights";
 
 const clone = <T>(x: T): T => structuredClone(x);
 
@@ -41,6 +42,11 @@ type SampleState = {
   wizard: boolean;
   card?: Own;
   gone?: string[];
+  rights?: {
+    version: number;
+    given: [string, Given][];
+    chosen: [string, components["schemas"]["CatalystPolicyMode"]][];
+  };
   vetoes?: components["schemas"]["LinkVetoView"][];
   edits: Record<string, Record<string, { row: Summary; view: View }>>;
 };

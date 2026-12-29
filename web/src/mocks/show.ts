@@ -106,6 +106,13 @@ function people() {
 function settings(restored: boolean) {
   resetConnections(...SAMPLES.show(!!db.show?.wizard));
   cloudMock.open();
+  rightsMock.reset();
+  const rights = db.show?.rights;
+  if (rights) {
+    rightsMock.state.version = rights.version;
+    rightsMock.state.given = new Map(rights.given);
+    rightsMock.state.chosen = new Map(rights.chosen);
+  }
   if (!restored) {
     cloudMock.window();
     const ask = cloudMock.ask({ client_name: "Claude Cloud" });

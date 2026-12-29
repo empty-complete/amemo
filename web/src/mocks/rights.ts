@@ -35,6 +35,11 @@ const state = {
 
 export const rightsMock = {
   state,
+  save() {
+    if (!db.show) return;
+    db.show.rights = { version: state.version, given: [...state.given], chosen: [...state.chosen] };
+    db.save();
+  },
   reset() {
     state.version = 0;
     for (const map of [state.chosen, state.server, state.folders, state.given]) map.clear();
@@ -211,6 +216,7 @@ export const handlersRights = [
       if (!give(who, change)) return problem(404, "not_found");
       state.version++;
       state.due = false;
+      rightsMock.save();
       return HttpResponse.json(view(who));
     }
     // a choice equal to what holds without it is not kept
@@ -221,6 +227,7 @@ export const handlersRights = [
     if (mode && mode !== without) state.chosen.set(key, mode);
     state.version++;
     if (who !== "catalyst") state.due = false;
+    rightsMock.save();
     return HttpResponse.json(view(who));
   }),
   http.get("/api/v1/rights/notice", () => HttpResponse.json({ due: state.due })),
@@ -232,6 +239,7 @@ export const handlersRights = [
       state.version++;
     }
     state.due = false;
+    rightsMock.save();
     return HttpResponse.json({ due: false });
   }),
 ];
