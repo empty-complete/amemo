@@ -297,7 +297,7 @@ test("a refused join of a known person: the two numbers stand once, in the windo
   expect(rows).toEqual([S.number_asks + shownId(offered), S.number_was + shownId(known)]);
   expect(within(dialog).getByText("Называет себя автором 128 записей")).toBeInTheDocument();
   // the role the click gives (read-11)
-  expect(within(dialog).getByText(/^Анна · участник$/i)).toBeInTheDocument();
+  expect(within(dialog).getByText("Анна · Участник")).toBeInTheDocument();
   expect(answered).toEqual([]);
   await userEvent.click(within(dialog).getByRole("button", { name: S.is_author }));
   await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
@@ -365,7 +365,7 @@ test("a signed request of an author is accepted at once with the chosen role; a 
   // the signature proves the uid, not the name typed beside it
   expect(within(removed).getByText("Называет себя: Анна")).toBeInTheDocument();
   const user = userEvent.setup();
-  await chooseValue(user, "Роль: читатель", "member", author);
+  await chooseValue(user, "Роль: Читатель", "member", author);
   await user.click(within(author).getByRole("button", { name: S.accept }));
   await waitFor(() =>
     expect(answered).toEqual([
@@ -375,7 +375,7 @@ test("a signed request of an author is accepted at once with the chosen role; a 
   expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   await user.click(within(removed).getByRole("button", { name: S.readmit }));
   const dialog = await screen.findByRole("alertdialog");
-  expect(within(dialog).getByText(/^Ольга · читатель$/i)).toBeInTheDocument();
+  expect(within(dialog).getByText("Ольга · Читатель")).toBeInTheDocument();
   expect(within(dialog).getByText(`Доступ закрыт ${REMOVED} · Называет себя: Анна`)).toBeInTheDocument();
   await user.click(within(dialog).getByRole("button", { name: S.readmit }));
   await waitFor(() => expect(answered).toHaveLength(2));

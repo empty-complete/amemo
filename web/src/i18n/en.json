@@ -1992,9 +1992,9 @@
       "crystal_taken": "The server claims this crystal. Nothing was sent. Tell the administrator."
     },
     "roles": {
-      "reader": "reader",
-      "member": "member",
-      "admin": "administrator"
+      "reader": "Reader",
+      "member": "Member",
+      "admin": "Admin"
     },
     "state": {
       "in_sync": "Everything is sent and received.",
