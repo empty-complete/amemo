@@ -14,6 +14,7 @@ import { ApiError } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { Check } from "../../ui/Check";
 import { Icon } from "../../ui/icons";
+import { useStays } from "../../ui/Leaving";
 import { Window, WindowFoot } from "../../ui/Window";
 import "./i18n/load";
 import "./lookup.css";
@@ -55,6 +56,7 @@ export function Lookup({
 }) {
   const { t } = useTranslation();
   const client = useQueryClient();
+  const here = useStays();
   const one = new Set(cards).size === 1;
   const [job, setJob] = useState<string | null>(started ?? null);
   const [picks, setPicks] = useState<Pick[] | null>(null);
@@ -63,7 +65,7 @@ export function Lookup({
   const plan = useQuery({
     queryKey: ["lookup-plan", cards],
     queryFn: async () => data(await api.POST("/documents/lookup", { body: { cards } })) as Plan,
-    enabled: job === null,
+    enabled: here && job === null,
     // the line names what leaves: always asked anew, never an old answer of a card edited since
     staleTime: 0,
     gcTime: 0,
@@ -80,7 +82,7 @@ export function Lookup({
   const results = useQuery({
     queryKey: ["lookup", job],
     queryFn: async () => data(await api.POST("/documents/lookup", { body: { job: job ?? "" } })) as Results,
-    enabled: job !== null,
+    enabled: here && job !== null,
     staleTime: Number.POSITIVE_INFINITY,
     refetchInterval: (q) => (q.state.data?.job.state === "running" ? 1000 : false),
   });

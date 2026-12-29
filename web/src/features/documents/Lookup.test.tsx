@@ -5,7 +5,9 @@ import userEvent from "@testing-library/user-event";
 import { delay, HttpResponse, http } from "msw";
 import { useState } from "react";
 import { server } from "../../mocks/node";
+import { holdLeaving } from "../../test/leaving";
 import { renderWithApp } from "../../test/render";
+import { Leaving } from "../../ui/Leaving";
 import { Lookup } from "./Lookup";
 
 const JOB = "0193b7c2-5e1a-7d40-9f2e-0000000000b1";
@@ -105,7 +107,7 @@ test("a set whose card is gone is written for the others and the window names wh
 /** The window of a set from the bar, gone after it closes. */
 function OfJob() {
   const [open, setOpen] = useState(true);
-  return open ? <Lookup cards={[]} job={JOB} onClose={() => setOpen(false)} /> : <p>closed</p>;
+  return <Leaving>{open && <Lookup cards={[]} job={JOB} onClose={() => setOpen(false)} />}</Leaving>;
 }
 
 test("an accepted set opened again is read anew, and the press names how many rows were shown", async () => {
@@ -113,8 +115,17 @@ test("an accepted set opened again is read anew, and the press names how many ro
   const asked: unknown[] = [];
   mock(asked);
   const { client } = await renderWithApp(<OfJob />);
-  await userEvent.click(await screen.findByRole("button", { name: "Принять" }));
-  expect(await screen.findByText("closed")).toBeInTheDocument();
+  const dialog = await screen.findByRole("dialog");
+  const accept = await screen.findByRole("button", { name: "Принять" });
+  await waitFor(() => expect(accept).toBeEnabled());
+  const leave = holdLeaving();
+  await userEvent.click(accept);
+  await waitFor(() => expect(dialog.closest(".modal-overlay")).toHaveAttribute("inert"));
+  expect(client.isFetching({ queryKey: ["lookup", JOB] })).toBe(0);
+  expect(client.getQueryData(["lookup", JOB])).toBeUndefined();
+  await leave.done();
+  expect(dialog).not.toBeInTheDocument();
+  expect(asked).toHaveLength(2);
   expect(asked).toContainEqual(expect.objectContaining({ job: JOB, shown: 40 }));
   expect(client.getQueryData(["lookup", JOB])).toBeUndefined();
 });
