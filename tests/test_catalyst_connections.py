@@ -248,9 +248,10 @@ def news(client, pg):
 #   a new key or price       amount_spent, key_changed yes  S P         S P          changed connections
 #   the independent check    independent_review        yes  S P         S P          the same
 #   the same                                           no   S R         S R          –
-#   no runs a day at all     runs_limit                yes  S P         S P          that number, connections
+#   no runs a day at all     runs_limit                yes  S P         S P          that number, connections, the
+#                                                                                    helper's model, the order
 #   the same                                           no   S           S            the same
-#   no key can be paid       key_budget                no   S           S            a greater sum, connections
+#   no key can be paid       key_budget                no   S           S            a greater sum, the same
 #   the paid answer is lost  no question               –    S           S            – (a check: held by that name)
 #   0.1.0a19: a limit as a question                         as six tries over        the next tick (a new wait)
 # A check of a crystal (its report) has R beside S in every wait that names no ready key: the sign-in is tried now.
@@ -590,6 +591,32 @@ def test_no_daily_runs_is_a_question_without_an_automatic_try(compare, pg, monke
     client.put("/api/v1/catalyst/settings", json={"runs": 2}).raise_for_status()
     run(client)
     assert the_job(client, pg)[1]["state"] in ("completed", "partial") and len(calls) == 2
+
+
+def test_another_model_for_the_helper_wakes_the_question_no_press_can_move(compare, pg, monkeypatch):
+    client, body, calls = compare
+    signin(monkeypatch)
+    keyed(client, pg, cost=0)
+    settings = "/api/v1/catalyst/settings"
+    now = client.get(settings).json()
+    key = next(c for c in now["choices"]["dialectician"] if c["client"] == "codex-api")
+    client.put(settings, json={"roles": {"dialectician": key}}).raise_for_status()
+    client.post(URL, json=body).raise_for_status()
+
+    def asked():
+        run(client)
+        _, row = the_job(client, pg)
+        assert (row["state"], row["proposal"]["switch"]) == ("waiting_user", "key_budget") and not calls
+        assert pg.execute("SELECT retry_at FROM catalyst_job").fetchone() == (None,)
+
+    asked()
+    client.put(settings, json={"order": now["order"][::-1]}).raise_for_status()
+    assert pg.execute("SELECT retry_at<=now() FROM catalyst_job").fetchone() == (True,)
+    asked()     # the helper still has the key alone, and the key has no sum
+    client.put(settings, json={"roles": {}}).raise_for_status()
+    run(client, rounds=3)
+    assert [c for c, _, _ in calls] == ["claude-code"] * 2
+    assert the_job(client, pg)[1]["state"] in ("completed", "partial")
 
 
 def test_the_wait_follows_the_reset_time_the_client_names(compare, pg, monkeypatch):
