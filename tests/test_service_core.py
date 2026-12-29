@@ -583,6 +583,19 @@ def test_problem_details(serve):
     assert is_problem(serve(routes=[raising(check)]).get("/api/v1/boom"), 422, "check_rejected")["issues"] == [issue]
 
 
+def test_refusal_log_keeps_diagnostics_without_record_text(serve, caplog):
+    with caplog.at_level(logging.INFO, logger="amemo.service"):
+        missing = problems.Problem(409, "settings", "broken TOML at line 3", records=["record title"])
+        is_problem(serve(routes=[raising(missing)]).get("/api/v1/boom"), 409, "settings")
+        detail = "errors: 1; first: @a: body: record text"
+        rejected = problems.Problem(422, "check_rejected", detail)
+        reply = serve(routes=[raising(rejected)]).get("/api/v1/boom")
+        assert is_problem(reply, 422, "check_rejected")["detail"] == detail
+    assert "409 settings: broken TOML at line 3" in caplog.text
+    assert "422 check_rejected: errors: 1" in caplog.text
+    assert "record text" not in caplog.text and "record title" not in caplog.text
+
+
 def test_problem_extensions_do_not_replace_main_fields(serve):
     """Детали BundleError с ключами detail, headers, status, type, title не ломают ответ и не заменяют поля."""
     exc = bundle.BundleError("подборка не принята", code="bundle_key_collision", detail="чужое", headers={"x": 1},

@@ -100,7 +100,7 @@ export function offlineError(cause: unknown): ApiError {
   return new ApiError(0, i18n.t("region.offline"), cause instanceof Error ? cause.message : undefined);
 }
 
-/** Подробность службы остаётся в ApiError для журнала и копирования. */
+/** Подробность остаётся в ApiError. Отказы пишет в журнал сама служба. */
 export function problemText(err: ApiError): string {
   const text = plainText(err);
   // a file that moved was looked for, but a limit stopped the search: it may still lie somewhere
