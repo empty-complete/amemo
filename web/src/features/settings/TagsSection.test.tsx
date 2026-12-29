@@ -243,7 +243,7 @@ test("retiring links prevents Undo without turning a successful rename into an e
   expect(screen.queryByRole("button", { name: "Вернуть" })).toBeNull();
 });
 
-test("partial changes link to the records that kept the tag and cannot be undone", async () => {
+test("a partial rename links to New for decisions and to the old tag for a cloud crystal", async () => {
   asLocalPerson();
   tagged(["метрология"]);
   server.use(
@@ -262,7 +262,7 @@ test("partial changes link to the records that kept the tag and cannot be undone
   );
   const close = vi.spyOn(settingsWindow, "close");
   const user = userEvent.setup();
-  await renderWithApp(<Page />);
+  const { router } = await renderWithApp(<Page />);
   await choose(user, "метрология");
   await user.type(screen.getByRole("textbox"), "x{Enter}");
   const status = await screen.findByRole("alert");
@@ -270,17 +270,19 @@ test("partial changes link to the records that kept the tag and cannot be undone
   const pending = within(status).getByRole("link", {
     name: "Ждут вашего решения в «Новом», тег остался: 3",
   });
-  expect(pending.getAttribute("href")).toContain("/records?tag=");
-  expect(decodeURIComponent(pending.getAttribute("href") ?? "")).toContain("метрология");
-  expect(pending.getAttribute("href")).not.toContain("crystal=");
+  expect(pending).toHaveAttribute("href", "/news");
   const team = within(status).getByRole("link", { name: "«Команда» — облачный кристалл, тег остался: 2" });
   // the records of the cloud crystal open there, whatever the switcher says
+  expect(team.getAttribute("href")).toContain("/records?tag=");
+  expect(decodeURIComponent(team.getAttribute("href") ?? "")).toContain("метрология");
   expect(team.getAttribute("href")).toContain(`crystal=${TEAM}`);
   expect(screen.queryByRole("button", { name: "Вернуть" })).toBeNull();
   rememberCrystal(TEAM);
   await user.click(pending);
   expect(close).toHaveBeenCalled();
-  expect(localStorage.getItem("amemo.crystal")).toBeNull();
+  await waitFor(() => expect(router.state.location.pathname).toBe("/news"));
+  expect(localStorage.getItem("amemo.crystal")).toBe(TEAM);
+  rememberCrystal(null);
 });
 
 test("nothing changed says so; a gone tag closes the edit; another error stays under the field", async () => {
