@@ -5849,7 +5849,10 @@ const scenes = {
     await shot(page, "84-pass-card-edit", { dialog: await box(edit) });
     await edit.getByRole("button", { name: t("people.card.cancel"), exact: true }).click();
     // a new word is not dropped without a question
-    await edit.getByRole("button", { name: t("window.close"), exact: true }).last().click();
+    await edit
+      .getByRole("button", { name: t("window.close"), exact: true })
+      .last()
+      .click();
     await edit.waitFor({ state: "detached" });
   },
   // 80–83. «Личный ключ» (net-5): строка с ключом (его сделала подпись в сцене 00), окно «Сохранить ключ» (окно системы

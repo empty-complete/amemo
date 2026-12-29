@@ -168,7 +168,11 @@ export function sourceFields(
   if (read.kind === before.kind || !before.asked?.length) return read;
   const form = forms?.find((x) => x.code === read.kind);
   if (!form) return read;
-  const next = fieldsForKind(read, forms?.find((x) => x.code === before.kind), form);
+  const next = fieldsForKind(
+    read,
+    forms?.find((x) => x.code === before.kind),
+    form,
+  );
   missingFields(before, next, tell);
   return next;
 }
