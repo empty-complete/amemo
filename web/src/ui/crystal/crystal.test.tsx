@@ -46,7 +46,8 @@ describe("рисунок", () => {
     [40, "2px"],
     [128, "3px"],
   ])("паря, фигура в %i px поднимается на %s", (size, up) => {
-    render(<CatalystCrystal state="thinking" size={size} />);
+    // стоит: поворот оставил бы свой кадр тестам, где время в руках
+    render(<CatalystCrystal state="idle" size={size} />);
     expect(screen.getByRole("img").style.getPropertyValue("--cr-up")).toBe(up);
   });
 
