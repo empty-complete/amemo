@@ -71,7 +71,9 @@ test("every tag by name with its count; the search narrows by any part, # and ca
   await user.type(search, "#МЕТ");
   expect(rows()).toHaveLength(1);
   expect(rows()[0]).toHaveTextContent("#метрология");
-  await user.clear(search);
+  await user.click(screen.getByRole("button", { name: "Очистить" }));
+  expect(search).toHaveFocus();
+  expect(search).toHaveValue("");
   await user.type(search, "олог");
   expect(rows()).toHaveLength(1);
   await user.type(search, "x");

@@ -34,44 +34,6 @@
   font-weight: 600;
   line-height: 1.25rem;
 }
-.setview__find {
-  position: relative;
-  flex: none;
-}
-.setview__find > svg {
-  position: absolute;
-  inset: calc(50% - 0.5rem) auto auto 0.75rem;
-  color: var(--muted);
-  pointer-events: none;
-}
-.setview__find > .fld {
-  width: 100%;
-  height: var(--set-h);
-  padding: 0 var(--s-xs) 0 2.25rem;
-}
-.setview__find > .fld:not(:last-child) {
-  padding-inline-end: var(--set-h);
-}
-/* the field has one cross, ours */
-.setview__find > .fld::-webkit-search-cancel-button {
-  display: none;
-}
-.setview__find > button {
-  position: absolute;
-  inset: 0 0 0 auto;
-  display: grid;
-  place-items: center;
-  width: var(--set-h);
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius);
-  background: none;
-  color: var(--muted);
-  cursor: pointer;
-}
-.setview__find > button:hover {
-  color: var(--foreground);
-}
 .setview__menu {
   position: relative;
   margin-top: var(--s-xs);

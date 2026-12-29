@@ -123,6 +123,9 @@ test("more than eight sentences are searched", async () => {
   expect(screen.getAllByRole("listitem")).toHaveLength(1);
   await user.type(find, "0");
   expect(screen.getByText("Ничего не нашлось")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Очистить" }));
+  expect(find).toHaveFocus();
+  expect(screen.getAllByRole("listitem")).toHaveLength(9);
 });
 
 test("«Договорились» keeps a «Да», and [Как раньше] can be taken back", async () => {

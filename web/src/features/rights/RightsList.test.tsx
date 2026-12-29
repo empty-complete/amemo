@@ -184,6 +184,9 @@ test("forty crystals: still the group, the exceptions and a search over them", a
   await user.type(screen.getByRole("searchbox", { name: "Найти кристалл" }), "7");
   expect(selectTrigger("Кристалл 7")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /Кристалл 8$/ })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Очистить" }));
+  expect(screen.getByRole("searchbox", { name: "Найти кристалл" })).toHaveFocus();
+  expect(selectTrigger("Кристалл 8")).toBeInTheDocument();
   // the list of those left is long too: it has a search of its own
   await user.click(selectTrigger("Отдельный кристалл"));
   await user.keyboard("39");

@@ -11,7 +11,7 @@ import { useMaintenance, useMaintenanceActions } from "../maintenance/api";
 import { CATALYST, useRights } from "../rights/rights";
 import { PageHead } from "../settings/PageHead";
 import type { PageProps } from "../settings/places";
-import { Fault, GrayRows, Group, None, PageRow, Row } from "../settings/Row";
+import { Fault, GrayRows, Group, None, PageRow, Row, SearchField } from "../settings/Row";
 import { Confirm } from "../team/Confirm";
 import { remark, say } from "../write/submitQueue";
 import { useNotices } from "./api";
@@ -148,14 +148,7 @@ export function Sentences({ of }: { of: Sheet }) {
           <Group>
             {all.length > FEW && (
               <div className="setblock">
-                <input
-                  className="fld"
-                  type="search"
-                  aria-label={t("keeper.memory.find")}
-                  placeholder={t("keeper.memory.find")}
-                  value={find}
-                  onChange={(e) => setFind(e.target.value)}
-                />
+                <SearchField label={t("keeper.memory.find")} value={find} onChange={setFind} />
               </div>
             )}
             {shown.length ? (

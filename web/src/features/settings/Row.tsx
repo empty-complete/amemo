@@ -1,11 +1,63 @@
 // Строки настроек на одной сетке (rows.css): подпись слева, управление справа, один правый край на странице.
 // Row — настройка, PageRow — вход на страницу, Item — строка списка, Group — строки под общим заголовком. Неудача
 // выглядит одинаково везде (Fault): под именем красный знак и сразу за ним красные слова.
-import { type ReactNode, type Ref, useId } from "react";
+import { type ReactNode, type Ref, type RefObject, useId, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { InfoTip, type InfoTone, Sign } from "../../ui/InfoTip";
 import { Icon } from "../../ui/icons";
 import "./rows.css";
 import "./switch.css";
+
+/** The first Esc clears the search, the next one belongs to the page or the window. */
+export function SearchField({
+  label,
+  value,
+  onChange,
+  field,
+  className,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  field?: RefObject<HTMLInputElement | null>;
+  className?: string;
+}) {
+  const { t } = useTranslation();
+  const local = useRef<HTMLInputElement>(null);
+  const input = field ?? local;
+  return (
+    <div className={className ? `setfind ${className}` : "setfind"}>
+      <Icon name="search" />
+      <input
+        ref={input}
+        className="fld"
+        type="search"
+        aria-label={label}
+        placeholder={label}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== "Escape" || !value || e.nativeEvent.isComposing) return;
+          e.preventDefault();
+          e.stopPropagation();
+          onChange("");
+        }}
+      />
+      {value && (
+        <button
+          type="button"
+          aria-label={t("settings.clear")}
+          onClick={() => {
+            onChange("");
+            input.current?.focus();
+          }}
+        >
+          <Icon name="close" size={12} />
+        </button>
+      )}
+    </div>
+  );
+}
 
 /** The one form of a fault. why — what the sign itself opens; after — quiet words that go on: when it was. */
 export function Fault({

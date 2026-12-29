@@ -15,7 +15,7 @@ import { Window, WindowFoot } from "../../ui/Window";
 import { rememberCrystal } from "../crystals/choice";
 import { knownSpelling } from "../write/tagPool";
 import { announce } from "./Message";
-import { Fault, Item, None } from "./Row";
+import { Fault, Item, None, SearchField } from "./Row";
 import { settingsWindow } from "./store";
 import { TagMergeDialog } from "./TagMergeDialog";
 import { followRename, renamed } from "./tagState";
@@ -205,15 +205,7 @@ export function TagsSection() {
       {(all.length > 0 || partial) && (
         <div className="tags-set__head">
           {all.length > 0 && (
-            <input
-              ref={search}
-              className="fld"
-              type="search"
-              aria-label={t("tags.search")}
-              placeholder={t("tags.search")}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
+            <SearchField field={search} label={t("tags.search")} value={query} onChange={setQuery} />
           )}
           {partial && (
             <div className="tags-set__outcome" role="alert">

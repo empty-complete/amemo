@@ -28,6 +28,45 @@
   container: window / inline-size;
 }
 
+.setfind {
+  position: relative;
+  flex: none;
+}
+.setfind > svg {
+  position: absolute;
+  inset: calc(50% - 0.5rem) auto auto 0.75rem;
+  color: var(--muted);
+  pointer-events: none;
+}
+.setfind > .fld {
+  width: 100%;
+  height: var(--set-h);
+  padding: 0 var(--s-xs) 0 2.25rem;
+}
+.setfind > .fld:not(:last-child) {
+  padding-inline-end: var(--set-h);
+}
+/* the field has one cross, ours */
+.setfind > .fld::-webkit-search-cancel-button {
+  display: none;
+}
+.setfind > button {
+  position: absolute;
+  inset: 0 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: var(--set-h);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.setfind > button:hover {
+  color: var(--foreground);
+}
+
 /* ---------- a row ---------- */
 .settings__row {
   /* what a line takes; a narrow container changes these three (at the end of the file) */

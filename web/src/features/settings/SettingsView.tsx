@@ -48,7 +48,7 @@ import {
   type Setting,
   type Spot,
 } from "./places";
-import { Gray, Item, None } from "./Row";
+import { Gray, Item, None, SearchField } from "./Row";
 import { MENU } from "./store";
 import { intoView, onPhone, usePhone, useTurn } from "./turn";
 import "./settings.css";
@@ -243,40 +243,15 @@ export function SettingsView({
           <h1>{t("settings.title")}</h1>
           {phone && turn.menu && cross}
         </div>
-        <div className="setview__find">
-          <Icon name="search" />
-          <input
-            ref={field}
-            className="fld"
-            type="search"
-            aria-label={t("settings.find")}
-            placeholder={t("settings.find")}
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              turn.show(true);
-            }}
-            onKeyDown={(e) => {
-              // the first Esc clears the search, the next one closes the window
-              if (e.key !== "Escape" || !query) return;
-              e.preventDefault();
-              e.stopPropagation();
-              setQuery("");
-            }}
-          />
-          {query && (
-            <button
-              type="button"
-              aria-label={t("settings.clear")}
-              onClick={() => {
-                setQuery("");
-                field.current?.focus();
-              }}
-            >
-              <Icon name="close" size={12} />
-            </button>
-          )}
-        </div>
+        <SearchField
+          field={field}
+          label={t("settings.find")}
+          value={query}
+          onChange={(value) => {
+            setQuery(value);
+            turn.show(true);
+          }}
+        />
         <div className="setview__menu" ref={menu}>
           <SelectionPill
             className="setview__mark chosen-mark"
