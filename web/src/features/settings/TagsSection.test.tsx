@@ -142,6 +142,27 @@ test("rename window: Esc cancels and keeps Settings open, the same name sends no
   server.events.removeAllListeners("request:start");
 });
 
+test("closing a changed tag asks first and Back keeps the typed name", async () => {
+  asLocalPerson();
+  tagged(["метрология"]);
+  const user = userEvent.setup();
+  await renderWithApp(<Page />);
+  await choose(user, "метрология");
+  const field = screen.getByRole("textbox");
+  await user.clear(field);
+  await user.type(field, "metrology");
+  await user.click(screen.getByRole("button", { name: "Закрыть" }));
+  expect(screen.getByText("Набранное пропадёт.").closest(".modal__foot")).toBeTruthy();
+  expect(field).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Назад" }));
+  expect(field).toHaveValue("metrology");
+  await waitFor(() => expect(field).toHaveFocus());
+  await user.click(screen.getByRole("button", { name: "Отмена" }));
+  await user.click(screen.getByText("Закрыть"));
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(db.records[0]?.tags).toEqual(["метрология"]);
+});
+
 test("an invalid new name shows an error under the field, an existing tag passes", async () => {
   asLocalPerson();
   tagged(["метрология"], ["проект/кампус"]);
@@ -330,7 +351,7 @@ test("a merge into a tag with a space asks to rename that tag first", async () =
   expect(db.records[0]?.tags).toEqual(["yfxer"]);
 });
 
-test("Esc on the edit buttons cancels the edit only, and does nothing while the rename runs", async () => {
+test("Esc asks about the changed tag only and does nothing while the rename runs", async () => {
   asLocalPerson();
   tagged(["метрология"]);
   let release = () => {};
@@ -357,7 +378,8 @@ test("Esc on the edit buttons cancels the edit only, and does nothing while the 
   expect(screen.getByRole("button", { name: "Отмена" })).toHaveFocus();
   // the first Esc may only close the tooltip of the focused button
   await user.keyboard("{Escape}");
-  if (screen.queryByRole("textbox")) await user.keyboard("{Escape}");
+  if (!screen.queryByText("Набранное пропадёт.")) await user.keyboard("{Escape}");
+  await user.click(screen.getByText("Закрыть"));
   expect(screen.queryByRole("textbox")).toBeNull();
   expect(escaped).not.toHaveBeenCalled();
   await choose(user, "метрология");
@@ -378,12 +400,18 @@ test("Merge with offers only other tags and waits for explicit confirmation", as
   await renderWithApp(<Page />);
   await choose(user, "лето", "Объединить с…");
   const dialog = await screen.findByRole("alertdialog", { name: "Объединить #лето" });
-  const confirm = within(dialog).getByRole("button", { name: "Объединить" });
-  expect(confirm).toBeDisabled();
+  expect(within(dialog).getByRole("button", { name: "Сохранить" })).toBeDisabled();
+  expect(within(dialog).queryByRole("button", { name: "Объединить" })).toBeNull();
   await user.click(within(dialog).getByRole("button", { name: /Объединить с/ }));
   await user.click(await screen.findByRole("option", { name: "#сезон" }));
+  await user.click(within(dialog).getByRole("button", { name: "Отмена" }));
+  expect(within(dialog).getByText("Выбор пропадёт.")).toBeVisible();
+  await user.click(within(dialog).getByRole("button", { name: "Назад" }));
+  await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
+  expect(await within(dialog).findByText("1 запись получит #сезон.")).toBeVisible();
   expect(db.records[0]?.tags).toEqual(["лето"]);
-  await user.click(confirm);
+  await waitFor(() => expect(within(dialog).getByRole("button", { name: "Отмена" })).toHaveFocus());
+  await user.click(within(dialog).getByRole("button", { name: "Объединить" }));
   expect(await screen.findByRole("status")).toHaveTextContent("#лето теперь #сезон");
   expect(screen.queryByRole("button", { name: "Вернуть" })).toBeNull();
 });
