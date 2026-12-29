@@ -87,7 +87,9 @@ test.each(["", "/care"])("failed documents%s keeps search and can be retried", a
 
 test("dropping a list over Export keeps the choice of paths underneath Import", async () => {
   mock([]);
-  server.use(http.post("*/api/v1/references/import/inspect", () => HttpResponse.json({ entries: 0 })));
+  const read = { format: "bibtex", encoding: "UTF-8", entries: 0, new: 0, known: 0, first: [] };
+  const none = { ...read, files: 0, files_found: 0, unread: [], unread_count: 0 };
+  server.use(http.post("*/api/v1/references/import/inspect", () => HttpResponse.json(none)));
   const user = userEvent.setup();
   await renderWithApp(<DocumentsPage />);
   await screen.findByText("Файлы останутся на своём месте");
