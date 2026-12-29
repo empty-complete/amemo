@@ -258,7 +258,8 @@ test("приглашение для человека в браузере — «�
   await userEvent.type(screen.getByLabelText(ru.join.name), "Анна");
   await userEvent.click(screen.getByRole("button", { name: ru.join.enter }));
   expect(await screen.findByRole("alert")).toHaveTextContent(ru.join.not_yours);
-  expect(screen.getByRole("link", { name: ru.join.open_app })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: ru.join.here })).toBeNull();
+  expect(screen.getByRole("link", { name: ru.join.open_app })).toHaveClass("button--primary");
 });
 
 test("имя, которое сервер не принял, — слово об имени, не «Нет связи» (client-7)", async () => {
