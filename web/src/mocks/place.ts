@@ -18,8 +18,8 @@ export function textOf(ref: string): string {
   type Text = { ru?: string };
   const payload = db.views[ref]?.payload as { summary_plain?: Text; body?: Text } | undefined;
   const text = [payload?.summary_plain?.ru, payload?.body?.ru].filter(Boolean).join(" ");
-  // as the service: the brackets of a link are no words
-  return text.replace(/\[\[|\]\]/g, "").replace(/\s+/g, " ");
+  // as the service: a link is told by its words, without the brackets and the address
+  return text.replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, "$1").replace(/\s+/g, " ");
 }
 
 /** The piece of the text around a word that the title lacks. */

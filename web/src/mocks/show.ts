@@ -362,6 +362,8 @@ function records({ refs, pair }: ReturnType<typeof news>) {
     const body = note.payload;
     const review = db.reviewViews[item.id];
     if (review?.proposed) {
+      review.proposed.agent = "model:claude-code";
+      review.item.created_by = "model:claude-code";
       review.proposed.payload.body.ru = "Проверить все три хомута и растяжки. Записать, что нашли.";
       Object.assign(review, { current: { revision: 2, payload: body } });
     }

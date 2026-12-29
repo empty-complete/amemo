@@ -156,9 +156,12 @@ function Things({
   name,
   was,
   now,
+  sign = "",
   draw = (text) => text,
 }: {
   name: string;
+  /** What stands before each one: «#». */
+  sign?: string;
   /** Absent: nothing is compared. */
   was?: readonly string[];
   now?: readonly string[] | null;
@@ -169,7 +172,9 @@ function Things({
   return (
     <FactRow name={name}>
       {all.map(({ text, op }) => (
-        <span key={`${op} ${text}`}>{op === "same" ? draw(text) : <Words pieces={[{ text, op }]} />}</span>
+        <span key={`${op} ${text}`}>
+          {op === "same" ? draw(text) : <Words pieces={[{ text: sign + text, op }]} />}
+        </span>
       ))}
     </FactRow>
   );
@@ -270,6 +275,7 @@ export function Facts({
           <Things name={t("page.code")} was={was && (was.codes ?? [])} now={p?.codes} />
           <Things
             name={t("page.tags")}
+            sign="#"
             was={was && (was.tags ?? [])}
             now={p?.tags}
             draw={(tag) => (
