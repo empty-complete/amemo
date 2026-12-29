@@ -334,9 +334,11 @@ amemo ocr remove deu
 
 By itself the service checks for new versions of amemo at start and every 6 hours (`api.github.com`, and `pypi.org`
 for a newer version) and exchanges with the servers of the connected cloud crystals. A picture you typed into a text
-by its address, `![](https://…)`, is fetched when you read the text. Each request below starts with a press in the app
-and goes from the service, so a firewall must let it through only if you want that button to work. A request names
-`amemo/<version>` and carries no e-mail.
+by its address, `![](https://…)`, is fetched when you read the text. While **Work in the background** is on, the daily
+pass and the reading of new notes ask the model: with an API key at `api.anthropic.com` or `api.openai.com`, otherwise
+through the program you signed in to. Each other request below starts with a press in the app, so a firewall must let
+it through only if you want that button to work. The requests go from the service, by an API key also from Claude Code
+and Codex, which it starts. They name `amemo/<version>`, except those to a model, and carry no e-mail.
 
 | Button | Address | What leaves |
 |---|---|---|
@@ -345,7 +347,7 @@ and goes from the service, so a firewall must let it through only if you want th
 | **Download** when a CSL file needs a parent style | `raw.githubusercontent.com/citation-style-language/styles` | the name of the parent style |
 | **Download** in Settings → General → Dictation | `huggingface.co` and its file hosts `*.huggingface.co`, `*.hf.co`; for a GitHub link `api.github.com`, `github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com` | the name of the model |
 | the card of a search in the talk with Catalyst → **Search** | `www.ebi.ac.uk` (Europe PMC) and the page whose address you gave | the words in the field **Words sent to Europe PMC** |
-| **Account** → **Add a key…** in Settings → Catalyst, then work by this key | `api.anthropic.com` or `api.openai.com` | the key; with work, the question or the task and the records for it |
+| **Account** → **Add a key…** in Settings → Catalyst, then work by this key, in the background too | `api.anthropic.com` or `api.openai.com` | the key; with work, the question or the task and the records for it |
 | **Check** of an own model, then questions to it and voice edits | the address you gave | a sample question; then the question and the records for it, or the draft you change |
 | **Search other people's crystals**, a topic or a record of a crystal kept in brief | the server of that crystal | the query, or what you open; your public key and the closing of a lost computer, while they wait |
 | **Ask** on the page of a crystal link | the server of that link | your name, the message, a hash of the code |
