@@ -263,18 +263,7 @@ test("ждёт, потому что нет входа: только вход и 
 test("после входа в свою программу можно сразу продолжить проверку без второго входа", async () => {
   const sent: string[] = [];
   server.use(
-    http.get("*/api/v1/chat/providers", () =>
-      HttpResponse.json({
-        providers: [
-          {
-            client: "claude-code",
-            installed: true,
-            account: { state: "signed_in" },
-            accounts: [{ active: true, kind: "system" }],
-          },
-        ],
-      }),
-    ),
+    // The shared providers fixture has an active Claude Code sign-in.
     http.post("*/api/v1/catalyst/jobs/:id/actions", async ({ request }) => {
       sent.push(((await request.json()) as { action: string }).action);
       return HttpResponse.json({ id: job(null).id, state: "queued", version: 5 });

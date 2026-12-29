@@ -209,6 +209,20 @@ test("ключ подключён, но бюджет 0: сказано подн�
   expect(document.body.textContent).not.toMatch(/добавьте ключ API/);
 });
 
+function revert(reverted: string, atom: string, ok: boolean): components["schemas"]["RevertResult"] {
+  const ref = "atm:" + atom;
+  return {
+    changeset_id: crypto.randomUUID(),
+    reverted,
+    retired: [],
+    restored: ok ? [ref] : [],
+    declined: [],
+    skipped: ok ? [] : [{ ref, why: "changed_later" }],
+    links: 0,
+    undoable: ok,
+  };
+}
+
 test.each([true, false])("отмена правки оставляет запись и ссылку на неё, успех %s", async (ok) => {
   const write = {
     id: crypto.randomUUID(),
@@ -230,11 +244,8 @@ test.each([true, false])("отмена правки оставляет запи�
     steps: [{ ...reviewed, result }],
     writes: [write],
   };
-  server.use(
-    http.post("/api/v1/changesets/:id/revert", () =>
-      HttpResponse.json({ retired: [], restored: ok ? [write.atom] : [], declined: [], undoable: ok }),
-    ),
-  );
+  const response = revert(write.changeset, write.atom, ok);
+  server.use(http.post("/api/v1/changesets/:id/revert", () => HttpResponse.json(response)));
   await renderWithApp(<Result job={job as Job} thread="t" refresh={() => {}} />);
   expect(await screen.findByText("Второе", { selector: "p" })).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "Отменить" }));
@@ -280,7 +291,7 @@ test("после открытия разговора убранная запис
   expect(await screen.findByText("Убрано")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Записать" })).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Вернуть" }));
-  expect(await screen.findByText("Записано в «Из разговора»")).toBeVisible();
+  expect(await screen.findByRole("link", { name: "Записано в «Из разговора»" })).toBeVisible();
   expect(screen.getByRole("button", { name: "Отменить" })).toBeVisible();
   expect(sent).toEqual([{ id: write.id, fingerprint: "kept", confirm: true }]);
 });
@@ -328,6 +339,8 @@ test("один клик записывает по отпечатку, отмен
         fingerprint: "checked",
         before: body.mode === "edit" ? source.quote : "",
         after: stale && body.mode === "create" ? "Другой текст" : finding.claim,
+        destination: source.crystal,
+        dependencies: ["atm:" + source.atom],
         destination_name: "От агентов",
       });
     }),
@@ -337,7 +350,7 @@ test("один клик записывает по отпечатку, отмен
     }),
     http.post("/api/v1/changesets/:id/revert", ({ params }) => {
       sent.push(params.id);
-      return HttpResponse.json({ retired: [], restored: [], declined: [], skipped: [{ ref: JOB }] });
+      return HttpResponse.json(revert(changeset, JOB, false));
     }),
   );
   await renderWithApp(<Result job={job as Job} thread="t" refresh={() => {}} />);
