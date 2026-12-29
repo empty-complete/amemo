@@ -36,6 +36,21 @@ test("a step after going back cuts the tail; back and forward stop at the ends",
   expect(page(tabs).href).toBe("/ui/c");
 });
 
+test("a tab name belongs only to the entry that gave it, even with one step", () => {
+  const store = box();
+  const tabs = open({ store });
+  tabs.open("/ui/a", { go: true, name: "Башня" });
+  expect(tabs.nameFor(page(tabs).state.__TSR_key)).toBe("Башня");
+  tabs.replace("/ui/b");
+  expect(tabs.nameFor(page(tabs).state.__TSR_key)).toBeUndefined();
+  tabs.tell(page(tabs).state.__TSR_key, "Башня");
+  expect(tabs.nameFor(page(tabs).state.__TSR_key)).toBe("Башня");
+  tabs.flush();
+  const browser = open({ store, many: false, at: "/ui/c" });
+  expect(way(browser)).toEqual(["/ui/c"]);
+  expect(browser.nameFor(page(browser).state.__TSR_key)).toBeUndefined();
+});
+
 test("a rewritten address is the same step with its values, another page in it begins anew", () => {
   const tabs = open({ at: "/ui/documents" });
   const { state, slot } = page(tabs);
