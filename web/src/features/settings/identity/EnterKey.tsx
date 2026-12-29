@@ -40,6 +40,7 @@ export function outcomeOf(e: unknown): Outcome {
 
 export function EnterKey({
   link = false,
+  personal,
   hasKey,
   unsaved = false,
   onClose,
@@ -47,7 +48,8 @@ export function EnterKey({
 }: {
   /** the first launch: nothing is connected yet, so the link of another computer is the first way */
   link?: boolean;
-  personal?: number;
+  /** personal records here: a server page cannot know this number */
+  personal: number;
   /** a key of this person is here: «Без пароля» can put the id of a file into «Раньше» */
   hasKey: boolean;
   unsaved?: boolean;
@@ -281,7 +283,7 @@ export function EnterKey({
         )
       }
     >
-      {!link && <p className="muted">{t("identity.only_own")}</p>}
+      {!link && <p className="muted">{t("identity.only_own", { count: personal })}</p>}
       <div className="keydlg__tabs">
         <SelectionPill className="chosen-mark" selected={mode} among={tabs.join(" ")} />
         {tabs.map((tab) => (
