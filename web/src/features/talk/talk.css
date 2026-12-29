@@ -991,7 +991,8 @@ button.tnote__place:not(:disabled)[aria-expanded="true"] {
   grid-template-columns: minmax(0, 1fr);
   gap: var(--s-xs);
 }
-.tdeed:empty {
+.tdeed:empty,
+.tdeed .cat-result:empty {
   display: none;
 }
 .tdeed .cat-ui.cat-card {
@@ -1451,6 +1452,14 @@ button.tnote__place:not(:disabled)[aria-expanded="true"] {
 }
 [data-w="slim"] :is(.tnote, .tdeed .cat-ui.cat-card:not(.cat-card .cat-card)) {
   padding: 11px 6px 6px 16px;
+}
+[data-w="slim"] .tdeed .cat-acts > .button,
+[data-w="slim"] .tdeed .cat-choice > .button {
+  min-height: 2.75rem;
+}
+[data-w="slim"] .tdeed .cat-acts > .iconbtn {
+  width: 2.75rem;
+  height: 2.75rem;
 }
 [data-w="slim"] .talk__foot {
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));

@@ -46,6 +46,7 @@ export function JobRow({
         <div className={live.current ? "tdeed comes" : "tdeed"}>
           <Suspense fallback={null}>
             <JobResult
+              row={row}
               item={job}
               jobs={jobs}
               owner={person}

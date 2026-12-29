@@ -44,6 +44,12 @@
 .cat-result__state {
   color: var(--muted);
 }
+.cat-result > .cat-acts {
+  justify-content: flex-start;
+}
+.cat-result > .cat-acts > .cat-result__state {
+  flex: 0 1 auto;
+}
 .cat-finding__claim {
   font-weight: 600;
 }
@@ -72,7 +78,7 @@
   gap: var(--s-3xs);
 }
 /* the report of a check: findings separated by a line */
-.cat-report > .cat-finding {
+.cat-report > .cat-finding + .cat-finding {
   padding-top: var(--s-xs);
   border-top: 1px solid var(--separator);
 }

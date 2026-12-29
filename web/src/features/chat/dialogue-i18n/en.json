@@ -365,6 +365,5 @@
   "begin": "Start",
   "up_to": "{{act}}, up to {{cost}}",
   "check_save": "Check and save",
-  "no_answer": "No answer",
   "ontology_edit": "Change the description"
 }

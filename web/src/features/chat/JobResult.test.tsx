@@ -111,8 +111,12 @@ test("ответа нет: одна строка и «Повторить», ко
   };
   // biome-ignore lint/suspicious/noExplicitAny: the history job is assembled by hand for this test
   await renderWithApp(<Result job={job as any} thread="t" refresh={refresh} />);
-  expect(await screen.findByRole("status")).toHaveTextContent("Ответа нет");
-  await user.click(screen.getByRole("button", { name: "Повторить" }));
+  const status = await screen.findByRole("status");
+  expect(status).toHaveTextContent("Нет ответа");
+  const retry = screen.getByRole("button", { name: "Повторить" });
+  expect(retry).toHaveClass("button--outline");
+  expect(status.parentElement).toContainElement(retry);
+  await user.click(retry);
   expect(await screen.findByRole("alert")).toBeInTheDocument();
   expect(refresh).not.toHaveBeenCalled();
   lost = false;
@@ -509,6 +513,8 @@ test("ответ одной модели называет каждый файл,
   );
   const check = screen.getByRole("button", { name: "Проверить и сохранить" });
   expect(check).toHaveClass("iconbtn");
+  const file = screen.getByText(/^Скан.pdf/);
+  expect(file.compareDocumentPosition(check) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   await userEvent.setup().click(check);
   await waitFor(() => expect(body).toEqual({ client_key: expect.any(String), check: true }));
 });
@@ -576,7 +582,7 @@ test("повтор вопроса с пропавшим файлом объяс�
 
 test("вопрос задан ещё раз ниже: «Повторить» есть только у последнего", async () => {
   await talk([asked(FIRST, "completed"), { ...asked(SECOND, "completed"), again: [FIRST] }]);
-  expect(await screen.findAllByText("Ответа нет")).toHaveLength(2);
+  expect(await screen.findAllByText("Нет ответа")).toHaveLength(2);
   expect(screen.getAllByRole("button", { name: "Повторить" })).toHaveLength(1);
 });
 
@@ -621,7 +627,9 @@ test("обзор литературы без ответа повторяется
   );
   await talk([{ message: "Как меняли высоту мачты?", research, job }]);
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("button", { name: "Повторить" }));
+  const retry = await screen.findByRole("button", { name: "Повторить" });
+  expect(retry).toHaveClass("button--outline");
+  await user.click(retry);
   const card = within(await screen.findByRole("region", { name: "Обзор литературы" }));
   // everything that will leave stands in sight, the address too
   expect(card.getByLabelText("Слова, которые уйдут в Europe PMC")).toHaveValue(research.words);
