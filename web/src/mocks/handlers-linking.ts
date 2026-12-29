@@ -60,9 +60,20 @@ const SAMPLE = {
     },
   ],
 };
-export const resetMaintenance = () => {
+export const resetMaintenance = (at?: string) => {
   state = fresh();
   pass = null;
+  lastPass = null;
+  if (!at) return;
+  const finished = Date.parse(at);
+  lastPass = { finished, links: 4 };
+  const start = new Date(finished - 5 * 60_000).toISOString();
+  state.checkpoint = start;
+  state.last_success = at;
+  Object.assign(state.last_run, { started_at: start, finished_at: at });
+  state.runs.forEach((run, i) => {
+    run.started_at = run.finished_at = i ? start : at;
+  });
 };
 
 // Обход в моках: после POST /maintenance/run «читает» записи образца по одной в 0,9 с и предлагает связь
