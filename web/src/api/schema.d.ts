@@ -14716,7 +14716,7 @@ export interface components {
                 phase: "files" | "notes" | "links";
                 done: number;
                 total: number;
-                /** @description Notes written so far, excluding attachments, links and skipped notes */
+                /** @description Notes written to this crystal across the run and its again_of history, excluding changes in other crystals */
                 brought?: number;
             };
             report?: components["schemas"]["MigrationReport"];

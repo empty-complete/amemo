@@ -915,7 +915,7 @@ def write(conn: psycopg.Connection, store, docs, source: Source, *, crystal, age
         tick("files")
 
     planned = plan(conn, source, crystal)
-    # Служба знает число записанных до остановки. Без истории запуска его дают совпадения в этом кристалле.
+    # Для нового кристалла и запусков без счётчика сверяемся с уже записанными заметками.
     if previous is None:
         previous = sum(1 for _, p in planned.items() if p.what == "same" and p.home in (None, crystal))
     state["brought"] = previous

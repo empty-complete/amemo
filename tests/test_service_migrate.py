@@ -1084,7 +1084,8 @@ def test_a_source_pulled_again_writes_nothing(start, kb, tmp_path, case):
         assert check() is not False
 
 
-def test_a_continued_first_run_keeps_its_choice(start, kb, vault, monkeypatch):
+@pytest.mark.parametrize("history", ["stopped", "a19", "failed"])
+def test_a_continued_first_run_keeps_its_choice(start, kb, vault, monkeypatch, history):
     """again_of: продолжение первого переноса — «создан», галочки переходят."""
     from amemo.migrate import writer
 
@@ -1106,10 +1107,24 @@ def test_a_continued_first_run_keeps_its_choice(start, kb, vault, monkeypatch):
                                                                "overwrite": True}).json()["id"])
     assert first["state"] == "interrupted" and first["existing"] is False and first["overwrite"] is True
     assert first["progress"]["brought"] == 2
+    runs = client.app.state.migrations
+    meta = runs._read(first["id"])
+    if history == "a19":
+        del meta["progress"]["brought"]
+    elif history == "failed":  # две записи в кристалле, а до отчёта о пачке не дошло
+        meta["state"] = "failed"
+        meta["progress"]["brought"] = 0
+    runs._save(first["id"], meta)
     target = {"path": str(vault), "crystal": first["crystal"]["id"]}
     second = client.post(f"{V1}/migrations", json={**target, "again_of": first["id"]})
-    stopped_again = wait(client, second.json()["id"])
-    assert stopped_again["state"] == "interrupted" and stopped_again["progress"]["brought"] == 2
+    resumed = contract.check(second, "/migrations", "post")
+    stopped_again = wait(client, resumed["id"])
+    assert stopped_again["state"] == "interrupted"
+    for run in (resumed, stopped_again):
+        if history == "stopped":
+            assert run["progress"]["brought"] == 2
+        else:
+            assert "brought" not in run["progress"]
     continued = client.post(f"{V1}/migrations", json={**target, "again_of": stopped_again["id"]})
     again = wait(client, continued.json()["id"])
     assert again["state"] == "done" and again["existing"] is False and again["overwrite"] is True, again
