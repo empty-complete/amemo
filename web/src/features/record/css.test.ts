@@ -98,3 +98,8 @@ test("широкий текст растёт вправо, действия со
   expect(css).toContain(".rec .addprop {\n  padding-inline-start: 0;");
   expect(css).toContain(".links[data-writing] .rowgrid__row {\n  margin-inline-end: 0;");
 });
+
+test("причина недействительной подписи на выбранной версии читается как дата", () => {
+  const css = src("versions/versions.css");
+  expect(css).toMatch(/\.vs__row\[aria-current\] > :is\([^)]*\.vs__why\) \{\s*color: var\(--ink-2\)/);
+});
