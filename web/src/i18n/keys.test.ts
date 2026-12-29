@@ -148,6 +148,15 @@ test.each([
   expect(named).toEqual([]);
 });
 
+test("Catalyst names the work in progress and its outcome in both languages", () => {
+  const words = [newsRu.news.next, newsEn.news.next];
+  for (const { crystal, maintenance, statusbar } of [ru, en]) {
+    words.push(...Object.values(crystal.pass), ...Object.values(maintenance.reason));
+    words.push(statusbar.finished, statusbar.pass_running, statusbar.pass_requested);
+  }
+  expect(words.join(" ")).not.toMatch(/обход|проход|\bpass\b/i);
+});
+
 test("no record status or retired queue in screen text", () => {
   const bundles = import.meta.glob<{ default: object }>("../**/*i18n/{ru,en}.json", { eager: true });
   const allowed = new Set([

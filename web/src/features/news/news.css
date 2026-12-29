@@ -142,6 +142,7 @@ html:not([data-w="wide"]) .news-back {
   padding: var(--s-md) 3rem 0;
 }
 html[data-w="slim"] .news-over:has(+ .rec) {
+  --hang: 0px;
   padding-inline: 1rem;
 }
 .news-over:has(+ .rec) > .news-record {
@@ -377,6 +378,9 @@ html[data-w="slim"] .news-over:has(+ .rec) {
 .need-child > .need-text {
   display: contents;
 }
+.need-child:has(.need-title[data-both]) {
+  padding-block: var(--s-xs);
+}
 .need-child h2 {
   min-width: 0;
   font-size: inherit;
@@ -578,6 +582,9 @@ html[data-w="slim"] .news-over:has(+ .rec) {
   }
   .need-title {
     -webkit-line-clamp: 3;
+  }
+  .need:not(.need-child) > .need-text .need-title {
+    text-wrap: balance;
   }
   .need:not(.need-child) > .need-actions,
   .need:not(.need-child) > .need-actions[data-one],

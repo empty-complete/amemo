@@ -361,9 +361,16 @@
   .record-list .choicebar__deeds {
     min-height: 2.5rem;
   }
+  .record-list .record-filter,
   .record-list .record-list__choose,
   .record-list .choicebar > button {
     min-width: 2.5rem;
+  }
+  .record-list .record-filter {
+    justify-content: center;
+  }
+  .record-list .record-filter > span {
+    display: none;
   }
   .record-list .choicebar,
   .record-list .choicebar__deeds {

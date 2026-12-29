@@ -9,6 +9,7 @@ import {
   plainPreview,
   programOf,
   unitLabel,
+  valueBesideTitle,
   writerLine,
 } from "./format";
 
@@ -19,6 +20,16 @@ test("значения словами", () => {
   expect(formatValue({ value_text: "IP65" })).toBe("IP65");
   expect(formatValue({ upper_bound: 90, unit: "%" })).toBe("до 90 %");
   expect(unitLabel("hPa", "en")).toBe("hPa");
+});
+
+test("only a whole trailing quantity with the same sign and unit replaces the value", () => {
+  expect(valueBesideTitle("Допуск: +/- 2\u202f%", "±2 %")).toBe("");
+  expect(valueBesideTitle("Height −1 800mm", "-1800 mm")).toBe("");
+  expect(valueBesideTitle("Range: 0 ... 100 %", "0…100 %")).toBe("");
+  for (const title of ["12 %", "1 002 %", "0…2 %", "− 2 %", "±2 %", "до 2 %", "2 % max", "2 V"]) {
+    expect(valueBesideTitle(title, "2 %")).toBe("2 %");
+  }
+  expect(valueBesideTitle("Power: 2 MW", "2 mW")).toBe("2 mW");
 });
 
 test("составные единицы UCUM словами", () => {

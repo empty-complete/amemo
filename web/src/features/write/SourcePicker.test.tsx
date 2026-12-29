@@ -180,7 +180,7 @@ test("повторная загрузка прежней версии показ
   const pick = vi.fn();
   await renderWithApp(<SourcePicker open onClose={() => {}} onPick={pick} />);
   const file = new File(["old pdf"], "Руководство.pdf", { type: "application/pdf" });
-  await user.upload(screen.getByLabelText("Загрузить файл", { selector: "input" }), file);
+  await user.upload(screen.getByLabelText("Добавить файл", { selector: "input" }), file);
   expect(uploadObject).toHaveBeenCalledWith(file);
   const preview = await screen.findByRole("button", { name: "выделить на странице 1" });
   expect(preview).toHaveAttribute("data-url", `${location.origin}/api/v1/objects/${id}/versions/1/content`);

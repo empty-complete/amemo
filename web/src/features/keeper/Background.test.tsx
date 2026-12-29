@@ -160,7 +160,7 @@ test("a missing program calls for installation or another choice, without a sign
   await catalystPage("background");
   // This switch appears only once the list of programs is in.
   await toggle("Вторая модель проверяет");
-  const why = await screen.findByText("Программа не найдена. Установите её или выберите другую");
+  const why = await screen.findByText("Программа не установлена. Выберите другую");
   expect(rowOf(why)).toHaveTextContent("Последний раз");
   expect(screen.queryByRole("button", { name: "Войти" })).toBeNull();
 });

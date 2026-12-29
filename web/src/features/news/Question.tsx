@@ -41,7 +41,13 @@ export default function Question({ from, name, record }: { from: string; name: s
       {show && (
         <div className="news-record">
           <ul className="needs" ref={box}>
-            <NeedRow row={row} visit={visit} id={id} atRecord />
+            <NeedRow
+              row={row}
+              visit={visit}
+              id={id}
+              atRecord
+              shownField={changes?.length === 1 ? changes[0]?.field : undefined}
+            />
           </ul>
           {changes && <Proposal changes={changes} />}
         </div>

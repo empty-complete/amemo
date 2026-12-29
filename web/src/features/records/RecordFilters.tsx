@@ -347,9 +347,9 @@ export function RecordFilters({
           show(next);
         }}
       >
-        <Button className="crysel__btn uifilter__btn record-filter">
+        <Button className="crysel__btn uifilter__btn record-filter" aria-label={t("filters.title")}>
           <Icon name="funnel" size={14} />
-          {t("filters.title")}
+          <span>{t("filters.title")}</span>
         </Button>
         <Popover className="palette record-filter__menu" placement="bottom end" offset={4}>
           <Dialog className="record-filter__inside" aria-label={t("filters.title")}>

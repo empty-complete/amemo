@@ -35,7 +35,7 @@ import { CrystalLegend } from "./CrystalLegend";
 import { useMapColors } from "./colors";
 import type { MapCanvasApi } from "./MapCanvas";
 import { MapCard } from "./MapCard";
-import { arrowNeighbour, buildMap, hubsOf } from "./model";
+import { arrowNeighbour, buildMap, hubsOf, mostConnected } from "./model";
 import { type MapScope, useLabelMax } from "./prefs";
 import { type AuthorScope, authorHidden } from "./roles";
 import { induced } from "./selection";
@@ -442,7 +442,7 @@ export function MemoryMap(props: MemoryMapProps) {
     if (e.key.startsWith("Arrow")) {
       e.preventDefault();
       const visible = (id: string | null | undefined) => (id && activeModel.byId.has(id) ? id : null);
-      const from = visible(selected) ?? visible(activeModel.center) ?? activeModel.hubs.keys().next().value;
+      const from = visible(selected) ?? visible(activeModel.center) ?? mostConnected(activeModel.nodes);
       if (!from) return;
       if (!visible(selected)) return select(from);
       // arrows follow only visible links: a hidden record is never reached from the keyboard

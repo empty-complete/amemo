@@ -42,6 +42,8 @@ test("at 1024 a group keeps its heading and answers in place while opening", asy
   await title.click();
   const child = group.locator(".need-child").first();
   await expect(child).toBeVisible();
+  await expect(child).toHaveCSS("padding-top", "8px");
+  await expect(child).toHaveCSS("padding-bottom", "8px");
   await child.locator(".news-word").last().hover();
   expect([await title.boundingBox(), await actions.boundingBox()]).toEqual(before);
   await expect(group.locator(".need-items")).toHaveCSS("margin-top", "12px");
@@ -53,6 +55,7 @@ test("on a phone the gaps above and below the answers match", async ({ page }) =
   await page.goto("./news?needs=signin");
   const row = page.locator(".need");
   await expect(row).toBeVisible();
+  await expect(row.locator(".need-title")).toHaveCSS("text-wrap", "balance");
   const text = await row.locator(".need-text").boundingBox();
   const pair = await row.locator(".need-actions").boundingBox();
   const box = await row.boundingBox();
@@ -67,7 +70,7 @@ test("refusing access in the dialog sends the decision and answers the row", asy
   const sent = page.waitForRequest(
     (r) => r.method() === "POST" && r.url().includes("/api/v1/cloud-access/requests/"),
   );
-  await dialog.getByRole("button", { name: "Отклонить" }).click();
+  await dialog.getByRole("button", { name: "Отказать" }).click();
   expect((await sent).postDataJSON()).toEqual({ decision: "deny" });
   await expect(dialog).toBeHidden();
   await expect(page.locator(".need > .need-actions")).toHaveText("Отказано");
@@ -77,7 +80,7 @@ test("a refusal pressed in the access window reaches the row under it", async ({
   await page.goto("./news?needs=signin");
   await page.getByRole("button", { name: /^Выбрать доступ,/ }).click();
   const dialog = page.getByRole("dialog", { name: "Доступ для Claude" });
-  await dialog.getByRole("button", { name: "Отклонить" }).click();
+  await dialog.getByRole("button", { name: "Отказать" }).click();
   await expect(dialog).toBeHidden();
   await expect(page.locator(".need").getByText("Отказано")).toBeVisible();
 });
@@ -107,7 +110,7 @@ test("a failed answer keeps the facts and height of a row and its open group", a
       await group.locator(".need-title").first().click();
       await expect(child).toBeVisible();
     }
-    for (const row of [child, group]) {
+    for (const row of [group, child]) {
       const facts = row.locator(":scope > .need-text .need-facts");
       const height = await facts.evaluate((el) => (el as HTMLElement).offsetHeight);
       await row.locator(":scope > .need-actions button").last().click();
@@ -115,6 +118,11 @@ test("a failed answer keeps the facts and height of a row and its open group", a
       expect(await facts.evaluate((el) => (el as HTMLElement).offsetHeight)).toBe(height);
       await expect(child).toBeVisible();
     }
+    const common = group.locator(":scope > .need-text [role=alert]");
+    await expect(common).toBeHidden();
+    await expect(child.getByRole("alert")).toBeVisible();
+    await group.locator("button.need-title").click();
+    await expect(common).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   }
 });

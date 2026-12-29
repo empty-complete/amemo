@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError } from "../../api/errors";
@@ -119,6 +119,8 @@ export type RowProps = {
   id: string;
   inside?: boolean;
   atRecord?: boolean;
+  shownField?: string;
+  onFailure?: (delta: number) => void;
 };
 
 export function openSettings(row: Need) {
@@ -144,7 +146,7 @@ export function openSettings(row: Need) {
   requestAnimationFrame(focus);
 }
 
-export function NeedRow({ row, visit, id, inside, atRecord }: RowProps) {
+export function NeedRow({ row, visit, id, inside, atRecord, shownField, onFailure }: RowProps) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const qc = useQueryClient();
@@ -155,6 +157,13 @@ export function NeedRow({ row, visit, id, inside, atRecord }: RowProps) {
   const said = visit.answers[key];
   const open = visit.open.has(key);
   const guard = useGuard();
+  const [failedChildren, setFailedChildren] = useState(0);
+  const countFailure = useCallback((delta: number) => setFailedChildren((n) => n + delta), []);
+  useEffect(() => {
+    if (!onFailure || guard.error !== "news.failed") return;
+    onFailure(1);
+    return () => onFailure(-1);
+  }, [guard.error, onFailure]);
   const [dialog, setDialog] = useState<HTMLElement | null>(null);
   const [place, setPlace] = useState<{ value: Place; by: HTMLElement }>();
   const [code, setCode] = useState<{ text: string; host: string; until: string }>();
@@ -327,8 +336,14 @@ export function NeedRow({ row, visit, id, inside, atRecord }: RowProps) {
   const long = both ? ask !== v.name : v.name.length > 60 && (inside || ask.includes(cut(v.name)));
   const full = long ? v.name : "";
   const question = inside && !both ? cut(v.name) : ask;
-  const error = again || (guard.error && t(guard.error)) || (save.error && dialog ? t("news.failed") : "");
+  const repeated = open && failedChildren > 0 && guard.error === "news.failed";
+  const error =
+    again || (guard.error && !repeated && t(guard.error)) || (save.error && dialog ? t("news.failed") : "");
   let facts = v.facts;
+  if (shownField) {
+    const { fields, value } = values(row, "edit");
+    if (!value && fields?.length === 1 && fields[0] === shownField) facts = [];
+  }
   if (open && group && !["import", "versions", "declined"].includes(kind)) facts = [];
   if (said?.when) facts = [];
   if (again) facts = facts.slice(1);
@@ -448,7 +463,7 @@ export function NeedRow({ row, visit, id, inside, atRecord }: RowProps) {
         <Unfold open={open}>
           <ul className="need-items">
             {items.slice(0, visit.more.has(key) ? undefined : 8).map((child) => (
-              <NeedRow key={child.key} row={child} visit={visit} id={id} inside />
+              <NeedRow key={child.key} row={child} visit={visit} id={id} inside onFailure={countFailure} />
             ))}
           </ul>
           {items.length > 8 && !visit.more.has(key) && (

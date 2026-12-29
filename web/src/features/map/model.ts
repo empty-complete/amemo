@@ -47,9 +47,20 @@ export function nodeRadius(neighbours: number) {
   return Math.min(4 * POINT_RADIUS, POINT_RADIUS + 1.2 * (Math.sqrt(1 + neighbours) - 1));
 }
 
+const bySize = (a: MapNode, b: MapNode) => b.r - a.r || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
 export function hubsOf(nodes: MapNode[]) {
-  const ranked = [...nodes].sort((a, b) => b.degree - a.degree || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const ranked = [...nodes].sort(bySize);
   return new Map(ranked.slice(0, 12).map((n, i) => [n.id, i]));
+}
+
+/** Keyboard navigation starts at the most connected record, including links outside this map. */
+export function mostConnected(nodes: MapNode[]) {
+  let best: MapNode | undefined;
+  for (const n of nodes) {
+    if (!best || n.degree > best.degree || (n.degree === best.degree && n.id < best.id)) best = n;
+  }
+  return best?.id;
 }
 
 export function buildMap(g: Graph): MapModel {
@@ -106,14 +117,19 @@ export function labelCandidates(model: MapModel, zoom: number) {
   return (zoom >= ATOM_LABEL_ZOOM ? model.byId : model.hubs).keys();
 }
 
-export function visibleLabels(model: MapModel, selected: string | null, zoom = 1, fitZoom = 0): Set<string> {
+export const labelCount = (width: number) => (width <= 640 ? 3 : 5);
+
+export function visibleLabels(model: MapModel, selected: string | null, zoom = 1, fitZoom = 0, keep = 5) {
   const out = new Set<string>();
   if (model.center) out.add(model.center);
   const focus = selected ?? model.center;
   if (focus) out.add(focus);
   // Wide screens and compact layouts can fit hundreds of records at reading zoom.
   const fullOverview = model.nodes.length >= 100 && zoom <= fitZoom * 1.05;
-  if (zoom < 0.6 || fullOverview) return out;
+  if (zoom < 0.6 || fullOverview) {
+    for (const [id, rank] of model.hubs) if (rank < keep) out.add(id);
+    return out;
+  }
   for (const id of labelCandidates(model, zoom)) out.add(id);
   if (focus) for (const n of model.neighbours.get(focus) ?? []) out.add(n);
   return out;
@@ -121,6 +137,7 @@ export function visibleLabels(model: MapModel, selected: string | null, zoom = 1
 
 export interface LabelItem {
   id: string;
+  keep?: boolean;
   x: number;
   y: number;
   r: number;
@@ -140,7 +157,7 @@ const hits = (a: { x: number; y: number; w: number; h: number }, b: typeof a) =>
 
 /**
  * Жадная раскладка подписей в порядке важности (порядок входа): справа → слева → под → над → по диагоналям.
- * Подпись не пересекает поставленные подписи и чужие атомы; места нет — null (подсказка при наведении остаётся).
+ * Крупным точкам оставляем имя даже поверх мелких. Имена не перекрывают друг друга.
  */
 export function placeLabels(
   items: LabelItem[],
@@ -176,9 +193,24 @@ export function placeLabels(
       { side: "left", x: it.x - d - it.w, y: it.y + d, w: it.w, h: it.h },
       { side: "left", x: it.x - d - it.w, y: it.y - d - it.h, w: it.w, h: it.h },
     ];
-    const ok = tries.find(
+    let ok = tries.find(
       (b) => inside(b) && !boxes.some((p) => hits(b, p)) && !discs.some((d) => d.id !== it.id && hits(b, d)),
     );
+    if (!ok && it.keep) {
+      // Try over smaller points first. In a tight cluster stack the names above or below their points.
+      const clear = (b: Placed) => inside(b) && !boxes.some((p) => hits(b, p));
+      ok = tries.find((b) => clear(b) && !items.some((p) => p.keep && p.id !== it.id && covers(b, p)));
+      ok ??= tries.find(clear);
+      const start = it.x - it.w / 2;
+      const x = bounds ? Math.max(bounds.x, Math.min(start, bounds.x + bounds.w - it.w)) : start;
+      for (let i = 0; !ok && i <= boxes.length * 2; i++) {
+        const offset = it.r + gap + i * (it.h + separation);
+        const below: Placed = { side: "below", x, y: it.y + offset, w: it.w, h: it.h };
+        const above: Placed = { ...below, side: "above", y: it.y - offset - it.h };
+        if (clear(below)) ok = below;
+        else if (clear(above)) ok = above;
+      }
+    }
     out.set(it.id, ok ?? null);
     if (ok) {
       boxes.push({
@@ -191,6 +223,10 @@ export function placeLabels(
     }
   }
   return out;
+}
+
+function covers(b: Placed, p: LabelItem) {
+  return hits(b, { x: p.x - p.r, y: p.y - p.r, w: p.r * 2, h: p.r * 2 });
 }
 
 const DIR: Record<string, [number, number]> = {
@@ -229,16 +265,14 @@ export function arrowNeighbour(
   return best;
 }
 
-/** The current selection and its immediate context take the first free label positions. */
+/** Keep focus first, then label by painted size, with a stable tie break even at reading zoom. */
 export function labelOrder(model: MapModel, selected: string | null, visible: Set<string>): MapNode[] {
-  const neighbours = model.neighbours.get(selected ?? model.center ?? "");
   const rank = (s: MapNode) => {
     if (s.id === selected) return 0;
     if (s.id === model.center) return 1;
-    if (neighbours?.has(s.id)) return 2;
-    return 3 + (model.hubs.get(s.id) ?? model.hubs.size);
+    return 2;
   };
   return Array.from(visible, (id) => model.byId.get(id))
     .filter((s): s is MapNode => !!s)
-    .sort((a, b) => rank(a) - rank(b));
+    .sort((a, b) => rank(a) - rank(b) || bySize(a, b));
 }

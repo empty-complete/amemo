@@ -213,7 +213,8 @@ export function describeNeed(row: Need, t: TFunction, lang: string, inside = fal
       pair("later", "save", "inMonth", "saved");
       break;
     case "login":
-      question = t("news.login", { who });
+      question = word("login");
+      fact(who);
       button("sign");
       right = word("in");
       break;

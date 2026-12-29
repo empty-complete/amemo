@@ -219,6 +219,17 @@ test("a stop that stands alone answers only to its own key", async () => {
   expect(sent).toEqual(["cancel"]);
 });
 
+test.each([
+  ["ru", "Каталист не подключён", "Войти"],
+  ["en", "Catalyst is not connected", "Sign in"],
+])("the sign-in names the program below the connection state in %s", (lang, question, label) => {
+  const row = samples("login")[0] as Need;
+  const view = describeNeed(row, i18n.getFixedT(lang), lang);
+  expect(view.question).toBe(question);
+  expect(view.facts).toEqual([{ text: "Claude Code" }]);
+  expect(view.buttons).toEqual([{ label, action: "right" }]);
+});
+
 test("a login stops being cancellable as soon as the agent signs in", () => {
   needsMock.show("login");
   const row = needsMock.rows[0] as Need;
@@ -254,7 +265,7 @@ test("granting access needs a second press and the code is only in the question"
   const allow = within(dialog).getByRole("button", { name: "Разрешить" });
   await waitFor(() => expect(allow).toBeEnabled());
   expect(allow).toHaveClass("button--primary");
-  expect(within(dialog).getByRole("button", { name: "Отклонить" })).toHaveClass("button--ghost");
+  expect(within(dialog).getByRole("button", { name: "Отказать" })).toHaveClass("button--ghost");
   expect(dialog).toHaveTextContent("Свои");
   expect(dialog).toHaveTextContent("Облачные");
   expect(screen.queryByText("K7M-2QX")).toBeNull();

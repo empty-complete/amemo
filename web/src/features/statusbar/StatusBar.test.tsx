@@ -113,7 +113,7 @@ test("a requested pass shows at once, before the service starts it", async () =>
   server.use(keeper("idle"), maintenance(synthetic.idle));
   passRequest.set(Date.now());
   const { bar: footer } = await bar();
-  await within(footer).findByRole("button", { name: /^Catalyst: Pass requested/ });
+  await within(footer).findByRole("button", { name: /^Catalyst: Starting soon/ });
 });
 
 test("a turn over the notes is named at the figure and in its window, without a pass", async () => {
@@ -276,7 +276,7 @@ test("a refused pass cannot take the place of a finished pass", async () => {
   const { bar: footer, client } = await bar();
   await user.click(await within(footer).findByRole("button", { name: "Catalyst" }));
   const win = within(await screen.findByRole("dialog"));
-  await win.findByText(/pass finished/);
+  await win.findByText(/nothing new/);
   const setResult = (result: string) => {
     act(() => {
       client.setQueryData(["maintenance"], {
@@ -286,9 +286,9 @@ test("a refused pass cannot take the place of a finished pass", async () => {
     });
   };
   setResult("refused");
-  await waitFor(() => expect(win.queryByText(/pass finished/)).toBeNull());
+  await waitFor(() => expect(win.queryByText(/nothing new/)).toBeNull());
   setResult("partial");
-  await win.findByText(/pass finished/);
+  await win.findByText(/nothing new/);
 });
 
 test("signed in without an agent, the still figure says nothing and its window turns him on", async () => {
@@ -740,7 +740,7 @@ test.each([
   [2, "обмен остановлен", "exchange stopped", "warn", "warn", "Try again"],
   [3, "Обновление не установилось", "Update failed", "warn", "warn", "Try again"],
   [4, "нет связи, не отправлено 12", "no connection, 12 not sent", "warn", "cloudOff", "Try again"],
-  [5, "Приложения не видят amemo", "Apps cannot see amemo", "warn", "cloud", "Check"],
+  [5, "Адрес MCP не отвечает", "The MCP address does not answer", "warn", "cloud", "Check"],
   [6, "получено не всё", "not all received", "warn", "warn", "Try again"],
   [7, "нет связи", "no connection", "muted", "cloudOff", "Try again"],
   [8, "Перенос 43 %", "Moving 43 %", "ink-2", "upload", null],
@@ -765,6 +765,19 @@ test("an error of the server is told in our words only", () => {
   const crystal = { name: "Build", remote: remote({ state: "conflict", error: "the base differs" }) };
   const row = words(i18n.getFixedT("en"), { order: 2, id: "sample", crystal } as Entry, "en", false);
   expect(row.sentence).toBe("The server answered with an error.");
+});
+
+test("the reason for a stopped exchange does not repeat its heading", () => {
+  for (const state of ["other_server", "history_changed", "format_newer", "ontology_changed"] as const) {
+    const crystal = { name: "Build", remote: remote({ state }) } as Entry["crystal"];
+    for (const lang of ["ru", "en"]) {
+      const t = i18n.getFixedT(lang);
+      const row = words(t, { order: 2, id: "sample", crystal }, lang, false);
+      expect(row.head).toContain(t("statusbar.stopped"));
+      expect(row.sentence).toBeTruthy();
+      expect(row.sentence.toLowerCase()).not.toContain(t("statusbar.stopped"));
+    }
+  }
 });
 
 test("one trouble per crystal, heaviest first, one More and no automatic navigation", async () => {
@@ -837,7 +850,7 @@ test("Check answers in place, keeps focus after failure and hands it to Catalyst
     }),
   );
   const { bar: footer } = await bar();
-  const item = await within(footer).findByRole("button", { name: "Apps cannot see amemo" });
+  const item = await within(footer).findByRole("button", { name: "The MCP address does not answer" });
   await user.click(item);
   const check = await screen.findByRole("button", { name: "Check" });
   await user.click(check);
