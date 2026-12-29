@@ -70,11 +70,11 @@ test("the project chip filters both the count and the file", async () => {
   let body: unknown;
   server.use(
     http.get("/api/v1/records/counts", () =>
-      HttpResponse.json({ project: { items: [{ id: project, name: "Кампус", n: 1 }] } }),
+      HttpResponse.json({ project: { items: [{ id: project, name: "Кампус", n: 1 }], more: false } }),
     ),
     http.post("/api/v1/bundles/count", async ({ request }) => {
       const { selection } = (await request.json()) as { selection: { project?: string } };
-      return HttpResponse.json({ records: selection.project === project ? 1 : 3 });
+      return HttpResponse.json({ records: selection.project === project ? 1 : 3, private: 0, outdated: 0 });
     }),
     http.post("/api/v1/bundles/export", async ({ request }) => {
       body = await request.json();

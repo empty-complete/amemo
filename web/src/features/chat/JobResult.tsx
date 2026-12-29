@@ -529,7 +529,11 @@ export function Result({
       {/* Research still opens the card with the words that leave and the price. */}
       {(empty || (job.state === "failed" && !asked)) && (
         <Acts>
-          {empty && <span role="status" className="cat-result__state">{t("talk.no_answer")}</span>}
+          {empty && (
+            <span role="status" className="cat-result__state">
+              {t("talk.no_answer")}
+            </span>
+          )}
           {!asked &&
             (job.intent === "research" ? (
               <ResearchFinding

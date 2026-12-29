@@ -180,7 +180,8 @@ test("the name «amemo» is drawn in one way everywhere", () => {
   const names = files(".tsx")
     .filter(({ file }) => !file.endsWith(".test.tsx"))
     .flatMap(({ file, text }) =>
-      [...text.matchAll(/<\w+([^<>]*)>\s*amemo\s*<\//g)].map(([, how]) => ({ file, how: how ?? "" })),
+      // a line of a list of formats («amemo», «Obsidian») is a word like its neighbours
+      [...text.matchAll(/<(?!option)\w+([^<>]*)>\s*amemo\s*<\//g)].map(([, how = ""]) => ({ file, how })),
     );
   expect(names.length).toBeGreaterThan(4);
   const other = names.filter(({ how }) => !/className="[^"]*\bbrand\b/.test(how));

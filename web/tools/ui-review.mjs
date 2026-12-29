@@ -5469,7 +5469,10 @@ const scenes = {
       .click();
     await folders(first.id);
     await row.getByRole("button", { name: t("crystals.project_unbind") }).click();
-    await page.locator(".set-message").getByRole("button", { name: t("storage.undo") }).waitFor();
+    await page
+      .locator(".set-message")
+      .getByRole("button", { name: t("storage.undo") })
+      .waitFor();
     await shot(page, "73-projects-unbound", { block: await box(block) });
   },
   // 72. Системное окно выбора папки в приложении для компьютера (pick_folder).
