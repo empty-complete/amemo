@@ -295,7 +295,7 @@ function Now({
   const refusals = [linker?.reason, state === "background_error" ? reason : null];
   const out =
     !mended &&
-    (power.state === "none" ||
+    ((power.state === "none" && (!worker || worker.installed)) ||
       refusals.some((code) => wantsAccount(reasonBase(code ?? ""))) ||
       (!!worker?.installed && !usable(worker)));
   const held = heldOf(s);
