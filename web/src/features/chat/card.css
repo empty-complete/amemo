@@ -82,6 +82,10 @@
   padding-top: var(--s-xs);
   border-top: 1px solid var(--separator);
 }
+/* what the check asks, or its buttons, end before the first finding begins */
+.cat-report > :is(.resource-decision, .cat-acts) + .cat-finding {
+  margin-top: var(--s-sm);
+}
 .cat-report .uifold {
   flex: 1 1 100%;
 }
