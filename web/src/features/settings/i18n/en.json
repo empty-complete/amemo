@@ -74,6 +74,7 @@
     "name_info_browser": "A name to greet you: kept only on this device.",
     "name_everywhere": "The name changes everywhere.",
     "keeper": {
+      "own": "Own model",
       "answers": "Answers",
       "background": "Background work",
       "log": "Log",
