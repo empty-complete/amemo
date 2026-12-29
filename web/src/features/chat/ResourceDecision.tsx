@@ -248,12 +248,12 @@ export function ResourceDecision({
         )}
         {canResume && (
           <Button {...outlined} onPress={() => send("resume")}>
-            {t("dialogue.resource.resume")}
+            {t(paid ? "chat.retry_send" : "dialogue.resource.resume")}
           </Button>
         )}
         {paid && (
           <Button {...outlined} aria-describedby={price} onPress={() => send("confirm")}>
-            {t(canResume ? "dialogue.resource.paid" : "dialogue.resource.resume")}
+            {t("dialogue.resource.resume")}
           </Button>
         )}
       </Acts>

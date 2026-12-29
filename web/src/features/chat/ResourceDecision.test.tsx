@@ -45,8 +45,8 @@ const question: NonNullable<Proposal> = {
 const PAY = { description: /^Продолжить за деньги/ };
 
 test.each([
-  ["Продолжить", "resume"],
-  ["За деньги", "confirm"],
+  ["Повторить", "resume"],
+  ["Продолжить", "confirm"],
 ])("при лимите платная кнопка отдельно, только она разрешает оплату: %s", async (name, action) => {
   const sent: string[] = [];
   server.use(
@@ -58,7 +58,7 @@ test.each([
   await renderWithApp(<ResourceDecision job={job(question)} refresh={() => {}} />);
   expect(await screen.findByText("Лимит модели кончился")).toBeInTheDocument();
   const buttons = screen.getAllByRole("button");
-  expect(buttons.map((b) => b.textContent)).toEqual(["Остановить", "Продолжить", "За деньги"]);
+  expect(buttons.map((b) => b.textContent)).toEqual(["Остановить", "Повторить", "Продолжить"]);
   for (const button of buttons) {
     expect(button).toHaveAttribute("type", "button");
     expect(button).toHaveClass("button--outline");
@@ -134,7 +134,7 @@ test("молчащая программа названа по имени из ш
 });
 
 // Everything the service can make a job wait for or ask, and what the card shows: the words, then the buttons
-// in their order. S «Остановить», L «Войти», R «Продолжить», P a paid confirmation. See also WAYS in
+// in their order. S stops, L signs in, R retries, P approves the price. See also WAYS in
 // tests/test_catalyst_connections.py for what stands in «Новое» and what wakes each.
 const KEY = ["codex-api"] as const;
 const NO = [] as const;
@@ -144,7 +144,6 @@ const SILENT = `Продолжится в 14:30: ${FREE} не отвечает`;
 const SIGN = `Повторит в 14:30: нужен вход в ${FREE}`;
 const SPENT = "сумма ключа на сутки истрачена";
 const BUDGET = "На ключ API сегодня нет бюджета. Поднять: «Каталист → Расходы».";
-const LETTER: Record<string, string> = { Остановить: "S", Войти: "L", Продолжить: "R" };
 test.each([
   // it waits by itself, and the time is known
   ["provider_timeout", NO, { waiting: "retry" }, SILENT, "S"],
@@ -198,9 +197,16 @@ test.each([
     />,
   );
   expect(await screen.findByText(words, { exact: !!reason || waits })).toBeVisible();
-  const pay = screen.queryByRole("button", PAY);
-  const letters = screen.getAllByRole("button").map((b) => (b === pay ? "P" : LETTER[b.textContent ?? ""]));
-  expect(letters.join("")).toBe(buttons);
+  const paid = buttons.includes("P");
+  const names: Record<string, string> = {
+    S: "Остановить",
+    L: "Войти",
+    R: paid ? "Повторить" : "Продолжить",
+    P: "Продолжить",
+  };
+  const actions = screen.getAllByRole("button");
+  expect(actions.map((b) => b.textContent)).toEqual([...buttons].map((letter) => names[letter]));
+  expect(screen.queryByRole("button", PAY)).toBe(paid ? actions.at(-1) : null);
 });
 
 test("пока ждём подписку, отдельно видна причина нового предложения", async () => {

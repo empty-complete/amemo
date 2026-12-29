@@ -320,7 +320,6 @@
     "waiting_soon": "Continues now",
     "asking_soon": "Will ask now",
     "programs": "Claude Code or Codex",
-    "paid": "Pay",
     "pay": "Continue for up to {{cost}}?",
     "pay_step": "Continue for up to {{cost}} per step?",
     "pay_unknown": "Continue at an unknown price?",
