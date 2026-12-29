@@ -14,11 +14,11 @@ const formOf = (kind: string) => (templates as Template[]).find((t) => t.code ==
 
 type Out = { payload: () => Payload };
 
-type Given = { base: Payload; out: Out; onSource: () => void; lost?: boolean };
-/** The form over a stored record; out: what would go out of it now. */
-function Page({ base, out, onSource, lost }: Given) {
+type Given = { base: Payload; out: Out; onSource: () => void; lost?: boolean; kept?: Partial<Draft> };
+/** The form over a stored record; out: what would go out of it now; kept: what was typed before it opened again. */
+function Page({ base, out, onSource, lost, kept }: Given) {
   const template = formOf(String(base.kind));
-  const [d, setD] = useState<Draft>(() => fromPayload(base, template, "atom"));
+  const [d, setD] = useState<Draft>(() => ({ ...fromPayload(base, template, "atom"), ...kept }));
   const [wide, setWide] = useState<boolean | null>(null);
   out.payload = () => toProposal(d, template, { base }).proposal.payload;
   return (
@@ -38,11 +38,11 @@ function Page({ base, out, onSource, lost }: Given) {
     />
   );
 }
-async function form(base: Payload, lost?: boolean) {
+async function form(base: Payload, lost?: boolean, kept?: Partial<Draft>) {
   const out: Out = { payload: () => ({}) };
   const onSource = vi.fn();
   const user = userEvent.setup();
-  await renderWithApp(<Page base={base} out={out} onSource={onSource} lost={lost} />);
+  await renderWithApp(<Page base={base} out={out} onSource={onSource} lost={lost} kept={kept} />);
   return { user, out, onSource };
 }
 const words = () => [...document.querySelectorAll(".facts--edit dt")].map((x) => x.textContent);
@@ -77,6 +77,15 @@ test.each([true, false])("a new draft opens with its summary in view, lost acces
   const summary = await screen.findByDisplayValue("Подъём");
   expect(summary.closest(".facts--all")).toBeNull();
   expect(summary).toBeVisible();
+});
+
+test.each([
+  ["Обход", false],
+  ["Раз в неделю", true],
+])("a kept draft with a new title: the short text «%s» stands over the text: %s", async (gist, stands) => {
+  await form({ ...NOTE, summary_plain: { ru: gist } }, false, { label: "Обход опор" });
+  expect(await screen.findByText("Шифр")).toBeVisible();
+  expect(!!document.querySelector(".rec__lead")).toBe(stands);
 });
 
 test("filled rows stand in their places; «Все поля» opens the empty ones, and nothing moves", async () => {
