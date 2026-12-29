@@ -2,7 +2,9 @@
 .modal-overlay:has(> .move-window) {
   grid-template-columns: minmax(0, 1fr);
 }
+/* --full: the height of a window with a search and a full list */
 .move-window {
+  --full: 36.25rem;
   overflow: hidden;
 }
 .move-window .modal__in {
@@ -16,7 +18,7 @@
 @media (min-width: 40.01rem) {
   .modal-overlay > .move-window:has(.mv[data-many]) {
     align-self: start;
-    margin-top: max(var(--s-lg), calc((100dvh - 36.25rem) / 2));
+    margin-top: max(var(--s-lg), calc((100dvh - var(--full)) / 2));
   }
 }
 .mv__title,
@@ -202,6 +204,9 @@
   background: var(--select);
 }
 @media (pointer: coarse), (max-width: 44rem) {
+  .move-window {
+    --full: 46.25rem;
+  }
   .mv__find {
     --field-height: 2.75rem;
   }
