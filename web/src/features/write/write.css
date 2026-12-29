@@ -445,6 +445,20 @@ body:has(.talk) .undo-stack__talk {
 }
 .rec[data-room="phone"] .facts--edit .refs > .pill {
   min-height: 1.75rem;
+  padding-inline: var(--s-3xs);
+}
+.rec[data-room="phone"] .facts--edit .refs :is(.suggest__wrap, .refs__box, .fld--inline) {
+  min-width: 2rem;
+}
+.rec[data-room="phone"] .facts--edit .refs > .refs__box {
+  flex: 1 1 2rem;
+}
+.rec[data-room="phone"] .facts--edit .refs__box .fld {
+  width: 100%;
+}
+.rec[data-room="phone"] .facts--edit .refs .suggest {
+  right: 0;
+  left: auto;
 }
 .rec[data-room="phone"] .facts--edit .facts__row > dd {
   padding-block: 2px;
@@ -511,7 +525,7 @@ body:has(.talk) .undo-stack__talk {
   top: calc(50% - 1.375rem);
   right: 0;
 }
-/* the name of a relation and that of a record have the whole width; the ✕ stands right after the words of its row */
+/* the ✕ stays at the right edge, beside the value when there is one */
 .rec[data-room="phone"] .links[data-writing] .facts__row--links {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -521,19 +535,16 @@ body:has(.talk) .undo-stack__talk {
 }
 .rec[data-room="phone"] .links[data-writing] .facts__row--links > dd {
   grid-column: 1;
-  grid-template-columns: minmax(0, max-content) auto 2.75rem;
-  justify-content: start;
+  grid-template-columns: minmax(0, 1fr) 2.75rem;
   column-gap: var(--s-2xs);
 }
-/* with a value: the name, and under it the value and its ✕ */
 .rec[data-room="phone"] .links[data-writing] .facts__row--links > dd:has(> .facts__value) {
-  grid-template-columns: auto 2.75rem minmax(0, 1fr);
   padding-top: 0.625rem;
 }
 .rec[data-room="phone"] .links[data-writing] .facts__row--links > dd:has(> .facts__value) > a {
   grid-column: 1 / -1;
 }
-.rec[data-room="phone"] .links[data-writing] .facts__row--links > dd > .facts__value + .tie {
+.rec[data-room="phone"] .links[data-writing] .facts__row--links > dd > .tie {
   grid-column: 2;
 }
 .rec[data-room="phone"] .links__add {

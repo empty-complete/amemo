@@ -99,10 +99,16 @@ test("на телефоне видна стрелка кристалла, «Ве
   expect(src("record/Tools.tsx")).toContain('isDisabled={window.matchMedia?.("(pointer: coarse)").matches}');
 });
 
-test("на телефоне в правке имя связанной записи во всю ширину, значение и ✕ под ним", () => {
+test("на телефоне ввод помещается рядом с метками, ✕ связи с краю и со значением, и без него", () => {
   const css = src("write/write.css");
+  expect(css).toContain(".refs :is(.suggest__wrap, .refs__box, .fld--inline) {\n  min-width: 2rem;");
+  expect(css).toContain(".refs > .refs__box {\n  flex: 1 1 2rem;");
   const rows = '.rec[data-room="phone"] .links[data-writing] .facts__row--links';
   expect(css).toContain(`${rows} {\n  grid-template-columns: minmax(0, 1fr);`);
+  expect(css).toContain(
+    `${rows} > dd {\n  grid-column: 1;\n  grid-template-columns: minmax(0, 1fr) 2.75rem;`,
+  );
+  expect(css).toContain(`${rows} > dd > .tie {\n  grid-column: 2;`);
   expect(css).toContain(`${rows} > dd:has(> .facts__value) > a {\n  grid-column: 1 / -1;`);
 });
 
