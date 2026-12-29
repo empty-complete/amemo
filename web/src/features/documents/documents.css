@@ -309,14 +309,31 @@
   color: var(--warning);
 }
 .docs-select {
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(3, auto);
   position: sticky;
   top: 0;
   background: var(--background);
   z-index: 2;
 }
-.docs-select > :first-child {
-  margin-inline-end: auto;
+.docs-select > .uicheck {
+  justify-self: start;
+  max-width: 100%;
+}
+.docs-select .uicheck__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.docs-select > :is([role="status"], [role="alert"]) {
+  grid-column: 1 / -1;
+  order: 1;
+}
+@container (max-width: 26rem) {
+  .docs-select {
+    gap: var(--s-2xs);
+    font-size: var(--t-label);
+  }
 }
 .docs-row[data-chosen] {
   background: var(--surface-secondary);
