@@ -203,8 +203,8 @@ it takes and offers to remove it.
   key**. It never goes to a server. On a second computer press **I have one** at the first launch and choose the key
   file or type the 12 words. Or press **Add computer** on the first one, copy the link and paste it there: it joins all
   cloud crystals and works for 24 hours. The second computer must not be connected to a crystal under its own number
-  yet. When the first computer asks **Let in Laptop with the code …?**, compare the codes and press **Let in** if
-  they match.
+  yet. On the first computer, look for **Let in Laptop?** in **New** or **Let in Laptop with the code …?** in
+  **Computers**. Compare the codes on both computers and press **Let in** only if they match.
 - **A lost key.** Only you have your private key. **New key** gives a new number to new records. Old ones do not change.
   **Revoke** under **Computers** closes a computer that is not yours any more.
 - **Directory of people.** Settings → Profile → **People**: who wrote in the cloud crystals of this computer. **My name
