@@ -44,13 +44,14 @@ test.each([
   // This is the scrolling pane on desktop. The editor is taller than the text that replaces it.
   article.style.overflowY = "auto";
   Object.defineProperties(article, {
-    scrollHeight: { get: () => (editor.isConnected ? 900 : Math.max(500, height)) },
+    scrollHeight: { get: () => (article.querySelector(".editor") ? 900 : Math.max(500, height)) },
     clientHeight: { value: 500 },
   });
   article.scrollTop = 200;
   fireEvent.click(button);
   expect(article).toHaveAttribute("data-turn");
   readingReady(getByText("Тропа"));
+  expect(article).not.toHaveAttribute("data-turn");
   expect(article).not.toHaveAttribute("data-tail");
   expect(article.scrollTop).toBe(expected);
 });
