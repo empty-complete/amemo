@@ -284,7 +284,7 @@ function Results({ params }: { params: SearchParams }) {
           <FarSearch q={q} />
         </>
       ) : (
-        <div className="sres__none">
+        <div className="sres__none region-msg">
           <p>{t("find.nothing")}</p>
           <FarSearch q={q}>
             {chips.length || status.length ? (

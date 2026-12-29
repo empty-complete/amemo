@@ -66,6 +66,19 @@ test("клавиша / открывает поиск", async ({ page, isMobile }
   await expect(searchField(page)).toBeFocused();
 });
 
+test("an empty list and a read failure start at the same place below the title", async ({ page }) => {
+  for (const route of ["drafts", "search?q=нет+такого", "search?q=ошибка"]) {
+    await page.goto(`./${route}`);
+    const words = page.locator("main .region-msg > p");
+    await expect(words).toBeVisible();
+    const title = await page.locator("main .sheet-head h1").boundingBox();
+    const message = await words.boundingBox();
+    if (!title || !message) throw new Error("Missing title or message");
+    expect(message.x).toBeCloseTo(title.x, 0);
+    expect(message.y - title.y - title.height).toBeCloseTo(12, 0);
+  }
+});
+
 test("ошибка службы: что сломалось и «Повторить»", async ({ page }) => {
   await page.goto("./search?q=ошибка");
   await expect(page.getByRole("alert")).toContainText("Не получилось найти");

@@ -244,7 +244,7 @@
   display: flex;
   align-items: center;
 }
-.record-list .page-head::after {
+.record-list .page-head:has(.count, .choicebar, .recfilters:not(:empty))::after {
   content: "";
   flex-basis: 100%;
   height: 0;

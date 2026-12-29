@@ -434,7 +434,7 @@ export function RecordFilters({
           if (!picked[n].length) return null;
           const labels = picked[n].map((k, i) => label(n, k, i));
           const words = labels.join(", ");
-          const text = n === "tag" ? words : `${title(n)}: ${words}`;
+          const text = n === "tag" || n === "crystal" ? words : `${title(n)}: ${words}`;
           return (
             <span className="uifilter__chip" key={n}>
               <button

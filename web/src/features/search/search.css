@@ -39,12 +39,9 @@
 .sres > .far__search {
   margin-top: var(--s-md);
 }
-.sres__none {
-  padding-top: var(--s-lg);
-}
-.sres__none > p {
-  margin: 0 0 var(--s-sm);
-  color: var(--ink-2);
+.sres .sres__none {
+  max-width: none;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 /* «Фильтры» */
