@@ -38,7 +38,7 @@ function What({ value, set }: { value: string[]; set: (v: string[]) => void }) {
   const { t, i18n } = useTranslation();
   const [text, search] = useState("");
   const names = useKindVocab();
-  const filters = useRecordCounts({ by: "kind,tag,author" }, text);
+  const filters = useRecordCounts({ by: "kind,tag,author,project" }, text);
   const writers = filters.items("author").filter((r) => writerId(writerChoice(r.id)));
   const groups: ChipGroup[] = [
     {
@@ -54,6 +54,14 @@ function What({ value, set }: { value: string[]; set: (v: string[]) => void }) {
       id: "tag",
       title: t("tags.title"),
       options: filters.items("tag").map(({ id, n }) => ({ id: "tag/" + id, text: "#" + id, count: n })),
+    },
+    {
+      id: "project",
+      title: t("bundles.project"),
+      options: filters
+        .items("project")
+        .filter((r) => !value.some((v) => v.startsWith("project/")) || value.includes("project/" + r.id))
+        .map(({ id, name, n }) => ({ id: "project/" + id, text: name || id, count: n })),
     },
     ...["person", "agent"].map((group) => ({
       id: group,
@@ -226,6 +234,7 @@ export default function ExportPage() {
   const selection: Selection = {
     kinds: values("kind/"),
     tags: values("tag/"),
+    project: values("project/")[0],
     authors: values("author/").map(writerChoice),
     crystals: source ? [source] : [],
     since: valid ? periodStart(period === "date" ? date : period)?.toISOString() : undefined,

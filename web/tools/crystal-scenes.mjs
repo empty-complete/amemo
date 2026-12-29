@@ -750,31 +750,5 @@ export default ({
       await page.getByRole("dialog", { name: question, exact: true }).waitFor();
       await shot(page, "people-claim-check");
     },
-    // the bundles as a page of their own: what to take, the bundle that is ready, the import
-    async "bundles-page"(page) {
-      const id = "0193b7c2-0000-7000-8000-00000000f401";
-      await page.route(
-        (u) => u.pathname === "/api/v1/bundles/export",
-        (route) =>
-          json(route, {
-            id,
-            summary: { counts: { atoms: 24, links: 31, objects: 3 }, warnings: [], missing_files: 1 },
-            download: `/api/v1/bundles/${id}/download`,
-            report: null,
-          }),
-      );
-      await open(page, "/ui/bundles");
-      await page.locator(".bform").waitFor();
-      await shot(page, "bundles-page-export");
-      await page
-        .locator(".bform")
-        .getByRole("button", { name: t("bundles.build"), exact: true })
-        .click();
-      await page.locator(".bdone").waitFor();
-      await shot(page, "bundles-page-done");
-      await open(page, "/ui/bundles?tab=import");
-      await page.locator(".bimport").waitFor();
-      await shot(page, "bundles-page-import");
-    },
   };
 };

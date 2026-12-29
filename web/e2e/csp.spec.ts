@@ -63,6 +63,6 @@ test("CSP службы: карта, PDF с цитатой, формулы, ре�
   await page.goto("./news?needs=import");
   await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
   await page.goto("./bundles");
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(page.locator(".setwin .transfer")).toBeVisible();
   expect(problems).toEqual([]);
 });

@@ -7,7 +7,7 @@ import { renderWithApp } from "../../test/render";
 import { choose, selectTrigger } from "../../test/select";
 import { rememberCrystal } from "../crystals/choice";
 import { settingsWindow } from "../settings/store";
-import { ImportFlow } from "./ImportFlow";
+import ImportPage from "./ImportPage";
 
 const WORK = "0193b7c2-0000-7000-8000-00000000c0b1";
 const HOME = "0193b7c2-0000-7000-8000-00000000c0b2";
@@ -44,10 +44,10 @@ function serve(warnings: { dry?: string[]; done?: string[] } = {}) {
 
 async function upload() {
   const user = userEvent.setup();
-  await renderWithApp(<ImportFlow />);
+  await renderWithApp(<ImportPage />);
   const file = new File(["zip"], "подборка.zip", { type: "application/zip" });
-  await user.upload(screen.getByLabelText(/^Подборка amemo/, { selector: "input" }), file);
-  await screen.findByRole("region", { name: "В подборке" });
+  await user.upload(screen.getByLabelText("Выбрать файл", { selector: "input" }), file);
+  await screen.findByText("подборка.zip");
   return user;
 }
 
@@ -61,8 +61,8 @@ test("a damaged bundle has the circled failure mark and cannot be imported", asy
     ),
   );
   await upload();
-  expect(screen.getByText("Повреждены части: notes").querySelector("svg circle")).not.toBeNull();
-  expect(screen.getByRole("button", { name: "Пробный импорт" })).toBeDisabled();
+  expect(await screen.findByText("Файл повреждён")).toBeVisible();
+  expect(screen.queryByRole("button", { name: /^Добавить/ })).toBeNull();
 });
 
 test("new records of a bundle go to the chosen crystal; the switcher's crystal is the default", async () => {
@@ -73,13 +73,14 @@ test("new records of a bundle go to the chosen crystal; the switcher's crystal i
   );
   rememberCrystal(WORK);
   const user = await upload();
-  const select = await waitFor(() => selectTrigger("Новые записи — в кристалл"));
+  const select = await waitFor(() => selectTrigger("В кристалл"));
   await waitFor(() => expect(select).toHaveTextContent("Работа"));
-  await choose(user, "Новые записи — в кристалл", "Дом");
-  await user.click(screen.getByRole("button", { name: "Пробный импорт" }));
-  await user.click(await screen.findByRole("button", { name: "Влить в кристалл" }));
-  expect(await screen.findByText("Влито. Новых записей в «Дом»: 4")).toBeInTheDocument();
+  await screen.findByRole("button", { name: "Добавить 5" });
+  await choose(user, "В кристалл", "Дом");
+  await user.click(await screen.findByRole("button", { name: "Добавить 5" }));
+  await screen.findByRole("link", { name: "Открыть" });
   expect(sent.map((b) => [b.dry_run, b.crystal])).toEqual([
+    [true, WORK],
     [true, HOME],
     [false, HOME],
   ]);
@@ -89,17 +90,19 @@ test("new records of a bundle go to the chosen crystal; the switcher's crystal i
   expect(closed).toHaveBeenCalled();
 });
 
-test("with one crystal there is nothing to choose: records go to the main one", async () => {
+test("switching trust runs a fresh trial before adding to the main crystal", async () => {
   const sent = serve();
   const user = await upload();
-  expect(screen.queryByRole("button", { name: /Новые записи — в кристалл$/ })).not.toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Пробный импорт" }));
-  await user.click(await screen.findByRole("button", { name: "Влить в кристалл" }));
-  expect(await screen.findByText("Влито. Новых записей: 4")).toBeInTheDocument();
-  expect(sent.map((b) => b.crystal)).toEqual([
-    "0193b000-0000-7000-8000-000000000001",
-    "0193b000-0000-7000-8000-000000000001",
+  await screen.findByRole("button", { name: "Добавить 5" });
+  await user.click(screen.getByRole("radio", { name: /Не доверять/ }));
+  await user.click(await screen.findByRole("button", { name: "Добавить 5" }));
+  await screen.findByRole("link", { name: "Открыть" });
+  expect(sent.map((b) => [b.trust, b.dry_run])).toEqual([
+    ["keep", true],
+    ["review", true],
+    ["review", false],
   ]);
+  expect(sent.at(-1)?.crystal).toBe("0193b000-0000-7000-8000-000000000001");
 });
 
 test("what only the import could tell stands in its result (read-17 screens-lists-2)", async () => {
@@ -107,9 +110,8 @@ test("what only the import could tell stands in its result (read-17 screens-list
     "obj:1: file 'СП 20.pdf' is already in the crystal as obj:2 — sources of the bundle refer to it";
   serve({ dry: [known], done: [known, "atm:3: the folder 'а/-' is not set: «-» cannot be a folder name"] });
   const user = await upload();
-  await user.click(screen.getByRole("button", { name: "Пробный импорт" }));
   expect(await screen.findByText("Источник уже есть в кристалле: СП 20.pdf")).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Влить в кристалл" }));
+  await user.click(screen.getByRole("button", { name: "Добавить 5" }));
   expect(await screen.findByText("Папка «а/-» не подходит, запись — без папки")).toBeInTheDocument();
   expect(screen.queryByText(/Источник уже есть/)).toBeNull();
 });
@@ -129,18 +131,16 @@ test("a new crystal after the trial asks for a new trial; Catalyst's memory is n
   );
   rememberCrystal("0193b7c2-0000-7000-8000-00000000c0b3");
   const user = await upload();
-  const select = await waitFor(() => selectTrigger("Новые записи — в кристалл"));
+  const select = await waitFor(() => selectTrigger("В кристалл"));
   await waitFor(() => expect(select).toHaveTextContent("Основной"));
+  await screen.findByRole("button", { name: "Добавить 5" });
   await user.click(select);
   expect(await screen.findByRole("option", { name: "Работа" })).toBeInTheDocument();
   expect(screen.queryByRole("option", { name: "Каталист" })).not.toBeInTheDocument();
   await user.click(screen.getByRole("option", { name: "Работа" }));
-  await user.click(screen.getByRole("button", { name: "Пробный импорт" }));
-  await screen.findByRole("button", { name: "Влить в кристалл" });
-  await choose(user, "Новые записи — в кристалл", "Дом");
-  expect(screen.queryByRole("button", { name: "Влить в кристалл" })).not.toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Пробный импорт" }));
-  await user.click(await screen.findByRole("button", { name: "Влить в кристалл" }));
-  await screen.findByText("Влито. Новых записей в «Дом»: 4");
-  expect(sent.map((b) => b.crystal)).toEqual([WORK, HOME, HOME]);
+  await screen.findByRole("button", { name: "Добавить 5" });
+  await choose(user, "В кристалл", "Дом");
+  await user.click(await screen.findByRole("button", { name: "Добавить 5" }));
+  await screen.findByRole("link", { name: "Открыть" });
+  expect(sent.slice(-3).map((b) => b.crystal)).toEqual([WORK, HOME, HOME]);
 });

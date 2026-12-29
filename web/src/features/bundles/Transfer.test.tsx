@@ -61,6 +61,33 @@ test("export counts records, includes private ones by choice and names omissions
   saved.mockRestore();
 });
 
+test("the project chip filters both the count and the file", async () => {
+  const user = userEvent.setup();
+  const project = "atm:0193b7c2-0000-7000-8000-0000000000c1";
+  const saved = vi.spyOn(auth, "saveFile").mockResolvedValue(true);
+  let body: unknown;
+  server.use(
+    http.get("/api/v1/records/counts", () =>
+      HttpResponse.json({ project: { items: [{ id: project, name: "Кампус", n: 1 }] } }),
+    ),
+    http.post("/api/v1/bundles/count", async ({ request }) => {
+      const { selection } = (await request.json()) as { selection: { project?: string } };
+      return HttpResponse.json({ records: selection.project === project ? 1 : 3 });
+    }),
+    http.post("/api/v1/bundles/export", async ({ request }) => {
+      body = await request.json();
+      return HttpResponse.json({ id: "b2", summary: {}, download: "/archive" });
+    }),
+  );
+  await renderWithApp(<ExportPage />);
+  await user.type(screen.getByRole("combobox", { name: "Что выгрузить" }), "Кампус");
+  await user.click(await screen.findByRole("option", { name: /Кампус/ }));
+  await user.keyboard("{Escape}");
+  await user.click(await screen.findByRole("button", { name: "Выгрузить 1" }));
+  await waitFor(() => expect(body).toMatchObject({ selection: { project } }));
+  saved.mockRestore();
+});
+
 test("Reading saves HTML alone or a single archive with the report and documents", async () => {
   const user = userEvent.setup();
   const saved = vi.spyOn(auth, "saveFile").mockResolvedValue(true);

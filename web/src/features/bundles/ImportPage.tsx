@@ -10,6 +10,7 @@ import { ApiError, errorText, problemFromResponse } from "../../api/errors";
 import { type MigrationKind, migrationApi } from "../../api/queries/migrations";
 import type { components } from "../../api/schema";
 import { FileButton } from "../../ui/FileButton";
+import { Radios } from "../../ui/Radios";
 import { Select } from "../../ui/Select";
 import { sortCrystals, useCrystal } from "../crystals/choice";
 import { Fault, Group, None, Row, Waiting } from "../settings/Row";
@@ -93,6 +94,7 @@ function Preview({ file, choose, reset }: { file: File; choose: (file?: File) =>
     switcher.crystals.filter((c) => !c.remote && c.purpose !== "catalyst"),
     i18n.language,
   );
+  const [trust, setTrust] = useState<"keep" | "review">("keep");
   const [target, setTarget] = useState<string>();
   const crystal = crystals.find((c) => c.id === (target ?? switcher.id)) ?? (target ? null : switcher.main);
   const [moving, setMoving] = useState(false);
@@ -116,7 +118,7 @@ function Preview({ file, choose, reset }: { file: File; choose: (file?: File) =>
           ? "obsidian"
           : undefined;
   const bad = report && (!report.ok || format === "ontology");
-  const body = { crystal: crystal?.id, trust: "keep" as const, upload_id: upload?.upload_id ?? "" };
+  const body = { crystal: crystal?.id, trust, upload_id: upload?.upload_id ?? "" };
   const trial = useQuery({
     queryKey: ["import-preview", body],
     enabled: !!upload && !!crystal && !source && !bad,
@@ -170,9 +172,11 @@ function Preview({ file, choose, reset }: { file: File; choose: (file?: File) =>
   const records = added + changes + pending;
   const known = trial.data && !blocked && !records && !plan.other && !plan.skipped && same > 0;
   const done = put.data;
-  const notes = bundleWarnings(t, (done?.result ?? trial.data)?.warnings ?? []);
+  const warnings = trial.data?.warnings ?? [];
+  const fresh = done ? (done.result.warnings ?? []).filter((w) => !warnings.includes(w)) : warnings;
+  const notes = bundleWarnings(t, fresh);
   return (
-    <div className="transfer bimport">
+    <div className="transfer">
       {done ? (
         <Group>
           <div className="bdone">
@@ -200,7 +204,7 @@ function Preview({ file, choose, reset }: { file: File; choose: (file?: File) =>
             value={file.name}
             fault={
               bad
-                ? t(format === "ontology" ? "transfer.unsupported" : "transfer.damaged")
+                ? t(format === "ontology" ? "bundles.ontology_template" : "transfer.damaged")
                 : check.error instanceof ApiError && check.error.status === 422
                   ? t("transfer.unsupported")
                   : undefined
@@ -232,6 +236,23 @@ function Preview({ file, choose, reset }: { file: File; choose: (file?: File) =>
               )}
             </>
           ) : null}
+          {upload && !source && !bad && format !== "markdown" && (
+            <Row label={t("bundles.trust")}>
+              <Radios
+                label={t("bundles.trust")}
+                value={trust}
+                onChange={(v) => {
+                  put.reset();
+                  setTrust(v);
+                }}
+                options={(["keep", "review"] as const).map((v) => ({
+                  value: v,
+                  label: t(`bundles.trust_${v}`),
+                  disabled: put.isPending,
+                }))}
+              />
+            </Row>
+          )}
           {upload && !source && !bad && (
             <Row label={t("transfer.into")} fault={target && !crystal && t("transfer.gone")}>
               <Select

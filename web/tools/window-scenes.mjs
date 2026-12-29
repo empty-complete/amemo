@@ -687,16 +687,6 @@ export default ({ t, open, openMenu, shot, box, find, json, phone, team }) => {
       await shot(page, "151-crystal-statement", { form: await box(form) });
     },
 
-    // 152. «Подборки» as a page of its own, both tabs
-    async "152-bundles"(page) {
-      await open(page, "/ui/bundles");
-      await page.locator("#bundles-title").waitFor();
-      await shot(page, "152-bundles");
-      await page.getByRole("tab", { name: t("bundles.tab_import") }).click();
-      await page.locator(".bimport").waitFor();
-      await shot(page, "152-bundles-import");
-    },
-
     // 153. a new record whose kind begins with a text of its own
     async "153-starting-text"(page) {
       const start = { ru: "## Что решили\n\n## Почему так\n\n## От чего отказались" };

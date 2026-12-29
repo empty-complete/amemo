@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 import { searchAll } from "../find";
+import { chooseValue, selectButton } from "../select";
 import { openPlace } from "../settings";
 import { openCrystalBranch, openSampleCrystal } from "./sample-crystal";
 
@@ -196,23 +197,16 @@ test("папки: создать, перенести запись из «Све�
 
 test("подборка: антология — zip и HTML-отчёт", async ({ page }) => {
   const problems = watch(page);
-  await page.goto("./bundles");
-  // as a person: open «Отчёт для чтения» by its button, then tick the report by its visible text
-  await page.getByRole("button", { name: "Отчёт для чтения", exact: true }).click();
-  await page.getByText(/^Отчёт для чтения \(HTML\)/).click();
-  await expect(page.getByRole("checkbox", { name: /^Отчёт для чтения \(HTML\)/ })).toBeChecked();
-  await page.getByRole("textbox", { name: "Название отчёта" }).fill("Метеостанция");
-  await page.getByRole("button", { name: "Собрать подборку" }).click();
-  await expect(page.getByRole("heading", { name: /Подборка собрана/ })).toBeVisible();
-  await page.getByRole("button", { name: "Открыть отчёт" }).click();
-  // рамка отчёта изолирована (sandbox без скриптов): содержимое сверяем по srcdoc, внутрь рамки не заходим
-  const frame = page.getByRole("dialog", { name: "Отчёт подборки" }).locator("iframe");
-  await expect(frame).toHaveAttribute("srcdoc", /Метеостанция/);
-  const zip = await page
-    .getByRole("link", { name: /zip|Скачать/ })
-    .first()
-    .getAttribute("href");
-  expect((await page.request.get(zip as string)).headers()["content-type"]).toContain("zip");
+  await page.addInitScript(() => Reflect.deleteProperty(window, "showSaveFilePicker"));
+  await page.goto("./bundles?tab=export");
+  const win = page.locator(".setwin");
+  await chooseValue(page, selectButton(win, "Для чего"), "read");
+  const built = page.waitForResponse((r) => r.url().endsWith("/bundles/export") && r.ok());
+  await win.getByRole("button", { name: /^Выгрузить [0-9]/ }).click();
+  const { download, report } = await (await built).json();
+  await expect(win.getByText(/^Сохранено: .*\.html$/)).toBeVisible();
+  expect(await (await page.request.get(report)).text()).toContain("<h1");
+  expect((await page.request.get(download)).headers()["content-type"]).toContain("zip");
   expect(problems).toEqual([]);
 });
 
