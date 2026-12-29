@@ -761,6 +761,19 @@ test.each([
   if (order === 8) expect(row.head).toBe("Moving: Build");
 });
 
+test("the reason for a stopped exchange does not repeat its heading", () => {
+  for (const state of ["other_server", "history_changed", "format_newer", "ontology_changed"] as const) {
+    const crystal = { name: "Build", remote: remote({ state }) } as Entry["crystal"];
+    for (const lang of ["ru", "en"]) {
+      const t = i18n.getFixedT(lang);
+      const row = words(t, { order: 2, id: "sample", crystal }, lang, false);
+      expect(row.head).toContain(t("statusbar.stopped"));
+      expect(row.sentence).toBeTruthy();
+      expect(row.sentence.toLowerCase()).not.toContain(t("statusbar.stopped"));
+    }
+  }
+});
+
 test("one trouble per crystal, heaviest first, one More and no automatic navigation", async () => {
   const user = userEvent.setup();
   resetUpdates({ state: "failed" });
