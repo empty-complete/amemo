@@ -226,10 +226,12 @@ test("healthy exchange, empty limits and what «Новое» asks leave only the
   expect(onChat).toHaveBeenCalledOnce();
 });
 
+const runDay = synthetic.idle.last_run.finished_at.slice(0, 10);
+
 test("the last thing Catalyst did can belong to the smaller group", async () => {
   const user = userEvent.setup();
   const row = (hour: number) => ({
-    at: `2026-12-01T${hour}:00:00Z`,
+    at: `${runDay}T${hour}:00:00Z`,
     key: String(hour),
     refs: [],
     quote: null,
@@ -243,7 +245,7 @@ test("the last thing Catalyst did can belong to the smaller group", async () => 
   ];
   server.use(
     keeper("idle"),
-    http.get("/api/v1/catalyst/done", () => HttpResponse.json({ days: [{ day: "2026-12-01", groups }] })),
+    http.get("/api/v1/catalyst/done", () => HttpResponse.json({ days: [{ day: runDay, groups }] })),
   );
   const { bar: footer } = await bar();
   await user.click(await within(footer).findByRole("button", { name: "Catalyst" }));
@@ -255,7 +257,7 @@ test("the last pass names the records it tidied in both languages", async () => 
   const groups = [{ group: "tidied", n: 12, rows: null }];
   server.use(
     keeper("idle"),
-    http.get("/api/v1/catalyst/done", () => HttpResponse.json({ days: [{ day: "2026-12-01", groups }] })),
+    http.get("/api/v1/catalyst/done", () => HttpResponse.json({ days: [{ day: runDay, groups }] })),
   );
   const { bar: footer } = await bar();
   await user.click(await within(footer).findByRole("button", { name: "Catalyst" }));
@@ -265,6 +267,27 @@ test("the last pass names the records it tidied in both languages", async () => 
     await i18n.changeLanguage("ru");
   });
   expect(await win.findByText(/прибрал 12 записей/)).toBeVisible();
+});
+
+test("a failed reading of Catalyst's work cannot say there was nothing new", async () => {
+  const user = userEvent.setup();
+  const fail = vi.fn(() => HttpResponse.error());
+  server.use(keeper("idle"), http.get("/api/v1/catalyst/done", fail));
+  const { bar: footer, client } = await bar();
+  await user.click(await within(footer).findByRole("button", { name: "Catalyst" }));
+  const win = within(await screen.findByRole("dialog"));
+  await waitFor(() => expect(fail).toHaveBeenCalled());
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  expect(win.queryByText(/nothing new/)).toBeNull();
+});
+
+test("work from an earlier day is not the result of the last run", async () => {
+  const user = userEvent.setup();
+  const days = [{ day: "2026-12-01", groups: [{ group: "tidied", n: 12, rows: null }] }];
+  server.use(keeper("idle"), http.get("/api/v1/catalyst/done", () => HttpResponse.json({ days })));
+  const { bar: footer } = await bar();
+  await user.click(await within(footer).findByRole("button", { name: "Catalyst" }));
+  await within(await screen.findByRole("dialog")).findByText(/nothing new/);
 });
 
 test("a refused pass cannot take the place of a finished pass", async () => {
