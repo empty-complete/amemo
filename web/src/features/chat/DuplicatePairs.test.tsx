@@ -11,7 +11,7 @@ const B = "atm:019a0000-0000-7000-8000-000000000002";
 const ITEM = "5f0c2a8e-1d3b-4c6a-9e7f-0a1b2c3d4eff";
 const side = (ref: string) => ({ ref, revision: 1, label: "Пальчиковский В.В.", kind: "person" });
 
-test("пара из ответа Каталиста: обе записи и два дела — «Разные» и «Объединить»", async () => {
+test("пара из ответа Каталиста: обе записи и два дела — «Оставить обе» и «Объединить»", async () => {
   const sent: unknown[] = [];
   server.use(
     http.post("*/api/v1/duplicates/distinct", async ({ request }) => {
@@ -33,12 +33,12 @@ test("пара из ответа Каталиста: обе записи и дв
   expect(card.querySelector(".chatdup__date")).toBeNull();
   expect(within(card).queryByText(/Одно название/)).toBeNull();
   const actions = within(card).getAllByRole("button");
-  expect(actions.map((b) => b.textContent)).toEqual(["Разные", "Объединить"]);
+  expect(actions.map((b) => b.textContent)).toEqual(["Оставить обе", "Объединить"]);
   for (const button of actions) expect(button).toHaveClass("button--outline");
   // «Новое» с той же парой ссылкой не открывается: оба дела здесь
   expect(screen.getAllByRole("link")).toHaveLength(2);
-  await user.click(screen.getByRole("button", { name: "Разные" }));
-  expect(await screen.findByRole("status")).toHaveTextContent(/^Разные$/);
+  await user.click(screen.getByRole("button", { name: "Оставить обе" }));
+  expect(await screen.findByRole("status")).toHaveTextContent(/^Остались обе$/);
   expect(sent).toEqual([{ a: A, b: B, review_item: ITEM }]);
 });
 
@@ -82,7 +82,7 @@ test("a decided pair shows its outcome, with no actions, and a model's guess is 
     />,
   );
   expect(await screen.findByText("Записи объединены.")).toBeInTheDocument();
-  expect(screen.getByText("Разные", { selector: "[role=status] span" })).toBeInTheDocument();
+  expect(screen.getByText("Остались обе", { selector: "[role=status] span" })).toBeInTheDocument();
   expect(screen.queryByText(/Отец и сын/)).toBeNull();
   expect(screen.getAllByRole("button", { name: "Объединить" })).toHaveLength(1);
 });
@@ -135,11 +135,11 @@ test("a card follows the server again after a merge is undone while the chat sta
   );
   const user = userEvent.setup();
   await renderWithApp(<Panel />);
-  await user.click(await screen.findByRole("button", { name: "Разные" }));
-  expect(await screen.findByRole("status")).toHaveTextContent(/^Разные$/);
+  await user.click(await screen.findByRole("button", { name: "Оставить обе" }));
+  expect(await screen.findByRole("status")).toHaveTextContent(/^Остались обе$/);
   await user.click(screen.getByRole("button", { name: "server" })); // история перечитана: разные
-  expect(screen.getByText("Разные", { selector: "[role=status] span" })).toBeInTheDocument();
+  expect(screen.getByText("Остались обе", { selector: "[role=status] span" })).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "server" })); // отметку сняли на странице записи
-  expect(await screen.findByRole("button", { name: "Разные" })).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Оставить обе" })).toBeInTheDocument();
   expect(screen.queryByRole("status")).toBeNull();
 });

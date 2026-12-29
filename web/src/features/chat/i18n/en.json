@@ -40,9 +40,10 @@
   "dup": {
     "state": {
       "merged": "The records are merged.",
-      "different": "Different",
+      "different": "Both kept",
       "retired": "One of the records is gone: nothing to decide."
     },
+    "keep_both": "Keep both",
     "chat_pairs": "Duplicate pairs"
   }
 }

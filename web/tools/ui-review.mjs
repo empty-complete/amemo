@@ -4550,7 +4550,7 @@ const scenes = {
     await atWidths(page, phone, (s) => shot(page, "50-news-decided" + s));
   },
 
-  // 51. Каталист в разговоре на «найди дубликаты» (G19): «Разные» и «Объединить».
+  // 51. Каталист в разговоре на «найди дубликаты» (G19): «Оставить обе» и «Объединить».
   // Люди из образца, ответ и документы вымышлены.
   async "51-catalyst-duplicates"(page) {
     const json = (body) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
