@@ -1144,7 +1144,7 @@ export function RecordEditor(p: RecordEditorProps) {
           : held;
         const live = sharedText?.slot as Lang | undefined;
         const kind = withKind(d, nt.code, over, live);
-        const next = fieldsForKind(kind, tpl, nt);
+        const next = fieldsForKind(kind, tpl, nt, held);
         // A shared editor follows the room, never the value prop.
         if (sharedText && next.body !== d.body) {
           const why = sharedText.carry(d.body, next.body);

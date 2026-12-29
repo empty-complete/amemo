@@ -4,6 +4,7 @@ import {
   type Draft,
   emptyDraft,
   type FieldValue,
+  fieldsForKind,
   fromPayload,
   issuesToFields,
   saysNothingNew,
@@ -612,4 +613,20 @@ test("a draft left behind stays for one letter, an order, a tag taken out, anoth
   expect(nothingNew(left({ links: { answers: [E3] } }), NOW, [`answers ${E3}`])).toBe(true);
   // a field that waits for its record
   expect(nothingNew(left({ asked: [{ key: "k", label: "Трос", at: "values.about" }] }))).toBe(false);
+});
+
+test("a change of kind keeps both days of a stored record, and an end emptied by hand stays empty", () => {
+  const base = { label: { ru: "Обход" }, kind: "note", valid_from: "2026-11-05", valid_to: "2026-11-11" };
+  const note = T("note") as Template;
+  const parameter = T("parameter") as Template;
+  const period = parameter.form.find((f) => f.type === "period")?.key ?? "";
+  const turned = fieldsForKind(fromPayload(base, note, "atom", "ru"), note, parameter, base);
+  const as = (d: Draft, t: Template) =>
+    toProposal({ ...d, kind: t.code }, t, { base, lang: "ru" }).proposal.payload;
+  expect(as(turned, parameter)).toMatchObject({ valid_from: "2026-11-05", valid_to: "2026-11-11" });
+  const emptied = { ...turned, values: { ...turned.values, [period]: { from: "2026-11-05" } } };
+  const back = fieldsForKind(emptied, parameter, note, base);
+  expect(as(back, note)).toMatchObject({ valid_from: "2026-11-05" });
+  expect(as(back, note)).not.toHaveProperty("valid_to");
+  expect(as(fieldsForKind(back, note, parameter, base), parameter)).not.toHaveProperty("valid_to");
 });

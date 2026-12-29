@@ -116,16 +116,18 @@ export function postponed(raw: string, version: string) {
   );
 }
 
-/** A backup refusal uses the same local words as the install button. */
+const BACKUP = /^Version \S+ is available, but a backup is required\b/;
+/** A backup refusal uses the same local words as the install button; the other lines stay as they are. */
 export function readMessage(message: string | null | undefined, backupIssue?: string) {
   const known: { key: UpdateMark; v?: string }[] = [];
-  if (backupIssue || /^Version \S+ is available, but a backup is required\b/m.test(message ?? "")) {
-    return { known, raw: backupText(backupIssue) };
-  }
   const raw: string[] = [];
   for (const line of (message ?? "").split("\n")) {
     const text = line.trim();
     if (!text) continue;
+    if (BACKUP.test(text)) {
+      raw.push(backupText(backupIssue));
+      continue;
+    }
     const hit = KNOWN.find(([re]) => re.test(text));
     if (!hit) raw.push(text);
     else if (hit[1]) known.push({ key: hit[1], v: text.match(hit[0])?.[1] });

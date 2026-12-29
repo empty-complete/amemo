@@ -337,7 +337,10 @@ test("a day follows its path to a period and back, the end waits for the period"
   await done();
   await goes();
   await waitFor(() => expect(seen.sent).toHaveLength(1));
-  expect(seen.sent[0]?.proposals[0]?.payload).toMatchObject({ valid_from: "2026-11-05" });
+  expect(seen.sent[0]?.proposals[0]?.payload).toMatchObject({
+    valid_from: "2026-11-05",
+    valid_to: "2026-11-11",
+  });
 });
 
 test("a kind begins with its text: opened and left, it leaves nothing at all", async () => {

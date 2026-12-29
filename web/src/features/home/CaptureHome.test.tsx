@@ -80,6 +80,7 @@ test.each(["", "Вторая мысль"])("undo restores the saved thought with
 
 test.each([
   { status: 409, code: "needs_connection", kept: true },
+  { status: 500, code: "internal", kept: true },
   { status: 403, code: "role_forbidden", kept: false },
 ])("Undo after $code keeps a copy only for an uncertain reply", async ({ status, code, kept }) => {
   const saved = vi.fn();

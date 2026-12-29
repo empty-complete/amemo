@@ -271,7 +271,9 @@ export function draftText(raw: string): { name: string; text: string } {
   const source = str((d.session as { source?: unknown } | undefined)?.source);
   if (source) return { name, text: [source, str(d.decided)].filter(Boolean).join("\n\n") };
   const { wasText, decided } = (d.deviation ?? {}) as { wasText?: unknown; decided?: unknown };
-  const values = Object.entries((d.values ?? {}) as Record<string, unknown>).map(([k, v]) => {
+  // what was typed under another kind waits beside the fields of this one
+  const typed = { ...(d.heldValues as object | undefined), ...(d.values as object | undefined) };
+  const values = Object.entries(typed as Record<string, unknown>).map(([k, v]) => {
     const t = valueText(v);
     return t && `${k}: ${t}`;
   });

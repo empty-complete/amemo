@@ -641,6 +641,7 @@ class Updater:
                 "Another amemo process is installing the update."
         elif self._checking:
             state = "checking"
+        own = message is not None         # причина последней попытки важнее прежней нехватки бэкапа
         if message is None:
             message = self._describe(state, latest, data)
         rolled = self.rolled_back(data)
@@ -648,7 +649,7 @@ class Updater:
             line = f"The update to {rolled['version']} failed: {' '.join(rolled['reason'].split())}"
             message = f"{line}\n{message}"
         need = data.get("backup_needed") or {}
-        issue = need.get("issue") if latest and need.get("version") == latest["version"] else None
+        issue = need.get("issue") if latest and not own and need.get("version") == latest["version"] else None
         return {"current": self.current, "latest": {"version": latest["version"], "url": latest.get("url")}
                 if latest else None, "channel": channel(self.current), "install": self.kind.kind,
                 "auto": self.auto(data), "auto_locked": not self.settings.auto_update, "state": state,
@@ -722,7 +723,7 @@ class Updater:
         version = latest["version"]
         need = data.get("backup_needed") or {}
         if need.get("version") == version:
-            reason = f": {need['reason']}" if need.get("reason") else "."
+            reason = f": {' '.join(need['reason'].split())}" if need.get("reason") else "."
             message = f"Version {version} is available, but a backup is required{reason}"
         elif not self.kind.can_install:
             reason = f"{self.kind.reason}. " if self.kind.kind in INSTALLERS else ""

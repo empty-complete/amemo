@@ -306,8 +306,14 @@ export function fieldsOf(t: Template | undefined): FormField[] {
   ];
 }
 
-/** A change of kind can rename a field or show only the beginning of a period. */
-export function fieldsForKind(d: Draft, from: Template | undefined, to: Template): Draft {
+/** A change of kind can rename a field or show only the beginning of a period. base — the stored record: a form with
+ * one day does not show its end, and an end emptied by hand must not come back from there. */
+export function fieldsForKind(
+  d: Draft,
+  from: Template | undefined,
+  to: Template,
+  base?: Record<string, unknown>,
+): Draft {
   const paths = new Map(fieldsOf(from).map((f) => [f.key, f]));
   const fields = fieldsOf(to);
   const held = new Map(Object.entries<FieldValue>(d.heldValues ?? {}));
@@ -317,9 +323,11 @@ export function fieldsForKind(d: Draft, from: Template | undefined, to: Template
       const period = value as { from?: string; to?: string } | null;
       held.set(f.path, period?.from);
       if (period?.to) held.set("valid_to", period.to);
+      else if (base?.valid_to) held.set("valid_to", "");
       else held.delete("valid_to");
     } else held.set(f?.path ?? key, value);
   }
+  if (!held.has("valid_to") && typeof base?.valid_to === "string") held.set("valid_to", base.valid_to);
   const values: Draft["values"] = {};
   for (const f of fields) {
     if (f.type === "period" && (held.has(f.path) || held.has("valid_to"))) {
@@ -526,6 +534,12 @@ export function toProposal(
     // after a change of the kind the form was empty there: what the new form would show was not on the screen
     const was = stored?.kind === d.kind ? shown[f.key] : undefined;
     put(payload, f, d.values[f.key], { was, gone: opts.gone?.has(f.key) });
+  }
+  // the end of a period typed under another kind: this form has no row for it, the page of the record shows it
+  const end = d.heldValues?.valid_to;
+  if (typeof end === "string" && !form.some((f) => f.type === "period")) {
+    if (end) payload.valid_to = end;
+    else delete payload.valid_to;
   }
   // a field of the form that names the same property and is filled has written its value above: a row of that name
   // (left from the kind of before) or its × takes nothing away from it

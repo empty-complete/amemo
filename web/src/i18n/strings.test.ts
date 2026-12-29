@@ -102,7 +102,7 @@ test("no Russian in English bundles, no English sentence in Russian ones", () =>
         // placeholders, commands of the terminal, paths and file names are not words of a sentence
         const words = text
           .replace(/\{\{[^}]*\}\}/g, " ")
-          .replace(/\b(amemo|gh)( [a-z-]+)+/g, " ")
+          .replace(/\b(amemo|gh|git|pip|docker)( [a-z-]+)+/g, " ")
           .replace(/\S*[/.]\S*/g, " ");
         return /\b[a-z]{2,} [a-z]{2,}\b/.test(words);
       })

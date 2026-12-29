@@ -1299,7 +1299,7 @@
       "update_check_failed": "The update check failed.",
       "bundle_empty": "No record matches the selection.",
       "bundle_blocked": "Records refer to private or rejected ones.",
-      "bundle_invalid": "Choose a bundle exported from amemo.",
+      "bundle_invalid": "The bundle was not accepted.",
       "bundle_damaged": "The file is damaged. Export the bundle again.",
       "bundle_key_collision": "Change the duplicate keys before importing.",
       "bundle_pack_missing": "Export the bundle with its packs.",

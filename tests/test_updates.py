@@ -580,6 +580,9 @@ def test_backup_required_when_backup_is_impossible(tmp_path):
     assert refused.value.extra == {"backup_issue": "pg_dump"}
     updater.backup_problem = lambda: None                         # клиент появился — можно снова
     assert updater.ready_to_install() == NEXT
+    pip.trial = 1                                                 # теперь мешает другое: старая причина молчит
+    status = updater.install()
+    assert "postponed" in status["message"] and "backup_issue" not in status
 
 
 @pytest.mark.parametrize("number,issue", [(errno.ENOSPC, "no_space"), (errno.EACCES, "no_rights"),

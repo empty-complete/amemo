@@ -676,7 +676,9 @@ export function QuickWrite({
             if (!out.retired.includes(made) && !out.declined.includes(made))
               throw new LocalError(t("error.code.changed_since"));
           } catch (error) {
-            if ((error instanceof LocalError || !noAnswer(error)) && ours()) dropQuickDraft(back.id);
+            const refused = error instanceof ApiError && error.status >= 400 && error.status < 500;
+            if ((error instanceof LocalError || (refused && !noAnswer(error))) && ours())
+              dropQuickDraft(back.id);
             throw error;
           } finally {
             held();
