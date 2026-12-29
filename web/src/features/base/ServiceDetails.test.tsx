@@ -12,14 +12,14 @@ async function openDetails() {
 }
 
 test.each([
-  [{ atoms: 0, objects: 4, links: 1 }, "0"],
-  [{ atoms: 12345 }, (12345).toLocaleString("ru")],
-  [undefined, "Нет данных"],
-] as const)("preserves the record count and missing values: %j", async (counts, expected) => {
+  { counts: { atoms: 0, objects: 4, links: 1 }, expected: "0" },
+  { counts: { atoms: 12345 }, expected: (12345).toLocaleString("ru") },
+  { counts: undefined, expected: "Нет данных" },
+])("preserves the record count and missing values: %j", async ({ counts, expected }) => {
   server.use(http.get("/api/v1/base", () => HttpResponse.json({ ...base, counts })));
   await renderWithApp(<ServiceDetails />, "/base");
   const row = (await screen.findByText("Записей")).closest(".settings__row");
-  expect(row).toHaveTextContent(expected);
+  expect(row?.querySelector(".setvalue")?.textContent).toBe(expected);
 });
 
 test("the base number copies alone and a failed backup list hides neither group", async () => {
