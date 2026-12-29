@@ -161,7 +161,7 @@
       "down": "No answer",
       "own": "Own address",
       "tailscale": "Tailscale address",
-      "close": "Close",
+      "close": "Turn off the address",
       "copy": "Copy the MCP address",
       "until": "waiting for a sign-in until {{time}}"
     },

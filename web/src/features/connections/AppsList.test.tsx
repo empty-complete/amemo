@@ -207,7 +207,7 @@ test("«Адрес MCP» stands whole with its copy; closed, the places that nee
   await press(user, "Скопировать адрес MCP");
   expect(await screen.findByText("Адрес скопирован")).toBeInTheDocument();
   expect(await navigator.clipboard.readText()).toBe("https://amemo.tail0.ts.net/mcp");
-  await menu(user, "Адрес MCP", "Закрыть");
+  await menu(user, "Адрес MCP", "Отключить адрес");
   await says("claude-web", "Адрес закрыт");
   expect(screen.queryByText("https://amemo.tail0.ts.net/mcp")).toBeNull();
   await press(user, "Открыть, Claude Cloud");
