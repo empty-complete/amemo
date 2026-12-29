@@ -106,8 +106,11 @@ export function Computers({
     }
   };
   const since = (c: Computer) => {
-    if (c.state === "revoked") return t("identity.revoked_at", { date: date(c.revoked) });
-    if (c.state === "closed") return t("identity.closed");
+    if (c.state === "revoked" || c.state === "closed") {
+      const state =
+        c.state === "revoked" ? t("identity.revoked_at", { date: date(c.revoked) }) : t("identity.closed");
+      return c.waiting?.length ? t("identity.offline", { state, crystals: c.waiting.join(", ") }) : state;
+    }
     if (c.waits_for) return t("identity.waits_for", { name: computerName(c), other: c.waits_for });
     return c.since ? t("identity.since", { date: date(c.since) }) : undefined;
   };
@@ -148,12 +151,6 @@ export function Computers({
               </div>
             ) : c.waits_for ? (
               <code>{c.shown}</code>
-            ) : c.waiting?.length ? (
-              c.waiting.map((crystal) => (
-                <span key={crystal} className="muted">
-                  {t("identity.offline", { crystal })}
-                </span>
-              ))
             ) : null}
           </Item>
         ))}

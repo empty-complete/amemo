@@ -91,7 +91,7 @@
     "waits_for": "{{name}} · этот · ждёт: {{other}}",
     "closed": "Доступ закрыт",
     "revoked_at": "отозван {{date}}",
-    "offline": "ждёт связи: {{crystal}}",
+    "offline": "{{state}}, ждёт связи: {{crystals}}",
     "retry": "Повторить",
     "revoke_title": "Отозвать: {{name}}",
     "revoke_line": "Доступ закроется сразу.",

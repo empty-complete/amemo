@@ -95,8 +95,8 @@ test("the computer rows include the full code in a single question", async () =>
   expect(within(items[2] as HTMLElement).getByRole("button", { name: "Впустить" })).toBeInTheDocument();
   expect(within(items[2] as HTMLElement).getByRole("button", { name: "Нет" })).toBeInTheDocument();
   expect(items[3]).toHaveTextContent(/Старый.*отозван 20 декабря/);
-  expect(items[4]).toHaveTextContent(/Дача.*Доступ закрыт/);
-  expect(items[4]).toHaveTextContent("ждёт связи: Кухня");
+  expect(items[4]).toHaveTextContent(/Дача.*Доступ закрыт, ждёт связи: Кухня/);
+  expect(items[4]?.querySelector(".setitem__more")).toBeNull();
 });
 
 test("a computer name cannot end the quote or supply the code in the row or password window", async () => {
