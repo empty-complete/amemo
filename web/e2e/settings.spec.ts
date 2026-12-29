@@ -141,6 +141,26 @@ test("every place keeps the grid: one right edge, two widths of a control, a nam
   for (const [width, ends] of edges) expect([...ends], `the right edges at ${width}`).toHaveLength(1);
 });
 
+test("speech and library progress bars have the theme and height of the search bar", async ({ page }) => {
+  await seed(page);
+  const sheet = await openPlace(page, "general");
+  const bars = await sheet.evaluate((el) =>
+    ["docset__progress", "speech-progress", "zotero__count"].map((name) => {
+      const row = document.createElement("span");
+      row.className = name;
+      const bar = row.appendChild(document.createElement("progress"));
+      bar.value = 0.5;
+      el.append(row);
+      const style = getComputedStyle(bar);
+      const look = [style.appearance, style.height, style.backgroundColor];
+      row.remove();
+      return look;
+    }),
+  );
+  expect(bars[1]).toEqual(bars[0]);
+  expect(bars[2]).toEqual(bars[0]);
+});
+
 test("a column stays where it is when a row, a button or the last «…» goes", async ({ page, isMobile }) => {
   await seed(page);
   for (const size of sizes(isMobile)) {
