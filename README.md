@@ -89,7 +89,7 @@ Your own PostgreSQL without Docker, the documents folder, Docker compose and upd
 
 ## Why amemo
 
-A thought can outlive the session where you wrote it down. In amemo it gets its own address. At that address lives an
+A thought can outlive the session where you wrote it down. In amemo it gets its own address. At that address lives a
 **record**: a thought, a question or a fact from a document. You can go back to an earlier version and follow links to
 other records.
 
