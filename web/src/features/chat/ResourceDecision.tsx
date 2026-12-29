@@ -10,7 +10,7 @@ import { PROVIDERS_KEY } from "../keeper/api";
 import { settingsWindow } from "../settings/store";
 import { Acts } from "./Card";
 import "./ResourceDecision.css";
-import { asks, budgetText, type DialogueJob, heldText, modelLimit, waitKind, when } from "./jobState";
+import { asks, budgetText, type DialogueJob, heldText, jobLimit, waitKind, when } from "./jobState";
 
 type Action = "confirm" | "wait" | "resume" | "cancel";
 
@@ -154,8 +154,7 @@ export function ResourceDecision({
     if (!p) return null;
     if (connected) return t("dialogue.resource.waiting_soon");
     const clock = Math.max(now, Date.now());
-    const limited = job.steps.findLast((s) => s.step === p.step && s.reason === "provider_limit");
-    const limit = modelLimit(t, limited?.connection.client);
+    const limit = jobLimit(t, job);
     if (waiting && p.late && !signIn)
       return p.retry
         ? t("dialogue.resource.switch_late", { limit, when: when(t, i18n.language, p.retry, clock, true) })

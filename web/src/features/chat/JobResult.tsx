@@ -21,7 +21,7 @@ import { BrowserPanel, type Citation } from "./BrowserPanel";
 import { Acts, Card, Choice } from "./Card";
 import { chatError } from "./chatError";
 import type { Source } from "./context";
-import { ANSWERED, asks, type DialogueJob, modelLimit, stateText } from "./jobState";
+import { ANSWERED, asks, type DialogueJob, jobLimit, stateText } from "./jobState";
 import { type OntologyAnswer, OntologyProposal } from "./OntologyProposal";
 import { type Researched, ResearchFinding } from "./ResearchOffer";
 import { ResourceDecision } from "./ResourceDecision";
@@ -452,7 +452,7 @@ export function Result({
   // once a key was offered or chosen in this job, the advice to connect a key is left out
   const advised = job.switch || job.offered || job.ended === "key_budget";
   const reasons = refusals(job).flatMap((shown) => {
-    if (shown.reason === "provider_limit") return [modelLimit(t, shown.connection.client)];
+    if (shown.reason === "provider_limit") return [jobLimit(t, job)];
     if (shown.reason?.startsWith("independence_")) return [t("dialogue.resource.switch_independent_review")];
     if (shown.reason === "browser_isolation_unavailable") return [t("research.isolation")];
     const short = advised && t(`dialogue.refused.${shown.reason}`, { defaultValue: "" });

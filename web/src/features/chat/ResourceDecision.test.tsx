@@ -111,15 +111,24 @@ test.each([
   ["en", "Claude limit used up, answer at 17:00"],
 ])("время ответа названо с аккаунтом, который исчерпал лимит: %s", async (language, words) => {
   await i18n.changeLanguage(language);
-  const steps = [
-    refusedStep("claude-code", "provider_limit"),
-    { ...refusedStep("codex", "provider_limit"), step: "reviewer" },
-  ];
+  const steps = [{ ...refusedStep("claude-code", "provider_limit"), step: "earlier" }];
   const proposal = { ...question, waiting: "subscription" as const, retry: at(22, 17, 0, 0) };
   await renderWithApp(
     <ResourceDecision job={job(proposal, "waiting_budget", { steps })} refresh={() => {}} />,
   );
   expect(await screen.findByText(words)).toBeVisible();
+});
+
+test.each(["dialectician", "reviewer"])("час для двух лимитов не назван часом одного: %s", async (step) => {
+  const steps = [
+    refusedStep("claude-code", "provider_limit"),
+    { ...refusedStep("codex", "provider_limit"), step, attempt: 2 },
+  ];
+  const proposal = { ...question, step, waiting: "subscription" as const, retry: at(22, 17, 0, 0) };
+  await renderWithApp(
+    <ResourceDecision job={job(proposal, "waiting_budget", { steps })} refresh={() => {}} />,
+  );
+  expect(await screen.findByText("Лимит модели кончился, ответ в 17:00")).toBeVisible();
 });
 
 test("молчащая программа названа по имени из шага", async () => {
