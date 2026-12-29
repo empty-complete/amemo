@@ -330,6 +330,7 @@ test("a day follows its path to a period and back, the end waits for the period"
   await user.type(await day("По"), "11.11.2026");
   await kind("Параметр", "Заметка");
   expect(await day("Действует")).toHaveValue("05.11.2026");
+  expect(loadDraft(PLAIN)?.heldValues?.valid_to).toBe("2026-11-11");
   await kind("Заметка", "Параметр");
   expect(await day("По")).toHaveValue("11.11.2026");
   await kind("Параметр", "Заметка");

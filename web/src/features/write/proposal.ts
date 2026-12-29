@@ -310,7 +310,7 @@ export function fieldsOf(t: Template | undefined): FormField[] {
 export function fieldsForKind(d: Draft, from: Template | undefined, to: Template): Draft {
   const paths = new Map(fieldsOf(from).map((f) => [f.key, f]));
   const fields = fieldsOf(to);
-  const held = new Map(Object.entries(d.heldValues ?? {}));
+  const held = new Map(Object.entries<FieldValue>(d.heldValues ?? {}));
   for (const [key, value] of Object.entries(d.values)) {
     const f = paths.get(key);
     if (f?.type === "period") {
@@ -339,7 +339,12 @@ export function fieldsForKind(d: Draft, from: Template | undefined, to: Template
     const field = fields.find((f) => f.path === (paths.get(key)?.path ?? key));
     return field ? [{ ...a, at: `values.${field.key}` }] : [];
   });
-  return { ...d, values, heldValues: held.size ? Object.fromEntries(held) : undefined, asked };
+  return {
+    ...d,
+    values,
+    heldValues: held.size ? Object.fromEntries(held) : undefined,
+    asked: asked?.length ? asked : undefined,
+  };
 }
 
 const propIn = (path: string) => path.match(/\[property=([^\]]+)\]/)?.[1] ?? null;
