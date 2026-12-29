@@ -167,13 +167,13 @@ test.each([
   ["subscription", "runs_limit", "Ждёт новых запусков"],
   ["subscription", "provider_refused", "Ждёт входа в Claude Code или Codex"],
   ["subscription", "provider_failed", "Ждёт ответа Claude Code или Codex"],
+  ["budget", "key_budget", "Ожидает бюджета"],
+  [null, null, "Ожидает бюджета"],
 ] as const)("состояние ожидания по причине: %s / %s", async (waiting, reason, text) => {
   const { stateText } = await import("./jobState");
   const t = (await import("i18next")).default.t;
   await renderWithApp(<p>{stateText(t, "waiting_budget", { waiting, switch: reason })}</p>);
   expect(await screen.findByText(text)).toBeInTheDocument();
-  await renderWithApp(<p>{stateText(t, "waiting_budget", null)}</p>);
-  expect(await screen.findByText("Ожидает бюджета")).toBeInTheDocument();
 });
 
 test("ключ предлагали, но задачу остановили: строка отказа без совета подключить ключ", async () => {

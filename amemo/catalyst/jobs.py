@@ -607,9 +607,13 @@ def _wait(conn, row, proposal, *, runs_at=None, budget_at=None):
     resets = [at for at in (row["reset_at"], runs_at) if at and at > now]
     retry = min(resets) if resets else now + timedelta(minutes=WAITS[min(row["waits"], len(WAITS) - 1)])
     exhausted = not resets and row["waits"] >= 6
-    if budget_at and (not proposal or exhausted or budget_at <= retry):
+    proposal = {k: v for k, v in proposal.items() if k != "signed_in"}      # a new wait can be woken again
+    if budget_at and (proposal.get("waiting") == "budget" or exhausted or budget_at <= retry):
+        # The key is agreed already: the wait names it to nobody, so the answer given for it stays as it is.
         # Checking the rolling budget does not lift a refusal of the subscription.
-        change(conn, row["id"], "waiting_budget")
+        change(conn, row["id"], "waiting_budget",
+               {"id": str(uuid7()), "step": proposal["step"], "switch": "key_budget", "clients": [], "cost": None,
+                "waiting": "budget", "retry": int(budget_at.timestamp())})
         conn.execute("UPDATE catalyst_job SET retry_at=%s WHERE id=%s", (budget_at, row["id"]))
         _extend(conn, row, budget_at)
         return
@@ -776,7 +780,7 @@ def _pick(conn, row, name, definition, policy, prior=(), strict=False):
         return None, "waiting_budget", {"switch": reason, "waiting": "subscription", "ready": bool(offer),
                                         "runs_at": runs_at, "budget_at": budget_at}
     if budget_at:
-        return None, "waiting_budget", {"budget_at": budget_at}
+        return None, "waiting_budget", {"waiting": "budget", "budget_at": budget_at}
     login = {}
     if reason == "provider_refused":
         login["signin_clients"] = sorted({key[1] for key, (why, _) in refused.items() if why == reason})
@@ -987,8 +991,8 @@ def claim(conn, registry, owner, job, live):
                 denied = {"step": name, "role": definition.role, "reason": state}
                 if denied not in row["denials"]:
                     conn.execute("UPDATE catalyst_job SET denials=denials || %s WHERE id=%s", (Jsonb([denied]), job))
-                if proposal and not proposal.get("switch") and proposal.get("budget_at"):
-                    _wait(conn, row, None, budget_at=proposal["budget_at"])
+                if proposal and proposal.get("waiting") == "budget":
+                    _wait(conn, row, {**proposal, "step": name}, budget_at=proposal["budget_at"])
                     return None
                 pages = 1
                 if proposal and row["intent"] == "deep_revision":

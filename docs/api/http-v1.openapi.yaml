@@ -9221,8 +9221,8 @@ components:
               minimum: 0
         waiting:
           type: [string, "null"]
-          enum: [subscription, retry, null]
-          description: What a revision in waiting_budget waits for (null for a real budget)
+          enum: [subscription, retry, budget, null]
+          description: What a revision in waiting_budget waits for; budget – the key's sum for the day
         cause:
           type: [string, "null"]
           description: Why the connections without payment per use cannot run (the proposal's switch)
@@ -9342,8 +9342,8 @@ components:
                 - unverified
         waiting:
           type: [string, "null"]
-          enum: [subscription, retry, null]
-          description: What a revision in waiting_budget waits for (null for a real budget)
+          enum: [subscription, retry, budget, null]
+          description: What a revision in waiting_budget waits for; budget – the key's sum for the day
         cause:
           type: [string, "null"]
           description: Why the connections without payment per use cannot run (the proposal's switch)
@@ -9602,8 +9602,10 @@ components:
           description: The upper bound for all remaining steps in US cents, if known
         waiting:
           type: string
-          enum: [subscription, retry]
-          description: subscription — automatic at a limit or chosen by the owner; retry — a temporary failure is tried again by itself
+          enum: [subscription, retry, budget]
+          description: >-
+            subscription — automatic at a limit or chosen by the owner; retry — a temporary failure is tried again by
+            itself; budget — the agreed key goes on when its sum for the day opens (switch key_budget, no clients)
         retry:
           type: integer
           minimum: 0

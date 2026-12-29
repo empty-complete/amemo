@@ -307,6 +307,11 @@ def test_the_agreed_key_runs_when_its_day_opens_before_the_subscription(compare,
     waiting, = pg.execute("SELECT state='waiting_budget' AND now()<retry_at AND retry_at<reset_at "
                           "AND switch='paid' FROM catalyst_job").fetchone()
     assert waiting
+    # the wait for the key's sum is shown with its time
+    (listed,) = client.get("/api/v1/catalyst/jobs").json()["jobs"]
+    asked = listed["proposal"]
+    assert (asked["switch"], asked["waiting"], asked["clients"]) == ("key_budget", "budget", [])
+    assert pg.execute("SELECT floor(extract(epoch FROM retry_at)) FROM catalyst_job").fetchone() == (asked["retry"],)
     pg.execute("UPDATE catalyst_usage SET recorded_at=recorded_at-interval '25 hours' "
                "WHERE billing_event='settled' AND client='codex-api'")
     pg.execute("UPDATE catalyst_job SET retry_at=now()")

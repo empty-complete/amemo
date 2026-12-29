@@ -326,6 +326,7 @@
     "waiting_subscription": "Continues {{when}}: the limit is used up",
     "waiting_runs": "Continues {{when}}: no runs left for today",
     "waiting_client": "Continues {{when}}: {{program}} is not answering",
+    "waiting_budget": "Continues {{when}}: the key’s sum for the day is spent",
     "waiting_soon": "Continues now",
     "programs": "Claude Code or Codex",
     "pay": "Go on for money, up to {{cost}}",
