@@ -65,7 +65,10 @@ test("a document is read, written in place and takes proposals; its DOI opens on
   const proposals = page.locator("dl.facts > [data-proposal]");
   await expect(proposals).toHaveCount(4);
   await expect(proposals.nth(1)).toHaveCSS("border-top-width", "1px");
-  await proposals.filter({ hasText: "Стройиздат" }).getByRole("button", { name: /^Нет: / }).click();
+  await proposals
+    .filter({ hasText: "Стройиздат" })
+    .getByRole("button", { name: /^Нет: / })
+    .click();
   await expect(proposals).toHaveCount(3);
   const year = page.locator("dl.facts > .facts__row").filter({
     has: page.getByText("Год", { exact: true }),

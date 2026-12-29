@@ -284,7 +284,10 @@ test("a failed reading of Catalyst's work cannot say there was nothing new", asy
 test("work from an earlier day is not the result of the last run", async () => {
   const user = userEvent.setup();
   const days = [{ day: "2026-12-01", groups: [{ group: "tidied", n: 12, rows: null }] }];
-  server.use(keeper("idle"), http.get("/api/v1/catalyst/done", () => HttpResponse.json({ days })));
+  server.use(
+    keeper("idle"),
+    http.get("/api/v1/catalyst/done", () => HttpResponse.json({ days })),
+  );
   const { bar: footer } = await bar();
   await user.click(await within(footer).findByRole("button", { name: "Catalyst" }));
   await within(await screen.findByRole("dialog")).findByText(/nothing new/);
