@@ -13194,7 +13194,12 @@ components:
             type: object
             required: [name, version]
             properties: { name: { type: string }, version: { type: string }, digest: { type: string } }
-        counts: { type: object }
+        counts:
+          type: object
+          properties:
+            atoms: { type: integer, description: "Visible library records in use, excluding document cards" }
+            objects: { type: integer }
+            links: { type: integer }
         review_open: { type: integer, description: "Questions about records that wait for the person (the tab «Вам» of the review); GET /needs has the other questions too and counts a group as one" }
         to_compare: { type: integer, description: "Records Catalyst can still compare with their sources, the number of verification.open_semantic in GET /maintenance; absent from a service before 0.1.0a20" }
 

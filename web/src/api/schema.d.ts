@@ -13472,7 +13472,12 @@ export interface components {
                 version: string;
                 digest?: string;
             }[];
-            counts?: Record<string, never>;
+            counts?: {
+                /** @description Visible library records in use, excluding document cards */
+                atoms?: number;
+                objects?: number;
+                links?: number;
+            };
             /** @description Questions about records that wait for the person (the tab «Вам» of the review); GET /needs has the other questions too and counts a group as one */
             review_open?: number;
             /** @description Records Catalyst can still compare with their sources, the number of verification.open_semantic in GET /maintenance; absent from a service before 0.1.0a20 */

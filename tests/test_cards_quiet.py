@@ -6,7 +6,7 @@ import pytest
 from psycopg.types.json import Jsonb
 
 import cards_support
-from amemo import (cards, check, crystals, duplicates, embed, enrichment, folders, lookup, objects, recipes, records,
+from amemo import (api, cards, check, crystals, duplicates, embed, enrichment, folders, lookup, objects, recipes, records,
                    review)
 from amemo.catalyst.revision import snapshot
 from amemo.check import Proposal
@@ -111,6 +111,8 @@ def test_the_number_beside_a_folder_leaves_out_the_cards_its_list_does_not_show(
         assert tree["total"] == lookup.list_records(kb)["total"] == 2 and tree["unfiled"] == 1
     held = crystals.get(kb, crystals.main_id(kb))
     assert (held["atoms"], held["atoms_all"]) == (2, 3)
+    for crystal in (None, held["id"]):
+        assert api.base(kb, crystal=crystal)["counts"]["atoms"] == held["atoms"]
 
 
 def test_a_card_is_no_dot_of_the_map_and_no_record_of_its_statistics(kb, store, docs):
