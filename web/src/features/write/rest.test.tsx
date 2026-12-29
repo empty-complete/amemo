@@ -1,4 +1,5 @@
 // The editor of a page behind another tab of amemo (rest.ts): a look elsewhere is not a version of the record.
+import { EditorView } from "@codemirror/view";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   createRootRoute,
@@ -127,6 +128,24 @@ test.each([
   await waitFor(() => expect(loadDraft(KEY)).toBeNull());
   expect(seen.sent.map((x) => x.payload.label)).toEqual([{ ru: `${TYPED} М-2` }]);
   expect(lost()).toBe(0);
+});
+
+test("the editor comes back to the same letter and scroll after a look in another tab", async () => {
+  typedService();
+  const { mine } = await typing();
+  const body = async () =>
+    EditorView.findFromDOM(await screen.findByRole("textbox", { name: "Текст записи" }));
+  const view = await body();
+  const page = view?.dom.closest<HTMLElement>(".rec__page");
+  if (!view || !page) throw new Error("Missing editor");
+  act(() => view.dispatch({ selection: { anchor: 7 } }));
+  page.scrollTop = 123;
+  await show(tabs.open("/ui/records").id);
+  await noEditor();
+  await show(mine);
+  const back = await body();
+  expect(back?.state.selection.main.head).toBe(7);
+  await waitFor(() => expect(back?.dom.closest(".rec__page")?.scrollTop).toBe(123));
 });
 
 test("a correction from Documents rests with its tab before the first keystroke", async () => {
