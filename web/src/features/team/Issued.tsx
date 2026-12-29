@@ -8,7 +8,7 @@ import type { TeamAgentToken, TeamInvitesApi } from "../../api/queries/teamInvit
 import { formatDate } from "../../ui/format";
 import { IconButton } from "../../ui/IconButton";
 import { Window, WindowFoot } from "../../ui/Window";
-import { DiscardText } from "../settings/DiscardText";
+import { Guard, useLoss } from "../connections/Guard";
 import { Fault, Group, Row } from "../settings/Row";
 import { limitError } from "./Invites";
 import { roleName, teamError } from "./words";
@@ -36,10 +36,9 @@ function Issued({
 }) {
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
-  const [discard, ask] = useState(false);
+  const guard = useLoss(!copied, onClose);
   const [message, say] = useState("");
   const [failure, fail] = useState("");
-  const close = () => (copied || discard ? onClose() : ask(true));
   const copy = async (key: boolean) => {
     try {
       await navigator.clipboard.writeText(key ? secret : (address ?? ""));
@@ -52,43 +51,34 @@ function Issued({
     }
   };
   return (
-    <Window title={title} onOpenChange={(open) => !open && (discard ? ask(false) : close())}>
-      {discard ? (
-        <p>{lost}</p>
-      ) : (
-        <Group>
-          {address && (
-            <Row label={t("team.section.mcp")} value={address}>
-              <IconButton
-                icon="copy"
-                label={t("team.section.copy_address")}
-                onPress={() => void copy(false)}
-              />
-            </Row>
-          )}
-          <Row
-            long
-            tone="warning"
-            label={label}
-            info={info}
-            value={<code className="teammade__value">{secret}</code>}
-          >
-            <IconButton icon="copy" label={t("team.section.copy")} onPress={() => void copy(true)} />
+    <Window title={title} onOpenChange={(open) => !open && guard.close()}>
+      <Group>
+        {address && (
+          <Row label={t("team.section.mcp")} value={address}>
+            <IconButton icon="copy" label={t("team.section.copy_address")} onPress={() => void copy(false)} />
           </Row>
-          {children}
-          {message && <span role="status">{message}</span>}
-          {failure && <Fault role="alert">{failure}</Fault>}
-        </Group>
-      )}
+        )}
+        <Row
+          long
+          tone="warning"
+          label={label}
+          info={info}
+          value={<code className="teammade__value">{secret}</code>}
+        >
+          <IconButton icon="copy" label={t("team.section.copy")} onPress={() => void copy(true)} />
+        </Row>
+        {children}
+        {message && <span role="status">{message}</span>}
+        {failure && <Fault role="alert">{failure}</Fault>}
+      </Group>
       <WindowFoot>
-        {discard && (
-          <Button size="sm" variant="outline" autoFocus onPress={() => ask(false)}>
-            {t("nav.back")}
+        {guard.asking ? (
+          <Guard size="sm" text={lost} back={guard.back} onClose={onClose} />
+        ) : (
+          <Button size="sm" onPress={guard.close}>
+            {t("team.section.finish")}
           </Button>
         )}
-        <Button size="sm" variant={discard ? "danger" : "primary"} onPress={close}>
-          {t(discard ? "window.close" : "team.section.finish")}
-        </Button>
       </WindowFoot>
     </Window>
   );
@@ -143,11 +133,10 @@ export function AgentWindow({
   const [name, setName] = useState("");
   const [made, setMade] = useState<TeamAgentToken | null>(null);
   const [failure, setFailure] = useState("");
-  const [discard, ask] = useState(false);
+  const guard = useLoss(!!name && !made, onClose);
   const running = useRef(false);
   const [busy, setBusy] = useState(false);
   const title = t("team.section.agent_access");
-  const close = () => (name ? ask(!discard) : onClose());
   const make = async () => {
     if (!name.trim() || running.current) return;
     running.current = true;
@@ -178,32 +167,38 @@ export function AgentWindow({
       />
     );
   return (
-    <Window title={title} busy={busy} onOpenChange={(open) => !open && close()}>
-      {discard && <DiscardText back={() => ask(false)} close={onClose} />}
-      <div className="setdraft" hidden={discard}>
-        <Group>
-          <Row label={t("team.section.agent_name")}>
-            <input
-              className="fld"
-              aria-label={t("team.section.agent_name")}
-              value={name}
-              maxLength={60}
-              disabled={busy}
-              onChange={(e) => setName(e.target.value)}
-            />
-          </Row>
-          {crystal && <Row label={t("storage.crystal")} value={crystal} />}
-        </Group>
-        {failure && <Fault role="alert">{failure}</Fault>}
-        <WindowFoot>
-          <Button size="sm" variant="ghost" isDisabled={busy} onPress={close}>
-            {t("team.cancel")}
-          </Button>
-          <Button size="sm" isDisabled={!name.trim()} isPending={busy} onPress={() => void make()}>
-            {t("team.section.create_key")}
-          </Button>
-        </WindowFoot>
-      </div>
+    <Window title={title} busy={busy} onOpenChange={(open) => !open && guard.close()}>
+      <Group>
+        <Row label={t("team.section.agent_name")}>
+          <input
+            className="fld"
+            aria-label={t("team.section.agent_name")}
+            value={name}
+            maxLength={60}
+            disabled={busy}
+            onChange={(e) => {
+              setName(e.target.value);
+              guard.back();
+            }}
+          />
+        </Row>
+        {crystal && <Row label={t("storage.crystal")} value={crystal} />}
+      </Group>
+      {failure && <Fault role="alert">{failure}</Fault>}
+      <WindowFoot>
+        {guard.asking ? (
+          <Guard size="sm" text={t("storage.lose_text")} back={guard.back} onClose={onClose} />
+        ) : (
+          <>
+            <Button size="sm" variant="ghost" isDisabled={busy} onPress={guard.close}>
+              {t("team.cancel")}
+            </Button>
+            <Button size="sm" isDisabled={!name.trim()} isPending={busy} onPress={() => void make()}>
+              {t("team.section.create_key")}
+            </Button>
+          </>
+        )}
+      </WindowFoot>
     </Window>
   );
 }

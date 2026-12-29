@@ -14,8 +14,8 @@ import { aboutApi, type RemotePreview, refreshTeam, remoteApi } from "../../api/
 import type { components } from "../../api/schema";
 import { Field } from "../../ui/Field";
 import { Icon } from "../../ui/icons";
+import { Guard, useLoss } from "../connections/Guard";
 import { rememberCrystal } from "../crystals/choice";
-import { DiscardText } from "../settings/DiscardText";
 import { useProfileName } from "../settings/profile";
 import { Row, Switch } from "../settings/Row";
 import { settingsWindow } from "../settings/store";
@@ -168,7 +168,6 @@ export function ConnectDialog({
   // «Перейти» (net-17): the new address stands in the field; the invitation code is the person's
   const initial = moved && offered ? offered : "";
   const [text, setText] = useState(initial);
-  const [discard, ask] = useState(false);
   const [sent, setSent] = useState(false);
   const [code, setCode] = useState("");
   const [waiting, setWaiting] = useState(moved ? null : (offered ?? null));
@@ -224,6 +223,11 @@ export function ConnectDialog({
     if (seen) under = NAME.includes(refusal) ? "name" : null;
     else if (asking) under = bare && ["no_code", "invitation_invalid"].includes(refusal) ? "code" : "link";
   }
+
+  // what is typed goes with the window, unless it has done its work already
+  const typedIn = (!!text && text !== initial) || !!code || name !== null || !!card.about;
+  const over = paired || unfinished || sent || seen?.connected || here;
+  const guard = useLoss(typedIn && !over, () => onClose());
 
   const fail = (e: unknown) =>
     setFailure({
@@ -304,6 +308,7 @@ export function ConnectDialog({
   /** A pasted link is checked at once, a typed one after a pause; a bare address waits for «Код». */
   const take = (value: string, pasted: boolean) => {
     later();
+    guard.back();
     setText(value);
     setFailure(null);
     setBusy(false);
@@ -324,6 +329,7 @@ export function ConnectDialog({
   };
   const takeCode = (value: string, pasted: boolean) => {
     later();
+    guard.back();
     setFailure(null);
     setBusy(false);
     if (step.kind === "seen") setStep({ kind: "ask" });
@@ -393,14 +399,8 @@ export function ConnectDialog({
         : t("team.connect_title");
   const close = () => {
     if (busy) return;
-    if (discard) return ask(false);
     if (step.kind === "done") return onClose(title);
-    if (paired || unfinished || sent || seen?.connected || here) return onClose();
-    if ((text && text !== initial) || code || name !== null || card.about) {
-      later();
-      return ask(true);
-    }
-    onClose();
+    guard.close();
   };
   /** The crystal becomes the chosen one, and its records stand on the page under the closed windows. */
   const open = (id: string) => {
@@ -411,6 +411,7 @@ export function ConnectDialog({
   };
   const submit = () => {
     if (busy) return;
+    guard.back();
     const { url, code: invitation } = target();
     const about = splitAbout(text);
     if (pairing) void pair(pairing.link);
@@ -436,7 +437,6 @@ export function ConnectDialog({
 
   return (
     <Window title={title} busy={busy} onOpenChange={(o) => !o && close()}>
-      {discard && <DiscardText back={() => ask(false)} close={() => onClose()} />}
       {step.kind === "done" ? (
         <>
           {/* in brief nothing is received: there is nothing to say under the title */}
@@ -512,8 +512,7 @@ export function ConnectDialog({
         </>
       ) : (
         <form
-          hidden={discard}
-          className={discard ? undefined : "teamdlg__form"}
+          className="teamdlg__form"
           onSubmit={(e) => {
             e.preventDefault();
             submit();
@@ -606,10 +605,7 @@ export function ConnectDialog({
                 <AskForm
                   link={page.link ?? splitAbout(text) ?? ""}
                   features={page.features}
-                  onSent={() => {
-                    setSent(true);
-                    ask(false);
-                  }}
+                  onSent={() => setSent(true)}
                 />
               )}
             </section>
@@ -659,6 +655,7 @@ export function ConnectDialog({
                     input["aria-describedby"] ?? (everywhere ? `${ids}-everywhere` : undefined)
                   }
                   onChange={(e) => {
+                    guard.back();
                     setFailure(null);
                     setName(e.target.value);
                   }}
@@ -695,30 +692,41 @@ export function ConnectDialog({
             </p>
           )}
           <WindowFoot>
-            {!paired && (
-              <Button size="sm" variant="ghost" onPress={close} isDisabled={busy}>
-                {t("team.cancel")}
-              </Button>
-            )}
-            {unfinished ? (
-              <Button size="sm" isPending={busy} onPress={() => void finish()}>
-                {t("team.error.finish")}
-              </Button>
-            ) : page ? (
-              here && (
-                <Button size="sm" onPress={() => open(here.id)}>
-                  {t("about.open")}
-                </Button>
-              )
-            ) : seen?.connected ? (
-              // a button of its own (key), not the one that sent the form: only a new one takes the focus
-              <Button key="open" size="sm" autoFocus onPress={() => seen.crystal.id && open(seen.crystal.id)}>
-                {t("team.open")}
-              </Button>
-            ) : paired && !again ? null : (
-              <Button size="sm" type="submit" isPending={busy}>
-                {t(again || RETRY(failure?.code) ? "team.retry" : submitLabel)}
-              </Button>
+            {guard.asking ? (
+              <Guard size="sm" text={t("storage.lose_text")} back={guard.back} onClose={() => onClose()} />
+            ) : (
+              <>
+                {!paired && (
+                  <Button size="sm" variant="ghost" onPress={close} isDisabled={busy}>
+                    {t("team.cancel")}
+                  </Button>
+                )}
+                {unfinished ? (
+                  <Button size="sm" isPending={busy} onPress={() => void finish()}>
+                    {t("team.error.finish")}
+                  </Button>
+                ) : page ? (
+                  here && (
+                    <Button size="sm" onPress={() => open(here.id)}>
+                      {t("about.open")}
+                    </Button>
+                  )
+                ) : seen?.connected ? (
+                  // a button of its own (key), not the one that sent the form: only a new one takes the focus
+                  <Button
+                    key="open"
+                    size="sm"
+                    autoFocus
+                    onPress={() => seen.crystal.id && open(seen.crystal.id)}
+                  >
+                    {t("team.open")}
+                  </Button>
+                ) : paired && !again ? null : (
+                  <Button size="sm" type="submit" isPending={busy}>
+                    {t(again || RETRY(failure?.code) ? "team.retry" : submitLabel)}
+                  </Button>
+                )}
+              </>
             )}
           </WindowFoot>
         </form>

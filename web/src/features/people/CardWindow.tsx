@@ -7,7 +7,7 @@ import { type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/errors";
 import { Window, WindowFoot } from "../../ui/Window";
-import { DiscardText } from "../settings/DiscardText";
+import { Guard, useLoss } from "../connections/Guard";
 import { IDENTITY, type KeyState } from "../settings/identity/api";
 import { useProfileName } from "../settings/profile";
 import { Fault, Group, Row, Switch } from "../settings/Row";
@@ -34,7 +34,6 @@ import "./people.css";
 
 const LINES = ["about", "site", "link"] as const;
 /** The field appears after a press that needed it: the person goes on typing there. */
-const back = (el: HTMLButtonElement | null) => el?.focus();
 const focus = (el: HTMLInputElement | null) => el?.focus();
 
 export function CardWindow({
@@ -92,13 +91,8 @@ export function CardWindow({
   const [busy, setBusy] = useState(false);
   const [receipt, setReceipt] = useState("");
   const [confirm, setConfirm] = useState(false);
-  const [discard, setDiscard] = useState(false);
-  const close = () => {
-    if (confirm) setConfirm(false);
-    else if (discard) setDiscard(false);
-    else if (touched || password) setDiscard(true);
-    else onClose();
-  };
+  const guard = useLoss(touched || !!password, onClose);
+  const close = () => (confirm ? setConfirm(false) : guard.close());
   const cannot = keyState === "no_work";
   const absent = keyState === "missing" || keyState === "absent";
   const dropping = own.crystals.filter((c) => c.want && !where.includes(c.remote));
@@ -120,6 +114,7 @@ export function CardWindow({
   const idle = press === "show" ? !where.length : (press === "update_all" || press === "again") && done;
 
   const write = (line: CardLine, value: string) => {
+    guard.back();
     setTouched(true);
     setError("");
     setTyped((before) => ({ ...before, [line]: value }));
@@ -248,9 +243,7 @@ export function CardWindow({
   const title = t(confirm ? "people.card.take_title" : "people.card.title");
   return (
     <Window title={title} busy={busy} onOpenChange={(o) => !o && close()}>
-      {discard ? (
-        <p>{t(password || Object.keys(typed).length ? "identity.lose_text" : "people.card.lose_choice")}</p>
-      ) : confirm ? (
+      {confirm ? (
         <p>{t("people.card.take_one", { name: dropping.map((c) => c.crystal).join(", ") })}</p>
       ) : (
         <>
@@ -289,6 +282,7 @@ export function CardWindow({
                     checked={where.includes(c.remote)}
                     disabled={!!c.older || absent || busy}
                     onChange={(on) => {
+                      guard.back();
                       setTouched(true);
                       setPassword(null);
                       setWhere((w) => (on ? [...w, c.remote] : w.filter((x) => x !== c.remote)));
@@ -316,6 +310,7 @@ export function CardWindow({
                 value={password}
                 disabled={busy}
                 onChange={(e) => {
+                  guard.back();
                   setError("");
                   setPassword(e.target.value);
                 }}
@@ -325,15 +320,13 @@ export function CardWindow({
         </>
       )}
       <WindowFoot>
-        {discard ? (
-          <>
-            <Button size="sm" variant="outline" onPress={close} ref={back}>
-              {t("nav.back")}
-            </Button>
-            <Button size="sm" variant="danger" onPress={onClose}>
-              {t("window.close")}
-            </Button>
-          </>
+        {guard.asking ? (
+          <Guard
+            size="sm"
+            text={t(password || Object.keys(typed).length ? "identity.lose_text" : "people.card.lose_choice")}
+            back={guard.back}
+            onClose={onClose}
+          />
         ) : (
           <>
             {error && <Fault role="alert">{error}</Fault>}
@@ -375,8 +368,7 @@ export function RemoveCard({
   const qc = useQueryClient();
   const ids = useId();
   const [password, setPassword] = useState("");
-  const [discard, ask] = useState(false);
-  const close = () => (password ? ask(!discard) : onClose());
+  const guard = useLoss(!!password, onClose);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   // a server kept the card: only a removal signed with the password takes it off
@@ -403,45 +395,51 @@ export function RemoveCard({
     <Window
       title={t("people.card.remove_title")}
       role="alertdialog"
-      describedBy={discard ? undefined : `${ids}-text`}
+      describedBy={`${ids}-text`}
       busy={busy}
-      onOpenChange={(o) => !o && close()}
+      onOpenChange={(o) => !o && guard.close()}
     >
-      {discard && <DiscardText back={() => ask(false)} close={onClose} />}
-      <div className="setdraft" hidden={discard}>
-        <p id={`${ids}-text`}>{t("people.card.remove_line")}</p>
-        {(held || offered) && (
-          <label className="people__label">
-            <span>{t(held ? "people.card.password" : "people.card.password_others")}</span>
-            <input
-              className="fld"
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </label>
+      <p id={`${ids}-text`}>{t("people.card.remove_line")}</p>
+      {(held || offered) && (
+        <label className="people__label">
+          <span>{t(held ? "people.card.password" : "people.card.password_others")}</span>
+          <input
+            className="fld"
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => {
+              setPassword(e.target.value);
+              guard.back();
+            }}
+          />
+        </label>
+      )}
+      {error && (
+        <p className="fielderr" role="alert">
+          {error}
+        </p>
+      )}
+      <WindowFoot>
+        {guard.asking ? (
+          <Guard size="sm" text={t("identity.lose_text")} back={guard.back} onClose={onClose} />
+        ) : (
+          <>
+            <Button size="sm" variant="ghost" isDisabled={busy} onPress={guard.close}>
+              {t("people.card.cancel")}
+            </Button>
+            <Button
+              size="sm"
+              variant="danger"
+              isPending={busy}
+              isDisabled={held && !password}
+              onPress={() => void remove()}
+            >
+              {t("people.card.remove")}
+            </Button>
+          </>
         )}
-        {error && (
-          <p className="fielderr" role="alert">
-            {error}
-          </p>
-        )}
-        <WindowFoot>
-          <Button size="sm" variant="ghost" isDisabled={busy} onPress={close}>
-            {t("people.card.cancel")}
-          </Button>
-          <Button
-            size="sm"
-            variant="danger"
-            isPending={busy}
-            isDisabled={held && !password}
-            onPress={() => void remove()}
-          >
-            {t("people.card.remove")}
-          </Button>
-        </WindowFoot>
-      </div>
+      </WindowFoot>
     </Window>
   );
 }

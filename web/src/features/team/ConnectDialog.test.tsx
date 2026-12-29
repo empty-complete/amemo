@@ -513,7 +513,8 @@ test("ссылка на кристалл …/about#… показывает ег
   const back = within(dialog).getByRole("button", { name: "Назад" });
   expect(back).toHaveFocus();
   expect(screen.getAllByRole("dialog")).toHaveLength(1);
-  expect(screen.getByDisplayValue("О погоде")).not.toBeVisible();
+  // the question stands in the foot: what is typed is seen all the time
+  expect(screen.getByDisplayValue("О погоде")).toBeVisible();
   await userEvent.click(back);
   expect(screen.getByDisplayValue("О погоде")).toBeVisible();
   expect(screen.queryByLabelText(ru.team.code)).not.toBeInTheDocument();

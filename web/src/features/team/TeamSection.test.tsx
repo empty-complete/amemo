@@ -193,8 +193,10 @@ test("agent access protects the name and the key until the key itself is copied"
   expect(issue).toBeDisabled();
   await user.type(screen.getByRole("textbox", { name: W.agent_name }), "Weather");
   await user.keyboard("{Escape}");
+  expect(screen.getByText("Набранное пропадёт.").closest(".modal__foot")).not.toBeNull();
+  expect(screen.getByDisplayValue("Weather")).toBeVisible();
   await user.click(await screen.findByRole("button", { name: "Назад" }));
-  expect(screen.getByDisplayValue("Weather")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: W.create_key })).toBeEnabled();
   await user.click(screen.getByRole("button", { name: W.create_key }));
   const key = await screen.findByText("amt_mock-token-for-ai");
   const shown = within(key.closest('[role="dialog"]') as HTMLElement);

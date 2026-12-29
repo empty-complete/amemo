@@ -115,10 +115,17 @@
 .modal__foot:not(:has(> .iconbtn)) > button:first-of-type:nth-last-of-type(2) {
   border: 1px solid var(--border);
 }
+/* what is said beside them, such as what closing would lose, stands at the left; on a phone over them */
+.modal__foot > p {
+  margin-inline-end: auto;
+}
 @media (max-width: 44rem) {
   .modal__foot {
     --foot-button: 1 1 0;
     --foot-least: max-content;
+  }
+  .modal__foot > p {
+    flex: 1 0 100%;
   }
 }
 @media (pointer: coarse), (max-width: 44rem) {
