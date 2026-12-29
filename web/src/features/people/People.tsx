@@ -7,7 +7,7 @@ import { Check } from "../../ui/Check";
 import { Unfold } from "../../ui/Fold";
 import { RegionState } from "../../ui/RegionState";
 import { PageHead } from "../settings/PageHead";
-import { Fault, GrayRows, Group, Item, None } from "../settings/Row";
+import { Fault, GrayRows, Group, Item, None, Row } from "../settings/Row";
 import { settingsWindow } from "../settings/store";
 import { useDebounced } from "../write/Suggest";
 import {
@@ -126,12 +126,11 @@ export default function People() {
         />
       )}
       {empty && (
-        <>
-          <None>{t("people.nobody")}</None>
+        <Row label={t("people.nobody")}>
           <Button size="sm" variant="outline" onPress={() => settingsWindow.open("storage")}>
             {t("people.crystals")}
           </Button>
-        </>
+        </Row>
       )}
       {nobody && asked !== "" && !list.isPlaceholderData && <None>{t("people.no_hits")}</None>}
       {met.length > 0 && (
