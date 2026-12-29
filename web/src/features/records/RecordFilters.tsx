@@ -1,10 +1,10 @@
 import { useQueries, useQueryClient } from "@tanstack/react-query";
-import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { Fragment, type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { Button, Dialog, DialogTrigger, ListBox, ListBoxItem, Popover } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { AWAY, q, type RecordFilter, recordQuery, VERSIONS_ROWS } from "../../api/queries";
 import { authorOf, treeAuthor, type Writer, writersOf } from "../../app/shell/folderTree";
-import { FilterChip } from "../../ui/FilterPill";
+import { FilterChip, filterLabel } from "../../ui/FilterPill";
 import { agentName } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { type LangString, pickText } from "../../ui/lang";
@@ -220,7 +220,7 @@ export function RecordFilters({
   const authors = new Map(rows.map((r) => [writer(r), who(r)] as const));
   const writers = [...picked.writers, ...menuCounts.items("author").map((r) => writerChoice(r.id))];
   const grants = useSiteGrants(writers.some((id) => id.startsWith("model:cloud-")));
-  const sites = siteNames(writers, grants, i18n.language);
+  const sites = siteNames(writers, grants);
   const { status } = recordQuery(folder, value);
   const others = useQueries({
     queries: picked.writers.map((id) => ({
@@ -432,20 +432,29 @@ export function RecordFilters({
         )}
         {names.map((n) => {
           if (!picked[n].length) return null;
-          const words = picked[n].map((k, i) => label(n, k, i)).join(", ");
+          const labels = picked[n].map((k, i) => label(n, k, i));
+          const words = labels.join(", ");
           const text = n === "tag" ? words : `${title(n)}: ${words}`;
           return (
             <span className="uifilter__chip" key={n}>
               <button
                 type="button"
                 className="record-filter__edit"
+                aria-label={text}
                 data-tip=""
                 onClick={() => {
                   enter(n);
                   show(true);
                 }}
               >
-                {text}
+                {n === "writers" && sites.size
+                  ? labels.map((word, i) => (
+                      <Fragment key={picked[n][i]}>
+                        {i ? ", " : `${title(n)}: `}
+                        {filterLabel(word, picked[n][i])}
+                      </Fragment>
+                    ))
+                  : text}
               </button>
               <button
                 type="button"

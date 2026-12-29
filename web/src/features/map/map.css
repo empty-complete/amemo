@@ -209,9 +209,13 @@
   padding: var(--s-2xs);
   font-size: var(--t-label);
 }
-.mapcard__links button:hover,
 .mapcard__links button:focus-visible {
   background: var(--surface-secondary);
+}
+@media (hover: hover) {
+  .mapcard__links button:hover {
+    background: var(--surface-secondary);
+  }
 }
 .mapcard__links p {
   padding: 0 var(--s-2xs) var(--s-2xs);

@@ -85,7 +85,7 @@ export function useOptions(wanted: boolean, chips: readonly Chip[]): Named {
     [people, chips],
   );
   const grants = useSiteGrants(ids.some((id) => id.startsWith("model:cloud-")));
-  const sites = useMemo(() => siteNames(ids, grants, lang), [ids, grants, lang]);
+  const sites = useMemo(() => siteNames(ids, grants), [ids, grants]);
   const groups = useMemo(() => kindGroups(vocab, lang), [vocab, lang]);
   const options = useMemo(
     (): Options => ({

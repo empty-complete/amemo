@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Button, Dialog, DialogTrigger, ListBox, ListBoxItem, Popover } from "react-aria-components";
 import { useTranslation } from "react-i18next";
+import { filterLabel } from "../../ui/FilterPill";
 import { Icon } from "../../ui/icons";
 import { type Chip, chipId, FILTERS, type FilterOf, holds, withChip, without } from "../find/chips";
 import type { Options } from "../find/options";
@@ -77,7 +78,9 @@ export function FilterMenu({
                       textValue={name}
                       aria-label={on ? `${name}, ${t("find.on")}` : name}
                     >
-                      <span className="palette__label">{name}</span>
+                      <span className="palette__label">
+                        {of === "author" ? filterLabel(name, chip.value) : name}
+                      </span>
                       {on && <Icon name="tick" />}
                     </ListBoxItem>
                   );

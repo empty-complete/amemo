@@ -63,8 +63,10 @@
 .bar > .iconbtn {
   color: var(--ink-2);
 }
-.bar > .iconbtn:hover {
-  background: var(--hover);
+@media (hover: hover) {
+  .bar > .iconbtn:hover {
+    background: var(--hover);
+  }
 }
 .wordmark {
   display: flex;
@@ -136,12 +138,14 @@
   color: var(--foreground);
   transition: background 120ms var(--ease);
 }
-.winctl button:hover {
-  background: var(--select);
-}
-.winctl .winctl__close:hover {
-  background: var(--danger);
-  color: var(--danger-foreground);
+@media (hover: hover) {
+  .winctl button:hover {
+    background: var(--select);
+  }
+  .winctl .winctl__close:hover {
+    background: var(--danger);
+    color: var(--danger-foreground);
+  }
 }
 .winctl button:focus-visible {
   outline-offset: -2px;
@@ -200,9 +204,13 @@
   white-space: nowrap;
   transition: background-color var(--dur-micro) var(--ease);
 }
-.navlink:hover,
 .navlink[data-status="active"] {
   background: var(--surface-secondary);
+}
+@media (hover: hover) {
+  .navlink:hover {
+    background: var(--surface-secondary);
+  }
 }
 .navlink:active,
 .iconbtn:active {
@@ -219,8 +227,10 @@
   color: var(--foreground);
   cursor: pointer;
 }
-.iconbtn:hover {
-  background: var(--surface-secondary);
+@media (hover: hover) {
+  .iconbtn:hover {
+    background: var(--surface-secondary);
+  }
 }
 kbd {
   font: inherit;

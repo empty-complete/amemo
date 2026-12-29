@@ -72,8 +72,10 @@
 .ftab:not([aria-selected="true"]) {
   padding-right: 0.5rem;
 }
-.ftab:not([aria-selected="true"]):hover {
-  background: var(--hover);
+@media (hover: hover) {
+  .ftab:not([aria-selected="true"], [data-lit]):hover {
+    background: var(--hover);
+  }
 }
 .ftab:focus-visible {
   outline-offset: -2px;
@@ -84,8 +86,7 @@
   pointer-events: none;
 }
 /* this page stands here already */
-:is(.ftab, .bar__one)[data-lit],
-.ftab[data-lit]:not([aria-selected="true"]):hover {
+:is(.ftab, .bar__one)[data-lit] {
   background: var(--select);
   transition-duration: 50ms;
 }
@@ -132,9 +133,11 @@
 .ftab:not([aria-selected="true"], [data-alone]):is(:hover, :focus-visible) > .ftab__name {
   mask: linear-gradient(to left, transparent 1.25rem, #000 1.875rem);
 }
-.ftab__x:hover {
-  background: color-mix(in oklab, var(--foreground) 12%, transparent);
-  color: var(--foreground);
+@media (hover: hover) {
+  .ftab__x:hover {
+    background: color-mix(in oklab, var(--foreground) 12%, transparent);
+    color: var(--foreground);
+  }
 }
 /* a page that was never asked for its name */
 .ftab__wait {
@@ -156,8 +159,10 @@
 .bar__tabs .iconbtn {
   color: var(--ink-2);
 }
-.bar__tabs .iconbtn:hover {
-  background: var(--hover);
+@media (hover: hover) {
+  .bar__tabs .iconbtn:hover {
+    background: var(--hover);
+  }
 }
 .bar__plus,
 .bar__all {

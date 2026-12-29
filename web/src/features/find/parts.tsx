@@ -2,6 +2,7 @@
 import { type ReactNode, type RefObject, useLayoutEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { CatalystCrystal } from "../../ui/crystal/CatalystCrystal";
+import { filterLabel } from "../../ui/FilterPill";
 import { Icon } from "../../ui/icons";
 import { MOD_KEY } from "../../ui/platform";
 import { drawTitle } from "../../ui/textMarks";
@@ -49,7 +50,11 @@ export function Line({
         data-lines={row.page?.to === "/atom/$ref" || row.page?.to === "/object/$id" ? "2" : undefined}
       >
         <span>
-          <Lit text={drawTitle(name)} marks={letters ? marksOf(name, letters) : []} />
+          {row.chip?.of === "author" ? (
+            filterLabel(name, row.chip.value)
+          ) : (
+            <Lit text={drawTitle(name)} marks={letters ? marksOf(name, letters) : []} />
+          )}
         </span>
         {line && (
           <span>

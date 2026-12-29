@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { ListBox, ListBoxItem } from "react-aria-components";
 import { useTranslation } from "react-i18next";
+import { filterLabel } from "../../ui/FilterPill";
 import { Icon } from "../../ui/icons";
 import "./filterfield.css";
 
@@ -62,7 +63,7 @@ export function FilterValues({
             textValue={o.text}
             className="palette__opt"
           >
-            <span className="palette__label">{o.text}</span>
+            <span className="palette__label">{filterLabel(o.text, o.id)}</span>
             <span>{o.count}</span>
             <span className="record-filter__check">{o.selected && <Icon name="tick" />}</span>
           </ListBoxItem>

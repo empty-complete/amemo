@@ -126,8 +126,10 @@
   font-size: var(--t-label);
   font-weight: 400;
 }
-.srcpanel__foot > :is(a:not(.navlink), button:not([class])):hover {
-  background: var(--surface-tertiary);
+@media (hover: hover) {
+  .srcpanel__foot > :is(a:not(.navlink), button:not([class])):hover {
+    background: var(--surface-tertiary);
+  }
 }
 
 .pdf {
@@ -390,8 +392,10 @@ blockquote.quote {
   font-size: var(--t-label);
   text-decoration: none;
 }
-.cite:hover {
-  background: var(--surface-secondary);
+@media (hover: hover) {
+  .cite:hover {
+    background: var(--surface-secondary);
+  }
 }
 .cite__main {
   display: grid;

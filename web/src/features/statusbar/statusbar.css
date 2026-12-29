@@ -125,11 +125,13 @@
   background: var(--muted);
   transition: width 300ms var(--sp-size);
 }
-.sbar__item:hover:not([data-foot]) .sbar__meter {
-  background: color-mix(in oklab, var(--muted) 45%, var(--select));
-}
-.sbar__item:hover:not([data-foot]) .sbar__meter:not([data-high]) > span {
-  background: var(--ink-2);
+@media (hover: hover) {
+  .sbar__item:hover:not([data-foot]) .sbar__meter {
+    background: color-mix(in oklab, var(--muted) 45%, var(--select));
+  }
+  .sbar__item:hover:not([data-foot]) .sbar__meter:not([data-high]) > span {
+    background: var(--ink-2);
+  }
 }
 .sbar__meter[data-high] > span {
   background: var(--warning);

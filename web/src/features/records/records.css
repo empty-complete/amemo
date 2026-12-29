@@ -40,8 +40,10 @@
   text-decoration: none;
   transition: background-color var(--dur-micro) var(--ease);
 }
-.row:hover {
-  background: var(--surface-secondary);
+@media (hover: hover) {
+  .row:hover {
+    background: var(--surface-secondary);
+  }
 }
 .row:active {
   background: var(--surface-tertiary);
@@ -145,8 +147,10 @@
   cursor: pointer;
   transition: background-color var(--dur-micro) var(--ease);
 }
-.chipbtn:hover {
-  background: var(--surface-tertiary);
+@media (hover: hover) {
+  .chipbtn:hover {
+    background: var(--surface-tertiary);
+  }
 }
 .chipbtn:active {
   transform: translateY(1px);
@@ -265,8 +269,10 @@
 .record-list .choicebar__deeds button {
   background: transparent;
 }
-.record-list .choicebar__deeds button:hover {
-  background: var(--quiet);
+@media (hover: hover) {
+  .record-list .choicebar__deeds button:hover {
+    background: var(--quiet);
+  }
 }
 .record-list .recfilters {
   display: flex;
@@ -316,8 +322,10 @@
   font-weight: 400;
   cursor: pointer;
 }
-.record-filter__back:hover {
-  background: var(--quiet);
+@media (hover: hover) {
+  .record-filter__back:hover {
+    background: var(--quiet);
+  }
 }
 .record-filter__inside .fld {
   width: 100%;

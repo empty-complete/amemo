@@ -290,6 +290,15 @@ function Opened({
     else onStand({ id, old, view: text, base: was, blank: versions.missing || none, still: byKeys.current });
   }, [joins, id, shows, old, text, was, none, versions.missing, onStand]);
   useLayoutEffect(() => () => onStand(null), [onStand]);
+  // A question can name this version by its shared id. The page can still be showing the preceding one.
+  const shown = graph.wanted && graph.wanted.id === id ? graph.wanted.revision : id;
+  useEffect(() => {
+    if (!column || !shown || !shows || joins) return;
+    column.dataset.shownVersion = shown;
+    return () => {
+      delete column.dataset.shownVersion;
+    };
+  }, [column, shown, shows, joins]);
   useLayoutEffect(() => {
     toNow.current = versions.toNow;
   });

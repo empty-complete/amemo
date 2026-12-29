@@ -21,10 +21,15 @@
   min-height: 2.5rem;
   border-radius: 50%;
 }
-.dictation__mic:hover,
 .dictation__mic[aria-pressed="true"] {
   background: var(--surface-secondary);
   color: var(--accent);
+}
+@media (hover: hover) {
+  .dictation__mic:hover {
+    background: var(--surface-secondary);
+    color: var(--accent);
+  }
 }
 .dictation__stop {
   width: 10px;

@@ -244,8 +244,13 @@
 .docs-select > :first-child {
   margin-inline-end: auto;
 }
-.docs-row:is([data-chosen], :hover) {
+.docs-row[data-chosen] {
   background: var(--surface-secondary);
+}
+@media (hover: hover) {
+  .docs-row:hover {
+    background: var(--surface-secondary);
+  }
 }
 @container (max-width: 41.99rem) {
   .docs-filters__set {

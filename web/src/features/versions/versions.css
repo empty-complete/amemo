@@ -51,8 +51,13 @@
   text-align: start;
   cursor: pointer;
 }
-.vs__item:is(:hover, :has(> [aria-expanded="true"])) > .vs__row {
+.vs__item:has(> [aria-expanded="true"]) > .vs__row {
   background: var(--quiet);
+}
+@media (hover: hover) {
+  .vs__item:hover > .vs__row {
+    background: var(--quiet);
+  }
 }
 .vs__item > .vs__row[aria-current] {
   background: var(--select);
@@ -117,8 +122,10 @@
   padding: 0 0.75rem;
   border-radius: 8px;
 }
-.vs__fold:hover:not(:disabled) {
-  background: var(--quiet);
+@media (hover: hover) {
+  .vs__fold:hover:not(:disabled) {
+    background: var(--quiet);
+  }
 }
 .vs .vs__fold {
   padding-left: var(--gx, 0.75rem);

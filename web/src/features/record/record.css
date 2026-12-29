@@ -33,8 +33,10 @@ h1.title {
   padding: 0 var(--s-xs);
   border-radius: 6px;
 }
-.prop:hover {
-  background: var(--surface-secondary);
+@media (hover: hover) {
+  .prop:hover {
+    background: var(--surface-secondary);
+  }
 }
 .prop .k {
   display: flex;
@@ -96,8 +98,10 @@ h1.title {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-a.pill:hover {
-  background: var(--surface-tertiary);
+@media (hover: hover) {
+  a.pill:hover {
+    background: var(--surface-tertiary);
+  }
 }
 .pill.kind {
   font-weight: 400;
@@ -289,8 +293,10 @@ summary.callout__head {
 summary.callout__head::-webkit-details-marker {
   display: none;
 }
-summary.callout__head:hover {
-  background: color-mix(in oklab, var(--co) var(--co-share-hover), var(--background));
+@media (hover: hover) {
+  summary.callout__head:hover {
+    background: color-mix(in oklab, var(--co) var(--co-share-hover), var(--background));
+  }
 }
 /* the callout cuts what stands outside of it: the ring of the focus is drawn inside */
 summary.callout__head:focus-visible {

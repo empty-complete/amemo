@@ -105,8 +105,10 @@
   font: inherit;
   cursor: pointer;
 }
-.cat-ui button:not([class]):hover:not(:disabled) {
-  background: var(--surface-secondary);
+@media (hover: hover) {
+  .cat-ui button:not([class]):hover:not(:disabled) {
+    background: var(--surface-secondary);
+  }
 }
 .cat-ui button:not([class])[aria-pressed="true"] {
   background: var(--surface-secondary);

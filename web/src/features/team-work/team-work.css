@@ -48,8 +48,13 @@
 .tw-form__options > [role="option"] + [role="option"] {
   border-top: 1px solid var(--separator);
 }
-.tw-form__options > [role="option"]:is(:hover, [data-active]) {
+.tw-form__options > [role="option"][data-active] {
   background: var(--surface-secondary);
+}
+@media (hover: hover) {
+  .tw-form__options > [role="option"]:hover {
+    background: var(--surface-secondary);
+  }
 }
 .tw-form__options > .tw-form__help {
   margin: 0;

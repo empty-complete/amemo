@@ -623,6 +623,7 @@ test("a version the record does not have is said, never another text; the next a
   await act(() => router.history.push(`/atom/${VERSIONED}?revision=1`));
   await chosen(R.shared);
   await waitFor(() => expect(document.querySelector(".rec__col")).toHaveTextContent("иногда выше 80 %"));
+  await waitFor(() => expect(document.querySelector(".rec__col")).toHaveAttribute("data-shown-version", "1"));
   // the same number of another record is a version of that one
   await act(() => router.history.push(`/atom/${CLOUD_REF}?revision=2`));
   await chosen(R.lab2);

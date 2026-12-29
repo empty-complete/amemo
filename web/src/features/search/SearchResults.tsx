@@ -235,7 +235,11 @@ function Results({ params }: { params: SearchParams }) {
           </span>
         )}
         {chips.map((chip) => (
-          <FilterChip key={chipId(chip)} onRemove={() => drop(without(chips, chip))}>
+          <FilterChip
+            key={chipId(chip)}
+            writer={chip.of === "author" ? chip.value : undefined}
+            onRemove={() => drop(without(chips, chip))}
+          >
             {nameOf(chip)}
           </FilterChip>
         ))}

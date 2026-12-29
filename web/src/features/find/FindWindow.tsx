@@ -422,7 +422,11 @@ function Inside({ asked }: { asked: Asked }) {
         <div ref={line} className="fwin__line">
           <span ref={set} className="fwin__chips">
             {chips.map((chip) => (
-              <FilterChip key={chipId(chip)} onRemove={() => drop(chip)}>
+              <FilterChip
+                key={chipId(chip)}
+                writer={chip.of === "author" ? chip.value : undefined}
+                onRemove={() => drop(chip)}
+              >
                 {nameOf(chip)}
               </FilterChip>
             ))}

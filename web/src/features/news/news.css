@@ -319,8 +319,10 @@ html[data-w="slim"] .news-over:has(+ .rec) {
 .news-empty > .news-btn {
   flex: none;
 }
-.news-btn:enabled:hover {
-  background: var(--quiet);
+@media (hover: hover) {
+  .news-btn:enabled:hover {
+    background: var(--quiet);
+  }
 }
 :is(.news-word, .news-btn):enabled:active {
   scale: var(--mv-press);
@@ -385,6 +387,13 @@ html[data-w="slim"] .news-over:has(+ .rec) {
   border-radius: 50%;
   animation: news-wheel 750ms linear infinite;
 }
+.rec .news-mark {
+  background-color: var(--mark);
+}
+::highlight(news) {
+  background-color: var(--mark);
+}
+.news-over .diff :is(ins, del),
 .news-lit {
   animation: news-lit 900ms ease-out;
 }
