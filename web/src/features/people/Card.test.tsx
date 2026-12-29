@@ -60,7 +60,8 @@ test("shown to nobody: «Показать» puts the card with the words typed t
   const user = userEvent.setup();
   await renderWithApp(<Card name="anna" />);
   expect(await screen.findByText(w.only_you)).toBeInTheDocument();
-  expect(await screen.findByRole("article", { name: "Pass Card: anna" })).toBeInTheDocument();
+  const card = await screen.findByRole("article", { name: "Pass Card: anna" });
+  expect(card.querySelector(".pcard__facts")).toHaveTextContent("Номер");
   const dialog = await open(user, w.show);
   expect(within(dialog).queryAllByRole("switch", { checked: true })).toHaveLength(0);
   expect(within(dialog).getByRole("button", { name: w.show })).toBeDisabled();
