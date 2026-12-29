@@ -24,7 +24,7 @@ test("«С файлами» and «Сделать бэкап» on the page of the
   await addByPath(page, file);
 
   await page.goto("./base");
-  await page.getByText("Служебные сведения").click();
+  await page.getByRole("button", { name: "Бэкапы", exact: true }).click();
   const notice = page.getByRole("status").filter({ hasText: /^Бэкап без файлов/ });
   await expect(notice).toBeVisible();
   await notice.getByRole("button", { name: "С файлами" }).click();
@@ -37,14 +37,14 @@ test("«С файлами» and «Сделать бэкап» on the page of the
   expect(answer.carried).toBeGreaterThanOrEqual(1);
   expect(answer.outside_files).toBe(0);
   // closed once, the notice stays away; the box is still there, off again
-  await page.reload();
-  await page.getByText("Служебные сведения").click();
+  await page.goto("./base");
+  await page.getByRole("button", { name: "Бэкапы", exact: true }).click();
   await expect(page.getByRole("checkbox", { name: "С файлами" })).not.toBeChecked();
   await expect(page.getByRole("status").filter({ hasText: /^Бэкап без файлов/ })).toHaveCount(0);
   // on another computer (nothing remembered) «Понятно» closes it
   await page.evaluate(() => localStorage.removeItem("amemo.remember.backup-notice"));
-  await page.reload();
-  await page.getByText("Служебные сведения").click();
+  await page.goto("./base");
+  await page.getByRole("button", { name: "Бэкапы", exact: true }).click();
   const again = page.getByRole("status").filter({ hasText: /^Бэкап без файлов/ });
   await again.getByRole("button", { name: "Понятно" }).click();
   await expect(again).toHaveCount(0);

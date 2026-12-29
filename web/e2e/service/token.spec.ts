@@ -89,12 +89,12 @@ test("the read-only vault summary matches the base response and loads the backup
   const loaded = page.waitForResponse((r) => r.url().endsWith("/api/v1/base") && r.ok());
   await page.getByRole("button", { name: "Войти" }).click();
   const { counts } = await (await loaded).json();
-  const region = page.getByRole("region", { name: "О кристалле" });
-  await expect(region.getByRole("definition")).toHaveText(
+  const region = page.locator(".setwin");
+  await expect(region.locator(".vault-composition").getByRole("definition")).toHaveText(
     ["atoms", "objects", "links"].map((key) => counts[key].toLocaleString("ru")),
   );
   expect(apiRequests).not.toContain("GET /api/v1/backups");
-  await region.getByText("Служебные сведения").click();
+  await region.getByRole("button", { name: "Бэкапы" }).click();
   await expect(region.getByRole("definition").filter({ hasText: "meteo" })).toBeVisible();
   await expect(region.getByRole("table", { name: "Бэкапы" })).toBeVisible();
   expect(apiRequests).not.toContain("GET /api/v1/graph");

@@ -107,7 +107,7 @@ const opened: [string, string, (p: import("@playwright/test").Page) => Promise<v
     "служебные сведения",
     "./base",
     async (p) => {
-      await p.getByText("Служебные сведения", { exact: true }).click();
+      await p.getByRole("button", { name: "Бэкапы", exact: true }).click();
       await p.getByRole("table", { name: "Бэкапы" }).waitFor();
     },
   ],

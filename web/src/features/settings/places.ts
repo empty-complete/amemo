@@ -70,6 +70,7 @@ export const PLACES: readonly Place[] = [
     pages: [
       { id: "export", title: "settings.to_file" },
       { id: "import", title: "settings.from_file", needs: ["import"] },
+      { id: "service", title: "settings.storage_about" },
     ],
   },
   { id: "team", icon: "team", title: "team.section.title", needs: ["server"], pages: [] },
@@ -309,7 +310,7 @@ export const SETTINGS: readonly Setting[] = [
   },
   {
     id: "base",
-    at: "storage",
+    at: "storage/service",
     label: "settings.storage_about",
     words: "о кристалле база версии диагностика копии about this crystal technical details database backup",
   },

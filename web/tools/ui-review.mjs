@@ -733,8 +733,8 @@ async function storageShift(page) {
         sectionWidth: section?.getBoundingClientRect().width ?? null,
       };
     });
-  // «Служебные сведения» leads to the page of the base. The first crystal opens another settings page.
-  const about = body.getByRole("link", { name: t("settings.storage_about"), exact: true });
+  // «Служебные сведения» opens in the same window. The first crystal opens another settings page.
+  const about = body.getByRole("button", { name: t("settings.storage_about"), exact: true });
   if (!(await about.count())) throw new Error("Настройки → Кристаллы: нет строки «Служебные сведения»");
   const summary = body.locator('[data-to^="storage/c-"]').first();
   if (!(await summary.count())) throw new Error("Настройки → Кристаллы: нет раскрываемого раздела");
@@ -2346,56 +2346,15 @@ const scenes = {
     await page.waitForTimeout(500);
     await shot(page, "12-settings-search");
   },
-  // 13. «О кристалле»: каждая вкладка (или раскрываемый раздел); ширина документа и левый край до и после
+  // 13. The old address opens the service details inside the settings.
   async "13-base"(page) {
-    await open(page, "/ui/base", 1500);
-    await page.locator("main h1").first().waitFor();
-    const measure = () =>
-      page.evaluate(() => {
-        const se = document.scrollingElement ?? document.documentElement;
-        const main = document.querySelector("main");
-        const content = main?.firstElementChild;
-        return {
-          scrollWidth: se.scrollWidth,
-          clientWidth: se.clientWidth,
-          scrollHeight: se.scrollHeight,
-          clientHeight: se.clientHeight,
-          mainLeft: main?.getBoundingClientRect().left ?? null,
-          mainClientWidth: main?.clientWidth ?? null,
-          mainScrollHeight: main?.scrollHeight ?? null,
-          contentLeft: content?.getBoundingClientRect().left ?? null,
-          contentWidth: content?.getBoundingClientRect().width ?? null,
-        };
-      });
+    await open(page, "/ui/base");
+    const details = page.locator(".setwin .vault-overview");
+    await details.locator(".basefacts").waitFor();
     await shot(page, "13-base-overview");
-    const tabs = page.locator("main [role=tab]");
-    const summaries = page.locator("main details > summary, main .uifold__trigger");
-    const useTabs = (await tabs.count()) > 0;
-    const toggles = useTabs ? tabs : summaries;
-    const n = await toggles.count();
-    if (!n) throw new Error("на странице «О кристалле» нет ни вкладок, ни раскрываемых разделов");
-    for (let i = 0; i < n; i++) {
-      const toggle = toggles.nth(i);
-      const label = ((await toggle.textContent()) ?? "").trim();
-      const before = await measure();
-      await toggle.click();
-      await idle(page);
-      await page.waitForTimeout(1000);
-      const after = await measure();
-      layoutShift.push({
-        control: useTabs ? "tab" : "details",
-        label,
-        before,
-        after,
-        mainLeftShift: (after.mainLeft ?? 0) - (before.mainLeft ?? 0),
-        contentLeftShift: (after.contentLeft ?? 0) - (before.contentLeft ?? 0),
-        clientWidthChange: after.clientWidth - before.clientWidth,
-        horizontalOverflow: after.scrollWidth > after.clientWidth,
-      });
-      sameWidth(`13-base ${label}`, "mainClientWidth", before.mainClientWidth, after.mainClientWidth);
-      sameWidth(`13-base ${label}`, "contentWidth", before.contentWidth, after.contentWidth);
-      await shot(page, `13-base-${String(i + 1).padStart(2, "0")}-${useTabs ? "tab" : "details"}`, { label });
-    }
+    await details.getByRole("button", { name: t("basepage.backups"), exact: true }).click();
+    await details.locator(".vault-details__body").waitFor();
+    await shot(page, "13-base-01-details");
   },
   // 14. панель Каталиста; все состояния разговора — сцены 210 и дальше (talk-scenes.mjs)
   async "14-keeper-chat"(page) {

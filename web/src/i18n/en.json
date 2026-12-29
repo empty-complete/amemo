@@ -935,7 +935,6 @@
     "atoms": "Records",
     "objects": "Sources",
     "links": "Links between records",
-    "details": "Technical details",
     "unavailable": "Unavailable",
     "no_backups": "No backups yet",
     "packs": "Packs",
@@ -943,7 +942,7 @@
     "file": "File",
     "when": "When",
     "size": "Size",
-    "id": "Id",
+    "id": "Number",
     "amemo": "amemo version",
     "mine": "My kinds",
     "copy": "Copy"

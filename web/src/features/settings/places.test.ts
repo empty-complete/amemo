@@ -50,6 +50,7 @@ const OLD: Record<string, string> = {
   storage: "storage",
   "storage/export": "storage/export",
   "storage/import": "storage/import",
+  "storage/service": "storage/service",
   [ONTOLOGY_LIBRARY]: "storage",
   [teamOf("0190a000-0000-7000-8000-00000000c0de")]: "storage/c-0190a000-0000-7000-8000-00000000c0de/members",
   "storage/c-f00d/agents": "storage/c-f00d/agents",
