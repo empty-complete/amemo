@@ -457,12 +457,18 @@ def end(conn, job, reason):
     change(conn, job, "partial" if completed.fetchone() else "failed")
 
 
+def _why(conn, registry, row, code):
+    """The reason of a refusal as a held job keeps it."""
+    if row["replans"] >= MAX_REPLANS:
+        return "replan_limit"
+    if code == "scope_changed" and in_scope(conn, registry, row):
+        return "input_changed"      # its crystals are still open to it: only what it reads is other now
+    return code
+
+
 def hold(conn, registry, row, code):
     """The service, not the person, pauses the job: it keeps why and tries again in a minute."""
-    if row["replans"] >= MAX_REPLANS:
-        code = "replan_limit"
-    elif code == "scope_changed" and in_scope(conn, registry, row):
-        code = "input_changed"      # its crystals are still open to it: only what it reads is other now
+    code = _why(conn, registry, row, code)
     change(conn, row["id"], "paused")
     conn.execute("UPDATE catalyst_job SET held=%s,retry_at=now()+interval '1 minute' WHERE id=%s", (code, row["id"]))
 
@@ -898,7 +904,8 @@ def claim(conn, registry, owner, job, live):
             return None
         if held:
             # paused by the service (its input or connections changed), not by the person: each minute it plans
-            # again and runs the checks of a claim; a refusal moves only the time of the next try
+            # again and runs the checks of a claim; the reason kept is that of the last try, and only another one
+            # is a new version of the job
             row = replan(conn, registry, row, policy)
             if row["state"] == "paused":
                 try:
@@ -906,8 +913,10 @@ def claim(conn, registry, owner, job, live):
                     team_runtime.check_roles(conn, owner, row["plan"], snap, job=row["id"])
                     if digest(build(registry, row["intent"], snap, policy)) != digest(row["plan"]):
                         raise Refused("plan_changed")
-                except Refused:
-                    conn.execute("UPDATE catalyst_job SET retry_at=now()+interval '1 minute' WHERE id=%s", (job,))
+                except Refused as exc:
+                    why = _why(conn, registry, row, exc.code)
+                    conn.execute("UPDATE catalyst_job SET held=%s,retry_at=now()+interval '1 minute',"
+                                 "version=version+(held<>%s)::int WHERE id=%s", (why, why, job))
                     return None
                 conn.execute("UPDATE catalyst_job SET held=NULL WHERE id=%s", (job,))
                 change(conn, job, "queued")

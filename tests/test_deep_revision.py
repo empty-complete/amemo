@@ -9,6 +9,7 @@ from amemo import crystals, needs, records
 from amemo.agents import accounts
 from amemo.catalyst import recovery
 from amemo.catalyst.revision import findings, reports
+from amemo.maintenance import executors
 from amemo.maintenance.attest import ModelEvidence
 from merge_support import link
 
@@ -303,6 +304,26 @@ def test_a_check_the_service_holds_says_why_and_goes_on_when_the_settings_are_ba
     assert [j["held"] for j in (lost[0]["job"], lost[1])] == ["unconfirmed_dispatch"] * 2
     pg.execute("UPDATE catalyst_job SET state='queued'")
     assert audit.finish(offer)["state"] == "completed"
+
+
+def test_a_held_check_names_the_reason_of_its_last_try(audit, pg, monkeypatch):
+    monkeypatch.setattr(executors, "available", lambda client, env=None: "executor_missing")
+    offer = audit.preview([note(pg, "Only page")])
+    audit.start(offer)
+    (key,) = [a["id"] for a in accounts.listing(pg)["openai"] if a["kind"] == "api_key"]
+    accounts.remove(pg, "openai", key)
+
+    def tried():
+        pg.execute("UPDATE catalyst_job SET retry_at=now()")
+        assert not audit.tick() and not audit.calls
+        return pg.execute("SELECT held,version FROM catalyst_job").fetchone()
+
+    held, version = tried()
+    assert held == "connection_required"
+    assert tried() == (held, version)       # the same reason is no news
+    # another key is another method: a sign-in would change nothing any more
+    accounts.add(pg, "openai", "Another account", "another-fixture-key")
+    assert tried() == ("method_changed", version + 1)
 
 
 def test_private_replacement_after_snapshot_and_incomplete_page_do_not_count_as_resolution(audit, pg):
