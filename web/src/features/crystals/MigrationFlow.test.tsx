@@ -448,6 +448,7 @@ test("notes moved in the source count as changed; replacing names the records of
     moved: 2,
     same: 5,
     same_elsewhere: 1,
+    retired: 1,
     edited: 1,
     changed_list: ["Архив/А.md", "Архив/Б.md"],
     edited_list: ["Чужая.md"],
@@ -460,12 +461,15 @@ test("notes moved in the source count as changed; replacing names the records of
   expect(line("Изменённые")).toHaveTextContent("2");
   expect(screen.getByText("Архив/А.md")).toBeInTheDocument();
   expect(line("Уже есть в других кристаллах, без изменений")).toHaveTextContent("1");
+  expect(line("Слиты или устарели — пропускаются")).toHaveTextContent("1");
+  expect(screen.getByText("Не перенесутся 3")).toBeVisible();
   expect(screen.getByText("Пропущена 1 заметка: её облачный кристалл отключён")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Перенести" })).toBeEnabled();
   expect(screen.queryByText("Изменятся в других кристаллах")).toBeNull();
   await user.click(screen.getByRole("radio", { name: "Заменить текстом из Obsidian" }));
   expect(line("Изменятся в других кристаллах")).toHaveTextContent("1");
   expect(screen.getByText("Заметки 2, связей 0")).toBeVisible();
+  expect(screen.getByText("Не перенесутся 2")).toBeVisible();
   expect(screen.getAllByText("Чужая.md").at(0)).toBeVisible();
   expect(screen.getByRole("button", { name: "Перенести" })).toBeEnabled();
 });
@@ -506,16 +510,26 @@ test("a new crystal of notes that are all unchanged in other crystals says so an
   expect(screen.getByRole("button", { name: "Изменений нет" })).toBeDisabled();
 });
 
-test("the result of a created crystal says which notes were kept and why others were skipped", async () => {
+test("the preview and result count the same notes left out and the list explains each reason", async () => {
   asLocalOwner();
+  const counts = { notes: 6, atoms: 1, same_elsewhere: 2 };
+  const away = { path: "Справочник.md", code: "away", crystal: "Команда", reason: "x" };
+  const cloud = { path: "Общая.md", code: "cloud", reason: "x" };
+  const preview = inspected({ ...counts, edited: 1 }, undefined, {
+    name: "Сад",
+    edited_list: ["Своя.md"],
+    away_list: [away],
+    cloud_list: [cloud],
+  });
   server.use(
+    http.post("*/api/v1/migrations/inspect", () => HttpResponse.json(preview)),
     http.get("*/api/v1/migrations/:id", ({ params }) =>
       HttpResponse.json({
         id: String(params.id),
         source: "obsidian",
         state: "done",
         crystal: { id: "0193b7c2-0000-7000-8000-00000000c0f9", name: "Сад" },
-        progress: { phase: "links", done: 3, total: 3 },
+        progress: { phase: "links", done: counts.notes, total: counts.notes },
         started_at: "2026-12-22T10:00:00Z",
         finished_at: "2026-12-22T10:01:00Z",
         existing: false,
@@ -523,26 +537,14 @@ test("the result of a created crystal says which notes were kept and why others 
         replace_other: false,
         report: {
           crystal: { id: "0193b7c2-0000-7000-8000-00000000c0f9", name: "Сад" },
-          counts: {
-            notes: 4,
-            atoms: 1,
-            revised: 0,
-            same: 0,
-            kept: 1,
-            same_elsewhere: 0,
-            elsewhere: 0,
-            links: 0,
-          },
+          counts: { ...counts, revised: 0, same: 0, kept: 1, elsewhere: 0, links: 0 },
           rejected: [],
           unused: [],
           missing: [],
           kept: ["Своя.md"],
           kept_during: [],
           elsewhere: [],
-          skipped: [
-            { path: "Справочник.md", code: "away", crystal: "Команда", reason: "x" },
-            { path: "Общая.md", code: "cloud", reason: "x" },
-          ],
+          skipped: [away, cloud],
           unsupported: [],
           warnings: ["Книга.md: the text below the amemo marker is not brought in: move it above the marker"],
         },
@@ -551,6 +553,7 @@ test("the result of a created crystal says which notes were kept and why others 
   );
   const user = await openFlow();
   await pick(user, "/home/sample/Сад");
+  expect(await screen.findByText("Не перенесутся 5")).toBeVisible();
   await user.click(await screen.findByRole("button", { name: "Перенести" }));
   expect(await screen.findByText("Перенесена 1 заметка")).toBeInTheDocument();
   const dialog = screen.getByRole("dialog", { name: "Перенести заметки" });
@@ -560,11 +563,15 @@ test("the result of a created crystal says which notes were kept and why others 
   expect(
     screen.getByText("Книга.md: текст под отметкой amemo не перенесён: поднимите его выше"),
   ).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Не перенесены 3 заметки" }));
+  await user.click(screen.getByRole("button", { name: "Не перенесено 5 заметок" }));
   const why = (path: string) => screen.getByText(path).closest("li");
   expect(why("Справочник.md")).toHaveTextContent("лежит в кристалле «Команда»");
   expect(why("Общая.md")).toHaveTextContent("облачный кристалл: меняйте там");
   expect(why("Своя.md")).toHaveTextContent("изменена в amemo, осталась как есть");
+  const unchanged = "Уже есть в других кристаллах, без изменений — 2";
+  expect(screen.getByText(unchanged).closest("li")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Скопировать список" }));
+  expect(await navigator.clipboard.readText()).toContain(unchanged);
 });
 
 test("the result of a run into an existing crystal says the changes were moved and what stayed", async () => {

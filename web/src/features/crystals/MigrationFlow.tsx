@@ -330,10 +330,6 @@ type TFn = (key: string, options?: Record<string, unknown>) => string;
 const skipText = (t: TFn, x: Skip) =>
   x.code === "away" ? t("migrate.skip_away", { crystal: x.crystal ?? "" }) : t(`migrate.skip_${x.code}`);
 
-type Report = Migration["report"];
-/** The notes the run did not bring in: refused by the check, lying in another crystal, edited in amemo. */
-const leftOut = (r: Report) => (r?.rejected.length ?? 0) + (r?.skipped?.length ?? 0) + (r?.kept?.length ?? 0);
-
 /** Notes of cloud crystals: connected ones are changed there, disconnected ones after connecting them again. */
 function CloudNotes({ items }: { items: Skip[] }) {
   const { t } = useTranslation();
@@ -721,12 +717,7 @@ function IntoStep({
               notes={added + revised}
               links={into.links}
               left={
-                refused.length +
-                into.cloud +
-                into.away +
-                into.retired +
-                into.same_elsewhere +
-                (overwrite ? 0 : into.edited)
+                refused.length + into.cloud + into.away + into.same_elsewhere + (overwrite ? 0 : into.edited)
               }
             />
             {totals && <p>{totals}</p>}
@@ -981,12 +972,18 @@ function RunStep({
     ...(report?.skipped ?? []).map((x) => ({ path: x.path, why: skipText(t, x) })),
     ...(report?.kept ?? []).map((path) => ({ path, why: t("migrate.skip_kept") })),
   ];
-  const left = leftOut(report);
+  const sameElsewhere = c.same_elsewhere ?? 0;
+  const left = refused.length + passed.length + sameElsewhere;
   if (rejected && left) {
+    // The report gives a count for unchanged notes in other crystals, without paths.
+    const unchanged = sameElsewhere ? `${t("migrate.same_elsewhere")} — ${n(sameElsewhere)}` : "";
     const list = [
       ...refused.map((r) => `${r.path} — ${r.reason}`),
       ...passed.map((x) => `${x.path} — ${x.why}`),
-    ].join("\n");
+      unchanged,
+    ]
+      .filter(Boolean)
+      .join("\n");
     return (
       <div className="migr__body">
         {refused.length > 0 && (
@@ -1001,6 +998,11 @@ function RunStep({
               <span className="migr__muted migr__meta">{x.why}</span>
             </li>
           ))}
+          {unchanged && (
+            <li>
+              <span>{unchanged}</span>
+            </li>
+          )}
         </ul>
         <div className="migr__actions">
           <Button size="sm" variant="secondary" onPress={() => void copy.copy(list, t("migrate.copied"))}>
@@ -1044,9 +1046,7 @@ function RunStep({
       {left > 0 && <PageRow label={t("migrate.not_in", { count: left })} onOpen={() => onRejected(true)} />}
       <Fold summary={t("migrate.details")}>
         {m.existing && <Line name={t("migrate.into_same")} value={n(c.same)} quiet />}
-        {(c.same_elsewhere ?? 0) > 0 && (
-          <Line name={t("migrate.same_elsewhere")} value={n(c.same_elsewhere)} quiet />
-        )}
+        {sameElsewhere > 0 && <Line name={t("migrate.same_elsewhere")} value={n(sameElsewhere)} quiet />}
         {(c.retired ?? 0) > 0 && <Line name={t("migrate.into_retired")} value={n(c.retired)} quiet />}
         <Line
           name={t("migrate.links_short")}
