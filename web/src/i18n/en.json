@@ -2094,8 +2094,8 @@
     "also_in": "Also in crystal “{{crystal}}”",
     "filter": "Versions",
     "row": {
-      "newer": "Newer there",
-      "mine_newer": "Yours are newer",
+      "newer": "Newer in the crystal",
+      "mine_newer": "Newer here",
       "sets_only": "Only tags differ",
       "look": "Need a look",
       "kept": "You kept yours",

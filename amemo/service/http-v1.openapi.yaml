@@ -14994,7 +14994,7 @@ components:
           required: [same, newer, mine_newer, sets_only, look, kept, equal]
           properties:
             same: { type: integer, minimum: 0 }
-            newer: { type: integer, minimum: 0, description: "«Новее в кристалле»: I did not change mine" }
+            newer: { type: integer, minimum: 0, description: "«В кристалле новее»: I did not change mine" }
             mine_newer: { type: integer, minimum: 0 }
             sets_only: { type: integer, minimum: 0, description: "«Разные только теги»: only tags and other sets differ" }
             look: { type: integer, minimum: 0, description: "«Нужно посмотреть»: both changed texts, no proven base, or retired there" }
