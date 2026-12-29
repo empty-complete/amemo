@@ -106,6 +106,9 @@ function FindingCard({
       setSource(from);
       setEdit(offer);
     },
+    onError: () => {
+      onward.current = edit ? ".uisel button" : ".cat-edit";
+    },
   });
   const confirm = async ({ id, fingerprint }: Pick<Offer, "id" | "fingerprint">) =>
     data(
@@ -137,6 +140,9 @@ function FindingCard({
       wrote(qc);
       refresh();
     },
+    onError: () => {
+      onward.current = edit ? ".cat-choice button" : ".cat-save";
+    },
   });
   const undo = useMutation({
     mutationFn: async (id: string) => {
@@ -155,12 +161,12 @@ function FindingCard({
         : null;
     },
     onSuccess: (next) => {
-      if (next && saved) {
-        onward.current = ".tnote__foot button";
-        setLocal({ before: written, now: { ...saved, ...next } });
-      }
+      if (next && saved) setLocal({ before: written, now: { ...saved, ...next } });
       wrote(qc);
       refresh();
+    },
+    onSettled: () => {
+      onward.current = ".tnote__foot button";
     },
   });
   useCrystalAttention(!!edit);
@@ -262,6 +268,7 @@ function FindingCard({
         <IconButton icon="copy" label={t("talk.copy")} placement="top" onPress={copy} />
         {canSave && (
           <IconButton
+            className="cat-save"
             icon="note"
             label={t("talk.note.yes")}
             placement="top"
@@ -348,12 +355,12 @@ function Again({
           icon={check ? "note" : "refresh"}
           label={t(check ? "dialogue.check_save" : "talk.again")}
           placement="top"
-          isDisabled={ask.isPending}
+          isPending={ask.isPending}
           onPress={() => ask.mutate()}
         />
       ) : (
         <Acts>
-          <Button size="sm" isDisabled={ask.isPending} onPress={() => ask.mutate()}>
+          <Button size="sm" isPending={ask.isPending} onPress={() => ask.mutate()}>
             {t("chat.retry_send")}
           </Button>
         </Acts>

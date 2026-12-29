@@ -312,6 +312,7 @@ test("после открытия разговора убранная запис
   expect(screen.queryByRole("button", { name: "Записать" })).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Вернуть" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(/^Запись уже изменена$/);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Вернуть" })).toHaveFocus());
   refused = false;
   await userEvent.click(screen.getByRole("button", { name: "Вернуть" }));
   expect(await screen.findByRole("link", { name: "Записано в «Из разговора»" })).toBeVisible();
@@ -385,6 +386,7 @@ test("один клик записывает по отпечатку, отмен
   expect(screen.getByRole("button", { name: "Предложить правку" })).toHaveFocus();
   await user.click(screen.getByRole("button", { name: "Записать" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Предложение изменилось");
+  await waitFor(() => expect(screen.getByRole("button", { name: "Записать" })).toHaveFocus());
   expect(sent).toHaveLength(2);
   stale = false;
   await user.click(screen.getByRole("button", { name: "Записать" }));
@@ -398,6 +400,7 @@ test("один клик записывает по отпечатку, отмен
   ]);
   await user.click(screen.getByRole("button", { name: "Отменить" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(/Запись уже изменена/);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Отменить" })).toHaveFocus());
   expect(sent.at(-1)).toBe(changeset);
   expect(screen.getByRole("link", { name: "Записано в «От агентов»" })).toBeVisible();
   expect(screen.getByText(finding.claim, { selector: "p" })).toBeVisible();
