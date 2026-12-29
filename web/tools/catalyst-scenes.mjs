@@ -965,11 +965,6 @@ export default ({ base, t, open, openPlace, openMenu, shot, box, json, fakeRight
       const read = ["/catalyst/usage", "/chat/usage", "/maintenance", "/chat/agents", "/chat/providers"];
       await loading(page, now, "usage", "catalyst-usage-loading", read);
       await failed(page, now, "usage", "catalyst-usage-failed", "/catalyst/usage");
-      // the reading was switched off on this computer
-      await page.addInitScript(() => localStorage.setItem("amemo.usage.polling", "off"));
-      await to(page, "usage");
-      await win(page).getByText(t("keeper.usage.hidden"), { exact: true }).waitFor();
-      await shot(page, "catalyst-usage-hidden");
     },
     // what he offers on «Расходы», and both answers
     async "catalyst-usage-offer"(page) {

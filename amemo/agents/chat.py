@@ -237,6 +237,7 @@ class Asking:
     selected: str | None = None                         # words drawn over in the one on the screen
     text: str = ""                                      # what the model has written so far (agents.chat_grow)
     sources: list = field(default_factory=list)         # the records it names by numbers
+    joined: list = field(default_factory=list)          # the duplicates joined by an order so far (duplicates.scan)
     stage: str = "working"
     cancel: Event = field(default_factory=Event)        # «Стоп»: the client that writes the answer is killed
     search: psycopg.Connection | None = None            # the application itself searches here: its query is cancelled
@@ -998,9 +999,15 @@ def _statistics(conn):
 # «найди дубликаты» и такие же прямые просьбы (спецификация дубликатов, «Интерфейс»): без вызова модели для выбора.
 # Только явная просьба — глагол «найти / показать / проверить» и «дубликаты» в начале, или одно слово «дубликаты»
 # (C3): «Дублин», «дублёр», «дублирование», «не ищи дубликаты, а…» остаются вопросами к модели, у которой есть свой
-# {"action":"duplicates"}
+# {"action":"duplicates"}. join — приказ «объедини дубликаты» (o16-83-2): только он, сказанный этими словами, что-то
+# объединяет; что модель выбрала сама, лишь показывается. Новое слово приказа — и в JOINS страницы (talk/sent.ts)
 DUPLICATES_ASK = re.compile(
     r"^\W*(?:(?:пожалуйста|please)\W+)?(?:"
+    r"(?P<join>(?:объедини(?:те|ть)?|убери(?:те)?|убрать)\s+(?:мне\s+)?(?:все\s+)?(?:явные\s+)?"
+    r"(?:дубликат\w*|дубли|повторы)(?:\s+записей)?"
+    r"|(?:merge|join)\s+(?:all\s+)?(?:the\s+|my\s+)?(?:clear\s+)?(?:duplicates|duplicate\s+records|dupes))"
+    r"(?:\W+(?:пожалуйста|please))?"
+    r"|"
     r"(?:найди|найти|поищи|ищи|покажи|показать|выведи|проверь|проверить|есть\s+ли)\s+(?:мне\s+)?(?:все\s+)?"
     r"(?:дубликат\w*|дубли)(?:\s+записей)?"
     r"|(?:find|show|list|check\s+for|look\s+for|search\s+for|are\s+there)\s+(?:me\s+)?(?:all\s+|the\s+|any\s+)?"
@@ -1012,10 +1019,34 @@ CUT_NOTE = {"ru": "Проверена часть записей: поиск ду
 # the copies of cloud crystals are not searched: joining there is a person's work (service/access.py)
 OWN_NOTE = {"ru": "Просмотрены только ваши кристаллы, без облачных.",
             "en": "Only your own crystals were looked through, not the cloud ones."}
+# what an order has joined: the number is counted by the service, no model says it
+JOINED = {"ru": "Объединено: {n}. Отменить можно в записи.", "en": "Merged: {n}. Undo is on the record page."}
 
 
 def wants_duplicates(question: str) -> bool:
     return bool(DUPLICATES_ASK.search(question or ""))
+
+
+def orders_joining(question: str) -> bool:
+    """«Объедини дубликаты»: приказ, а не просьба показать."""
+    found = DUPLICATES_ASK.search(question or "")
+    return bool(found and found["join"])
+
+
+def _join_clear(conn, owner, asking) -> tuple[int, bool]:
+    """(сколько пар объединено, проверена ли только часть записей). То же, что фоновый проход делает сам: тот же
+    duplicates.scan с теми же условиями и отменой, в тех же кристаллах — права Каталиста держит шаг вокруг
+    (scope.operation). Перед каждой парой «Стоп» и права проверяются заново, под строкой, которую берёт и выбор прав
+    (rights.choose): после него ничего не объединяется, а ждёт он не дольше одной пары. Объединённое до отказа
+    остаётся в asking.joined, и его число — ответ (_keep_joined)."""
+    def check():
+        conn.execute("SELECT epoch FROM catalyst_policy_epoch WHERE owner=%s FOR SHARE", (owner,))
+        asking.go_on()
+        catalyst_scope.recheck(conn)
+
+    found = duplicates.scan(conn, check=check, merged=asking.joined)
+    asking.go_on()
+    return len(asking.joined), found["stopped"]
 
 
 def _hidden(conn, owner, ids) -> set[str]:
@@ -1323,11 +1354,13 @@ def _opened(conn, owner, refs, selected=None):
 
 
 def _answer(conn, agent, env, payload, task, owner, search_provider, complete, stage, check_profile, tail, config, *,
-            searching, writes, asks, attached=False, picture_options=None, opened=(), order=None, reads=None):
+            searching, writes, asks, attached=False, picture_options=None, opened=(), order=None, reads=None,
+            join=None):
     """(answer, sources, statistics, proposed group); the rest of what the model gave is in the tail. searching — a
     long search that «Стоп» may cancel, writes — a note of its own may be kept, asks — questions stand under the
     answer, opened — the records it is about (_opened), order — the question may tell to write something down:
-    {"talk", "records"}, what a note may come of, reads — called with the records the next reply names by numbers."""
+    {"talk", "records"}, what a note may come of, reads — called with the records the next reply names by numbers,
+    join — joins the clear duplicates: (how many, whether only a part of the records was looked through)."""
     from . import chat_note
     from ..catalyst.team import styles
     language, detail = spoken(config), styles.chosen(config)["detail"]
@@ -1391,10 +1424,10 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
             query = private.strip(choice["search"]).strip()[:400]
         spending.last_was("route")
         task = "answer"
-    news = None
+    news, joins = None, False
     topic = news_topic(payload.get("question", "")) if task == "ask" else None
     if task == "ask" and wants_duplicates(payload.get("question", "")):
-        task = "duplicates"
+        task, joins = "duplicates", orders_joining(payload["question"])
     elif topic == "":
         task = "news"
     elif topic is not None:
@@ -1490,28 +1523,36 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
         return reply, [], totals, None
     if task == "duplicates":
         stage("searching")
+        joined, partly = 0, False
         with searching():
+            if joins and duplicates.auto_setting(conn):
+                joined, partly = join()
             found, cut = _duplicate_pairs(conn, owner)
+        cut = cut or partly
         tail.pairs = found
+        if joined:
+            tail.followups = []
         payload["duplicate_pairs"] = [{"older": p["a"]["label"], "newer": p["b"]["label"], "kind": p["a"]["kind"],
                                        "rule": p["rule"], "clear": p["clear"]} for p in found]
         payload["search_cut"] = cut
-        reply = ask("The application shows duplicate_pairs under your answer: the owner opens a pair and merges it "
-                    "(one record stays, the other becomes superseded; undoable) or says that the two are different "
-                    f"(the pair is not proposed again). Say in {SUMMARY[detail]} how many pairs there are and what "
-                    "most of them are; rule same_name is an equal name, other_name is one name equal to the other's "
-                    "alias, initials is one surname with compatible initials. "
-                    f"At most {DUPLICATES_SHOWN} pairs are shown at once. Use only "
-                    "these pairs and do not list them again. If search_cut is true, the search ran out of time and "
-                    "only part of the records was checked: say so and never say that there are no duplicates. "
-                    "If there are none and search_cut is false, say that no duplicates were found.")
-        if found:
-            tail.theme = DUPLICATES_THEME["ru" if language == "ru" else "en"]
+        reply = JOINED[said].format(n=joined) if joined else ask(
+            "The application shows duplicate_pairs under your answer: the owner opens a pair and merges it "
+            "(one record stays, the other becomes superseded; undoable) or says that the two are different "
+            f"(the pair is not proposed again). Say in {SUMMARY[detail]} how many pairs there are and what "
+            "most of them are; rule same_name is an equal name, other_name is one name equal to the other's "
+            "alias, initials is one surname with compatible initials. "
+            f"At most {DUPLICATES_SHOWN} pairs are shown at once. Use only "
+            "these pairs and do not list them again. If search_cut is true, the search ran out of time and "
+            "only part of the records was checked: say so and never say that there are no duplicates. "
+            "If there are none and search_cut is false, say that no duplicates were found."
+            + (" Nothing was merged now: say so, the owner decides about each pair." if joins and found else ""))
+        if joined or found:
+            tail.theme = DUPLICATES_THEME[said]
         if cut:
             # человеку — и без модели: проверена часть записей (D1)
-            reply = f"{reply}\n\n{CUT_NOTE['ru' if language == 'ru' else 'en']}"
+            reply = f"{reply}\n\n{CUT_NOTE[said]}"
         if conn.execute("SELECT EXISTS (SELECT 1 FROM remote)").fetchone()[0]:
-            reply = f"{reply}\n\n{OWN_NOTE['ru' if language == 'ru' else 'en']}"
+            reply = f"{reply}\n\n{OWN_NOTE[said]}"
         return reply, [], None, None
     if task == "organize":
         stage("organizing")
@@ -1641,9 +1682,16 @@ def _respond(conn, *, login, owner, slot, profile, key, question, env, search_pr
                 options = {"own": agent["own"]} if agent.get("own") else {}
                 run = complete or functools.partial(completion, cancel=asking.cancel,
                                                     grow=lambda text: setattr(asking, "text", text), **options)
-                turn, pruned = _work(conn, row, asking, activity, login=login, owner=owner, slot=slot, agent=agent,
-                                     env=env, config=config, asks=asks, search_provider=search_provider, store=store,
-                                     docs=docs, complete=run, attached=attached, root=root, repeated=repeat_pictures)
+                try:
+                    turn, pruned = _work(conn, row, asking, activity, login=login, owner=owner, slot=slot, agent=agent,
+                                         env=env, config=config, asks=asks, search_provider=search_provider,
+                                         store=store, docs=docs, complete=run, attached=attached, root=root,
+                                         repeated=repeat_pictures)
+                except Exception:
+                    if not asking.joined:
+                        raise
+                    turn, pruned = _keep_joined(conn, row, asking, activity, login=login, owner=owner, slot=slot,
+                                                config=config, asks=asks)
                 if pruned and root:
                     chat_files.sweep(conn, root, pruned)
             except Exception as exc:
@@ -1751,7 +1799,7 @@ def _work(conn, row, asking, activity, *, login, owner, slot, agent, env, config
             lambda name: activity.stage(asking, name), check_profile, tail, config,
             searching=lambda: activity.searching(asking, conn), writes=writes, asks=asks,
             attached=fresh, picture_options=pictures, opened=opened, order=order,
-            reads=lambda found: setattr(asking, "sources", found))
+            reads=lambda found: setattr(asking, "sources", found), join=lambda: _join_clear(conn, owner, asking))
         answer = linked(private.strip(answer).strip(), sources)
     except Exception:
         # «Стоп» after the first words: they stay, as the person has read them
@@ -1769,6 +1817,20 @@ def _work(conn, row, asking, activity, *, login, owner, slot, agent, env, config
         basis=basis, check=allowed if cut else check_profile, cut=cut, talk_theme=talk_theme, login=login,
         owner=owner, slot=slot, asks=asks, own=agent.get("own"),
         remember=lambda: _remember(conn, tail.remember, store, docs, owner, slot, basis))
+
+
+def _keep_joined(conn, row, asking, activity, *, login, owner, slot, config, asks):
+    """The answer to an order to join duplicates that was stopped or has failed after a join: these records stay joined,
+    so their number is told. It names no record, and a right changed meanwhile does not hold it back."""
+    try:
+        activity.save(asking)
+        cut = False
+        log.warning("the work after a join of duplicates has failed", exc_info=True)
+    except ChatError:                               # «Стоп»
+        cut = True
+    answer = JOINED["ru" if spoken(config) == "ru" else "en"].format(n=len(asking.joined))
+    return _keep_answer(conn, row, asking, activity, Tail(followups=[]), answer, cut=cut, login=login, owner=owner,
+                        slot=slot, asks=asks)
 
 
 def _keep_answer(conn, row, asking, activity, tail, answer, *, login, owner, slot, asks, sources=(), statistics=None,

@@ -14,6 +14,7 @@ import {
   historyKey,
   isMine,
   isShown,
+  joined,
   lostFile,
   seenFiles,
   threadsKey,
@@ -42,6 +43,7 @@ export default function Watch() {
     // an answer to a question of this window comes to it by itself
     if (!old || old.id === asking?.id || isMine(old.id)) return;
     void qc.invalidateQueries({ queryKey: threadsKey(scope) });
+    joined(qc, old.question);
     void qc
       .fetchQuery({
         queryKey: historyKey(scope, old.thread),

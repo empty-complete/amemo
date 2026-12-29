@@ -246,8 +246,6 @@
       "partial": "Catalyst from {{tokens}}",
       "partial_info": "The program said nothing\nabout some runs.",
       "read": "read {{when}}",
-      "hidden": "The limit is not shown",
-      "show": "Show",
       "unread": "The limit is not read yet",
       "days": "In 7 days",
       "key": "Key “{{name}}”",

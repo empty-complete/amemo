@@ -247,6 +247,9 @@ export function RevisionReport({
     DONE.includes(r.state) || stopped ? null : stateText(t, r.state, { waiting: r.waiting, switch: r.cause });
   const reasons = Object.entries(r.skip_reasons).filter(([, count]) => count > 0);
   const compare = others.filter((other) => other.id !== id);
+  // a finding that is new or stayed as it was stands above already: only what went or changed is told
+  const moved = r.comparison?.filter((c) => c.change !== "new" && c.change !== "persistent");
+  const stayed = r.comparison?.some((c) => c.change === "persistent");
   return (
     <Card
       title={t("dialogue.revision_title", { date: dayText(r.created, i18n.language) })}
@@ -301,7 +304,6 @@ export function RevisionReport({
       ))}
       {!asking && (
         <More open={details} onOpenChange={setDetails}>
-          <p>{t("dialogue.revision_" + r.mode)}</p>
           <p>{t("dialogue.revision_reads")}</p>
           {reasons.map(([reason]) => (
             <p key={reason}>{t("dialogue." + reason, { defaultValue: t("dialogue.coverage_skipped") })}</p>
@@ -319,11 +321,14 @@ export function RevisionReport({
               ))}
             </Select>
           )}
-          {r.comparison?.map((c) => (
+          {moved?.map((c) => (
             <p key={c.topic}>
               {t("dialogue.revision_" + c.change)} · {c.finding.claim}
             </p>
           ))}
+          {moved && !moved.length && (
+            <p>{t(stayed ? "dialogue.revision_same" : "dialogue.revision_none_before")}</p>
+          )}
         </More>
       )}
       {error && <p role="alert">{errorText(error, t("chat.offline"))}</p>}

@@ -172,8 +172,10 @@
   box-shadow: inset 0 0 0 1.5px currentColor;
 }
 .roundsign[data-tone="warning"] {
-  background: var(--warn);
-  color: var(--warn-ink);
+  background: var(--warn-sign);
+  /* yellow alone is pale on white: the ring is as dark as the words */
+  box-shadow: inset 0 0 0 1px var(--warn);
+  color: var(--warn-sign-ink);
 }
 .roundsign[data-tone="error"] {
   background: var(--bad);

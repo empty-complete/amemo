@@ -1,6 +1,6 @@
 // Расход лимитов провайдеров (GET /chat/usage): что прочитала служба у клиентов, как часто спрашивать и как
-// сказать это коротко («13% 3 ч 30 м») и словами (подсказка). Чтение выключается в настройках на этом
-// устройстве.
+// сказать это коротко («13% 3 ч 30 м») и словами (подсказка). Полоса и чтение в фоне выключаются в
+// настройках на этом устройстве; место «Расходы» читает лимит и тогда.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import { useState, useSyncExternalStore } from "react";
@@ -27,7 +27,7 @@ const read = () => {
 };
 let on = read();
 
-/** Чтение расхода включено (по умолчанию — да). */
+/** «Показывать лимит внизу»: полоса и чтение в фоне (по умолчанию — да). */
 export const usagePolling = {
   get: () => on,
   set(next: boolean) {
@@ -52,21 +52,26 @@ export const useUsagePolling = () =>
   );
 
 const reading = (rows?: ProviderUsage[]) => !!rows?.some((p) => p.state === "reading");
-/** Раз в 5 минут; пока клиент ещё отвечает службе (reading) — раз в 3 секунды. */
-export const pollEvery = (rows?: ProviderUsage[]) => (reading(rows) ? SOON : EVERY);
+/** Раз в 5 минут; пока клиент ещё отвечает службе (reading) — раз в 3 секунды. Без фона — только второе. */
+export const pollEvery = (rows?: ProviderUsage[], background = true) =>
+  reading(rows) ? SOON : background && EVERY;
 
-/** Расход по провайдерам: по pollEvery, пока чтение включено и вошёл владелец; ошибка — тихо, без повторов. */
-export function useUsage() {
-  const enabled = useUsagePolling();
+/** Расход по провайдерам: по pollEvery, пока чтение включено и вошёл владелец; ошибка — тихо, без повторов.
+ * always — место, которое читает его, когда открыто, и при выключенной полосе. */
+export function useUsage(always = false) {
+  const background = useUsagePolling();
+  const enabled = background || always;
   const { owner, scope, session, query: agents } = useConnections();
   const qc = useQueryClient();
   const [refreshError, setRefreshError] = useState<number>();
   const key = ["provider-usage", ...scope];
   const query = useQuery({
     queryKey: key,
-    queryFn: async () => data(await api.GET("/chat/usage")),
+    // once: the passes of Catalyst do not follow a question of the page alone
+    queryFn: async () =>
+      data(await api.GET("/chat/usage", { params: { query: background ? {} : { once: true } } })),
     enabled: enabled && owner,
-    refetchInterval: (query) => pollEvery(query.state.data?.providers),
+    refetchInterval: (query) => pollEvery(query.state.data?.providers, background),
     staleTime: EVERY,
     retry: false,
     refetchOnWindowFocus: false,

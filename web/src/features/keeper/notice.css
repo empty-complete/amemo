@@ -3,7 +3,8 @@
   grid-template-rows: auto auto minmax(0, 1fr) auto;
 }
 .catalyst__note {
-  margin: var(--s-md) var(--s-md) 0;
+  /* as wide as the field under it (.talk__foot) */
+  margin: var(--s-md) 2rem 0 var(--s-md);
   padding: 0.875rem;
   border: 1px solid var(--border);
   border-radius: var(--r-panel);
@@ -30,7 +31,7 @@
   background: var(--focus);
 }
 .catalyst__note[data-tone="limit"] > p > i {
-  background: var(--warn);
+  background: var(--warn-sign);
 }
 .catalyst__note[data-said] > p > i {
   background: var(--ok);
@@ -83,5 +84,10 @@
   .catalyst__more:hover {
     background: var(--select);
     color: var(--foreground);
+  }
+}
+@media (pointer: coarse) {
+  .catalyst__note {
+    margin-right: var(--s-md);
   }
 }

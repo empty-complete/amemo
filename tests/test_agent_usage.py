@@ -228,6 +228,8 @@ def test_http_usage_is_owner_only_reads_the_clients_and_keeps_what_they_said(ser
     c = serve()
     assert c.get(V1 + "/chat/usage").status_code == 403
     assert c.get(V1 + "/session", headers=SAME).json()["owner"]
+    # «Расходы» with the bar switched off reads it for itself: the passes of Catalyst do not follow it
+    assert by_id(c.get(V1 + "/chat/usage?once=true").json())["claude"]["state"] == "ok" and not usage.wanted()
     r = c.get(V1 + "/chat/usage")
     assert r.status_code == 200, r.text
     out = by_id(r.json())

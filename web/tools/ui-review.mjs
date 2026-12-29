@@ -4582,7 +4582,7 @@ const scenes = {
     await atWidths(page, phone, (s) => shot(page, "50-news-decided" + s));
   },
 
-  // 51. Каталист в разговоре на «найди дубликаты» (G19): «Разные» и «Объединить».
+  // 51. Каталист в разговоре на «найди дубликаты» (G19): «Оставить обе» и «Объединить».
   // Люди из образца, ответ и документы вымышлены.
   async "51-catalyst-duplicates"(page) {
     const json = (body) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
@@ -4847,7 +4847,7 @@ const scenes = {
     await report.getByRole("button", { name: t("dialogue.revision_details") }).click();
     await report.getByRole("button", { name: new RegExp(`${t("dialogue.revision_compare")}$`) }).click();
     await page.locator(`[role="option"]:has([data-value="${REPORT_BEFORE.id}"])`).click();
-    const change = report.getByText(`${t("dialogue.revision_new")} · `);
+    const change = report.getByText(`${t("dialogue.revision_changed")} · `);
     await change.waitFor();
     await change.scrollIntoViewIfNeeded();
     await shot(page, "74-catalyst-revision-compare", { report: await box(report) });
@@ -6338,7 +6338,7 @@ const answeredItem = (...findings) =>
 /** Просьба, которую служба поняла как дело: ответ одной строкой, и дело ждёт на карточке. */
 const WISHES = {
   check: "Проверить записи?",
-  research: "Искать в интернете?",
+  research: "Искать в сети?",
   kinds: "Подобрать виды записей?",
 };
 const wish = (how, text) => {
@@ -6433,11 +6433,11 @@ async function catalystChat(page, { reports = null, items = [], turns = [] } = {
     (route) => route.fulfill(json({ items: [...checks, ...jobs()] })),
   );
   for (const shown of reports ? [REPORT_BEFORE, reports] : []) {
-    // сравнение с прошлой проверкой: первая находка новая, вторая сохранилась
+    // сравнение с прошлой проверкой: первая находка изменилась, вторая сохранилась
     const comparison = shown.findings.map((finding, i) => ({
       topic: finding.topic,
       finding,
-      change: i ? "persistent" : "new",
+      change: i ? "persistent" : "changed",
     }));
     await page.route(
       (url) => url.pathname.endsWith(`/api/v1/catalyst/reports/${shown.id}`),

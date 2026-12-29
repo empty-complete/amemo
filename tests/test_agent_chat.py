@@ -673,6 +673,110 @@ def test_a_search_cut_by_time_tells_the_model_and_the_person(client, pg, monkeyp
     assert turn["answer"].startswith("Пар нет.") and turn["answer"].endswith(tuple(chat.CUT_NOTE.values()))
 
 
+def _clear_pair(pg, name, agent="model:cowork"):
+    """Two cards of one person about one project: a clear pair, joined by the pass itself unless a person wrote them."""
+    from merge_support import put
+
+    checked = "auto_verified" if agent.startswith("model:") else None
+    project = put(pg, {"kind": "project", "label": {"ru": f"Мост: {name}"}}, status="auto_verified")
+    card = {"kind": "person", "label": {"ru": name}, "about": [f"atm:{project}"]}
+    return [put(pg, {**card, "summary_plain": {"ru": text}}, agent=agent, status=checked)
+            for text in ("Главный инженер проекта.", "Подписал акт приёмки.")]
+
+
+def test_an_order_joins_what_the_pass_joins_by_itself_and_the_service_counts_it(client, pg):
+    """o16-83-2: «Объедини дубликаты» — the scan of the background with its rules, its switch and its undo."""
+    from amemo import merges
+    from amemo.maintenance import runs
+    from merge_support import status
+
+    start(client)
+    _, b = _clear_pair(pg, "Пальчиковский В.В.")
+    c, d = _clear_pair(pg, "Лебедев К.Н.", agent="person:ann")
+    prompts = []
+
+    def ask(question="Объедини дубликаты"):
+        return chat.respond(pg, key=uuid.uuid4(), question=question, login="test", owner="person:ann", slot="linker",
+                            profile=PROFILE, complete=lambda *args, **_: prompts.append(args[2]) or "Two pairs.")
+
+    runs.set_flags(pg, auto_merge=False)
+    assert ask()["answer"] == "Two pairs." and "Nothing was merged now" in prompts.pop()
+    runs.set_flags(pg, auto_merge=True)
+    assert len(ask("Найди дубликаты")["duplicates"]) == 2 and "Nothing was merged now" not in prompts.pop()
+    assert status(pg, b) == "auto_verified"                 # neither of the two joined anything
+    turn = ask()
+    assert turn["answer"] == "Merged: 1. Undo is on the record page." and prompts == []
+    assert status(pg, b) == "superseded" and status(pg, d) != "superseded"
+    assert [(p["a"]["ref"], p["state"]) for p in turn["duplicates"]] == [(f"atm:{c}", "open")]
+    merges.undo(pg, merges.live_merge_of(pg, b), agent="person:ann")
+    assert ask()["answer"] == "Two pairs." and status(pg, b) == "auto_verified"     # taken back by the person
+
+
+def test_an_order_that_ends_midway_leaves_what_it_has_joined_and_tells_the_number(client, pg, monkeypatch):
+    """Each pair is joined by itself: «Стоп», a right taken away and a failure end the order between two of them."""
+    from amemo import api, duplicates, merges
+    from merge_support import status
+
+    start(client)
+    newer = [_clear_pair(pg, name)[1] for name in ("Пальчиковский В.В.", "Лебедев К.Н.", "Ершов И.П.")]
+    activity = chat.Activity()
+    told = "Merged: 1. Undo is on the record page."
+
+    def then(real, act):
+        def call(*args, **more):
+            out = real(*args, **more)
+            act()
+            return out
+        return call
+
+    def order(thread=None):
+        return chat.respond(pg, key=uuid.uuid4(), question="Объедини дубликаты", login="test", owner="person:ann",
+                            slot="linker", profile=PROFILE, activity=activity, thread=thread,
+                            complete=lambda *_, **__: "None.")
+
+    def joined():
+        return [status(pg, b) for b in newer].count("superseded")
+
+    def stop():
+        activity.now("test", "linker").cancel.set()
+
+    def close():                                            # what rights.choose does when Catalyst gets less
+        pg.execute("UPDATE catalyst_policy_epoch SET epoch = epoch + 1 WHERE owner = 'person:ann'")
+
+    def fail(*_):
+        raise RuntimeError("the search has failed")
+
+    with monkeypatch.context() as during:
+        during.setattr(duplicates, "find", then(duplicates.find, stop))
+        with pytest.raises(chat.ChatError, match="stopped"):
+            order()
+    assert joined() == 0
+    with monkeypatch.context() as during:
+        during.setattr(merges, "merge", then(merges.merge, stop))
+        turn = order()
+    assert (turn["answer"], turn["cut"], joined()) == (told, True, 1)
+    with monkeypatch.context() as during:
+        during.setattr(merges, "merge", then(merges.merge, close))
+        with pytest.raises(api.Conflict, match="policy"):
+            order(turn["thread"])
+    turns = chat.history(pg, "test", "linker", PROFILE, os.environ, thread=turn["thread"], owner="person:ann")["turns"]
+    assert ([t["answer"] for t in turns], joined()) == ([told, told], 2)
+    monkeypatch.setattr(chat, "_duplicate_pairs", fail)
+    turn = order()
+    assert (turn["answer"], turn["duplicates"], joined()) == (told, None, 3) and "cut" not in turn
+
+
+@pytest.mark.parametrize("question,order", [
+    ("Объедини дубликаты", True), ("Пожалуйста, объединить все повторы", True), ("убери дубликаты, пожалуйста!", True),
+    ("Merge the duplicates", True), ("join duplicate records", True),
+    ("Найди дубликаты", False), ("find duplicates", False), ("Не объединяй дубликаты", False),
+    ("Убери повторы из этого текста", False), ("Как объединить дубликаты?", False), ("Объедини заметки", False),
+])
+def test_only_a_clear_order_joins_duplicates(question, order):
+    assert chat.orders_joining(question) is order
+    assert chat.wants_duplicates(question) or not order
+
+
 @pytest.mark.parametrize("question,wanted", [
     ("Найди дубликаты", True), ("Покажи все дубликаты!", True), ("дубликаты?", True), ("find duplicates", True),
     ("Are there any duplicates?", True),

@@ -5291,9 +5291,11 @@ paths:
         Read through the clients' documented ways only — Claude Code `claude -p /usage --output-format stream-json`
         (usage_report), Codex `codex app-server` account/rateLimits/read. Other providers and API-key accounts are
         unsupported. A read is kept 5 minutes; refresh=true reads again. The answer waits for the clients at most 3
-        seconds; one that is still silent is read on in the background and stands as reading.
+        seconds; one that is still silent is read on in the background and stands as reading. For a day after this
+        question the passes of Catalyst read the limit too; one with once=true does not count for them.
       parameters:
         - { name: refresh, in: query, required: false, schema: { type: boolean, default: false } }
+        - { name: once, in: query, required: false, schema: { type: boolean, default: false } }
       responses:
         "200": { description: Usage, content: { application/json: { schema: { $ref: "#/components/schemas/ProviderUsageList" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -5398,7 +5400,7 @@ paths:
               properties:
                 profile: { type: string }
                 client_key: { type: string, format: uuid }
-                task: { type: string, enum: [ask, statistics, organize, duplicates], default: ask, description: "duplicates — list the duplicate pairs (also chosen for an ask like «найди дубликаты»)" }
+                task: { type: string, enum: [ask, statistics, organize, duplicates], default: ask, description: "duplicates — list the duplicate pairs (also chosen for an ask like «найди дубликаты»). The order «объедини дубликаты» first merges the clear pairs, when Catalyst may do it by himself (auto_merge)" }
                 message: { type: string, minLength: 1, maxLength: 4000 }
                 repeat_pictures: { type: boolean, description: "Pictures carried over from this chat, excluded from routing. Only fresh attachments can supply search terms." }
                 files: { type: array, maxItems: 5, uniqueItems: true, items: { type: string, format: uuid }, description: "Own uploads for an ordinary question. Retry with the same client key, file order and document ids. Each attempt consumes its pictures, so upload them again in the same positions." }

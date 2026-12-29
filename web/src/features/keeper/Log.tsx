@@ -43,7 +43,7 @@ export function Log() {
   };
   return (
     <Group short>
-      <ul className="setlist" aria-label={t("settings.keeper.log")}>
+      <ul className="setlist catalyst__log" aria-label={t("settings.keeper.log")}>
         {passes.data.map((pass) => (
           <Item
             key={pass.started_at}

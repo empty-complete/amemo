@@ -407,14 +407,16 @@ async def provider_models(request: Request) -> JSONResponse:
 async def provider_usage(request: Request) -> JSONResponse:
     """Расход лимитов по провайдерам (agents.usage): из кэша или, по refresh=true, прочитанный заново. Клиенты
     отвечают до TIMEOUT секунд, ответ ждёт их не дольше usage.WAIT — в пуле потоков, не держит цикл событий.
-    Прочитанное остаётся в журнале (catalyst.limits)."""
+    Прочитанное остаётся в журнале (catalyst.limits). once=true — «Расходы» при выключенной полосе: место читает лимит
+    для себя, обходы за ним не следят."""
     _owner(request)
-    refresh = request.query_params.get("refresh") == "true"
+    refresh, once = (request.query_params.get(name) == "true" for name in ("refresh", "once"))
     chosen = await _call(request, accounts.keyed)
     env = accounts.drop_private(os.environ)
 
     def read():
-        usage.asked()
+        if not once:
+            usage.asked()
         out = usage.summary(env, refresh=refresh, keyed=chosen)
         limits.store(lambda: connection(request), out["providers"])
         return out

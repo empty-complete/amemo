@@ -342,11 +342,12 @@ test("the figure opens a window first when there is no usable account", async ()
   expect(screen.getByTestId("settings")).toHaveTextContent("keeper");
 });
 
-test("a failed answer keeps the reason in the name and window, the limits beside the figure", async () => {
+test("a failed answer puts the yellow circle at the figure, the reason in its name and window", async () => {
   const user = userEvent.setup();
   server.use(keeper("error", "provider_timeout"));
   const { bar: footer } = await bar();
   const figure = await within(footer).findByRole("button", { name: /Claude did not answer in time/ });
+  expect(figure.querySelector("[data-dot=needs]")).toBeInTheDocument();
   expect(figure.querySelector(".sbar__shown")?.textContent).toBe("");
   expect(await within(footer).findByRole("button", { name: /^Limits/ })).toBeVisible();
   await user.click(figure);
@@ -695,6 +696,9 @@ test.each([89, 90])("the meter and his figure use the same threshold at %s", asy
   const providers = [provider(n), silent];
   expect(pollEvery(providers)).toBe(3_000);
   expect(pollEvery([provider(n)])).toBe(300_000);
+  // with the bar switched off «Расходы» waits for a program that is slow to answer, and asks no more
+  expect(pollEvery(providers, false)).toBe(3_000);
+  expect(pollEvery([provider(n)], false)).toBe(false);
   server.use(
     keeper("idle"),
     http.get("/api/v1/chat/usage", () => HttpResponse.json({ providers })),

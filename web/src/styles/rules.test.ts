@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { contrast } from "../features/people/passField";
 
 // Правила, общие для всех экранов (web/DESIGN.md): стили частей их не меняют.
 const src = resolve(process.cwd(), "src");
@@ -46,6 +47,59 @@ test("dark talk lists and their active rows stand above the card, including menu
   expect(list?.body).toContain("--hover: var(--quiet)");
   expect(list?.body).toContain("--select: var(--border)");
   expect(dark.find((r) => r.name.endsWith(".palette__opt[data-focused]"))?.body).toContain("var(--select)");
+});
+
+test("the names of the talks end above the opaque ground of «Rename» and «Delete»", () => {
+  // a second rule with a bottom of its own once took the line, and the ground with it, down to the last row
+  const line = rules.filter(
+    (r) =>
+      r.file.endsWith("/talk.css") &&
+      /(^|[\s;])bottom:/.test(r.body) &&
+      r.name.split(",").some((one) => one.trim().endsWith(".fmenu__line")),
+  );
+  expect(line.map((r) => r.name)).toEqual([".fmenu--talks .fmenu__line"]);
+  expect(line[0]?.body).toContain("bottom: calc(2 * var(--row))");
+  const ground = rules.find((r) => r.name === ".fmenu--talks .fmenu__line::after");
+  expect(ground?.body).toContain("height: calc(2 * var(--row))");
+  expect(ground?.body).toContain("background: var(--overlay)");
+});
+
+test("around the talk nothing touches: his card is as wide as the field, the map off the scrollbar", () => {
+  const of = (name: string) => rules.filter((r) => r.name === name).map((r) => r.body);
+  expect(of(".talk__foot")[0]).toContain("padding: var(--s-xs) 2rem 1rem 1rem");
+  // with a mouse, then under a finger, where the field has 16 on each side
+  const [mouse, finger] = of(".catalyst__note");
+  expect(mouse).toContain("margin: var(--s-md) 2rem 0 var(--s-md)");
+  expect(finger).toContain("margin-right: var(--s-md)");
+  expect(of(".talk__log:has(~ .tmap) .talk__list")[0]).toContain("padding-right: 2rem");
+  expect(of(".tmap__strip")[1]).toContain("padding-right: 8px");
+  // the buttons of a check end before its first finding begins
+  const report = of(".cat-report > :is(.resource-decision, .cat-acts) + .cat-finding")[0];
+  expect(report).toContain("margin-top: var(--s-sm)");
+});
+
+test("Catalyst floats at rest and while he thinks, only when all motion is on", () => {
+  expect(rules.filter((r) => r.body.includes("cr-float")).map((r) => r.name)).toEqual([
+    '.cr[data-motion="all"]:is([data-state="idle"], [data-state="thinking"]) .cr__svg',
+  ]);
+});
+
+test("what a warning fills is yellow in both themes, and its words stay readable", () => {
+  const theme = bare(files("styles/theme.css")[0]?.text ?? "");
+  const rgb = (hex = "#000000") => {
+    const n = Number.parseInt(hex.slice(1), 16);
+    return [n >> 16, (n >> 8) & 255, n & 255] as const;
+  };
+  const all = (name: string) =>
+    [...theme.matchAll(new RegExp(`--${name}: (#\\w{6});`, "g"))].map(([, hex]) => rgb(hex));
+  const ratio = (a: string, b: string, at = 0) => contrast(all(a)[at] ?? rgb(), all(b)[at] ?? rgb());
+  // one yellow for both themes with a dark letter on it; the words have a colour of their own in each
+  expect(all("warn-sign")).toHaveLength(1);
+  expect(ratio("warn-sign", "warn-sign-ink")).toBeGreaterThan(7);
+  for (const at of [0, 1]) expect(ratio("warn", "background", at)).toBeGreaterThan(4.5);
+  const sign = rules.find((r) => r.name === '.roundsign[data-tone="warning"]');
+  expect(sign?.body).toContain("background: var(--warn-sign)");
+  expect(where(rules.filter((r) => /background: var\(--warn(ing)?\)/.test(r.body)))).toEqual([]);
 });
 
 test("the app draws its own hints, including on links and buttons", () => {
@@ -187,6 +241,14 @@ test("two buttons under a page opened by a link are of one width on a phone", ()
   expect(pair?.body).toContain("flex: 1 1 0");
   // a word is never cut: a longer pair stands one under the other
   expect(pair?.body).toContain("min-width: max-content");
+});
+
+test("a result in the log of Catalyst breaks in the middle on a phone, also as a button", () => {
+  const line = rules.find((r) => r.name.startsWith(".catalyst__log "));
+  expect(line?.name).toMatch(/:is\(span:first-child, \.setreach\)$/);
+  expect(line?.body).toContain("text-wrap: balance");
+  const log = files("keeper/Log.tsx").map(({ text }) => text);
+  expect(log[0]).toContain('className="setlist catalyst__log"');
 });
 
 test("multiline fields keep the space reserved by their form", () => {

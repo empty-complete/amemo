@@ -102,6 +102,7 @@ test("подробности проверки без способа и счёт�
   const details = within(more.closest(".cat-more") as HTMLElement);
   expect(details.queryByText(/Модели читали/)).toBeNull();
   expect(details.queryByRole("definition")).toBeNull();
+  expect(details.queryByText("полная проверка")).toBeNull();
   expect(details.getByText("Читается только начало записи или выбранный фрагмент.")).toBeInTheDocument();
 });
 
@@ -204,7 +205,7 @@ test("прошлое учтено один раз, причина пропуск
   const value = report(true);
   // one page read anew together with its neighbour, which was itself taken from the earlier check
   value.coverage = { ...value.coverage, atoms: 3, model: 2, reused: 1, skipped: 1 };
-  value.skip_reasons = { source_unavailable: 1 };
+  value.skip_reasons = { source_unavailable: 1, input_limit: 1 };
   value.findings = value.findings.map((f) => ({
     ...f,
     evidence: [
@@ -229,7 +230,8 @@ test("прошлое учтено один раз, причина пропуск
   expect(await screen.findByText("Прочитано 2 из 3")).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "Подробнее" }));
   expect(screen.queryByText("Пропущено")).toBeNull();
-  expect(screen.getByText("Недоступный источник")).toBeInTheDocument();
+  expect(screen.getByText("Источник не открылся")).toBeInTheDocument();
+  expect(screen.getByText("Длинные записи пропущены")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Датчик влажности В-2" })).toBeInTheDocument();
   expect(screen.queryByText(/v1|\[0, 20\)/)).toBeNull();
 });
@@ -331,15 +333,26 @@ test.each<[string, string, object, string | RegExp, boolean]>([
 
 test("отчёт сравнивается с прошлым под «Подробнее»; удаление спрашивает", async () => {
   const user = userEvent.setup();
-  const before = "0193b7c2-0000-7000-8000-0000000000a0";
+  // the earlier checks, and what became of the findings since each of them
+  const since: Record<string, string[]> = {
+    "0193b7c2-0000-7000-8000-0000000000a0": ["new", "persistent", "resolved", "changed"],
+    "0193b7c2-0000-7000-8000-00000000009f": ["new", "persistent"],
+    "0193b7c2-0000-7000-8000-00000000009e": ["new"],
+  };
   const value = report(true);
   let deleted = false;
   server.use(
     http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: true })),
     http.get(`*/api/v1/catalyst/reports/${ID}`, ({ request }) => {
       const against = new URL(request.url).searchParams.get("against");
-      const comparison = value.findings.map((f) => ({ topic: f.topic, finding: f, change: "new" }));
-      return HttpResponse.json({ ...value, ...(against === before ? { comparison } : {}) });
+      if (!against) return HttpResponse.json(value);
+      const [found] = value.findings;
+      const comparison = since[against]?.map((change) => ({
+        topic: change,
+        finding: { ...found, claim: `Находка ${change}` },
+        change,
+      }));
+      return HttpResponse.json({ ...value, comparison });
     }),
     http.delete(`*/api/v1/catalyst/reports/${ID}`, () => {
       deleted = true;
@@ -351,14 +364,23 @@ test("отчёт сравнивается с прошлым под «Подро�
     <RevisionReport
       id={ID}
       owner="owner-compare"
-      others={[{ id: before, created: "2026-12-20T10:00:00Z" }]}
+      others={Object.keys(since).map((id, i) => ({ id, created: `2026-12-${20 - i}T10:00:00Z` }))}
       onDeleted={gone}
     />,
   );
   await user.click(await screen.findByRole("button", { name: "Подробнее" }));
   await user.click(screen.getByRole("button", { name: /Сравнить с проверкой$/ }));
   await user.click(await screen.findByRole("option", { name: /20 дек/ }));
-  expect(await screen.findByText(/^Новая · Две записи называют/)).toBeInTheDocument();
+  // what is new or stayed stands above already: only what went or changed is told
+  expect(await screen.findByText("Разрешение подтверждено · Находка resolved")).toBeInTheDocument();
+  expect(screen.getByText("Изменилась · Находка changed")).toBeInTheDocument();
+  expect(screen.queryByText(/Находка (new|persistent)/)).toBeNull();
+  await user.click(screen.getByRole("button", { name: /Сравнить с проверкой$/ }));
+  await user.click(await screen.findByRole("option", { name: /19 дек/ }));
+  expect(await screen.findByText("Прежние находки без изменений")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: /Сравнить с проверкой$/ }));
+  await user.click(await screen.findByRole("option", { name: /18 дек/ }));
+  expect(await screen.findByText("Раньше находок не было")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Удалить отчёт" }));
   expect(deleted).toBe(false);
   await user.click(screen.getByRole("button", { name: "Удалить этот отчёт" }));

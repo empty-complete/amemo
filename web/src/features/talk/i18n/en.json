@@ -28,7 +28,7 @@
     "records_many": "{{count}} records",
     "records_other": "{{count}} records",
     "read_on": "Read on",
-    "pages": "{{read}} of {{total}} pages",
+    "pages": "Pages read: {{read}} of {{total}}",
     "without_search": "Without searching records",
     "hidden": "The answer is hidden: it held a record you no longer see",
     "lost_picture": "The picture was not kept",

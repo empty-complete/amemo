@@ -293,7 +293,7 @@ test("an answer of an own model that cannot search says so", async () => {
   const said = turns.map((turn, i) => ({ ...turn, ...blind, files: i ? files : [] }));
   const { panel } = await start(usual({ turns: said }));
   expect(await panel.findByText("Без поиска в записях")).toBeVisible();
-  expect(panel.getByText("замеры.txt · 12 из 80 страниц · Без поиска в записях")).toBeVisible();
+  expect(panel.getByText("замеры.txt · Прочитано страниц: 12 из 80 · Без поиска в записях")).toBeVisible();
 });
 
 test("a file that cannot go stays in the field with its reason, the others leave with the question", async () => {
@@ -320,7 +320,7 @@ test("a file that cannot go stays in the field with its reason, the others leave
   expect(asked).toHaveTextContent("замеры.txt");
   expect(asked).not.toHaveTextContent("прибор.bin");
   expect(await panel.findByText(REPLY)).toBeInTheDocument();
-  expect(await panel.findByText("замеры.txt · 12 из 80 страниц")).toBeVisible();
+  expect(await panel.findByText("замеры.txt · Прочитано страниц: 12 из 80")).toBeVisible();
   expect(asks).toEqual([[file.id]]);
   expect(panel.getByText("Такой файл не читается")).toBeInTheDocument();
 });
@@ -582,6 +582,34 @@ test("the menu of a bubble has two deeds; the records of an answer are links", a
   const menu = within(await screen.findByRole("menu", { name: "Действия" }));
   const deeds = menu.getAllByRole("menuitem").map((item) => item.textContent?.trim());
   expect(deeds).toEqual(["Копировать", "Записать"]);
+});
+
+test("an order to join duplicates reads his earlier card of the pair and the records once more", async () => {
+  const one = { revision: 1, label: "Лунина А. П.", kind: "person" };
+  const [a, b] = [1, 2].map(() => ({ ...one, ref: `atm:${crypto.randomUUID()}` }));
+  const pair = { a, b, rule: "same_name", item: null, clear: true, claim: null };
+  const talk = usual();
+  const last = talk.turns.at(-1);
+  if (last) Object.assign(last, { answer: "Одна пара.", duplicates: [{ ...pair, state: "open" }] });
+  const said = "Объединено: 1. Отменить можно в записи.";
+  const post = http.post(TALK, async ({ request }) => {
+    if (last) Object.assign(last, { duplicates: [{ ...pair, state: "merged" }] });
+    const { client_key: id = "", message: question = "" } = (await request.json()) as Record<string, string>;
+    const now = new Date().toISOString();
+    const turn = { id, question, thread: talk.thread.id, task: "ask" as const, answer: said, sources: [] };
+    talk.turns.push({ ...turn, followups: [], created_at: now, answered_at: now });
+    return HttpResponse.json(talk.turns.at(-1));
+  });
+  const { panel, user, client } = await start(talk, post);
+  const card = within(await panel.findByRole("region", { name: "Лунина А. П. · Лунина А. П." }));
+  const deeds = card.getAllByRole("button").map((button) => button.textContent);
+  expect(deeds).toEqual(["Оставить обе", "Объединить"]);
+  client.setQueryData(["records", "list"], {});
+  await user.type(await fieldOf(panel), "Объедини дубликаты{Enter}");
+  expect(await panel.findByText(said)).toBeInTheDocument();
+  expect(await card.findByText("Записи объединены.")).toBeInTheDocument();
+  expect(card.queryByRole("button")).toBeNull();
+  expect(client.getQueryState(["records", "list"])?.isInvalidated).toBe(true);
 });
 
 test("a hidden answer says why in one line, and nothing is offered after it", async () => {

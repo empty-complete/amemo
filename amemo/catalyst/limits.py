@@ -3,8 +3,9 @@
 The status bar reads the limit every few minutes (agents.usage). While the percent and the reset stay the same, the
 newest row moves on to the newest reading: the journal knows when a window was read last, and a run in a quiet time
 lies between two readings too. A pass reads once before its first model and once after its last, so that what it spent
-is not mixed with a whole day of other work; the freshness of agents.usage holds for it too. When the person turned the
-reading of the limit off nobody asks the client: a pass then reads nothing. Nothing here ever breaks the work.
+is not mixed with a whole day of other work; the freshness of agents.usage holds for it too. When the person took the
+limit off the status bar, only the open page of his spending asks the client: a pass then reads nothing. Nothing here
+ever breaks the work.
 """
 from __future__ import annotations
 

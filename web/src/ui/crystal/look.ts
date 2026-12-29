@@ -20,6 +20,7 @@ export const LOOKS: Record<CrystalState, Look> = {
   // парит, моргает, постояв 6–10 секунд, поворачивается на пол-оборота
   idle: { eyes: "open", turn: 0, blinks: true },
   listening: { eyes: "voice", turn: 0, blinks: true },
+  // парит, как в покое, и поворачивается
   thinking: { eyes: "half", turn: 90, blinks: true },
   answering: { eyes: "open", turn: 30, blinks: true },
   // один подскок при входе
@@ -30,8 +31,8 @@ export const LOOKS: Record<CrystalState, Look> = {
   sleeping: { eyes: "closed", turn: 0, blinks: false },
 };
 
-/** Кружок у фигуры: new — есть новое (синий), needs — нужен человек или кончается лимит (жёлтый), seen — уже
- * увидено, но ещё ждёт (тонкое кольцо). */
+/** Кружок у фигуры: new — есть новое (синий), needs — нужен человек, сбой или кончается лимит (жёлтый), seen —
+ * уже увидено, но ещё ждёт (тонкое кольцо). */
 export type Dot = "new" | "needs" | "seen";
 
 /** Маленький знак (меньше 24 px) — внешний контур и глаза, рёбра видны, пока он поворачивается; или полный
@@ -49,6 +50,6 @@ export function strokes(size: number): { edges: number; inner: number; eyes: num
   return { edges: 2, inner: 2, eyes: 4.5 };
 }
 
-/** На сколько px он поднимается, паря: у большого рисунка 1 px не виден. */
-export const floatPx = (size: number) => (size < 40 ? 1 : size < 128 ? 2 : 3);
+/** На сколько px он поднимается, паря: 1 px виден только у маленького знака. */
+export const floatPx = (size: number) => (size < 24 ? 1 : size < 128 ? 2 : 3);
 export const dotPx = (size: number) => (size <= 32 ? 8 : size <= 40 ? 10 : size < 128 ? 12 : 14);

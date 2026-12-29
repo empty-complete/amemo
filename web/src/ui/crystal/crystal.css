@@ -71,7 +71,7 @@
 }
 
 /* ---- движение: только «все» ---- */
-.cr[data-motion="all"][data-state="idle"] .cr__svg {
+.cr[data-motion="all"]:is([data-state="idle"], [data-state="thinking"]) .cr__svg {
   animation: cr-float 4s ease-in-out infinite alternate;
 }
 .cr[data-motion="all"][data-state="done"] .cr__svg {
@@ -105,7 +105,7 @@
   }
 }
 
-/* ---- кружок: синий — новое, жёлтый — нужен человек или кончается лимит, кольцо — увидено и ещё ждёт ---- */
+/* ---- кружок: синий — новое, жёлтый — нужен человек, сбой или кончается лимит, кольцо — увидено и ещё ждёт ---- */
 .cr__dot {
   position: absolute;
   top: 17%;
@@ -122,7 +122,7 @@
   left: calc(100% - 1px);
 }
 .cr__dot[data-kind="needs"] {
-  background: var(--warn);
+  background: var(--warn-sign);
 }
 .cr__dot[data-kind="seen"] {
   background: none;

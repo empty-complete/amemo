@@ -44,9 +44,11 @@
   --press-ink: oklch(98.5% 0.003 265);
   --select: #e9e7e1;
   --quiet: var(--surface-secondary);
-  /* the round sign of a warning and of a fault (ui/InfoTip.tsx); -ink is the letter on it */
+  /* a warning: --warn for words and for icons among them, --warn-sign for what is filled (the round sign, the circle of
+     Catalyst, a full bar), yellow in both themes; -ink is the letter on it. --bad is a fault, words and sign */
   --warn: #8a5a00;
-  --warn-ink: #ffffff;
+  --warn-sign: #e9b04e;
+  --warn-sign-ink: #1b1b1a;
   --bad: #b3392b;
   --bad-ink: #ffffff;
   --ok: var(--success);
@@ -135,7 +137,6 @@
   --select: #3e3d3a;
   --quiet: #343431;
   --warn: #e9b04e;
-  --warn-ink: #1b1b1a;
   --bad: #ef8a7d;
   --bad-ink: #1b1b1a;
   --ok: var(--success);

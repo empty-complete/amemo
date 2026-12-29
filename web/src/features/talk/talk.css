@@ -1,6 +1,6 @@
 /* The talk with Catalyst. One column for the list, the field and the empty talk: 16 | the words | 32, where the map of
-   the themes and the scrollbar lie. On touch 16 on each side. Elements between a card and the list keep
-   position: static, for the list counts from its own upper edge (scroll.ts). */
+   the themes and the scrollbar lie. On touch 16 on each side, and 32 in the list beside a map. Elements between a card
+   and the list keep position: static, for the list counts from its own upper edge (scroll.ts). */
 .talk {
   /* the text of a record, in the measure of a bubble */
   --t-text: 0.9375rem;
@@ -1394,14 +1394,18 @@ button.tnote__place:not(:disabled)[aria-expanded="true"] {
 .crymenu.fmenu--bubble {
   width: 11rem;
 }
-.fmenu--talks :is(.fmenu__line, .fmenu__line ~ .fmenu__row) {
+.fmenu--talks .fmenu__line,
+.fmenu--talks .fmenu__line ~ .fmenu__row {
   position: sticky;
   z-index: 1;
+}
+.fmenu--talks .fmenu__line ~ .fmenu__row {
   bottom: 0;
 }
 .fmenu--talks .fmenu__line + .fmenu__row {
   bottom: var(--row);
 }
+/* No other rule may say its bottom: the ground of both rows hangs on it. */
 .fmenu--talks .fmenu__line {
   bottom: calc(2 * var(--row));
   height: var(--s-xs);
@@ -1515,20 +1519,26 @@ button.tnote__place:not(:disabled)[aria-expanded="true"] {
   .tbub__dots {
     display: none;
   }
+  /* the finger has the whole edge, the dashes stand between the words and the scrollbar and touch neither */
+  .talk__log:has(~ .tmap) .talk__list {
+    padding-right: 2rem;
+  }
   .tmap {
     right: 0;
     width: 2rem;
   }
   .tmap__strip {
     justify-items: end;
-    padding-right: 2px;
+    padding-right: 8px;
   }
   .tmap__dash {
     width: auto;
   }
-  .tmap__dash::before,
+  .tmap__dash::before {
+    width: 8px;
+  }
   .tmap__dash[data-now]::before {
-    width: 6px;
+    width: 12px;
   }
   .tbub__row,
   .tmap__name,

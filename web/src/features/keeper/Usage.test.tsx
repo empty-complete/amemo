@@ -67,7 +67,7 @@ test("a number older than a quarter of an hour says when it was read", async () 
   expect(await screen.findByText(/^прочитано 4 декабря/)).toBeInTheDocument();
 });
 
-test("how he spends: his part of the week, the limit below, and the offers", async () => {
+test("how he spends: his part of the week and the offers", async () => {
   const user = userEvent.setup();
   const sent = catalyst();
   const { go } = await catalystPage("usage");
@@ -77,12 +77,34 @@ test("how he spends: his part of the week, the limit below, and the offers", asy
   await user.click(await screen.findByRole("switch", { name: "Предлагать, как тратить меньше" }));
   await waitFor(() => expect(sent).toHaveLength(3));
   expect(sent.map(([, body]) => body)).toEqual([{ week_share: 20 }, { week_share: null }, { offers: false }]);
-  await user.click(screen.getByRole("switch", { name: "Показывать лимит внизу" }));
-  expect(await screen.findByText("Лимит не показан")).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Показать" }));
-  await screen.findByRole("meter", { name: "Неделя" });
   await user.click(await press("Подключения и траты"));
   expect(go).toHaveBeenCalledWith("usage/more");
+});
+
+test("the limit is read here also when the bar below is off, and the switch stays in its place", async () => {
+  const user = userEvent.setup();
+  usagePolling.set(false);
+  catalyst();
+  // looks at the question and leaves the answer to the mock
+  const asked = new Set<string | null>();
+  server.use(
+    http.get("*/api/v1/chat/usage", ({ request }) => {
+      asked.add(new URL(request.url).searchParams.get("once"));
+    }),
+  );
+  // the journal knows of no window: a bar can come only from what was read now
+  spent({ limits: [] });
+  await catalystPage("usage");
+  expect(await screen.findByRole("meter", { name: "Неделя" })).toHaveAttribute("value", "33");
+  // and the passes of Catalyst do not read it after that
+  expect([...asked]).toEqual(["true"]);
+  const below = () => screen.getByRole("switch", { name: "Показывать лимит внизу" });
+  expect(below()).not.toBeChecked();
+  await user.click(below());
+  expect(below()).toBeChecked();
+  await user.click(below());
+  expect(below()).not.toBeChecked();
+  expect(screen.getByRole("meter", { name: "Неделя" })).toBeInTheDocument();
 });
 
 test("the background work that waits for its share says so beside the share", async () => {
