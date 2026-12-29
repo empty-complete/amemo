@@ -447,14 +447,14 @@ test("the crystals of the key file: «Подключить» each at the address
   await user.type(within(dialog).getByLabelText("Пароль"), `${SAMPLE_PASSWORD}{Enter}`);
   await within(dialog).findByRole("status");
   await user.click(within(dialog).getByRole("button", { name: "Подключить" }));
-  expect(await within(dialog).findByText("Сад: подключён")).toBeInTheDocument();
+  expect(await within(dialog).findByText("Подключён: Сад")).toBeInTheDocument();
   expect(asked).toEqual([]); // nothing goes out before the press of a row
   const rows = within(dialog).getAllByRole("button", { name: "Подключить" });
   expect(rows).toHaveLength(2);
   await user.click(rows[0] as HTMLElement);
-  expect(await within(dialog).findByText("Лаборатория: подключён")).toBeInTheDocument();
+  expect(await within(dialog).findByText("Подключён: Лаборатория")).toBeInTheDocument();
   await user.click(within(dialog).getByRole("button", { name: "Подключить" }));
-  expect(await within(dialog).findByText("Кухня: ждёт администратора")).toBeInTheDocument();
+  expect(await within(dialog).findByText("Ждёт администратора: Кухня")).toBeInTheDocument();
   expect(asked).toEqual([
     { url: "https://lab.example", crystal: "11111111-1111-4111-8111-111111111111" },
     { url: "https://kitchen.example", crystal: "22222222-2222-4222-8222-222222222222" },

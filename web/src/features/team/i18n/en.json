@@ -302,7 +302,7 @@
       "first_other": "Accepted by itself in {{count}} days",
       "accept": "Accept",
       "decline": "Refuse",
-      "stolen": "The earlier number was stolen",
+      "stolen": "The old key was stolen",
       "decline_line": "Access of “{{name}}” will be closed."
     },
     "pair": {

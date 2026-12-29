@@ -206,7 +206,7 @@ test("«Уже есть» takes the link of another computer: its id comes here 
   expect(within(enter).getByText("Anna · кристаллов: 1")).toBeInTheDocument();
   expect(sent).toEqual([]);
   await user.click(press(enter, "Подключить"));
-  expect(await within(enter).findByText("Лаборатория: подключён")).toBeInTheDocument();
+  expect(await within(enter).findByText("Подключён: Лаборатория")).toBeInTheDocument();
   await user.click(press(enter, "Готово"));
   expect(await apps()).toBeInTheDocument();
   expect(sent).toEqual([{ link }]);

@@ -2760,7 +2760,7 @@ const scenes = {
     await discard.getByText(t("storage.discard"), { exact: true }).waitFor();
     await shot(page, "34-crystals-discard");
     await discard
-      .getByRole("button", { name: t("storage.close"), exact: true })
+      .getByRole("button", { name: t("window.close"), exact: true })
       .last()
       .click();
     await page.locator(".setwin").getByRole("button", { name: "Obsidian", exact: true }).click();
@@ -3051,7 +3051,7 @@ const scenes = {
       await page.keyboard.press("Escape");
       const guard = dialog.getByText(t("storage.lose_text"), { exact: true });
       await Promise.race([dialog.waitFor({ state: "detached" }), guard.waitFor()]);
-      if (await guard.isVisible()) await dialog.getByText(t("storage.close"), { exact: true }).click();
+      if (await guard.isVisible()) await dialog.getByText(t("window.close"), { exact: true }).click();
       await dialog.waitFor({ state: "detached" });
     };
     const second = { v: 1, uid: "u", name: "Анна", crystals: [{}, {}] };
@@ -5534,7 +5534,7 @@ const scenes = {
     await guard.getByText(t("storage.lose_text"), { exact: true }).waitFor();
     await shot(page, "73-projects-discard-path", { guard: await box(guard) });
     await guard
-      .getByRole("button", { name: t("storage.close"), exact: true })
+      .getByRole("button", { name: t("window.close"), exact: true })
       .last()
       .click();
     await folders(first.id);

@@ -100,7 +100,10 @@ test("the four kinds show one text on one left edge: reading, editor, versions",
   }
 
   // the words of the links stand there too
-  await page.goto(`./atom/${was}`);
+  await write(page, { kind: "decision", ...words("Чехол снимаем в октябре") }, [
+    { rel: "answers", src: "@n", dst: made.question },
+  ]);
+  await page.goto(`./atom/${made.question}`);
   await oneEdge(title, line, read, page.locator(".facts dt"));
 });
 

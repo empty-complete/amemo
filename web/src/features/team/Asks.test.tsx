@@ -448,7 +448,7 @@ test("«Новый номер»: the name whole and the number under it; «От�
   expect(within(first).queryByRole("button", { name: ru.team.ids.decline })).not.toBeInTheDocument();
   const other = screen.getByText("Борис").closest("li") as HTMLElement;
   expect(within(other).getByText("KK-KK · ноутбук")).toBeInTheDocument();
-  expect(within(other).getByText("Прежний номер украден")).toBeInTheDocument();
+  expect(within(other).getByText("Прежний ключ украден")).toBeInTheDocument();
   expect(within(other).getByRole("button", { name: ru.team.ids.accept })).toHaveClass("button--outline");
   await userEvent.click(within(other).getByRole("button", { name: ru.team.ids.decline }));
   const dialog = await screen.findByRole("alertdialog");

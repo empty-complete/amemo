@@ -2,19 +2,13 @@
 // only the things the page of the record does not say: why it may not leave, new tags, files with their addresses,
 // links with their note and qualifiers, personal records the text names. The person sends the digest of this list and
 // nothing else.
-import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { Icon } from "../../ui/icons";
 import { type LangString, pickText } from "../../ui/lang";
-import { kindLabel } from "../records/RecordLinks";
 import { readable } from "../review/diff";
 
 type Out = components["schemas"]["OutgoingRecord"];
-/** Fields a person reads first; the rest follow in the order the service sent them. */
-const FIRST = ["label", "summary_plain", "body", "description", "text", "tags"];
-
 type OutFile = Out["files"][number];
 
 /** A stored file is named by its type («PDF»); a page and a message by their kind in plain words. */
@@ -62,32 +56,6 @@ export function OutgoingFiles({ files, ticks }: { files: OutFile[]; ticks: boole
         ))}
       </ul>
     </div>
-  );
-}
-
-function OutgoingFields({ body }: { body: Record<string, unknown> }) {
-  const { t, i18n } = useTranslation();
-  const vocab = useQuery({ ...q.vocab("kind"), enabled: typeof body.kind === "string" });
-  // coded values in the words the app has: the kind from the vocabulary, the basis from the record words
-  const shown = (k: string): string => {
-    const v = body[k];
-    if (k === "kind" && typeof v === "string") return kindLabel(vocab.data, v, i18n.language);
-    if (k === "basis" && typeof v === "string") return t(`record.basis.${v}`, { defaultValue: v });
-    return readable(v);
-  };
-  const keys = Object.keys(body)
-    // the person's own word is no ground to name: the record is theirs
-    .filter((k) => body[k] != null && body[k] !== "" && !(k === "basis" && body[k] === "author"))
-    .sort((a, b) => (FIRST.indexOf(a) + 1 || 99) - (FIRST.indexOf(b) + 1 || 99));
-  return (
-    <dl className="teamout__fields">
-      {keys.map((k) => (
-        <div key={k}>
-          <dt>{t(`review.field.${k}`, { defaultValue: k })}</dt>
-          <dd>{shown(k)}</dd>
-        </div>
-      ))}
-    </dl>
   );
 }
 
