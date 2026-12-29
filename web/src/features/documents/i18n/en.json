@@ -101,7 +101,8 @@
       "refused": "Not written: {{count}}.",
       "refused_mark": "not written",
       "offline": "No connection.",
-      "heading": "Look up"
+      "heading": "Look up",
+      "which": "Which work is it?"
     },
     "text": {
       "stay": "Quotes will stay.",

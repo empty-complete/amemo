@@ -15,6 +15,7 @@ import type { components } from "../../api/schema";
 import { Check } from "../../ui/Check";
 import { Icon } from "../../ui/icons";
 import { useStays } from "../../ui/Leaving";
+import { Radios } from "../../ui/Radios";
 import { Window, WindowFoot } from "../../ui/Window";
 import "./i18n/load";
 import "./lookup.css";
@@ -129,7 +130,7 @@ export function Lookup({
   const got = results.data;
   const running = got?.job.state === "running";
   const list = got?.results ?? [];
-  const chosen = picks ?? (running ? [] : sure(list));
+  const chosen = picks ?? (running || one ? [] : sure(list));
   const toggle = (card: string, candidate: number, on: boolean) =>
     setPicks([...chosen.filter((p) => p.card !== card), ...(on ? [{ card, candidate }] : [])]);
   const lines = plan.data?.recipients ?? [];
@@ -137,6 +138,7 @@ export function Lookup({
   const single = one && list.length === 1 ? (list[0] ?? null) : null;
   const first = single?.candidates[0];
   const sureOne = single?.state === "found" && single.candidates.length === 1 && first?.sure === true;
+  const heading = t(single?.state === "found" && !sureOne ? "docs.lookup.which" : "docs.lookup.heading");
 
   let body: ReactNode;
   if (!job) {
@@ -161,19 +163,17 @@ export function Lookup({
       ) : hit ? (
         <Row line={hit.line} retracted={hit.retracted !== undefined} container={hit.as === "container"} />
       ) : (
-        <ul className="lookup__list">
-          {r.candidates.map((c, i) => (
-            <li key={c.csl.DOI ? String(c.csl.DOI) : c.line}>
-              <Check
-                checked={chosen.some((p) => p.card === r.card && p.candidate === i)}
-                onChange={(on) => toggle(r.card, i, on)}
-                label={c.line}
-              >
-                <Row line={c.line} retracted={c.retracted !== undefined} container={c.as === "container"} />
-              </Check>
-            </li>
-          ))}
-        </ul>
+        <Radios
+          label={heading}
+          value={chosen[0]?.candidate.toString() ?? null}
+          onChange={(value) => toggle(r.card, Number(value), true)}
+          options={r.candidates.map((c, i) => ({
+            value: String(i),
+            label: (
+              <Row line={c.line} retracted={c.retracted !== undefined} container={c.as === "container"} />
+            ),
+          }))}
+        />
       );
   } else {
     body = (
@@ -218,11 +218,7 @@ export function Lookup({
   }
 
   return (
-    <Window
-      title={t("docs.lookup.heading")}
-      isDismissable={!job || !!single}
-      onOpenChange={(open) => !open && onClose()}
-    >
+    <Window title={heading} isDismissable={!job || !!single} onOpenChange={(open) => !open && onClose()}>
       {body}
       {refused.length > 0 && (
         <p className="lookup__error" role="status">
@@ -279,7 +275,6 @@ export function Lookup({
               isPending={accept.isPending}
               onPress={() => accept.mutate(chosen)}
             >
-              <Icon name="check" />
               {t("docs.lookup.do.accept")}
             </Button>
           </>
