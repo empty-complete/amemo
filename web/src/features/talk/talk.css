@@ -1381,6 +1381,9 @@ button.tnote__place:not(:disabled)[aria-expanded="true"] {
   --row: 2.25rem;
   width: 18rem;
 }
+.fmenu--talks .fmenu__row > small {
+  margin-left: 0;
+}
 /* Leave whole names above the actions, also when a key brings a name into view. */
 .fmenu--talks > .fmenu__list {
   --actions: 0px;
