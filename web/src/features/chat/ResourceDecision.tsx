@@ -142,6 +142,7 @@ export function ResourceDecision({
   });
   if (!asks(job)) return null;
   const waiting = p?.waiting && job.state === "waiting_budget" ? p.waiting : null;
+  const renewed = waiting && (p?.switch === "amount_spent" || p?.switch === "key_changed");
   const held = p ? null : (job.held ?? null);
   const interrupted = p ? [] : job.steps.filter((step) => step.reason === "unconfirmed_dispatch");
   const refused = job.steps.filter((step) => step.reason && step.reason === p?.switch).at(-1);
@@ -167,6 +168,8 @@ export function ResourceDecision({
     // a passing failure is tried again by itself, whatever stood in the way; a key nobody agreed to is only offered
     const kind = waiting === "retry" ? "waiting_client" : p.will_ask ? "waiting_ask" : waitKind(p.switch);
     const time = when(t, i18n.language, p.retry, clock, kind === "waiting_subscription");
+    if (renewed && !job.steps.some((step) => step.reason === "provider_limit"))
+      return t("dialogue.resource.waiting_until", { when: time });
     if (kind === "waiting_subscription" && p.retry_estimated)
       return t("dialogue.resource.waiting_estimated", { limit, when: time });
     return t(`dialogue.resource.${kind}`, { when: time, program, limit });
@@ -193,7 +196,6 @@ export function ResourceDecision({
     : waiting
       ? signIn || (resume && !paid && !p.late && !p.will_ask)
       : connected || (p.manual ? !COUNTED.includes(p.switch) : !signIn && TRIED.includes(p.switch));
-  const renewed = waiting && (p?.switch === "amount_spent" || p?.switch === "key_changed");
   return (
     <fieldset ref={box} className="resource-decision" aria-label={title ?? t("dialogue.resource.question")}>
       {title && <p className="resource-decision__job">{title}</p>}

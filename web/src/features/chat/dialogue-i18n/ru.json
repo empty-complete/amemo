@@ -313,6 +313,7 @@
     "when_date": "{{date}} в {{time}}",
     "waiting_subscription": "{{limit}}, ответ {{when}}",
     "waiting_estimated": "{{limit}}, повторит {{when}}",
+    "waiting_until": "Продолжится {{when}}",
     "waiting_runs": "Продолжится {{when}}: запуски на сегодня кончились",
     "waiting_client": "Продолжится {{when}}: {{program}} не отвечает",
     "waiting_signin": "Повторит {{when}}: нужен вход в {{program}}",

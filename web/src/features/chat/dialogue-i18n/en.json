@@ -313,6 +313,7 @@
     "when_date": "on {{date}} at {{time}}",
     "waiting_subscription": "{{limit}}, answer {{when}}",
     "waiting_estimated": "{{limit}}, tries again {{when}}",
+    "waiting_until": "Continues {{when}}",
     "waiting_runs": "Continues {{when}}: no runs left for today",
     "waiting_client": "Continues {{when}}: {{program}} is not answering",
     "waiting_signin": "Tries again {{when}}: {{program}} needs a sign-in",

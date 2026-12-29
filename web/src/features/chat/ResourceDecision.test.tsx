@@ -161,7 +161,8 @@ test.each([
   ["provider_limit", KEY, { waiting: "subscription" }, LIMIT, "SP"],
   ["provider_limit", NO, { waiting: "subscription" }, LIMIT, "S"],
   ["runs_limit", KEY, { waiting: "subscription" }, "Продолжится в 14:30: запуски на сегодня кончились", "SP"],
-  ["amount_spent", KEY, { waiting: "subscription" }, LIMIT, "SP"],
+  ["amount_spent", KEY, { waiting: "subscription" }, "Продолжится в 14:30", "SP"],
+  ["key_changed", KEY, { waiting: "subscription" }, "Продолжится в 14:30", "SP"],
   ["provider_refused", KEY, { waiting: "subscription" }, SIGN, "SLRP"],
   ["provider_refused", NO, { waiting: "subscription" }, SIGN, "SLR"],
   ["provider_failed", KEY, { waiting: "subscription" }, SILENT, "SP"],
@@ -222,10 +223,10 @@ test.each([
 
 test("пока ждём подписку, отдельно видна причина нового предложения", async () => {
   const p = { ...question, switch: "amount_spent" as const, waiting: "subscription" as const };
-  await renderWithApp(
-    <ResourceDecision job={job({ ...p, retry: at(22, 14, 30, 0) }, "waiting_budget")} refresh={() => {}} />,
-  );
-  expect(await screen.findByText("Лимит модели кончился, ответ в 14:30")).toBeVisible();
+  const steps = [refusedStep("claude-code", "provider_limit")];
+  const waiting = job({ ...p, retry: at(22, 14, 30, 0) }, "waiting_budget", { steps });
+  await renderWithApp(<ResourceDecision job={waiting} refresh={() => {}} />);
+  expect(await screen.findByText("Лимит Claude кончился, ответ в 14:30")).toBeVisible();
   expect(screen.getByText("Утверждённой суммы не хватит")).toBeVisible();
   expect(screen.getByRole("button", PAY)).toBeVisible();
 });
