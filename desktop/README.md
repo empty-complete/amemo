@@ -64,8 +64,7 @@ Releases (D8): a `v*` tag runs `release.yml`, whose `desktop` job calls `desktop
 owner's signing key is required (the release refuses without it), and the release gets the installer with its `.sig`,
 the runtime, the model and `.sha256` files; the updater manifests and the permanent `amemo-setup-windows-x64.exe`
 link live in the release `updates`. The carousel animations ship as WebP (`tools/carousel.py`).
-Until D8 a release has no runtime to download: CI serves the runtime of the branch from a local server
-(`AMEMO_RELEASE_BASE`).
+A branch has no release to download from: CI serves its runtime from a local server (`AMEMO_RELEASE_BASE`).
 
 ## Build
 
