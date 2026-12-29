@@ -49,15 +49,15 @@ for (const lang of ["ru", "en"] as const) {
 
 const BACKUP = {
   ru: {
-    link: "Восстановить из бэкапа",
+    restore: "Восстановить из бэкапа",
     found: "Бэкап от 26 декабря, 21:40",
     none: "В папке нет бэкапа",
-    next: "Далее",
+    next: "Дальше",
     install: "Установить",
     stage: "Восстановление из бэкапа",
   },
   en: {
-    link: "Restore from a backup",
+    restore: "Restore from a backup",
     found: "Backup of 26 December, 21:40",
     none: "No backup in this folder",
     next: "Next",
@@ -66,7 +66,7 @@ const BACKUP = {
   },
 } as const;
 
-// первый запуск из бэкапа: отказ, найденная копия и её шаг установки (сама ссылка — на снимке шага data)
+// первый запуск из бэкапа: отказ, найденная копия и её шаг установки (сама кнопка — на снимке шага data)
 for (const lang of ["ru", "en"] as const) {
   for (const theme of ["light", "dark"] as const) {
     test(`снимки бэкапа: ${lang}, ${theme}`, async ({ page }, info) => {
@@ -78,13 +78,13 @@ for (const lang of ["ru", "en"] as const) {
         await info.attach(`${lang}-${theme}-${name}`, { body: shot, contentType: "image/png" });
       };
       await open(page, `lang=${lang}&step=data&backup=none&fast=1`, theme);
-      await press(words.link);
+      await press(words.restore);
       await expect(page.getByRole("alert")).toHaveText(words.none);
       await expect(page.getByRole("button", { name: words.next })).toBeEnabled();
       await shoot("2-data-no-backup");
 
       await open(page, `lang=${lang}&step=data&freeze=restore&fast=1`, theme);
-      await press(words.link);
+      await press(words.restore);
       await expect(page.getByRole("status")).toHaveText(words.found);
       await shoot("2-data-backup");
       await press(words.next);
@@ -143,14 +143,15 @@ test("мастер от языка до «Готово»", async ({ page }) => {
   await expect(page.getByText(/Not chosen/)).toBeVisible();
   await page.getByRole("button", { name: "Skip" }).click();
 
-  await expect(page.getByRole("heading", { name: "Connect programs" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Connect apps" })).toBeVisible();
   await expect(page.getByRole("checkbox", { name: "Claude Code connected" })).toBeDisabled();
-  await expect(page.getByRole("checkbox", { name: "Claude", exact: true })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Claude on the computer" })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "ChatGPT and Codex" })).toBeChecked();
   await expect(page.getByText("Gemini CLI")).toHaveCount(0); // it is not on this computer
   await page.getByRole("button", { name: "Install" }).click();
 
   await expect(page.getByRole("heading", { name: "amemo is ready" })).toBeVisible();
-  await expect(page.getByText("Restart the programs that are open now.")).toBeVisible();
+  await expect(page.getByText("Restart the apps that are open now.")).toBeVisible();
   await expect(page.getByRole("checkbox")).toHaveCount(1); // the last question is the start with Windows
   await expect(page.getByLabel("Start when I sign in to Windows")).toBeChecked();
   await page.getByRole("button", { name: "Open amemo" }).click();
@@ -166,16 +167,16 @@ test("программа не подключилась: установка ко�
 test("папка с символами вне кодировки Windows: подсказка и запасной путь", async ({ page }) => {
   await open(page, "step=data&nonansi=1&fast=1", "light");
   await expect(page.getByRole("alert")).toContainText("Путь не подойдёт");
-  await expect(page.getByRole("button", { name: "Далее" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Дальше" })).toBeDisabled();
   await page.getByRole("button", { name: "Использовать C:\\amemo-data" }).click();
   await expect(page.getByText("C:\\amemo-data", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Далее" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Дальше" })).toBeEnabled();
 });
 
 test("мало места: дальше нельзя", async ({ page }) => {
   await open(page, "step=data&low=1&fast=1", "light");
   await expect(page.getByText(/Мало места/)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Далее" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Дальше" })).toBeDisabled();
 });
 
 test("ошибка установки: сообщение и «Повторить»", async ({ page }) => {
@@ -224,11 +225,13 @@ for (const lang of ["ru", "en"] as const) {
         const shot = await page.screenshot({ path: `setup-shots/${lang}-${theme}-start-${state}.png` });
         await info.attach(`${lang}-${theme}-start-${state}`, { body: shot, contentType: "image/png" });
         if (state !== "paused") continue;
-        // мысль, записанная, пока amemo стоит: «Сохранено на устройстве» и строка черновика под полем
-        const save = lang === "en" ? "Save on device" : "Сохранить на устройстве";
+        // мысль, записанная, пока amemo стоит, не повторяется под полем
+        const save = lang === "en" ? "Save" : "Сохранить";
+        const saved = lang === "en" ? "Saved" : "Сохранено";
         await page.getByRole("textbox").fill("Проверить крепление датчика на мачте\nпосле ветра");
         await page.getByRole("button", { name: save }).click();
-        await expect(page.getByRole("listitem")).toHaveCount(1);
+        await expect(page.getByRole("button", { name: saved })).toBeDisabled();
+        await expect(page.getByRole("listitem")).toHaveCount(0);
         await axe(page);
         await page.screenshot({ path: `setup-shots/${lang}-${theme}-start-draft.png` });
       }
@@ -239,10 +242,16 @@ for (const lang of ["ru", "en"] as const) {
 test("экран запуска: ошибка и «Повторить», пауза и «Продолжить»", async ({ page }) => {
   await open(page, "start=1&fail=start&fast=1", "light");
   await expect(page.getByRole("heading", { name: "amemo не запустился" })).toBeVisible();
-  await expect(page.getByRole("alert")).toContainText("PostgreSQL amemo не запустился");
+  await expect(page.getByText("Записи целы.")).toBeVisible();
+  const error = page.getByText("PostgreSQL amemo не запустился");
+  await expect(error).toBeHidden();
+  await page.getByText("Подробнее", { exact: true }).click();
+  await expect(error).toBeVisible();
+  await expect(error).toContainText("Журнал —");
+  await expect(error).toHaveCSS("user-select", "text");
   await page.getByRole("button", { name: "Повторить" }).click();
   await expect(page.getByRole("heading", { name: "amemo запускается" })).toBeVisible();
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(error).toHaveCount(0);
 
   await open(page, "lang=en&start=paused&fast=1", "dark");
   await expect(page.getByRole("heading", { name: "amemo is paused" })).toBeVisible();
@@ -262,6 +271,8 @@ test("Orca IDE requires consent", async ({ page }) => {
   await axe(page);
   await page.getByRole("button", { name: "Allow" }).click();
   await expect(page.getByRole("status")).toContainText("amemo is in Orca IDE");
+  await expect(page.getByRole("button", { name: "Skip" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Next" })).toHaveClass(/button--primary/);
   await page.getByRole("button", { name: "Next" }).click();
   await expect(page.getByRole("heading", { name: "amemo is ready" })).toBeVisible();
 });

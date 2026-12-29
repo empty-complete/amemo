@@ -1,6 +1,7 @@
 import { Button } from "@heroui/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Fold } from "../ui/Fold";
 import { type AppStatus, type Bridge, type Defaults, PAUSED } from "./bridge";
 import { OfflineDrafts } from "./OfflineDrafts";
 import { TitleBar } from "./Wizard";
@@ -8,7 +9,7 @@ import { TitleBar } from "./Wizard";
 type State = "starting" | "failed" | "paused";
 
 /** Экран запуска (мастер уже пройден): пока приложение поднимает PostgreSQL и службу, затем окно само переходит в
- * веб-интерфейс amemo. Ошибка — текст и «Повторить»; пауза из значка в области уведомлений — «Продолжить». */
+ * веб-интерфейс amemo. При ошибке — «Подробнее» и «Повторить», при паузе из значка — «Продолжить». */
 export function Start({ bridge, defaults }: { bridge: Bridge; defaults: Defaults }) {
   const { t } = useTranslation();
   const [state, setState] = useState<State>("starting");
@@ -86,9 +87,9 @@ export function Start({ bridge, defaults }: { bridge: Bridge; defaults: Defaults
             <span className="wz__mark st__spin" data-state="running" aria-hidden="true" />
           )}
           {state === "failed" && error && (
-            <p className="wz__error st__error" role="alert">
-              {error}
-            </p>
+            <Fold summary={t("start.failed.details")} className="st__details" level={2}>
+              <p className="st__error">{error}</p>
+            </Fold>
           )}
           {state !== "starting" && (
             <div className="st__actions">

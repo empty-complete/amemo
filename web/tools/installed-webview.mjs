@@ -298,9 +298,9 @@ const saved = await installed(19172, outage, async (page) => {
   const health = await fetch("http://127.0.0.1:8767/health").catch(() => null);
   assert.ok(!health?.ok, "the service must be unavailable during device capture");
   await panel.getByRole("textbox").fill(offlineText);
-  await panel.getByRole("button", { name: "Сохранить на устройстве" }).click();
-  await expect(panel.getByRole("status")).toHaveText("Сохранено на устройстве");
-  await expect(panel.getByRole("button", { name: offlineTitle })).toBeVisible();
+  await panel.getByRole("button", { name: "Сохранить" }).click();
+  await expect(panel.getByRole("button", { name: "Сохранено" })).toBeDisabled();
+  await expect(panel.getByRole("button", { name: offlineTitle })).toHaveCount(0);
   await page.screenshot({ path: join(report, "offline-draft.png") });
   const dir = join(state, "drafts");
   const files = await deviceFiles();

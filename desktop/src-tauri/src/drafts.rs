@@ -7,10 +7,10 @@
 //!
 //! - The text is kept as typed. `slot` is the language of the captured text.
 //! - `save` writes a temporary file, `sync_all`, renames it over the draft and (outside Windows) syncs the folder:
-//!   the start screen says "Saved on device" only after it returns.
+//!   the start screen says "Saved" only after it returns.
 //! - A draft with a `<private>` tag may stay here; the service does not deliver it (held).
-//! - `typing`: the person is still typing, the service keeps the file and does not deliver it. "Save on device" is a
-//!   decision and writes the draft without the mark.
+//! - `typing`: the person is still typing, so the service keeps the file without delivering it.
+//!   Pressing "Save" writes the draft without the mark.
 //! - `crystal`, `also`, `links` come from the editor of the app: the crystal it chose and the records the thought
 //!   names. Saving here keeps the crystal, and the records while the text is the same.
 //! - Only std and serde_json: the module builds and is tested without the Tauri toolchain.

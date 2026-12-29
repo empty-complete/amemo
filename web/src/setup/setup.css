@@ -164,7 +164,8 @@ li[data-state="done"] .wz__num-dot {
 .wz__content > * {
   max-width: 640px;
 }
-.wz[data-step="install"] .wz__content > * {
+.wz[data-step="install"] .wz__content > *,
+.wz__content > .wz__checks {
   max-width: none;
 }
 .wz h1 {
@@ -341,6 +342,7 @@ li[data-state="done"] .wz__num-dot {
 .wz__mark {
   display: grid;
   place-items: center;
+  flex: none;
   width: 22px;
   height: 22px;
   border-radius: 999px;
@@ -483,11 +485,14 @@ li[data-state="done"] .wz__num-dot {
   stroke-linejoin: round;
 }
 
-/* готово */
+/* подключение Orca и готово */
 .wz__checks {
   display: flex;
   flex-direction: column;
   gap: var(--s-xs);
+}
+.wz__checks .wz__primary {
+  align-self: flex-end;
 }
 .wz__check {
   display: flex;
@@ -538,6 +543,7 @@ li[data-state="done"] .wz__num-dot {
 /* экран запуска (мастер пройден): посередине окна, пока поднимаются база и служба */
 .st__main {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   flex: 1;
   min-height: 0;
@@ -560,22 +566,33 @@ li[data-state="done"] .wz__num-dot {
 .st__spin {
   display: inline-block;
 }
-.st__error {
-  white-space: pre-wrap;
+.st__details {
   width: 100%;
+}
+.st__error {
+  margin: 0;
+  font-size: var(--t-meta);
+  user-select: text;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   padding: var(--s-sm) var(--s-md);
   border: 1px solid var(--separator);
   border-radius: var(--radius);
   background: var(--surface-secondary);
 }
 .st__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-self: flex-end;
+  justify-content: flex-end;
+  gap: var(--s-xs);
   margin-top: var(--s-lg);
 }
 
 /* Offline drafts while amemo is stopped (OfflineDrafts.tsx) */
 .st__main:has(.st__drafts) {
   gap: var(--s-xl);
-  align-content: center;
+  align-content: safe center;
 }
 .st__drafts {
   gap: var(--s-sm);
@@ -592,9 +609,6 @@ li[data-state="done"] .wz__num-dot {
 .st__state {
   color: var(--muted);
   font-size: var(--t-meta);
-}
-.st__drafts .wz__error button {
-  text-decoration: underline;
 }
 .st__list {
   margin: 0;

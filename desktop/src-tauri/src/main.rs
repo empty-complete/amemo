@@ -338,7 +338,7 @@ fn drafts_list() -> Vec<drafts::Entry> {
     drafts::list(&state_dir())
 }
 
-/// Start screen: write a draft durably; "Saved on device" is shown only after this returns.
+/// The start screen shows "Saved" only after this durable write returns.
 #[tauri::command]
 fn drafts_save(draft: drafts::DraftIn) -> Result<drafts::Draft, String> {
     let saved = drafts::save(&state_dir(), &draft);

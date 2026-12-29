@@ -10,6 +10,7 @@ import {
   type FolderCheck,
   type FoundBackup,
   type Lang,
+  type OrcaInstall,
   PROGRAMS,
   type Progress,
   REFUSALS,
@@ -52,6 +53,7 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
   const [agents, setAgents] = useState<AgentId[]>(() => defaults.agents.map((a) => a.id));
   const [progress, setProgress] = useState<Partial<Record<Stage, Progress>>>({});
   const [installState, setInstallState] = useState<InstallState>("idle");
+  const [orca, setOrca] = useState<OrcaInstall | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [autostart, setAutostart] = useState(true);
   const [opening, setOpening] = useState(false);
@@ -119,7 +121,7 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
   }, [step, run]);
 
   const findBackup = async () => {
-    setLooking(true); // и пока открыт выбор папки: «Далее» без ответа начал бы новый кристалл молча
+    setLooking(true); // и пока открыт выбор папки: «Дальше» без ответа начал бы новый кристалл молча
     try {
       const folder = await bridge.pickFolder(null);
       if (!folder) return;
@@ -140,11 +142,13 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
   const wrong = check?.installed ? "installed" : check && !check.ansiSafe ? "ansi" : null;
   const instead = check?.installed ?? check?.fallback;
   const dataOk = !!check && !wrong && check.free >= need && !looking;
-  // что вышло с программами: какие не подключились и подключилась ли хоть одна
+  // что вышло с приложениями: какие не подключились и подключилось ли хоть одно
+  const appName = (id: AgentId) => t(`agents.name.${id}`, { defaultValue: PROGRAMS[id] });
   const refused = progress.agents?.left ?? [];
   const connectedNow =
     progress.agents?.state === "done" && agents.some((a) => a !== "orca" && !refused.includes(a));
   const canNext = step !== "data" || dataOk;
+  const skipOrca = step === "orca" && orca?.status !== "installed";
   const next = () => setStep(steps[index + 1] ?? step);
   const back = () => setStep(steps[index - 1] ?? step);
 
@@ -203,19 +207,20 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
             {t("data.backup", { at: moment(backup.at, lang) })}
           </p>
         )}
-        {refusal && (
-          <p className="wz__error" role="alert">
-            {t(`data.refusal.${refusal}`)}
-          </p>
-        )}
         <Button
-          variant="ghost"
+          variant="outline"
           className="wz__link"
           isPending={looking}
           onPress={() => (backup ? setBackup(null) : void findBackup())}
         >
           {t(backup ? "data.noRestore" : "data.restore")}
         </Button>
+        {refusal && (
+          <p className="wz__backup wz__error" role="alert">
+            <StageMark state="failed" />
+            {t(`data.refusal.${refusal}`)}
+          </p>
+        )}
       </>
     );
   } else if (step === "docs") {
@@ -245,7 +250,7 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
           </div>
         )}
         {docsDir && (
-          <Button variant="ghost" className="wz__link" onPress={() => setDocsDir(null)}>
+          <Button variant="outline" className="wz__link" onPress={() => setDocsDir(null)}>
             {t("docs.clear")}
           </Button>
         )}
@@ -266,7 +271,7 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
               }
             />
             <label htmlFor={`agent-${id}`} className="wz__row-title">
-              {PROGRAMS[id]} {connected && <span className="wz__found">{t("agents.connected")}</span>}
+              {appName(id)} {connected && <span className="wz__found">{t("agents.connected")}</span>}
             </label>
           </li>
         ))}
@@ -284,27 +289,24 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
                 <StageMark state={state} />
                 <div>
                   <p className="wz__row-title">{t(`install.stages.${s}`)}</p>
-                  <p className="wz__meta">
-                    {p?.total && state === "running" ? (
-                      <>
-                        <progress
-                          value={p.received ?? 0}
-                          max={p.total}
-                          aria-label={t(`install.stages.${s}`)}
-                        />
-                        <span className="wz__num">
-                          {t("install.bytes", {
-                            received: size(p.received ?? 0, t, i18n.language),
-                            total: size(p.total, t, i18n.language),
-                            rate: size(p.rate ?? 0, t, i18n.language),
-                            left: left(p.rate ? (p.total - (p.received ?? 0)) / p.rate : 0, t),
-                          })}
-                        </span>
-                      </>
-                    ) : (
-                      t(`install.state.${state}`)
-                    )}
+                  <p className={state === "failed" || state === "skipped" ? "wz__meta" : "sr-only"}>
+                    {t(`install.state.${state}`)}
                   </p>
+                  {!!p?.total && state === "running" && (
+                    <p className="wz__meta">
+                      <progress value={p.received ?? 0} max={p.total} aria-label={t(`install.stages.${s}`)} />
+                      <span className="wz__num">
+                        {t("install.bytes", {
+                          received: size(p.received ?? 0, t, i18n.language),
+                          total: size(p.total, t, i18n.language),
+                          left: left(p.rate ? (p.total - (p.received ?? 0)) / p.rate : 0, t),
+                        })}
+                      </span>
+                      <span className="sr-only">
+                        {t("install.rate", { rate: size(p.rate ?? 0, t, i18n.language) })}
+                      </span>
+                    </p>
+                  )}
                   {state === "failed" && p?.message && <p className="wz__error">{p.message}</p>}
                 </div>
               </li>
@@ -315,7 +317,7 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
       </div>
     );
   } else if (step === "orca") {
-    body = <OrcaSetup bridge={bridge} />;
+    body = <OrcaSetup bridge={bridge} result={orca} onResult={setOrca} />;
   } else {
     body = (
       <>
@@ -328,7 +330,7 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
         </span>
         {refused.length > 0 && (
           <p className="wz__note" data-state="warning">
-            {t("done.left", { names: refused.map((a) => PROGRAMS[a]).join(", ") })}
+            {t("done.left", { names: refused.map(appName).join(", ") })}
           </p>
         )}
       </>
@@ -407,13 +409,13 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
           </div>
           <footer className="wz__foot">
             {index > 0 && step !== "install" && step !== "orca" && step !== "done" && (
-              <Button variant="ghost" onPress={back}>
+              <Button variant="outline" onPress={back}>
                 {t("nav.back")}
               </Button>
             )}
             <span className="wz__spacer" />
-            {step === "docs" && !docsDir && (
-              <Button variant="ghost" onPress={next}>
+            {((step === "docs" && !docsDir) || skipOrca) && (
+              <Button variant="outline" onPress={next}>
                 {t("nav.skip")}
               </Button>
             )}
@@ -441,7 +443,7 @@ export function Wizard({ bridge, defaults }: { bridge: Bridge; defaults: Default
                 {t("done.open")}
               </Button>
             )}
-            {step !== "install" && step !== "done" && (
+            {step !== "install" && step !== "done" && !skipOrca && (
               <Button className="wz__primary" isDisabled={!canNext} onPress={next}>
                 {step === "agents" ? t("nav.install") : t("nav.next")}
               </Button>
