@@ -24,6 +24,7 @@ export type Fact = {
   place?: Place | null;
   path?: boolean;
   rest?: string;
+  files?: { names: { key: string; name: string }[]; phoneRest: string };
   as?: "value" | "quote";
 };
 type Target = "record" | "values" | "documents" | "team" | "autobackup";
@@ -127,8 +128,11 @@ export function describeNeed(row: Need, t: TFunction, lang: string, inside = fal
   };
   const day = (at: string | null) => (at ? dayText(at, lang, { month: "short" }) : "");
   const names = (get: (one: Need) => string, limit = 3) => {
-    const text = items.slice(0, limit).map(get).join(", ");
-    facts = [{ text, rest: n > limit ? t("news.andMore", { n: n - limit }) : "" }];
+    const shown = items.slice(0, limit).map((one) => ({ key: one.key, name: get(one) }));
+    const rest = (count: number) => (n > count ? t("news.andMore", { n: n - count }) : "");
+    const text = shown.map((one) => one.name).join(", ");
+    const files = kind === "file" ? { names: shown, phoneRest: rest(1) } : undefined;
+    facts = [{ text, rest: rest(shown.length), files }];
   };
   const crystalFact = t("news.crystal", { name: crystal });
   switch (kind as Kind) {

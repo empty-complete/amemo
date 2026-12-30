@@ -149,6 +149,29 @@ test("a failed answer keeps the facts and height of a row and its open group", a
   }
 });
 
+test("the remaining file count follows the visible names on resize", async ({ page }) => {
+  await page.goto("./news?needs=crowded");
+  const group = page.locator('[data-question^="file:g:"]');
+  const files = group.locator(".news-files > span:visible");
+  const rest = group.locator(".news-files ~ span:visible");
+  await expect(group.locator("button.need-title")).toHaveAccessibleName("Claude Code просит файлы: 4");
+  for (const width of [1440, 1024, 390, 360]) {
+    await page.setViewportSize({ width, height: 900 });
+    const phone = width < 640;
+    await expect(files).toHaveCount(phone ? 1 : 3);
+    await expect(files.first()).toHaveText("Акт испытаний.pdf");
+    await expect(rest).toHaveText(phone ? "и ещё 3" : "и ещё 1");
+    const sizes = await files.evaluateAll((all) =>
+      all.map((el) => ({ visible: el.clientWidth, overflow: el.scrollWidth - el.clientWidth })),
+    );
+    for (const size of sizes) {
+      expect(size.visible).toBeGreaterThan(30);
+      if (width !== 1024) expect(size.overflow).toBeLessThanOrEqual(1);
+    }
+    expect(await rest.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  }
+});
+
 test("a document link keeps the line spacing of plain facts and its full tap target", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("./news?needs=three");

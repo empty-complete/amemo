@@ -220,6 +220,7 @@ html[data-w="slim"] .news-over:has(+ .rec) {
   font-weight: 400;
 }
 .need-fact > [data-name],
+.news-files > span,
 .news-cite > [data-name],
 .news-short,
 .news-why > span[data-tip],
@@ -231,6 +232,22 @@ html[data-w="slim"] .news-over:has(+ .rec) {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+/* Each named file gets room. Its extension disappears as a unit, including the dot. */
+.news-files {
+  display: flex;
+  min-width: 0;
+}
+.news-files > span {
+  flex: 1;
+  max-width: max-content;
+}
+.news-files > span > span {
+  display: inline-block;
+  vertical-align: bottom;
+}
+.news-phone-rest {
+  display: none;
 }
 /* the last folder of a path stays whole, close to the rest of it */
 .need-fact > [data-tail] {
@@ -585,6 +602,13 @@ html[data-w="slim"] .news-over:has(+ .rec) {
   }
 }
 @container news (width < 40rem) {
+  .news-files > span:not(:first-child),
+  .news-files + span:not(.news-phone-rest) {
+    display: none;
+  }
+  .news-phone-rest {
+    display: inline;
+  }
   .need {
     grid-template-columns: 2rem minmax(0, 1fr);
     row-gap: var(--s-sm);

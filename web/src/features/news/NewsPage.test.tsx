@@ -81,6 +81,20 @@ test("the two short groups match the id in settings", () => {
   expect(shortId("A".repeat(43))).toBe("2222 2222");
 });
 
+test("the file summary counts only the requests still waiting for an answer", () => {
+  const group = samples("crowded").find((row) => row.kind === "file") as Need;
+  const remaining = (n: number) => {
+    const row = { ...group, items: group.items.slice(-n), n };
+    return describeNeed(row, i18n.t, "ru").facts[0];
+  };
+  expect(remaining(4)?.rest).toBe("и ещё 1");
+  expect(remaining(4)?.files?.phoneRest).toBe("и ещё 3");
+  expect(remaining(2)?.rest).toBe("");
+  expect(remaining(2)?.files?.phoneRest).toBe("и ещё 1");
+  expect(remaining(1)?.files?.phoneRest).toBe("");
+  expect(remaining(1)?.files?.names[0]?.name).toBe("Схема трассы.dwg");
+});
+
 test("a document without a certain value quotes the claim and never invents a second number", () => {
   needsMock.show("refuted");
   const row = needsMock.rows[0] as Need;

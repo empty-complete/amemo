@@ -93,7 +93,7 @@ function Facts({
           {error}
         </span>
       )}
-      {facts.map(({ text, path, place, rest, as }, i) => {
+      {facts.map(({ text, path, place, rest, files, as }, i) => {
         const last = path ? Math.max(text.lastIndexOf("/"), text.lastIndexOf("\\")) : -1;
         return (
           <span
@@ -102,9 +102,25 @@ function Facts({
             data-as={as}
             data-tip={path ? "" : undefined}
           >
-            <span data-name="">{together(last >= 0 ? text.slice(0, last) : text)}</span>
+            {files ? (
+              <span className="news-files">
+                {files.names.map(({ key, name }, index) => {
+                  const dot = name.lastIndexOf(".");
+                  return (
+                    <span key={key}>
+                      {index > 0 && ", "}
+                      {dot > 0 ? name.slice(0, dot) : name}
+                      {dot > 0 && <span>{name.slice(dot)}</span>}
+                    </span>
+                  );
+                })}
+              </span>
+            ) : (
+              <span data-name="">{together(last >= 0 ? text.slice(0, last) : text)}</span>
+            )}
             {last >= 0 && <span data-tail="">{text.slice(last)}</span>}
             {rest && <span>{rest}</span>}
+            {files?.phoneRest && <span className="news-phone-rest">{files.phoneRest}</span>}
             {place && <Citation place={place} onOpen={open} brief={brief} />}
           </span>
         );
