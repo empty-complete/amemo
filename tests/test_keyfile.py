@@ -818,6 +818,65 @@ def test_unknown_revocation_survives_a_background_retry_and_a_new_service(start,
     assert calls == [get, ("POST", "/api/v1/team/tokens/revoke", {"tokens": [legacy["id"]]})] + send
 
 
+@pytest.mark.parametrize("retry", ["press", "exchange"])
+def test_incomplete_revoke_reply_keeps_the_computer_waiting_until_every_token_is_confirmed(
+        start, kb, monkeypatch, retry):
+    from types import SimpleNamespace
+
+    from amemo import person_keys, sync
+    from test_person_keys import revoked_tokens, team_token
+    from test_rights import server_crystal
+
+    person = start(person=True)
+    made = contract.check(person.post(f"{V1}/identity/make"), "/identity/make", "post")
+    del person.headers["X-Amemo-Door"]
+    lab = server_crystal(kb, "lab")
+    kb.execute("UPDATE remote SET member = %s WHERE crystal = %s", (made["uid"], lab))
+    remote = sync.get(kb, "lab")
+    lost = keys.derive(b"\x05" * 32, "computer").id()
+    kb.execute("INSERT INTO computer_key (id, key, person) VALUES (%s, %s, %s)", (made["id"], lost, made["uid"]))
+    laptop = team_token(made["uid"], "laptop", key=lost)
+    child = team_token(made["uid"], "child", via=laptop["id"])
+    listed = {"tokens": [laptop, child], "device_invitations": []}
+    ids = sorted([laptop["id"], child["id"]])
+    calls = []
+
+    def request(method, path, *, json_body=None, **kwargs):
+        calls.append((method, path, json_body))
+        return sync.Answer(200, json.dumps(listed if method == "GET" else reply).encode())
+
+    wire = SimpleNamespace(request=request)
+    monkeypatch.setattr(sync, "transport_for", lambda conn, name: wire)
+
+    def attempt(how, waiting):
+        calls.clear()
+        if how == "exchange":
+            person_keys.retry_closing(kb, remote, wire)
+        else:
+            body = {"window": window(person, "revoke")}
+            response = person.post(f"{V1}/identity/computers/{lost}/revoke", json=body)
+            answer = contract.check(response, "/identity/computers/{key}/revoke", "post")
+            assert answer["signed"] is False
+            state = "waiting" if waiting else "closed"
+            assert answer["crystals"] == [{"crystal": str(lab), "name": "lab", "state": state}]
+        shown = contract.check(person.get(f"{V1}/identity"), "/identity")
+        row, = [c for c in shown["computers"] if c["key"] == lost]
+        assert row["waiting"] == waiting
+        assert calls == [("GET", "/api/v1/team/tokens", None),
+                         ("POST", "/api/v1/team/tokens/revoke", {"tokens": ids})]
+
+    reply = {}
+    attempt("press", ["lab"])
+    for reply in ({"invitations_deleted": 0}, {"tokens": None, "invitations_deleted": 0},
+                  {"tokens": {}, "invitations_deleted": 0}, revoked_tokens(), revoked_tokens(laptop)):
+        attempt(retry, ["lab"])
+    reply = revoked_tokens(laptop, child)
+    attempt(retry, [])
+    calls.clear()
+    person_keys.retry_closing(kb, remote, wire)
+    assert calls == []
+
+
 @pytest.mark.parametrize("first,second,renew,latest", [
     ("exchange", "press", False, "unknown"),
     ("exchange", "press", True, "unknown"),
@@ -825,6 +884,7 @@ def test_unknown_revocation_survives_a_background_retry_and_a_new_service(start,
     ("press", "press", True, "unknown"),
     ("exchange", "exchange", False, "unknown"),
     ("press", "press", False, "incomplete"),
+    ("exchange", "press", False, "incomplete_post"),
     ("press", "exchange", False, "closed"),
 ])
 def test_late_revocation_answer_cannot_replace_the_newer_result(start, kb, dsn, monkeypatch,
@@ -837,6 +897,7 @@ def test_late_revocation_answer_cannot_replace_the_newer_result(start, kb, dsn, 
     from psycopg.pq import TransactionStatus
 
     from amemo import db, person_keys, sync
+    from test_person_keys import revoked_tokens, team_token
     from test_rights import server_crystal
 
     person = start(person=True)
@@ -847,7 +908,10 @@ def test_late_revocation_answer_cannot_replace_the_newer_result(start, kb, dsn, 
                (made["id"], lost, made["uid"], [lab, side]))
     remote = sync.get(kb, "lab")
     ready, release = threading.Event(), threading.Event()
-    replies = {"closed": {"tokens": []}, "unknown": {"tokens": [{"id": "unassigned"}]}, "incomplete": {}}
+    replies = {"closed": {"tokens": [], "device_invitations": []},
+               "unknown": {"tokens": [team_token(made["uid"], "unassigned")], "device_invitations": []},
+               "incomplete": {},
+               "incomplete_post": {"tokens": [team_token(made["uid"], "laptop", key=lost)], "device_invitations": []}}
     calls = []
 
     def wire(name, result, delay=False):
@@ -855,7 +919,8 @@ def test_late_revocation_answer_cannot_replace_the_newer_result(start, kb, dsn, 
             if path == "/api/v1/sync/state":
                 return sync.Answer(200, b"{}")
             calls.append((name, method, path))
-            answer = sync.Answer(200, json.dumps(replies[result]).encode())
+            body = revoked_tokens() if result == "incomplete_post" and method == "POST" else replies[result]
+            answer = sync.Answer(200, json.dumps(body).encode())
             if delay:
                 ready.set()
                 release.wait(10)
@@ -892,7 +957,7 @@ def test_late_revocation_answer_cannot_replace_the_newer_result(start, kb, dsn, 
                 reply = person.post(f"{V1}/identity/computers/{lost}/revoke", json=body)
                 got = contract.check(reply, "/identity/computers/{key}/revoke", "post")
                 assert {r["name"]: r["state"] for r in got["crystals"]} == {
-                    "lab": "waiting" if latest == "incomplete" else latest, "side": "closed"}
+                    "lab": "waiting" if latest in ("incomplete", "incomplete_post") else latest, "side": "closed"}
             else:
                 person_keys.retry_closing(kb, remote, ways["lab"])
                 if first == "exchange":
@@ -908,7 +973,10 @@ def test_late_revocation_answer_cannot_replace_the_newer_result(start, kb, dsn, 
         assert {r["name"]: r["state"] for r in result["crystals"]} == {
             "lab": "waiting" if pending else "closed", "side": "closed"}
     check(pending)
-    assert [c for c in calls if c[0] == "lab"] == [("lab", "GET", "/api/v1/team/tokens")] * 2
+    expected = [("lab", "GET", "/api/v1/team/tokens")] * 2
+    if latest == "incomplete_post":
+        expected.append(("lab", "POST", "/api/v1/team/tokens/revoke"))
+    assert [c for c in calls if c[0] == "lab"] == expected
     person_keys.retry_closing(kb, remote, wire("lab", "closed"))
     check([])
     assert not kb.execute("SELECT 1 FROM meta WHERE key LIKE 'keys_closing:%'").fetchall()
