@@ -89,6 +89,43 @@ test("one plate follows keyboard focus to a clipped name in a list and leaves wi
   expect(plate()).toHaveTextContent("Name 75");
 });
 
+test("a stationary mouse keeps the citation hint until a move chooses another target", () => {
+  render(
+    <div className="news-page">
+      <div className="need" data-cited="">
+        <button type="button" className="news-cite" data-tip="Source">
+          Cite
+        </button>
+        <button type="button" data-tip="Another hint">
+          Other
+        </button>
+      </div>
+      <Hints />
+    </div>,
+  );
+  const cite = screen.getByText("Cite");
+  const other = screen.getByText("Other");
+  const mouse = { pointerType: "mouse", clientX: 10, clientY: 20 };
+  fireEvent.pointerMove(document.body, mouse);
+  act(() => cite.focus());
+  wait(0);
+  expect(plate()).toHaveTextContent("Source");
+  fireEvent.scroll(document);
+  fireEvent.pointerOver(other, mouse);
+  fireEvent.pointerMove(other, mouse);
+  wait(500);
+  expect(plate()).toHaveTextContent("Source");
+  fireEvent.pointerMove(other, { ...mouse, clientX: 11 });
+  wait(300);
+  fireEvent.pointerMove(other, { ...mouse, clientX: 12 });
+  wait(199);
+  expect(plate()).toBeNull();
+  wait(1);
+  expect(plate()).toHaveTextContent("Another hint");
+  expect(cite).toHaveFocus();
+  expect(plate()).toHaveAttribute("aria-hidden", "true");
+});
+
 test("the full date stands above the version row for a pointer and a keyboard", () => {
   render(
     <div className="vs">

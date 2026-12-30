@@ -106,9 +106,14 @@ export function Hints() {
       if (!reading()) rest(touched || e.pointerType === "touch" ? null : e.target);
     };
     const scroll = () => !reading() && off();
-    // A touch can leave a mouse over another element as a panel opens. Wait for a real move or a key.
+    // Scrolling can send pointerover without moving the mouse. A real move can choose a
+    // different hint even while the citation keeps keyboard focus.
+    let pointer: { x: number; y: number } | undefined;
     const move = (e: PointerEvent) => {
-      if (!touched || e.pointerType !== "mouse" || e.buttons) return;
+      if (e.buttons || e.pointerType === "touch" || (touched && e.pointerType !== "mouse")) return;
+      if (!touched && pointer?.x === e.clientX && pointer.y === e.clientY) return;
+      pointer = { x: e.clientX, y: e.clientY };
+      if (!touched && !reading()) return;
       touched = false;
       rest(e.target);
     };
