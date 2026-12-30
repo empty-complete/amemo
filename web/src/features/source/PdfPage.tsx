@@ -21,12 +21,14 @@ import { IconButton } from "../../ui/IconButton";
 import { markRange, scrollWithin } from "./mark";
 import {
   addPage,
+  drawRatio,
   type Layout,
   MIN_READ,
   type PageSize,
   pageInView,
   pageScale,
   pdfFit,
+  pickerLeft,
   quoteLeft,
 } from "./pdfFit";
 import { findQuote } from "./quote";
@@ -68,7 +70,7 @@ function Sheet({
   n,
   scale,
   drawWidth,
-  panel,
+  readZoom,
   size,
   onSize,
   root,
@@ -80,7 +82,7 @@ function Sheet({
   n: number;
   scale: number;
   drawWidth: number;
-  panel: boolean;
+  readZoom: number;
   size: { w: number; h: number };
   onSize: (n: number, size: PageSize) => void;
   root: HTMLElement | null;
@@ -122,8 +124,7 @@ function Sheet({
       // Рисуем с запасом на поля. Позже ширина текста меняет только масштаб готового слоя.
       const draw = drawWidth / v.width;
       const viewport = p.getViewport({ scale: draw });
-      // Текст панели может быть шире окна. Даём холсту запас, не раздувая его из-за мелкого шрифта.
-      const extra = panel ? Math.min(2, Math.max(1, area.min / draw)) : 1;
+      const extra = drawRatio(draw, area.min, readZoom);
       const ratio = (globalThis.devicePixelRatio || 1) * extra;
       const canvas = document.createElement("canvas");
       canvas.width = Math.floor(viewport.width * ratio);
@@ -159,7 +160,7 @@ function Sheet({
       // далеко от видимой области холст освобождается, место под страницу остаётся
       el.replaceChildren();
     };
-  }, [near, doc, n, drawWidth, panel, onSize, onText]);
+  }, [near, doc, n, drawWidth, readZoom, onSize, onText]);
 
   // Выделение меняет только разметку текста. Прокрутка не трогает ни текст, ни холст.
   const key = quotes.join("\n");
@@ -305,10 +306,16 @@ export default function PdfPage({
   const pages = doc?.numPages ?? 0;
   const initial = Math.min(Math.max(page, 1), Math.max(pages, 1));
   const target = quotePage ?? initial;
-  const room = Math.max(1, width - 16) * (zoom ? 1.5 : 1);
+  const room = Math.max(1, width - 16);
+  const magnify = zoom ? 1.5 : 1;
   const paper = base?.w ?? 1;
   const panel = !!onOpen;
-  const scale = pageScale(layout, current, paper, room, panel, initial);
+  const picker = !!onSelectText;
+  // В выборе первая страница может быть обложкой или сканом. Берём размер букв с самого листа,
+  // увеличиваем уже читаемый масштаб. В панели ориентиром по-прежнему служит страница цитаты.
+  const scaleOf = (n: number) =>
+    pageScale(layout, n, paper, room, panel || picker, picker ? n : initial) * magnify;
+  const scale = scaleOf(current);
   const onSize = useCallback(
     (n: number, size: PageSize) => {
       setLayout((seen) => addPage(seen, n, size, paper));
@@ -334,7 +341,8 @@ export default function PdfPage({
     if (prev?.n === current && prev.height && (top !== prev.top || height !== prev.height)) {
       // У конца книги браузер уже мог обрезать scrollTop по новой высоте.
       const middle = (prev.scroll + prev.viewport / 2 - prev.top) / prev.height;
-      el.scrollTop = top + middle * height - el.clientHeight / 2;
+      el.scrollTop =
+        picker && prev.scroll <= prev.top ? top - 8 : top + middle * height - el.clientHeight / 2;
     }
     const size = layout.sizes.get(current);
     position.current = {
@@ -348,6 +356,14 @@ export default function PdfPage({
     };
     const resized = prev?.n === current && (prev.height !== height || prev.left !== left);
     const moved = resized || prev?.size !== size;
+    if (picker) {
+      if (!size || !moved) return;
+      el.scrollLeft =
+        resized && current === target && quoteX.current !== undefined
+          ? quoteLeft(sheet, quoteX.current)
+          : left + pickerLeft(size, scale, el.clientWidth);
+      return;
+    }
     // увеличенный лист читатель двигает сам: возврат к странице цитаты место не меняет
     if ((panel ? moved : zoom && resized) && current === target && quoteX.current !== undefined) {
       el.scrollLeft = quoteLeft(sheet, quoteX.current);
@@ -355,7 +371,7 @@ export default function PdfPage({
       const gap = Math.max(0, (el.clientWidth - size.read * scale) / 2);
       el.scrollLeft = left + size.left * scale - gap;
     }
-  }, [current, layout, scale, zoom, panel, target]);
+  }, [current, layout, scale, zoom, panel, picker, target]);
 
   const onText = useCallback((n: number, hasText: boolean) => {
     setSelectable((seen) => {
@@ -366,21 +382,23 @@ export default function PdfPage({
       return next;
     });
   }, []);
-  const picker = !!onSelectText;
   const onMarked = useCallback(
     (found: HTMLElement | null | undefined) => {
       if (found === undefined) return setState("loading");
       setState(quotes.length && !found ? "missing" : "ok");
-      if (picker || opened.current || !found) return;
-      opened.current = true;
-      scrollWithin(found);
-      if (position.current && view.current) position.current.scroll = view.current.scrollTop;
+      if (picker) quoteX.current = undefined;
+      if (!found || (!picker && opened.current)) return;
+      if (!picker) {
+        opened.current = true;
+        scrollWithin(found);
+        if (position.current && view.current) position.current.scroll = view.current.scrollTop;
+      }
       const sheet = found.closest<HTMLElement>("[data-page]");
       if (sheet && view.current) {
         const rect = sheet.getBoundingClientRect();
         if (!rect.width) return;
         quoteX.current = (found.getBoundingClientRect().left - rect.left) / rect.width;
-        if (zoom || panel) view.current.scrollLeft = quoteLeft(sheet, quoteX.current);
+        if (!picker && (zoom || panel)) view.current.scrollLeft = quoteLeft(sheet, quoteX.current);
       }
     },
     [quotes.length, zoom, picker, panel],
@@ -530,9 +548,9 @@ export default function PdfPage({
                 key={n}
                 doc={doc}
                 n={n}
-                scale={pageScale(layout, n, paper, room, panel, initial)}
-                drawWidth={room / MIN_READ}
-                panel={panel}
+                scale={scaleOf(n)}
+                drawWidth={(room * magnify) / MIN_READ}
+                readZoom={panel || picker ? magnify : 0}
                 size={layout.sizes.get(n) ?? base}
                 onSize={onSize}
                 root={root}
