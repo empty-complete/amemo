@@ -45,6 +45,8 @@ export function usePickerSelection(
       const inside = sel?.rangeCount && root.contains(sel.getRangeAt(0).commonAncestorContainer);
       const got = inside ? picked(root, sel) : null;
       if (!got) {
+        // Пока ручка проходит по пробелу, у браузера всё ещё есть диапазон.
+        if (touch && inside && !sel?.isCollapsed) return;
         last = null;
         setHeld(undefined);
         return;

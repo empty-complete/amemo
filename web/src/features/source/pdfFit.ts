@@ -47,13 +47,13 @@ export function addPage(layout: Layout, n: number, size: PageSize, paper: number
   return { widest, sizes: new Map(layout.sizes).set(n, size) };
 }
 
-export function pageScale(layout: Layout, n: number, paper: number, room: number, readable = true, first = n) {
+export function pageScale(layout: Layout, n: number, paper: number, room: number, floor = true, first = n) {
   const size = layout.sizes.get(n);
   const own = size && !common(size, paper);
   const read = own ? size.read : Math.max(layout.widest, paper * MIN_READ);
   // Соседние листы могут загрузиться раньше страницы цитаты, но не задают размер букв.
   const min = own ? size.min : (layout.sizes.get(first)?.min ?? 0);
-  return Math.max(room / read, readable ? min : 0);
+  return Math.max(room / read, floor ? min : 0);
 }
 
 /** При увеличении широкой страницы в окне сразу видно начало строки, даже в правой колонке. */

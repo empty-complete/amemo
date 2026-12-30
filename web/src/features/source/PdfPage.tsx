@@ -366,7 +366,7 @@ export default function PdfPage({
     if (picker) {
       if (!size || !moved) return;
       el.scrollLeft =
-        resized && current === target && quoteX.current !== undefined
+        current === target && quoteX.current !== undefined
           ? quoteLeft(sheet, quoteX.current)
           : left + pickerLeft(size, scale, el.clientWidth);
       return;
@@ -426,11 +426,12 @@ export default function PdfPage({
       if (e.key !== "Escape") return;
       // the place it stands in stays for the next Esc
       e.preventDefault();
+      if (picker) e.stopPropagation();
       setFull(false);
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [full]);
+  }, [full, picker]);
 
   const leaf = (n: number) => {
     toPage(n);
@@ -492,7 +493,7 @@ export default function PdfPage({
       data-empty={state === "error" || undefined}
       data-selecting={held ? true : undefined}
     >
-      {state === "missing" && current === target && !onOpen && !held && (
+      {state === "missing" && current === target && !onOpen && !held && (!picker || canSelect) && (
         <p className="pdf__note">{t("page.quote_none")}</p>
       )}
       {state === "error" && (

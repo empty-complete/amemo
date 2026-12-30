@@ -36,6 +36,10 @@ test("касание, совместимый mouseup и ручки выделе�
   expect(select).toHaveBeenCalledTimes(1);
   expect(select).toHaveBeenLastCalledWith("Ветровая", 4, words);
   expect(doc).toHaveAttribute("data-held", "true");
+  selection.setBaseAndExtent(node, 8, node, 9);
+  fireEvent(document, new Event("selectionchange"));
+  expect(doc).toHaveAttribute("data-held", "true");
+  expect(select).toHaveBeenCalledTimes(1);
   selection.setBaseAndExtent(node, node.length, node, 0);
   fireEvent(document, new Event("selectionchange"));
   expect(select).toHaveBeenCalledTimes(2);
