@@ -1,7 +1,9 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { column, openColumn } from "./frame";
+import { fileName, pickerPdf, pickerReady, repeated } from "./picker-pdf";
 import { MOCK_APP, stillProfile } from "./russian-profile";
-import { openPlace } from "./settings";
+import { chooseValue, selectButton } from "./select";
+import { closeSettings, openPlace } from "./settings";
 
 const E3 = "atm:0193b7c2-5e1a-7d40-9f2e-000000000003";
 const N1 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000001e";
@@ -731,6 +733,163 @@ for (const lang of ["ru", "en"] as const) {
         await expect(opener).toBeFocused();
       });
     }
+  });
+}
+
+/** Check the glyphs under this particular line as well as the two rectangles of the sheet. */
+async function lineOnPaper(line: Locator) {
+  await expect(line).toBeInViewport({ ratio: 0.99 });
+  await expect
+    .poll(() =>
+      line.evaluate((el) => {
+        const canvas = el.closest(".pdf__sheet")?.querySelector("canvas");
+        const ctx = canvas?.getContext("2d");
+        if (!canvas || !ctx) return false;
+        const box = canvas.getBoundingClientRect();
+        const text = el.getBoundingClientRect();
+        const x = canvas.width / box.width;
+        const y = canvas.height / box.height;
+        const ink = ctx.getImageData(
+          (text.left - box.left) * x,
+          (text.top - box.top) * y,
+          text.width * x,
+          text.height * y,
+        );
+        return ink.data.some((value, i) => i % 4 === 0 && value < 160);
+      }),
+    )
+    .toBe(true);
+}
+
+for (const lang of ["ru", "en"]) {
+  test(`mixed PDF, repeated columns and a raster page in ${lang}`, async ({ page, isMobile }) => {
+    test.setTimeout(60_000);
+    const ru = lang === "ru";
+    const width = isMobile ? 360 : 1024;
+    await page.setViewportSize({ width, height: 844 });
+    await page.emulateMedia({ colorScheme: ru ? "light" : "dark", reducedMotion: "reduce" });
+    // The sample starts in Russian and serves uploaded bytes back to pdf.js from memory.
+    await page.goto(`./new?kind=fact&show=sample${ru ? "" : "&settings=general"}`);
+    if (!ru) {
+      await chooseValue(page, selectButton(page.locator(".setwin"), "Язык"), "en");
+      await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+      await closeSettings(page);
+    }
+    await page.getByRole("button", { name: ru ? "Все поля" : "All fields" }).click();
+    const opener = page.getByRole("button", { name: ru ? "Добавить источник" : "Add a source" });
+    await opener.press("Enter");
+    const dialog = page.getByRole("dialog", { name: ru ? "Источник" : "Source", exact: true });
+    const button = (name: string) => dialog.getByRole("button", { name, exact: true });
+    const doc = dialog.locator(".pdf__doc");
+    const go = dialog.locator(".pdf__goto");
+    const field = dialog.locator(".pick__quote textarea");
+    const sheet = (n: number) => doc.locator(`[data-page="${n}"]`);
+    const jump = async (n: number) => {
+      await go.fill(String(n));
+      await go.press("Enter");
+    };
+    const upload = async (year: number, pages: number) => {
+      const name = fileName(year);
+      await dialog.locator('input[type="file"]').setInputFiles({
+        name,
+        mimeType: "application/pdf",
+        buffer: pickerPdf(pages),
+      });
+      await pickerReady(page, 1);
+      const title = button(name);
+      if (isMobile) await title.tap();
+      else await title.press("Space");
+      const full = dialog.locator(".pick__name");
+      await expect(full).toHaveText(name);
+      await expect(full).toBeInViewport({ ratio: 1 });
+      expect(await full.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      expect(await uncovered(dialog.locator(".modal__bar > button"))).toBe(true);
+      const foot = await dialog.locator(".modal__foot").evaluate(sourceFoot);
+      expect(foot.buttons.every((b) => b.whole && b.hit)).toBe(true);
+      await page.keyboard.press("Escape");
+      await expect(title).toBeFocused();
+      await expect(full).toBeHidden();
+      await expect(field).toHaveValue("");
+      await lineOnPaper(sheet(1).getByText("Observation sheet 1", { exact: true }));
+    };
+    await upload(2025, 1000);
+    await expect(sheet(120).locator("canvas")).toHaveCount(0);
+    await jump(120);
+    await pickerReady(page, 120);
+    await expect(sheet(1).locator("canvas")).toHaveCount(0);
+    const columns = sheet(120).locator(".textLayer span", { hasText: repeated });
+    await expect(columns).toHaveCount(2);
+    await lineOnPaper(columns.first());
+    await button(ru ? "Следующая страница" : "Next page").click();
+    await pickerReady(page, 121);
+    await lineOnPaper(sheet(121).getByText("Observation sheet 121", { exact: true }));
+    await button(ru ? "Предыдущая страница" : "Previous page").click();
+    await pickerReady(page, 120);
+    await doc.evaluate((el) => {
+      el.scrollLeft = el.scrollWidth;
+    });
+    await lineOnPaper(columns.last());
+    await columns.last().evaluate((el) => {
+      el.dispatchEvent(new Event("touchstart", { bubbles: true }));
+      window.getSelection()?.selectAllChildren(el);
+      el.dispatchEvent(new Event("touchend", { bubbles: true }));
+      el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    });
+    await expect(field).toHaveValue(repeated);
+    await field.focus();
+    await pickerReady(page, 120, repeated);
+    await expect(columns.first().locator("mark.q")).toHaveCount(0);
+    const edited = repeated.slice(0, -1);
+    await field.fill(edited);
+    await pickerReady(page, 120, edited);
+    await button(ru ? "Крупнее" : "Zoom in").click();
+    await pickerReady(page, 120, edited, 1.5);
+    await lineOnPaper(columns.last().locator("mark.q"));
+    // A scroll to an unmeasured row from the right, with a different sheet still carrying the quote.
+    await sheet(1000).evaluate((el) => {
+      const doc = el.closest(".pdf__doc");
+      if (doc) doc.scrollTop = (el as HTMLElement).offsetTop - 8;
+    });
+    await expect(go).toHaveValue("1000");
+    await expect(doc).toHaveAttribute("aria-busy", "false");
+    await lineOnPaper(sheet(1000).getByText("Observation sheet 1000", { exact: true }));
+    await expect(sheet(120).locator("canvas, .textLayer")).toHaveCount(0);
+    expect(await doc.locator("canvas").count()).toBeLessThan(40);
+    for (const invalid of [0, 1001]) {
+      await jump(invalid);
+      await expect(go).toHaveValue("1000");
+    }
+    await expect(button(ru ? "Следующая страница" : "Next page")).toBeDisabled();
+    await jump(120);
+    await pickerReady(page, 120, edited, 1.5);
+    await lineOnPaper(columns.last().locator("mark.q"));
+    await expect(columns.first().locator("mark.q")).toHaveCount(0);
+    await field.fill("Observation sheet 120");
+    await button(ru ? "Уменьшить" : "Zoom out").click();
+    await pickerReady(page, 120, "Observation sheet 120");
+    await lineOnPaper(sheet(120).locator("mark.q"));
+    await field.clear();
+    await jump(1000);
+    await pickerReady(page, 1000);
+    await jump(3);
+    await pickerReady(page, 3);
+    await expect(sheet(3).locator(".textLayer span")).toHaveCount(0);
+    await expect(field).not.toHaveAttribute("placeholder");
+    const scan = sheet(3).locator("canvas");
+    await expect(scan).toBeInViewport();
+    expect(
+      await scan.evaluate((canvas) => {
+        if (!(canvas instanceof HTMLCanvasElement)) return false;
+        const image = canvas.getContext("2d")?.getImageData(canvas.width / 2, 0, 1, canvas.height);
+        return image?.data.some((value, i) => i % 4 === 0 && value < 100);
+      }),
+    ).toBe(true);
+    await field.fill("Handwritten survey note");
+    await button(ru ? "Другой файл" : "Another file").click();
+    await expect(dialog.getByRole("searchbox")).toBeFocused();
+    await upload(2026, 3);
+    await page.keyboard.press("Escape");
+    await expect(opener).toBeFocused();
   });
 }
 
