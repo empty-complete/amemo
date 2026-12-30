@@ -1,7 +1,9 @@
 """«Каталист» на карточке (литература, lit-20): П11.5 — модели уходит текст только первых двух страниц и последней,
 и только после «Спросить». Модель поддельная: функция, которая запоминает вопрос. Тесты идут в CI (база)."""
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Event
 from types import SimpleNamespace
 
 import psycopg
@@ -637,6 +639,13 @@ def test_a_lost_runner_does_not_replay_an_uncertain_dispatch(kb, store, tmp_path
     assert (result["state"], result["done"], result["failed"]) == ("done", 1, 1)
 
 
+def _fill_answer(conn, card):
+    bib = cards_fill._card(conn, card)[2]["bib"]
+    offers = conn.execute("SELECT fields->'type'->>'value' FROM card_proposal "
+                          "WHERE atom_id = %s AND origin = 'agent'", (card,)).fetchall()
+    return bib.get("publisher"), offers
+
+
 @pytest.mark.parametrize("count,position", [(2, 0), (3, 1), (2, 1)])
 @pytest.mark.parametrize("disconnect", ["waiting", "before_commit", "committed"])
 def test_fill_recovers_the_actual_reserved_step_after_a_disconnect(
@@ -646,12 +655,6 @@ def test_fill_recovers_the_actual_reserved_step_after_a_disconnect(
     job = doc_jobs.start(kb, "fill", params={"by": PERSON, "inputs": inputs}, total=count, by=PERSON)["id"]
     ctx = SimpleNamespace(store=store, agent=PERSON)
     calls = []
-
-    def saved(conn, n):
-        bib = cards_fill._card(conn, cards[n])[2]["bib"]
-        offers = conn.execute("SELECT fields->'type'->>'value' FROM card_proposal "
-                              "WHERE atom_id = %s AND origin = 'agent'", (cards[n],)).fetchall()
-        return bib.get("publisher"), offers
 
     def model(conn):
         def generate(prompt):
@@ -668,7 +671,7 @@ def test_fill_recovers_the_actual_reserved_step_after_a_disconnect(
     def before_commit(conn, job_id, agent, source):
         ok = applied(conn, job_id, agent, source)
         if source["card"] == cards[position] and disconnect == "before_commit":
-            observations.append((ok, saved(conn, position), saved(kb, position)))
+            observations.append((ok, _fill_answer(conn, cards[position]), _fill_answer(kb, cards[position])))
             conn.close()  # the answer, proposal and advance are all still uncommitted
         return ok
 
@@ -697,7 +700,7 @@ def test_fill_recovers_the_actual_reserved_step_after_a_disconnect(
     elif disconnect == "before_commit":
         assert observations == [(True, answer, (None, []))]
     assert calls == [_prompt(f"Paper {n}") for n in range(position + 1)]
-    assert saved(kb, position) == (answer if committed else (None, []))
+    assert _fill_answer(kb, cards[position]) == (answer if committed else (None, []))
     done, failed, cursor = kb.execute("SELECT done, failed, cursor FROM doc_job WHERE id = %s", (job,)).fetchone()
     assert (done, failed) == (position + int(committed), 0)
     if committed:
@@ -719,7 +722,7 @@ def test_fill_recovers_the_actual_reserved_step_after_a_disconnect(
     assert calls == [_prompt(f"Paper {n}") for n in range(count)]
     for n in range(count):
         expected = (None, []) if n == position and skipped else (f"Fixture {n}", [("book",)])
-        assert saved(kb, n) == expected
+        assert _fill_answer(kb, cards[n]) == expected
 
 
 def test_parallel_runner_can_finish_the_next_card_before_the_first_runner_returns(kb, store, tmp_path, monkeypatch):
@@ -747,6 +750,105 @@ def test_parallel_runner_can_finish_the_next_card_before_the_first_runner_return
     assert calls == [_prompt("Paper 1"), _prompt("Paper 2")]
     assert kb.execute("SELECT state, done, failed, cursor FROM doc_job WHERE id = %s",
                       (job,)).fetchone() == ("done", 2, 0, 2)
+
+
+@pytest.mark.parametrize("position", [0, 1], ids=["first", "last"])
+@pytest.mark.parametrize("sender", ["committed", "active"])
+def test_failed_fill_observation_cannot_replace_the_senders_cursor(
+        kb, dsn, store, tmp_path, monkeypatch, caplog, position, sender):
+    cards = [_document(kb, store, _text(kb, store, tmp_path / f"{n}.txt", f"Paper {n}")) for n in range(2)]
+    inputs = cards_fill.fill_inputs(kb, store, cards, agent=PERSON)
+    assert [item["card"] for item in inputs] == cards
+    job = doc_jobs.start(kb, "fill", params={"by": PERSON, "inputs": inputs}, total=2, by=PERSON)["id"]
+    ctx = SimpleNamespace(store=store, agent=PERSON)
+    sending, answer, committed, leave = Event(), Event(), Event(), Event()
+    calls, observed = [], []
+    step, check_reservation = doc_jobs.STEPS["fill"], doc_jobs._fill_step
+
+    def progress():
+        return kb.execute("SELECT state, done, failed, cursor FROM doc_job WHERE id = %s", (job,)).fetchone()
+
+    def generate(prompt):
+        n = len(calls)
+        calls.append(prompt)
+        if n == position:
+            sending.set()
+            if not answer.wait(10):
+                pytest.fail("the observer did not release the model")
+        return json.dumps({"publisher": f"Fixture {n}", "type": "book"})
+
+    def send(conn, context, params, cursor):
+        result = step(conn, context, params, cursor)
+        if cursor == position:
+            committed.set()
+            # Keep the first runner from taking the next card before the observer checks the row.
+            if not leave.wait(10):
+                pytest.fail("the observer did not finish")
+        return result
+
+    def cancel(*args, **kwargs):
+        raise psycopg.errors.QueryCanceled("private diagnostic")
+
+    def observe(conn, context, job_id, params, cursor):
+        if conn is kb and not observed:
+            # The scheduler has read sending and owns JOBS_LOCK. The sender can still commit its answer.
+            if sender == "committed":
+                answer.set()
+                if not committed.wait(10):
+                    pytest.fail("the sender could not commit while the observer held the runner lock")
+            observed.append((cursor, progress(), _fill_answer(kb, cards[position])))
+            with monkeypatch.context() as fault:
+                fault.setattr(conn, "execute", cancel)
+                return check_reservation(conn, context, job_id, params, cursor)
+        return check_reservation(conn, context, job_id, params, cursor)
+
+    monkeypatch.setattr(cards_fill, "model", lambda conn: generate)
+    monkeypatch.setitem(doc_jobs.STEPS, "fill", send)
+    monkeypatch.setattr(doc_jobs, "_fill_step", observe)
+    with db.connect(dsn) as first, ThreadPoolExecutor(1) as pool:
+        assert first.info.backend_pid != kb.info.backend_pid and kb.autocommit
+        running = pool.submit(doc_jobs.tick, first, ctx, budget=30)
+        try:
+            assert sending.wait(10)
+            pending = progress()
+            reservation = pending[3]
+            assert pending[:3] == ("running", position, 0)
+            assert reservation["sending"] == position and reservation["pid"] == first.info.backend_pid
+            assert first.info.transaction_status == psycopg.pq.TransactionStatus.IDLE
+            assert not kb.execute("SELECT 1 FROM pg_locks WHERE pid = %s AND granted",
+                                  (first.info.backend_pid,)).fetchone()
+            other = doc_jobs.start(kb, "folder", params={"files": []}, total=0, by=PERSON)
+            assert doc_jobs.tick(kb, ctx, budget=30)
+            assert doc_jobs._row(kb, other["id"])["state"] == "done"
+            assert kb.info.transaction_status == psycopg.pq.TransactionStatus.IDLE
+            if sender == "committed":
+                advanced = ("running", position + 1, 0, position + 1)
+                assert observed == [(reservation, advanced, (f"Fixture {position}", [("book",)]))]
+                assert progress() == advanced
+                assert doc_jobs.interrupted(kb) == 1
+            else:
+                assert observed == [(reservation, pending, (None, []))]
+                assert progress() == pending
+                assert not doc_jobs.tick(kb, ctx, budget=5)
+                assert progress() == pending
+                assert doc_jobs.stop(kb, job)["state"] == "stopped"
+            assert caplog.text.count("QueryCanceled") == 1 and "private diagnostic" not in caplog.text
+        finally:
+            answer.set()
+            leave.set()
+        assert running.result(timeout=15)
+
+    assert progress() == ("stopped", position + 1, 0, position + 1)
+    assert not doc_jobs.tick(kb, ctx, budget=5)
+    assert calls == [_prompt(f"Paper {n}") for n in range(position + 1)]
+    assert doc_jobs.resume(kb, job, agent=PERSON)["state"] == "running"
+    assert doc_jobs.tick(kb, ctx, budget=5)
+    assert progress() == ("done", 2, 0, 2)
+    assert doc_jobs.resume(kb, job, agent=PERSON)["state"] == "done"
+    assert not doc_jobs.tick(kb, ctx, budget=5)
+    assert calls == [_prompt("Paper 0"), _prompt("Paper 1")]
+    for n, card in enumerate(cards):
+        assert _fill_answer(kb, card) == (f"Fixture {n}", [("book",)])
 
 
 @pytest.mark.parametrize("change", ["preview", "read", "setup", "paused", "model", "same"])
