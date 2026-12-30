@@ -551,10 +551,9 @@ function NewStep({
   const c = preview.counts;
   const n = (x: number | undefined) => (x ?? 0).toLocaleString(i18n.language);
   const atoms = c.atoms ?? 0;
-  const totals =
-    c.links && i18n.language.startsWith("ru")
-      ? t("migrate.summary", { notes: atoms, links: c.links })
-      : sum([t("migrate.notes_n", { count: atoms }), !!c.links && t("migrate.links_n", { count: c.links })]);
+  const totals = c.links
+    ? t("migrate.summary", { notes: n(atoms), links: n(c.links) })
+    : t("migrate.notes_n", { count: atoms });
   /** Notes with amemo_id that change records of other crystals (counted by the crystal of the record). */
   const elsewhere = c.elsewhere ?? 0;
   /** Notes whose records were made or edited in amemo: they stay as they are. */

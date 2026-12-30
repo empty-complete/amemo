@@ -72,7 +72,7 @@ test("an uploaded archive keeps its preview after Escape and Back", async () => 
   await user.keyboard("{Escape}");
   expect(await screen.findByText("Выбор пропадёт.")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Назад" }));
-  expect(screen.getByText("Заметки 208, связей 640")).toBeVisible();
+  expect(screen.getByText("Заметок: 208, связей: 640")).toBeVisible();
   expect(screen.getByText("подборка.zip")).toBeVisible();
 });
 

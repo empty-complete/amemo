@@ -1,6 +1,7 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import { i18n } from "../../app/i18n";
 import { problem } from "../../mocks/documents";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
@@ -98,6 +99,8 @@ test("several .enex files are uploaded one by one and previewed as one Evernote 
     new File(["<en-export/>"], "Личное.enex", { type: "application/xml" }),
   ]);
   expect(await screen.findByLabelText("Имя нового кристалла")).toHaveValue("Evernote");
+  expect(screen.getByText("Заметок: 6, связей: 1")).toBeVisible();
+  expect(screen.queryByText(/^Не перенесём/)).toBeNull();
   expect(sent).toEqual([{ source: "evernote", upload_id: ["up-1", "up-2"] }]);
   await user.keyboard("{Escape}");
   expect(await screen.findByText("Выбор пропадёт.")).toBeVisible();
@@ -124,18 +127,18 @@ test("preview with the service's numbers, the name of the new crystal, the run a
   asLocalOwner();
   const user = await openFlow();
   await pick(user, "/home/sample/Vault");
-  expect(await screen.findByText("Заметки 208, связей 640")).toBeVisible();
+  expect(await screen.findByText("Заметок: 208, связей: 640")).toBeVisible();
   expect(screen.getByRole("button", { name: "Другая папка" })).toBeEnabled();
   const dialog = screen.getByRole("dialog", { name: "Перенести заметки" });
   await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement));
   await user.keyboard("{Escape}");
   expect(await within(dialog).findByRole("alert")).toHaveTextContent("Выбор пропадёт.");
   await user.click(within(dialog).getByRole("button", { name: "Назад" }));
-  expect(within(dialog).getByText("Заметки 208, связей 640")).toBeVisible();
+  expect(within(dialog).getByText("Заметок: 208, связей: 640")).toBeVisible();
   // the last folder of a long path is never the part that is cut
   const folder = screen.getByText("Vault", { selector: ".migr__path > :last-child" });
   expect(folder.parentElement).toHaveTextContent("/home/sample/Vault");
-  expect(screen.getByText("Не перенесутся 2")).toBeVisible();
+  expect(screen.getByText("Не перенесём: 2")).toBeVisible();
   expect(screen.getByText("Холсты .canvas")).not.toBeVisible();
   await user.click(screen.getByRole("button", { name: "Подробно" }));
   expect(screen.getByText("2 заметки не пройдут проверку и останутся в Obsidian")).toBeVisible();
@@ -273,13 +276,14 @@ test("again into an existing crystal: changed and edited notes are listed, own e
   try {
     const user = await openFlow();
     await pick(user, "/home/sample/Vault");
-    expect(await screen.findByText("Заметки 208, связей 640")).toBeVisible();
+    expect(await screen.findByText("Заметок: 208, связей: 640")).toBeVisible();
     // the crystal that already holds this source is chosen by itself
     await user.click(screen.getByRole("radio", { name: "В существующий" }));
     expect(selectTrigger("Кристалл")).toHaveTextContent("Vault");
     const changes = await screen.findByRole("region", { name: "Что изменится" });
     const line = (name: string) => within(changes).getByText(name).closest(".migr__line") as HTMLElement;
-    expect(within(changes).queryByText("Заметки 8, связей 4")).toBeNull();
+    expect(within(changes).queryByText("Заметок: 8, связей: 4")).toBeNull();
+    expect(line("Всего заметок")).toHaveTextContent("212");
     expect(within(changes).getByText("Новых 3, изменённых 5, 4 связи")).toBeVisible();
     expect(screen.getByRole("button", { name: "Перенести" }).parentElement).toHaveClass("modal__foot");
     expect(line("Нет в источнике")).toHaveTextContent("2");
@@ -469,14 +473,14 @@ test("notes moved in the source count as changed; replacing names the records of
   expect(screen.getByText("Архив/А.md")).toBeInTheDocument();
   expect(line("Уже есть в других кристаллах, без изменений")).toHaveTextContent("1");
   expect(line("Слиты или устарели — пропускаются")).toHaveTextContent("1");
-  expect(screen.getByText("Не перенесутся 3")).toBeVisible();
+  expect(screen.getByText("Не перенесём: 3")).toBeVisible();
   expect(screen.getByText("Пропущена 1 заметка: её облачный кристалл отключён")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Перенести" })).toBeEnabled();
   expect(screen.queryByText("Изменятся в других кристаллах")).toBeNull();
   await user.click(screen.getByRole("radio", { name: "Заменить текстом из Obsidian" }));
   expect(line("Изменятся в других кристаллах")).toHaveTextContent("1");
   expect(screen.getByText("Изменённых 2")).toBeVisible();
-  expect(screen.getByText("Не перенесутся 2")).toBeVisible();
+  expect(screen.getByText("Не перенесём: 2")).toBeVisible();
   expect(screen.getAllByText("Чужая.md").at(0)).toBeVisible();
   expect(screen.getByRole("button", { name: "Перенести" })).toBeEnabled();
 });
@@ -499,6 +503,30 @@ test("an exported note edited in amemo: nothing to do while it is kept, one chan
   expect(sent[0]).toMatchObject({ overwrite: true });
 });
 
+test("the preview separates notes to move, one left out and the total in the source", async () => {
+  asLocalOwner();
+  const preview = inspected({ notes: 8, atoms: 7, links: 7, same_elsewhere: 1 });
+  server.use(http.post("*/api/v1/migrations/inspect", () => HttpResponse.json(preview)));
+  const user = await openFlow();
+  await pick(user, "/home/sample/Выгрузка");
+  expect(await screen.findByText("Заметок: 7, связей: 7")).toBeVisible();
+  expect(screen.getByText("Не перенесём: 1")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Подробно" }));
+  expect(screen.getByText("Всего заметок").closest(".migr__line")).toHaveTextContent("8");
+  try {
+    await act(async () => {
+      await i18n.changeLanguage("en");
+    });
+    expect(screen.getByText("Notes: 7, links: 7")).toBeVisible();
+    expect(screen.getByText("Not moved: 1")).toBeVisible();
+    expect(screen.getByText("Total notes").closest(".migr__line")).toHaveTextContent("8");
+  } finally {
+    await act(async () => {
+      await i18n.changeLanguage("ru");
+    });
+  }
+});
+
 test("a new crystal of notes that are all unchanged in other crystals says so and has nothing to do", async () => {
   asLocalOwner();
   server.use(
@@ -513,7 +541,7 @@ test("a new crystal of notes that are all unchanged in other crystals says so an
   ) as HTMLElement;
   expect(line).toHaveTextContent("5");
   expect(screen.getByText("0 заметок")).toBeVisible();
-  expect(screen.getByText("Не перенесутся 5")).toBeVisible();
+  expect(screen.getByText("Не перенесём: 5")).toBeVisible();
   expect(screen.getByRole("button", { name: "Изменений нет" })).toBeDisabled();
 });
 
@@ -560,7 +588,7 @@ test("the preview and result count the same notes left out and the list explains
   );
   const user = await openFlow();
   await pick(user, "/home/sample/Сад");
-  expect(await screen.findByText("Не перенесутся 5")).toBeVisible();
+  expect(await screen.findByText("Не перенесём: 5")).toBeVisible();
   await user.click(await screen.findByRole("button", { name: "Перенести" }));
   expect(await screen.findByText("Перенесена 1 заметка")).toBeInTheDocument();
   const dialog = screen.getByRole("dialog", { name: "Перенести заметки" });
@@ -666,7 +694,7 @@ test("a new crystal tells which records of other crystals the notes with amemo_i
   expect(stays).toHaveTextContent("1");
   expect(screen.getByText("Своя.md")).toBeInTheDocument();
   expect(screen.getByText("1 заметка из облачного кристалла пропущена: меняйте её там")).toBeInTheDocument();
-  expect(screen.getByText("Не перенесутся 2")).toBeVisible();
+  expect(screen.getByText("Не перенесём: 2")).toBeVisible();
   expect(screen.getByRole("button", { name: "Перенести" })).toBeEnabled();
 });
 
