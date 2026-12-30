@@ -53,7 +53,7 @@
     "connecting": "Connecting",
     "connected": "Connected",
     "newId": "{{who}} asks to accept a new number",
-    "askInPerson": "ask in person if it is the same",
+    "askInPerson": "Ask in person if it is the same",
     "mine": "Let in {{name}}?",
     "unnamed": "Let this computer in?",
     "signed": "Signed in {{when}}",
