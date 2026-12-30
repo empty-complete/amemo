@@ -965,8 +965,16 @@ dd:is(:hover, :focus-within) > .facts__menu,
   position: absolute;
   right: var(--s-2xs);
 }
+.palette__opt.stepmenu__row:has(> .pickrec__words) {
+  padding: var(--s-2xs) var(--s-xs);
+}
 .pickrec__words {
   min-width: 0;
+}
+.pickrec__words .palette__label {
+  display: block;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* a phone: the panel is the whole page, every line is as high as a finger needs */

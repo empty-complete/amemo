@@ -7,7 +7,15 @@ const WAIT_MS = 400;
 /** How far the hint stands from its thing and from the edge of the window. */
 const GAP = 8;
 
-type Tip = { text: string; box: DOMRect; right: number | null; whole: boolean; above: boolean };
+type Citation = { row: Element; link: HTMLElement };
+type Tip = {
+  text: string;
+  box: DOMRect;
+  right: number | null;
+  whole: boolean;
+  above: boolean;
+  citation: Citation | null;
+};
 
 const cut = (el: HTMLElement) => el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight + 1;
 
@@ -18,6 +26,28 @@ function textOf(host: HTMLElement) {
     return host.dataset.whole;
   if (!cut(name) && ![...name.querySelectorAll<HTMLElement>("[data-part]")].some(cut)) return "";
   return host.dataset.whole || (name instanceof HTMLInputElement ? name.value : (name.textContent ?? ""));
+}
+
+// Keep both alternatives, the refusal and the actions clear, even when the question reflows.
+function placeCitation(el: HTMLElement, { row, link }: Citation, hide: () => void) {
+  // A notice or a moving row above can shift the link without resizing any of these boxes.
+  let frame = 0;
+  const place = () => {
+    if (!link.isConnected || !row.contains(link)) return hide();
+    const box = link.getBoundingClientRect();
+    const { top, bottom } = row.getBoundingClientRect();
+    const { offsetWidth: width, offsetHeight: height } = el;
+    const left = box.left + (box.width - width) / 2;
+    const below = window.innerHeight - bottom;
+    const above = below < height + 2 * GAP && top > below;
+    const x = `${Math.max(GAP, Math.min(left, window.innerWidth - width - GAP))}px`;
+    const y = `${above ? top - height - GAP : bottom + GAP}px`;
+    if (el.style.left !== x) el.style.left = x;
+    if (el.style.top !== y) el.style.top = y;
+    frame = requestAnimationFrame(place);
+  };
+  place();
+  return () => cancelAnimationFrame(frame);
 }
 
 export function Hints() {
@@ -56,6 +86,7 @@ export function Hints() {
         // in the column the names go down one under another: the hint stands beside it, not over the next name
         const right = host.closest("#sidebar")?.getBoundingClientRect().right ?? null;
         const version = anchor.closest(".vs .vs__row");
+        const pair = anchor.matches(".news-cite") && anchor.closest(".need[data-cited]");
         if (text)
           setTip({
             text,
@@ -63,6 +94,7 @@ export function Hints() {
             right,
             whole: !!host.closest(".news-page, .news-record"),
             above: !!version || host.classList.contains("need-title"),
+            citation: pair ? { row: pair, link: anchor } : null,
           });
       }, delay);
     };
@@ -114,6 +146,7 @@ export function Hints() {
   useLayoutEffect(() => {
     const el = plate.current;
     if (!el || !tip) return;
+    if (tip.citation) return placeCitation(el, tip.citation, () => setTip(null));
     const { width, height } = el.getBoundingClientRect();
     const { box, right } = tip;
     const left = right === null ? box.left + (box.width - width) / 2 : right + GAP;
@@ -128,7 +161,13 @@ export function Hints() {
   }, [tip]);
   if (!tip) return null;
   return (
-    <div ref={plate} className="icontip frametip" data-whole={tip.whole || undefined} aria-hidden="true">
+    <div
+      ref={plate}
+      className="icontip frametip"
+      data-whole={tip.whole || undefined}
+      data-cited={!!tip.citation || undefined}
+      aria-hidden="true"
+    >
       {tip.text}
     </div>
   );

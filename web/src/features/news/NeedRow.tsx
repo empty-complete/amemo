@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError } from "../../api/errors";
@@ -38,8 +38,10 @@ import {
   versionOf,
   when,
 } from "./kinds";
-import { More, Word } from "./parts";
-import { type Answer, needId, openItems, type Visit } from "./state";
+import { More, ReloadQuestion, Word } from "./parts";
+import { activeSheet, useReading } from "./reading";
+import { ShortName } from "./ShortName";
+import { type Answer, isValueQuestion, needId, openItems, type Visit } from "./state";
 
 const MARK: Record<string, IconName> = {
   backup: "archive",
@@ -89,22 +91,39 @@ function Facts({
   return (
     <div className="need-facts" data-failed={!!error || undefined}>
       {error && (
-        <span className="need-error" role="alert">
+        <span className="need-error" role="alert" tabIndex={-1}>
           {error}
         </span>
       )}
-      {facts.map(({ text, path, place, rest, as }, i) => {
+      {facts.map(({ text, ref, path, place, rest, files, as }, i) => {
         const last = path ? Math.max(text.lastIndexOf("/"), text.lastIndexOf("\\")) : -1;
         return (
           <span
-            key={`${text}-${place?.object ?? i}`}
+            key={ref ?? `${text}-${place?.object ?? i}`}
             className="need-fact"
             data-as={as}
             data-tip={path ? "" : undefined}
           >
-            <span data-name="">{together(last >= 0 ? text.slice(0, last) : text)}</span>
+            {files ? (
+              <span className="news-files">
+                {files.names.map(({ key, name }, index) => {
+                  const dot = name.lastIndexOf(".");
+                  const stem = dot > 0 ? name.slice(0, dot) : name;
+                  return (
+                    <ShortName
+                      key={key}
+                      name={index > 0 ? `, ${stem}` : stem}
+                      extension={name.slice(stem.length)}
+                    />
+                  );
+                })}
+              </span>
+            ) : (
+              <span data-name="">{together(last >= 0 ? text.slice(0, last) : text)}</span>
+            )}
             {last >= 0 && <span data-tail="">{text.slice(last)}</span>}
             {rest && <span>{rest}</span>}
+            {files?.phoneRest && <span className="news-phone-rest">{files.phoneRest}</span>}
             {place && <Citation place={place} onOpen={open} brief={brief} />}
           </span>
         );
@@ -121,6 +140,7 @@ export type RowProps = {
   atRecord?: boolean;
   shownField?: string;
   onFailure?: (delta: number) => void;
+  retry?: boolean;
 };
 
 export function openSettings(row: Need) {
@@ -146,7 +166,16 @@ export function openSettings(row: Need) {
   requestAnimationFrame(focus);
 }
 
-export function NeedRow({ row, visit, id, inside, atRecord, shownField, onFailure }: RowProps) {
+export function NeedRow({
+  row,
+  visit,
+  id,
+  inside,
+  atRecord,
+  shownField,
+  onFailure,
+  retry = false,
+}: RowProps) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const qc = useQueryClient();
@@ -165,12 +194,13 @@ export function NeedRow({ row, visit, id, inside, atRecord, shownField, onFailur
     return () => onFailure(-1);
   }, [guard.error, onFailure]);
   const [dialog, setDialog] = useState<HTMLElement | null>(null);
-  const [place, setPlace] = useState<{ value: Place; by: HTMLElement }>();
   const [code, setCode] = useState<{ text: string; host: string; until: string }>();
   const [copied, setCopied] = useState(false);
   const [again, setAgain] = useState("");
   const [aim, setAim] = useState<"copy" | "back">();
   const box = useRef<HTMLLIElement>(null);
+  const reading = useReading(row, visit, box, retry);
+  const { doc, inDocument } = reading;
   const first = left[0] ?? items[0] ?? row;
   const view = group && left.length ? { ...row, items: left, n: left.length } : row;
   const v = describeNeed(view, t, lang, inside, atRecord);
@@ -231,22 +261,33 @@ export function NeedRow({ row, visit, id, inside, atRecord, shownField, onFailur
       () => undefined,
     );
   }, [code, key, qc, remote.data, remote.dataUpdatedAt, row, said, sign, visit]);
+  const valueQuestion = isValueQuestion(row);
   // the focus goes to the new button in the same drawing that shows it, once the window over the page is gone
   useEffect(() => {
     if (!aim) return;
     setAim(undefined);
     const el = box.current;
-    if (!el || el.closest("[inert]")) return;
+    if (!el || el.closest("[inert]") || (valueQuestion && !activeSheet(el))) return;
     const last = aim === "copy" ? "button:last-child" : '[aria-keyshortcuts="Control+Z"]';
     (el.querySelector<HTMLElement>(`:scope > .need-actions ${last}`) ?? el).focus({ preventScroll: true });
-  }, [aim]);
+  }, [aim, valueQuestion]);
   const done = !!said || (group && !left.length) || expired;
+  // A pair with a citation takes one line on a wide sheet and two on a phone. Keep its error
+  // outside the pair so neither a retry nor a change of width can clip the second choice.
+  const citedValues = !inside && !group && v.facts.some((fact) => fact.as === "value" && fact.place);
+  useLayoutEffect(() => {
+    // Keep the row still during the press, but a failed retry must not pin the phone layout on a wide sheet.
+    if (!reading.revised && !(citedValues && guard.error)) return;
+    box.current?.style.removeProperty("--question");
+    box.current?.style.removeProperty("--facts");
+    box.current?.style.removeProperty("min-height");
+  }, [citedValues, guard.error, reading.revised]);
   const lock = () => {
     const el = box.current;
     if (!el) return;
     const facts = el.querySelector<HTMLElement>(".need-facts");
     const title = el.querySelector<HTMLElement>(".need-title");
-    if (facts?.offsetHeight) el.style.setProperty("--facts", `${facts.offsetHeight}px`);
+    if (!citedValues && facts?.offsetHeight) el.style.setProperty("--facts", `${facts.offsetHeight}px`);
     if (title?.offsetHeight) el.style.setProperty("--question", `${title.offsetHeight}px`);
     if (!open && el.offsetHeight) el.style.minHeight = `${el.offsetHeight}px`;
   };
@@ -267,7 +308,7 @@ export function NeedRow({ row, visit, id, inside, atRecord, shownField, onFailur
     else void navigate(path(first));
   };
   const restore = () => {
-    setPlace(undefined);
+    reading.clear();
     setAim("back");
   };
   const act = (action: Action, el: HTMLElement) => {
@@ -292,6 +333,7 @@ export function NeedRow({ row, visit, id, inside, atRecord, shownField, onFailur
     void guard.run(
       action,
       async (signal) => {
+        reading.reviewed();
         lock();
         if (kind === "backup") {
           setAgain("");
@@ -338,7 +380,12 @@ export function NeedRow({ row, visit, id, inside, atRecord, shownField, onFailur
   const question = inside && !both ? cut(v.name) : ask;
   const repeated = open && failedChildren > 0 && guard.error === "news.failed";
   const error =
-    again || (guard.error && !repeated && t(guard.error)) || (save.error && dialog ? t("news.failed") : "");
+    (retry && t("news.refreshFailed")) ||
+    (reading.revised && t(reading.revised)) ||
+    again ||
+    (guard.error && !visit.checking.has(key) && !repeated && t(guard.error)) ||
+    (save.error && dialog ? t("news.failed") : "");
+  const separate = citedValues || !!reading.revised || retry;
   let facts = v.facts;
   if (shownField) {
     const { fields, value } = values(row, "edit");
@@ -352,13 +399,9 @@ export function NeedRow({ row, visit, id, inside, atRecord, shownField, onFailur
   const info = (
     <Facts
       facts={facts}
-      error={error}
+      error={separate || inDocument ? "" : error}
       brief={kind === "refuted" && !values(row, "refuted").says}
-      open={(value, by) => {
-        visit.reading = key;
-        visit.changed();
-        setPlace({ value, by });
-      }}
+      open={reading.open}
     />
   );
   let buttons: Button[] = v.buttons;
@@ -373,15 +416,17 @@ export function NeedRow({ row, visit, id, inside, atRecord, shownField, onFailur
       { label: t("news.replace"), action: "right" },
     ];
   if (inside && (kind === "versions" || kind === "declined")) buttons = [];
-  const actions = (
+  const actions = (footer = false) => (
     <div className="need-actions" data-one={buttons.length === 1 || undefined} aria-busy={!!guard.busy}>
-      {done ? (
+      {retry ? (
+        <ReloadQuestion />
+      ) : done ? (
         <>
           <span>{expired ? t("news.expired") : said ? result(said) : t("news.answered")}</span>
           {said?.undo && guard.error !== "news.changed" && (
             <Word
               label={t(said.undo === "stop" ? "news.stop" : "news.undo")}
-              keys="Control+Z"
+              keys={footer ? undefined : "Control+Z"}
               busy={guard.wheel === "undo"}
               onClick={(el) => act("undo", el)}
             />
@@ -394,9 +439,9 @@ export function NeedRow({ row, visit, id, inside, atRecord, shownField, onFailur
             key={action}
             label={guard.wheel && kind === "accepted" ? t("news.connecting") : label}
             name={`${label}, ${full || question}`}
-            busy={guard.wheel === action && kind !== "accepted"}
+            busy={!reading.revised && guard.wheel === action && kind !== "accepted"}
             // a stop is for good: alone, it has only the key it has beside another button (NewsPage)
-            keys={buttons.length === 1 && action !== "left" ? "1 2" : String(i + 1)}
+            keys={footer ? undefined : buttons.length === 1 && action !== "left" ? "1 2" : String(i + 1)}
             className={inside ? "news-word" : "news-btn"}
             onClick={(el) => act(action, el)}
           />
@@ -443,6 +488,7 @@ export function NeedRow({ row, visit, id, inside, atRecord, shownField, onFailur
       className={inside ? "need need-child" : "need"}
       tabIndex={-1}
       data-question={key}
+      data-cited={citedValues || undefined}
       data-done={done || undefined}
       data-group={group || undefined}
     >
@@ -450,15 +496,20 @@ export function NeedRow({ row, visit, id, inside, atRecord, shownField, onFailur
       <div className="need-text">
         <h2>
           {heading(
-            <>
+            <span data-name="">
               {together(question)}
               {code && !expired && <code> {code.text}</code>}
-            </>,
+            </span>,
           )}
         </h2>
+        {separate && !inDocument && error && (
+          <div className="need-error" role="alert" tabIndex={-1}>
+            {error}
+          </div>
+        )}
         {info}
       </div>
-      {actions}
+      {actions()}
       {group && (
         <Unfold open={open}>
           <ul className="need-items">
@@ -506,18 +557,13 @@ export function NeedRow({ row, visit, id, inside, atRecord, shownField, onFailur
           />
         )}
       </Leaving>
-      {place && visit.reading === key && (
+      {doc && (
         <Document
-          key={[place.value.object, place.value.version, place.value.page].join(":")}
-          place={place.value}
-          close={() => {
-            setPlace(undefined);
-            place.by.focus();
-          }}
-        >
-          <strong>{question}</strong>
-          {actions}
-        </Document>
+          key={doc.id}
+          place={doc.place}
+          footer={inDocument ? { question, error, actions: actions(true) } : undefined}
+          close={reading.close}
+        />
       )}
     </li>
   );

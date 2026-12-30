@@ -26,7 +26,8 @@ import { draftKey, loadDraft, ownDraftKey, saveDraft } from "./drafts";
 import { setMentionKind } from "./mentionKind";
 import { emptyDraft, fromPayload } from "./proposal";
 import { RecordEditor, type RecordEditorProps } from "./RecordEditor";
-import { flushAll, landing, resetQueue, UNDO_MS, usePending, wayOf } from "./submitQueue";
+import { type Batch, flushAll, landing, resetQueue, UNDO_MS, usePending, wayOf } from "./submitQueue";
+import * as uploads from "./uploadObject";
 
 vi.mock("../map/MapCanvas", () => ({ default: () => null }));
 vi.mock("../source/PdfPage", () => ({ default: () => null }));
@@ -370,6 +371,75 @@ const goes = async (id = N1.slice(4)) => {
   await waitFor(() => expect(wayOf(id)).toBe("waits"));
   act(flushAll);
 };
+
+test("при правке записи одинаковые цитаты в PDF и по DOI уходят с разными источниками", async () => {
+  const quote = "Измерения у верхней опоры";
+  const first = {
+    object: "obj:0193b7c2-5e1a-7d40-9f2e-0000000000a1",
+    object_version: 2,
+    selectors: [{ type: "page", value: "2" }],
+    quote,
+  };
+  const base = { kind: "note", label: "Обход", body: "Два измерения", sources: [first] };
+  const { session, done } = onPage(base);
+  const sent: Batch[] = [];
+  server.use(
+    http.post("/api/v1/submit", async ({ request }) => {
+      sent.push((await request.clone().json()) as Batch);
+    }),
+  );
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const upload = vi.spyOn(uploads, "uploadObject").mockImplementationOnce(async () => {
+    await pending;
+    return {
+      id: "0193b7c2-5e1a-7d40-9f2e-0000000000ff",
+      kind: "file" as const,
+      media_type: "application/pdf",
+      original_name: "A.pdf",
+      versions: [{ n: 1, digest: "sha256:abc", size: 1, recorded_at: "2026-03-01T00:00:00Z" }],
+      uploaded_version: 1,
+    };
+  });
+  try {
+    const user = userEvent.setup();
+    await renderWithApp(
+      <RecordEditor
+        initial={fromPayload(base, undefined, "atom")}
+        recordId={N1}
+        base={base}
+        draftKey={KEY}
+        session={session}
+        onQueued={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    await user.click(await screen.findByRole("button", { name: "Добавить источник" }));
+    const picker = within(await screen.findByRole("dialog", { name: "Источник" }));
+    await user.upload(
+      picker.getByLabelText("Добавить файл", { selector: "input" }),
+      new File(["A"], "A.pdf", { type: "application/pdf" }),
+    );
+    expect(upload).toHaveBeenCalledTimes(1);
+    await user.click(picker.getByRole("button", { name: "Ссылка или DOI" }));
+    const identifier = "10.1234/tower";
+    await user.type(picker.getByRole("textbox", { name: "Ссылка или DOI" }), identifier);
+    await user.type(picker.getByRole("textbox", { name: /^Цитата —/ }), quote);
+    await act(async () => release());
+    await user.click(picker.getByRole("button", { name: "Добавить" }));
+    done();
+    await goes();
+    await waitFor(() => expect(sent).toHaveLength(1));
+    const record = sent[0]?.proposals[0];
+    expect(record?.record_id).toBe(N1.slice(4));
+    expect(record?.payload.sources).toEqual([first, { identifier, object_version: 1, quote }]);
+  } finally {
+    release();
+    upload.mockRestore();
+  }
+});
 
 async function codeEditor(sent: { proposals: { payload: { tags?: string[] } }[] }[]) {
   server.use(

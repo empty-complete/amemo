@@ -3,6 +3,16 @@ import { columnButton, openColumn } from "./frame";
 import { chooseValue, selectButton } from "./select";
 import { openPlace } from "./settings";
 
+test("после подписи Pass Card кнопки одной ширины, значок сохраняет размер", async ({ page }) => {
+  await page.goto("./?show=first");
+  const step = page.getByRole("dialog");
+  await step.getByRole("button", { name: "Готово", exact: true }).click();
+  await expect(step.getByRole("heading", { name: "Подписана" })).toBeVisible();
+  for (const name of ["Дальше", "Сохранить ключ"])
+    await expect(step.getByRole("button", { name, exact: true })).toHaveCSS("width", "168px");
+  await expect(step.getByRole("button", { name: "Почему сохранить" })).toHaveCSS("width", "28px");
+});
+
 test("the map keeps the column, opens a folder inline and the list in place", async ({ page, isMobile }) => {
   await page.goto("./?view=map");
   const nav = page.getByRole("navigation", { name: "Разделы" });

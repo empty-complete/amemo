@@ -6,7 +6,7 @@ import { withDoor, withWindow } from "../settings/identity/api";
 import { settingsWindow } from "../settings/store";
 import { pause } from "./guard";
 import { type Action, choice, type Need, type S, values, waysOf } from "./kinds";
-import { type Answer, mark, needs, openItems, type Visit } from "./state";
+import { type Answer, isValueQuestion, mark, needs, openItems, type Visit } from "./state";
 
 export const undoAnswer = async (id: string, key?: string, signal?: AbortSignal) =>
   data(
@@ -177,6 +177,12 @@ async function back(row: Need, visit: Visit, signal: AbortSignal) {
 }
 
 export async function decide(qc: QueryClient, visit: Visit, row: Need, action: Action, signal: AbortSignal) {
+  const choosing = action !== "undo" && isValueQuestion(row);
+  if (choosing) {
+    const list = qc.getQueryData(needs.queryKey);
+    if (visit.checking.has(row.key) || !list?.items.some((r) => !r.late && r.key === row.key))
+      throw new ApiError(409, "", "", "changed");
+  }
   try {
     if (action === "undo") return await back(row, visit, signal);
     if (visit.answers[row.key]) return;
@@ -205,6 +211,12 @@ export async function decide(qc: QueryClient, visit: Visit, row: Need, action: A
       }
       visit.answer(row, { action, undo: left.some((r) => visit.answers[r.key]?.undo) ? "parts" : null });
     }
+  } catch (e) {
+    if (choosing && e instanceof ApiError && e.status === 409 && e.code === "changed") {
+      visit.checking.set(row.key, qc.getQueryState(needs.queryKey)?.dataUpdateCount ?? 0);
+      visit.changed();
+    }
+    throw e;
   } finally {
     refresh(qc);
     if (action === "undo") {

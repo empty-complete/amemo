@@ -1,6 +1,6 @@
 import { Button } from "@heroui/react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useRef, useState } from "react";
+import { lazy, Suspense, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, problemText } from "../../api/errors";
 import { contentUrl, type ObjectType, q } from "../../api/queries";
@@ -15,7 +15,8 @@ import { folderOf } from "../documents/folderOf";
 import { useLook } from "../documents/useLook";
 import { MarkdownView, SelectQuote, SlidesView } from "../source/FileViews";
 import { fileKind, useSheetNames } from "../source/kind";
-import { findQuote, normalize } from "../source/quote";
+import { findQuote, normalize, type Pos } from "../source/quote";
+import type { PickText } from "../source/Selection";
 import { SheetPreview } from "../source/SheetPreview";
 import { fileType } from "../source/SourcePanel";
 import { TextFragment } from "../source/TextFragment";
@@ -89,6 +90,115 @@ function BoxPick({ src, alt, onPick }: { src: string; alt: string; onPick: (b: s
   );
 }
 
+/** Длинное имя раскрывается в прокручиваемой части окна, крестик остаётся на месте. */
+function PdfTitle({
+  name,
+  panel,
+  expanded,
+  onExpand,
+}: {
+  name: string;
+  panel: string;
+  expanded: boolean;
+  onExpand: (show: boolean) => void;
+}) {
+  const title = useRef<HTMLSpanElement>(null);
+  const [clipped, setClipped] = useState(false);
+  useLayoutEffect(() => {
+    const el = title.current;
+    if (!el) return;
+    const measure = () => {
+      const text = el.querySelector("span");
+      // Если уже раскрывали, при повороте не убираем кнопку из-под фокуса.
+      if (text && text.scrollWidth > el.clientWidth) setClipped(true);
+    };
+    const resize = new ResizeObserver(measure);
+    resize.observe(el);
+    measure();
+    return () => resize.disconnect();
+  }, []);
+  useLayoutEffect(() => {
+    const modal = title.current?.closest(".modal");
+    if (!expanded || !modal) return;
+    modal.scrollTop = 0;
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || modal.querySelector(".pdf[data-full]")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      onExpand(false);
+      title.current?.querySelector("button")?.focus();
+    };
+    window.addEventListener("keydown", escape, true);
+    return () => window.removeEventListener("keydown", escape, true);
+  }, [expanded, onExpand]);
+  const text = <span data-tip="">{name}</span>;
+  return (
+    <span ref={title} className="pick__title">
+      {clipped || expanded ? (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-controls={expanded ? panel : undefined}
+          onClick={() => onExpand(!expanded)}
+        >
+          {text}
+          <Icon name="chev" size={16} />
+        </button>
+      ) : (
+        text
+      )}
+    </span>
+  );
+}
+
+/** В очень низком окне после сжатия листа прокручивается сама рамка. Учитываем её закреплённые края
+ * и при смене фокуса, и когда клавиатура или вторая строка действий меняет доступную высоту. */
+function usePdfWindow(pdf: boolean) {
+  const place = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const body = place.current;
+    if (!pdf || !body) return;
+    const modal = body.closest<HTMLElement>(".modal");
+    const bar = modal?.querySelector(".modal__bar");
+    const foot = modal?.querySelector(".modal__foot");
+    if (!modal || !bar || !foot) return;
+    const overlay = modal.parentElement;
+    const screen = window.visualViewport;
+    const reveal = () => {
+      const field = document.activeElement;
+      if (!field || !body.contains(field) || field.closest("[data-full]")) return;
+      const box = field.getBoundingClientRect();
+      const top = bar.getBoundingClientRect().bottom + 2;
+      const bottom = foot.getBoundingClientRect().top - 2;
+      if (box.bottom > bottom) modal.scrollTop += box.bottom - bottom;
+      else if (box.top < top) modal.scrollTop += box.top - top;
+    };
+    // React Aria задаёт высоту. С клавиатурой видимая часть экрана может также сдвинуться.
+    const move = () => {
+      if (!screen || !overlay) return;
+      overlay.style.setProperty("--pick-top", `${screen.offsetTop}px`);
+      overlay.style.setProperty("--pick-left", `${screen.offsetLeft}px`);
+      const right = Math.max(0, window.innerWidth - screen.width - screen.offsetLeft);
+      overlay.style.setProperty("--pick-right", `${right}px`);
+      reveal();
+    };
+    move();
+    screen?.addEventListener("scroll", move);
+    screen?.addEventListener("resize", move);
+    const resize = new ResizeObserver(reveal);
+    for (const el of [modal, bar, body, foot]) resize.observe(el);
+    body.addEventListener("focusin", reveal);
+    return () => {
+      resize.disconnect();
+      body.removeEventListener("focusin", reveal);
+      screen?.removeEventListener("scroll", move);
+      screen?.removeEventListener("resize", move);
+      for (const key of ["--pick-top", "--pick-left", "--pick-right"]) overlay?.style.removeProperty(key);
+    };
+  }, [pdf]);
+  return place;
+}
+
 /** «+ Источник» (разд. 5.4): файл (найти или загрузить), затем место по виду файла. */
 export function SourcePicker({
   open,
@@ -103,19 +213,38 @@ export function SourcePicker({
   const qc = useQueryClient();
   const [text, setText] = useState("");
   const [chosen, setChosen] = useState<Obj | null>(null);
+  const [showName, setShowName] = useState(false);
+  const fullName = useId();
+  const owner = useRef<HTMLSpanElement>(null);
+  const search = useRef<HTMLInputElement>(null);
   const [err, setErr] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [identifier, setIdentifier] = useState("");
+  const [linkQuote, setLinkQuote] = useState("");
   const [prefix, setPrefix] = useState("");
   const [suffix, setSuffix] = useState("");
   const [quote, setQuote] = useState("");
-  const selection = useRef<{ text: string; spans: string[] } | null>(null);
+  const [canSelect, setCanSelect] = useState(false);
+  const [selection, setSelection] = useState<{ text: string; spans: string[]; anchor?: Pos }>();
   const [place, setPlace] = useState<{ type: string; value: string }[]>([]);
   const [type, setType] = useState<ObjectType | undefined>(undefined);
   const list = useInfiniteQuery({ ...q.objectPages(text, type), enabled: open && !chosen });
   const found = list.data?.pages.flatMap((p) => p.items) ?? [];
   const [slide, setSlide] = useState(1);
   const fileInput = useRef<HTMLInputElement>(null);
+  // Пока читается файл, можно выбрать другой источник, в том числе вернуться к уже открытой ссылке.
+  const upload = useRef(0);
+  useLayoutEffect(() => {
+    if (!open) upload.current++;
+  }, [open]);
+  const leaveUpload = () => {
+    upload.current++;
+    setErr(null);
+  };
+  const choose = (file: Obj) => {
+    leaveUpload();
+    setChosen(file);
+  };
   const session = useQuery(q.session());
   const own = !!session.data?.owner && !session.data?.role;
   // the list does not say where a file lies: the view of the chosen one does, and a file changed at its place gets its
@@ -132,46 +261,54 @@ export function SourcePicker({
   const looking = asked && (view.isLoading || look.isLoading);
   // until then there is no version: nothing is drawn or quoted from bytes that may be gone
   const version = looking ? undefined : present;
-  const reset = () => {
+  const resetFile = () => {
+    leaveUpload();
     setChosen(null);
-    setIdentifier("");
+    setShowName(false);
     setPrefix("");
     setSuffix("");
     setQuote("");
-    selection.current = null;
+    setCanSelect(false);
+    setSelection(undefined);
     setPlace([]);
     setPage(1);
     setSlide(1);
-    setErr(null);
   };
   const close = () => {
-    reset();
+    resetFile();
+    setIdentifier("");
+    setLinkQuote("");
     onClose();
   };
   const kind = obj ? fileKind(obj) : null;
+  const pdf = kind === "pdf";
+  const placeRef = usePdfWindow(pdf);
   const sheets = useSheetNames(
     obj?.id ?? "",
     kind === "sheet" ? version?.n : undefined,
     version === latest ? obj?.sheets : undefined,
   );
   const hint = <p className="muted pick__hint">{t("pick.select_hint")}</p>;
-  const pdfQuote = (text: string, n: number, spans: string[]) => {
+  const pdfQuote: PickText = (text, n, spans, anchor) => {
     // При прокрутке дальний лист освобождается. Для правки храним только текст листа выделения.
-    selection.current = { text, spans };
+    setSelection({ text, spans, anchor });
     setQuote(text);
     setPlace([{ type: "page", value: String(n) }]);
   };
   const changeQuote = (text: string) => {
     setQuote(text);
-    const picked = selection.current;
-    if (picked && (!smallEdit(picked.text, text) || !findQuote(picked.spans, text))) {
-      selection.current = null;
+    if (
+      selection &&
+      (!smallEdit(selection.text, text) || !findQuote(selection.spans, text, undefined, selection.anchor))
+    ) {
+      setSelection(undefined);
       setPlace([]);
     }
   };
   const quotePage = Number(place[0]?.value) || page;
   const done = () => {
     if (!obj || !version) return;
+    const editor = owner.current?.closest(".editor__fields");
     const selectors =
       kind === "pdf"
         ? [{ type: "page", value: String(quotePage) }]
@@ -189,15 +326,54 @@ export function SourcePicker({
       ...(quote ? { prefix, suffix } : {}),
     });
     close();
+    if (editor) {
+      // При первом добавлении прежняя кнопка исчезает, её место занимает кнопка у списка источников.
+      requestAnimationFrame(() => {
+        const active = document.activeElement;
+        if (active && active !== document.body && !active.closest(".modal-overlay[inert]")) return;
+        editor.querySelector<HTMLElement>(".srcs + .addprop, .srcfld__go")?.focus();
+      });
+    }
   };
 
-  return (
+  const context = quote && (
+    <Fold summary={t(pdf ? "sourcePicker.context" : "documents.context")}>
+      <label>
+        {t(pdf ? "sourcePicker.before" : "documents.prefix")}
+        <input className="fld" value={prefix} onChange={(e) => setPrefix(e.target.value)} />
+      </label>
+      <label>
+        {t(pdf ? "sourcePicker.after" : "documents.suffix")}
+        <input className="fld" value={suffix} onChange={(e) => setSuffix(e.target.value)} />
+      </label>
+    </Fold>
+  );
+  const field = (
+    <label className="pick__quote">
+      <span>{t(pdf ? "captureFiles.quote" : "pick.quote")}</span>
+      <textarea
+        className="fld"
+        rows={2}
+        placeholder={pdf && canSelect ? t("sourcePicker.select") : undefined}
+        value={quote}
+        onChange={(e) => changeQuote(e.target.value)}
+      />
+    </label>
+  );
+  const title = obj?.original_name ?? t("pick.title");
+  const dialog = (
     <Window
-      title={obj?.original_name ?? t("pick.title")}
+      title={
+        pdf ? (
+          <PdfTitle name={title} panel={fullName} expanded={showName} onExpand={setShowName} />
+        ) : (
+          title
+        )
+      }
       label={t("pick.title")}
       isOpen={open}
       onOpenChange={(o) => !o && close()}
-      className="modal modal--page"
+      className={pdf ? "modal modal--page pick-pdf" : "modal modal--page"}
     >
       {err && (
         <p className="fielderr" role="alert">
@@ -206,18 +382,30 @@ export function SourcePicker({
       )}
       {!obj ? (
         <>
-          <Fold summary={t("docs.source_link")}>
+          <Fold summary={t("docs.source_link")} onOpenChange={(expanded) => expanded && leaveUpload()}>
             <label>
               <input
                 className="fld"
                 aria-label={t("docs.source_link")}
                 value={identifier}
-                onChange={(e) => setIdentifier(e.target.value)}
+                onFocus={leaveUpload}
+                onChange={(e) => {
+                  leaveUpload();
+                  setIdentifier(e.target.value);
+                }}
               />
             </label>
             <label>
               {t("pick.quote")}
-              <textarea className="fld" value={quote} onChange={(e) => setQuote(e.target.value)} />
+              <textarea
+                className="fld"
+                value={linkQuote}
+                onFocus={leaveUpload}
+                onChange={(e) => {
+                  leaveUpload();
+                  setLinkQuote(e.target.value);
+                }}
+              />
             </label>
             <button
               type="button"
@@ -228,7 +416,7 @@ export function SourcePicker({
                   object_name: identifier,
                   object_version: 1,
                   identifier: identifier.trim(),
-                  quote: quote || null,
+                  quote: linkQuote || null,
                   selectors: [],
                 });
                 close();
@@ -239,6 +427,7 @@ export function SourcePicker({
           </Fold>
           <div className="pick__find">
             <input
+              ref={search}
               className="fld"
               type="search"
               aria-label={t("pick.search")}
@@ -258,12 +447,16 @@ export function SourcePicker({
               onChange={async (e) => {
                 const f = e.target.files?.[0];
                 if (!f) return;
+                e.currentTarget.value = "";
+                const request = ++upload.current;
+                setErr(null);
                 try {
                   const o = await uploadObject(f);
                   qc.invalidateQueries({ queryKey: ["objects"] });
                   qc.invalidateQueries({ queryKey: ["documents"] }); // a document has its card at once
-                  setChosen(o);
+                  if (request === upload.current) choose(o);
                 } catch (x) {
+                  if (request !== upload.current) return;
                   setErr(x instanceof ApiError ? problemText(x) : (x as Error).message);
                 }
               }}
@@ -293,7 +486,7 @@ export function SourcePicker({
                 const folder = folderOf(o.logical_paths?.[0] ?? "");
                 return (
                   <li key={o.id}>
-                    <button type="button" className="cite" onClick={() => setChosen(o)}>
+                    <button type="button" className="cite" onClick={() => choose(o)}>
                       <span className="ft" aria-hidden="true">
                         {fileType(o, i18n.language)}
                       </span>
@@ -320,16 +513,22 @@ export function SourcePicker({
           )}
         </>
       ) : (
-        <div className="pick__place">
+        <div ref={placeRef} className="pick__place">
+          {pdf && showName && (
+            <p className="pick__name" id={fullName}>
+              {title}
+            </p>
+          )}
           {looking && <RegionState state="loading" />}
-          {kind === "pdf" && version && (
+          {pdf && version && (
             <Suspense fallback={<RegionState state="loading" />}>
               <div className="pick__preview">
                 <PdfPage
-                  hint={hint}
+                  onSelectable={setCanSelect}
                   url={contentUrl(obj.id, version.n)}
                   page={1}
                   quotePage={quotePage}
+                  quoteAnchor={selection?.anchor}
                   onPage={setPage}
                   quotes={quote ? [quote] : []}
                   onSelectText={pdfQuote}
@@ -437,28 +636,16 @@ export function SourcePicker({
               />
             </div>
           )}
-          {quote && (
-            <Fold summary={t("documents.context")}>
-              <label>
-                {t("documents.prefix")}
-                <input className="fld" value={prefix} onChange={(e) => setPrefix(e.target.value)} />
-              </label>
-              <label>
-                {t("documents.suffix")}
-                <input className="fld" value={suffix} onChange={(e) => setSuffix(e.target.value)} />
-              </label>
-            </Fold>
-          )}
-          {kind !== "sheet" && kind !== "image" && (
-            <label className="pick__quote">
-              {t(kind === "pdf" ? "captureFiles.quote" : "pick.quote")}
-              <textarea
-                className="fld"
-                rows={2}
-                value={quote}
-                onChange={(e) => changeQuote(e.target.value)}
-              />
-            </label>
+          {pdf ? (
+            <div className="pick__edit">
+              {field}
+              {context}
+            </div>
+          ) : (
+            <>
+              {context}
+              {kind !== "sheet" && kind !== "image" && field}
+            </>
           )}
         </div>
       )}
@@ -467,7 +654,14 @@ export function SourcePicker({
           {t("edit.cancel")}
         </Button>
         {obj && (
-          <Button size="sm" variant="outline" onPress={reset}>
+          <Button
+            size="sm"
+            variant="outline"
+            onPress={() => {
+              resetFile();
+              if (pdf) requestAnimationFrame(() => search.current?.focus());
+            }}
+          >
             {t("pick.other")}
           </Button>
         )}
@@ -478,5 +672,11 @@ export function SourcePicker({
         )}
       </WindowFoot>
     </Window>
+  );
+  return (
+    <>
+      {pdf && <span ref={owner} hidden />}
+      {dialog}
+    </>
   );
 }

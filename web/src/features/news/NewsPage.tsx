@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -12,10 +12,20 @@ import { DoorCode } from "../settings/identity/KeyWindows";
 import { useSettingsWindow } from "../settings/store";
 import { Done } from "./Done";
 import { HOLD } from "./guard";
-import { describeNeed, outcome } from "./kinds";
+import { describeNeed, type Need, outcome } from "./kinds";
 import { NeedRow } from "./NeedRow";
 import { Failed, Loading } from "./parts";
-import { flat, needs, openItems, reconcile, useVisit, type Visit } from "./state";
+import {
+  flat,
+  isValueQuestion,
+  mark,
+  needs,
+  openItems,
+  reconcile,
+  useQuestions,
+  useVisit,
+  type Visit,
+} from "./state";
 import "./news.css";
 
 const questions = () => [...document.querySelectorAll<HTMLElement>(".needs [data-question]")];
@@ -26,6 +36,7 @@ function reveal(visit: Visit, key: string, undo = false) {
   if (group && !visit.open.has(group.key)) visit.toggle(group.key);
   if (group && group.items.findIndex((i) => i.key === key) >= 8) visit.all(group.key);
   requestAnimationFrame(() => {
+    if (document.querySelector(".news-page .news-document > footer")) return;
     const el = find(key);
     el?.focus({ preventScroll: true });
     el?.scrollIntoView?.({ block: "nearest" });
@@ -45,6 +56,7 @@ function useKeys(visit: Visit) {
     };
     const press = (e: KeyboardEvent) => {
       if (covered() || e.defaultPrevented || e.isComposing || e.altKey || e.shiftKey) return;
+      if (document.querySelector(".news-page .news-document > footer")) return;
       const el = document.activeElement;
       if (el?.closest("input,textarea,select,[contenteditable=true],[role=menu],.news-document")) return;
       if (el && el !== document.body && !el.closest(".news-page")) return;
@@ -97,8 +109,8 @@ function useKeys(visit: Visit) {
 export function NewsPage({ item, did }: { item?: string; did?: boolean }) {
   const { t, i18n } = useTranslation();
   const client = useQueryClient();
-  const list = useQuery(needs);
   const { visit, id } = useVisit();
+  const { list, gone } = useQuestions(visit);
   const { query } = useConnections();
   const settings = useSettingsWindow();
   const previous = useRef(settings);
@@ -106,6 +118,7 @@ export function NewsPage({ item, did }: { item?: string; did?: boolean }) {
   const [announcement, say] = useState("");
   const first = useRef(true);
   const title = useRef<HTMLHeadingElement>(null);
+  const missing = useRef<HTMLParagraphElement>(null);
   const recent = useRef(visit.change);
   const lines = useRef<HTMLDivElement>(null);
   const resolved = list.isSuccess
@@ -121,7 +134,13 @@ export function NewsPage({ item, did }: { item?: string; did?: boolean }) {
     ? reconcile(visit.rows, list.data.items, visit.answers, new Set([...visit.holding, resolved?.key ?? ""]))
     : visit.rows;
   const count = list.data?.count ?? 0;
+  // Keep the open document mounted across a replacement, but never share it with a completed answer.
+  const current = new Map(rows.filter(isValueQuestion).map((r) => [mark(r.key), r]));
+  const rowKey = (row: Need) => (current.get(mark(row.key)) === row ? `value/${mark(row.key)}` : row.key);
   useKeys(visit);
+  useLayoutEffect(() => {
+    if (gone) missing.current?.focus();
+  }, [gone]);
   useLayoutEffect(() => {
     if (!list.data) return;
     const before = visit.rows;
@@ -132,7 +151,14 @@ export function NewsPage({ item, did }: { item?: string; did?: boolean }) {
       if (old || visit.focus) reveal(visit, old?.key || visit.focus);
       else title.current?.focus({ preventScroll: true });
     } else {
-      const added = rows.find((r) => !before.some((old) => old.key === r.key));
+      const added = rows.find(
+        (r) =>
+          !before.some(
+            (old) =>
+              old.key === r.key ||
+              (isValueQuestion(r) && !visit.answers[old.key] && mark(old.key) === mark(r.key)),
+          ),
+      );
       if (added) say(t("news.new", { q: describeNeed(added, t, i18n.language).question }));
     }
     if (resolved) visit.answer(resolved, { action: "right" });
@@ -171,20 +197,31 @@ export function NewsPage({ item, did }: { item?: string; did?: boolean }) {
         </h1>
       </div>
       <RightsNotice />
+      {gone && (
+        <p className="need-error" role="alert" tabIndex={-1} ref={missing}>
+          {t("news.questionGone")}
+        </p>
+      )}
       {list.isPending ? (
         <Loading count={Math.min(3, count || 1)} />
       ) : list.isError && !rows.length ? (
         <Failed retry={() => void list.refetch()} />
-      ) : !rows.length && !notice ? (
+      ) : !rows.length && !notice && !gone ? (
         <p className="news-empty">{t("news.empty")}</p>
       ) : (
         <MovingRows
           className="needs"
           aria-label={t("nav.wait", { n: count })}
-          order={rows.map((row) => row.key).join(" ")}
+          order={rows.map(rowKey).join(" ")}
         >
           {rows.map((row) => (
-            <NeedRow key={row.key} row={row} id={id} visit={visit} />
+            <NeedRow
+              key={rowKey(row)}
+              row={row}
+              id={id}
+              visit={visit}
+              retry={list.isError && visit.checking.has(row.key)}
+            />
           ))}
         </MovingRows>
       )}

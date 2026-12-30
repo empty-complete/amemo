@@ -1,6 +1,9 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { column, openColumn } from "./frame";
-import { openPlace } from "./settings";
+import { fileName, pickerPdf, pickerReady, repeated } from "./picker-pdf";
+import { MOCK_APP, stillProfile } from "./russian-profile";
+import { chooseValue, selectButton } from "./select";
+import { closeSettings, openPlace } from "./settings";
 
 const E3 = "atm:0193b7c2-5e1a-7d40-9f2e-000000000003";
 const N1 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000001e";
@@ -274,6 +277,683 @@ test("«Отмена» of a joining from the history: the pencil opens the edito
   await pencil(page).click();
   await expect(page.getByRole("textbox", { name: "Текст записи" })).toBeVisible();
   await expect(page.locator(".rec__page--still")).toHaveCount(0);
+});
+
+function sourceFoot(foot: Element) {
+  const css = getComputedStyle(foot);
+  const box = foot.getBoundingClientRect();
+  const px = Number.parseFloat;
+  const left = box.left + px(css.paddingLeft);
+  const right = box.right - px(css.paddingRight);
+  const buttons = Array.from(foot.querySelectorAll("button"), (button) => {
+    const style = getComputedStyle(button);
+    const { left, right, top, bottom, width, height } = button.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(button);
+    const label = range.getBoundingClientRect();
+    const start = px(style.paddingLeft) + px(style.borderLeftWidth);
+    const end = px(style.paddingRight) + px(style.borderRightWidth);
+    const middle = (label.top + label.bottom) / 2;
+    const whole =
+      label.width > 0 &&
+      label.left >= left + start - 1 &&
+      label.right <= right - end + 1 &&
+      label.top >= top &&
+      label.bottom <= bottom &&
+      [...range.getClientRects()].every((rect) => rect.top < middle && rect.bottom > middle);
+    const center = left + width / 2;
+    const hit = [top + 3, bottom - 3].every((y) => button.contains(document.elementFromPoint(center, y)));
+    return { left, right, top, bottom, width, height, whole, hit, needed: start + label.width + end };
+  });
+  const fits = box.left >= -1 && box.right <= innerWidth + 1 && foot.scrollWidth <= foot.clientWidth + 1;
+  return { buttons, left, right, gap: px(css.columnGap), rowGap: px(css.rowGap), fits };
+}
+
+async function checkSourceFoot(foot: Locator, width: number, touch: boolean, count: 1 | 3) {
+  const narrow = width <= 704;
+  await expect(async () => {
+    const { buttons, left, right, gap, rowGap, fits } = await foot.evaluate(sourceFoot);
+    expect(fits).toBe(true);
+    expect(buttons).toHaveLength(count);
+    const [cancel, other, add] = buttons;
+    if (!cancel) throw new Error("Missing Cancel");
+    const room = right - left;
+    expect(gap).toBe(8);
+    for (const button of buttons) {
+      expect(button.whole).toBe(true);
+      expect(button.hit).toBe(true);
+      expect(button.height).toBeGreaterThanOrEqual(narrow || touch ? 44 : 32);
+      expect(button.left).toBeGreaterThanOrEqual(left - 1);
+      expect(button.right).toBeLessThanOrEqual(right + 1);
+      if (!narrow || count === 1) expect(button.width).toBeCloseTo(Math.max(168, button.needed), 0);
+    }
+    if (!other || !add) {
+      expect(cancel.right).toBeCloseTo(right, 0);
+      return;
+    }
+    expect(other.top).toBeCloseTo(cancel.top, 0);
+    expect(other.left - cancel.right).toBeCloseTo(gap, 0);
+    expect(other.width).toBeCloseTo(cancel.width, 0);
+    expect(add.right).toBeCloseTo(right, 0);
+    const third = (room - 2 * gap) / 3;
+    const widest = Math.max(...buttons.map((button) => button.needed));
+    const wrapped = add.top > cancel.top + 1;
+    // At a fractional pixel boundary either layout can be correct after rounding.
+    if (!narrow || Math.abs(widest - third) > 0.5) expect(wrapped).toBe(narrow && widest > third);
+    if (narrow) expect(cancel.left).toBeCloseTo(left, 0);
+    if (wrapped) {
+      expect(other.right).toBeCloseTo(right, 0);
+      expect(add.top - other.bottom).toBeCloseTo(rowGap, 0);
+      expect(add.width).toBeCloseTo(room, 0);
+    } else {
+      expect(add.top).toBeCloseTo(cancel.top, 0);
+      expect(add.left - other.right).toBeCloseTo(gap, 0);
+      expect(add.width).toBeCloseTo(cancel.width, 0);
+    }
+  }).toPass({ timeout: WINDOW });
+}
+
+/** Measure the visible type and make sure only the PDF scrolls while there is room for the page. */
+async function checkPdfRoom(dialog: Locator, minimum: number, letter = 11) {
+  await expect(async () => {
+    const layout = await dialog.evaluate((el) => {
+      const doc = el.querySelector(".pdf__doc");
+      const sheet = doc?.querySelector('[data-page="1"]');
+      const canvas = sheet?.querySelector("canvas");
+      const layer = sheet?.querySelector(".textLayer");
+      const text = [...(layer?.querySelectorAll("span") ?? [])].find((s) =>
+        s.textContent?.includes("Метеостанция"),
+      );
+      if (!doc || !canvas || !layer || !text) throw new Error("Missing the manual's first paragraph");
+      const view = doc.getBoundingClientRect();
+      const ink = canvas.getBoundingClientRect();
+      const overlay = layer.getBoundingClientRect();
+      const line = text.getBoundingClientRect();
+      const boxes = [
+        document.documentElement,
+        el.closest(".modal"),
+        el,
+        ...el.querySelectorAll(".pick__place, .pick__preview, .pdf, .pdf__bar, .pick__edit"),
+      ];
+      return {
+        height: doc.clientHeight,
+        letter: line.height,
+        start: (layer.querySelector("mark.q")?.getBoundingClientRect() ?? line).left - view.left,
+        ink: [ink.left, ink.top, ink.width, ink.height],
+        overlay: [overlay.left, overlay.top, overlay.width, overlay.height],
+        resolution: canvas.width / devicePixelRatio - ink.width,
+        across: doc.scrollWidth > doc.clientWidth,
+        down: doc.scrollHeight > doc.clientHeight,
+        fits: boxes.every(
+          (box) => box && box.scrollWidth <= box.clientWidth + 1 && box.scrollHeight <= box.clientHeight + 1,
+        ),
+      };
+    });
+    expect(layout.fits).toBe(true);
+    expect(layout.height).toBeGreaterThan(minimum);
+    expect(layout.letter).toBeGreaterThanOrEqual(letter - 0.5);
+    expect(layout.start).toBeGreaterThanOrEqual(-1);
+    expect(layout.start).toBeLessThan(48);
+    expect(layout.resolution).toBeGreaterThanOrEqual(-2);
+    for (const [i, side] of layout.ink.entries()) {
+      expect(Math.abs((layout.overlay[i] ?? Number.NaN) - side)).toBeLessThan(1.5);
+    }
+    expect(layout.across && layout.down).toBe(true);
+  }).toPass({ timeout: WINDOW });
+}
+
+async function selectHeading(line: Locator, field: Locator, touch: boolean) {
+  if (touch) {
+    // Synthetic touch events and a moving range exercise the handlers, not native long-press recognition.
+    await line.evaluate((el) => {
+      const node = el.firstChild as Text;
+      const at = node.data.indexOf("Комплект");
+      el.dispatchEvent(new Event("touchstart", { bubbles: true }));
+      window.getSelection()?.setBaseAndExtent(node, at, node, at + 4);
+      el.dispatchEvent(new Event("touchend", { bubbles: true }));
+      el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    });
+    await expect(field).toHaveValue("Комп");
+    await line.evaluate(() => {
+      const sel = window.getSelection();
+      if (!sel?.focusNode || sel.toString() !== "Комп") throw new Error("Lost the selection handles");
+      sel.extend(sel.focusNode, sel.focusOffset + 4);
+    });
+  } else {
+    const box = await line.boundingBox();
+    if (!box) throw new Error("Missing PDF heading");
+    const y = box.y + box.height / 2;
+    const mouse = line.page().mouse;
+    await mouse.move(box.x + 1, y);
+    await mouse.down();
+    await mouse.move(box.x + box.width - 1, y, { steps: 8 });
+    await mouse.up();
+  }
+  await expect(field).toHaveValue(/Комплект/);
+  await field.focus();
+  await expect(line.locator("mark.q")).toContainText("Комплект");
+}
+
+async function phoneKeyboard(page: Page, height: number, top = 0) {
+  // The keyboard takes part of the layout viewport. Test the actual viewport listeners as well as the
+  // height variable written by React Aria. Each test has its own new page.
+  await page.locator(".modal-overlay:has(> .pick-pdf)").evaluate(
+    (overlay, size) => {
+      const screen = window.visualViewport;
+      if (!screen) throw new Error("Missing visual viewport");
+      for (const [key, value] of Object.entries(size)) {
+        Object.defineProperty(screen, key, { configurable: true, value });
+      }
+      screen.dispatchEvent(new Event("resize"));
+      screen.dispatchEvent(new Event("scroll"));
+      (overlay as HTMLElement).style.setProperty("--visual-viewport-height", `${size.height}px`);
+    },
+    { height, offsetTop: top },
+  );
+}
+
+async function checkPdfFocus(field: Locator, height: number, offset = 0) {
+  await expect(field).toBeFocused();
+  await expect.poll(() => uncovered(field)).toBe(true);
+  await expect(async () => {
+    const { start, top, bottom, foot, end } = await field.evaluate((el) => {
+      const bar = el.closest(".modal")?.querySelector(".modal__bar");
+      const foot = el.closest(".modal")?.querySelector(".modal__foot")?.getBoundingClientRect();
+      if (!bar || !foot) throw new Error("Missing window controls");
+      const box = el.getBoundingClientRect();
+      return {
+        start: bar.getBoundingClientRect().top,
+        top: box.top - bar.getBoundingClientRect().bottom,
+        bottom: foot.top - box.bottom,
+        foot: foot.height,
+        end: foot.bottom,
+      };
+    });
+    expect(start).toBeGreaterThanOrEqual(offset - 1);
+    expect(top).toBeGreaterThanOrEqual(-1);
+    expect(bottom).toBeGreaterThanOrEqual(-1);
+    expect(foot).toBeGreaterThanOrEqual(44);
+    expect(end).toBeLessThanOrEqual(offset + height + 1);
+    const actions = await field.page().locator(".pick-pdf .modal__foot").evaluate(sourceFoot);
+    expect(actions.buttons).toHaveLength(3);
+    expect(actions.buttons.every((button) => button.hit && button.whole)).toBe(true);
+    expect(await uncovered(field.page().locator(".pick-pdf .modal__bar > button"))).toBe(true);
+  }).toPass({ timeout: WINDOW });
+}
+
+for (const lang of ["ru", "en"] as const) {
+  test.describe(`source picker in ${lang}`, () => {
+    if (lang === "en") test.use({ locale: "en-US", storageState: stillProfile(MOCK_APP) });
+
+    test("the PDF and sheet keep the footer readable at every width", async ({ page, isMobile }) => {
+      const ru = lang === "ru";
+      const labels = ru ? ["Отмена", "Другой файл", "Добавить"] : ["Cancel", "Another file", "Add"];
+      await page.goto(`./new?about=${encodeURIComponent(E3)}&kind=fact`);
+      await page.getByRole("button", { name: ru ? "Все поля" : "All fields" }).click();
+      await page.getByRole("button", { name: ru ? "Добавить источник" : "Add a source" }).click();
+      const dialog = page.getByRole("dialog", { name: ru ? "Источник" : "Source", exact: true });
+      const foot = dialog.locator(".modal__foot");
+      const buttons = foot.locator(":scope > button");
+      await expect(buttons).toHaveCount(1);
+      await expect(buttons).toHaveAccessibleName(ru ? "Отмена" : "Cancel");
+      for (const width of [360, 1440]) {
+        await page.setViewportSize({ width, height: 844 });
+        await checkSourceFoot(foot, width, isMobile, 1);
+      }
+      for (const [file, preview] of [
+        [/Руководство_МС-1\.pdf/, ".pdf__inner canvas"],
+        [/Наблюдения_ноябрь\.xlsx/, ".sheet tbody td"],
+      ] as const) {
+        await dialog.getByRole("button", { name: file }).click();
+        await expect(dialog.locator(preview).first()).toBeVisible({ timeout: 15_000 });
+        await expect(buttons).toHaveCount(3);
+        for (const [i, label] of labels.entries()) {
+          await expect(buttons.nth(i)).toHaveAccessibleName(label);
+          await expect(buttons.nth(i)).toHaveText(label, { useInnerText: true });
+          await expect(buttons.nth(i)).toBeEnabled();
+          await expect(buttons.nth(i)).toHaveCSS("border-top-width", "1px");
+        }
+        await page.evaluate(async () => void (await document.fonts.ready));
+        for (const width of [1440, 1024, 390, 360]) {
+          await page.setViewportSize({ width, height: 844 });
+          await checkSourceFoot(foot, width, isMobile, 3);
+          await dialog.evaluate((el) => {
+            const modal = el.closest(".modal");
+            if (modal) modal.scrollTop = modal.scrollHeight;
+          });
+          const field = dialog.locator(".pick__quote textarea, .pick__row input");
+          await expect(field).toBeInViewport({ ratio: 0.99 });
+          expect(await uncovered(field)).toBe(true);
+          const inputEnd = await field.evaluate((el) => el.getBoundingClientRect().bottom);
+          const footTop = await foot.evaluate((el) => el.getBoundingClientRect().top);
+          expect(inputEnd).toBeLessThanOrEqual(footTop + 1);
+        }
+        await buttons.first().press("Tab");
+        await expect(buttons.nth(1)).toBeFocused();
+        await page.keyboard.press("Tab");
+        await expect(buttons.last()).toBeFocused();
+        await buttons.nth(1).click();
+        await expect(buttons).toHaveCount(1);
+      }
+      await buttons.first().click();
+      await expect(dialog).toBeHidden();
+    });
+
+    for (const theme of ["light", "dark"] as const) {
+      test(`PDF text, selection and editing space in ${theme}`, async ({ page, isMobile }) => {
+        const ru = lang === "ru";
+        const dark = theme === "dark";
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await page.addInitScript((mode) => {
+          localStorage.setItem("amemo.theme", mode);
+          localStorage.removeItem("amemo.motion");
+        }, theme);
+        await page.goto(`./new?about=${encodeURIComponent(E3)}&kind=fact`);
+        await expect(page.locator("html")).toHaveAttribute("data-move", "fade");
+        await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+        await page.getByRole("button", { name: ru ? "Все поля" : "All fields" }).click();
+        const opener = page.getByRole("button", { name: ru ? "Добавить источник" : "Add a source" });
+        await opener.click();
+        const dialog = page.getByRole("dialog", { name: ru ? "Источник" : "Source", exact: true });
+        const button = (name: string) => dialog.getByRole("button", { name, exact: true });
+        await dialog.getByRole("button", { name: /Руководство_МС-1\.pdf/ }).click();
+        const doc = dialog.locator(".pdf__doc");
+        const go = dialog.getByRole("textbox", { name: ru ? "Перейти к странице" : "Go to page" });
+        const field = dialog.getByRole("textbox", { name: ru ? "Цитата" : "Quote", exact: true });
+        const heading = doc.locator('[data-page="1"] .textLayer span', { hasText: "Комплект" }).first();
+        const colors = button(ru ? "Как в файле" : "Original colours");
+        await expect(heading).toBeVisible({ timeout: 15_000 });
+        await expect(field).toHaveAttribute(
+          "placeholder",
+          ru ? "Выделите текст на странице" : "Select text on the page",
+        );
+        if (dark) {
+          await expect(colors).toBeVisible();
+          const canvas = doc.locator("canvas").first();
+          await expect(canvas).toHaveCSS("filter", /invert/);
+          await colors.click();
+          await expect(colors).toHaveAttribute("aria-pressed", "true");
+          await expect(canvas).not.toHaveCSS("filter", /invert/);
+          await colors.click();
+        } else await expect(colors).toBeHidden();
+        for (const width of isMobile ? [390, 360] : [1440, 1024]) {
+          await page.setViewportSize({ width, height: 844 });
+          await checkPdfRoom(dialog, width === 360 ? 390 : 430);
+          await expect(go).toHaveValue("1");
+          await expect(field).toBeInViewport({ ratio: 1 });
+          await checkSourceFoot(dialog.locator(".modal__foot"), width, isMobile, 3);
+          const controls = dialog.locator(".pdf__bar :is(button,input):visible, .modal__bar button");
+          for (const control of await controls.all()) {
+            expect(await uncovered(control)).toBe(true);
+            if (isMobile) {
+              const box = await control.boundingBox();
+              expect(box?.width).toBeGreaterThanOrEqual(44);
+              expect(box?.height).toBeGreaterThanOrEqual(44);
+            }
+          }
+        }
+        if (isMobile) {
+          await page.evaluate(() => {
+            document.documentElement.style.fontSize = "125%";
+          });
+          await checkPdfRoom(dialog, 300);
+        }
+        const top = () => field.evaluate((el) => el.getBoundingClientRect().top);
+        const before = await top();
+        await selectHeading(heading, field, isMobile);
+        const context = button(ru ? "Контекст" : "Context");
+        await expect(context).toHaveAttribute("aria-expanded", "false");
+        expect(await top()).toBeCloseTo(before, 0);
+        const zoom = button(ru ? "Крупнее" : "Zoom in");
+        if (isMobile) await zoom.tap();
+        else await zoom.press("Enter");
+        await checkPdfRoom(dialog, 300, 16.5);
+        await expect(heading.locator("mark.q")).toBeInViewport();
+        const left = await doc.evaluate((el) => el.scrollLeft);
+        await doc.press("ArrowRight");
+        await expect.poll(() => doc.evaluate((el) => el.scrollLeft)).toBeGreaterThan(left);
+        await button(ru ? "Уменьшить" : "Zoom out").click();
+        const full = button(ru ? "На весь экран" : "Full screen");
+        await full.press("Enter");
+        await expect(dialog.locator(".pdf[data-full]")).toBeVisible();
+        await expect(field).toBeHidden();
+        await page.keyboard.press("Escape");
+        await expect(full).toBeFocused();
+        await expect(field).toBeVisible();
+        await go.fill("2");
+        await go.press("Enter");
+        await expect(go).toHaveValue("2");
+        await expect(doc.locator('[data-page="2"]')).toBeInViewport();
+        await button(ru ? "Предыдущая страница" : "Previous page").click();
+        await expect(go).toHaveValue("1");
+        await button(ru ? "Следующая страница" : "Next page").click();
+        await expect(go).toHaveValue("2");
+        await field.focus();
+        if (isMobile) {
+          await phoneKeyboard(page, 390);
+          await checkPdfFocus(field, 390);
+        }
+        const selected = await field.inputValue();
+        await field.press("ControlOrMeta+End");
+        await field.press("Backspace");
+        await expect(field).toHaveValue(selected.slice(0, -1));
+        await field.press("Tab");
+        await expect(context).toBeFocused();
+        await context.press("Enter");
+        const prefix = dialog.getByRole("textbox", { name: ru ? "До цитаты" : "Before quote" });
+        const suffix = dialog.getByRole("textbox", { name: ru ? "После цитаты" : "After quote" });
+        await expect(prefix).toBeVisible();
+        await page.keyboard.press("Tab");
+        await expect(prefix).toBeFocused();
+        if (isMobile) await checkPdfFocus(prefix, 390);
+        await prefix.press("Tab");
+        await expect(suffix).toBeFocused();
+        if (isMobile) await checkPdfFocus(suffix, 390);
+        await button(ru ? "Добавить" : "Add").click();
+        await expect(dialog).toBeHidden();
+        const sources = page.getByRole("region", { name: ru ? "Источники" : "Sources", exact: true });
+        await expect(sources).toContainText(ru ? "стр. файла 1" : "file page 1");
+        await expect(sources.locator("q")).toHaveText(selected.slice(0, -1));
+        const again = sources.getByRole("button", { name: ru ? "Добавить источник" : "Add a source" });
+        await expect(again).toBeFocused();
+      });
+
+      test(`PDF fields above the keyboard after rotation in ${theme}`, async ({ page, isMobile }) => {
+        test.skip(!isMobile, "the phone keeps its layout viewport under the keyboard");
+        const ru = lang === "ru";
+        const width = theme === "light" ? 390 : 360;
+        const font = theme === "light" ? "125%" : "150%";
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await page.addInitScript((mode) => localStorage.setItem("amemo.theme", mode), theme);
+        await page.setViewportSize({ width, height: 844 });
+        await page.goto(`./new?about=${encodeURIComponent(E3)}&kind=fact`);
+        await page.getByRole("button", { name: ru ? "Все поля" : "All fields" }).click();
+        const opener = page.getByRole("button", { name: ru ? "Добавить источник" : "Add a source" });
+        await opener.press("Enter");
+        const dialog = page.getByRole("dialog", { name: ru ? "Источник" : "Source", exact: true });
+        const button = (name: string) => dialog.getByRole("button", { name, exact: true });
+        await dialog.getByRole("button", { name: /Руководство_МС-1\.pdf/ }).click();
+        const go = dialog.locator(".pdf__goto");
+        const field = dialog.locator(".pick__quote textarea");
+        const zoom = button(ru ? "Крупнее" : "Zoom in");
+        const full = button(ru ? "На весь экран" : "Full screen");
+        await expect(go).toBeVisible({ timeout: 15_000 });
+        await page.evaluate((size) => {
+          document.documentElement.style.fontSize = size;
+        }, font);
+        await field.fill("Проверка полей с клавиатурой");
+        await button(ru ? "Контекст" : "Context").press("Enter");
+        const inputs = dialog.locator(".pick__edit input");
+        await expect(inputs).toHaveCount(2);
+        const checkInputs = async (height: number, offset: number) => {
+          for (const input of [field, inputs.first(), inputs.last(), go]) {
+            await input.focus();
+            await checkPdfFocus(input, height, offset);
+          }
+        };
+        await phoneKeyboard(page, 275, 32);
+        await checkInputs(275, 32);
+        await field.focus();
+        await page.setViewportSize({ width: 844, height: width });
+        await phoneKeyboard(page, 220, 48);
+        await checkPdfFocus(field, 220, 48);
+        await checkInputs(220, 48);
+        await zoom.focus();
+        await expect.poll(() => uncovered(zoom)).toBe(true);
+        await zoom.tap();
+        await checkInputs(220, 48);
+        await full.focus();
+        await expect.poll(() => uncovered(full)).toBe(true);
+        await full.tap();
+        const screen = dialog.locator(".pdf[data-full]");
+        await go.focus();
+        const checkFull = async (height: number, offset: number) => {
+          await expect(go).toBeFocused();
+          await expect(async () => {
+            const box = await screen.boundingBox();
+            expect(box?.y).toBeCloseTo(offset, 0);
+            expect(box?.height).toBeCloseTo(height, 0);
+            const controls = screen.locator(".pdf__bar :is(input,button):enabled:visible");
+            for (const control of await controls.all()) expect(await uncovered(control)).toBe(true);
+          }).toPass({ timeout: WINDOW });
+        };
+        await checkFull(220, 48);
+        await button(ru ? "Уменьшить" : "Zoom out").tap();
+        await go.focus();
+        await checkFull(220, 48);
+        await phoneKeyboard(page, width);
+        await checkFull(width, 0);
+        await page.keyboard.press("Escape");
+        await expect(screen).toBeHidden();
+        await checkInputs(width, 0);
+        await page.setViewportSize({ width, height: 844 });
+        await phoneKeyboard(page, 844);
+        await checkInputs(844, 0);
+        await button(ru ? "Отмена" : "Cancel").tap();
+        await expect(opener).toBeFocused();
+      });
+    }
+  });
+}
+
+/** Check the glyphs under this particular line as well as the two rectangles of the sheet. */
+async function lineOnPaper(line: Locator) {
+  await expect(line).toBeInViewport({ ratio: 0.99 });
+  await expect
+    .poll(() =>
+      line.evaluate((el) => {
+        const canvas = el.closest(".pdf__sheet")?.querySelector("canvas");
+        const ctx = canvas?.getContext("2d");
+        if (!canvas || !ctx) return false;
+        const box = canvas.getBoundingClientRect();
+        const text = el.getBoundingClientRect();
+        const x = canvas.width / box.width;
+        const y = canvas.height / box.height;
+        const ink = ctx.getImageData(
+          (text.left - box.left) * x,
+          (text.top - box.top) * y,
+          text.width * x,
+          text.height * y,
+        );
+        return ink.data.some((value, i) => i % 4 === 0 && value < 160);
+      }),
+    )
+    .toBe(true);
+}
+
+for (const lang of ["ru", "en"]) {
+  test(`mixed PDF, repeated columns and a raster page in ${lang}`, async ({ page, isMobile }) => {
+    test.setTimeout(60_000);
+    const ru = lang === "ru";
+    const width = isMobile ? 360 : 1024;
+    await page.setViewportSize({ width, height: 844 });
+    await page.emulateMedia({ colorScheme: ru ? "light" : "dark", reducedMotion: "reduce" });
+    // The sample starts in Russian and serves uploaded bytes back to pdf.js from memory.
+    await page.goto(`./new?kind=fact&show=sample${ru ? "" : "&settings=general"}`);
+    if (!ru) {
+      await chooseValue(page, selectButton(page.locator(".setwin"), "Язык"), "en");
+      await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+      await closeSettings(page);
+    }
+    await page.getByRole("button", { name: ru ? "Все поля" : "All fields" }).click();
+    const opener = page.getByRole("button", { name: ru ? "Добавить источник" : "Add a source" });
+    await opener.press("Enter");
+    const dialog = page.getByRole("dialog", { name: ru ? "Источник" : "Source", exact: true });
+    const button = (name: string) => dialog.getByRole("button", { name, exact: true });
+    const doc = dialog.locator(".pdf__doc");
+    const go = dialog.locator(".pdf__goto");
+    const field = dialog.locator(".pick__quote textarea");
+    const sheet = (n: number) => doc.locator(`[data-page="${n}"]`);
+    const jump = async (n: number) => {
+      await go.fill(String(n));
+      await go.press("Enter");
+    };
+    const upload = async (year: number, pages: number) => {
+      const name = fileName(year);
+      await dialog.locator('input[type="file"]').setInputFiles({
+        name,
+        mimeType: "application/pdf",
+        buffer: pickerPdf(pages),
+      });
+      await pickerReady(page, 1);
+      const title = button(name);
+      if (isMobile) await title.tap();
+      else await title.press("Space");
+      const full = dialog.locator(".pick__name");
+      await expect(full).toHaveText(name);
+      await expect(full).toBeInViewport({ ratio: 1 });
+      expect(await full.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      expect(await uncovered(dialog.locator(".modal__bar > button"))).toBe(true);
+      const foot = await dialog.locator(".modal__foot").evaluate(sourceFoot);
+      expect(foot.buttons.every((b) => b.whole && b.hit)).toBe(true);
+      await page.keyboard.press("Escape");
+      await expect(title).toBeFocused();
+      await expect(full).toBeHidden();
+      await expect(field).toHaveValue("");
+      await lineOnPaper(sheet(1).getByText("Observation sheet 1", { exact: true }));
+    };
+    await upload(2025, 1000);
+    if (isMobile) {
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = "125%";
+      });
+    }
+    await expect(sheet(120).locator("canvas")).toHaveCount(0);
+    await jump(120);
+    await pickerReady(page, 120);
+    await expect(sheet(1).locator("canvas")).toHaveCount(0);
+    const columns = sheet(120).locator(".textLayer span", { hasText: repeated });
+    await expect(columns).toHaveCount(2);
+    await lineOnPaper(columns.first());
+    await button(ru ? "Следующая страница" : "Next page").click();
+    await pickerReady(page, 121);
+    await lineOnPaper(sheet(121).getByText("Observation sheet 121", { exact: true }));
+    await button(ru ? "Предыдущая страница" : "Previous page").click();
+    await pickerReady(page, 120);
+    await doc.evaluate((el) => {
+      el.scrollLeft = el.scrollWidth;
+    });
+    await lineOnPaper(columns.last());
+    await columns.last().evaluate((el) => {
+      el.dispatchEvent(new Event("touchstart", { bubbles: true }));
+      window.getSelection()?.selectAllChildren(el);
+      el.dispatchEvent(new Event("touchend", { bubbles: true }));
+      el.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    });
+    await expect(field).toHaveValue(repeated);
+    await field.focus();
+    await pickerReady(page, 120, repeated);
+    await expect(columns.first().locator("mark.q")).toHaveCount(0);
+    const edited = repeated.slice(0, -1);
+    await field.fill(edited);
+    await pickerReady(page, 120, edited);
+    await button(ru ? "Крупнее" : "Zoom in").click();
+    await pickerReady(page, 120, edited, 1.5);
+    await lineOnPaper(columns.last().locator("mark.q"));
+    // A scroll to an unmeasured row from the right, with a different sheet still carrying the quote.
+    await sheet(1000).evaluate((el) => {
+      const doc = el.closest(".pdf__doc");
+      if (doc) doc.scrollTop = (el as HTMLElement).offsetTop - 8;
+    });
+    await expect(go).toHaveValue("1000");
+    await expect(doc).toHaveAttribute("aria-busy", "false");
+    expect(await go.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    expect(await uncovered(go)).toBe(true);
+    expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await lineOnPaper(sheet(1000).getByText("Observation sheet 1000", { exact: true }));
+    await expect(sheet(120).locator("canvas, .textLayer")).toHaveCount(0);
+    expect(await doc.locator("canvas").count()).toBeLessThan(40);
+    for (const invalid of [0, 1001]) {
+      await jump(invalid);
+      await expect(go).toHaveValue("1000");
+    }
+    await expect(button(ru ? "Следующая страница" : "Next page")).toBeDisabled();
+    await jump(120);
+    await pickerReady(page, 120, edited, 1.5);
+    await lineOnPaper(columns.last().locator("mark.q"));
+    await expect(columns.first().locator("mark.q")).toHaveCount(0);
+    await field.fill("Observation sheet 120");
+    await button(ru ? "Уменьшить" : "Zoom out").click();
+    await pickerReady(page, 120, "Observation sheet 120");
+    await lineOnPaper(sheet(120).locator("mark.q"));
+    await field.clear();
+    await jump(1000);
+    await pickerReady(page, 1000);
+    await jump(3);
+    await pickerReady(page, 3);
+    await expect(sheet(3).locator(".textLayer span")).toHaveCount(0);
+    await expect(field).not.toHaveAttribute("placeholder");
+    const scan = sheet(3).locator("canvas");
+    await expect(scan).toBeInViewport();
+    expect(
+      await scan.evaluate((canvas) => {
+        if (!(canvas instanceof HTMLCanvasElement)) return false;
+        const image = canvas.getContext("2d")?.getImageData(canvas.width / 2, 0, 1, canvas.height);
+        return image?.data.some((value, i) => i % 4 === 0 && value < 100);
+      }),
+    ).toBe(true);
+    await field.fill("Handwritten survey note");
+    await button(ru ? "Другой файл" : "Another file").click();
+    await expect(dialog.getByRole("searchbox")).toBeFocused();
+    await upload(2026, 3);
+    await page.keyboard.press("Escape");
+    await expect(opener).toBeFocused();
+  });
+}
+
+test("длинное имя и PDF без текста: лист целиком, цитата вручную и возврат фокуса", async ({ page }) => {
+  // The walkthrough mock keeps uploaded bytes in memory and serves them back to pdf.js.
+  await page.setViewportSize({ width: 360, height: 844 });
+  await page.goto("./new?kind=fact&show=sample");
+  await page.getByRole("button", { name: "Все поля" }).click();
+  const opener = page.getByRole("button", { name: "Добавить источник" });
+  await opener.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Источник", exact: true });
+  const name = `Скан_${"наблюдений_за_ветром_".repeat(4)}2025.pdf`;
+  let blank = "%PDF-1.4\n";
+  const offsets = [
+    "<</Type/Catalog/Pages 2 0 R>>",
+    "<</Type/Pages/Kids[3 0 R]/Count 1>>",
+    "<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<<>>>>",
+  ].map((object, i) => {
+    const offset = String(blank.length).padStart(10, "0");
+    blank += `${i + 1} 0 obj\n${object}\nendobj\n`;
+    return `${offset} 00000 n \n`;
+  });
+  const xref = blank.length;
+  blank += `xref\n0 4\n0000000000 65535 f \n${offsets.join("")}`;
+  blank += `trailer\n<</Size 4/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF\n`;
+  await dialog.locator('input[type="file"]').setInputFiles({
+    name,
+    mimeType: "application/pdf",
+    buffer: Buffer.from(blank),
+  });
+  const doc = dialog.locator(".pdf__doc");
+  await expect(doc.locator("canvas")).toBeVisible({ timeout: 15_000 });
+  await expect(doc).toHaveAttribute("aria-busy", "false");
+  await expect(doc.locator(".textLayer span")).toHaveCount(0);
+  const heading = dialog.getByRole("heading", { name, exact: true });
+  const close = dialog.getByRole("button", { name: "Закрыть", exact: true });
+  const field = dialog.getByRole("textbox", { name: "Цитата", exact: true });
+  await expect(field).not.toHaveAttribute("placeholder");
+  for (const width of [390, 360]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(heading).toBeVisible();
+    expect(await uncovered(close)).toBe(true);
+    await expect.poll(() => doc.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await expect(field).toBeInViewport({ ratio: 1 });
+  }
+  const go = dialog.getByRole("textbox", { name: "Перейти к странице" });
+  await go.fill("9999");
+  await go.press("Enter");
+  await expect(go).toHaveValue("1");
+  await field.fill("Строка со скана");
+  await expect(field).toHaveValue("Строка со скана");
+  await expect(dialog.getByText("Цитаты нет")).toHaveCount(0);
+  await close.press("Enter");
+  await expect(dialog).toBeHidden();
+  await expect(opener).toBeFocused();
 });
 
 test("запись по шаблону пакета с источником-таблицей", async ({ page, isMobile }) => {

@@ -25,6 +25,7 @@ const pages = [
   `./new?about=${E3}`,
   "./news",
   "./news?needs=crowded",
+  "./news?needs=two_values",
   "./news?needs=backup",
   "./news?needs=failed",
   "./base",

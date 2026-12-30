@@ -14,7 +14,7 @@ import { renderWithApp } from "../../test/render";
 import { settingsWindow } from "../settings/store";
 import { Done } from "./Done";
 import { HOLD, useGuard } from "./guard";
-import { changeText, choice, describeNeed, type Need, shortId, together } from "./kinds";
+import { changeText, choice, describeNeed, type Need, shortId, together, values } from "./kinds";
 import { NewsPage } from "./NewsPage";
 import { openItems, reconcile, Visit } from "./state";
 import { Values } from "./Values";
@@ -72,8 +72,27 @@ test("measurements in questions stay together, including signs and thousands", (
   expect(together("При 5 °C: 1 860 мм ±2 %")).toBe("При 5\u00a0°C: 1\u00a0860\u00a0мм ±2\u00a0%");
 });
 
+test("the number at the end of a record name stays with its word", () => {
+  expect(together("«Опора 4» и «Опора № 4»")).toBe("«Опора\u00a04» и «Опора\u00a0№\u00a04»");
+  expect(together("“Tower 14”")).toBe("“Tower\u00a014”");
+});
+
 test("the two short groups match the id in settings", () => {
   expect(shortId("A".repeat(43))).toBe("2222 2222");
+});
+
+test("the file summary counts only the requests still waiting for an answer", () => {
+  const group = samples("crowded").find((row) => row.kind === "file") as Need;
+  const remaining = (n: number) => {
+    const row = { ...group, items: group.items.slice(-n), n };
+    return describeNeed(row, i18n.t, "ru").facts[0];
+  };
+  expect(remaining(4)?.rest).toBe("и ещё 1");
+  expect(remaining(4)?.files?.phoneRest).toBe("и ещё 3");
+  expect(remaining(2)?.rest).toBe("");
+  expect(remaining(2)?.files?.phoneRest).toBe("и ещё 1");
+  expect(remaining(1)?.files?.phoneRest).toBe("");
+  expect(remaining(1)?.files?.names[0]?.name).toBe("Схема трассы.dwg");
 });
 
 test("a document without a certain value quotes the claim and never invents a second number", () => {
@@ -104,6 +123,21 @@ test("a web citation and its open document use the address when there is no titl
   await user.click(cite);
   const panel = await screen.findByRole("complementary", { name: url });
   expect(within(panel).getByText(url)).toBeVisible();
+});
+
+test.each([1, 2])("the first page is named only for a multi-page source (%i pages)", async (pages) => {
+  needsMock.show("refuted");
+  const row = needsMock.rows[0] as Need;
+  row.place = { object: "obj:manual", title: null, version: 1, page: 1, quote: null };
+  server.use(
+    http.get("/api/v1/objects/manual", () =>
+      HttpResponse.json({ id: "manual", kind: "file", original_name: "Схема.pdf", pages, versions: [] }),
+    ),
+  );
+  await renderWithApp(<NewsPage />);
+  // The name and the page count come from the same response.
+  const name = pages === 1 ? "Схема.pdf" : "Схема.pdf стр. 1";
+  expect(await screen.findByRole("button", { name })).toBeVisible();
 });
 
 test("questions answered together can be undone separately, an earlier choice stands", () => {
@@ -256,6 +290,192 @@ test("a refusal stays beside the facts and an answer elsewhere names the person"
   expect(await screen.findByText("Принято · Ирина Волкова")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Отменить" })).toBeNull();
 });
+
+function phoneWindow() {
+  // The window can stay active even while removal of the focused button leaves focus on the body.
+  const active = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  const match = window.matchMedia.bind(window);
+  const media = vi.spyOn(window, "matchMedia").mockImplementation((query) => {
+    const result = match(query);
+    if (query === "(width < 44rem)") Object.defineProperty(result, "matches", { value: true });
+    return result;
+  });
+  return {
+    active,
+    restore() {
+      media.mockRestore();
+      active.mockRestore();
+    },
+  };
+}
+
+test.each(["list", "comparison"])("a retry in the document settles the %s only on success", async (entry) => {
+  needsMock.show("two_values");
+  needsMock.refuse = "changed";
+  const { key } = needsMock.rows[0] as Need;
+  const phone = phoneWindow();
+  try {
+    const user = userEvent.setup();
+    const list = entry === "list";
+    await renderWithApp(list ? <NewsPage /> : <Values item={key} />, "/news");
+    await user.click(await screen.findByRole("button", { name: /^Паспорт канатной дороги/ }));
+    const panel = screen.getByRole("complementary", { name: "Паспорт канатной дороги" });
+    const answer = within(panel).getByRole("button", { name: list ? /^12 м\/с,/ : "Верно это" });
+    await user.click(answer);
+    expect(await screen.findByRole("alert")).toBe(within(panel).getByRole("alert"));
+    expect(answer).toHaveFocus();
+    expect(needsMock.gone.size).toBe(0);
+    needsMock.refuse = null;
+    await ready();
+    await user.keyboard("{Enter}");
+    const undo = await screen.findByRole("button", { name: "Отменить" });
+    await waitFor(() => expect(undo).toHaveFocus());
+    expect(needsMock.gone.has(key)).toBe(true);
+    expect(panel).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+    await ready();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(needsMock.gone.has(key)).toBe(false));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Отменить" })).toBeNull());
+    expect(await screen.findByRole("button", { name: /^Паспорт канатной дороги/ })).toBeEnabled();
+  } finally {
+    phone.restore();
+  }
+});
+
+test.each(["list", "comparison"])("an answer elsewhere leaves the inactive %s alone", async (entry) => {
+  needsMock.show("two_values");
+  needsMock.refuse = "already";
+  const { key } = needsMock.rows[0] as Need;
+  const phone = phoneWindow();
+  try {
+    const user = userEvent.setup();
+    const list = entry === "list";
+    await renderWithApp(list ? <NewsPage /> : <Values item={key} />, "/news");
+    await user.click(await screen.findByRole("button", { name: /^Паспорт канатной дороги/ }));
+    const panel = screen.getByRole("complementary", { name: "Паспорт канатной дороги" });
+    server.use(
+      http.post("*/api/v1/needs/:key", () => {
+        phone.active.mockReturnValue(false);
+      }),
+    );
+    await user.click(within(panel).getByRole("button", { name: list ? /^12 м\/с,/ : "Верно это" }));
+    await waitFor(() => expect(panel).not.toBeInTheDocument());
+    expect(screen.getByText(/Выбрано.*Ирина Волкова/)).toBeVisible();
+    expect(document.activeElement).toBe(document.body);
+  } finally {
+    phone.restore();
+  }
+});
+
+test("the changed value moves focus off the answer when the window becomes active again", async () => {
+  needsMock.show("two_values");
+  const row = needsMock.rows[0] as Need;
+  const next = structuredClone(row);
+  next.key += ".22222222";
+  const side = values(next, "two_values").sides[0];
+  if (!side) throw new Error("Missing first side");
+  side.value.amount = 18;
+  const phone = phoneWindow();
+  try {
+    const user = userEvent.setup();
+    const { client } = await renderWithApp(<Values item={row.key} />, "/news");
+    await user.click(await screen.findByRole("button", { name: /^Паспорт канатной дороги/ }));
+    const panel = screen.getByRole("complementary", { name: "Паспорт канатной дороги" });
+    const answer = within(panel).getByRole("button", { name: "Верно это" });
+    answer.focus();
+    phone.active.mockReturnValue(false);
+    needsMock.rows = [next];
+    await act(() => client.refetchQueries({ queryKey: ["needs"] }));
+    const notice = await within(panel).findByRole("alert");
+    expect(document.activeElement).toBe(answer);
+    phone.active.mockReturnValue(true);
+    window.dispatchEvent(new Event("focus"));
+    expect(notice).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(needsMock.gone.size).toBe(0);
+  } finally {
+    phone.restore();
+  }
+});
+
+test("a second press cannot post the refused revision while the next read is pending", async () => {
+  needsMock.show("two_values");
+  const row = needsMock.rows[0] as Need;
+  const sent: string[] = [];
+  let release = () => {};
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let reading = false;
+  server.use(
+    http.post("*/api/v1/needs/:key", ({ params }) => {
+      sent.push(String(params.key));
+      return HttpResponse.json({ code: "changed" }, { status: 409 });
+    }),
+    http.get("*/api/v1/needs", async () => {
+      if (!sent.length) return;
+      reading = true;
+      await pending;
+    }),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<NewsPage />, "/news");
+  try {
+    const answer = await screen.findByRole("button", { name: /^12 м\/с,/ });
+    await user.click(answer);
+    await waitFor(() => expect(reading).toBe(true));
+    await ready();
+    await user.click(answer);
+    expect(sent).toEqual([row.key]);
+  } finally {
+    release();
+  }
+  expect(await screen.findByRole("alert")).toHaveTextContent("Не получилось");
+  expect(sent).toEqual([row.key]);
+});
+
+for (const entry of ["list", "comparison"]) {
+  test.each(["version", "removed"])(`the %s source closes with an explanation in ${entry}`, async (why) => {
+    needsMock.show("two_values");
+    const row = needsMock.rows[0] as Need;
+    const next = structuredClone(row);
+    row.key += ".11111111";
+    next.key += ".22222222";
+    const first = values(next, "two_values").sides[0];
+    if (!first?.place) throw new Error("Missing citation");
+    if (why === "version") first.place.version = 2;
+    else first.place = null;
+    first.value.amount = 18;
+    const sent: string[] = [];
+    server.use(
+      http.post("*/api/v1/needs/:key", ({ params }) => {
+        sent.push(String(params.key));
+        needsMock.rows = [next];
+        return HttpResponse.json({ code: "changed" }, { status: 409 });
+      }),
+    );
+    const user = userEvent.setup();
+    const list = entry === "list";
+    await renderWithApp(list ? <NewsPage /> : <Values item={row.key} />, "/news");
+    await user.click(await screen.findByRole("button", { name: /^Паспорт канатной дороги/ }));
+    const panel = screen.getByRole("complementary", { name: "Паспорт канатной дороги" });
+    const answers = screen.getAllByRole("button", { name: list ? /^12 м\/с,/ : "Верно это" });
+    const answer = answers[0];
+    if (!answer) throw new Error("Missing answer");
+    await user.click(answer);
+    const message = await screen.findByText(
+      why === "version"
+        ? "Вопрос и источник изменились. Сверьте значения заново."
+        : "Вопрос изменился. Прежнего источника больше нет.",
+    );
+    expect(message).toHaveFocus();
+    expect(panel).not.toBeInTheDocument();
+    expect(screen.getAllByRole("alert")).toEqual([message]);
+    await user.keyboard("{Enter}");
+    expect(sent).toEqual([row.key]);
+  });
+}
 
 test("granting access needs a second press and the code is only in the question", async () => {
   needsMock.show("signin");

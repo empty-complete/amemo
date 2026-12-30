@@ -21,9 +21,11 @@ export type Button = { label: string; action: Action };
 /** as: a value, or the words of a document; neither is cut (news.css). */
 export type Fact = {
   text: string;
+  ref?: string;
   place?: Place | null;
   path?: boolean;
   rest?: string;
+  files?: { names: { key: string; name: string }[]; phoneRest: string };
   as?: "value" | "quote";
 };
 type Target = "record" | "values" | "documents" | "team" | "autobackup";
@@ -63,6 +65,7 @@ export const cut = (text: string) =>
   text.length <= 60 ? text : `${text.slice(0, 60).replace(/\s+\S*$/, "")}…`;
 export const together = (text: string) =>
   drawTitle(text)
+    .replace(/([\p{L}№]) (?=(?:№ )?\d+(?:[»”]|$))/gu, "$1\u00a0")
     .replace(/(\d) (?=\p{L})/gu, "$1\u00a0")
     .replace(/(^|\s)(в|к|с|у|о|из|на|по|от|до|за|для) (?=\p{L})/giu, "$1$2\u00a0")
     .replace(/(\p{L})\/(?=\p{L})/gu, "$1/\u2060")
@@ -126,8 +129,11 @@ export function describeNeed(row: Need, t: TFunction, lang: string, inside = fal
   };
   const day = (at: string | null) => (at ? dayText(at, lang, { month: "short" }) : "");
   const names = (get: (one: Need) => string, limit = 3) => {
-    const text = items.slice(0, limit).map(get).join(", ");
-    facts = [{ text, rest: n > limit ? t("news.andMore", { n: n - limit }) : "" }];
+    const shown = items.slice(0, limit).map((one) => ({ key: one.key, name: get(one) }));
+    const rest = (count: number) => (n > count ? t("news.andMore", { n: n - count }) : "");
+    const text = shown.map((one) => one.name).join(", ");
+    const files = kind === "file" ? { names: shown, phoneRest: rest(1) } : undefined;
+    facts = [{ text, rest: rest(shown.length), files }];
   };
   const crystalFact = t("news.crystal", { name: crystal });
   switch (kind as Kind) {
@@ -295,6 +301,7 @@ export function describeNeed(row: Need, t: TFunction, lang: string, inside = fal
       if (amounts.length === 2 && amounts.every((v) => v && v.length <= 15)) {
         either(amounts[0] ?? "", amounts[1] ?? "");
         facts = sides.map((s, i) => ({
+          ref: s.ref,
           text: `${amounts[i]} –${s.place ? "" : ` ${s.title ?? word("here")}`}`,
           place: s.place,
           as: s.place ? "value" : undefined,

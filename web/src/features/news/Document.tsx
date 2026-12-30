@@ -1,6 +1,17 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { lazy, type ReactNode, Suspense, useEffect, useRef, useState } from "react";
+import {
+  lazy,
+  type ReactNode,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { contentUrl, q } from "../../api/queries";
 import { AuthedImg } from "../../ui/FileLink";
@@ -8,9 +19,50 @@ import { Icon } from "../../ui/icons";
 import { useDocumentNames } from "../source/documentNames";
 import { TextFragment } from "../source/TextFragment";
 import type { Place } from "./kinds";
+import { ShortName } from "./ShortName";
 import "../source/source.css";
 
 const PdfPage = lazy(() => import("../source/PdfPage"));
+
+// Only an open document needs to watch the switch from beside the sheet to covering it (news.css).
+const coversSheet = () => window.matchMedia("(width < 44rem)");
+const watch = (change: () => void) => {
+  const media = coversSheet();
+  media.addEventListener("change", change);
+  return () => media.removeEventListener("change", change);
+};
+const idle = () => () => {};
+export const useDocumentFooter = (open: boolean) =>
+  useSyncExternalStore(open ? watch : idle, () => open && coversSheet().matches);
+
+// The document may be inside the question itself. Leave its ancestors and the app bar alone.
+function coverSheet(panel: HTMLElement) {
+  const page = panel.closest(".news-page");
+  if (!page) return;
+  const sheet = page.closest(".main__in") ?? page;
+  const covered = new Set<Element>();
+  const cover = (child: Element) => {
+    if (child.contains(panel) || child.hasAttribute("inert")) return;
+    child.setAttribute("inert", "");
+    covered.add(child);
+  };
+  // A notice or another question can arrive while the document is open.
+  const observer = new MutationObserver((changes) => {
+    for (const change of changes) {
+      for (const node of change.addedNodes) if (node instanceof Element) cover(node);
+    }
+  });
+  for (let parent = panel.parentElement; parent; parent = parent.parentElement) {
+    for (const child of parent.children) cover(child);
+    observer.observe(parent, { childList: true });
+    if (parent === sheet) break;
+  }
+  return () => {
+    observer.disconnect();
+    for (const child of covered) child.removeAttribute("inert");
+    covered.clear();
+  };
+}
 
 function usePlace(place: Place) {
   const id = place.object.replace(/^obj:/, "");
@@ -31,9 +83,10 @@ export function Citation({
 }) {
   const { t } = useTranslation();
   const { name, file } = usePlace(place);
-  const short = name.length > 16 && name.includes(" ") ? `${name.split(" ")[0]}…` : name;
+  const word = name.length > 16 ? name.split(" ", 1)[0] : name;
+  const short = word && word !== name ? `${word.replace(/[.…]+$/u, "")}…` : name;
   const page = place.page && (place.page > 1 || (file.data?.pages ?? 0) > 1) ? place.page : null;
-  const suffix = page ? `, ${t("news.page", { n: page })}` : "";
+  const number = page ? t("news.page", { n: page }) : "";
   return (
     <button
       type="button"
@@ -43,14 +96,14 @@ export function Citation({
       data-whole={name}
       onClick={(e) => onOpen(place, e.currentTarget)}
     >
-      {/* the short name is only for the eye: a screen reader hears the whole one, with its page */}
-      <span data-name="">{brief ? name + suffix : name}</span>
+      {/* Only the short form has a comma. A reader gets the full name and the same page. */}
+      <span data-name="">{brief && number ? `${name}, ${number}` : name}</span>
       <span className="news-short" aria-hidden="true">
-        {short}
+        <ShortName name={short} comma={!!number} />
       </span>
-      {suffix && (
+      {number && (
         <span className="news-page-number" aria-hidden={brief || undefined}>
-          {suffix}
+          {number}
         </span>
       )}
       <Icon name="chev" size={14} />
@@ -61,11 +114,11 @@ export function Citation({
 export function Document({
   place,
   close,
-  children,
+  footer,
 }: {
   place: Place;
   close: () => void;
-  children?: ReactNode;
+  footer?: { question: string; error: string; actions: ReactNode };
 }) {
   const { t } = useTranslation();
   const { id, name, file } = usePlace(place);
@@ -75,22 +128,41 @@ export function Document({
   const pdf = file.data?.media_type === "application/pdf";
   const navigate = useNavigate();
   const x = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    x.current?.focus();
-  }, []);
+  const full = !!footer;
+  const uncover = useRef<(() => void) | undefined>(undefined);
+  // Keep the focus in the document if the focused footer disappears or the sheet is covered.
+  const first = useRef(true);
+  useLayoutEffect(() => {
+    const panel = x.current?.closest("aside");
+    if (!panel) return;
+    const active = document.activeElement;
+    const behind = full && panel.closest(".news-page")?.contains(active) && !panel.contains(active);
+    if (first.current || active === document.body || behind) x.current?.focus({ preventScroll: true });
+    first.current = false;
+    uncover.current = full ? coverSheet(panel) : undefined;
+    return uncover.current;
+  }, [full]);
+  const dismiss = useCallback(() => {
+    uncover.current?.();
+    close();
+  }, [close]);
   useEffect(() => {
     const esc = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.defaultPrevented) close();
+      if (e.key === "Escape" && !e.defaultPrevented) dismiss();
     };
     document.addEventListener("keydown", esc);
     return () => document.removeEventListener("keydown", esc);
-  }, [close]);
-  const quotes = place.quote && page === (place.page ?? 1) ? [place.quote] : [];
+  }, [dismiss]);
+  // A retry must not ask TextFragment to mark and scroll to the same quote again.
+  const quotes = useMemo(
+    () => (place.quote && page === (place.page ?? 1) ? [place.quote] : []),
+    [place.quote, place.page, page],
+  );
   return (
     <aside className="news-document" aria-label={name}>
       <header>
         <strong data-tip="">{name}</strong>
-        <button type="button" ref={x} aria-label={t("news.close")} onClick={close}>
+        <button type="button" ref={x} aria-label={t("news.close")} onClick={dismiss}>
           <Icon name="close" />
         </button>
       </header>
@@ -133,7 +205,17 @@ export function Document({
           <TextFragment id={id} version={n} page={page} quotes={quotes} />
         )}
       </div>
-      {children && <footer>{children}</footer>}
+      {footer && (
+        <footer>
+          <strong>{footer.question}</strong>
+          {footer.error && (
+            <span className="need-error" role="alert" tabIndex={-1}>
+              {footer.error}
+            </span>
+          )}
+          {footer.actions}
+        </footer>
+      )}
     </aside>
   );
 }

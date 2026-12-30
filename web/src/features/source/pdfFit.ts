@@ -31,7 +31,8 @@ export function pdfFit(width: number, items: Item[], origin = 0, unit = 1) {
     }
   }
   const read = Math.max(width * MIN_READ, right - left);
-  return { read, left: Math.max(0, Math.min(width - read, (left + right - read) / 2)), measured: true, min };
+  const margin = Math.max(0, Math.min(width - read, (left + right - read) / 2));
+  return { read, left: margin, start: left, measured: true, min };
 }
 
 export type PageSize = { w: number; h: number } & ReturnType<typeof pdfFit>;
@@ -46,13 +47,24 @@ export function addPage(layout: Layout, n: number, size: PageSize, paper: number
   return { widest, sizes: new Map(layout.sizes).set(n, size) };
 }
 
-export function pageScale(layout: Layout, n: number, paper: number, room: number, panel = true, first = n) {
+export function pageScale(layout: Layout, n: number, paper: number, room: number, floor = true, first = n) {
   const size = layout.sizes.get(n);
   const own = size && !common(size, paper);
   const read = own ? size.read : Math.max(layout.widest, paper * MIN_READ);
   // Соседние листы могут загрузиться раньше страницы цитаты, но не задают размер букв.
   const min = own ? size.min : (layout.sizes.get(first)?.min ?? 0);
-  return Math.max(room / read, panel ? min : 0);
+  return Math.max(room / read, floor ? min : 0);
+}
+
+/** При увеличении широкой страницы в окне сразу видно начало строки, даже в правой колонке. */
+export function pickerLeft(size: PageSize, scale: number, width: number) {
+  const gap = (width - size.read * scale) / 2;
+  return gap < 0 && size.start !== undefined ? size.start * scale - 8 : size.left * scale - Math.max(0, gap);
+}
+
+/** Запас разрешения для минимального размера букв. Ограничиваем его и на листе с очень мелким текстом. */
+export function drawRatio(draw: number, min: number, zoom: number) {
+  return Math.min(2, Math.max(1, (min * zoom) / draw));
 }
 
 /** Начало цитаты в долях ширины листа не зависит от масштаба. */

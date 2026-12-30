@@ -1,9 +1,12 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import { useState } from "react";
 import objects from "../../mocks/fixtures/objects-b.json";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import type { Pos } from "../source/quote";
+import type { PickText } from "../source/Selection";
 import { SourcePicker } from "./SourcePicker";
 import { uploadObject } from "./uploadObject";
 
@@ -13,14 +16,18 @@ vi.mock("../source/PdfPage", () => ({
   default: ({
     page,
     quotePage,
+    quoteAnchor,
     url,
     onSelectText,
+    onSelectable,
     onPage,
   }: {
     page: number;
     quotePage: number;
+    quoteAnchor?: Pos;
     url: string;
-    onSelectText?: (s: string, n: number, spans: string[]) => void;
+    onSelectText?: PickText;
+    onSelectable?: (available: boolean) => void;
     onPage?: (n: number) => void;
   }) => (
     <>
@@ -28,11 +35,22 @@ vi.mock("../source/PdfPage", () => ({
         type="button"
         data-url={url}
         data-quote-page={quotePage}
-        onClick={() => onSelectText?.("Первая цитата", page, ["Первая цитата.", "Другие слова"])}
+        data-anchor={quoteAnchor?.span}
+        onClick={() => {
+          onSelectable?.(true);
+          const words = ["Первая цитата.", "Первая цитата.", "Другие слова"];
+          onSelectText?.("Первая цитата", page, words, { span: 1, offset: 0 });
+        }}
       >
         выделить на странице {page}
       </button>
-      <button type="button" onClick={() => onPage?.(2)}>
+      <button
+        type="button"
+        onClick={() => {
+          onSelectable?.(false);
+          onPage?.(2);
+        }}
+      >
         Следующая страница
       </button>
       <button
@@ -91,6 +109,8 @@ test.each([
   const field = screen.getByRole("textbox", { name: "Цитата" });
   if (quote !== "Первая цитата") fireEvent.change(field, { target: { value: quote } });
   expect(select).toHaveAttribute("data-quote-page", page);
+  if (page === "1") expect(select).toHaveAttribute("data-anchor", "1");
+  else expect(select).not.toHaveAttribute("data-anchor");
   await user.click(screen.getByRole("button", { name: "Добавить" }));
   expect(pick).toHaveBeenCalledWith(
     expect.objectContaining({ selectors: [{ type: "page", value: page }], quote }),
@@ -109,6 +129,39 @@ test("введённая вручную цитата следует за счё�
   await user.click(screen.getByRole("button", { name: "Добавить" }));
   expect(pick).toHaveBeenCalledWith(
     expect.objectContaining({ selectors: [{ type: "page", value: "2" }], quote: "Вторая цитата" }),
+  );
+});
+
+test("PDF: контекст открывается после поля и остаётся у цитаты при переходе на другой лист", async () => {
+  const user = userEvent.setup();
+  const pick = vi.fn();
+  await renderWithApp(<SourcePicker open onClose={() => {}} onPick={pick} />);
+  await user.click(await screen.findByRole("button", { name: /Руководство_МС-1.pdf/ }));
+  const select = await screen.findByRole("button", { name: "выделить на странице 1" });
+  const quote = screen.getByRole("textbox", { name: "Цитата" });
+  expect(quote).not.toHaveAttribute("placeholder");
+  expect(screen.queryByRole("button", { name: "Контекст" })).toBeNull();
+  await user.click(select);
+  expect(quote).toHaveValue("Первая цитата");
+  expect(quote).toHaveAttribute("placeholder", "Выделите текст на странице");
+  await user.click(quote);
+  await user.tab();
+  const context = screen.getByRole("button", { name: "Контекст" });
+  expect(context).toHaveFocus();
+  await user.keyboard("{Enter}");
+  await user.type(screen.getByRole("textbox", { name: "До цитаты" }), "Начало");
+  await user.type(screen.getByRole("textbox", { name: "После цитаты" }), "Конец");
+  await user.click(context);
+  await user.click(screen.getByRole("button", { name: "Следующая страница" }));
+  expect(quote).not.toHaveAttribute("placeholder");
+  await user.click(screen.getByRole("button", { name: "Добавить" }));
+  expect(pick).toHaveBeenCalledWith(
+    expect.objectContaining({
+      selectors: [{ type: "page", value: "1" }],
+      quote: "Первая цитата",
+      prefix: "Начало",
+      suffix: "Конец",
+    }),
   );
 });
 
@@ -164,6 +217,207 @@ test("таблица: протяжка по ячейкам — лист и ди�
       ],
     }),
   );
+});
+
+const uploadInput = () => screen.getByLabelText("Добавить файл", { selector: "input" });
+const slowFile = new File(["A"], "A.pdf", { type: "application/pdf" });
+const uploaded: Awaited<ReturnType<typeof uploadObject>> = {
+  id: "0193b7c2-5e1a-7d40-9f2e-0000000000ff",
+  kind: "file",
+  original_name: slowFile.name,
+  media_type: slowFile.type,
+  versions: [{ n: 1, digest: "sha256:abc", size: 1, recorded_at: "2026-03-01T00:00:00Z" }],
+  uploaded_version: 1,
+};
+
+function delayUpload() {
+  let finish!: (fail: boolean) => void;
+  const pending = new Promise<typeof uploaded>((resolve, reject) => {
+    finish = (fail) => (fail ? reject(new Error("Ошибка A")) : resolve(uploaded));
+  });
+  vi.mocked(uploadObject).mockReturnValueOnce(pending);
+  return async (fail: boolean) => {
+    await act(async () => {
+      finish(fail);
+      await pending.catch(() => {});
+    });
+  };
+}
+
+const linkButton = () => screen.getByRole("button", { name: "Ссылка или DOI" });
+const address = () => screen.getByRole("textbox", { name: "Ссылка или DOI" });
+const linkQuote = () => screen.getByRole("textbox", { name: /^Цитата —/ });
+
+test.each([true, false])("поздний ответ PDF не вытесняет незавершённую ссылку (ошибка %s)", async (fail) => {
+  const user = userEvent.setup();
+  const pick = vi.fn();
+  const finish = delayUpload();
+  await renderWithApp(<SourcePicker open onClose={() => {}} onPick={pick} />);
+  await user.upload(uploadInput(), slowFile);
+  await user.click(linkButton());
+  const identifier = "https://example.org/tower";
+  await user.type(address(), identifier);
+  await user.type(linkQuote(), "У верхней опоры");
+  await finish(fail);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(address()).toHaveValue(identifier);
+  expect(linkQuote()).toHaveFocus();
+  expect(linkQuote()).toHaveValue("У верхней опоры");
+  await user.keyboard(" два датчика");
+  expect(pick).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Добавить" }));
+  expect(pick).toHaveBeenCalledTimes(1);
+  expect(pick).toHaveBeenCalledWith({
+    object: "",
+    object_name: identifier,
+    object_version: 1,
+    identifier,
+    quote: "У верхней опоры два датчика",
+    selectors: [],
+  });
+});
+
+test.each(["адрес", "цитата"])("в открытой форме после начала загрузки изменяется %s", async (field) => {
+  const user = userEvent.setup();
+  const finish = delayUpload();
+  await renderWithApp(<SourcePicker open onClose={() => {}} onPick={() => {}} />);
+  await user.click(linkButton());
+  await user.type(address(), "10.1234/old");
+  await user.type(linkQuote(), "У опоры");
+  await user.upload(uploadInput(), slowFile);
+  // Вставка без нового события фокуса тоже меняет выбор.
+  if (field === "адрес") fireEvent.change(address(), { target: { value: "10.1234/new" } });
+  else fireEvent.change(linkQuote(), { target: { value: "У башни" } });
+  await finish(field === "цитата");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(address()).toHaveValue(field === "адрес" ? "10.1234/new" : "10.1234/old");
+  expect(linkQuote()).toHaveValue(field === "цитата" ? "У башни" : "У опоры");
+});
+
+test("при повторном переходе к PDF одинаковые слова не связывают два источника", async () => {
+  const user = userEvent.setup();
+  const pick = vi.fn();
+  const finish = delayUpload();
+  await renderWithApp(<SourcePicker open onClose={() => {}} onPick={pick} />);
+  await user.upload(uploadInput(), slowFile);
+  await user.click(linkButton());
+  await finish(false);
+  await user.type(address(), "10.1234/tower");
+  await user.type(linkQuote(), "Первая цитата");
+  await user.click(await screen.findByRole("button", { name: /Руководство_МС-1.pdf/ }));
+  const select = await screen.findByRole("button", { name: "выделить на странице 1" });
+  expect(screen.getByRole("textbox", { name: "Цитата" })).toHaveValue("");
+  await user.click(select);
+  await user.click(screen.getByRole("button", { name: "Контекст" }));
+  await user.type(screen.getByRole("textbox", { name: "До цитаты" }), "Из руководства");
+  await user.click(screen.getByRole("button", { name: "Другой файл" }));
+  await user.click(linkButton());
+  expect(address()).toHaveValue("10.1234/tower");
+  expect(linkQuote()).toHaveValue("Первая цитата");
+  vi.mocked(uploadObject).mockResolvedValueOnce(uploaded);
+  await user.upload(uploadInput(), slowFile);
+  const preview = await screen.findByRole("button", { name: "выделить на странице 1" });
+  const quote = screen.getByRole("textbox", { name: "Цитата" });
+  expect(quote).toHaveValue("");
+  expect(preview).not.toHaveAttribute("data-anchor");
+  await user.click(screen.getByRole("button", { name: "Следующая страница" }));
+  await user.type(quote, "Первая цитата");
+  await user.click(screen.getByRole("button", { name: "Добавить" }));
+  expect(pick).toHaveBeenCalledWith({
+    object: `obj:${uploaded.id}`,
+    object_name: slowFile.name,
+    media_type: slowFile.type,
+    object_version: 1,
+    digest: "sha256:abc",
+    selectors: [{ type: "page", value: "2" }],
+    quote: "Первая цитата",
+    prefix: "",
+    suffix: "",
+  });
+});
+
+test.each([true, false])("поздний ответ A не меняет цитату из B (ошибка %s)", async (fail) => {
+  const user = userEvent.setup();
+  const pick = vi.fn();
+  const finish = delayUpload();
+  await renderWithApp(<SourcePicker open onClose={() => {}} onPick={pick} />);
+  await user.upload(uploadInput(), slowFile);
+  await user.click(await screen.findByRole("button", { name: /Руководство_МС-1.pdf/ }));
+  await user.click(await screen.findByRole("button", { name: "Следующая страница" }));
+  await user.click(screen.getByRole("button", { name: "выделить на странице 2" }));
+  await user.click(screen.getByRole("button", { name: "Контекст" }));
+  await user.type(screen.getByRole("textbox", { name: "До цитаты" }), "Начало");
+  await finish(fail);
+  expect(screen.queryByText("Ошибка A")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Добавить" }));
+  expect(pick).toHaveBeenCalledWith(
+    expect.objectContaining({
+      object: "obj:0193b7c2-5e1a-7d40-9f2e-0000000000a1",
+      object_version: 2,
+      selectors: [{ type: "page", value: "2" }],
+      quote: "Погрешность ±2 % в диапазоне от 10 до 90 %",
+      prefix: "Начало",
+    }),
+  );
+});
+
+function ReopenPicker() {
+  const [open, setOpen] = useState(true);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        Открыть
+      </button>
+      <SourcePicker open={open} onClose={() => setOpen(false)} onPick={() => {}} />
+    </>
+  );
+}
+
+test("отмена убирает черновик ссылки и не возвращает предыдущую загрузку", async () => {
+  const user = userEvent.setup();
+  const finish = delayUpload();
+  await renderWithApp(<ReopenPicker />);
+  await user.upload(uploadInput(), slowFile);
+  await user.click(linkButton());
+  await user.type(address(), "10.1234/tower");
+  await user.type(linkQuote(), "Показания с мачты");
+  await user.click(screen.getByRole("button", { name: "Отмена" }));
+  await user.click(await screen.findByRole("button", { name: "Открыть" }));
+  await finish(false);
+  await user.click(linkButton());
+  expect(address()).toHaveValue("");
+  expect(linkQuote()).toHaveValue("");
+  expect(screen.getByRole("button", { name: "Добавить" })).toBeDisabled();
+});
+
+test.each([true, false])("отмена загрузки, повторное открытие и повтор после ошибки (%s)", async (fail) => {
+  const user = userEvent.setup();
+  const finish = delayUpload();
+  await renderWithApp(<ReopenPicker />);
+  await user.upload(uploadInput(), slowFile);
+  await user.click(screen.getByRole("button", { name: "Отмена" }));
+  await user.click(await screen.findByRole("button", { name: "Открыть" }));
+  await finish(fail);
+  expect(screen.queryByText("Ошибка A")).toBeNull();
+  expect(screen.getByRole("searchbox")).toBeVisible();
+  vi.mocked(uploadObject).mockRejectedValueOnce(new Error("Повторите")).mockResolvedValueOnce(uploaded);
+  await user.upload(uploadInput(), slowFile);
+  expect(await screen.findByText("Повторите")).toBeVisible();
+  await user.upload(uploadInput(), slowFile);
+  expect(await screen.findByRole("button", { name: "выделить на странице 1" })).toBeVisible();
+  expect(screen.queryByText("Повторите")).toBeNull();
+});
+
+test("ответ предыдущей загрузки не вытесняет новую", async () => {
+  const user = userEvent.setup();
+  const finish = delayUpload();
+  await renderWithApp(<SourcePicker open onClose={() => {}} onPick={() => {}} />);
+  await user.upload(uploadInput(), slowFile);
+  vi.mocked(uploadObject).mockResolvedValueOnce({ ...uploaded, original_name: "B.pdf" });
+  await user.upload(uploadInput(), new File(["B"], "B.pdf", { type: slowFile.type }));
+  await screen.findByText("B.pdf");
+  await finish(false);
+  expect(screen.getByText("B.pdf")).toBeVisible();
 });
 
 test("повторная загрузка прежней версии показывает и прикрепляет загруженный файл", async () => {

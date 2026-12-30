@@ -1,12 +1,38 @@
-import { addPage, pageInView, pageScale, pdfFit, quoteLeft } from "./pdfFit";
+import { addPage, drawRatio, pageInView, pageScale, pdfFit, pickerLeft, quoteLeft } from "./pdfFit";
 
 const line = (x: number, width: number) => ({ str: "строка", width, transform: [12, 0, 0, 12, x, 40] });
 
 test("масштаб по ширине всех строк с учётом полей листа", () => {
   const text = { read: 450, measured: true, min: 11 / 12 };
-  expect(pdfFit(600, [line(110, 320), line(90, 410)], 10)).toEqual({ ...text, left: 60 });
-  expect(pdfFit(600, [line(240, 20)])).toEqual({ ...text, left: 25 });
+  expect(pdfFit(600, [line(110, 320), line(90, 410)], 10)).toEqual({ ...text, left: 60, start: 80 });
+  expect(pdfFit(600, [line(240, 20)])).toEqual({ ...text, left: 25, start: 240 });
   expect(pdfFit(600, [])).toEqual({ read: 600, left: 0, measured: false, min: 0 });
+});
+
+test("выбор после скана: начало узкой колонки, буквы и запас холста при обоих масштабах", () => {
+  const paper = 1200;
+  const scan = { w: paper, h: 800, ...pdfFit(paper, []) };
+  const right = { ...scan, ...pdfFit(paper, [line(920, 180)]) };
+  const first = addPage({ widest: 0, sizes: new Map() }, 1, scan, paper);
+  const layout = addPage(first, 2, right, paper);
+  const room = 312;
+  const fit = pageScale(layout, 1, paper, room);
+  expect(fit).toBe(room / paper);
+  expect(pickerLeft(scan, fit, room + 16)).toBe(-8);
+  expect(drawRatio(fit, scan.min, 1)).toBe(1);
+  for (const zoom of [1, 1.5]) {
+    const scale = pageScale(layout, 2, paper, room) * zoom;
+    expect(scale * 12).toBeCloseTo(11 * zoom);
+    const width = room + 16;
+    const offset = Math.min(pickerLeft(right, scale, width), paper * scale - width);
+    const start = 920 * scale - offset;
+    expect(start).toBeGreaterThanOrEqual(7.99);
+    expect(start + 180 * scale).toBeLessThanOrEqual(width);
+    const draw = (room * zoom) / (0.75 * paper);
+    expect(drawRatio(draw, right.min, zoom)).toBe(2);
+    expect(drawRatio(draw, right.min, 0)).toBe(1);
+    expect(drawRatio(0.8 * zoom, right.min, zoom) * 0.8 * zoom).toBeCloseTo(scale);
+  }
 });
 
 test("панель даёт основному тексту 11 пикселей, не считая заголовок и сноски за весь текст", () => {

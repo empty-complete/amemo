@@ -105,17 +105,13 @@ a.need-title {
   transition: rotate 300ms var(--sp-pop);
 }
 .need-title > svg,
+.news-page-number,
 .news-cite > svg {
   margin-inline-start: var(--s-2xs);
 }
-/* the sign takes no room in its line, which keeps some free at the end: it never stands on the next one alone */
-.need-title:has(> svg) {
-  --sign: calc(14px + var(--s-2xs));
-  box-sizing: border-box;
-  padding-inline-end: var(--sign);
-}
+/* The sign sits beside the last visible line, outside the clamped text. */
 .need-title > svg {
-  margin-inline-end: calc(-1 * var(--sign));
+  margin-block-end: calc((1.25rem - 14px) / 2);
 }
 :is(.news-line, .need-title)[aria-expanded="true"] > svg {
   rotate: 180deg;
@@ -188,8 +184,14 @@ html[data-w="slim"] .news-over:has(+ .rec) {
   line-height: 1.25rem;
 }
 .need-title {
-  display: -webkit-box;
+  display: flex;
+  align-items: flex-end;
+  width: fit-content;
   max-width: 100%;
+}
+.need-title > [data-name] {
+  display: -webkit-box;
+  min-width: 0;
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
@@ -223,12 +225,24 @@ html[data-w="slim"] .news-over:has(+ .rec) {
 .news-why > span[data-tip],
 .news-thing > a,
 .news-document header strong,
-.need-child .need-title {
+.need-child .need-title > [data-name] {
   display: block;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+/* Each named file gets room. ShortName fits the text to that share. */
+.news-files {
+  display: flex;
+  min-width: 0;
+}
+.news-files > span {
+  flex: 1;
+  max-width: max-content;
+}
+.news-phone-rest {
+  display: none;
 }
 /* the last folder of a path stays whole, close to the rest of it */
 .need-fact > [data-tail] {
@@ -259,7 +273,7 @@ html[data-w="slim"] .news-over:has(+ .rec) {
   max-width: 100%;
 }
 /* both names of a repeat are read in a group too */
-.need-child .need-title[data-both] {
+.need-child .need-title[data-both] > [data-name] {
   display: -webkit-box;
   white-space: normal;
 }
@@ -282,6 +296,9 @@ html[data-w="slim"] .news-over:has(+ .rec) {
   position: absolute;
   inset: -2px 0;
 }
+.need-fact > .news-cite:focus-visible {
+  outline-offset: -2px;
+}
 .news-short {
   display: none;
 }
@@ -293,6 +310,29 @@ html[data-w="slim"] .news-over:has(+ .rec) {
 }
 .news-cite[data-brief] .news-short {
   display: inline;
+}
+/* The original supplies the natural width and stays readable by assistive technology. */
+.news-fit {
+  display: block;
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.news-fit > span {
+  display: block;
+  width: max-content;
+}
+.news-fit > :last-child {
+  position: absolute;
+  inset: 0 auto auto 0;
+  visibility: hidden;
+}
+.news-fit[data-cut] > :first-child {
+  clip-path: inset(50%);
+}
+.news-fit[data-cut] > :last-child {
+  visibility: visible;
 }
 .need-actions {
   justify-content: flex-end;
@@ -435,6 +475,10 @@ html[data-w="slim"] .news-over:has(+ .rec) {
   overflow-wrap: anywhere;
   white-space: normal;
 }
+.frametip[data-cited] {
+  width: max-content;
+  max-width: min(28rem, calc(100vw - 16px));
+}
 
 /* Each right and its crystals share one row beside the choice. */
 .news-access .settings__row {
@@ -489,7 +533,8 @@ html[data-w="slim"] .news-over:has(+ .rec) {
   overflow: auto;
 }
 .news-document footer {
-  display: none;
+  display: grid;
+  gap: var(--s-xs);
 }
 .news-values {
   display: grid;
@@ -540,6 +585,10 @@ html[data-w="slim"] .news-over:has(+ .rec) {
   }
 }
 @container news (width < 60rem) {
+  .need:not(.need-child) a.need-title > [data-name] {
+    -webkit-line-clamp: 3;
+    text-wrap: balance;
+  }
   .need-facts {
     flex-wrap: wrap;
     row-gap: 0;
@@ -579,6 +628,13 @@ html[data-w="slim"] .news-over:has(+ .rec) {
   }
 }
 @container news (width < 40rem) {
+  .news-files > span:not(:first-child),
+  .news-files + span:not(.news-phone-rest) {
+    display: none;
+  }
+  .news-phone-rest {
+    display: inline;
+  }
   .need {
     grid-template-columns: 2rem minmax(0, 1fr);
     row-gap: var(--s-sm);
@@ -591,7 +647,7 @@ html[data-w="slim"] .news-over:has(+ .rec) {
   .news-page .need-items {
     margin-top: 0;
   }
-  .need-title {
+  .need-title > [data-name] {
     -webkit-line-clamp: 3;
   }
   .need:not(.need-child) > .need-text .need-title {
@@ -614,33 +670,35 @@ html[data-w="slim"] .news-over:has(+ .rec) {
   .news-document button {
     min-height: 2.75rem;
   }
+  /* The space below the last line is already in the target or in the plain line beside it. */
+  .need:not(.need-child):has(> .need-text .news-cite) {
+    row-gap: 0;
+  }
   .need-facts:has(.news-cite) {
     max-height: var(--facts, 5.5rem);
   }
+  /* One 44px target leaves 12px on either side of its text. Give the plain line the other
+     outside space. Two 32px targets share the middle space and need half at each end. */
+  .need[data-cited] .need-fact:not(:has(.news-cite)) {
+    min-height: 2rem;
+  }
+  .need[data-cited] .need-fact:first-child:not(:has(.news-cite)) {
+    align-items: flex-end;
+  }
+  .need[data-cited] .need-facts:has(> :first-child > .news-cite):has(> :last-child > .news-cite) {
+    --cite-height: 2rem;
+    padding-block: 0.375rem;
+  }
   .need-fact:has(.news-cite),
   .news-cite {
-    min-height: 2.75rem;
+    min-height: var(--cite-height, 2.75rem);
     align-items: center;
-  }
-  .need-facts:has(:nth-last-child(2) > .news-cite):has(:last-child > .news-cite) :is(.need-fact, .news-cite) {
-    min-height: 2rem;
   }
   .need-fact:has(.news-cite) {
     width: 100%;
   }
   .need-fact[data-as="quote"] > [data-name] {
     flex: 1 0 100%;
-  }
-  /* The 44px target reaches 12px into a neighbouring plain line. Two links keep separate targets. */
-  .need-fact:not(:has(.news-cite)) + .need-fact:has(.news-cite) {
-    margin-block-start: calc(-1 * var(--s-sm));
-  }
-  .need-fact:has(.news-cite):has(+ .need-fact):not(:has(+ .need-fact .news-cite)) {
-    margin-block-end: calc(-1 * var(--s-sm));
-  }
-  /* The last link already has 12px below its letters for the finger. */
-  .need-facts:has(> :last-child > .news-cite):not(.need-child *, :has(> :nth-last-child(2) > .news-cite)) {
-    margin-block-end: calc(-1 * var(--s-sm));
   }
   .need-child,
   .news-thing {
@@ -704,9 +762,5 @@ html[data-w="slim"] .news-over:has(+ .rec) {
   }
   .news-document {
     width: 100%;
-  }
-  .news-document footer {
-    display: grid;
-    gap: var(--s-xs);
   }
 }

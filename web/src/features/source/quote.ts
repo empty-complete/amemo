@@ -71,13 +71,25 @@ function joined(spans: string[], breaks?: Set<number>) {
 }
 
 /** Начало и конец (конец не включительно) цитаты по спанам; null — не найдена. */
-export function findQuote(spans: string[], quote: string | string[], breaks?: Set<number>) {
+export function findQuote(spans: string[], quote: string | string[], breaks?: Set<number>, anchor?: Pos) {
   const candidates = (Array.isArray(quote) ? quote : [quote]).map(normalize).filter(Boolean);
   if (!candidates.length) return null;
   const { text, map } = joined(spans, breaks);
   for (const q of new Set(candidates)) {
-    const at = text.indexOf(q);
+    let at = text.indexOf(q);
     if (at < 0) continue;
+    if (anchor) {
+      // В выборе PDF ищем возле начала диапазона. После правки до четверти исходной
+      // цитаты начало может сдвинуться максимум на треть оставшейся длины.
+      const start = map.findIndex(
+        (p) => p.span > anchor.span || (p.span === anchor.span && p.offset >= anchor.offset),
+      );
+      if (start < 0) continue;
+      const left = text.lastIndexOf(q, start);
+      const right = text.indexOf(q, start);
+      at = right < 0 || (left >= 0 && start - left < right - start) ? left : right;
+      if (Math.abs(at - start) > Math.max(1, Math.ceil(q.length / 3))) continue;
+    }
     const first = map[at];
     const last = map[at + q.length - 1];
     if (!first || !last) continue;
