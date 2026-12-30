@@ -2230,13 +2230,16 @@ def crystal_list(conn: psycopg.Connection) -> dict:
     (identity.current: человек службы или участник сервера команды); у подключённого — из кэша последнего обмена
     (remote.news), без сети; неизвестно — null. Агенту — только кристаллы, которые он видит, и у каждого access:
     read | read_write (amemo.rights); человеку этого поля нет. atoms — видимые записи в обороте без карточек
-    документов, как в библиотеке."""
+    документов, как в библиотеке. Полное число строк для вливания (atoms_all) доступно только без ограничений."""
     listed = crystals.listing(conn)
     if visibility.current() is not None:                  # an agent: the crystals it sees, and only their open records
         seen = dict(conn.execute(
             f"SELECT a.crystal::text, count(*) FROM atom a WHERE {visibility.sql('a')} "
             f"AND {records.in_use_sql('a')} AND {records.library_row_sql('a')} GROUP BY a.crystal").fetchall())
-        listed = [{**c, "atoms": seen.get(c["id"], 0)} for c in listed if uuid.UUID(c["id"]) in visibility.current()]
+        listed = [c for c in listed if uuid.UUID(c["id"]) in visibility.current()]
+        for c in listed:
+            c["atoms"] = seen.get(c["id"], 0)
+            c.pop("atoms_all", None)
     from .catalyst import destinations
     owner = identity.current()
     roles = ({str(crystal): purpose for purpose, crystal in destinations.assignments(conn, owner).items()}

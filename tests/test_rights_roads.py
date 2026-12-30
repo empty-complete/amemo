@@ -243,6 +243,29 @@ def asked(client, path, params=None, *, who=CODEX, status=200, method="get", rou
     return contract.check(response, route or path, method)
 
 
+def test_crystal_list_keeps_the_merge_count_for_the_person(start, kb):
+    person, program = start(person=True), start()
+    home = str(crystals.main_id(kb))
+    write(kb, note("Рама"))
+
+    def counts():
+        shown = asked(program, "/crystals")["crystals"]
+        assert all("atoms_all" not in c for c in shown)
+        main = next(c for c in shown if c["id"] == home)
+        assert (main["access"], main["atoms"]) == ("read_write", 1)
+        listed = contract.check(person.get(f"{V1}/crystals"), "/crystals")["crystals"]
+        own = next(c for c in listed if c["id"] == home)
+        assert "access" not in own
+        return own["atoms"], own["atoms_all"]
+
+    assert counts() == (1, 1)
+    write(kb, note("Личное", scope={"visibility": "private"}))
+    assert counts() == (2, 2)
+    write(kb, note("Убранная"), status="deprecated")
+    write(kb, {"kind": "document", "label": {"ru": "Смета"}, "bib": {"type": "report", "title": "Смета"}})
+    assert counts() == (2, 4)
+
+
 def test_forwarding_never_exposes_a_hidden_record_by_its_cloud_version(start, kb, monkeypatch):
     lab, shut = cloud_crystal(kb), own_crystal(kb, "shut")
     hidden = write(kb, note("Рама"), crystal=shut)
