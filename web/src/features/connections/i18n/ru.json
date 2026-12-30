@@ -195,6 +195,7 @@
       "policy": "Открыть Tailscale",
       "copy_link": "Скопировать ссылку",
       "copy_address": "Скопировать адрес",
+      "copy_failed": "Адрес не скопирован. Разрешите копирование в браузере и повторите попытку.",
       "add_claude": "Добавьте amemo в Claude",
       "add_claude_sub": "На сайте нажмите Add, затем Connect",
       "add_claude_wait": "Нажмите Add, затем Connect. Ждём до {{time}}",

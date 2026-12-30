@@ -9,6 +9,7 @@ import { server } from "../../mocks/node";
 import { appsPage, button, menu, press, resetApps, row, says, sentFromHere } from "../../test/apps";
 import { choose } from "../../test/select";
 import { CHATGPT_PAGE, CHECKING, claudeLink } from "../cloud/api";
+import { visit } from "./visit";
 
 const SIGN = "https://login.tailscale.com/a/x";
 const ALLOW = "https://login.tailscale.com/f/funnel";
@@ -142,7 +143,7 @@ test("who has an address needs no Tailscale", async () => {
   ]);
 });
 
-test.each([
+const gptWords = [
   {
     lang: "ru",
     connect: "Подключить",
@@ -150,6 +151,10 @@ test.each([
     before: "Адрес скопируем. На странице плагинов выберите OAuth",
     open: "Открыть ChatGPT",
     copy: "Скопировать адрес",
+    again: "Повторить",
+    cancel: "Отмена",
+    failed: "Адрес не скопирован. Разрешите копирование в браузере и повторите попытку.",
+    toast: "Не скопировалось",
     waiting: "На странице плагинов вставьте адрес и выберите OAuth.",
     deadline: /Ждём\u00a0до\u00a0\d\d:\d\d$/,
   },
@@ -160,12 +165,20 @@ test.each([
     before: "We copy the address. On the plugins page choose OAuth",
     open: "Open ChatGPT",
     copy: "Copy the address",
+    again: "Try again",
+    cancel: "Cancel",
+    failed: "Address not copied. Allow copying in your browser and try again.",
+    toast: "Not copied",
     waiting: "On the plugins page paste the address and choose OAuth.",
     deadline: /Waiting\u00a0until\u00a0\d\d:\d\d\u00a0[AP]M$/,
   },
-])("ChatGPT explains the copy before opening and keeps the deadline together in $lang", async (words) => {
+];
+
+test.each(gptWords)("ChatGPT explains the copy and keeps the deadline together in $lang", async (words) => {
   await i18n.changeLanguage(words.lang);
   const user = userEvent.setup();
+  const write = vi.spyOn(navigator.clipboard, "writeText");
+  onTestFinished(() => write.mockRestore());
   cloudMock.open();
   await appsPage();
   await press(user, `${words.connect}, ChatGPT Cloud`);
@@ -175,11 +188,99 @@ test.each([
   expect(within(steps).queryByRole("button", { name: words.copy })).toBeNull();
   await user.click(within(steps).getByRole("button", { name: words.open }));
   await waitFor(() => expect(opened).toHaveBeenCalledWith(CHATGPT_PAGE, ...NEW_TAB));
-  expect(await navigator.clipboard.readText()).toBe(AMEMO);
+  expect(write).toHaveBeenCalledWith(AMEMO);
   await within(steps).findByRole("button", { name: words.copy });
   expect(now(steps)).toContain(words.waiting);
   expect(now(steps)).toMatch(words.deadline);
   expect(now(steps)).not.toContain(words.before);
+});
+
+const attempts = gptWords.flatMap((words) => [false, true].map((late) => ({ ...words, late })));
+test.each(attempts)("ChatGPT waits for a successful copy in $lang, expired=$late", async (words) => {
+  await i18n.changeLanguage(words.lang);
+  const user = userEvent.setup();
+  let clipboard = "previous text";
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const order: string[] = [];
+  const read = vi.spyOn(navigator.clipboard, "readText");
+  const write = vi.spyOn(navigator.clipboard, "writeText").mockRejectedValueOnce(new Error("denied"));
+  write.mockImplementation(async (text) => {
+    await held;
+    clipboard = text;
+    order.push("copied");
+  });
+  onTestFinished(() => {
+    read.mockRestore();
+    write.mockRestore();
+  });
+  const sent = sentFromHere();
+  cloudMock.open();
+  if (words.late) visit.wait("chatgpt", Date.now() - 1);
+  await appsPage();
+  await press(user, `${words.late ? words.again : words.connect}, ChatGPT Cloud`);
+  const steps = await dialog("ChatGPT Cloud");
+  const inside = within(steps);
+  await user.click(inside.getByRole("button", { name: words.late ? words.again : words.open }));
+  expect(await inside.findByRole("alert")).toHaveTextContent(words.failed);
+  expect(inside.queryByRole("status")).toBeNull();
+  expect(inside.getByRole("button", { name: words.cancel })).toBeEnabled();
+  expect(inside.queryByRole("button", { name: words.copy })).toBeNull();
+  expect(now(steps)).not.toContain(words.title);
+  expect(now(steps)).not.toMatch(words.deadline);
+  expect(document.body).not.toHaveTextContent(words.toast);
+  expect(clipboard).toBe("previous text");
+  expect(cloudMock.now().window_until).toBeNull();
+  expect(visit.now().waits.get("chatgpt") ?? 0).toBeLessThanOrEqual(Date.now());
+
+  opened.mockImplementationOnce(() => {
+    order.push("page");
+    return null;
+  });
+  server.use(
+    http.post("/api/v1/cloud-access/window", () => {
+      order.push("window");
+    }),
+  );
+  try {
+    await user.click(inside.getByRole("button", { name: words.again }));
+    expect(write.mock.calls).toEqual([[AMEMO], [AMEMO]]);
+    expect(opened).not.toHaveBeenCalled();
+    expect(sent).toEqual([]);
+    expect(now(steps)).not.toMatch(words.deadline);
+  } finally {
+    release();
+  }
+  await waitFor(() => expect(now(steps)).toMatch(words.deadline));
+  expect(order).toEqual(["copied", "page", "window"]);
+  expect(opened).toHaveBeenCalledWith(CHATGPT_PAGE, ...NEW_TAB);
+  expect(sent).toEqual([["cloud-access/window", null]]);
+  expect(inside.queryByRole("alert")).toBeNull();
+  expect(inside.getByRole("status")).toHaveTextContent(words.waiting);
+  expect(clipboard).toBe(AMEMO);
+  expect(read).not.toHaveBeenCalled();
+});
+
+test("ChatGPT can be cancelled if the browser keeps refusing to copy", async () => {
+  const user = userEvent.setup();
+  const write = vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("denied"));
+  onTestFinished(() => write.mockRestore());
+  cloudMock.open();
+  await appsPage();
+  await press(user, "Подключить, ChatGPT Cloud");
+  const steps = within(await dialog("ChatGPT Cloud"));
+  for (const name of ["Открыть ChatGPT", "Повторить"]) {
+    await user.click(steps.getByRole("button", { name }));
+    expect(await steps.findByRole("alert")).toHaveTextContent("Разрешите копирование");
+  }
+  await user.click(steps.getByRole("button", { name: "Отмена" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(write).toHaveBeenCalledTimes(2);
+  expect(opened).not.toHaveBeenCalled();
+  expect(cloudMock.now().window_until).toBeNull();
+  expect(button("Подключить, ChatGPT Cloud")).toBeInTheDocument();
 });
 
 test("an earlier refusal stays hidden while a new sign-in starts", async () => {

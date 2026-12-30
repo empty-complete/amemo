@@ -195,6 +195,7 @@
       "policy": "Open Tailscale",
       "copy_link": "Copy the link",
       "copy_address": "Copy the address",
+      "copy_failed": "Address not copied. Allow copying in your browser and try again.",
       "add_claude": "Add amemo to Claude",
       "add_claude_sub": "On the site press Add, then Connect",
       "add_claude_wait": "Press Add, then Connect. Waiting until {{time}}",

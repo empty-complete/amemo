@@ -33,7 +33,7 @@ export function SiteWindow({ site, onClose }: { site: string | null; onClose: ()
   // with an address there already the steps of Tailscale are not shown
   const [short] = useState(() => addressReady(cloud) || (!!cloud?.own_address && !!cloud.address));
   const [asked, setAsked] = useState<string | null>(null);
-  const [trouble, setTrouble] = useState<Trouble | null>(null);
+  const [trouble, setTrouble] = useState<Trouble | "copy" | null>(null);
   const [busy, setBusy] = useState(false);
   const guard = useChoices(onClose);
 
@@ -62,9 +62,10 @@ export function SiteWindow({ site, onClose }: { site: string | null; onClose: ()
   const until = site ? around.visit.waits.get(site) : undefined;
   const late = until !== undefined && around.now >= until;
   const waits = until !== undefined && !late;
+  const copyFailed = trouble === "copy";
 
   const add = async () => {
-    setTrouble(null);
+    if (!copyFailed) setTrouble(null);
     setBusy(true);
     try {
       const now = addressReady(cloud) ? cloud : put(await startCloud());
@@ -75,7 +76,10 @@ export function SiteWindow({ site, onClose }: { site: string | null; onClose: ()
       }
       const url = now.connector_url ?? "";
       // the address is copied before the page of the site takes the focus: a page without it may not write there
-      if (gpt) await copy(url, t("apps.said.address"));
+      if (gpt) {
+        if (!(await copy(url, t("apps.said.address"), () => setTrouble("copy")))) return;
+        setTrouble(null);
+      }
       openPage(gpt ? CHATGPT_PAGE : claudeLink(url));
       const open = put(await openCloudWindow());
       if (site && open.window_until) visit.wait(site, Date.parse(open.window_until));
@@ -112,7 +116,7 @@ export function SiteWindow({ site, onClose }: { site: string | null; onClose: ()
     ...(site
       ? [
           {
-            name: t(`apps.site.${word}`),
+            name: copyFailed ? t("apps.mcp.name") : t(`apps.site.${word}`),
             sub: waits ? t(`apps.site.${word}_wait`, { time }) : t(`apps.site.${word}_sub`),
           },
           last,
@@ -121,14 +125,16 @@ export function SiteWindow({ site, onClose }: { site: string | null; onClose: ()
   ];
   const way = !short && opening.step < 2;
   const at = done || alone ? steps.length : code ? steps.length - 1 : way ? opening.step : steps.length - 2;
-  const wrong: Trouble | null = trouble ?? (late ? { bad: t("apps.state.late", { name }) } : null);
+  const wrong: Trouble | null = copyFailed
+    ? { bad: t("apps.site.copy_failed") }
+    : trouble ?? (late ? { bad: t("apps.state.late", { name }) } : null);
   const state: Partial<Trouble> & { waits: boolean } =
     done || code ? { waits: !done } : way ? opening : { waits, ...wrong };
 
   const link = cloud?.connector_url;
   const adding = (
     <>
-      {link && (waits || late) && (
+      {link && (waits || late) && !copyFailed && (
         <Quiet onPress={() => void (gpt ? copy(link, t("apps.said.address")) : copyLink(claudeLink(link)))}>
           {t(gpt ? "apps.site.copy_address" : "apps.site.copy_link")}
         </Quiet>
@@ -137,7 +143,7 @@ export function SiteWindow({ site, onClose }: { site: string | null; onClose: ()
         {t("apps.do.cancel")}
       </Button>
       {wrong ? (
-        <Button isPending={busy} onPress={() => void add()}>
+        <Button autoFocus={copyFailed} isPending={busy} onPress={() => void add()}>
           {t("apps.do.again")}
         </Button>
       ) : (
