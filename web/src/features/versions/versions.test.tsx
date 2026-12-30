@@ -9,6 +9,7 @@ import { HttpResponse, http } from "msw";
 import { refreshVersions } from "../../api/queries/versions";
 import { i18n } from "../../app/i18n";
 import mainRu from "../../i18n/ru.json";
+import { problem } from "../../mocks/documents";
 import { server } from "../../mocks/node";
 import {
   ADDED,
@@ -518,13 +519,16 @@ test("a crystal with only cards keeps the result after the last changed card is 
     }),
   );
   const { client } = await renderWithApp(<CrystalSummary crystal={LAB} />);
-  const line = await screen.findByText("Документы изменены у вас: 2");
+  const line = "Документы изменены у вас: 2";
+  expect(await screen.findByText(line)).toBeVisible();
   expect(screen.queryByText(V.title)).toBeNull();
   expect(screen.queryByText(V.summary.line_quiet)).toBeNull();
   await user.click(screen.getByRole("button", { name: "Отправить" }));
-  await waitFor(() => expect(line).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.queryByText(line)).toBeNull());
+  expect(screen.queryByRole("button", { name: "Отправить" })).toBeNull();
   expect(sent).toEqual([{ action: "send_cards" }]);
   const result = screen.getByText("Отправлено: 2.");
+  expect(result).toHaveAttribute("role", "status");
   expect(result).toBeVisible();
   expect(screen.queryByText(V.summary.line_quiet)).toBeNull();
   shared = 1;
@@ -647,7 +651,7 @@ test("a failed action stays visible when the refreshed summary has no rows", asy
     ),
     http.post("/api/v1/crystals/:id/versions", () => {
       equal = 0;
-      return HttpResponse.json({ code: "version_moved" }, { status: 409 });
+      return problem(409, "version_moved");
     }),
   );
   await renderWithApp(<CrystalSummary crystal={LAB} />);
