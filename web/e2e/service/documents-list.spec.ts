@@ -118,6 +118,326 @@ test("the question about a possible file follows the last word of the title on a
   }
 });
 
+const longTitle =
+  "Research notes on timber bridges in the north. " +
+  "Inspection of the pedestrian bridge after the spring floods, including an appendix of calculations";
+
+async function openLibrary(page: Page, locale: string, theme: "light" | "dark") {
+  await page.addInitScript(
+    ({ locale, theme }) => {
+      localStorage.setItem("amemo.locale", locale);
+      localStorage.setItem("amemo.theme", theme);
+      localStorage.setItem("amemo.remember.docs-notice", "1");
+    },
+    { locale, theme },
+  );
+  await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+  const entries = [
+    { label: "Atlas", author: "Bell", records: 1 },
+    { label: longTitle, author: "Александрова-Воронцова-Михайлова", records: 22, trash: true },
+    { label: "Пролёты моста", author: "Орлова", records: 15, missing: true },
+    { label: "Wind".repeat(34), author: "Bell", records: 0, bare: true },
+  ];
+  const items = entries.map(({ label, author, records, trash, missing, bare }, i) => {
+    const id = `0193b7c2-5e1a-7d40-9f2e-00000000001${i}`;
+    return {
+      id,
+      card: bare ? null : id,
+      object: `0193b7c2-5e1a-7d40-9f2e-00000000002${i}`,
+      version: 1,
+      kind: "file",
+      label,
+      name: `${label}.pdf`,
+      type: "document",
+      author,
+      year: "2021",
+      status: bare ? null : "checked",
+      size: 1024,
+      pages: 2,
+      records,
+      proposals: 0,
+      state: trash ? "in_zotero" : missing ? "not_found" : "in_place",
+      zotero: trash ? { library: "user", item: "A1234567", trash: true } : null,
+    };
+  });
+  await page.route("**/api/v1/documents/care", (route) =>
+    route.fulfill({
+      json: {
+        lines: [{ code: "zotero_trash", count: 1 }],
+        filters: { all: items.length, drafts: 0, proposals: 0, copy: 0, removed: 1 },
+        checked_at: null,
+        partial: false,
+        due: false,
+        jobs: [],
+      },
+    }),
+  );
+  await page.route(
+    (url) => url.pathname === "/api/v1/documents",
+    (route) => {
+      const query = new URL(route.request().url()).searchParams;
+      const filtered = items.filter(
+        (row) =>
+          (query.get("filter") !== "zotero_trash" || row.zotero) && row.label.includes(query.get("q") || ""),
+      );
+      const noCard = filtered.filter((row) => !row.card).length;
+      return route.fulfill({ json: { items: filtered, cursor: null, no_card: noCard } });
+    },
+  );
+  await page.goto("./documents");
+  await expect(page.locator("html")).toHaveAttribute("lang", locale);
+  await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+  await expect(page.locator(".docs-row")).toHaveCount(items.length);
+  await expect(page.locator(".docs-filters__small")).toBeAttached();
+  await page.evaluate(async () => void (await document.fonts.ready));
+}
+
+async function expectListFits(page: Page) {
+  expect(
+    await page.locator(".docs-page").evaluate((root) => {
+      const overflow = document.documentElement.scrollWidth > document.documentElement.clientWidth;
+      const nested = [...root.querySelectorAll("*")].some((el) => {
+        const { overflowY } = getComputedStyle(el);
+        return /auto|scroll/.test(overflowY) && el.scrollHeight > el.clientHeight + 1;
+      });
+      return overflow || nested || root.scrollWidth > root.clientWidth + 1;
+    }),
+  ).toBe(false);
+}
+
+async function checkAddMenu(page: Page, ru: boolean) {
+  const add = page.locator(".docs-page__head").getByRole("button", { name: ru ? "Добавить" : "Add" });
+  const menu = page.locator(".palette.stepmenu");
+  const items = menu.getByRole("menuitem");
+  const trigger = await add.boundingBox();
+  if (!trigger) throw new Error("Missing Add button");
+  expect(trigger.width).toBeGreaterThanOrEqual(44);
+  expect(trigger.height).toBeGreaterThanOrEqual(44);
+  await add.press("Enter");
+  await expect(items).toHaveText(
+    ru
+      ? ["Файлы…", "Папку…", "По ссылке, DOI или ISBN…", "Импорт…"]
+      : ["Files…", "Folder…", "By link, DOI or ISBN…", "Import…"],
+  );
+  await expect(items.first()).toBeFocused();
+  const size = await menu.evaluate((panel) => {
+    const { left, right, top, bottom, width } = panel.getBoundingClientRect();
+    const labels = [...panel.querySelectorAll(".palette__label")];
+    const widths = labels.map((label) => {
+      const range = document.createRange();
+      range.selectNodeContents(label);
+      return range.getBoundingClientRect().width;
+    });
+    return {
+      left,
+      right,
+      top,
+      bottom,
+      spare: width - Math.max(...widths),
+      wrapped: labels.some((el) => el.clientHeight > Number.parseFloat(getComputedStyle(el).lineHeight) + 1),
+      toLimit: Number.parseFloat(getComputedStyle(panel).maxWidth) - width,
+      cut: [panel, ...labels].some(
+        (el) => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1,
+      ),
+      heights: [...panel.querySelectorAll('[role="menuitem"]')].map((el) => el.clientHeight),
+    };
+  });
+  expect(size.left).toBeGreaterThanOrEqual(8);
+  expect(size.right).toBeLessThanOrEqual((page.viewportSize()?.width ?? 0) - 8);
+  expect(Math.abs(size.right - trigger.x - trigger.width)).toBeLessThan(2);
+  expect(Math.abs(size.top - trigger.y - trigger.height - 4)).toBeLessThan(1.5);
+  expect(size.bottom).toBeLessThanOrEqual(page.viewportSize()?.height ?? 0);
+  expect(size.spare).toBeGreaterThanOrEqual(20);
+  if (size.wrapped) expect(Math.abs(size.toLimit)).toBeLessThan(1);
+  else expect(size.spare).toBeLessThan(46);
+  expect(size.cut).toBe(false);
+  expect(Math.min(...size.heights)).toBeGreaterThanOrEqual(44);
+  await page.keyboard.press("ArrowDown");
+  await expect(items.nth(1)).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(items.first()).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(add).toBeFocused();
+  await add.tap();
+  await expect(menu).toBeVisible();
+  await page.touchscreen.tap(4, 400);
+  await expect(menu).toHaveCount(0);
+  await expect(add).toBeFocused();
+}
+
+test.describe("document list on a touch screen", () => {
+  test.use({ hasTouch: true, reducedMotion: "reduce" });
+  for (const locale of ["ru", "en"]) {
+    for (const theme of ["light", "dark"] as const) {
+      const ru = locale === "ru";
+      test(`Add fits its labels and keeps all four actions, ${locale} ${theme}`, async ({ page }) => {
+        await page.setViewportSize({ width: 360, height: 844 });
+        await openLibrary(page, locale, theme);
+        const requests: string[] = [];
+        await page.route("**/api/v1/documents/add", (route) => {
+          requests.push(route.request().method());
+          return route.fulfill({ json: {} });
+        });
+        for (const width of [360, 390]) {
+          await page.setViewportSize({ width, height: 844 });
+          for (const font of ["", "20px"]) {
+            await page.evaluate((size) => {
+              document.documentElement.style.fontSize = size;
+            }, font);
+            await checkAddMenu(page, ru);
+            await expectListFits(page);
+          }
+        }
+        await page.locator(".docs-page__head button:has(.docs-add__plus)").tap();
+        await page.getByRole("menuitem", { name: /ISBN/ }).tap();
+        const input = page.getByRole("textbox", { name: ru ? "Ссылка, DOI или ISBN" : "Link, DOI or ISBN" });
+        await input.fill("978-0-00-000000-2");
+        await expect(input).toHaveValue("978-0-00-000000-2");
+        await expect(input).toBeInViewport({ ratio: 1 });
+        expect(requests).toEqual([]);
+      });
+
+      test(`titles and file states stay readable during selection, ${locale} ${theme}`, async ({ page }) => {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await openLibrary(page, locale, theme);
+        const rows = page.locator(".docs-row");
+        const row = rows.nth(1);
+        const name = row.locator(".docs-row__label");
+        const reveal = row.getByRole("button", { name: ru ? "Полное название" : "Full title" });
+        const search = page.getByRole("searchbox", { name: ru ? "Найти документ" : "Find a document" });
+        await expect(rows.locator(".docs-row__records")).toHaveText(
+          ru ? ["1 запись", "22 записи", "15 записей", ""] : ["1 record", "22 records", "15 records", ""],
+        );
+        const trash = ru ? "В корзине Zotero" : "In Zotero's trash";
+        await expect(row.locator(".docs-row__state")).toHaveText(trash);
+        await expect(rows.nth(2).locator(".docs-row__state")).toHaveText(ru ? "Не найден" : "Not found");
+        for (const width of [390, 360]) {
+          await page.setViewportSize({ width, height: 844 });
+          await expectListFits(page);
+          const gap = await search.evaluate((el) => {
+            const filter = document.querySelector(".docs-filters__small");
+            const list = document.querySelector(".docs-list");
+            const icon = el.previousElementSibling;
+            if (!filter || !list || !icon) throw new Error("Missing search controls");
+            const box = el.getBoundingClientRect();
+            const textStart = box.left + Number.parseFloat(getComputedStyle(el).paddingLeft);
+            return [
+              box.top - filter.getBoundingClientRect().bottom,
+              list.getBoundingClientRect().top - box.bottom,
+              textStart - icon.getBoundingClientRect().right,
+            ];
+          });
+          expect(Math.min(...gap)).toBeGreaterThanOrEqual(6);
+          expect(await rows.first().evaluate((el) => el.getBoundingClientRect().height)).toBeLessThan(60);
+          await expect(rows.first().locator(".docs-row__reveal")).toHaveCount(0);
+          await expect(name).toHaveCSS("-webkit-line-clamp", "2");
+          const lines = (el: Element) =>
+            Math.round(el.clientHeight / Number.parseFloat(getComputedStyle(el).lineHeight));
+          expect(await name.evaluate(lines)).toBe(2);
+          const clipped = (el: Element) => el.scrollHeight > el.clientHeight + 1;
+          expect(await name.evaluate(clipped)).toBe(true);
+          const details = row.locator(".docs-row__by, .docs-row__state, .docs-row__records");
+          expect(
+            await details.evaluateAll((els) =>
+              els.every(
+                (el) =>
+                  el.scrollWidth <= el.clientWidth + 1 &&
+                  el.clientHeight <= Number.parseFloat(getComputedStyle(el).lineHeight) + 1,
+              ),
+            ),
+          ).toBe(true);
+          await expect(row.locator(".docs-row__year")).toHaveText(", 2021");
+          await expect(row.getByRole("link", { name: longTitle })).toBeVisible();
+          await expect(reveal).toHaveCSS("width", "44px");
+          await expect(reveal).toHaveCSS("height", "44px");
+          await row.locator(".docs-row__name").focus();
+          await page.keyboard.press("Tab");
+          await expect(reveal).toBeFocused();
+          await page.keyboard.press("Enter");
+          await expect(reveal).toHaveAttribute("aria-expanded", "true");
+          expect(await name.evaluate(clipped)).toBe(false);
+          await page.keyboard.press("Space");
+          await expect(reveal).toHaveAttribute("aria-expanded", "false");
+          await expect(row.locator(".uicheck")).toHaveCSS("width", "44px");
+          await expect(row.locator(".uicheck")).toHaveCSS("height", "44px");
+          await row.locator(".uicheck").tap();
+          const bar = page.locator(".docs-select");
+          await expect(bar).toBeVisible();
+          await reveal.tap();
+          await expect(reveal).toHaveAttribute("aria-expanded", "true");
+          await expect(row.getByRole("checkbox")).toBeChecked();
+          expect(await name.evaluate(clipped)).toBe(false);
+          await expectListFits(page);
+          await reveal.tap();
+          const more = bar.getByRole("button", { name: ru ? "Ещё" : "More", exact: true });
+          await more.tap();
+          await expect(page.getByRole("menu")).toBeVisible();
+          await page.keyboard.press("Escape");
+          await expect(more).toBeFocused();
+          await bar.getByRole("button", { name: ru ? "Снять выбор" : "Clear choice" }).tap();
+          await expect(search).toBeVisible();
+          const file = rows.last();
+          await file.locator(".docs-row__reveal").tap();
+          expect(await file.locator(".docs-row__label").evaluate(clipped)).toBe(false);
+          await expect(file.getByRole("link")).toHaveAttribute("href", /\/object\//);
+          await expectListFits(page);
+          await file.locator(".docs-row__reveal").tap();
+        }
+        await search.tap();
+        await expect(search).toBeFocused();
+        await search.fill("Atlas");
+        await expect(rows).toHaveCount(1);
+        await search.clear();
+        await expect(rows).toHaveCount(4);
+        await page.locator('.docs-care button[aria-haspopup="menu"]').first().tap();
+        await page.getByRole("menuitem", { name: ru ? "Показать в списке" : "Show in the list" }).tap();
+        await expect(rows).toHaveCount(1);
+        const filter = page.locator(".docs-filters__small .uisel__value");
+        await expect(filter).toHaveText(`${trash} 1`);
+        for (const width of [360, 390]) {
+          await page.setViewportSize({ width, height: 844 });
+          await expectListFits(page);
+          expect(await filter.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+          await test.info().attach(`documents-list-filter-zotero-${locale}-${theme}-${width}`, {
+            body: await page.screenshot(),
+            contentType: "image/png",
+          });
+        }
+      });
+    }
+  }
+});
+
+test("the desktop list adapts to the sheet width and keeps both header actions", async ({ page }) => {
+  await openLibrary(page, "en", "dark");
+  for (const width of [1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expectListFits(page);
+    const list = page.locator(".docs-list");
+    const wide = await list.evaluate(
+      (el) => el.clientWidth >= 42 * Number.parseFloat(getComputedStyle(document.documentElement).fontSize),
+    );
+    if (width === 1440) expect(wide).toBe(true);
+    await expect(list.locator(".docs-row__meta").first()).toHaveCSS("display", wide ? "contents" : "flex");
+    const row = list.locator(".docs-row").nth(1);
+    if (wide) {
+      const reveal = row.getByRole("button", { name: "Full title" });
+      await reveal.press("Enter");
+      await expect(reveal).toHaveAttribute("aria-expanded", "true");
+      await expectListFits(page);
+      await reveal.press("Space");
+    } else await expect(row.locator(".docs-row__label")).toHaveCSS("-webkit-line-clamp", "2");
+    await expect(page.locator(".docs-page__head .docs-menu__name")).toBeVisible();
+    const actions = page.locator(".docs-page__head button[aria-haspopup=menu]");
+    await expect(actions).toHaveCount(2);
+    await actions.last().click();
+    await expect(page.locator(".palette.stepmenu")).toHaveCSS("width", "272px");
+    await page.keyboard.press("Escape");
+    await expect(actions.last()).toBeFocused();
+  }
+});
+
 async function openRemoved(page: Page, items: Record<string, unknown>[]) {
   await page.route("**/api/v1/documents/care", (route) =>
     route.fulfill({
