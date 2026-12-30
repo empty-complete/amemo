@@ -18,6 +18,7 @@ import { widthNow } from "../../app/shell/width";
 import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { Window, WindowFoot } from "../../ui/Window";
+import { sortCrystals } from "../crystals/choice";
 import { Lit, marksOf } from "../find/lit";
 import { useEnds } from "../find/parts";
 import {
@@ -46,10 +47,12 @@ export function MoveDialog({ of, ...actions }: Actions & { of: Moving | null }) 
 }
 
 function Destinations({ of, placeTitle, onClose, onMove }: Actions & { of: Moving }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const heading = useRef<HTMLSpanElement>(null);
   const list = useQuery(q.crystals());
-  const crystals = moveCrystals(of, list.data?.crystals ?? []);
+  const choosing = "place" in of;
+  const available = moveCrystals(of, list.data?.crystals ?? []);
+  const crystals = choosing ? sortCrystals(available, i18n.language) : available;
   const queries = crystals.map((c) => q.folders({ crystal: c.id }));
   if ("folder" in of) queries.push(q.folders());
   const trees = useQueries({ queries });
@@ -67,7 +70,6 @@ function Destinations({ of, placeTitle, onClose, onMove }: Actions & { of: Movin
     (button ?? title)?.focus({ preventScroll: true });
   }, [waiting, trouble]);
   const name = "folder" in of ? leafOf(of.folder.path) : "";
-  const choosing = "place" in of;
   const title = choosing
     ? (placeTitle ?? t("folders.write_to"))
     : "folder" in of

@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { useState } from "react";
-import { db, MAIN_CRYSTAL } from "../../mocks/db";
+import { db, MAIN_CRYSTAL, newId } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { connectTeam, TEAM, TEAM_NAME } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
@@ -202,6 +202,23 @@ test("on a phone the tree takes focus without bringing up the keyboard", async (
   } finally {
     resize(before);
   }
+});
+
+test("a new record sees writable crystals in library order and keeps its current place", async () => {
+  const inbox = newId("obj");
+  db.crystals.push(
+    { id: newId("obj"), name: "Obsidian", main: false, created_at: "" },
+    { id: inbox, name: "Входящие", main: false, purpose: "inbox", created_at: "" },
+    { id: newId("obj"), name: "Каталист", main: false, purpose: "catalyst", created_at: "" },
+  );
+  connectTeam({ role: "reader" });
+  await start({ place: { path: "", crystal: inbox } });
+  expect(await row("Входящие")).toHaveAttribute("aria-selected", "true");
+  const roots = screen.getAllByRole("row").filter((r) => r.getAttribute("aria-level") === "1");
+  expect(roots).toHaveLength(3);
+  expect(roots[0]).toHaveAccessibleName("Основной");
+  expect(roots[1]).toHaveAccessibleName("Входящие");
+  expect(roots[2]).toHaveAccessibleName("Obsidian");
 });
 
 test("a new record starts in its place and can choose another crystal without moving a record", async () => {
