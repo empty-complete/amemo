@@ -13,7 +13,7 @@ type Claim = NonNullable<PersonPage["claim"]>;
 export function Numbers({ claim }: { claim: Claim }) {
   const { t } = useTranslation();
   return (
-    <div>
+    <div className="people__numbers">
       <p className="people__id">
         <CopyId id={claim.id} label={t("people.claim.new_id")} />
       </p>

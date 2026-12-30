@@ -59,6 +59,11 @@
 .people__number > .iconbtn {
   flex: none;
 }
+/* In a comparison both numbers start under their labels, with their copy buttons in one column. */
+.people__numbers .people__number {
+  flex-basis: 100%;
+  white-space: nowrap;
+}
 .people__label {
   display: flex;
   flex-direction: column;
