@@ -1637,11 +1637,17 @@ async function openTeamStorage(page) {
   expect(main).not.toHaveProperty("access");
   expect(main.atoms).toBeGreaterThan(0);
   expect(main.atoms_all).toBeGreaterThanOrEqual(main.atoms);
+  // The sample service is shared across scenes. Its first GET can precede the Russian screen's
+  // POST /crystals/defaults after an English scene. Keep the first id and counts through the refresh.
+  const name = "Основной";
+  expect([name, "Main"]).toContain(main.name);
   const button = page.locator(`.setwin [data-to="storage/c-${main.id}"]`);
-  await expect(button).toHaveAccessibleName(main.name);
+  await expect(button).toBeVisible();
+  await expect(button).toHaveAccessibleName(name);
+  await expect(button).toHaveText(name);
   const plural = new Intl.PluralRules("ru").select(main.atoms);
   await expect(button).toHaveAccessibleDescription(t(`crystals.atoms_${plural}`, { count: main.atoms }));
-  return crystals;
+  return crystals.map((c) => (c.id === main.id ? { ...c, name } : c));
 }
 
 async function checkLibraryCount(page, crystal) {
