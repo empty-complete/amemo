@@ -412,6 +412,30 @@ def test_revoke_writes_what_waits_before_it_asks_a_server(monkeypatch):
     assert [c["state"] for c in got["crystals"]] == ["waiting", "closed", "unknown", "unknown"]
 
 
+def test_another_computer_on_the_same_server_does_not_invalidate_a_confirmation(kb, tmp_path):
+    from types import SimpleNamespace
+
+    from amemo import sync
+    from test_rights import server_crystal
+
+    lab = server_crystal(kb, "lab")
+    uid, who = uuid.uuid4(), Who(57)
+    first, second = who.computer(0).id(), who.computer(1).id()
+    kb.execute("INSERT INTO computer_key (id, key, person, closing) VALUES (%s, %s, %s, %s), (%s, %s, %s, NULL)",
+               (who.id, first, uid, [lab], who.id, second, uid))
+    unknown = SimpleNamespace(request=lambda *args: sync.Answer(200, b'{"tokens":[{"id":"legacy"}]}'))
+    replies = []
+
+    def delayed(method, path):
+        replies.append(person_keys.revoke(kb, tmp_path, uid, second, transports={"lab": unknown}))
+        return sync.Answer(200, b'{"tokens":[]}')
+
+    person_keys.retry_closing(kb, sync.get(kb, "lab"), SimpleNamespace(request=delayed))
+    assert replies[0]["crystals"][0]["state"] == "unknown"
+    assert dict(kb.execute("SELECT key, closing FROM computer_key WHERE id = %s", (who.id,))) == {
+        first: [], second: [lab]}
+
+
 def test_a_silent_server_holds_a_press_for_a_short_time(monkeypatch):
     """a20: «Отозвать» ждёт молчащий сервер KEYS_WAIT, а не минуту обмена, спрашивает остальные в то же время и второй
     раз, с cancel, к молчащему не идёт. «Да» и «Повторить» шлют тем же коротким путём."""

@@ -811,6 +811,102 @@ def test_unknown_revocation_survives_a_background_retry_and_a_new_service(start,
     assert calls == [get, ("POST", "/api/v1/team/tokens/revoke", {"tokens": ["legacy"]})] + send
 
 
+@pytest.mark.parametrize("first,second,renew,latest", [
+    ("exchange", "press", False, "unknown"),
+    ("exchange", "press", True, "unknown"),
+    ("press", "exchange", False, "unknown"),
+    ("press", "press", True, "unknown"),
+    ("exchange", "exchange", False, "unknown"),
+    ("press", "press", False, "incomplete"),
+    ("press", "exchange", False, "closed"),
+])
+def test_late_revocation_answer_cannot_replace_the_newer_result(start, kb, dsn, monkeypatch,
+                                                              first, second, renew, latest):
+    """Two connections to the same base. The first server reply is already formed when the next attempt begins."""
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    from types import SimpleNamespace
+
+    from psycopg.pq import TransactionStatus
+
+    from amemo import db, person_keys, sync
+    from test_rights import server_crystal
+
+    person = start(person=True)
+    made = contract.check(person.post(f"{V1}/identity/make"), "/identity/make", "post")
+    lost = keys.derive(b"\x06" * 32, "computer").id()
+    lab, side = server_crystal(kb, "lab"), server_crystal(kb, "side")
+    kb.execute("INSERT INTO computer_key (id, key, person, closing) VALUES (%s, %s, %s, %s)",
+               (made["id"], lost, made["uid"], [lab, side]))
+    remote = sync.get(kb, "lab")
+    ready, release = threading.Event(), threading.Event()
+    replies = {"closed": {"tokens": []}, "unknown": {"tokens": [{"id": "unassigned"}]}, "incomplete": {}}
+    calls = []
+
+    def wire(name, result, delay=False):
+        def request(method, path, **kwargs):
+            if path == "/api/v1/sync/state":
+                return sync.Answer(200, b"{}")
+            calls.append((name, method, path))
+            answer = sync.Answer(200, json.dumps(replies[result]).encode())
+            if delay:
+                ready.set()
+                release.wait(10)
+            return answer
+        return SimpleNamespace(request=request)
+
+    slow = wire("lab", "unknown" if latest == "closed" else "closed", delay=True)
+    ways = {"lab": wire("lab", latest), "side": wire("side", "closed")}
+    monkeypatch.setattr(sync, "transport_for", lambda conn, name: ways[name])
+
+    def earlier(conn):
+        if first == "exchange":
+            return person_keys.retry_closing(conn, remote, slow)
+        return person_keys.revoke(conn, person.app.state.settings.state, uuid.UUID(made["uid"]), lost,
+                                  transports={**ways, "lab": slow})
+
+    def check(pending):
+        shown = contract.check(person.get(f"{V1}/identity"), "/identity")
+        row, = [c for c in shown["computers"] if c["key"] == lost]
+        assert row["state"] == ("revoked" if renew else "closed")
+        assert row["waiting"] == pending
+
+    with db.connect(dsn) as other, ThreadPoolExecutor(max_workers=1) as pool:
+        old = pool.submit(earlier, other)
+        try:
+            assert ready.wait(10)
+            if renew:
+                changed = person.post(f"{V1}/identity/new", json={"window": window(person, "new")})
+                assert contract.check(changed, "/identity/new", "post")["id"] != made["id"]
+            else:
+                del person.headers["X-Amemo-Door"]
+            if second == "press":
+                body = {"window": window(person, "revoke")}
+                reply = person.post(f"{V1}/identity/computers/{lost}/revoke", json=body)
+                got = contract.check(reply, "/identity/computers/{key}/revoke", "post")
+                assert {r["name"]: r["state"] for r in got["crystals"]} == {
+                    "lab": "waiting" if latest == "incomplete" else latest, "side": "closed"}
+            else:
+                person_keys.retry_closing(kb, remote, ways["lab"])
+                if first == "exchange":
+                    person_keys.retry_closing(kb, sync.get(kb, "side"), ways["side"])
+            pending = [] if latest == "closed" else ["lab"]
+            check(pending + (["side"] if (first, second) == ("press", "exchange") else []))
+            assert not old.done()
+            assert other.info.transaction_status == TransactionStatus.IDLE
+        finally:
+            release.set()
+        result = old.result(timeout=10)
+    if first == "press":
+        assert {r["name"]: r["state"] for r in result["crystals"]} == {
+            "lab": "waiting" if pending else "closed", "side": "closed"}
+    check(pending)
+    assert [c for c in calls if c[0] == "lab"] == [("lab", "GET", "/api/v1/team/tokens")] * 2
+    person_keys.retry_closing(kb, remote, wire("lab", "closed"))
+    check([])
+    assert not kb.execute("SELECT 1 FROM meta WHERE key LIKE 'keys_closing:%'").fetchall()
+
+
 def test_revoking_a_computer_has_no_choice_of_crystals(start, kb, monkeypatch):
     """a20: доступ закрывается на каждом подключённом сервере. Тело с частью кристаллов (0.1.0a19) — отказ: ничего не
     спрошено, и окно не потрачено."""

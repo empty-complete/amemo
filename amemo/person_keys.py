@@ -1302,12 +1302,40 @@ def _close_there(conn, remote, key: str, transport=None) -> bool | str:
     return "unknown" if unknown else True
 
 
-def _closed_there(conn, key: str, crystal) -> None:
-    """Закрытие ключа key дошло до сервера кристалла: он больше не ждёт. Уходит один кристалл, а не пишется список,
-    прочитанный до ответа сервера: за это время «Отозвать» могло его дополнить. Строку того же ключа под другим id
-    никто не отзывал: она остаётся без отметки (read-22 service-0)."""
-    conn.execute("UPDATE computer_key SET closing = array_remove(closing, %s::uuid) WHERE key = %s "
-                 "AND closing IS NOT NULL", (crystal, key))
+def _begin_closing(conn, key: str, crystal) -> tuple[str, str]:
+    """Метка последней попытки общая у всех экземпляров службы и не зависит от смены номера человека.
+    Пишется до сети в короткой транзакции. После обрыва следующая попытка просто заменит метку."""
+    name, attempt = f"keys_closing:{key}:{crystal}", str(uuid.uuid4())
+    _put_meta(conn, name, attempt)
+    return name, attempt
+
+
+def _still_closing(conn, key: str, crystal) -> bool | None:
+    """Есть ли ожидание этой пары. Нет подключения или строки отзыва — нет и подтверждения."""
+    return conn.execute(
+        "SELECT bool_or(%s::uuid = ANY(closing)) FROM computer_key WHERE key = %s AND closing IS NOT NULL "
+        "AND EXISTS (SELECT 1 FROM remote WHERE crystal = %s AND sync_state IS DISTINCT FROM 'detached')",
+        (crystal, key, crystal)).fetchone()[0]
+
+
+def _finish_closing(conn, key: str, crystal, mark: tuple[str, str], done: bool | str) -> str:
+    """Забрать свою метку и применить результат одним действием. Более новая попытка, даже неудачная,
+    лишает старый ответ силы. Серверы и ключи независимы."""
+    name, attempt = mark
+    with conn.transaction():
+        if conn.execute("DELETE FROM meta WHERE key = %s AND value = %s RETURNING 1",
+                        (name, Jsonb(attempt))).fetchone() is None:
+            pending = _still_closing(conn, key, crystal)
+            if pending is None:
+                return "unknown"
+            if not pending:
+                return "closed"
+        elif done is True:
+            # Уходит только этот кристалл. Под новым номером могла появиться строка без отзыва (closing IS NULL).
+            conn.execute("UPDATE computer_key SET closing = array_remove(closing, %s::uuid) WHERE key = %s "
+                         "AND closing IS NOT NULL", (crystal, key))
+            return "closed"
+    return "unknown" if done == "unknown" else "waiting"
 
 
 def revoke(conn, state, uid: uuid.UUID, key: Any, *, secret: bytes | None = None,
@@ -1336,7 +1364,10 @@ def revoke(conn, state, uid: uuid.UUID, key: Any, *, secret: bytes | None = None
     if pair is not None and pair.id() != own_id:
         raise KeysRefused("this is not your key here", code="not_own")
     remotes = _remotes(conn)
+    connected = [r.crystal for r in remotes if r.state != "detached"]
     with conn.transaction():
+        # Как и при записи ответа, сначала метки, затем строки компьютера. Порядок не зависит от имён серверов.
+        marks = {c: _begin_closing(conn, key, c) for c in sorted(connected)}
         if pair is not None:
             env = keys.sign_claim(pair, {"what": "cancel", "at": _iso(_now()), "id": own_id, "key": key})
             conn.execute("INSERT INTO computer_key (id, key, person, cancel_signed, cancel_sig, cancelled) "
@@ -1346,8 +1377,7 @@ def revoke(conn, state, uid: uuid.UUID, key: Any, *, secret: bytes | None = None
                          (own_id, key, uid, env["signed"], keys.unb64url(env["sig"])))
         # После смены номера подпись могла только что создать строку, которую покажет GET /identity.
         # Ожидание нужно и ей. Отключённый здесь сервер не ждёт: своего токена там нет, повтор не поможет.
-        conn.execute("UPDATE computer_key SET closing = %s WHERE key = %s",
-                     ([r.crystal for r in remotes if r.state != "detached"], key))
+        conn.execute("UPDATE computer_key SET closing = %s WHERE key = %s", (connected, key))
         sent = conn.execute("SELECT 1 FROM computer_key WHERE key = %s AND cancel_signed IS NOT NULL",
                             (key,)).fetchone() is not None
 
@@ -1364,12 +1394,8 @@ def revoke(conn, state, uid: uuid.UUID, key: Any, *, secret: bytes | None = None
     for remote, (done, silent) in _at_once(close, remotes):
         if silent or remote.state == "detached":
             lost.add(remote.name)
-        # «Закройте там» относится к этой попытке. Пока сервер подключён, подтверждения всё ещё нет.
-        if done is True:
-            _closed_there(conn, key, remote.crystal)
-            outcome = "closed"
-        else:
-            outcome = "unknown" if done == "unknown" else "waiting"
+        outcome = "unknown" if remote.state == "detached" else _finish_closing(
+            conn, key, remote.crystal, marks[remote.crystal], done)
         result.append({"crystal": str(remote.crystal), "name": remote.name, "state": outcome})
     if sent:                                   # cancel уходит сразу: расклад изменился или в прошлый раз не дошёл
         _push_all(conn, transports, lost)
@@ -1407,12 +1433,17 @@ def retry_closing(conn, remote, transport) -> None:
         return
     for (key,) in conn.execute("SELECT DISTINCT key FROM computer_key WHERE %s = ANY(closing)",
                                (remote.crystal,)).fetchall():
+        with conn.transaction():
+            mark = _begin_closing(conn, key, remote.crystal)
+            # Пока закрывали другой ключ, этот мог уже получить подтверждение.
+            if not _still_closing(conn, key, remote.crystal):
+                conn.execute("DELETE FROM meta WHERE key = %s", (mark[0],))
+                continue
         try:
             done = _close_there(conn, remote, key, transport)
         except Exception:  # noqa: BLE001
             done = False
-        if done is True:
-            _closed_there(conn, key, remote.crystal)
+        _finish_closing(conn, key, remote.crystal, mark, done)
 
 
 def vouch(conn, state, uid: uuid.UUID, key: Any, secret: bytes, transports: dict | None = None) -> dict:
