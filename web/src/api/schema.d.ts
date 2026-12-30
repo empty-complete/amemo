@@ -17712,8 +17712,15 @@ export interface operations {
             content: {
                 "application/json": {
                     cards: string[];
-                    ask?: boolean;
+                    /** @enum {boolean} */
+                    ask?: false;
                     preview?: boolean;
+                } | {
+                    /** @description One distinct ID returns FillDone. Several return FillJob. */
+                    cards: string[];
+                    /** @enum {boolean} */
+                    ask: true;
+                    /** @description Returns 409 fill_changed if the plan is stale or no files qualify. */
                     plan?: string;
                 };
             };

@@ -847,7 +847,33 @@ paths:
       summary: "«Каталист» on cards. Without ask, count cards with an available first file. Include preview: true to receive a plan marker. Send it back with ask: true to confirm the same inputs (409 fill_changed if stale). Legacy asks freeze the inputs at the press. One card returns the result, several start a fill job. Only text from pages one, two and the confirmed last page goes to the model (409 agent_not_connected)."
       operationId: documentFill
       tags: [maintenance]
-      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["cards"], "properties": {"cards": {"type": "array", "minItems": 1, "maxItems": 40, "items": {"type": "string", "format": "uuid"}}, "ask": {"type": "boolean"}, "preview": {"type": "boolean"}, "plan": {"type": "string"}}}}}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  additionalProperties: false
+                  required: [cards]
+                  properties:
+                    cards: {type: array, minItems: 1, maxItems: 40, items: {type: string, format: uuid}}
+                    ask: {type: boolean, enum: [false]}
+                    preview: {type: boolean}
+                - type: object
+                  additionalProperties: false
+                  required: [cards, ask]
+                  properties:
+                    cards:
+                      type: array
+                      minItems: 1
+                      maxItems: 40
+                      items: {type: string, format: uuid}
+                      description: One distinct ID returns FillDone. Several return FillJob.
+                    ask: {type: boolean, enum: [true]}
+                    plan:
+                      type: string
+                      description: Returns 409 fill_changed if the plan is stale or no files qualify.
       responses:
         "200": {"description": "OK", "content": {"application/json": {"schema": {"oneOf": [{"$ref": "#/components/schemas/FillPlan"}, {"$ref": "#/components/schemas/FillDone"}, {"$ref": "#/components/schemas/FillJob"}]}}}}
         default: { $ref: "#/components/responses/Problem" }
