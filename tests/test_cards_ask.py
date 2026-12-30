@@ -9,7 +9,8 @@ import pymupdf
 import pytest
 
 import contract
-from amemo import cards_fill, check, crystals, doc_jobs, objects, rights, scans, sources
+from amemo import cards_fill, check, crystals, doc_jobs, objects, rights, scans, sources, visibility
+from amemo.catalyst import policy
 from amemo.service import app
 from test_doc_jobs import _wait
 from test_service_write import PERSON, V1
@@ -488,6 +489,92 @@ def test_revoking_access_while_reading_stops_the_single_press(start, kb, store, 
     assert response.status_code == 409 and response.json()["code"] == "fill_changed"
     _preview(client, [card], 0)
     assert asked == []
+
+
+@pytest.mark.parametrize("change", ["deny", "read", "restore", "retired"])
+@pytest.mark.parametrize("batch", [False, True])
+def test_the_file_query_catches_a_change_after_the_last_policy_read(
+        start, kb, store, tmp_path, monkeypatch, change, batch):
+    monkeypatch.setattr(app, "_jobs_tick", lambda app: False)
+    card = _document(kb, store, _text(kb, store, tmp_path / "paper.txt", "Agreed pages"))
+    ids = [card]
+    if batch:
+        ids.append(str(cards_fill.from_identifier(kb, store, "10.1234/absent", agent=PERSON)))
+    other = crystals.create(kb, "Visible elsewhere", agent=PERSON)["id"]
+    asked = []
+    read, policy_for = cards_fill._model_pages, policy.policy_for
+    ready = changed = False
+
+    def pages(*args):
+        nonlocal ready
+        result = read(*args)
+        ready = True
+        return result
+
+    def between(conn, owner):
+        nonlocal changed
+        result = policy_for(conn, owner)
+        if ready and not changed:
+            assert conn is not kb and owner == PERSON
+            changed = True
+            if change == "retired":
+                # The target still has service. The set embedded in visibility.sql has gone stale.
+                crystals.merge(kb, other, crystals.main_id(kb), agent=owner)
+            else:
+                for mode in (["deny", "service"] if change == "restore" else [change]):
+                    rights.choose(kb, owner, "catalyst", seen=rights.version(kb, owner),
+                                  crystal=crystals.main_id(kb), mode=mode)
+        return result
+
+    monkeypatch.setattr(cards_fill, "_model_pages", pages)
+    monkeypatch.setattr(policy, "policy_for", between)
+    monkeypatch.setattr(cards_fill, "model", lambda conn: lambda prompt: asked.append(prompt) or "{}")
+    client = start(person=True)
+    response = client.post(URL, json={"cards": ids, "ask": True, "plan": _preview(client, ids, 1)})
+    if batch:
+        job = response.json()["job"]
+        doc_jobs.stop(kb, job["id"])
+        doc_jobs.resume(kb, job["id"])
+        with client.app.state.pool.connection() as conn:
+            assert doc_jobs.tick(conn, SimpleNamespace(store=store, agent=PERSON), budget=5)
+        assert doc_jobs.view(kb)[0]["failed"] == 1
+    else:
+        assert response.status_code == 409 and response.json()["code"] == "fill_changed"
+    assert changed and asked == []
+
+
+def test_an_outer_visibility_or_write_limit_cannot_be_widened_by_the_fill(kb, store, tmp_path):
+    card = _document(kb, store, _text(kb, store, tmp_path / "paper.txt", "Not for this operation"))
+    home = crystals.main_id(kb)
+    [source] = cards_fill.fill_inputs(kb, store, [card], agent=PERSON)
+    asked = []
+    for limit in (visibility.using([]), visibility.using([home], atoms=[]),
+                  rights.using(kb, rights.Rights(("catalyst",), frozenset({home}), frozenset())),
+                  kb.transaction()):
+        with limit, pytest.raises(cards_fill.Refused) as exc:
+            cards_fill.ask(kb, store, card, agent=PERSON, generate=lambda prompt: asked.append(prompt) or "{}",
+                           confirmed=source)
+        assert exc.value.code == "fill_changed"
+    assert not asked
+
+
+def test_revoking_during_generation_discards_the_answer(start, kb, store, tmp_path, monkeypatch):
+    card = _document(kb, store, _text(kb, store, tmp_path / "paper.txt", "Agreed pages"))
+    asked = []
+
+    def generate(prompt):
+        asked.append(prompt)
+        rights.choose(kb, PERSON, "catalyst", seen=rights.version(kb, PERSON),
+                      crystal=crystals.main_id(kb), mode="deny")
+        return '{"publisher":"Unrelated","title":"Do not propose"}'
+
+    monkeypatch.setattr(cards_fill, "model", lambda conn: generate)
+    client = start(person=True)
+    response = client.post(URL, json={"cards": [card], "ask": True, "plan": _preview(client, [card], 1)})
+    assert response.status_code == 409 and response.json()["code"] == "fill_changed"
+    assert asked == [_prompt("Agreed pages")]
+    assert "publisher" not in cards_fill._card(kb, card)[2]["bib"]
+    assert not kb.execute("SELECT 1 FROM card_proposal WHERE atom_id = %s AND origin = 'agent'", (card,)).fetchone()
 
 
 def test_a_replacement_during_generation_gets_neither_fields_nor_offers(start, kb, store, tmp_path, monkeypatch):

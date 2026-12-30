@@ -16,7 +16,9 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from . import cards, check, crystals, document_list, objects, private, records, rights, visibility
+from psycopg.pq import TransactionStatus
+
+from . import cards, check, crystals, document_list, objects, private, records, rights, settings, visibility
 from .catalyst.dispatch import Refused
 from .check import Proposal
 from .ids import uuid7
@@ -510,8 +512,10 @@ def _first_files(conn, ids: list[str], agent: str, *, last: int | None = None) -
     """
     from .catalyst.policy import effective, policy_for
 
+    if not isinstance(agent, str) or not settings.PERSON.fullmatch(agent):
+        return []
     modes, epoch = policy_for(conn, agent)
-    with visibility.using(effective(modes, modes, None)):
+    with visibility.using(effective(modes, modes, None)) as visible:
         rows = conn.execute(
             "SELECT a.id, a.crystal, s.object_id, v.n, v.digest, g.allowed_at, facts.pages, "
             "facts.read_pages IS NOT NULL, (SELECT max(page) FROM object_text WHERE digest = v.digest), "
@@ -529,11 +533,18 @@ def _first_files(conn, ids: list[str], agent: str, *, last: int | None = None) -
             "CROSS JOIN LATERAL (SELECT coalesce(nullif(facts.pages, 0), %(last)s::integer) AS n) bounds "
             "WHERE a.id = ANY(%(ids)s::uuid[]) AND a.kind = 'document' AND r.payload ? 'bib' "
             "AND a.status <> ALL(%(retired)s) AND v.digest IS NOT NULL AND a.crystal = ANY(%(write)s::uuid[]) "
+            # visibility.sql embeds the earlier scope, including the crystals of derived inputs. Validate the
+            # entire ceiling and the target's write right in the very snapshot that chooses the file and text.
+            "AND coalesce((SELECT epoch FROM catalyst_policy_epoch WHERE owner = %(owner)s), 0) = %(epoch)s "
+            "AND %(visible)s::uuid[] <@ ARRAY(SELECT c.id FROM crystal c WHERE c.retired_at IS NULL "
+            "AND amemo_right(%(owner)s, 'catalyst', c.id) IN ('read', 'service')) "
+            "AND amemo_right(%(owner)s, 'catalyst', a.crystal) = 'service' "
             "AND NOT EXISTS (SELECT 1 FROM meta WHERE key = 'team') "
             "AND NOT EXISTS (SELECT 1 FROM remote rm WHERE rm.crystal = a.crystal) "
             "AND " + visibility.sql("a") + " AND " + rights.writable_sql("a") +
             " ORDER BY array_position(%(ids)s::uuid[], a.id)",
-            {"ids": ids, "retired": list(cards.RETIRED), "last": last,
+            {"ids": ids, "retired": list(cards.RETIRED), "last": last, "owner": agent, "epoch": epoch,
+             "visible": list(visible),
              "write": list(effective(modes, modes, None, service=True))}).fetchall()
     return [{"card": str(card), "crystal": str(crystal), "object": str(oid), "version": n, "digest": digest,
              "epoch": epoch, "grant": grant.isoformat() if grant else None,
@@ -660,6 +671,9 @@ def ask(conn, store, atom_id, *, agent: str, generate=None, confirmed: dict | No
         raise Refused("fill_changed", 409)
     if not pages:
         return {"written": [], "proposal": None}
+    # The statement above is the final authorization snapshot. A later revocation cannot recall a dispatched prompt.
+    if conn.info.transaction_status != TransactionStatus.IDLE:
+        raise Refused("fill_changed", 409)
     try:
         fields = _asked(generate(prompt))
     except Exception:                                   # noqa: BLE001 — a client diagnostic can echo the prompt
