@@ -504,7 +504,7 @@ def _asked(reply: str) -> dict:
     return fields
 
 
-def _first_files(conn, ids: list[str], agent: str, *, last: int | None = None) -> list[dict]:
+def _first_files(conn, ids: list[str], agent: str, *, last: int | None = None, job=None) -> list[dict]:
     """First own file in source order, before checking availability. Never fall through to a second file.
 
     The person's press is separate from ongoing access for programs. A change to that grant still invalidates
@@ -539,12 +539,14 @@ def _first_files(conn, ids: list[str], agent: str, *, last: int | None = None) -
             "AND %(visible)s::uuid[] <@ ARRAY(SELECT c.id FROM crystal c WHERE c.retired_at IS NULL "
             "AND amemo_right(%(owner)s, 'catalyst', c.id) IN ('read', 'service')) "
             "AND amemo_right(%(owner)s, 'catalyst', a.crystal) = 'service' "
+            "AND (%(job)s::uuid IS NULL OR EXISTS (SELECT 1 FROM doc_job j WHERE j.id = %(job)s AND j.kind = 'fill' "
+            "AND j.state = 'running' AND j.by = %(owner)s AND j.params->>'by' = %(owner)s)) "
             "AND NOT EXISTS (SELECT 1 FROM meta WHERE key = 'team') "
             "AND NOT EXISTS (SELECT 1 FROM remote rm WHERE rm.crystal = a.crystal) "
             "AND " + visibility.sql("a") + " AND " + rights.writable_sql("a") +
             " ORDER BY array_position(%(ids)s::uuid[], a.id)",
             {"ids": ids, "retired": list(cards.RETIRED), "last": last, "owner": agent, "epoch": epoch,
-             "visible": list(visible),
+             "visible": list(visible), "job": job,
              "write": list(effective(modes, modes, None, service=True))}).fetchall()
     return [{"card": str(card), "crystal": str(crystal), "object": str(oid), "version": n, "digest": digest,
              "epoch": epoch, "grant": grant.isoformat() if grant else None,
@@ -646,7 +648,7 @@ def _model_pages(conn, store, source: dict) -> list[str]:
     return [text for _, text in rows]
 
 
-def ask(conn, store, atom_id, *, agent: str, generate=None, confirmed: dict | None = None) -> dict:
+def ask(conn, store, atom_id, *, agent: str, generate=None, confirmed: dict | None = None, job=None) -> dict:
     """«Спросить» (5.6; П11.5): модели уходит текст только первой, второй и последней страницы собственного файла
     карточки, и только из этого вызова. generate(prompt) -> текст ответа. Пустые поля пишутся с происхождением agent,
     остальное — предложение agent; поле человека не меняется никогда. Ответ: {"written": [поля], "proposal": id}."""
@@ -667,7 +669,7 @@ def ask(conn, store, atom_id, *, agent: str, generate=None, confirmed: dict | No
     # Finish any slow local reads and model setup before the last check of the card and the owner's rights.
     expected = {k: v for k, v in source.items() if k not in ("pdf", "last")}
     if _uses_pdf(conn, store, source) != source["pdf"] \
-            or _first_files(conn, ids, agent, last=source["last"]) != [expected]:
+            or _first_files(conn, ids, agent, last=source["last"], job=job) != [expected]:
         raise Refused("fill_changed", 409)
     if not pages:
         return {"written": [], "proposal": None}
@@ -736,9 +738,14 @@ def ask_step(conn, ctx, params: dict, cursor):
         return (end, (0, end - i)) if i < end else (i, None)
     if i >= len(inputs):
         return i, None
+    agent = getattr(ctx, "agent", None)
+    if not agent or agent != params.get("by") or not conn.execute(
+            "SELECT 1 FROM doc_job WHERE id = %s AND kind = 'fill' AND by = %s AND state = 'running'",
+            (params["job"], agent)).fetchone():
+        return len(inputs), (0, len(inputs) - i)
     try:
         source = inputs[i]
-        ask(conn, ctx.store, source["card"], agent=params["by"], confirmed=source)
+        ask(conn, ctx.store, source["card"], agent=agent, confirmed=source, job=params["job"])
     except Exception:                               # noqa: BLE001 — одна карточка не валит работу
         log.info("a card was not filled by the Catalyst")
         return i + 1, False

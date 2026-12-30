@@ -356,7 +356,7 @@ def test_fill_resumes_only_confirmed_inputs_after_the_first_card(start, kb, stor
     params, = kb.execute("SELECT params FROM doc_job WHERE id = %s", (job["id"],)).fetchone()
     assert [i["card"] for i in params["inputs"]] == ([a] if added_later else [a, b])
     assert all(word not in json.dumps(params) for word in ("Visible", "Hidden", ".txt"))
-    ctx = SimpleNamespace(store=store)
+    ctx = SimpleNamespace(store=store, agent=PERSON)
     assert doc_jobs.tick(kb, ctx, budget=5)
     stopped = doc_jobs.view(kb)[0]
     assert stopped["state"] == "stopped" and stopped["done"] == 1 and asked == [_prompt("Visible A")]
@@ -372,9 +372,9 @@ def test_fill_resumes_only_confirmed_inputs_after_the_first_card(start, kb, stor
         for mode in (["deny", "service"] if change == "revoke_restore" else ["deny"]):
             rights.choose(kb, PERSON, "catalyst", seen=rights.version(kb, PERSON),
                           crystal=crystals.main_id(kb), mode=mode)
-    doc_jobs.resume(kb, job["id"])
+    doc_jobs.resume(kb, job["id"], agent=PERSON)
     assert doc_jobs.interrupted(kb) == 1
-    doc_jobs.resume(kb, job["id"])
+    doc_jobs.resume(kb, job["id"], agent=PERSON)
     while (done := doc_jobs.view(kb)[0])["state"] == "running":
         doc_jobs.tick(kb, ctx, budget=5)
     assert done["state"] == "done"
@@ -391,11 +391,69 @@ def test_a_stopped_job_without_proof_counts_the_remaining_cards_as_failed(kb, st
     monkeypatch.setattr(cards_fill, "model", lambda conn: lambda prompt: asked.append(prompt) or "{}")
     job = doc_jobs.start(kb, "fill", params={"cards": [card], "by": PERSON}, total=1, by=PERSON)
     doc_jobs.stop(kb, job["id"])
-    doc_jobs.resume(kb, job["id"])
+    doc_jobs.resume(kb, job["id"], agent=PERSON)
     while (done := doc_jobs.view(kb)[0])["state"] == "running":
-        doc_jobs.tick(kb, SimpleNamespace(store=store), budget=5)
+        doc_jobs.tick(kb, SimpleNamespace(store=store, agent=PERSON), budget=5)
     assert done["state"] == "done" and (done["done"], done["failed"]) == (0, 1)
     assert not asked
+
+
+@pytest.mark.parametrize("owner", [PERSON, "person:boris"])
+def test_only_the_same_personal_service_can_continue_a_fill(
+        start, serve, kb, store, tmp_path, monkeypatch, owner):
+    tick = app._jobs_tick
+    monkeypatch.setattr(app, "_jobs_tick", lambda app: False)
+    cards = [_document(kb, store, _text(kb, store, tmp_path / f"{n}.txt", f"Paper {n}")) for n in (1, 2)]
+    asked = []
+
+    def generate(prompt):
+        asked.append(prompt)
+        return '{"publisher":"Fixture","title":"Offered by the fixture"}'
+
+    monkeypatch.setattr(cards_fill, "model", lambda conn: generate)
+    client = start(person=True)
+    body = {"cards": cards, "ask": True, "plan": _preview(client, cards, 2)}
+    job = client.post(URL, json=body).json()["job"]
+    path = f"{V1}/documents/jobs/{job['id']}"
+    assert client.post(f"{path}/stop").json()["state"] == "stopped"
+    if owner != PERSON:
+        rights.choose(kb, owner, "catalyst", seen=rights.version(kb, owner),
+                      crystal=crystals.main_id(kb), mode="deny")
+    restarted = serve({"AMEMO_AGENT": owner})
+    session = restarted.get(f"{V1}/session", headers={"Sec-Fetch-Site": "same-origin"})
+    assert session.json()["agent"] == owner
+    response = restarted.post(f"{path}/continue")
+    if owner == PERSON:
+        assert response.json()["state"] == "running"
+        while doc_jobs.view(kb)[0]["state"] == "running":
+            tick(restarted.app)
+        assert asked == [_prompt("Paper 1"), _prompt("Paper 2")]
+        assert doc_jobs.view(kb)[0]["done"] == 2
+    else:
+        assert response.status_code == 403 and response.json()["code"] == "forbidden"
+        assert doc_jobs.view(kb)[0]["state"] == "stopped"
+        # A running row can still have been resumed by the original service on this base.
+        assert client.post(f"{path}/continue").json()["state"] == "running"
+        assert tick(restarted.app)
+        assert doc_jobs.view(kb)[0]["failed"] == 2 and not asked
+        assert all("publisher" not in cards_fill._card(kb, card)[2]["bib"] for card in cards)
+        assert not kb.execute("SELECT 1 FROM card_proposal WHERE origin = 'agent'").fetchone()
+
+
+@pytest.mark.parametrize("missing", ["owner", "by", "params", "reading"])
+def test_a_new_job_needs_proof_from_the_runner_and_the_row(kb, store, tmp_path, monkeypatch, missing):
+    card = _document(kb, store, _text(kb, store, tmp_path / "a.txt", "Agreed"))
+    inputs = cards_fill.fill_inputs(kb, store, [card], agent=PERSON)
+    if missing == "reading":
+        del inputs[0]["reading"]
+    params = {"inputs": inputs, **({} if missing == "params" else {"by": PERSON})}
+    doc_jobs.start(kb, "fill", params=params, total=1, by=None if missing == "by" else PERSON)
+    ctx = SimpleNamespace(store=store, **({} if missing == "owner" else {"agent": PERSON}))
+    asked = []
+    monkeypatch.setattr(cards_fill, "model", lambda conn: lambda prompt: asked.append(prompt) or "{}")
+    monkeypatch.setattr(cards_fill, "_model_pages", lambda *args: pytest.fail("read without proof"))
+    assert doc_jobs.tick(kb, ctx, budget=5)
+    assert doc_jobs.view(kb)[0]["failed"] == 1 and not asked
 
 
 @pytest.mark.parametrize("change", ["missing", "replacement"])
@@ -534,7 +592,7 @@ def test_the_file_query_catches_a_change_after_the_last_policy_read(
     if batch:
         job = response.json()["job"]
         doc_jobs.stop(kb, job["id"])
-        doc_jobs.resume(kb, job["id"])
+        doc_jobs.resume(kb, job["id"], agent=PERSON)
         with client.app.state.pool.connection() as conn:
             assert doc_jobs.tick(conn, SimpleNamespace(store=store, agent=PERSON), budget=5)
         assert doc_jobs.view(kb)[0]["failed"] == 1

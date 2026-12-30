@@ -111,10 +111,15 @@ def stop(conn: psycopg.Connection, job_id) -> dict:
     return _row(conn, job_id)
 
 
-def resume(conn: psycopg.Connection, job_id) -> dict:
+def resume(conn: psycopg.Connection, job_id, *, agent: str | None = None) -> dict:
     job_id = _uuid(job_id)
     try:
         with conn.transaction():
+            # A different service on this base must not restart a fill for the original owner's runner.
+            fill = conn.execute("SELECT by, params->>'by' FROM doc_job WHERE id = %s AND kind = 'fill' FOR UPDATE",
+                                (job_id,)).fetchone()
+            if fill and (not agent or fill != (agent, agent)):
+                raise JobError("only the owner can continue this fill", "forbidden", 403)
             conn.execute("UPDATE doc_job SET state = 'running', stopped_at = NULL WHERE id = %s AND state = 'stopped' "
                          "AND (kind <> 'folder' OR finished_at IS NULL) AND kind = ANY(%s)",
                          (job_id, list(STEPS)))
@@ -201,6 +206,8 @@ def _steps(conn: psycopg.Connection, ctx, deadline: float) -> bool:
                     worked = True
             continue
         step = STEPS[kind]
+        if kind == "fill":
+            params = {**(params or {}), "job": job_id}
         fell = cursor.pop("fell", 0) if isinstance(cursor, dict) else 0
         try:
             cursor, ok = step(conn, ctx, params or {}, cursor)

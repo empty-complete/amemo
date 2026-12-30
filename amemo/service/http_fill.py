@@ -27,7 +27,9 @@ def _plan(agent: str, ids: list[str], inputs: list[dict]) -> str:
 
 async def endpoint(request):
     session.person_only(request, "Catalyst")
-    agent = request.state.agent
+    agent = request.app.state.settings.agent
+    if request.state.agent != agent:
+        raise problems.Problem(403, "person_required", "Only the owner can fill cards")
     body = await _body(request)
     store = request.app.state.store
 

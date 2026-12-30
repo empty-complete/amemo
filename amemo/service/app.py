@@ -492,8 +492,9 @@ def _jobs_tick(app: Starlette) -> bool:
     from .. import doc_jobs
     from ..zotero import files as _zotero_files  # noqa: F401 — registers the work zotero_files after a restart
     from .http_add import _forbidden
-    ctx = SimpleNamespace(store=app.state.store, forbidden=_forbidden(app.state.settings),
-                          state=app.state.settings.state)
+    settings = app.state.settings
+    ctx = SimpleNamespace(store=app.state.store, forbidden=_forbidden(settings), state=settings.state,
+                          agent=settings.agent if app.state.tokens is None and not app.state.team else None)
     with app.state.pool.connection() as conn:
         return doc_jobs.tick(conn, ctx, budget=JOBS_BUDGET)
 
