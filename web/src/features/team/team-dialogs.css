@@ -161,6 +161,15 @@
   width: var(--set-btn);
   text-align: center;
 }
+.teamask__number {
+  font-family: var(--mono);
+}
+@container window (max-width: 27.99rem) {
+  .setvalue:has(> .teamask__number) {
+    flex-basis: 100%;
+    text-align: start;
+  }
+}
 .teamask__said {
   margin: 0;
   overflow-wrap: anywhere;

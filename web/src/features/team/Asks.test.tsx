@@ -309,6 +309,10 @@ test("a refused join of a known person: the two numbers stand once, in the windo
   let dialog = await screen.findByRole("alertdialog", { name: S.compare });
   const rows = [...dialog.querySelectorAll(".settings__row")].map((r) => r.textContent);
   expect(rows).toEqual([S.number_asks + shownId(offered), S.number_was + shownId(known)]);
+  expect([...dialog.querySelectorAll("code")].map((el) => el.textContent)).toEqual([
+    shownId(offered),
+    shownId(known),
+  ]);
   expect(within(dialog).getByText("Называет себя автором 128 записей")).toBeInTheDocument();
   // the role the click gives (read-11)
   expect(within(dialog).getByText("Анна · Участник")).toBeInTheDocument();
