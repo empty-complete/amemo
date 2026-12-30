@@ -10,7 +10,7 @@ import { RegionState } from "../../ui/RegionState";
 import { Window, WindowFoot } from "../../ui/Window";
 import { Fault } from "../settings/Row";
 import { remark } from "../write/submitQueue";
-import { FillNotice } from "./Fill";
+import { fillChanged, FillNotice, fillPlan, useFillCards } from "./Fill";
 import { Lookup, recipientLine } from "./Lookup";
 import { CHOICE } from "./useDocuments";
 
@@ -21,12 +21,14 @@ type Props = {
   done: () => void;
 };
 
-export function CardAction({ cards, action, close, done }: Props) {
+export function CardAction({ cards: selection, action, close, done }: Props) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const [job, setJob] = useState<string>();
   const [accepted, setAccepted] = useState(false);
   const send = action === "send";
+  const opened = useFillCards(selection);
+  const cards = send ? selection : opened.cards;
   const count = cards.length;
   const cataloguesOnly = !send && count > 40;
   const tooMany = !send && count > CHOICE;
@@ -35,15 +37,15 @@ export function CardAction({ cards, action, close, done }: Props) {
     queryFn: async () => {
       const lookup = data(await api.POST("/documents/lookup", { body: { cards } }));
       const { recipients } = lookup as components["schemas"]["LookupPlan"];
-      if (cataloguesOnly) return { recipients, files: 0 };
-      const fill = data(await api.POST("/documents/fill", { body: { cards } }));
-      return { recipients, files: (fill as { files: number }).files };
+      if (cataloguesOnly) return { recipients, files: 0, plan: undefined };
+      return { recipients, ...(await fillPlan(cards)) };
     },
     enabled: !send && !tooMany,
     gcTime: 0,
-    refetchOnWindowFocus: false,
+    staleTime: "static",
   });
   const files = plan.data?.files ?? 0;
+  const marker = plan.data?.plan;
   const recipients = plan.data?.recipients ?? [];
   const submit = useMutation({
     mutationFn: async () => {
@@ -53,7 +55,8 @@ export function CardAction({ cards, action, close, done }: Props) {
         return result.not_sent ? t("zotero.send.not_sent", { count: result.not_sent }) : t("docs.page.sent");
       }
       if (files && !accepted) {
-        data(await api.POST("/documents/fill", { body: { cards, ask: true } }));
+        if (!marker) return;
+        data(await api.POST("/documents/fill", { body: { cards, ask: true, plan: marker } }));
         setAccepted(true);
       }
       if (recipients.length) {
@@ -90,6 +93,7 @@ export function CardAction({ cards, action, close, done }: Props) {
       />
     );
   const error = plan.error ?? submit.error;
+  const changed = !send && (opened.changed || fillChanged(error, files, marker));
   const empty = plan.isSuccess && !files && !recipients.length;
   return (
     <Window
@@ -109,15 +113,19 @@ export function CardAction({ cards, action, close, done }: Props) {
       {recipients.map((r) => (
         <p key={r.to}>{recipientLine(t, r, false)}</p>
       ))}
-      {empty && <p>{t("docs.lookup.nothing")}</p>}
-      {error && <Fault role="alert">{errorText(error, t("region.offline"))}</Fault>}
+      {empty && <p>{t(cataloguesOnly ? "docs.lookup.nothing" : "docs.fill.none")}</p>}
+      {(changed || error) && (
+        <Fault role="alert">
+          {changed ? t("docs.fill.changed") : errorText(error, t("region.offline"))}
+        </Fault>
+      )}
       <WindowFoot>
         <Button size="sm" variant="outline" isDisabled={submit.isPending} onPress={close}>
           {t("docs.page.cancel")}
         </Button>
         <Button
           size="sm"
-          isDisabled={!send && (!plan.isSuccess || empty)}
+          isDisabled={!send && (!plan.isSuccess || empty || changed)}
           isPending={submit.isPending}
           onPress={() => submit.mutate()}
         >

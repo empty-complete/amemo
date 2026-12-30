@@ -1108,7 +1108,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Каталист» on cards: {cards} — how many cards have a file whose first pages would go to the model, no model; {cards, ask: true} — the press «Спросить» (one card at once, several as a job fill); only the text of the first two pages and the last goes (409 agent_not_connected) */
+        /** «Каталист» on cards. Without ask, count cards with an available first file. Include preview: true to receive a plan marker. Send it back with ask: true to confirm the same inputs (409 fill_changed if stale). Legacy asks freeze the inputs at the press. One card returns the result, several start a fill job. Only text from pages one, two and the confirmed last page goes to the model (409 agent_not_connected). */
         post: operations["documentFill"];
         delete?: never;
         options?: never;
@@ -9122,6 +9122,7 @@ export interface components {
         };
         FillPlan: {
             files: number;
+            plan?: string;
         };
         FillDone: {
             written: string[];
@@ -17712,6 +17713,8 @@ export interface operations {
                 "application/json": {
                     cards: string[];
                     ask?: boolean;
+                    preview?: boolean;
+                    plan?: string;
                 };
             };
         };

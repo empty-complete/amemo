@@ -213,9 +213,17 @@ export const handlersSampleDocuments = [
   }),
   http.post("/api/v1/documents/fill", async ({ request }) => {
     if (!db.show) return;
-    const { cards, ask } = (await request.json()) as { cards: string[]; ask?: boolean };
+    const body = (await request.json()) as {
+      cards: string[];
+      ask?: boolean;
+      preview?: boolean;
+      plan?: string;
+    };
+    const { cards, ask } = body;
     const files = selected(cards).filter((r) => r.object && r.state !== "not_found");
-    if (!ask) return HttpResponse.json({ files: files.length });
+    const plan = JSON.stringify(files.map((r) => [r.card, r.object, r.version]));
+    if (!ask) return HttpResponse.json({ files: files.length, ...(body.preview && { plan }) });
+    if (body.plan !== undefined && body.plan !== plan) return problem(409, "fill_changed");
     const done = files.map((r) => complete(r, "agent", "number-of-pages", String(r.pages ?? 1)));
     if (cards.length > 1) return HttpResponse.json({ job: job("fill", files.length) });
     return HttpResponse.json(done[0] ?? { written: [], proposal: null });

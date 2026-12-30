@@ -502,72 +502,151 @@ def _asked(reply: str) -> dict:
     return fields
 
 
-def _model_pdf(conn, store, oid: str, n: int, digest: str, *, cached: bool) -> tuple[int | None, list[str]]:
+def _first_files(conn, ids: list[str], agent: str) -> list[dict]:
+    """First own file in source order, before checking availability. Never fall through to a second file.
+
+    The person's press is separate from ongoing access for programs. A change to that grant still invalidates
+    the plan, as does a revocation of Catalyst's rights, even if they are later restored.
+    """
+    from .catalyst.policy import effective, policy_for
+
+    modes, epoch = policy_for(conn, agent)
+    with visibility.using(effective(modes, modes, None)):
+        rows = conn.execute(
+            "SELECT a.id, a.crystal, s.object_id, v.n, v.digest, g.allowed_at "
+            "FROM atom a JOIN atom_current r ON r.atom_id = a.id "
+            "JOIN LATERAL (SELECT f.object_id, f.object_version FROM source f JOIN object o ON o.id = f.object_id "
+            "WHERE f.atom_revision_id = r.id AND f.quote IS NULL AND o.kind = 'file' ORDER BY f.position LIMIT 1) s "
+            "ON true JOIN object_version v ON v.object_id = s.object_id AND v.n = "
+            + cards.present_sql("s.object_id", "s.object_version") +
+            " LEFT JOIN object_agents g ON g.object_id = s.object_id "
+            "WHERE a.id = ANY(%(ids)s::uuid[]) AND a.kind = 'document' AND r.payload ? 'bib' "
+            "AND a.status <> ALL(%(retired)s) AND v.digest IS NOT NULL AND a.crystal = ANY(%(write)s::uuid[]) "
+            "AND NOT EXISTS (SELECT 1 FROM meta WHERE key = 'team') "
+            "AND NOT EXISTS (SELECT 1 FROM remote rm WHERE rm.crystal = a.crystal) "
+            "AND " + visibility.sql("a") + " AND " + rights.writable_sql("a") +
+            " ORDER BY array_position(%(ids)s::uuid[], a.id)",
+            {"ids": ids, "retired": list(cards.RETIRED),
+             "write": list(effective(modes, modes, None, service=True))}).fetchall()
+    return [{"card": str(card), "crystal": str(crystal), "object": str(oid), "version": n, "digest": digest,
+             "epoch": epoch, "grant": grant.isoformat() if grant else None}
+            for card, crystal, oid, n, digest, grant in rows]
+
+
+def _local_pdf(conn, store, source: dict) -> Path | None:
+    """No call to Zotero, download or relocation. A saved reading is usable without the original file."""
+    try:
+        file, how = objects._find(conn, store, uuid.UUID(source["object"]), source["version"])
+        if file and how != "not_downloaded" and file.suffix.lower() == ".pdf" \
+                and objects._file_digest(file, None) == source["digest"]:
+            return file
+    except (objects.ObjectError, objects.NotHere, OSError):
+        pass
+    return None
+
+
+def _reading(conn, store, source: dict) -> dict | None:
+    """Local availability, including which of the agreed pages have already been read by OCR."""
+    digest = source["digest"]
+    total, read = objects._facts_pages(conn, digest)
+    cached, covers = conn.execute(
+        "SELECT EXISTS (SELECT 1 FROM object_text WHERE digest = %s), "
+        "ARRAY(SELECT page FROM object_text WHERE digest = %s AND page IN (1, 2, %s) ORDER BY page)",
+        (digest, digest, total if total and total > 2 else None)).fetchone()
+    # Even page 0 alone means there is a reading. Never complete it, run OCR or substitute a different page here.
+    saved = cached or read is not None
+    pdf = (not saved or (cached and not total)) and _local_pdf(conn, store, source) is not None
+    if saved or pdf:
+        return {"saved": saved, "total": total, "pdf": pdf, "covers": covers}
+    return None
+
+
+def fill_inputs(conn, store, ids: list[str], *, agent: str) -> list[dict]:
+    """The same local selection for the preview, the press and each resumed step. No text or path in the job."""
+    return [{**source, "reading": reading} for source in _first_files(conn, ids, agent)
+            if (reading := _reading(conn, store, source)) is not None]
+
+
+def _model_pdf(conn, store, source: dict) -> tuple[int, list[str]]:
     """For older files without a page count, or PDFs with no saved reading. Never fill gaps in a partial reading."""
     try:
         import pymupdf
-        file = objects.locate(conn, store, oid, n)
-        if file.suffix.lower() != ".pdf":
-            return None, []
-        # The path can change after locate. Open exactly the bytes whose digest we checked.
+        file = _local_pdf(conn, store, source)
+        if file is None:
+            raise Refused("fill_changed", 409)
+        # The path can change after the check. Open exactly the bytes whose digest we checked.
         data = file.read_bytes()
-        if "sha256:" + hashlib.sha256(data).hexdigest() != digest:
-            return None, []
+        if "sha256:" + hashlib.sha256(data).hexdigest() != source["digest"]:
+            raise Refused("fill_changed", 409)
         with pymupdf.open(stream=data, filetype="pdf") as doc:
             if not doc.is_pdf:
-                return None, []
+                raise Refused("fill_changed", 409)
             total = doc.page_count
             pages = sorted({1, 2, total})
-            return total, [] if cached else [doc[i - 1].get_text() for i in pages if 1 <= i <= total]
-    except (objects.ObjectError, objects.NotHere, OSError):
-        return None, []
-    except Exception:                                  # noqa: BLE001 — unreadable PDF, use saved text only
-        log.info("the pages for the model are not readable", exc_info=True)
-        return None, []
+            if source["reading"]["saved"]:
+                return total, []
+            return total, [doc[i - 1].get_text() for i in pages if 1 <= i <= total]
+    except Exception:                                  # noqa: BLE001 — no local path or document text in errors
+        raise Refused("fill_changed", 409) from None
 
 
-def _model_pages(conn, store, payload: dict) -> list[str]:
+def _model_pages(conn, store, source: dict) -> list[str]:
     """Only the agreed pages of the first own file. A partial scan can end on any page, including a private one."""
-    src = next(iter(_own(payload)), None)
-    if src is None:
-        return []
-    oid = src["object"][4:]
-    n, digest = cards.present(conn, oid, src.get("object_version") or 1)
-    if n is None or not digest:
-        return []
-    total, read = objects._facts_pages(conn, digest)
-    # Even page 0 alone means there is a reading. Never complete it, run OCR or substitute a different page here.
-    cached = conn.execute("SELECT 1 FROM object_text WHERE digest = %s LIMIT 1", (digest,)).fetchone()
-    if not cached:
-        return [] if read is not None else _model_pdf(conn, store, oid, n, digest, cached=False)[1]
-    if not total:
-        total, _ = _model_pdf(conn, store, oid, n, digest, cached=True)
+    reading = source["reading"]
+    total = reading["total"]
+    if reading["pdf"]:
+        total, pages = _model_pdf(conn, store, source)
+        if not reading["saved"]:
+            return pages
     return [text for (text,) in conn.execute(
         "SELECT text FROM object_text WHERE digest = %s AND page IN (1, 2, %s) ORDER BY page",
-        (digest, total if total and total > 2 else None))]
+        (source["digest"], total if total and total > 2 else None))]
 
 
-def ask(conn, store, atom_id, *, agent: str, generate) -> dict:
+def ask(conn, store, atom_id, *, agent: str, generate=None, confirmed: dict | None = None) -> dict:
     """«Спросить» (5.6; П11.5): модели уходит текст только первой, второй и последней страницы собственного файла
     карточки, и только из этого вызова. generate(prompt) -> текст ответа. Пустые поля пишутся с происхождением agent,
     остальное — предложение agent; поле человека не меняется никогда. Ответ: {"written": [поля], "proposal": id}."""
-    from . import card_proposals
-    atom_id = uuid.UUID(str(atom_id))
-    row = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (atom_id,)).fetchone()
-    if row is None or not cards.is_card(row[0].get("kind"), row[0]):
-        raise Refused("not_found", 404)
-    pages = [p for p in _model_pages(conn, store, row[0]) if p.strip()]
+    ids = [str(atom_id)]
+    inputs = fill_inputs(conn, store, ids, agent=agent)
+    if confirmed is not None and inputs != [confirmed]:
+        raise Refused("fill_changed", 409)
+    if not inputs:
+        return {"written": [], "proposal": None}
+    source = inputs[0]
+    pages = [p for p in _model_pages(conn, store, source) if p.strip()]
+    prompt = ASK + "\n\n" + json.dumps({"pages": pages}, ensure_ascii=False)
+    if pages and generate is None:
+        generate = model(conn)
+    # Finish any slow local reads and model setup before the last check of the card and the owner's rights.
+    expected = {k: v for k, v in source.items() if k != "reading"}
+    if _reading(conn, store, source) != source["reading"] or _first_files(conn, ids, agent) != [expected]:
+        raise Refused("fill_changed", 409)
     if not pages:
         return {"written": [], "proposal": None}
-    fields = _asked(generate(ASK + "\n\n" + json.dumps({"pages": pages}, ensure_ascii=False)))
-    bib = row[0].get("bib") or {}
+    fields = _asked(generate(prompt))
+    if _reading(conn, store, source) != source["reading"]:
+        raise Refused("fill_changed", 409)
+    # The model runs outside the transaction. Recheck under the locks used for a version and a card write.
+    with rights.using(conn, rights.of(conn, agent)), rights.held(conn, agent):
+        conn.execute("SELECT pg_advisory_xact_lock_shared(%s)", (objects.OBJECTS_LOCK,))
+        key = uuid.UUID(ids[0])
+        records._lock(conn, "atom", key)
+        if _first_files(conn, ids, agent) != [expected]:
+            raise Refused("fill_changed", 409)
+        return _apply_answer(conn, store, key, fields, agent=agent)
+
+
+def _apply_answer(conn, store, atom_id, fields: dict, *, agent: str) -> dict:
+    from . import card_proposals
+    _, _, payload = _card(conn, atom_id)
+    bib = payload.get("bib") or {}
     empty = {k: v for k, v in fields.items() if bib.get(k) in (None, "", [])}
     rest = {k: {"value": v} for k, v in fields.items() if k not in empty and bib.get(k) != v}
     got = card_proposals.machine(conn, store, atom_id, empty, "agent", agent=agent) if empty \
         else {"written": [], "proposal": None}
     if rest:
-        with conn.transaction():
-            pid = card_proposals.offer(conn, atom_id, rest, "agent")
+        pid = card_proposals.offer(conn, atom_id, rest, "agent")
         got["proposal"] = got["proposal"] or (str(pid) if pid else None)
     return got
 
@@ -596,14 +675,19 @@ def model(conn):
 
 def ask_step(conn, ctx, params: dict, cursor):
     """Шаг работы fill: одна карточка за шаг; сбой одной карточки — шаг неудачный, работа идёт дальше."""
-    ids = params.get("cards") or []
+    inputs = params.get("inputs")
     i = cursor if isinstance(cursor, int) else 0
-    if i >= len(ids):
+    if inputs is None:
+        # A stopped a19 job names cards only. Nothing proves which files the person saw.
+        end = len(params.get("cards") or [])
+        return (end, (0, end - i)) if i < end else (i, None)
+    if i >= len(inputs):
         return i, None
     try:
-        ask(conn, ctx.store, ids[i], agent=params["by"], generate=model(conn))
+        source = inputs[i]
+        ask(conn, ctx.store, source["card"], agent=params["by"], confirmed=source)
     except Exception:                               # noqa: BLE001 — одна карточка не валит работу
-        log.info("a card was not filled by the Catalyst", exc_info=True)
+        log.info("a card was not filled by the Catalyst")
         return i + 1, False
     return i + 1, True
 

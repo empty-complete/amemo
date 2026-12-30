@@ -25,14 +25,20 @@ test("the fill window names the pages and waits for confirmation", async ({ page
   await openDocument(page, name);
 
   await page.locator(".rec__tools").getByRole("button", { name: "Ещё", exact: true }).click();
+  const preview = page.waitForResponse("**/api/v1/documents/fill");
   await page.getByRole("menuitem", { name: "Заполнить Каталистом" }).click();
   const dialog = page.getByRole("dialog", { name: "Заполнить поля" });
   await expect(dialog.getByText("1 карточка. Возьмём первый файл.")).toBeVisible();
   await expect(dialog).toContainText("только доступный текст первых двух страниц и последней");
   await expect(dialog).toContainText("Если номер последней неизвестен, ограничимся первыми двумя.");
   await expect(dialog).toContainText("Файлы без текста на этих страницах пропустим.");
+  const response = await preview;
+  const { cards } = response.request().postDataJSON() as { cards: string[] };
+  expect(cards).toHaveLength(1);
+  const { plan } = (await response.json()) as { plan: string };
+  expect(plan).toMatch(/^[a-f0-9]{64}$/);
   expect(asked).toEqual([]);
   await dialog.getByRole("button", { name: "Заполнить" }).click();
   await expect(dialog).toHaveCount(0);
-  expect(asked).toHaveLength(1);
+  expect(asked).toEqual([{ cards, ask: true, plan }]);
 });

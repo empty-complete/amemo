@@ -6,7 +6,7 @@ export default ({ t, open, shot }) => ({
     await fakeCard(page);
     await page.route(
       (url) => url.pathname.endsWith("/api/v1/documents/fill"),
-      (route) => route.fulfill({ json: { files: 1 } }),
+      (route) => route.fulfill({ json: { files: 1, plan: "preview" } }),
     );
     await openCard(page, open);
     await chooseRow(page, t, t("page.fill"));

@@ -240,7 +240,7 @@ async function fixtures(page, state, json) {
   await answer("documents/jobs", {
     items: has("adding") ? [{ ...job("folder", 12, 48), folder: "Книги" }] : [],
   });
-  await answer("documents/fill", { files: 3 });
+  await answer("documents/fill", { files: 3, plan: "preview" });
   await answer("documents/lookup", { cards: 3, recipients: [{ to: "doi", count: 2 }] });
   await route("documents/add", (r) => {
     if (has("look")) return pause(r);

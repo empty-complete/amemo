@@ -1,11 +1,16 @@
 """«Каталист» на карточке (литература, lit-20): П11.5 — модели уходит текст только первых двух страниц и последней,
 и только после «Спросить». Модель поддельная: функция, которая запоминает вопрос. Тесты идут в CI (база)."""
 import json
+from pathlib import Path
+from types import SimpleNamespace
 
+import psycopg
 import pymupdf
 import pytest
 
-from amemo import cards_fill, objects, scans, sources
+import contract
+from amemo import cards_fill, check, crystals, doc_jobs, objects, rights, scans, sources
+from amemo.service import app
 from test_doc_jobs import _wait
 from test_service_write import PERSON, V1
 
@@ -66,6 +71,7 @@ def test_p11_5_without_ask_the_model_is_not_asked(start, kb, store, tmp_path, mo
     got = client.post(f"{V1}/documents/fill", json={"cards": [str(card)]})
     assert got.status_code == 200, got.text
     assert got.json() == {"files": 1}
+    assert _preview(client, [str(card)], 1)
 
 
 def _prompt(*pages):
@@ -93,15 +99,19 @@ def test_partial_scan_in_single_and_background_fill_uses_the_real_last_page_only
     cards = [str(card), str(part), str(card)]
     url = f"{V1}/documents/fill"
     assert client.post(url, json={"cards": cards}).json() == {"files": 2}
+    marker = _preview(client, cards, 2)
     assert not asked
     assert client.post(url, json={"cards": cards[:1], "ask": True}).status_code == 200
     first_two = _prompt("OCR 1", "OCR 2")
     assert asked == [first_two]
-    job = client.post(url, json={"cards": cards, "ask": True}).json()["job"]
+    job = client.post(url, json={"cards": cards, "ask": True, "plan": marker}).json()["job"]
     assert _wait(client, job["id"])["failed"] == 0
     assert asked == [first_two] * 3
     for i in range(4, 11):
         assert scans.read_page(kb, store, v.object_id, v.n) == (i, 10)
+    stale = client.post(url, json={"cards": cards, "ask": True, "plan": marker})
+    assert stale.status_code == 409 and stale.json()["code"] == "fill_changed"
+    assert asked == [first_two] * 3
     job = client.post(url, json={"cards": cards, "ask": True}).json()["job"]
     assert _wait(client, job["id"])["failed"] == 0
     assert asked == [first_two] * 3 + [_prompt("OCR 1", "OCR 2", "OCR 10")] * 2
@@ -114,6 +124,7 @@ def test_saved_pages_need_no_file_and_no_further_reading(kb, store, tmp_path, mo
     v = objects.add_file(kb, store, path, agent=PERSON, only=only).version
     card = cards_fill.from_file(kb, store, v.object_id, v.n, agent=PERSON)
     monkeypatch.setattr(objects, "locate", lambda *args: pytest.fail("opened the file"))
+    monkeypatch.setattr(objects, "_find", lambda *args: pytest.fail("looked for the file"))
     asked = []
     cards_fill.ask(kb, store, card, agent=PERSON, generate=lambda prompt: asked.append(prompt) or "{}")
     assert asked == [_prompt(*(PAGES[i - 1] + "\n" for i in sorted({1, min(2, count), count})))]
@@ -152,7 +163,221 @@ def test_only_a_matching_pdf_can_supply_missing_length_or_text(kb, store, tmp_pa
         _pdf(path, ["different", "bytes", "wrong last"])
     if mode == "unknown":
         path = tmp_path / "missing.pdf"
-    monkeypatch.setattr(objects, "locate", lambda *args: path)
+    monkeypatch.setattr(objects, "locate", lambda *args: pytest.fail("asked Zotero or looked for a move"))
+    monkeypatch.setattr(objects, "_find", lambda *args: (path, "in_place"))
     asked = []
     cards_fill.ask(kb, store, card, agent=PERSON, generate=lambda prompt: asked.append(prompt) or "{}")
     assert asked == ([_prompt(*expected)] if expected else [])
+
+
+URL = f"{V1}/documents/fill"
+
+
+def _preview(client, ids, count):
+    body = {"cards": ids, "preview": True}
+    contract.check_request(body, "/documents/fill", "post")
+    result = contract.check(client.post(URL, json=body), "/documents/fill", "post")
+    assert result.keys() == {"files", "plan"} and result["files"] == count
+    assert len(result["plan"]) == 64
+    return result["plan"]
+
+
+def _text(kb, store, path, text):
+    path.write_text(text, encoding="utf-8")
+    return objects.add_file(kb, store, path, agent=PERSON).version
+
+
+def _document(kb, store, version):
+    return str(cards_fill.from_file(kb, store, version.object_id, version.n, agent=PERSON))
+
+
+def _swap(kb, store, card):
+    atom, n, payload = cards_fill._card(kb, card)
+    body = {k: v for k, v in payload.items() if k != "bib_by"}
+    body["sources"] = list(reversed(body["sources"]))
+    result = check.submit(kb, store, None, [check.Proposal("atom", body, atom, base_revision=n)], agent=PERSON)
+    assert result.state == "approved"
+
+
+@pytest.mark.parametrize("change", ["version", "order", "access"])
+def test_preview_rejects_a_different_file_or_permission_even_with_the_same_count(
+        start, kb, store, tmp_path, monkeypatch, change):
+    path = tmp_path / "draft.txt"
+    v = _text(kb, store, path, "First edition")
+    card = _document(kb, store, v)
+    other = _text(kb, store, tmp_path / "second.txt", "Second file")
+    assert cards_fill.second_file(kb, store, card, str(other.object_id), agent=PERSON)
+    asked = []
+    monkeypatch.setattr(cards_fill, "model", lambda conn: lambda prompt: asked.append(prompt) or "{}")
+    client = start(person=True)
+    if change == "access":
+        objects.set_agents(kb, v.object_id, True, by=PERSON)
+    before = _preview(client, [card], 1)
+    if change == "version":
+        replacement = _text(kb, store, path, "Second edition")
+        assert replacement.object_id == v.object_id and replacement.n == v.n + 1
+    elif change == "order":
+        _swap(kb, store, card)
+    else:
+        objects.set_agents(kb, v.object_id, False, by=PERSON)
+    after = _preview(client, [card], 1)
+    assert after != before
+    for token in (before, before, ""):
+        response = client.post(URL, json={"cards": [card], "ask": True, "plan": token})
+        assert response.status_code == 409 and response.json()["code"] == "fill_changed"
+    assert asked == [] and not any(job["kind"] == "fill" for job in doc_jobs.view(kb))
+    # A new, explicit press on the refreshed preview. The programs checkbox is not needed for a manual fill.
+    body = {"cards": [card], "ask": True, "plan": after}
+    contract.check_request(body, "/documents/fill", "post")
+    result = contract.check(client.post(URL, json=body), "/documents/fill", "post")
+    assert result == {"written": [], "proposal": None}
+    expected = {"version": "Second edition", "order": "Second file", "access": "First edition"}
+    assert asked == [_prompt(expected[change])]
+
+
+@pytest.mark.parametrize("change", ["add", "legacy_add", "version", "order", "deny", "revoke_restore", "same"])
+def test_fill_resumes_only_confirmed_inputs_after_the_first_card(start, kb, store, tmp_path, monkeypatch, change):
+    # Drive real job steps here, stopping during the first call, before the runner records its cursor.
+    monkeypatch.setattr(app, "_jobs_tick", lambda app: False)
+    a = _document(kb, store, _text(kb, store, tmp_path / "a.txt", "Visible A"))
+    path = tmp_path / "b.txt"
+    v = _text(kb, store, path, "Visible B")
+    added_later = change in ("add", "legacy_add")
+    b = str(cards_fill.from_identifier(kb, store, "10.1234/absent", agent=PERSON)) if added_later \
+        else _document(kb, store, v)
+    if change == "order":
+        other = _text(kb, store, tmp_path / "third.txt", "Different first file")
+        assert cards_fill.second_file(kb, store, b, str(other.object_id), agent=PERSON)
+    asked = []
+
+    def generate(prompt):
+        asked.append(prompt)
+        if len(asked) == 1:
+            doc_jobs.stop(kb, job["id"])
+        return "{}"
+
+    monkeypatch.setattr(cards_fill, "model", lambda conn: generate)
+    client = start(person=True)
+    ids = [a, b, a]
+    count = 1 if added_later else 2
+    marker = _preview(client, ids, count)
+    assert asked == []
+    body = {"cards": ids, "ask": True, **({} if change == "legacy_add" else {"plan": marker})}
+    job = contract.check(client.post(URL, json=body), "/documents/fill", "post")["job"]
+    assert job["total"] == count
+    params, = kb.execute("SELECT params FROM doc_job WHERE id = %s", (job["id"],)).fetchone()
+    assert [i["card"] for i in params["inputs"]] == ([a] if added_later else [a, b])
+    assert "Visible" not in json.dumps(params) and ".txt" not in json.dumps(params)
+    ctx = SimpleNamespace(store=store)
+    assert doc_jobs.tick(kb, ctx, budget=5)
+    stopped = doc_jobs.view(kb)[0]
+    assert stopped["state"] == "stopped" and stopped["done"] == 1 and asked == [_prompt("Visible A")]
+    if added_later:
+        assert cards_fill.second_file(kb, store, b, str(v.object_id), agent=PERSON)
+    elif change == "version":
+        assert _text(kb, store, path, "Revised B").n == 2
+    elif change == "order":
+        _swap(kb, store, b)
+    elif change in ("deny", "revoke_restore"):
+        for mode in (["deny", "service"] if change == "revoke_restore" else ["deny"]):
+            rights.choose(kb, PERSON, "catalyst", seen=rights.version(kb, PERSON),
+                          crystal=crystals.main_id(kb), mode=mode)
+    doc_jobs.resume(kb, job["id"])
+    assert doc_jobs.interrupted(kb) == 1
+    doc_jobs.resume(kb, job["id"])
+    while (done := doc_jobs.view(kb)[0])["state"] == "running":
+        doc_jobs.tick(kb, ctx, budget=5)
+    assert done["state"] == "done"
+    assert asked == [_prompt("Visible A")] + ([_prompt("Visible B")] if change == "same" else [])
+    assert (done["done"], done["failed"]) == (len(asked), count - len(asked))
+    if added_later:
+        retry = client.post(URL, json={"cards": ids, "ask": True, "plan": marker})
+        assert retry.status_code == 409 and asked == [_prompt("Visible A")]
+
+
+def test_a_stopped_job_without_proof_counts_the_remaining_cards_as_failed(kb, store, tmp_path, monkeypatch):
+    card = _document(kb, store, _text(kb, store, tmp_path / "a.txt", "A later file"))
+    asked = []
+    monkeypatch.setattr(cards_fill, "model", lambda conn: lambda prompt: asked.append(prompt) or "{}")
+    job = doc_jobs.start(kb, "fill", params={"cards": [card], "by": PERSON}, total=1, by=PERSON)
+    doc_jobs.stop(kb, job["id"])
+    doc_jobs.resume(kb, job["id"])
+    while (done := doc_jobs.view(kb)[0])["state"] == "running":
+        doc_jobs.tick(kb, SimpleNamespace(store=store), budget=5)
+    assert done["state"] == "done" and (done["done"], done["failed"]) == (0, 1)
+    assert not asked
+
+
+@pytest.mark.parametrize("change", ["missing", "different_bytes", "removed_during_read"])
+def test_no_new_or_missing_pdf_during_a_read(start, kb, store, tmp_path, monkeypatch, change):
+    path = tmp_path / "paper.pdf"
+    _pdf(path, ["one", "two", "private", "four"])
+    v = objects.add_file(kb, store, path, agent=PERSON, text=False).version
+    card = _document(kb, store, v)
+    asked = []
+    monkeypatch.setattr(cards_fill, "model", lambda conn: lambda prompt: asked.append(prompt) or "{}")
+    client = start(person=True)
+    plan = _preview(client, [card], 1)
+    read = Path.read_bytes
+
+    def replace(file):
+        data = read(file)
+        if file != path:
+            return data
+        if change == "different_bytes":
+            return data + b"changed"
+        file.unlink()
+        return data
+
+    if change == "missing":
+        path.unlink()
+        _preview(client, [card], 0)
+    else:
+        monkeypatch.setattr(Path, "read_bytes", replace)
+    response = client.post(URL, json={"cards": [card], "ask": True, "plan": plan})
+    assert response.status_code == 409 and response.json()["code"] == "fill_changed"
+    assert asked == []
+
+
+def test_revoking_access_while_reading_stops_the_single_press(start, kb, store, tmp_path, monkeypatch):
+    card = _document(kb, store, _text(kb, store, tmp_path / "paper.txt", "Private after the read"))
+    asked = []
+    monkeypatch.setattr(cards_fill, "model", lambda conn: lambda prompt: asked.append(prompt) or "{}")
+    client = start(person=True)
+    marker = _preview(client, [card], 1)
+    read = cards_fill._model_pages
+
+    def revoke(*args):
+        pages = read(*args)
+        rights.choose(kb, PERSON, "catalyst", seen=rights.version(kb, PERSON),
+                      crystal=crystals.main_id(kb), mode="deny")
+        return pages
+
+    monkeypatch.setattr(cards_fill, "_model_pages", revoke)
+    response = client.post(URL, json={"cards": [card], "ask": True, "plan": marker})
+    assert response.status_code == 409 and response.json()["code"] == "fill_changed"
+    _preview(client, [card], 0)
+    assert asked == []
+
+
+def test_a_replacement_during_generation_gets_neither_fields_nor_offers(start, kb, store, tmp_path, monkeypatch):
+    path = tmp_path / "paper.txt"
+    card = _document(kb, store, _text(kb, store, path, "Agreed pages"))
+    asked = []
+
+    def model(conn):
+        def generate(prompt):
+            asked.append(prompt)
+            assert conn.info.transaction_status == psycopg.pq.TransactionStatus.IDLE
+            assert _text(kb, store, path, "New pages").n == 2
+            return json.dumps({"publisher": "Unrelated", "title": "Should not be proposed"})
+        return generate
+
+    monkeypatch.setattr(cards_fill, "model", model)
+    client = start(person=True)
+    marker = _preview(client, [card], 1)
+    response = client.post(URL, json={"cards": [card], "ask": True, "plan": marker})
+    assert response.status_code == 409 and response.json()["code"] == "fill_changed"
+    assert asked == [_prompt("Agreed pages")]
+    assert "publisher" not in cards_fill._card(kb, card)[2]["bib"]
+    assert not kb.execute("SELECT 1 FROM card_proposal WHERE atom_id = %s AND origin = 'agent'", (card,)).fetchone()
