@@ -29,25 +29,25 @@ function textOf(host: HTMLElement) {
 }
 
 // Keep both alternatives, the refusal and the actions clear, even when the question reflows.
-function placeCitation(el: HTMLElement, { row, link }: Citation) {
+function placeCitation(el: HTMLElement, { row, link }: Citation, hide: () => void) {
+  // A notice or a moving row above can shift the link without resizing any of these boxes.
+  let frame = 0;
   const place = () => {
+    if (!link.isConnected || !row.contains(link)) return hide();
     const box = link.getBoundingClientRect();
     const { top, bottom } = row.getBoundingClientRect();
     const { offsetWidth: width, offsetHeight: height } = el;
     const left = box.left + (box.width - width) / 2;
     const below = window.innerHeight - bottom;
     const above = below < height + 2 * GAP && top > below;
-    el.style.left = `${Math.max(GAP, Math.min(left, window.innerWidth - width - GAP))}px`;
-    el.style.top = `${above ? top - height - GAP : bottom + GAP}px`;
+    const x = `${Math.max(GAP, Math.min(left, window.innerWidth - width - GAP))}px`;
+    const y = `${above ? top - height - GAP : bottom + GAP}px`;
+    if (el.style.left !== x) el.style.left = x;
+    if (el.style.top !== y) el.style.top = y;
+    frame = requestAnimationFrame(place);
   };
   place();
-  const observer = new ResizeObserver(place);
-  for (const part of [el, row, link]) observer.observe(part);
-  window.addEventListener("resize", place);
-  return () => {
-    observer.disconnect();
-    window.removeEventListener("resize", place);
-  };
+  return () => cancelAnimationFrame(frame);
 }
 
 export function Hints() {
@@ -146,7 +146,7 @@ export function Hints() {
   useLayoutEffect(() => {
     const el = plate.current;
     if (!el || !tip) return;
-    if (tip.citation) return placeCitation(el, tip.citation);
+    if (tip.citation) return placeCitation(el, tip.citation, () => setTip(null));
     const { width, height } = el.getBoundingClientRect();
     const { box, right } = tip;
     const left = right === null ? box.left + (box.width - width) / 2 : right + GAP;

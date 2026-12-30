@@ -118,6 +118,38 @@ async function expectCitationHint(page: Page, row: Locator, name: string) {
     .toEqual([]);
 }
 
+test("a focused citation follows its shifted row until the link disappears", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 844 });
+  await page.goto("./news?needs=two_values");
+  const row = page.locator('[data-question^="two_values:"]');
+  const cite = row.locator(".news-cite");
+  const name = "Паспорт канатной дороги";
+  await row.locator("a.need-title").press("Tab");
+  await expect(cite).toBeFocused();
+  await expectCitationHint(page, row, name);
+  const movement = await row.evaluate((el) => {
+    const before = el.getBoundingClientRect();
+    const notice = document.createElement("div");
+    notice.style.height = "72px";
+    el.closest(".needs")?.before(notice);
+    const after = el.getBoundingClientRect();
+    return [after.top - before.top, after.height - before.height, after.width - before.width];
+  });
+  expect(movement).toEqual([72, 0, 0]);
+  await expectCitationHint(page, row, name);
+  await expect
+    .poll(() =>
+      row.evaluate((el) => {
+        const tip = document.querySelector(".frametip[data-cited]")?.getBoundingClientRect();
+        return tip && Math.round(tip.top - el.getBoundingClientRect().bottom);
+      }),
+    )
+    .toBe(8);
+  await expect(cite).toBeFocused();
+  await cite.evaluate((el) => el.remove());
+  await expect(page.locator(".frametip[data-cited]")).toHaveCount(0);
+});
+
 test("an old bookmark leads to the matching question", async ({ page }) => {
   await page.goto("./review/0194a3c0-0000-7000-8000-000000015000?needs=edit");
   await expect(page).toHaveURL(/\/news\?item=/);
