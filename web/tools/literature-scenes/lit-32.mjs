@@ -50,4 +50,65 @@ export default ({ shot, team, t, phone }) => ({
       await page.setViewportSize(size);
     }
   },
+
+  // Two cloud cards, no ordinary records. One has an edit to send, the other has an equal independent copy.
+  async "lit32-documents-only"(page) {
+    const { lines, line, expand, initial, latest, path } = await team.summary(page, { cardsOnly: true });
+    const press = async (button, body, target = path) => {
+      const [response] = await Promise.all([
+        page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === target),
+        button.press("Enter"),
+      ]);
+      expect(response.status()).toBe(200);
+      expect(response.request().postDataJSON()).toEqual(body);
+      return response.json();
+    };
+    await expand();
+    const changed = line(t("team.docs_cloud.changed", { count: 1 }));
+    const send = changed.getByRole("button", { name: t("team.docs_cloud.do.send"), exact: true });
+    const pair = lines.getByRole("button", { name: t("versions.summary.pair"), exact: true });
+    const undo = lines.getByRole("button", { name: t("versions.act.undo"), exact: true });
+    await changed.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await expect(send).toBeInViewport({ ratio: 1 });
+    await expect(pair).toBeInViewport({ ratio: 1 });
+    await shot(page, "lit32-documents-only");
+
+    const paired = await press(pair, { action: "pair_equal", stamp: initial.stamp });
+    expect(paired.pairing).toBeTruthy();
+    await expect(line(t("versions.title"))).toHaveCount(0);
+    expect(latest()).toMatchObject({ total: 0, shared: 0, counts: { equal: 0 }, documents: { changed: 1 } });
+    const result = lines
+      .getByRole("status")
+      .filter({ hasText: t("versions.summary.done_pair_equal", { count: 1 }) });
+    await expect(result).toBeVisible();
+    await expect(send).toBeEnabled();
+    await expect(undo).toBeEnabled();
+    await changed.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await expect(send).toBeInViewport({ ratio: 1 });
+    await expect(undo).toBeInViewport({ ratio: 1 });
+    await shot(page, "lit32-documents-paired");
+
+    await press(send, { action: "send_cards" });
+    await expect(changed).toHaveCount(0);
+    const empty = latest();
+    expect(empty).toMatchObject({ total: 0, shared: 0, last: null });
+    expect(Object.values(empty.counts).every((n) => n === 0)).toBe(true);
+    expect(empty.documents).toEqual({ changed: 0, newer: 0, look: 0 });
+    await expect(line(t("versions.title"))).toHaveCount(0);
+    const sent = lines.getByRole("status").filter({ hasText: t("team.docs_cloud.sent", { count: 1 }) });
+    await undo.focus();
+    await expect(undo).toBeFocused();
+    await expect(undo).toBeEnabled();
+    await expect(undo).toBeInViewport({ ratio: 1 });
+    await expect(result).toBeInViewport({ ratio: 1 });
+    await expect(sent).toBeInViewport({ ratio: 1 });
+    await shot(page, "lit32-documents-done");
+
+    await press(undo, { pairing: paired.pairing }, "/api/v1/versions/undo");
+    await expect(undo).toHaveCount(0);
+    await expect(pair).toBeEnabled();
+    await expect(sent).toBeVisible();
+    await expect(lines.getByRole("alert")).toHaveText(t("versions.done.undone"));
+    expect(latest()).toMatchObject({ total: 0, shared: 0, counts: { equal: 1 }, documents: { changed: 0 } });
+  },
 });

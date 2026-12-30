@@ -1703,16 +1703,21 @@ async function summaryRoutes(page, records, cards) {
   const [cloud] = await fakeTeam(page, {
     states: [{ state: "in_sync", role: "member", atoms, atoms_all: atoms + cards.length }],
   });
-  const kinds = { note: atoms, document: cards.length };
+  const kinds = { ...(atoms ? { note: atoms } : {}), document: cards.length };
   await kindsMock(page, cloud.id, ["decision", "deviation", "question", "note"], kinds);
   let last = null;
+  let revision = 1;
+  let latest;
   /** @returns {import("../src/api/schema").components["schemas"]["CrystalVersions"]} */
   const summary = () => {
     const counts = { same: 0, newer: 0, mine_newer: 0, sets_only: 0, look: 0, kept: 0, equal: 0 };
     for (const row of records) counts[row]++;
     const shared = records.filter((row) => row !== "equal").length;
     const documents = { changed: 0, newer: 0, look: 0 };
-    for (const card of cards) documents[card]++;
+    for (const card of cards) {
+      if (card === "equal") counts.equal++;
+      else if (card !== "same") documents[card]++;
+    }
     if (documents.look) {
       documents.look_cards = ["Журнал замеров", "Схема мачты", "Паспорт датчика"].map((label, i) => ({
         ref: `atm:${VREV(320 + i)}`,
@@ -1727,22 +1732,62 @@ async function summaryRoutes(page, records, cards) {
       shared,
       counts,
       documents,
-      stamp: last ? "stamp-2" : "stamp-1",
+      stamp: `stamp-${revision}`,
       synced_at: cloud.remote.synced_at,
       later: false,
       last,
       exposes: { chats: [], catalyst: false },
     };
   };
+  const candidate = cards.indexOf("equal");
+  const pairing = VREV(660);
+  if (candidate !== -1) {
+    await page.route("**/api/v1/versions/undo", (route) => {
+      const request = route.request();
+      if (request.method() !== "POST") return route.fallback();
+      if (request.postDataJSON().pairing !== pairing || cards[candidate] !== "same") {
+        return route.fulfill(problemJson(404, "not_found"));
+      }
+      cards[candidate] = "equal";
+      revision++;
+      return json(route, { undone: 1, skipped: 0 });
+    });
+  }
   const path = `/api/v1/crystals/${cloud.id}/versions`;
   await page.route(
     (u) => u.pathname === path,
     (route) => {
       const request = route.request();
-      if (teamPageRead(request)) return json(route, summary());
+      if (teamPageRead(request)) {
+        latest = summary();
+        return json(route, latest);
+      }
       if (request.method() !== "POST") return route.fallback();
       const { action, stamp } = request.postDataJSON();
       const before = summary();
+      if (candidate !== -1) {
+        // Two separate cards. Only the independent pair needs a stamp and returns an undo identifier.
+        const done = {
+          action,
+          state: "done",
+          done: 1,
+          skipped: 0,
+          total: 1,
+          changeset_id: null,
+          pairing: null,
+        };
+        if (action === "pair_equal" && stamp === before.stamp && cards[candidate] === "equal") {
+          cards[candidate] = "same";
+          revision++;
+          return json(route, { ...done, pairing });
+        }
+        if (action === "send_cards" && stamp === undefined && before.documents.changed === 1) {
+          cards[cards.indexOf("changed")] = "same";
+          revision++;
+          return json(route, done);
+        }
+        return route.fulfill(problemJson(409, "stamp_stale"));
+      }
       if (last || action !== "update" || stamp !== before.stamp) {
         return route.fulfill(problemJson(409, "stamp_stale"));
       }
@@ -1759,15 +1804,18 @@ async function summaryRoutes(page, records, cards) {
       };
       for (let i = 0; i < 6; i++) records[records.indexOf("newer")] = "same";
       last = { ...started, done: 6, changeset_id: VREV(650) };
+      revision++;
       return json(route, started, 202);
     },
   );
-  return { path, initial: summary(), kinds };
+  return { path, initial: summary(), kinds, latest: () => latest };
 }
 
 // Only this invented crystal needs kinds here. Wait for both reads and the member's read-only list.
-async function openTeamSummary(page) {
-  const sample = await summaryRoutes(page, cloudRecords(), cloudCards());
+async function openTeamSummary(page, { cardsOnly = false } = {}) {
+  const sample = cardsOnly
+    ? await summaryRoutes(page, [], ["changed", "equal"])
+    : await summaryRoutes(page, cloudRecords(), cloudCards());
   const read = (matches) =>
     page.waitForResponse((r) => teamPageRead(r.request()) && matches(new URL(r.url())));
   const show = async () => {
@@ -1798,9 +1846,14 @@ async function openTeamSummary(page) {
   expect(versions.status()).toBe(200);
   const initial = await versions.json();
   expect(initial).toEqual(sample.initial);
-  expect(initial).toMatchObject({ total: 413, shared: 412, counts: { equal: 1, newer: 20 } });
-  expect(initial.documents).toMatchObject({ changed: 300, newer: 12, look: 3 });
-  expect(initial.documents.look_cards).toHaveLength(initial.documents.look);
+  if (cardsOnly) {
+    expect(initial).toMatchObject({ total: 0, shared: 0, counts: { equal: 1 } });
+    expect(initial.documents).toEqual({ changed: 1, newer: 0, look: 0 });
+  } else {
+    expect(initial).toMatchObject({ total: 413, shared: 412, counts: { equal: 1, newer: 20 } });
+    expect(initial.documents).toMatchObject({ changed: 300, newer: 12, look: 3 });
+    expect(initial.documents.look_cards).toHaveLength(initial.documents.look);
+  }
   const row = page.locator(`[data-team-crystal="${V_LAB.id}"]`);
   const excluded = row.locator(".settings__row", { hasText: t("storage.kinds") });
   await expect(excluded.locator(".setvalue")).toHaveText(/\S+/);
@@ -1811,7 +1864,9 @@ async function openTeamSummary(page) {
   await expect(records.locator(".setvalue")).toHaveText(String(initial.total));
   const more = lines.getByRole("button", { name: t("versions.summary.open"), exact: true });
   await more.waitFor();
-  await expect(lines.locator(".vsum__count")).toHaveText(t("versions.summary.different", { count: 37 }));
+  await expect(lines.locator(".vsum__count")).toHaveText(
+    cardsOnly ? t("versions.summary.apart", { count: 1 }) : t("versions.summary.different", { count: 37 }),
+  );
   const top = async () => {
     await page.locator(".setwin .setview__body").evaluate((el) => el.scrollTo(0, 0));
     await expect(line(t("storage.exchange"))).toBeInViewport({ ratio: 1 });
@@ -1820,12 +1875,16 @@ async function openTeamSummary(page) {
   };
   const expand = async () => {
     await more.click();
-    await expect(lines.getByText(t("versions.summary.shared", { count: initial.shared }))).toBeVisible();
+    if (initial.shared) {
+      await expect(lines.getByText(t("versions.summary.shared", { count: initial.shared }))).toBeVisible();
+    }
     for (const [part, count] of Object.entries(initial.counts)) {
-      await expect(line(t(`versions.summary.${part}`)).locator(".setvalue")).toHaveText(String(count));
+      const partRow = line(t(`versions.summary.${part}`));
+      if (count) await expect(partRow.locator(".setvalue")).toHaveText(String(count));
+      else await expect(partRow).toHaveCount(0);
     }
   };
-  return { row, lines, line, expand, top, initial };
+  return { lines, line, expand, top, initial, latest: sample.latest, path: sample.path };
 }
 
 const ANNA_V = { name: "Анна", others: false };
@@ -3896,11 +3955,14 @@ const scenes = {
   },
   // 65. the summary of a cloud crystal against my records: one line in its row, then the rows, then a bulk run
   async "65-versions-summary"(page) {
-    const { lines, line, expand, top } = await openTeamSummary(page);
+    const { lines, line, expand, top, initial } = await openTeamSummary(page);
     await top();
+    await expect(lines.locator(".vsum__count")).toBeInViewport({ ratio: 1 });
     await shot(page, "65-versions-summary-line");
     await expand();
     await top();
+    const shared = lines.getByText(t("versions.summary.shared", { count: initial.shared }));
+    await expect(shared).toBeInViewport({ ratio: 1 });
     await shot(page, "65-versions-summary");
     await line(t("versions.summary.sets_only")).evaluate((el) => el.scrollIntoView({ block: "center" }));
     const newer = line(t("versions.summary.newer"));
