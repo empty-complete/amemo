@@ -313,11 +313,12 @@ function How({
       ? t("keeper.usage.cap_unknown")
       : undefined;
   return (
-    <Group title={t("keeper.usage.how")}>
+    <Group title={t("keeper.usage.how")} short={!byKey && !beside}>
       {byKey ? (
         <Money />
       ) : (
         <OneOf
+          long={!beside}
           label={t("keeper.usage.cap")}
           info={t("keeper.usage.cap_info")}
           beside={beside}

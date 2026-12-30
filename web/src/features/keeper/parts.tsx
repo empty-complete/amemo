@@ -49,6 +49,7 @@ export function OneOf({
   value: string | undefined;
   options: readonly (readonly [string, string])[];
   beside?: string;
+  long?: boolean;
   set: (value: string) => void;
 }) {
   const known = options.some(([id]) => id === value);

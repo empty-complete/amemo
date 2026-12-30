@@ -193,6 +193,46 @@ test("the weekly limit without a value keeps its list beside the label on a phon
   await expect(row.locator(".setvalue")).toHaveCount(0);
   await expectBesideOnPhone(page, row);
   await expect(row.locator(".uisel__field")).toHaveCSS("width", "168px");
+  const label = row.locator(".settings__label");
+  await expect(label).toHaveAttribute("data-lines", "2");
+  for (const width of [390, 360]) {
+    await page.setViewportSize({ width, height: 844 });
+    await still(page);
+    await expect(label).toBeInViewport({ ratio: 1 });
+    const layout = await label.evaluate((el) => {
+      // Only the name wraps. The tip also contains its hidden explanation.
+      const words = el.firstChild;
+      const tip = el.querySelector(".infotip__btn")?.getBoundingClientRect();
+      if (words?.nodeType !== Node.TEXT_NODE || !tip) throw new Error("Missing weekly label or info button");
+      const range = document.createRange();
+      range.selectNodeContents(words);
+      const lines = [...range.getClientRects()];
+      const [first, second] = lines;
+      if (!first || !second || lines.length !== 2) throw new Error(`Weekly limit: ${lines.length} lines`);
+      const box = el.getBoundingClientRect();
+      const step = Number.parseFloat(getComputedStyle(el).lineHeight);
+      return {
+        text: words.textContent,
+        height: box.height,
+        step,
+        spacing: second.top - first.top,
+        fits: lines.every(
+          (line) =>
+            line.width > 0 &&
+            line.left >= box.left &&
+            line.right <= tip.left &&
+            line.top >= box.top &&
+            line.bottom <= box.bottom,
+        ),
+        overlaps: first.bottom > second.top,
+      };
+    });
+    expect(layout.text).toBe("Каталисту в неделю");
+    expect(layout.height).toBe(2 * layout.step);
+    expect(layout.spacing).toBe(layout.step);
+    expect(layout.fits).toBe(true);
+    expect(layout.overlaps).toBe(false);
+  }
 });
 
 test("a short status fits beside its button in a row that allows long messages", async ({ page }) => {
