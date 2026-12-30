@@ -11446,7 +11446,7 @@ export interface components {
              * @enum {string}
              */
             access?: "read" | "read_write";
-            /** @description Records in use in the crystal: without those put away, refuted or joined with another */
+            /** @description Visible records except document cards and put-away, refuted or merged records */
             atoms: number;
             /** @description Records of every status: so many move with POST /crystals/{id}/merge */
             atoms_all?: number;
