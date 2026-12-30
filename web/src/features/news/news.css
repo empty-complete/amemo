@@ -679,14 +679,15 @@ html[data-w="slim"] .news-over:has(+ .rec) {
   }
   .need[data-cited] .need-fact:not([data-as]) > [data-name] {
     white-space: normal;
+    text-wrap: balance;
   }
   /* One 44px target leaves 12px on either side of its text. Give the plain line the other
      outside space. Two 32px targets share the middle space and need half at each end. */
   .need[data-cited] .need-fact:not(:has(.news-cite)) {
-    min-height: 2rem;
+    padding-block-end: var(--s-sm);
   }
   .need[data-cited] .need-fact:first-child:not(:has(.news-cite)) {
-    align-items: flex-end;
+    padding-block: var(--s-sm) 0;
   }
   .need[data-cited] .need-facts:has(> :first-child > .news-cite):has(> :last-child > .news-cite) {
     --cite-height: 2rem;
