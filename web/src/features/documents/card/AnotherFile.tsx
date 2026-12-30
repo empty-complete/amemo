@@ -40,12 +40,13 @@ export function AttachmentResult({ result, missing }: { result: Attachment; miss
   const { t } = useTranslation();
   // An object with several cards has no active record query. Follow the card we actually wrote, even then.
   const record = useQuery({ ...q.record(`atm:${result.card}`), enabled: !!missing, retry: false });
-  const source = record.isSuccess
-    ? record.data.sources.find(
-        (s) =>
-          !s.quote && s.object.replace(/^obj:/, "") === result.object && s.object_version === result.version,
-      )
-    : undefined;
+  const own = record.isSuccess
+    ? record.data.sources.filter((s) => !s.quote && s.object.replace(/^obj:/, "") === result.object)
+    : [];
+  // An existing attachment is recognized by object. The record may still name an earlier version.
+  const exact = own.filter((s) => s.object_version === result.version);
+  const matches = result.added || exact.length ? exact : own;
+  const source = matches.length === 1 ? matches[0] : undefined;
   const title =
     source && "edition_label" in source && typeof source.edition_label === "string"
       ? source.edition_label
@@ -53,16 +54,22 @@ export function AttachmentResult({ result, missing }: { result: Attachment; miss
   const saved = basename(title);
   const chosen = basename(result.name) || t("docs.file.title");
   const other = missing && missing !== result.object;
-  const text = result.added
-    ? t(other ? "docs.find.other" : "docs.find.added", { file: SLOT })
-    : t(other ? "docs.find.already_other" : "docs.find.already", { file: SLOT });
+  const different = source && source.object_version !== result.version;
+  const text = different
+    ? t("docs.find.selected_version", { file: SLOT, version: result.version })
+    : result.added
+      ? t(other ? "docs.find.other" : "docs.find.added", { file: SLOT })
+      : t(other ? "docs.find.already_other" : "docs.find.already", { file: SLOT });
+  const inCard = different
+    ? t("docs.find.recorded_version", { file: SLOT, version: source.object_version })
+    : t("docs.find.in_card", { file: SLOT });
   return (
     <span className="file-block__added" role="status">
       <span className="file-block__result">
         <NamedFile icon text={result.quotes ? `${text}.` : text} name={chosen} />
         {result.quotes && <span> {t("docs.find.quotes", { ...result.quotes })}</span>}
       </span>
-      {saved && saved !== chosen && <NamedFile text={t("docs.find.in_card", { file: SLOT })} name={saved} />}
+      {saved && (different || saved !== chosen) && <NamedFile text={inCard} name={saved} />}
     </span>
   );
 }

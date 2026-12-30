@@ -7,6 +7,9 @@ import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { addByPath, filesFolder, openDocument, openFile } from "./documents";
 
+// The record supplies the names first. Only the card can show the size of each available file.
+const size = /\d\s+[КМГ]?Б$/;
+
 const pdf = (text: string) =>
   Buffer.from(
     "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj " +
@@ -42,6 +45,7 @@ test("a moved file: a renamed copy of another file joins it, then «Найти»
   renameSync(join(root, "old"), join(root, "gone"));
   // the card is named by the largest text of its first page (lit-20)
   await openDocument(page, `Survey ${name}`);
+  await expect(page).toHaveURL(/\/atom\//);
   // the line of the file on the page of its document says it, and its own page has the ways to find it
   await expect(page.locator(".rec__sources").getByText("Не найден", { exact: true })).toBeVisible();
   const card = page.url();
@@ -81,6 +85,7 @@ test("a moved file: a renamed copy of another file joins it, then «Найти»
   const present = sources.locator(".rec__source").filter({ hasText: "edition.pdf" });
   await expect(lost.getByText("Не найден", { exact: true })).toBeVisible();
   await expect(present.getByRole("button", { name: "edition.pdf", exact: true })).toBeVisible();
+  await expect(present.getByText(size)).toBeVisible();
   await expect(present.getByText("Не найден", { exact: true })).toHaveCount(0);
   await expect(sources.getByText("other.pdf", { exact: true })).toHaveCount(0);
   await page.goto(original);
@@ -98,6 +103,7 @@ test("a moved file: a renamed copy of another file joins it, then «Найти»
   await page.goto(card);
   await expect(sources.getByRole("button", { name: `${name}.pdf`, exact: true })).toBeVisible();
   await expect(sources.getByRole("button", { name: "edition.pdf", exact: true })).toBeVisible();
+  await expect(sources.getByText(size)).toHaveCount(2);
 
   await page.goto("./documents");
   await page.locator(".docs-page__head").getByRole("button", { name: "Ещё" }).click();
@@ -121,6 +127,7 @@ test("two files with the same name stay distinct until a renamed copy of the ori
   await addByPath(page, original);
   renameSync(original, copy);
   await openDocument(page, `Original ${tag}`);
+  await expect(page).toHaveURL(/\/atom\//);
   const card = page.url();
   await openFile(page, name);
   const object = page.url();
@@ -156,6 +163,7 @@ test("two files with the same name stay distinct until a renamed copy of the ori
   await page.goto(card);
   const rows = page.locator(".rec__source").filter({ hasText: name });
   await expect(rows).toHaveCount(2);
+  await expect(rows.getByText(size)).toHaveCount(1);
   await expect(rows.getByText("Не найден", { exact: true })).toHaveCount(1);
   await page.goto(object);
   await choose(copy);
@@ -165,5 +173,6 @@ test("two files with the same name stay distinct until a renamed copy of the ori
   expect(joins).toBe(1);
   await page.goto(card);
   await expect(rows).toHaveCount(2);
+  await expect(rows.getByText(size)).toHaveCount(2);
   await expect(rows.getByText("Не найден", { exact: true })).toHaveCount(0);
 });

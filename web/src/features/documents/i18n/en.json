@@ -223,6 +223,8 @@
       "already": "“{{file}}” is already on the card",
       "already_other": "The other file, “{{file}}”, is already on the card",
       "in_card": "It’s called “{{file}}” on the card",
+      "selected_version": "Selected “{{file}}”, version {{version}}",
+      "recorded_version": "Already listed as “{{file}}”, version {{version}}",
       "quotes": "Quotes: {{found}} of {{total}}"
     },
     "selected_one": "{{count}} chosen",

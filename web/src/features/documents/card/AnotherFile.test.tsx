@@ -232,6 +232,44 @@ test("a file already on the card is not announced as added", async () => {
   expect((await screen.findByRole("status")).textContent).toBe("Другой файл «ветер.pdf» уже в карточке");
 });
 
+test("the selected copy and the only earlier source of an attached object keep their versions", async () => {
+  const result = {
+    ...attachment,
+    added: false,
+    name: "/private/renamed.pdf",
+    version: 2,
+    quotes: { found: 0, total: 6 },
+  };
+  server.use(
+    record([
+      { object: OLD, object_version: 1, object_name: "missing.pdf", verdict: null },
+      { object: FILE, object_version: 2, object_name: "quoted.pdf", quote: "words", verdict: null },
+      { object: `obj:${FILE}`, object_version: 1, object_name: "/private/edition.pdf", verdict: null },
+    ]),
+  );
+  await renderWithApp(<AttachmentResult result={result} missing={OLD} />);
+  await screen.findByText("edition.pdf");
+  const line = screen.getByRole("status");
+  expect(line).toHaveTextContent("Выбран «renamed.pdf», версия 2. Цитаты: 0 из 6");
+  expect(line).toHaveTextContent("В записи уже есть «edition.pdf», версия 1");
+  expect(line).not.toHaveTextContent(/private|quoted|missing|Добавлен/);
+});
+
+test.each([true, false])("prefer an exact source and avoid guessing, added=%s", async (added) => {
+  const result = { ...attachment, added, version: 2 };
+  const earlier = { object: FILE, object_version: 1, object_name: "earlier.pdf", verdict: null };
+  const later = { ...earlier, object_version: 3, object_name: "later.pdf" };
+  server.use(record([earlier, { ...earlier, object_version: 2, object_name: "exact.pdf" }]));
+  const { client } = await renderWithApp(<AttachmentResult result={result} missing={OLD} />);
+  await screen.findByText("exact.pdf");
+  server.use(record(added ? [earlier] : [earlier, later]));
+  await client.invalidateQueries({ queryKey: ["record"] });
+  await waitFor(() => expect(screen.queryByText("exact.pdf")).toBeNull());
+  const line = screen.getByRole("status");
+  expect(line).toHaveTextContent(attachment.name);
+  expect(line).not.toHaveTextContent(/earlier|later/);
+});
+
 test("a file already on the card keeps its own quote count when supplied", async () => {
   const result = { ...attachment, added: false, quotes: { found: 5, total: 6 } };
   await renderWithApp(<AttachmentResult result={result} />);
