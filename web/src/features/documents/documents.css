@@ -48,6 +48,7 @@
 .docs-select,
 .docs-filters,
 .docs-offer,
+.docs-progress,
 .docs-ok {
   display: flex;
   align-items: center;
@@ -174,9 +175,6 @@
   overflow-wrap: anywhere;
 }
 .docs-progress {
-  display: flex;
-  align-items: center;
-  gap: var(--s-xs);
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -613,16 +611,22 @@
 .file-block > :not(:first-child) {
   margin-top: var(--s-xs);
 }
-.file-block__do {
+.file-block__do,
+.job-bar__row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--s-xs) var(--s-md);
+}
+.file-block__do {
   margin: 0;
 }
 
 /* «Страницы», «Ещё документ», «Ещё файл» (lit-19) */
-.file-parts {
+.file-parts,
+.file-parts__find,
+.file-block__find,
+.file-block__same {
   display: grid;
   gap: var(--s-xs);
 }
@@ -657,8 +661,6 @@
   font-variant-numeric: tabular-nums;
 }
 .file-parts__find {
-  display: grid;
-  gap: var(--s-xs);
   max-width: 32rem;
 }
 
@@ -669,10 +671,6 @@
   gap: var(--s-xs);
 }
 .job-bar__row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-xs) var(--s-md);
   padding: var(--s-xs) var(--s-md);
   border: 1px solid var(--separator);
   border-radius: var(--radius);
@@ -691,20 +689,7 @@
   font-size: 0.875rem;
   color: var(--accent);
 }
-.file-block__trash {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-2xs);
-  margin: var(--s-xs) 0 0;
-  font-size: 0.875rem;
-  color: var(--muted);
-}
-
-/* lit-31: a file of a cloud crystal — who sent it, cloud removal and the member's copy */
-.file-block .file-state-in_cloud {
-  margin-inline-start: 0;
-}
+.file-block__trash,
 .cloud-file__from,
 .cloud-file__ask,
 .cloud-file__taken {
@@ -716,10 +701,19 @@
   font-size: 0.875rem;
   color: var(--muted);
 }
+.file-block__trash {
+  gap: var(--s-2xs);
+}
+
+/* lit-31: a file of a cloud crystal — who sent it, cloud removal and the member's copy */
+.file-block .file-state-in_cloud {
+  margin-inline-start: 0;
+}
 .cloud-file__from + .file-block__do:not(:empty) {
   margin-top: var(--s-xs);
 }
-.cloud-file .file-block__do {
+.cloud-file .file-block__do,
+.file-block__same[data-single] .file-block__do {
   gap: var(--s-xs);
 }
 .cloud-file :is(.cloud-file__ask, .cloud-file__taken) .file-block__do {
@@ -727,10 +721,6 @@
 }
 
 /* lit-9: «Указать», «Найти» and the actions under «Ещё» */
-.file-block__find {
-  display: grid;
-  gap: var(--s-xs);
-}
 .file-block__added {
   display: grid;
   min-width: 0;
@@ -758,8 +748,6 @@
   text-overflow: ellipsis;
 }
 .file-block__same {
-  display: grid;
-  gap: var(--s-xs);
   justify-items: start;
   min-width: 0;
   overflow-wrap: anywhere;
@@ -773,9 +761,6 @@
 .file-block__same[data-single] {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-}
-.file-block__same[data-single] .file-block__do {
-  gap: var(--s-xs);
 }
 .file-block__find:empty {
   display: none;

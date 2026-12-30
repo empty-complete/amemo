@@ -15,7 +15,7 @@
   color: var(--danger);
 }
 
-/* Settings «Кристаллы» (CrystalRow): name, «основной», the count, rename and merge; the row edits in place */
+/* Settings lists and inline actions */
 .crystals-set {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -28,67 +28,12 @@
   font-size: var(--t-label);
   line-height: 20px;
 }
-.crylist {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  min-width: 0;
-}
-.cryrow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s-md);
-  min-width: 0;
-  min-height: 49px;
-  padding: var(--s-xs) 0;
-  border-bottom: 1px solid var(--separator);
-  color: var(--foreground);
-}
-.cryrow__main {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: var(--s-xs);
-  min-width: 0;
-}
-.cryrow__name {
-  min-width: 0;
-  max-width: 320px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--t-label);
-  line-height: 20px;
-}
-.cryrow__badge {
-  flex-shrink: 0;
-  white-space: nowrap;
-  padding: 0 var(--s-xs);
-  border-radius: 999px;
-  background: var(--surface-secondary);
-  color: var(--ink-2);
-  font-size: var(--t-meta);
-  line-height: 18px;
-}
 .cryrow__acts {
   display: flex;
   margin-left: auto;
   flex-shrink: 0;
   align-items: center;
   gap: var(--s-2xs);
-}
-.cryrow__count {
-  color: var(--muted);
-  font-size: var(--t-meta);
-  line-height: 18px;
-  white-space: nowrap;
-}
-.cryrow--edit {
-  justify-content: flex-start;
-  gap: var(--s-xs);
 }
 .cryrow__field {
   flex: 1;
@@ -100,33 +45,10 @@
   font-size: var(--t-meta);
   line-height: 18px;
 }
-.crystals-set__status {
-  display: flex;
-  align-items: center;
-  gap: var(--s-xs);
-  margin: 0;
-  padding-top: var(--s-2xs);
-  color: var(--ink-2);
-  font-size: var(--t-meta);
-  line-height: 18px;
-}
-.crystals-set__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-2xs) var(--s-xs);
-  padding-top: var(--s-2xs);
-}
 
 /* the lines of a question about crystals and people: what happens, a warning, an error (N-06) */
 .crymerge__text {
   color: var(--muted) !important;
-}
-.crymerge__target {
-  display: flex;
-  align-items: center;
-  gap: var(--s-sm);
-  color: var(--foreground);
-  font-size: var(--t-label);
 }
 .crymerge__warn {
   display: flex;
@@ -158,26 +80,6 @@
   font-size: var(--t-meta) !important;
   line-height: 18px;
 }
-/* a narrow row: when the name and the mark do not fit beside the count and the buttons, those go to a second line */
-@media (max-width: 40rem) {
-  .cryrow:not(.cryrow--edit) {
-    flex-wrap: wrap;
-    row-gap: 0;
-  }
-  .cryrow:not(.cryrow--edit) .cryrow__main {
-    flex: 1 1 auto;
-    min-width: min(100%, max-content);
-  }
-  /* every row of one form: the count and the buttons always on the second line */
-  .cryrow:not(.cryrow--edit) .cryrow__acts {
-    flex-basis: 100%;
-    flex-shrink: 1;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    min-width: 0;
-  }
-}
-
 /* where a new thought goes (K-08): the name always stands, cut with «…» when the row is full */
 .crysel.crystal-target {
   flex: 0 1 auto;
@@ -189,28 +91,6 @@
   display: grid;
   gap: var(--s-xs);
   min-width: 0;
-}
-.crystals-set__subhead {
-  margin: 0;
-  font-size: var(--t-label);
-  font-weight: 600;
-}
-.projrow {
-  align-items: flex-start;
-}
-.projrow__text {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-.projrow__path {
-  overflow-wrap: anywhere;
-  font-family: var(--font-mono, monospace);
-  font-size: var(--t-label);
-}
-.projrow__meta {
-  color: var(--muted);
-  font-size: var(--t-label);
 }
 
 /* «О кристалле» beside the switcher (net-8) */

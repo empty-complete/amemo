@@ -190,8 +190,6 @@ body:has(.talk) .undo-stack__talk {
 }
 .pill button {
   flex: none;
-}
-.pill button {
   display: inline-grid;
   place-items: center;
   width: 18px;
@@ -624,14 +622,11 @@ body:has(.talk) .undo-stack__talk {
   border-left: 2px solid var(--separator);
   color: var(--ink-2);
 }
-.cm.cm--edit .cm-lp-quote.cm-lp-li {
-  padding-left: calc(16px + 24px * var(--lp-level));
-}
 /* a callout: the ground and the icon as in reading (record.css), always open */
 .cm.cm--edit .cm-lp-co {
   padding-inline: 16px;
 }
-.cm.cm--edit .cm-lp-co.cm-lp-li {
+.cm.cm--edit :is(.cm-lp-quote, .cm-lp-co).cm-lp-li {
   padding-left: calc(16px + 24px * var(--lp-level));
 }
 .cm.cm--edit .cm-lp-co-head {
@@ -896,12 +891,6 @@ body:has(.talk) .undo-stack__talk {
   border-style: dashed;
   color: var(--muted);
 }
-.navbtn {
-  border: 0;
-  background: none;
-  cursor: pointer;
-  font: inherit;
-}
 
 /* «+ Источник» */
 .pick__find,
@@ -1011,11 +1000,11 @@ body:has(.talk) .undo-stack__talk {
   min-height: var(--pick-height);
   gap: var(--s-xs);
 }
-.pick__title {
+.pick__title,
+.pick__title span {
   display: block;
 }
 .pick__title span {
-  display: block;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -1043,8 +1032,7 @@ body:has(.talk) .undo-stack__talk {
 .pick__name {
   overflow-wrap: anywhere;
 }
-.pick-pdf .pick__place,
-.pick-pdf .pick__preview,
+.pick-pdf :is(.pick__place, .pick__preview),
 .pick-pdf .pdf:not([data-full]) {
   display: flex;
   flex: 1 0 auto;
@@ -1115,8 +1103,7 @@ body:has(.talk) .undo-stack__talk {
   font-size: var(--t-label);
   color: var(--muted);
 }
-.pick__edit .pick__quote,
-.pick__edit .uifold {
+.pick__edit :is(.pick__quote, .uifold) {
   display: contents;
 }
 .pick__edit .pick__quote > span {
